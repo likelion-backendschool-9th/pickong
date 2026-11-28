@@ -321,6 +321,57 @@ class SavedPlaceCommandIntegrationTest {
                     .andExpect(jsonPath("$[0].source.refId").value(feed.publicId().toString()));
         }
 
+        @Test
+        @DisplayName("무료 컬렉션에서 저장한 뒤 컬렉션이 유료로 바뀌면 refId는 내보내지 않는다. 작성자 본인은 계속 받는다 (#195 리뷰)")
+        void refIdHidesCollectionTurnedPaid() throws Exception {
+            long me = insertUser();
+            long owner = insertUser();
+            Place place = insertPlace("유료로 바뀌는 컬렉션 장소", "PUBLIC", null);
+            Ref collection = insertCollection(owner);
+            long ownerSaved = saveRow(owner, place.id());
+            addToCollection(collection.id(), ownerSaved, place.id());
+            jdbc.update("UPDATE saved_places SET source_type = 'COLLECTION', source_collection_id = ? WHERE id = ?",
+                    collection.id(), ownerSaved);
+            saveVia(me, place, "{\"type\":\"COLLECTION\",\"refId\":\"%s\",\"label\":\"성수 카페 모음\"}"
+                    .formatted(collection.publicId()));
+            mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(me))))
+                    .andExpect(jsonPath("$[0].source.refId").value(collection.publicId().toString()));
+
+            jdbc.update("UPDATE collections SET price = 3000 WHERE id = ?", collection.id());
+
+            mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(me))))
+                    .andExpect(jsonPath("$[0].source.type").value("COLLECTION"))
+                    .andExpect(jsonPath("$[0].source.refId").value(nullValue()))
+                    .andExpect(jsonPath("$[0].source.label").value("성수 카페 모음"));
+            assertThat(jdbc.queryForObject("SELECT source_collection_id FROM saved_places WHERE user_id = ?", Long.class, me))
+                    .isEqualTo(collection.id());
+            mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(owner))))
+                    .andExpect(jsonPath("$[0].source.refId").value(collection.publicId().toString()));
+        }
+
+        @Test
+        @DisplayName("다른 회원이 출처 게시물을 지우면(하드 삭제) 저장 장소는 남고 source_feed_id만 NULL, 종류 · 문구는 유지한다 (#185)")
+        void feedHardDeleteKeepsSavedPlace() throws Exception {
+            long me = insertUser();
+            Place place = insertPlace("지워지는 게시물 장소", "PUBLIC", null);
+            Feed feed = insertFeed(insertUser(), "PUBLIC", place);
+            saveVia(me, place, "{\"type\":\"POST\",\"refId\":\"%s\",\"label\":\"민지님 게시물\"}".formatted(feed.publicId()));
+            assertThat(sourceFeedIdOf(me, place)).isEqualTo(feed.id());
+
+            jdbc.update("DELETE FROM feeds WHERE id = ?", feed.id());
+
+            Map<String, Object> row = jdbc.queryForMap(
+                    "SELECT source_type, source_feed_id, source_label FROM saved_places WHERE user_id = ? AND place_id = ?",
+                    me, place.id());
+            assertThat(row).containsEntry("source_type", "FEED").containsEntry("source_label", "민지님 게시물");
+            assertThat(row.get("source_feed_id")).isNull();
+            mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(me))))
+                    .andExpect(jsonPath("$", hasSize(1)))
+                    .andExpect(jsonPath("$[0].source.type").value("POST"))
+                    .andExpect(jsonPath("$[0].source.refId").value(nullValue()))
+                    .andExpect(jsonPath("$[0].source.label").value("민지님 게시물"));
+        }
+
         private void saveVia(long me, Place place, String sourceJson) throws Exception {
             mvc.perform(write(post("/api/v1/saved-places"), me,
                             "{\"placeIds\":[\"%s\"],\"source\":%s}".formatted(place.publicId(), sourceJson)))
