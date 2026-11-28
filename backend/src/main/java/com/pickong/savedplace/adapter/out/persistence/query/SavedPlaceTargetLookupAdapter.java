@@ -48,9 +48,10 @@ public class SavedPlaceTargetLookupAdapter implements SavedPlaceTargetLookupPort
              WHERE c.public_id = :publicId
                AND c.deleted_at IS NULL
                AND c.hidden_at IS NULL
-               AND (c.price IS NULL OR c.user_id = :userId)
                AND %s
-            """.formatted(SourceVisibilitySql.readableBy("c", ":userId"));
+               AND %s
+            """.formatted(SourceVisibilitySql.collectionUnlockedFor("c", ":userId"),
+                    SourceVisibilitySql.readableBy("c", ":userId"));
 
     private static final String COLLECTION_PLACE_IDS =
             "SELECT cp.place_id FROM collection_places cp WHERE cp.collection_id = :id";
