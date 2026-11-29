@@ -2,6 +2,7 @@ package com.pickong.social.adapter.out.persistence;
 
 import com.pickong.social.adapter.out.persistence.entity.FollowJpaEntity;
 import com.pickong.social.adapter.out.persistence.repository.FollowJpaRepository;
+import com.pickong.social.adapter.out.persistence.repository.UserBlockJpaRepository;
 import com.pickong.social.application.port.out.RelationRepository;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,9 +13,11 @@ import java.util.List;
 public class JpaRelationAdapter implements RelationRepository {
 
     private final FollowJpaRepository followJpaRepository;
+    private final UserBlockJpaRepository userBlockJpaRepository;
 
-    public JpaRelationAdapter(FollowJpaRepository followJpaRepository) {
+    public JpaRelationAdapter(FollowJpaRepository followJpaRepository, UserBlockJpaRepository userBlockJpaRepository) {
         this.followJpaRepository = followJpaRepository;
+        this.userBlockJpaRepository = userBlockJpaRepository;
     }
 
     @Override
@@ -37,5 +40,27 @@ public class JpaRelationAdapter implements RelationRepository {
     @Override
     public List<Long> findFollowingIds(Long followerId) {
         return followJpaRepository.findFolloweeIdsByFollowerId(followerId);
+    }
+
+    @Override
+    @Transactional
+    public boolean saveBlock(Long blockerId, Long blockedId) {
+        return userBlockJpaRepository.insertIfAbsent(blockerId, blockedId) > 0;
+    }
+
+    @Override
+    @Transactional
+    public boolean deleteBlock(Long blockerId, Long blockedId) {
+        return userBlockJpaRepository.deleteByBlockerIdAndBlockedId(blockerId, blockedId) > 0;
+    }
+
+    @Override
+    public boolean existsBlock(Long blockerId, Long blockedId) {
+        return userBlockJpaRepository.existsByBlockerIdAndBlockedId(blockerId, blockedId);
+    }
+
+    @Override
+    public boolean existsBlockEitherWay(Long userA, Long userB) {
+        return userBlockJpaRepository.existsEitherWay(userA, userB);
     }
 }

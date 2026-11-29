@@ -1,6 +1,7 @@
 package com.pickong.social.application.port.in;
 
 import com.pickong.common.domain.ViewerRelation;
+import com.pickong.social.application.dto.BlockedUserPage;
 import java.util.List;
 
 /** 팔로우·차단 조회 유스케이스. */
@@ -11,8 +12,18 @@ public interface RelationQueryUseCase {
 
     /**
      * 콘텐츠를 보는 사람과 소유자의 관계. 공개 범위 판정(Visibility.allows)의 입력으로 씀
-     * 1. viewerId가 null이면 ANONYMOUS → 2. 본인이면 OWNER → 3. 소유자를 팔로우하면 FOLLOWER → 4. 그 외 OTHER
-     * 요청마다 follows를 새로 읽어서 팔로우를 끊으면 바로 반영됨
+     * 1. viewerId가 null이면 ANONYMOUS → 2. 본인이면 OWNER → 3. 둘 중 누구든 차단했으면 BLOCKED
+     * → 4. 소유자를 팔로우하면 FOLLOWER → 5. 그 외 OTHER
+     * 요청마다 user_blocks · follows를 새로 읽어서 차단 · 팔로우를 바꾸면 바로 반영됨
      */
     ViewerRelation relationOf(Long viewerId, Long ownerId);
+
+    /**
+     * 둘 중 누구든 상대를 차단했는지 (차단 효과는 양방향). DM 1:1처럼 공개 범위 없이 차단만 확인할 때 씀
+     * 둘 중 하나가 null이면 false
+     */
+    boolean isBlockedEitherWay(Long userA, Long userB);
+
+    /** 내가 차단한 회원 목록 (최근 차단순). cursor는 이전 페이지의 nextCursor */
+    BlockedUserPage myBlocks(Long userId, Long cursor, int limit);
 }
