@@ -3,6 +3,7 @@ package com.pickong.feed.application.service;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.application.dto.CommentPage;
+import com.pickong.feed.application.dto.CommentSort;
 import com.pickong.feed.application.dto.CreateCommentCommand;
 import com.pickong.feed.application.dto.UpdateCommentCommand;
 import com.pickong.feed.application.port.in.CommentUseCase;
@@ -39,8 +40,15 @@ public class CommentService implements CommentUseCase {
     @Override
     @Transactional(readOnly = true)
     public CommentPage getComments(Long feedId, Long cursor, int limit, Long viewerId, boolean admin) {
+        return getComments(feedId, cursor, limit, viewerId, admin, CommentSort.OLDEST);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CommentPage getComments(Long feedId, Long cursor, int limit, Long viewerId, boolean admin, CommentSort sort) {
         ensureFeedReadable(feedRepository.findById(feedId), viewerId, admin);
-        List<Comment> comments = commentRepository.findByFeedId(feedId, cursor, limit + 1, viewerId, admin);
+        // 다음 페이지 커서는 정렬과 상관없이 이 페이지 마지막 댓글 id (toPage). 방향은 sort가 정함
+        List<Comment> comments = commentRepository.findByFeedId(feedId, cursor, limit + 1, viewerId, admin, sort);
         return toPage(comments, limit);
     }
 

@@ -1,5 +1,6 @@
 package com.pickong.feed.application.port.out;
 
+import com.pickong.feed.application.dto.CommentSort;
 import com.pickong.feed.domain.model.Comment;
 
 import java.util.List;
@@ -9,7 +10,8 @@ public interface CommentRepository {
     Comment save(Comment comment);
 
     // feedId에 속한 최상위 댓글 목록 (cursor 이후 limit+1개)
-    List<Comment> findByFeedId(Long feedId, Long cursor, int limit, Long viewerId, boolean admin);
+    // 최상위 댓글. sort가 OLDEST면 id > cursor 오름차순, NEWEST면 id < cursor 내림차순
+    List<Comment> findByFeedId(Long feedId, Long cursor, int limit, Long viewerId, boolean admin, CommentSort sort);
 
     // commentId 아래 대댓글 목록 (cursor 이후 limit+1개)
     List<Comment> findRepliesByParentId(Long parentId, Long cursor, int limit, Long viewerId, boolean admin);
