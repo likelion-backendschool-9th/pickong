@@ -56,6 +56,28 @@ class MediaAttachmentServiceTest {
     }
 
     @Test
+    void 내_확인_전_사진과_남의_사진을_같이_보내도_404() {
+        // 내 PENDING 사진(id가 더 작아 먼저 검사됨)의 400이 먼저 나가면 남의 사진 id가 있다는 게 드러남
+        long minePending = media(ME, MediaStatus.PENDING);
+        long othersUploaded = media(OTHER, MediaStatus.UPLOADED);
+
+        assertThatThrownBy(() -> service.ensureAttachable(ME, List.of(minePending, othersUploaded)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+    }
+
+    @Test
+    void 내_실패한_사진과_남의_사진을_같이_보내도_404() {
+        // 내 FAILED 사진의 409가 먼저 나가도 같은 이유로 남의 사진 id가 드러남
+        long mineFailed = media(ME, MediaStatus.FAILED);
+        long othersPending = media(OTHER, MediaStatus.PENDING);
+
+        assertThatThrownBy(() -> service.ensureAttachable(ME, List.of(mineFailed, othersPending)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+    }
+
+    @Test
     void 업로드_확인_전이면_400() {
         long pending = media(ME, MediaStatus.PENDING);
 

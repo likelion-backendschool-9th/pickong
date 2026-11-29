@@ -27,14 +27,19 @@ public class MediaAttachmentService implements MediaAttachmentUseCase {
         if (mediaIds.isEmpty()) {
             return;
         }
-        // 1. 잠그고 읽기 → 2. 하나라도 없으면 404 → 3. 사진마다 소유자(404) → 상태(실패 409, 확인 전 400)
+        // 1. 잠그고 읽기 → 2. 하나라도 없으면 404 → 3. 전체 소유자(404) → 4. 전체 상태(실패 409, 확인 전 400)
         List<MediaFile> found = mediaPersistencePort.findAllByIdsForUpdate(mediaIds);
         if (found.size() != mediaIds.stream().distinct().count()) {
             throw new BusinessException(MediaErrorCode.MEDIA_NOT_FOUND);
         }
+        // 소유자 확인을 모든 사진에 먼저 끝내야 함
+        // 사진마다 소유자 → 상태 순서로 보면 앞 사진의 상태 오류(400, 409)가 먼저 나가서
+        // 뒤에 섞인 남의 사진 id가 있다는 사실이 응답 차이(404와 다름)로 드러남
         for (MediaFile media : found) {
-            // 소유자 확인을 상태 확인보다 먼저 해야 남의 사진의 업로드 상태가 드러나지 않음
             media.ensureOwnedBy(userId);
+        }
+        // 전부 내 사진일 때만 상태 확인
+        for (MediaFile media : found) {
             if (media.isFailed()) {
                 throw new BusinessException(MediaErrorCode.MEDIA_UPLOAD_FAILED);
             }
