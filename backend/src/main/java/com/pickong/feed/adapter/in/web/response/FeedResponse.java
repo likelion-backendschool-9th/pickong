@@ -77,7 +77,7 @@ public record FeedResponse(
                 feed.getContent(),
                 feed.getVisibility(),
                 feed.getLikeCount(),
-                feed.getCommentCount(),
+                view.commentCount(),
                 view.liked(),
                 view.bookmarked(),
                 feed.isSponsored(),
