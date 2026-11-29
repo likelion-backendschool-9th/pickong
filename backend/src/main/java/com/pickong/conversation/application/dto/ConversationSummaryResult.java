@@ -13,11 +13,12 @@ import java.util.List;
  * @param memberCount 참여 중인 사람 수 (1:1은 2)
  * @param lastMessage 내가 볼 수 있는 마지막 메시지(안내 메시지 포함). 없으면 null
  * @param unreadCount 내가 아직 읽지 않은, 다른 사람이 보낸 글 수 (안내 메시지는 세지 않음)
+ * @param readPositions 참여 중인 사람(나 포함)의 읽음 위치. 나간 사람은 빠짐
  * @param muted       내 알림 끄기
  * @param updatedAt   마지막 메시지 시각. 메시지가 없으면 내가 참여한 시각
  */
 public record ConversationSummaryResult(long id, ConversationType type, String title, ConversationPartner partner,
                                         List<GroupMemberResult> members, int memberCount, MessageResult lastMessage,
-                                        long unreadCount, boolean muted, OffsetDateTime createdAt,
-                                        OffsetDateTime updatedAt) {
+                                        long unreadCount, List<ReadPosition> readPositions, boolean muted,
+                                        OffsetDateTime createdAt, OffsetDateTime updatedAt) {
 }

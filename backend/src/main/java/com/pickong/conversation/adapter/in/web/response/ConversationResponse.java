@@ -3,6 +3,7 @@ package com.pickong.conversation.adapter.in.web.response;
 import com.pickong.conversation.application.dto.ConversationPartner;
 import com.pickong.conversation.application.dto.ConversationSummaryResult;
 import com.pickong.conversation.application.dto.GroupMemberResult;
+import com.pickong.conversation.application.dto.ReadPosition;
 import com.pickong.conversation.domain.vo.ConversationType;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.UUID;
  * @param partner     1:1 상대, 그룹은 null
  * @param members     그룹의 참여 중인 사람(나 포함, 들어온 순), 1:1은 빈 목록
  * @param memberCount 참여 중인 사람 수 (1:1은 2)
+ * @param readPositions 참여 중인 사람(나 포함)의 읽음 위치. 메시지별 "안 읽은 사람 수"를 프론트가 계산합니다
  * @param muted       내 알림 끄기 (값만 저장)
  */
 public record ConversationResponse(
@@ -26,6 +28,7 @@ public record ConversationResponse(
         int memberCount,
         MessageResponse lastMessage,
         long unreadCount,
+        List<Read> readPositions,
         boolean muted,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt) {
@@ -49,11 +52,20 @@ public record ConversationResponse(
         }
     }
 
+    /** @param userId 회원 공개 id, @param lastReadMessageId 여기까지 읽음(문자열 id), 아직 없으면 null */
+    public record Read(UUID userId, String lastReadMessageId) {
+
+        static Read from(ReadPosition p) {
+            return new Read(p.publicId(), p.lastReadMessageId() == null ? null : String.valueOf(p.lastReadMessageId()));
+        }
+    }
+
     public static ConversationResponse from(ConversationSummaryResult c) {
         return new ConversationResponse(String.valueOf(c.id()), c.type(), c.title(),
                 c.partner() == null ? null : Partner.from(c.partner()),
                 c.members().stream().map(Member::from).toList(), c.memberCount(),
-                c.lastMessage() == null ? null : MessageResponse.from(c.lastMessage()), c.unreadCount(), c.muted(),
+                c.lastMessage() == null ? null : MessageResponse.from(c.lastMessage()), c.unreadCount(),
+                c.readPositions().stream().map(Read::from).toList(), c.muted(),
                 c.createdAt(), c.updatedAt());
     }
 }
