@@ -218,13 +218,14 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 목적지 | 본문 | 결과 |
 | --- | --- | --- |
-| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "text": "안녕", "attachment": null }` 또는 사진과 함께 `"attachment": { "type": "IMAGE", "mediaId": "123" }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
+| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "text": "안녕", "attachment": null }` 또는 사진과 함께 `"attachment": { "type": "IMAGE", "mediaId": "123" }`, 장소와 함께 `"attachment": { "type": "PLACE", "placeId": "장소 공개 id(UUID)" }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
 | `/app/dm.read` | `{ "conversationId": "42", "lastReadMessageId": "1001" }` | 다른 참여자와 내 다른 탭에 `READ_UPDATED`. 읽음 위치는 뒤로 가지 않습니다 |
 
 - 본문은 2,000자(코드 포인트, 이모지 한 개 = 1자)까지이고 받은 그대로 저장합니다(앞뒤 공백 유지). 넘으면 400 `MESSAGE_TOO_LONG`입니다. **첨부가 없으면** 본문이 비었거나 공백뿐일 때 400 `EMPTY_MESSAGE`이고, **첨부가 있으면 본문은 선택**입니다(`text`가 null · 빈 값 · 공백뿐이면 본문 없이 저장).
-- **첨부는 메시지당 1개, 지금은 사진(`IMAGE`)만 받습니다** (#230). 장소 · 게시물은 400 `ATTACHMENT_NOT_SUPPORTED`입니다.
+- **첨부는 메시지당 1개, 사진(`IMAGE`, #230)과 장소(`PLACE`, #236)를 받습니다.** 게시물은 아직 400 `ATTACHMENT_NOT_SUPPORTED`입니다. 첨부 종류가 없거나 id 형식이 틀리면 400 `INVALID_INPUT`입니다.
   - 사진은 먼저 `POST /media/presigned`에 `purpose: "MESSAGE"`로 올리고 확인(`confirm`)까지 마친 뒤 그 `mediaId`를 보냅니다(5.10). 채팅 사진은 공개 주소가 없는 저장소에 들어갑니다.
   - 오류: 없거나 남의 사진 404 `MEDIA_NOT_FOUND`, 확인 전 400 `MEDIA_NOT_UPLOADED`, 실패한 사진 409 `MEDIA_UPLOAD_FAILED`, 채팅용이 아닌 사진(피드용 등) 400 `MEDIA_PURPOSE_MISMATCH`, 다른 메시지에 이미 보낸 사진 409 `MESSAGE_IMAGE_IN_USE`. 같은 `clientMessageId`로 다시 보내면 이 확인 없이 기존 메시지를 다시 확인해 줍니다.
+  - 장소는 장소의 공개 id(`places.public_id`)를 보냅니다. 지워지지 않은 **공개 장소만** 보낼 수 있고, 없거나 지웠거나 공개가 아니면(내 비공개 장소도) 404 `PLACE_NOT_FOUND`입니다. 메시지에는 장소 id만 저장하고 카드는 볼 때마다 지금 장소 정보로 보여 줍니다(아래 받기).
 - `clientMessageId`는 프론트가 메시지마다 만드는 UUID입니다. **다시 보낼 때는 같은 값을 씁니다.** 서버는 같은 값이면 새로 저장하지 않고 기존 메시지로 다시 확인해 줍니다.
 - 메시지 보내기용 HTTP API는 없습니다. 읽음은 HTTP `PATCH /conversations/{id}/read`로도 할 수 있습니다.
 
@@ -252,7 +253,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 종류 | 전달 | 연결 |
 | --- | --- | --- |
-| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 사진 첨부 오류(5.9 첨부 · 5.10), 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
+| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 사진 첨부 오류(5.9 첨부 · 5.10), 장소 첨부 404 `PLACE_NOT_FOUND`, 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
 | 토큰 만료 | STOMP ERROR 프레임 (`message` 헤더 `TOKEN_EXPIRED`). 받기만 하는 연결은 프레임 없이 WebSocket close(1008, 이유 `TOKEN_EXPIRED`) | 서버가 닫음 → 재발급 후 재연결 |
 | 허용되지 않은 목적지 구독 · 보내기, 로그인 없이 CONNECT, 연결 중 이용할 수 없게 된 계정 | STOMP ERROR 프레임 (`FORBIDDEN_DESTINATION` · `UNAUTHORIZED` · `ACCOUNT_UNAVAILABLE`) | 서버가 닫음 |
 | 전송 확인이 오지 않음 | (서버 응답 없음) | 프론트가 10초 뒤 실패로 표시하고, 재전송은 같은 `clientMessageId`로 (제안) |
@@ -282,6 +283,25 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 - `GET /conversations/{conversationId}/messages/{messageId}/image`: 로그인한 참여자가 그 메시지를 볼 수 있으면(대화 내역과 같은 기준) **302**로 서명된 저장소 주소(유효 10분)로 보냅니다. 응답에 `Cache-Control: private, max-age=540`을 붙여 같은 브라우저는 9분 동안 다시 묻지 않습니다. 볼 수 없으면 404 `CONVERSATION_NOT_FOUND` · `MESSAGE_NOT_FOUND`(있다는 것을 알리지 않음), 사진이 없는 메시지도 404 `MESSAGE_NOT_FOUND`입니다.
 - 브라우저는 `<img src>`로 이 주소를 그대로 엽니다. 같은 출처(`/api/*` rewrites, 5.1)라 쿠키가 실리고, 302 뒤의 저장소 주소는 이미지 요청이라 CORS가 필요 없습니다. **Next 이미지 최적화(`/_next/image`)를 거치면 안 됩니다**(서버가 쿠키 없이 가져와 401).
 - 대화방을 나간 사람은 새 서명 주소를 받을 수 없고, 이미 받은 서명 주소는 10분 안에 만료됩니다.
+
+### 5.11 채팅 장소 (장소 참조, #236)
+
+채팅에 장소를 보내면 메시지에는 **장소 id만** 저장하고, 카드는 볼 때마다 **지금 장소 정보**로 보여 줍니다. 게시물이 장소를 연결하는 방식과 같아서 카드에서 장소 상세 · 내 지도 저장으로 바로 이어집니다.
+
+| 단계 | 요청 | 결과 |
+| --- | --- | --- |
+| 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "PLACE", placeId }` (5.9). 글은 선택 | `MESSAGE_CREATED` |
+
+**받기:** 메시지(`MessageDto`, 내역 · 마지막 메시지 · `MESSAGE_CREATED` 모두)의 `attachment`는 아래 형식입니다. `place`는 장소 화면과 같은 `PlaceDto`이고, 영업시간(`businessHours`)은 장소 상세에만 있어 `null`입니다.
+
+```json
+{ "type": "PLACE", "place": { "id": "장소 공개 id", "name": "…", "address": "…", "region": "…", "lat": 37.5, "lng": 127.0,
+  "category": "CAFE", "isCustom": false, "visibility": "PUBLIC", "description": null, "imageUrl": null, "businessHours": null } }
+```
+
+- **`place`가 `null`이면 "찾을 수 없는 장소"** 로 보여 줍니다. 장소를 지웠거나(soft delete · 실제 삭제) 공개가 아니게 된 경우입니다. 메시지와 글은 그대로 남습니다.
+- 대화방 모두에게 같은 카드가 보이도록 보는 사람에 따라 다르게 하지 않습니다. 그래서 비공개로 바꾼 내 장소도 나에게 "찾을 수 없는 장소"입니다.
+- 장소는 공개 데이터라 사진(5.10)처럼 서명된 주소나 열기 API가 없습니다.
 
 ---
 
@@ -371,7 +391,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 방문: 그 사용자가 게시물에 연결한 장소를 기록(목록) ↔ 지도로 전환해서 봄 (`GET /api/users/:username/posts`, `GET /api/users/:username/places`, 내가 볼 수 있는 게시물만). 저장한 장소 전체를 다루는 ‘내 지도’와 별개
   - 일정: 곧 떠나는 하루 + 지난 일정(방문 기록). 본인만 조회. `/plans`는 내 프로필 일정 탭으로 이동
 - [껍데기] DM (1:1 메시지): 대화 목록(`/messages`, 대화 · 사람 검색) · 대화방(`/messages/[conversationId]`), 게시물 · 장소 공유 카드, 입력창 + 버튼으로 사진 · 장소 첨부, 프로필의 ‘메시지’ 버튼이나 검색으로 시작
-  - API: `GET/POST /api/conversations`, `GET /api/conversations/unread-count`(하단바 배지), `GET /api/conversations/:id`, `GET/POST /api/conversations/:id/messages` (목록 조회 시 읽음 처리, 보낼 때 `attachment: { type: "IMAGE", url } | { type: "PLACE", placeId }`). 사진은 업로드 API 연결 전까지 브라우저 임시 URL
+  - API: `GET/POST /api/conversations`, `GET /api/conversations/unread-count`(하단바 배지), `GET /api/conversations/:id`, `GET/POST /api/conversations/:id/messages` (목록 조회 시 읽음 처리). 보내기는 STOMP이고 첨부는 `{ type: "IMAGE", mediaId } | { type: "PLACE", placeId }`(5.9)
   - **백엔드 연동 완료 (1:1, #188 · #190 · #192):** 대화방 열기 `POST /conversations/direct`, 메시지 내역 커서 페이지(`{ items, nextCursor }`), 읽음 `PATCH /conversations/{id}/read`(조회만으로는 읽지 않음), 보내기 · 새 메시지 · 읽음은 STOMP(5.9). 폴링은 없앴고, mock도 같은 계약 · 최소 STOMP로 동작합니다. 경로 · 형식은 [backend_blueprint.md](backend_blueprint.md) 3장 conversation
   - 그룹 채팅 백엔드(#201): 방장 없음, 멤버 누구나 이름 변경 · 초대, 내보내기 없음, 나 포함 3~10명, 초대된 사람도 이전 대화 전부, 만들기 · 초대 · 나가기 · 이름 변경 안내 메시지. 같은 `/conversations` 자원 (backend 3장 conversation)
   - 남은 것: 첨부 보내기(백엔드 미지원, 보내면 서버 오류 안내), 사람 검색 API(대화 상대 검색은 아직 mock), 그룹 채팅 프론트는 #202에서 연결 (DM 목록에 그룹 통합, 같은 대화방 화면, 아이디로 초대)
