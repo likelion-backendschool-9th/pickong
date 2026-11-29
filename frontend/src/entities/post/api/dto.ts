@@ -2,9 +2,21 @@ import type { Visibility } from "@/shared/config/visibility";
 import type { PlaceDto } from "@/entities/place";
 import type { UserDto } from "@/entities/user";
 
-export interface PostDto {
+/** 게시물 작성자 요약. 백엔드 FeedResponse.Author (화면은 아이디 · 프로필 사진 · 지역만 씀) */
+export interface PostAuthorDto {
+  /** users.public_id */
   id: string;
-  author: UserDto;
+  username: string;
+  /** 이름 ?? 아이디 (서버가 계산) */
+  nickname: string;
+  profileImageUrl: string | null;
+  region: string | null;
+}
+
+export interface PostDto {
+  /** 게시물 id. 백엔드 경로가 숫자 id를 받는 동안 숫자 id의 문자열 (#200) */
+  id: string;
+  author: PostAuthorDto;
   photos: { url: string; placeId: string | null }[];
   places: PlaceDto[];
   content: string;

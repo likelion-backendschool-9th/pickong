@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import type { FeedPlaceDto, PostDto } from "./dto";
+import { toFeedPlace, toPost } from "./mapper";
+
+/** 백엔드 FeedResponse(PR #209) 그대로의 예시. 백엔드가 더 보내는 필드(sponsored 등)는 무시함 */
+const backendPost = {
+  id: "12",
+  author: { id: "b1c2-public-uuid", username: "jimin", nickname: "지민", profileImageUrl: null, region: null },
+  photos: [{ url: "https://pub-x.r2.dev/feeds/a.jpg", placeId: "p-uuid" }],
+  places: [
+    {
+      id: "p-uuid",
+      name: "카페 온유",
+      address: null,
+      region: "서울 성동구",
+      lat: 37.54,
+      lng: 127.05,
+      category: "CAFE",
+      isCustom: false,
+      visibility: "PUBLIC",
+      description: null,
+      imageUrl: null,
+      businessHours: null,
+    },
+  ],
+  content: "본문",
+  visibility: "PUBLIC",
+  likeCount: 3,
+  commentCount: 1,
+  isLiked: true,
+  isBookmarked: false,
+  sponsored: false,
+  sponsorName: null,
+  createdAt: "2026-11-29T08:00:00Z",
+  updatedAt: "2026-11-29T08:00:00Z",
+} as unknown as PostDto;
+
+describe("toPost (백엔드 FeedResponse)", () => {
+  it("작성자 요약을 그대로 옮기고, 없는 지역은 빈 문자열로 둔다", () => {
+    const post = toPost(backendPost);
+
+    expect(post.author).toEqual({ id: "b1c2-public-uuid", username: "jimin", nickname: "지민", profileImageUrl: null, region: "" });
+  });
+
+  it("사진 주소 · 사진별 장소 · 장소 정보와 보는 사람 기준 좋아요 · 북마크를 옮긴다", () => {
+    const post = toPost(backendPost);
+
+    expect(post.id).toBe("12");
+    expect(post.photos).toEqual([{ url: "https://pub-x.r2.dev/feeds/a.jpg", placeId: "p-uuid" }]);
+    expect(post.places[0]).toMatchObject({ id: "p-uuid", name: "카페 온유", address: "", location: { lat: 37.54, lng: 127.05 } });
+    expect(post.isLiked).toBe(true);
+    expect(post.isBookmarked).toBe(false);
+  });
+});
+
+describe("toFeedPlace (백엔드 FeedPlaceResponse, PR #211)", () => {
+  it("postIds(문자열) · postCount를 옮긴다", () => {
+    const dto = {
+      place: { ...backendPost.places[0], sourceType: "SYSTEM" },
+      postIds: ["12", "15"],
+      postCount: 2,
+    } as unknown as FeedPlaceDto;
+
+    expect(toFeedPlace(dto)).toMatchObject({ postIds: ["12", "15"], postCount: 2, place: { id: "p-uuid" } });
+  });
+});

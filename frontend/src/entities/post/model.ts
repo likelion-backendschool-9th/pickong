@@ -8,9 +8,18 @@ export interface PostPhoto {
   placeId: string | null;
 }
 
+/** 게시물 작성자 요약 (화면에 아이디 · 프로필 사진 · 지역만 보여 줌) */
+export interface PostAuthor {
+  id: string;
+  username: string;
+  nickname: string;
+  profileImageUrl: string | null;
+  region: string;
+}
+
 export interface Post {
   id: string;
-  author: User;
+  author: PostAuthor;
   photos: PostPhoto[];
   /** 사진들에 연결된 장소 (중복 제거, 사진 순서) */
   places: Place[];

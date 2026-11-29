@@ -1,11 +1,19 @@
 import { toPlace } from "@/entities/place";
 import { toUser } from "@/entities/user";
-import type { FeedPlace, Post, PostComment } from "../model";
-import type { CommentDto, FeedPlaceDto, PostDto } from "./dto";
+import type { FeedPlace, Post, PostAuthor, PostComment } from "../model";
+import type { CommentDto, FeedPlaceDto, PostAuthorDto, PostDto } from "./dto";
+
+export const toPostAuthor = (dto: PostAuthorDto): PostAuthor => ({
+  id: dto.id,
+  username: dto.username,
+  nickname: dto.nickname,
+  profileImageUrl: dto.profileImageUrl,
+  region: dto.region ?? "",
+});
 
 export const toPost = (dto: PostDto): Post => ({
   id: dto.id,
-  author: toUser(dto.author),
+  author: toPostAuthor(dto.author),
   photos: dto.photos.map((p) => ({ url: p.url, placeId: p.placeId })),
   places: dto.places.map(toPlace),
   content: dto.content,
