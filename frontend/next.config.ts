@@ -8,6 +8,11 @@ import type { NextConfig } from "next";
  */
 const apiBaseUrl = process.env.API_BASE_URL ?? "http://localhost:4000";
 const backendUrl = process.env.BACKEND_URL;
+/**
+ * 업로드한 사진의 공개 도메인 (R2 버킷의 공개 주소 호스트). 개발: pub-xxxx.r2.dev, 운영: 버킷에 연결한 도메인
+ * *.r2.dev처럼 넓게 열면 우리 이미지 최적화 서버가 남의 r2.dev 버킷 사진까지 변환해 주므로 정확한 호스트 하나만 허용함
+ */
+const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 
 /**
  * 백엔드에 구현된 API. 백엔드에 새 API가 생기면 여기에 경로를 추가합니다.
@@ -43,6 +48,8 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       { protocol: "https", hostname: "*.kakaocdn.net" },
       { protocol: "https", hostname: "lh3.googleusercontent.com" },
+      // 업로드한 사진 (Cloudflare R2 공개 주소). MEDIA_PUBLIC_HOST 하나만 허용
+      ...(mediaPublicHost ? [{ protocol: "https" as const, hostname: mediaPublicHost }] : []),
     ],
   },
   turbopack: {
