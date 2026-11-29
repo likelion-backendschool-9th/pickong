@@ -19,6 +19,7 @@ export function WriteStep({
   onBack,
   onPublish,
   publishing,
+  progress,
   error,
 }: {
   photos: DraftPhoto[];
@@ -29,6 +30,8 @@ export function WriteStep({
   onBack: () => void;
   onPublish: () => void;
   publishing: boolean;
+  /** 사진 업로드 진행 (올리는 중일 때만) */
+  progress: { done: number; total: number } | null;
   error: unknown;
 }) {
   const [visibilityOpen, setVisibilityOpen] = useState(false);
@@ -72,11 +75,21 @@ export function WriteStep({
         >
           <SelectTrigger id="post-vis" value={visibilityLabel(visibility)} onClick={() => setVisibilityOpen(true)} />
         </Field>
-        {!!error && <Notice tone="danger">{errorMessage(error)}</Notice>}
+        {!!error && (
+          <Notice tone="danger">
+            {errorMessage(error)}
+            {/* 일부 사진만 올라갔으면 다시 누를 때 나머지만 올린다는 걸 알려 줌 */}
+            {progress && progress.done > 0 && progress.done < progress.total && ` (올린 사진 ${progress.done}장은 다시 올리지 않아요)`}
+          </Notice>
+        )}
       </div>
       <BottomCta>
         <Button block onClick={onPublish} loading={publishing}>
-          게시하기
+          {publishing && progress && progress.done < progress.total
+            ? `사진 올리는 중 ${progress.done + 1}/${progress.total}`
+            : error
+              ? "다시 시도"
+              : "게시하기"}
         </Button>
       </BottomCta>
       <VisibilitySheet open={visibilityOpen} value={visibility} onClose={() => setVisibilityOpen(false)} onChange={onVisibility} />

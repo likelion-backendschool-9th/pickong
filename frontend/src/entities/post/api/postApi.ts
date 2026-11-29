@@ -5,10 +5,11 @@ import { toComment, toFeedPlace, toPost } from "./mapper";
 
 export type FeedTab = "following" | "recommended";
 
+/** 게시물 작성 요청. 백엔드 CreateFeedRequest 계약 (사진은 업로드 · 확인을 마친 mediaId, 최대 10장) */
 export interface CreatePostInput {
-  photos: { url: string; placeId: string | null }[];
   content: string;
   visibility: Visibility;
+  mediaFileIds: number[];
 }
 
 export const postApi = {

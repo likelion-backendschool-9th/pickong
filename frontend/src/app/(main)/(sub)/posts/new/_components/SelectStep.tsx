@@ -44,6 +44,7 @@ export function SelectStep({
     const added = [...files].slice(0, MAX - photos.length).map((f, i) => ({
       key: `file-${++seq.current}-${i}`,
       url: URL.createObjectURL(f),
+      file: f,
       place: null,
     }));
     onChange([...photos, ...added]);

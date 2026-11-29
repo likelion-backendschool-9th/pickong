@@ -1,5 +1,6 @@
 import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, userDto } from "../db.ts";
 import { HttpError, notFound, type Route } from "../router.ts";
+import { attachablePhotoUrls } from "./media.ts";
 
 const postOr404 = (id: string) => {
   const post = db.posts.find((p) => p.id === id);
@@ -83,15 +84,25 @@ export const postRoutes: Route[] = [
     path: "/api/v1/feeds",
     delay: 600,
     handler: ({ body }) => {
-      const photos = Array.isArray(body?.photos) ? body.photos : [];
-      if (photos.length === 0) throw new HttpError(400, "NO_PHOTO", "사진을 1장 이상 선택해 주세요.");
-      for (const ph of photos) {
-        if (ph.placeId && !findPlace(ph.placeId)) throw new HttpError(400, "BAD_PLACE", "연결한 장소를 찾을 수 없어요.");
+      // 백엔드 CreateFeedRequest와 같음: 업로드 · 확인을 마친 사진 id(mediaFileIds, 최대 10장)
+      // 확인 순서도 백엔드와 같음: 개수 · null(400) → 중복(400) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
+      const ids: unknown[] = Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : [];
+      if (ids.length > 10 || ids.some((id) => typeof id !== "number")) {
+        throw new HttpError(400, "INVALID_INPUT", "사진은 10장까지 올릴 수 있어요.");
+      }
+      const mediaFileIds = ids as number[];
+      if (new Set(mediaFileIds).size !== mediaFileIds.length) {
+        throw new HttpError(400, "FEED_PHOTO_DUPLICATED", "같은 사진을 두 번 올릴 수 없어요.");
+      }
+      const urls = attachablePhotoUrls(ME_ID, mediaFileIds);
+      if (db.posts.some((p) => p.photos.some((ph) => urls.includes(ph.url)))) {
+        throw new HttpError(409, "FEED_PHOTO_IN_USE", "이미 다른 게시물에 올린 사진이에요. 사진을 새로 올려 주세요.");
       }
       const post = {
         id: nextId("post"),
         authorId: ME_ID,
-        photos: photos.map((ph: { url: string; placeId: string | null }) => ({ url: ph.url, placeId: ph.placeId ?? null })),
+        // 사진별 장소는 백엔드가 아직 받지 않아 비워 둠 (#214)
+        photos: urls.map((url) => ({ url, placeId: null })),
         content: String(body.content ?? ""),
         visibility: body.visibility ?? "PUBLIC",
         likeCount: 0,

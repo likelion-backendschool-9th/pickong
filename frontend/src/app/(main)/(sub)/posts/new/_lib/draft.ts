@@ -2,7 +2,10 @@ import type { Place } from "@/entities/place";
 
 export interface DraftPhoto {
   key: string;
+  /** 화면 미리보기 주소 (기기 사진은 blob:, 예시 사진은 /images/...) */
   url: string;
+  /** 기기에서 고른 원본 파일. 예시 사진은 없음 (게시할 때 url에서 읽음) */
+  file?: File;
   place: Place | null;
 }
 
