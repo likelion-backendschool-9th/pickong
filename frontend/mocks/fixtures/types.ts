@@ -191,8 +191,8 @@ export interface SystemEventRow {
 export type MessageAttachmentRow =
   | { type: "POST"; refId: string }
   | { type: "PLACE"; refId: string }
-  /** 사진: 업로드 API 전까지는 브라우저 임시 URL (새로고침하면 사라짐) */
-  | { type: "IMAGE"; url: string };
+  /** 채팅 사진 (mock media의 사진 id). 주소는 대화방 사진 주소로 내려갑니다 */
+  | { type: "IMAGE"; mediaId: number };
 
 export interface MessageRow {
   id: string;

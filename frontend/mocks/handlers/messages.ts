@@ -1,6 +1,7 @@
 import { canView, db, findPlace, findUser, findUserByName, ME_ID, nextId, placeDto } from "../db.ts";
 import type { ConversationRow, MessageRow, SystemEventRow } from "../fixtures/types.ts";
-import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
+import { HttpError, notFound, RawResponse, redirect, type Route } from "../router.ts";
+import { ensureMessagePhoto, privatePhotoPath } from "./media.ts";
 
 /*
  * DM · 그룹 채팅. 백엔드와 같은 계약입니다 (backend_blueprint 3장 conversation, common_blueprint 5.9).
@@ -32,7 +33,8 @@ const userSummary = (id: string) => {
 /** 공유 카드: 볼 수 없는 게시물(비공개 등)은 post: null */
 function attachmentDto(m: MessageRow) {
   if (!m.attachment) return null;
-  if (m.attachment.type === "IMAGE") return { type: "IMAGE" as const, url: m.attachment.url };
+  // 바뀌지 않는 대화방 사진 주소 (열면 참여자 확인 뒤 저장소로 302, common 5.10)
+  if (m.attachment.type === "IMAGE") return { type: "IMAGE" as const, url: `/api/v1/conversations/${m.conversationId}/messages/${m.id}/image` };
   if (m.attachment.type === "PLACE") {
     const place = findPlace(m.attachment.refId);
     return { type: "PLACE" as const, place: place ? placeDto(place) : null };
@@ -56,7 +58,8 @@ export function messageDto(m: MessageRow) {
     sender: userSummary(m.senderId),
     isMine: m.senderId === ME_ID,
     type: system ? "SYSTEM" : "TEXT",
-    text: system ? null : m.text,
+    // 사진만 보낸 메시지는 백엔드처럼 본문 null
+    text: system || (m.attachment && !m.text) ? null : m.text,
     system: system ? (m.system ?? null) : null,
     attachment: attachmentDto(m),
     createdAt: m.createdAt,
@@ -131,6 +134,17 @@ function resolveUsernames(raw: unknown): string[] {
   return ids;
 }
 
+/** 첨부: 지금은 사진 { type: "IMAGE", mediaId }만. 장소 · 게시물은 400 ATTACHMENT_NOT_SUPPORTED */
+function imageMediaId(raw: unknown): number | null {
+  if (raw == null) return null;
+  const a = raw as { type?: unknown; mediaId?: unknown };
+  if (typeof a.type !== "string" || !a.type) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+  if (a.type !== "IMAGE") throw new HttpError(400, "ATTACHMENT_NOT_SUPPORTED", "아직 장소나 게시물은 보낼 수 없어요.");
+  const id = Number(a.mediaId);
+  if (typeof a.mediaId !== "string" || !Number.isInteger(id) || id <= 0) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+  return id;
+}
+
 /**
  * 메시지 보내기 (STOMP /app/dm.send). 백엔드와 같은 규칙 · 오류 코드입니다.
  * @returns 저장한(또는 이미 있던) 메시지와, 이번에 새로 저장했는지
@@ -138,9 +152,9 @@ function resolveUsernames(raw: unknown): string[] {
 export function sendMessage(body: { conversationId?: unknown; clientMessageId?: unknown; text?: unknown; attachment?: unknown }) {
   const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
   if (!/^[0-9a-f-]{36}$/i.test(clientMessageId)) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
-  if (body.attachment != null) throw new HttpError(400, "ATTACHMENT_NOT_SUPPORTED", "아직 사진이나 장소는 보낼 수 없어요.");
+  const imageId = imageMediaId(body.attachment);
   const text = typeof body.text === "string" ? body.text : "";
-  if (!text.trim()) throw new HttpError(400, "EMPTY_MESSAGE", "메시지를 입력해 주세요.");
+  if (!text.trim() && imageId === null) throw new HttpError(400, "EMPTY_MESSAGE", "메시지를 입력해 주세요.");
   if ([...text].length > MAX_TEXT) throw new HttpError(400, "MESSAGE_TOO_LONG", "메시지는 2,000자까지 보낼 수 있어요.");
   const c = conversationOr404(String(body.conversationId ?? ""));
 
@@ -150,8 +164,22 @@ export function sendMessage(body: { conversationId?: unknown; clientMessageId?: 
     if (m.conversationId !== c.id) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
     return { message: m, created: false };
   }
+  // 다시 보내기는 위에서 끝나므로 여기 오는 사진은 처음 보내는 것
+  if (imageId !== null) {
+    ensureMessagePhoto(ME_ID, imageId);
+    if (db.messages.some((x) => x.attachment?.type === "IMAGE" && x.attachment.mediaId === imageId)) {
+      throw new HttpError(409, "MESSAGE_IMAGE_IN_USE", "이미 보낸 사진이에요. 사진을 새로 올려 주세요.");
+    }
+  }
   const now = new Date().toISOString();
-  const m: MessageRow = { id: String(++messageSeq), conversationId: c.id, senderId: ME_ID, text, attachment: null, createdAt: now };
+  const m: MessageRow = {
+    id: String(++messageSeq),
+    conversationId: c.id,
+    senderId: ME_ID,
+    text: imageId !== null && !text.trim() ? "" : text,
+    attachment: imageId === null ? null : { type: "IMAGE", mediaId: imageId },
+    createdAt: now,
+  };
   db.messages.push(m);
   sentByClientId.set(clientMessageId, m.id);
   c.lastReadAt[ME_ID] = now;
@@ -305,6 +333,20 @@ export const messageRoutes: Route[] = [
     method: "GET",
     path: "/api/v1/conversations/:id/messages",
     handler: ({ params, query }) => messagePage(conversationOr404(params.id).id, query),
+  },
+  {
+    /** 메시지 사진 열기: 참여 중이고 볼 수 있는 메시지면 저장소로 302 (백엔드는 몇 분짜리 서명된 주소) */
+    method: "GET",
+    path: "/api/v1/conversations/:id/messages/:messageId/image",
+    handler: ({ params }) => {
+      const c = conversationOr404(params.id);
+      const m = db.messages.find((x) => x.id === params.messageId && x.conversationId === c.id);
+      const path = m?.attachment?.type === "IMAGE" ? privatePhotoPath(m.attachment.mediaId) : null;
+      if (!path) throw new HttpError(404, "MESSAGE_NOT_FOUND", "메시지를 찾을 수 없어요.");
+      const response = redirect(path);
+      response.headers["Cache-Control"] = "private, max-age=540";
+      return response;
+    },
   },
   {
     /** 읽음: 본문 { lastReadMessageId }는 선택. 없으면 마지막 메시지까지 */
