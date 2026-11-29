@@ -1,5 +1,4 @@
 import { toPlace } from "@/entities/place";
-import { toUser } from "@/entities/user";
 import type { FeedPlace, Post, PostAuthor, PostComment } from "../model";
 import type { CommentDto, FeedPlaceDto, PostAuthorDto, PostDto } from "./dto";
 
@@ -29,7 +28,7 @@ export const toComment = (dto: CommentDto): PostComment => ({
   id: dto.id,
   postId: dto.postId,
   parentId: dto.parentId,
-  author: toUser(dto.author),
+  author: toPostAuthor(dto.author),
   content: dto.content,
   deleted: dto.deleted,
   createdAt: dto.createdAt,

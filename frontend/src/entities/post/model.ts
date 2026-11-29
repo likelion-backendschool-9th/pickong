@@ -1,6 +1,5 @@
 import type { Visibility } from "@/shared/config/visibility";
 import type { Place } from "@/entities/place";
-import type { User } from "@/entities/user";
 
 /** 게시물의 사진 한 장. 사진마다 장소를 하나씩 연결할 수 있습니다 (없을 수도 있음). */
 export interface PostPhoto {
@@ -36,7 +35,7 @@ export interface PostComment {
   id: string;
   postId: string;
   parentId: string | null;
-  author: User;
+  author: PostAuthor;
   content: string | null;
   // 소프트 삭제 여부 — true면 대댓글이 남아있어 "삭제된 댓글입니다"로 표시
   deleted: boolean;
