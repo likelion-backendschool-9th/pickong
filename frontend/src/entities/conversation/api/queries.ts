@@ -55,14 +55,16 @@ export function useLoadOlderMessages(id: string) {
 }
 
 /**
- * 대화방을 보고 있는 동안, 상대가 보낸 마지막 메시지까지 읽음으로 표시합니다(탭이 보일 때만).
+ * 대화방을 보고 있는 동안, 서버에 저장된 마지막 메시지까지 읽음으로 표시합니다(탭이 보일 때만).
  * 조회만으로는 읽음이 되지 않으므로(backend 3장) 따로 보냅니다.
+ * 마지막 메시지가 내 것이어도 보냅니다. 다른 탭 · 기기에서 답했거나 내가 만든 안내 메시지가 마지막이면 그 앞의 상대 메시지가
+ * 안 읽음으로 남기 때문입니다. 서버의 읽음 위치는 뒤로 가지 않아 이미 읽은 위치면 아무것도 바뀌지 않습니다.
  */
 export function useMarkReadWhileVisible(id: string, items: Message[] | undefined) {
   const qc = useQueryClient();
   const marked = useRef<string | null>(null);
   const last = items ? latestServerMessage(items) : null;
-  const lastId = last && !last.isMine ? last.id : null;
+  const lastId = last ? last.id : null;
 
   const mark = useCallback(() => {
     if (!lastId || marked.current === lastId || document.visibilityState !== "visible") return;
