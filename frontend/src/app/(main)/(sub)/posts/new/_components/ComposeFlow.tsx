@@ -2,12 +2,12 @@
 
 import { useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
+import { readImage, uploadPhoto } from "@/entities/media";
 import { useCreatePost, type Post } from "@/entities/post";
 import { usePlan } from "@/entities/plan";
 import type { Visibility } from "@/shared/config/visibility";
-import { readImage, uploadPhoto } from "../_api/mediaApi";
+import { prepareImage } from "@/shared/lib/image";
 import { contentError, type DraftPhoto } from "../_lib/draft";
-import { prepareImage } from "../_lib/image";
 import { publishError, shouldReuploadAfter } from "../_lib/publishError";
 import { uploadPhotosInOrder } from "../_lib/uploadPhotos";
 import { DoneStep } from "./DoneStep";
