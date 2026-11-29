@@ -8,7 +8,7 @@ import { PlaceSearchPanel } from "@/features/place-search";
 import { cn } from "@/shared/lib/cn";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
-import { Photo } from "@/shared/ui/display";
+import { Notice, Photo } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { movePhoto, uniqueDraftPlaces, type DraftPhoto } from "../_lib/draft";
 
@@ -63,6 +63,10 @@ export function LinkStep({
   return (
     <Screen>
       <TopBar title="사진별 장소 연결" onBack={onBack} />
+      {/* 백엔드가 아직 사진별 장소를 저장하지 않음 (#214). 연결해도 사라진다는 걸 미리 알려 줌 */}
+      <div className="px-5 pb-3">
+        <Notice>장소 저장은 준비 중이에요. 지금은 연결해도 게시물에 저장되지 않아요.</Notice>
+      </div>
       <div className="px-5">
         <p className="text-[15px] font-bold">
           사진 {index + 1} / {photos.length}
