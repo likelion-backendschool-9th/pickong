@@ -17,6 +17,7 @@ import {
   type MessageAttachment,
   type OutgoingAttachment,
 } from "@/entities/conversation";
+import { uploadPhoto } from "@/entities/media";
 import { categoryLabel, useSavedPlaces, type Place } from "@/entities/place";
 import { PlaceSearchPanel } from "@/features/place-search";
 import { errorMessage } from "@/shared/api/errors";
@@ -27,6 +28,9 @@ import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Avatar, ErrorState, Photo, Skeleton, Thumb } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
+
+/** 채팅 사진 업로드 (비공개 저장소). 엔티티끼리는 API 함수를 부르지 않아 대화 엔티티에 여기서 넘깁니다 (frontend 5장 ※2) */
+const uploadChatPhoto = (file: Blob) => uploadPhoto(file, "MESSAGE").then((photo) => photo.mediaId);
 
 /**
  * DM 대화방: 날짜별로 묶은 말풍선 + 게시물 · 장소 공유 카드 + 하단 입력창.
@@ -203,7 +207,7 @@ function MessageItem({
 
 /** 보내지 못한 메시지: 같은 clientMessageId로 다시 보내서 서버가 두 번 저장하지 않습니다. */
 function RetryButton({ id, message }: { id: string; message: Message }) {
-  const { retry } = useSendMessage(id);
+  const { retry } = useSendMessage(id, uploadChatPhoto);
   const toast = useToast();
   return (
     <button
@@ -268,7 +272,7 @@ function Composer({ id, disabled }: { id: string; disabled: boolean }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sheet, setSheet] = useState<"menu" | "place" | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const { send } = useSendMessage(id);
+  const { send } = useSendMessage(id, uploadChatPhoto);
   const toast = useToast();
   const { data: saved = [] } = useSavedPlaces();
   const canSend = !disabled && (text.trim().length > 0 || !!draft);

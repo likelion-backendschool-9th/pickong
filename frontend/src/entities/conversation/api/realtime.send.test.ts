@@ -19,8 +19,8 @@ const realtime = vi.hoisted(() => ({
 }));
 vi.mock("@/shared/realtime/connection", () => ({ realtime }));
 
-const uploadPhoto = vi.hoisted(() => vi.fn());
-vi.mock("@/entities/media", () => ({ uploadPhoto }));
+// 업로드는 화면이 넘기는 함수 (엔티티는 media를 import하지 않음)
+const uploadImage = vi.fn<(file: Blob) => Promise<number>>();
 const prepareImage = vi.hoisted(() => vi.fn(async (file: Blob) => file));
 vi.mock("@/shared/lib/image", () => ({ prepareImage }));
 
@@ -57,20 +57,25 @@ describe("사진 보내기", () => {
     qc.setQueryData<MessageThread>(conversationKeys.messages(ROOM), { items: [], olderCursor: null });
     realtime.connected = true;
     realtime.published = [];
-    uploadPhoto.mockReset();
+    uploadImage.mockReset();
     prepareImage.mockClear();
   });
 
   it("보내는 중 말풍선(미리보기) → 줄인 사진을 채팅용으로 올림 → mediaId로 보냄 → 확인되면 서버 주소의 사진으로 바뀜", async () => {
-    uploadPhoto.mockResolvedValue({ mediaId: 77, url: null });
+    uploadImage.mockResolvedValue(77);
     const id = crypto.randomUUID();
 
-    const sent = sendMessage(qc, ROOM, { text: "", attachment: { type: "IMAGE", file }, preview: { type: "IMAGE", url: "blob:preview" } }, id);
+    const sent = sendMessage(
+      qc,
+      ROOM,
+      { text: "", attachment: { type: "IMAGE", file }, preview: { type: "IMAGE", url: "blob:preview" }, uploadImage },
+      id,
+    );
 
     expect(thread(qc).items).toMatchObject([{ status: "sending", attachment: { type: "IMAGE", url: "blob:preview" } }]);
     await flush();
     expect(prepareImage).toHaveBeenCalledWith(file);
-    expect(uploadPhoto).toHaveBeenCalledWith(file, "MESSAGE");
+    expect(uploadImage).toHaveBeenCalledWith(file);
     expect(realtime.published).toEqual([
       {
         destination: "/app/dm.send",
@@ -90,10 +95,10 @@ describe("사진 보내기", () => {
 
   it("업로드가 실패하면 보내지 않고 말풍선을 '실패'로, 그 오류로 거절", async () => {
     const error = new ApiError(503, "MEDIA_STORAGE_UNAVAILABLE", "지금은 사진을 올릴 수 없어요.");
-    uploadPhoto.mockRejectedValue(error);
+    uploadImage.mockRejectedValue(error);
     const id = crypto.randomUUID();
 
-    await expect(sendMessage(qc, ROOM, { text: "사진", attachment: { type: "IMAGE", file } }, id)).rejects.toBe(error);
+    await expect(sendMessage(qc, ROOM, { text: "사진", attachment: { type: "IMAGE", file }, uploadImage }, id)).rejects.toBe(error);
 
     expect(realtime.published).toEqual([]);
     expect(thread(qc).items).toMatchObject([{ status: "failed" }]);
@@ -101,20 +106,20 @@ describe("사진 보내기", () => {
   });
 
   it("업로드 뒤 보내기에 실패하면, 다시 보낼 때 같은 clientMessageId로 이미 올린 사진(mediaId)을 다시 올리지 않고 씀", async () => {
-    uploadPhoto.mockResolvedValue({ mediaId: 77, url: null });
+    uploadImage.mockResolvedValue(77);
     realtime.connected = false;
     const id = crypto.randomUUID();
 
-    await expect(sendMessage(qc, ROOM, { text: "", attachment: { type: "IMAGE", file } }, id)).rejects.toMatchObject({
+    await expect(sendMessage(qc, ROOM, { text: "", attachment: { type: "IMAGE", file }, uploadImage }, id)).rejects.toMatchObject({
       code: "REALTIME_UNAVAILABLE",
     });
-    expect(uploadPhoto).toHaveBeenCalledTimes(1);
+    expect(uploadImage).toHaveBeenCalledTimes(1);
 
     realtime.connected = true;
-    const retried = sendMessage(qc, ROOM, { text: "", attachment: photoToRetry(id) }, id);
+    const retried = sendMessage(qc, ROOM, { text: "", attachment: photoToRetry(id), uploadImage }, id);
     await flush();
 
-    expect(uploadPhoto).toHaveBeenCalledTimes(1);
+    expect(uploadImage).toHaveBeenCalledTimes(1);
     expect(realtime.published.at(-1)?.body.attachment).toEqual({ type: "IMAGE", mediaId: "77" });
     expect(thread(qc).items).toHaveLength(1);
     expect(thread(qc).items[0].status).toBe("sending");
@@ -123,13 +128,44 @@ describe("사진 보내기", () => {
     await expect(retried).resolves.toMatchObject({ id: "900" });
   });
 
+  it("업로드가 응답 없이 60초를 넘기면 보내지 않고 '실패'로 (다시 보내기로 넘어갈 수 있게)", async () => {
+    vi.useFakeTimers();
+    try {
+      uploadImage.mockReturnValue(new Promise<number>(() => {}));
+      const id = crypto.randomUUID();
+
+      const sent = sendMessage(qc, ROOM, { text: "", attachment: { type: "IMAGE", file }, uploadImage }, id);
+      const failed = expect(sent).rejects.toMatchObject({ code: "UPLOAD_TIMEOUT" });
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(thread(qc).items[0].status).toBe("sending");
+      await vi.advanceTimersByTimeAsync(1);
+      await failed;
+
+      expect(realtime.published).toEqual([]);
+      expect(thread(qc).items[0].status).toBe("failed");
+      expect(photoToRetry(id)).toEqual({ type: "IMAGE", file });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("사진인데 업로드 함수를 넘기지 않으면 보내지 않고 거절", async () => {
+    const id = crypto.randomUUID();
+
+    await expect(sendMessage(qc, ROOM, { text: "", attachment: { type: "IMAGE", file } }, id)).rejects.toMatchObject({
+      code: "PHOTO_UPLOAD_UNAVAILABLE",
+    });
+    expect(realtime.published).toEqual([]);
+    expect(thread(qc).items[0].status).toBe("failed");
+  });
+
   it("글만 보내면 업로드 없이 attachment null", async () => {
     const id = crypto.randomUUID();
 
     const sent = sendMessage(qc, ROOM, { text: "안녕" }, id);
     await flush();
 
-    expect(uploadPhoto).not.toHaveBeenCalled();
+    expect(uploadImage).not.toHaveBeenCalled();
     expect(realtime.published[0].body).toEqual({ conversationId: ROOM, clientMessageId: id, text: "안녕", attachment: null });
     handleEvent(qc, { type: "MESSAGE_CREATED", data: confirmed(id, { text: "안녕", attachment: null }) });
     await sent;

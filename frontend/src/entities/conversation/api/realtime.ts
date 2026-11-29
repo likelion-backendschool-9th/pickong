@@ -2,7 +2,6 @@
 
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { uploadPhoto } from "@/entities/media";
 import { ApiError } from "@/shared/api/errors";
 import { prepareImage } from "@/shared/lib/image";
 import { realtime } from "@/shared/realtime/connection";
@@ -27,9 +26,12 @@ const SEND = "/app/dm.send";
 /** 이 시간 안에 서버 확인이 없으면 실패로 표시 (다시 보낼 때는 같은 clientMessageId) */
 const CONFIRM_TIMEOUT_MS = 10_000;
 const CONNECT_TIMEOUT_MS = 5_000;
+/** 사진 준비 · 업로드가 이 시간 안에 끝나지 않으면 실패로 표시 (응답 없이 멈춰도 '다시 보내기'로 넘어가게) */
+const UPLOAD_TIMEOUT_MS = 60_000;
 
 const NOT_CONNECTED = () => new ApiError(0, "REALTIME_UNAVAILABLE", "연결이 끊겼어요. 잠시 후 다시 보내 주세요.");
 const TIMED_OUT = () => new ApiError(0, "MESSAGE_TIMEOUT", "메시지를 보내지 못했어요. 다시 보내 주세요.");
+const UPLOAD_TIMED_OUT = () => new ApiError(0, "UPLOAD_TIMEOUT", "사진을 올리지 못했어요. 다시 보내 주세요.");
 
 interface Pending {
   conversationId: string;
@@ -156,6 +158,26 @@ export interface SendInput {
   attachment?: OutgoingAttachment | null;
   /** 보내는 중 말풍선에 보여 줄 첨부 (사진은 브라우저 임시 주소) */
   preview?: MessageAttachment | null;
+  /** 줄인 사진을 채팅용으로 올리고 사진 id를 돌려주는 함수. 사진을 보낼 때만 필요합니다 */
+  uploadImage?: UploadImage;
+}
+
+/**
+ * 채팅 사진 업로드. 엔티티끼리는 API 함수를 부르지 않으므로(frontend 5장 ※2) 이 엔티티는 media를 import하지 않고,
+ * 위 계층(대화방 화면)이 uploadPhoto(file, "MESSAGE")를 넘겨 조합합니다.
+ */
+export type UploadImage = (file: Blob) => Promise<number>;
+
+/** 사진을 보내는데 업로드 함수를 넘기지 않음 (조합하는 쪽의 실수) */
+const NO_UPLOADER = () => new ApiError(0, "PHOTO_UPLOAD_UNAVAILABLE", "지금은 사진을 보낼 수 없어요.");
+
+/** 제한 시간 안에 끝나지 않으면 그 오류로 거절 */
+function within<T>(work: Promise<T>, ms: number, timedOut: () => ApiError): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(timedOut()), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -174,14 +196,16 @@ export function photoToRetry(clientMessageId: string | undefined): OutgoingAttac
 /** 다시 보낼 사진 파일이 없을 때 (새로고침 뒤 등) */
 export const photoGone = () => new ApiError(0, "PHOTO_GONE", "사진을 다시 골라 보내 주세요.");
 
-/** 보낼 첨부를 STOMP 형식으로: 사진은 줄이고(EXIF 제거) 채팅용으로 올린 뒤 mediaId */
-async function toSendAttachment(clientMessageId: string, attachment: OutgoingAttachment | null | undefined, preview: string | null) {
+/** 보낼 첨부를 STOMP 형식으로: 사진은 줄이고(EXIF 제거) 채팅용으로 올린 뒤 mediaId. 준비 · 업로드는 60초 안에 끝나야 함 */
+async function toSendAttachment(clientMessageId: string, input: SendInput, preview: string | null) {
+  const { attachment, uploadImage } = input;
   if (!attachment) return null;
   if (attachment.type === "PLACE") return { type: "PLACE", placeId: attachment.placeId };
   const photo = outgoingPhotos.get(clientMessageId) ?? { file: attachment.file, mediaId: null, previewUrl: preview };
   outgoingPhotos.set(clientMessageId, photo);
   if (photo.mediaId === null) {
-    photo.mediaId = (await uploadPhoto(await prepareImage(photo.file), "MESSAGE")).mediaId;
+    if (!uploadImage) throw NO_UPLOADER();
+    photo.mediaId = await within(prepareImage(photo.file).then(uploadImage), UPLOAD_TIMEOUT_MS, UPLOAD_TIMED_OUT);
   }
   return { type: "IMAGE", mediaId: String(photo.mediaId) };
 }
@@ -197,7 +221,7 @@ function forgetPhoto(clientMessageId: string) {
  * 메시지를 보냅니다. 보내는 중 말풍선을 먼저 넣고, (사진이면 준비 · 업로드한 뒤) 보내고, 서버 확인이 오면 저장된 메시지를 돌려줍니다.
  * 실패(사진 준비 · 업로드 · 서버 오류 · 시간 초과 · 연결 없음)하면 말풍선을 '실패'로 바꾸고 ApiError로 거절합니다.
  * 다시 보낼 때는 같은 clientMessageId를 넘깁니다(서버가 두 번 저장하지 않고, 이미 올린 사진은 다시 올리지 않음).
- * 확인 대기(10초)는 보낸 뒤부터 셉니다(느린 회선에서 사진 업로드 시간 때문에 실패로 보이지 않게).
+ * 확인 대기(10초)는 보낸 뒤부터 셉니다(느린 회선에서 사진 업로드 시간 때문에 실패로 보이지 않게). 사진 준비 · 업로드는 따로 60초까지 기다립니다.
  */
 export function sendMessage(
   qc: QueryClient,
@@ -250,7 +274,7 @@ export function sendMessage(
       reject: fail,
     });
     const preview = input.preview?.type === "IMAGE" ? input.preview.url : null;
-    toSendAttachment(clientMessageId, input.attachment, preview)
+    toSendAttachment(clientMessageId, input, preview)
       .then(async (attachment) => {
         await realtime.whenConnected(CONNECT_TIMEOUT_MS).catch(() => Promise.reject(NOT_CONNECTED()));
         if (settled) return;

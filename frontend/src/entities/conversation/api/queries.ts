@@ -4,7 +4,7 @@ import { latestServerMessage, mergeMessages } from "../messageList";
 import type { Conversation, Message, MessageAttachment, MessageThread, OutgoingAttachment } from "../model";
 import { conversationApi } from "./conversationApi";
 import { conversationKeys } from "./keys";
-import { photoGone, photoToRetry, sendMessage, type SendInput } from "./realtime";
+import { photoGone, photoToRetry, sendMessage, type SendInput, type UploadImage } from "./realtime";
 
 export { conversationKeys };
 
@@ -88,16 +88,19 @@ export function useMarkReadWhileVisible(id: string, items: Message[] | undefined
   }, [mark]);
 }
 
-/** 메시지 보내기 (STOMP). 실패하면 말풍선이 '실패'로 남고 retry로 같은 clientMessageId로 다시 보냅니다. */
-export function useSendMessage(id: string) {
+/**
+ * 메시지 보내기 (STOMP). 실패하면 말풍선이 '실패'로 남고 retry로 같은 clientMessageId로 다시 보냅니다.
+ * 사진을 보내려면 uploadImage(채팅용 업로드)를 넘깁니다. 조합은 화면에서 합니다(엔티티끼리 API 함수를 부르지 않음).
+ */
+export function useSendMessage(id: string, uploadImage?: UploadImage) {
   const qc = useQueryClient();
   return {
-    send: (input: SendInput) => sendMessage(qc, id, input),
+    send: (input: Omit<SendInput, "uploadImage">) => sendMessage(qc, id, { ...input, uploadImage }),
     retry: (message: Message) => {
       const attachment = toOutgoing(message);
       // 사진 파일이 없으면(새로고침 뒤) 사진 없이 보내지 않고 다시 고르게 합니다
       if (message.attachment?.type === "IMAGE" && !attachment) return Promise.reject(photoGone());
-      return sendMessage(qc, id, { text: message.text, attachment, preview: message.attachment }, message.clientMessageId);
+      return sendMessage(qc, id, { text: message.text, attachment, preview: message.attachment, uploadImage }, message.clientMessageId);
     },
   };
 }
