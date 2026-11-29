@@ -3,6 +3,7 @@ package com.pickong.feed.application.service;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.application.dto.CommentPage;
+import com.pickong.feed.application.dto.CommentSort;
 import com.pickong.feed.application.dto.CreateCommentCommand;
 import com.pickong.feed.application.dto.UpdateCommentCommand;
 import com.pickong.feed.application.port.out.CommentRepository;
@@ -79,7 +80,8 @@ class CommentServiceTest {
     void getComments_성공() {
         given(feedRepository.findById(10L)).willReturn(sampleFeed());
         // given: 댓글 2개 반환 (hasNext = false)
-        given(commentRepository.findByFeedId(10L, null, 11, null, false))
+        // 정렬을 정하지 않으면 오래된순 (#225)
+        given(commentRepository.findByFeedId(10L, null, 11, null, false, CommentSort.OLDEST))
                 .willReturn(List.of(sampleComment(), sampleComment()));
 
         // when
