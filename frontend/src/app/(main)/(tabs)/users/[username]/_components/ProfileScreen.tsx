@@ -17,6 +17,7 @@ import { Chip, Tabs } from "@/shared/ui/controls";
 import { Avatar, Badge, EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { PageHeader, TopBar } from "@/shared/ui/layout";
 import { SideSheet } from "@/shared/ui/SideSheet";
+import { useLoadMore } from "@/shared/lib/useLoadMore";
 import { SettingsMenu } from "../../../../_components/SettingsMenu";
 import {
   matchesVisibility,
@@ -185,10 +186,13 @@ export function ProfileScreen({ username }: { username: string }) {
 }
 
 function PostsTab({ username, isMe, vis }: { username: string; isMe: boolean; vis: VisibilityFilterValue }) {
-  const { data, isPending } = useUserPosts(username);
-  if (isPending) return <Skeleton className="m-5 h-40" />;
-  if (!data?.length) return <EmptyState title="아직 게시물이 없어요" />;
-  const posts = data.filter((p) => matchesVisibility(vis, p.visibility));
+  const query = useUserPosts(username);
+  // 그리드 맨 아래가 보이면 다음 페이지를 불러옴 (피드 목록과 같은 무한 스크롤)
+  const loadMoreRef = useLoadMore(query);
+  const all = query.data?.pages.flatMap((p) => p.items) ?? [];
+  if (query.isPending) return <Skeleton className="m-5 h-40" />;
+  if (!all.length) return <EmptyState title="아직 게시물이 없어요" />;
+  const posts = all.filter((p) => matchesVisibility(vis, p.visibility));
   if (!posts.length) return <EmptyState title={`${visibilityFilterLabel(vis)} 게시물이 없어요`} />;
   return (
     <div className="pt-0.5">
@@ -198,6 +202,8 @@ function PostsTab({ username, isMe, vis }: { username: string; isMe: boolean; vi
         </p>
       )}
       <PostGrid posts={posts} showVisibility={isMe} />
+      <div ref={loadMoreRef} className="h-4" />
+      {query.isFetchingNextPage && <Skeleton className="m-5 h-20" />}
     </div>
   );
 }
@@ -236,9 +242,10 @@ function CollectionsTab({
  * 지도 보기(VisitMap)와 같은 데이터(게시물에 연결된 장소)입니다.
  */
 function VisitList({ user }: { user: User }) {
-  const { data, isPending } = useUserPosts(user.username);
-  if (isPending) return <Skeleton className="m-5 h-40" />;
-  const posts = (data ?? []).filter((p) => p.places.length > 0);
+  const query = useUserPosts(user.username);
+  const loadMoreRef = useLoadMore(query);
+  if (query.isPending) return <Skeleton className="m-5 h-40" />;
+  const posts = (query.data?.pages.flatMap((p) => p.items) ?? []).filter((p) => p.places.length > 0);
   if (!posts.length) {
     return (
       <EmptyState
@@ -260,6 +267,8 @@ function VisitList({ user }: { user: User }) {
           </li>
         ))}
       </ul>
+      <div ref={loadMoreRef} className="h-4" />
+      {query.isFetchingNextPage && <Skeleton className="m-5 h-20" />}
     </div>
   );
 }

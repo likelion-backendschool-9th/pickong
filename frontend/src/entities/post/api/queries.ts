@@ -26,8 +26,14 @@ export const useFeed = (tab: FeedTab, region?: string) =>
 export const useFeedPlaces = (tab: FeedTab, region?: string) =>
   useQuery({ queryKey: postKeys.feedPlaces(tab, region), queryFn: () => postApi.feedPlaces(tab, region) });
 export const usePost = (id: string) => useQuery({ queryKey: postKeys.detail(id), queryFn: () => postApi.get(id) });
+/** 프로필 게시물 탭 · 방문 기록 (무한 스크롤). 캐시 모양이 useFeed와 같아 patchPostInCache가 좋아요 · 북마크를 그대로 반영함 */
 export const useUserPosts = (username: string) =>
-  useQuery({ queryKey: postKeys.byUser(username), queryFn: () => postApi.byUser(username) });
+  useInfiniteQuery({
+    queryKey: postKeys.byUser(username),
+    queryFn: ({ pageParam }) => postApi.byUser(username, pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
 /** 방문 지도: 이 사용자의 게시물에 연결된 장소 (게시물을 올리면 postKeys.all 무효화로 함께 갱신) */
 export const useUserPlaces = (username: string) =>
   useQuery({ queryKey: postKeys.placesByUser(username), queryFn: () => postApi.placesByUser(username) });
