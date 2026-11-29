@@ -1,10 +1,12 @@
 package com.pickong.conversation.application.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,8 +28,12 @@ import com.pickong.conversation.application.port.out.MessagePushPort;
 import com.pickong.conversation.domain.ConversationErrorCode;
 import com.pickong.conversation.domain.model.Conversation;
 import com.pickong.conversation.domain.model.ConversationMember;
+import com.pickong.conversation.domain.model.Message;
+import com.pickong.conversation.domain.vo.AttachmentType;
 import com.pickong.conversation.domain.vo.ConversationType;
 import com.pickong.conversation.domain.vo.MessageType;
+import com.pickong.media.application.port.in.MediaAttachmentUseCase;
+import com.pickong.media.domain.MediaErrorCode;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -36,6 +42,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class MessageServiceTest {
 
@@ -49,7 +56,8 @@ class MessageServiceTest {
     private final MessagePersistencePort messages = mock(MessagePersistencePort.class);
     private final ConversationQueryPort queries = mock(ConversationQueryPort.class);
     private final MessagePushPort push = mock(MessagePushPort.class);
-    private final MessageService service = new MessageService(conversations, messages, queries, push,
+    private final MediaAttachmentUseCase media = mock(MediaAttachmentUseCase.class);
+    private final MessageService service = new MessageService(conversations, messages, queries, push, media,
             Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
 
     @Test
@@ -78,7 +86,7 @@ class MessageServiceTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenReturn(NOW.toInstant());
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
-        MessageService withClock = new MessageService(conversations, messages, queries, push, clock);
+        MessageService withClock = new MessageService(conversations, messages, queries, push, media, clock);
         direct(member(10, ME, null), member(11, PARTNER, null));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
         when(messages.save(any())).thenReturn(900L);
@@ -146,6 +154,71 @@ class MessageServiceTest {
                 .isEqualTo(ConversationErrorCode.CONVERSATION_NOT_FOUND);
         verify(messages, never()).save(any());
         verifyNoInteractions(push);
+    }
+
+    @Test
+    @DisplayName("사진: 대화방 잠금 → media 확인(채팅용 · 내 사진 · 확인 끝) → 이미 보낸 사진인지 → 사진과 함께 저장, 글이 비면 본문 없이")
+    void sendImage() {
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(messages.save(any())).thenReturn(900L);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent(900)));
+
+        service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "  ", 77L));
+
+        var order = inOrder(conversations, media, messages);
+        order.verify(conversations).findByIdForUpdate(CONVERSATION);
+        order.verify(media).ensureAttachableToMessage(ME, 77L);
+        order.verify(messages).existsByImageMediaId(77L);
+        ArgumentCaptor<Message> saved = ArgumentCaptor.forClass(Message.class);
+        order.verify(messages).save(saved.capture());
+        assertThat(saved.getValue().getAttachmentType()).isEqualTo(AttachmentType.IMAGE);
+        assertThat(saved.getValue().getAttachmentMediaId()).isEqualTo(77L);
+        assertThat(saved.getValue().getContent()).isNull();
+    }
+
+    @Test
+    @DisplayName("다른 메시지에 이미 보낸 사진은 409 MESSAGE_IMAGE_IN_USE, 저장 · 전달 없음")
+    void imageAlreadyUsed() {
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(messages.existsByImageMediaId(77L)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "사진", 77L)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ConversationErrorCode.MESSAGE_IMAGE_IN_USE);
+        verify(messages, never()).save(any());
+        verifyNoInteractions(push);
+    }
+
+    @Test
+    @DisplayName("media가 거절한 사진(게시물용 · 남의 사진 등)은 그 오류 그대로, 저장 없음")
+    void imageRejectedByMedia() {
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        doThrow(new BusinessException(MediaErrorCode.MEDIA_PURPOSE_MISMATCH)).when(media).ensureAttachableToMessage(ME, 77L);
+
+        assertThatThrownBy(() -> service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, null, 77L)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+        verify(messages, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("사진 메시지를 같은 clientMessageId로 다시 보내면 사진 확인 없이 기존 메시지로 다시 확인 (이미 보낸 사진이라 409가 나면 안 됨)")
+    void duplicateImageIsResentWithoutCheck() {
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.of(new StoredMessage(900, CONVERSATION)));
+        SentMessage sent = sent(900);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent));
+
+        service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, null, 77L));
+
+        verify(push).resendToSender(sent);
+        verifyNoInteractions(media);
+        verify(messages, never()).existsByImageMediaId(anyLong());
     }
 
     @Test

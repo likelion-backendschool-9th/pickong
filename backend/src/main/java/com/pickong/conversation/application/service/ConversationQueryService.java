@@ -3,6 +3,7 @@ package com.pickong.conversation.application.service;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import com.pickong.conversation.application.dto.ConversationSummaryResult;
+import com.pickong.conversation.application.dto.MessageImageLink;
 import com.pickong.conversation.application.dto.MessagePageQuery;
 import com.pickong.conversation.application.dto.MessagePageResult;
 import com.pickong.conversation.application.dto.MessageResult;
@@ -12,6 +13,8 @@ import com.pickong.conversation.application.port.out.ConversationQueryPort;
 import com.pickong.conversation.domain.ConversationErrorCode;
 import com.pickong.conversation.domain.model.Conversation;
 import com.pickong.conversation.domain.model.ConversationMember;
+import com.pickong.media.application.dto.PrivateMediaLink;
+import com.pickong.media.application.port.in.MediaDownloadUseCase;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,10 +28,13 @@ public class ConversationQueryService implements ConversationQueryUseCase {
 
     private final ConversationPersistencePort conversations;
     private final ConversationQueryPort queries;
+    private final MediaDownloadUseCase media;
 
-    public ConversationQueryService(ConversationPersistencePort conversations, ConversationQueryPort queries) {
+    public ConversationQueryService(ConversationPersistencePort conversations, ConversationQueryPort queries,
+                                    MediaDownloadUseCase media) {
         this.conversations = conversations;
         this.queries = queries;
+        this.media = media;
     }
 
     @Override
@@ -73,6 +79,21 @@ public class ConversationQueryService implements ConversationQueryUseCase {
         List<MessageResult> items = new ArrayList<>(hasMore ? rows.subList(0, size) : rows);
         Collections.reverse(items);
         return new MessagePageResult(List.copyOf(items), hasMore ? items.getFirst().id() : null);
+    }
+
+    /**
+     * 참여 확인 → 내역과 같은 기준으로 보이는 메시지인지 · 사진이 있는지 → media가 서명된 주소를 만듦.
+     * 나간 사람 · 참여하지 않은 사람은 새 주소를 받을 수 없고, 이미 받은 주소는 서명 시간 안에 만료됩니다.
+     */
+    @Override
+    public MessageImageLink imageUrl(long userId, long conversationId, long messageId) {
+        Conversation conversation = conversations.findById(conversationId)
+                .orElseThrow(() -> new BusinessException(ConversationErrorCode.CONVERSATION_NOT_FOUND));
+        OffsetDateTime visibleFrom = conversation.visibleFrom(conversation.ensureActiveMember(userId));
+        long mediaId = queries.findImageMediaId(conversationId, messageId, visibleFrom)
+                .orElseThrow(() -> new BusinessException(ConversationErrorCode.MESSAGE_NOT_FOUND));
+        PrivateMediaLink link = media.privateDownloadUrl(mediaId);
+        return new MessageImageLink(link.url(), link.validFor());
     }
 
     @Override

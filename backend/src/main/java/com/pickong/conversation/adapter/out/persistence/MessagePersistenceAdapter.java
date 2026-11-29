@@ -1,17 +1,23 @@
 package com.pickong.conversation.adapter.out.persistence;
 
+import com.pickong.common.error.BusinessException;
 import com.pickong.conversation.adapter.out.persistence.entity.MessageJpaEntity;
 import com.pickong.conversation.adapter.out.persistence.repository.MessageJpaRepository;
 import com.pickong.conversation.application.port.out.MessagePersistencePort;
+import com.pickong.conversation.domain.ConversationErrorCode;
 import com.pickong.conversation.domain.model.Message;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class MessagePersistenceAdapter implements MessagePersistencePort {
+
+    /** 사진 한 장은 메시지 하나에만 (V28) */
+    private static final String ATTACHMENT_MEDIA_UNIQUE = "uk_messages_attachment_media";
 
     private final MessageJpaRepository messages;
     private final JsonMapper json;
@@ -36,11 +42,27 @@ public class MessagePersistenceAdapter implements MessagePersistencePort {
                 : messages.existsVisible(conversationId, messageId, visibleFrom);
     }
 
-    /** 안내 메시지는 SystemEvent를 JSON으로 저장합니다(system_payload). */
+    @Override
+    public boolean existsByImageMediaId(long mediaId) {
+        return messages.existsByAttachmentMediaId(mediaId);
+    }
+
+    /**
+     * 안내 메시지는 SystemEvent를 JSON으로 저장합니다(system_payload).
+     * 바로 flush해서, 이미 다른 메시지에 쓴 사진이면 UNIQUE 위반을 여기서 409 MESSAGE_IMAGE_IN_USE로 바꿉니다
+     * (보통은 사진 행 잠금 뒤의 확인이 먼저 막고, 이것은 그 확인을 지나친 경우의 마지막 방어). 다른 위반은 그대로 둡니다.
+     */
     @Override
     public long save(Message message) {
         String payload = message.getSystemEvent() == null ? null : json.writeValueAsString(message.getSystemEvent());
-        return messages.save(MessageJpaEntity.from(message, payload)).getId();
+        try {
+            return messages.saveAndFlush(MessageJpaEntity.from(message, payload)).getId();
+        } catch (DataIntegrityViolationException e) {
+            if (String.valueOf(e.getMostSpecificCause().getMessage()).contains(ATTACHMENT_MEDIA_UNIQUE)) {
+                throw new BusinessException(ConversationErrorCode.MESSAGE_IMAGE_IN_USE);
+            }
+            throw e;
+        }
     }
 
     @Override

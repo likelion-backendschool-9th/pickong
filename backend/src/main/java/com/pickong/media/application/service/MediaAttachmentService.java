@@ -5,6 +5,7 @@ import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.media.application.port.out.MediaPersistencePort;
 import com.pickong.media.domain.MediaErrorCode;
 import com.pickong.media.domain.model.MediaFile;
+import com.pickong.media.domain.vo.MediaPurpose;
 import java.util.Collection;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -24,10 +25,21 @@ public class MediaAttachmentService implements MediaAttachmentUseCase {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void ensureAttachable(Long userId, Collection<Long> mediaIds) {
+        ensure(userId, mediaIds, MediaPurpose.FEED);
+    }
+
+    // 메시지 저장까지 잠금을 유지함 (같은 사진으로 두 메시지를 동시에 보내면 뒤 요청이 기다렸다가 conversation의 '이미 보낸 사진'에 걸림)
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void ensureAttachableToMessage(Long userId, Long mediaId) {
+        ensure(userId, List.of(mediaId), MediaPurpose.MESSAGE);
+    }
+
+    // 1. 잠그고 읽기 → 2. 하나라도 없으면 404 → 3. 전체 소유자(404) → 4. 전체 상태(실패 409, 확인 전 400) → 5. 전체 용도(400)
+    private void ensure(Long userId, Collection<Long> mediaIds, MediaPurpose purpose) {
         if (mediaIds.isEmpty()) {
             return;
         }
-        // 1. 잠그고 읽기 → 2. 하나라도 없으면 404 → 3. 전체 소유자(404) → 4. 전체 상태(실패 409, 확인 전 400)
         List<MediaFile> found = mediaPersistencePort.findAllByIdsForUpdate(mediaIds);
         if (found.size() != mediaIds.stream().distinct().count()) {
             throw new BusinessException(MediaErrorCode.MEDIA_NOT_FOUND);
@@ -46,6 +58,10 @@ public class MediaAttachmentService implements MediaAttachmentUseCase {
             if (!media.isConfirmed()) {
                 throw new BusinessException(MediaErrorCode.MEDIA_NOT_UPLOADED);
             }
+        }
+        // 내 사진이고 확인이 끝났는데 용도가 다르면 (저장소가 달라 연결할 수 없음)
+        for (MediaFile media : found) {
+            media.ensurePurpose(purpose);
         }
     }
 }

@@ -21,7 +21,8 @@ public record DmEventPayload(String type, Object data) {
         Sender sender = new Sender(m.sender().publicId(), m.sender().username(),
                 m.sender().name() != null ? m.sender().name() : m.sender().username(), m.sender().profileImageUrl());
         return new DmEventPayload(MESSAGE_CREATED, new MessageCreated(String.valueOf(m.id()), String.valueOf(m.conversationId()),
-                m.sender().publicId(), sender, mine, m.type(), m.text(), m.system(), null, m.createdAt(),
+                m.sender().publicId(), sender, mine, m.type(), m.text(), m.system(),
+                m.imagePath() == null ? null : new Attachment(m.attachment().name(), m.imagePath()), m.createdAt(),
                 clientMessageId.toString()));
     }
 
@@ -38,14 +39,18 @@ public record DmEventPayload(String type, Object data) {
     /**
      * 메시지 목록 API의 MessageDto와 같은 형식 + clientMessageId (보낸 사람의 '보내는 중' 말풍선과 짝짓기)
      *
-     * @param attachment 첨부를 만들 때까지 항상 null
+     * @param attachment 첨부. 없으면 null. 사진은 메시지 목록 API와 같은 {@code {type: "IMAGE", url}} (common 5.10)
      */
     public record MessageCreated(String id, String conversationId, UUID senderId, Sender sender, boolean isMine,
-                                 MessageType type, String text, SystemEvent system, Object attachment,
+                                 MessageType type, String text, SystemEvent system, Attachment attachment,
                                  OffsetDateTime createdAt, String clientMessageId) {
     }
 
     public record Sender(UUID id, String username, String nickname, String profileImageUrl) {
+    }
+
+    /** 사진 { type: "IMAGE", url: 바뀌지 않는 우리 API 주소 } */
+    public record Attachment(String type, String url) {
     }
 
     /** @param userId 읽은 회원의 공개 id */

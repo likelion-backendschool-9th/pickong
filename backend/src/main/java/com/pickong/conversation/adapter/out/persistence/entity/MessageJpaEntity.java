@@ -17,7 +17,8 @@ import lombok.NoArgsConstructor;
 
 /**
  * messages 테이블 JPA 엔티티.
- * 대화방 메시지를 저장한다. TEXT는 content, SYSTEM(그룹 안내)은 system_payload(JSON)를 쓴다. 첨부는 아직 없다.
+ * 대화방 메시지를 저장한다. TEXT는 content(사진이 있으면 선택), SYSTEM(그룹 안내)은 system_payload(JSON)를 쓴다.
+ * 첨부는 attachment_type · attachment_media_id (V28, 지금은 사진만).
  */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -51,6 +52,14 @@ public class MessageJpaEntity {
     @Column(name = "system_payload", columnDefinition = "jsonb")
     private String systemPayload;
 
+    /** 첨부 종류: IMAGE. 없으면 null */
+    @Column(name = "attachment_type", length = 20)
+    private String attachmentType;
+
+    /** 사진 첨부의 media_files.id. UNIQUE (사진 한 장은 메시지 하나에만) */
+    @Column(name = "attachment_media_id")
+    private Long attachmentMediaId;
+
     @Column(name = "deleted_at")
     private OffsetDateTime deletedAt;
 
@@ -70,6 +79,8 @@ public class MessageJpaEntity {
         entity.type = message.getType().name();
         entity.content = message.getContent();
         entity.systemPayload = systemPayload;
+        entity.attachmentType = message.getAttachmentType() == null ? null : message.getAttachmentType().name();
+        entity.attachmentMediaId = message.getAttachmentMediaId();
         entity.createdAt = message.getCreatedAt();
         return entity;
     }

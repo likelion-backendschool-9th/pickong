@@ -1,6 +1,8 @@
 package com.pickong.conversation.adapter.in.web;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -9,12 +11,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
+import com.pickong.conversation.application.port.out.MessagePersistencePort;
+import com.pickong.conversation.domain.ConversationErrorCode;
+import com.pickong.conversation.domain.model.Message;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -48,6 +54,9 @@ class ConversationIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    MessagePersistencePort messagePersistence;
 
     private long me;
     private String myName;
@@ -280,6 +289,60 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("사진 재사용 마지막 방어: 앱의 확인을 지나쳐 같은 사진으로 저장해도 DB UNIQUE가 막고 409 MESSAGE_IMAGE_IN_USE로 바뀜")
+    void imageUniqueTranslated() throws Exception {
+        long conversation = Long.parseLong(openId(me, jiminName, 201));
+        long media = insertMedia(jimin);
+        insertImageMessage(conversation, jimin, media);
+        Message again = Message.write(conversation, jimin, UUID.randomUUID(), "", media, OffsetDateTime.now());
+
+        assertThatThrownBy(() -> messagePersistence.save(again))
+                .extracting("errorCode").isEqualTo(ConversationErrorCode.MESSAGE_IMAGE_IN_USE);
+    }
+
+    @Test
+    @DisplayName("사진 메시지: 내역 · 마지막 메시지에 고정 주소 첨부, 주소를 열면 302로 서명된 비공개 저장소 주소(9분 캐시, private)")
+    void imageMessage() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long conversation = Long.parseLong(id);
+        long media = insertMedia(jimin);
+        long photo = insertImageMessage(conversation, jimin, media);
+        String path = "/api/v1/conversations/" + id + "/messages/" + photo + "/image";
+
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].text").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].attachment.type").value("IMAGE"))
+                .andExpect(jsonPath("$.items[0].attachment.url").value(path));
+        detail(me, id).andExpect(jsonPath("$.lastMessage.attachment.url").value(path));
+
+        image(me, id, photo)
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", containsString("/messages/")))
+                .andExpect(header().string("Location", containsString("X-Amz-Signature=")))
+                .andExpect(header().string("Location", containsString("X-Amz-Expires=600")))
+                .andExpect(header().string("Cache-Control", "max-age=540, private"));
+        // 보낸 사람도 같은 방식으로 봄
+        image(jimin, id, photo).andExpect(status().isFound());
+    }
+
+    @Test
+    @DisplayName("사진 열기 거절: 참여하지 않은 사람 · 나간 사람 404 CONVERSATION_NOT_FOUND, 사진이 없거나 다른 대화방의 메시지 404 MESSAGE_NOT_FOUND")
+    void imageAccess() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long conversation = Long.parseLong(id);
+        long photo = insertImageMessage(conversation, jimin, insertMedia(jimin));
+        long text = insertMessage(conversation, jimin, "글만");
+        String other = openId(me, minsuName, 201);
+
+        image(minsu, id, photo).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CONVERSATION_NOT_FOUND"));
+        image(me, id, text).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("MESSAGE_NOT_FOUND"));
+        image(me, other, photo).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("MESSAGE_NOT_FOUND"));
+
+        leave(me, id).andExpect(status().isNoContent());
+        image(me, id, photo).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CONVERSATION_NOT_FOUND"));
+    }
+
+    @Test
     @DisplayName("읽음 입력 오류: 다른 대화방의 메시지는 404 MESSAGE_NOT_FOUND, 숫자가 아니면 400")
     void markReadInvalid() throws Exception {
         String withJimin = openId(me, jiminName, 201);
@@ -382,6 +445,11 @@ class ConversationIntegrationTest {
         return mvc.perform(request);
     }
 
+    private ResultActions image(long userId, String id, long messageId) throws Exception {
+        return mvc.perform(get("/api/v1/conversations/" + id + "/messages/" + messageId + "/image").servletPath("/api/v1")
+                .with(authentication(member(userId))));
+    }
+
     private ResultActions leave(long userId, String id) throws Exception {
         return mvc.perform(delete("/api/v1/conversations/" + id + "/members/me").servletPath("/api/v1")
                 .with(authentication(member(userId))).with(csrf()));
@@ -414,6 +482,24 @@ class ConversationIntegrationTest {
                 INSERT INTO messages (conversation_id, sender_id, client_message_id, content, created_at)
                 VALUES (?, ?, gen_random_uuid(), ?, ?) RETURNING id
                 """, Long.class, conversationId, senderId, content, createdAt);
+    }
+
+    /** 업로드 확인까지 끝난 채팅 사진 기록 */
+    private long insertMedia(long userId) {
+        return jdbc.queryForObject("""
+                INSERT INTO media_files (user_id, status, purpose, storage_key, mime_type, size_bytes)
+                VALUES (?, 'UPLOADED', 'MESSAGE', ?, 'image/webp', 1024) RETURNING id
+                """, Long.class, userId, "messages/" + UUID.randomUUID() + ".webp");
+    }
+
+    /** 글 없이 사진만 보낸 메시지 */
+    private long insertImageMessage(long conversationId, long senderId, long mediaId) {
+        OffsetDateTime createdAt = OffsetDateTime.now().plusSeconds(++messageSeq);
+        return jdbc.queryForObject("""
+                INSERT INTO messages (conversation_id, sender_id, client_message_id, content, attachment_type,
+                                      attachment_media_id, created_at)
+                VALUES (?, ?, gen_random_uuid(), NULL, 'IMAGE', ?, ?) RETURNING id
+                """, Long.class, conversationId, senderId, mediaId, createdAt);
     }
 
     private static UsernamePasswordAuthenticationToken member(long userId) {

@@ -99,11 +99,19 @@ pickong:
       account-id: ${R2_ACCOUNT_ID:not-configured}
       access-key-id: ${R2_ACCESS_KEY_ID:not-configured}
       secret-access-key: ${R2_SECRET_ACCESS_KEY:not-configured}
-      bucket: ${R2_BUCKET:not-configured}
-      # 사진을 보여 줄 공개 주소. 로컬은 r2.dev 주소, 운영은 버킷에 연결한 도메인
-      public-base-url: ${R2_PUBLIC_BASE_URL:not-configured}
       # 업로드용 Presigned URL 유효 시간. 길수록 URL이 유출됐을 때 같은 key를 덮어쓸 수 있는 시간이 늘어남
       upload-url-ttl: 5m
+      # 버킷 · 공개 주소 · 서명 시간은 사진 용도마다 따로 둠 (공개 · 비공개 여부는 용도가 정함: MediaPurpose)
+      # download-url-ttl: 비공개 사진을 보는 Presigned GET URL 유효 시간. 이미 받은 주소는 이 시간 안에 만료됨
+      feed:
+        bucket: ${R2_BUCKET:not-configured}
+        # 사진을 보여 줄 공개 주소. 로컬은 r2.dev 주소, 운영은 버킷에 연결한 도메인 (게시물이 비공개 사진이 되면 쓰지 않음)
+        public-base-url: ${R2_PUBLIC_BASE_URL:not-configured}
+        download-url-ttl: 1h
+      message:
+        # 채팅 사진 버킷. 공개 주소(r2.dev · 도메인)를 켜지 않은 버킷이어야 함
+        bucket: ${R2_MESSAGE_BUCKET:not-configured}
+        download-url-ttl: 10m
 
 server:
   port: 8080

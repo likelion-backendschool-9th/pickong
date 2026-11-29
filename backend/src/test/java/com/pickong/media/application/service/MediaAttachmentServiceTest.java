@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.pickong.common.error.BusinessException;
 import com.pickong.media.domain.MediaErrorCode;
 import com.pickong.media.domain.model.MediaFile;
+import com.pickong.media.domain.vo.MediaPurpose;
 import com.pickong.media.domain.vo.MediaStatus;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,40 @@ class MediaAttachmentServiceTest {
 
     private long media(long owner, MediaStatus status) {
         return persistence.save(MediaFile.builder().userId(owner).status(status).build()).getId();
+    }
+
+    private long media(long owner, MediaStatus status, MediaPurpose purpose) {
+        return persistence.save(MediaFile.builder().userId(owner).status(status).purpose(purpose).build()).getId();
+    }
+
+    @Test
+    void 채팅용_사진은_게시물에_붙일_수_없음_400() {
+        long chat = media(ME, MediaStatus.UPLOADED, MediaPurpose.MESSAGE);
+
+        assertThatThrownBy(() -> service.ensureAttachable(ME, List.of(chat)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+    }
+
+    @Test
+    void 메시지에는_내_채팅용_사진만_통과() {
+        long chat = media(ME, MediaStatus.UPLOADED, MediaPurpose.MESSAGE);
+        long feed = media(ME, MediaStatus.UPLOADED, MediaPurpose.FEED);
+
+        assertThatCode(() -> service.ensureAttachableToMessage(ME, chat)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> service.ensureAttachableToMessage(ME, feed))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+    }
+
+    @Test
+    void 메시지_사진도_남의_사진이면_용도와_관계없이_404_확인_전이면_400() {
+        long others = media(OTHER, MediaStatus.UPLOADED, MediaPurpose.FEED);
+        long pending = media(ME, MediaStatus.PENDING, MediaPurpose.MESSAGE);
+
+        assertThatThrownBy(() -> service.ensureAttachableToMessage(ME, others))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+        assertThatThrownBy(() -> service.ensureAttachableToMessage(ME, pending))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_UPLOADED);
     }
 
     @Test

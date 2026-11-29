@@ -88,6 +88,9 @@ class DmStompIntegrationTest {
         });
         client.stop();
         users.forEach(id -> {
+            // 사진을 붙인 메시지가 사진 기록을 RESTRICT로 붙잡고 있어 메시지 → 사진 순서로 지웁니다
+            jdbc.update("DELETE FROM messages WHERE sender_id = ?", id);
+            jdbc.update("DELETE FROM media_files WHERE user_id = ?", id);
             jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         });
@@ -159,15 +162,72 @@ class DmStompIntegrationTest {
         me.session.send("/app/dm.send", sendBody(conversation, UUID.randomUUID().toString(), "   "));
         assertThat(me.nextError()).containsEntry("code", "EMPTY_MESSAGE");
 
-        Map<String, Object> withAttachment = sendBody(conversation, UUID.randomUUID().toString(), "사진");
-        withAttachment.put("attachment", Map.of("type", "IMAGE", "url", "https://img"));
-        me.session.send("/app/dm.send", withAttachment);
+        Map<String, Object> place = sendBody(conversation, UUID.randomUUID().toString(), "장소");
+        place.put("attachment", Map.of("type", "PLACE", "placeId", "p1"));
+        me.session.send("/app/dm.send", place);
         assertThat(me.nextError()).containsEntry("code", "ATTACHMENT_NOT_SUPPORTED");
+
+        Map<String, Object> noMediaId = sendBody(conversation, UUID.randomUUID().toString(), "사진");
+        noMediaId.put("attachment", Map.of("type", "IMAGE", "url", "https://img"));
+        me.session.send("/app/dm.send", noMediaId);
+        assertThat(me.nextError()).containsEntry("code", "INVALID_INPUT");
+
+        me.session.send("/app/dm.send", imageBody(conversation, UUID.randomUUID().toString(), null, 999_999_999L));
+        assertThat(me.nextError()).containsEntry("status", 404).containsEntry("code", "MEDIA_NOT_FOUND");
 
         me.session.send("/app/dm.send", sendBody(conversation, "not-a-uuid", "안녕"));
         assertThat(me.nextError()).containsEntry("code", "INVALID_INPUT").containsEntry("clientMessageId", "not-a-uuid");
 
         assertThat(me.session.isConnected()).isTrue();
+        assertThat(countMessages()).isZero();
+    }
+
+    @Test
+    @DisplayName("사진: 글 없이 보내면 본문 없이 저장되고, 모두 같은 고정 주소(/api/v1/…/image)의 사진 첨부로 받는다")
+    void sendImage() throws Exception {
+        long media = insertMedia(a, "MESSAGE");
+        Client me = connect(a);
+        Client partner = connect(b);
+        String clientMessageId = UUID.randomUUID().toString();
+
+        me.session.send("/app/dm.send", imageBody(conversation, clientMessageId, "", media));
+
+        Map<String, Object> data = data(partner.nextEvent());
+        String id = (String) data.get("id");
+        assertThat(data.get("text")).isNull();
+        assertThat(data.get("attachment")).isEqualTo(Map.of("type", "IMAGE",
+                "url", "/api/v1/conversations/" + conversation + "/messages/" + id + "/image"));
+        assertThat(data(me.nextEvent()).get("attachment")).isEqualTo(data.get("attachment"));
+        assertThat(jdbc.queryForObject("SELECT attachment_media_id FROM messages WHERE id = ?", Long.class, Long.parseLong(id)))
+                .isEqualTo(media);
+        me.drainEvents();
+
+        // 같은 clientMessageId로 다시 보내면 사진 확인 없이 같은 메시지로 다시 확인
+        me.session.send("/app/dm.send", imageBody(conversation, clientMessageId, "", media));
+        assertThat(data(me.nextEvent()).get("id")).isEqualTo(id);
+        me.drainEvents();
+
+        // 새 메시지에 같은 사진을 쓰면 409
+        String again = UUID.randomUUID().toString();
+        me.session.send("/app/dm.send", imageBody(conversation, again, "또", media));
+        assertThat(me.nextError()).containsEntry("status", 409).containsEntry("code", "MESSAGE_IMAGE_IN_USE")
+                .containsEntry("clientMessageId", again);
+        assertThat(countMessages()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("사진 확인: 게시물용 사진 400 MEDIA_PURPOSE_MISMATCH, 남의 사진 404 MEDIA_NOT_FOUND, 저장 없음")
+    void imageRules() throws Exception {
+        long feedPhoto = insertMedia(a, "FEED");
+        long partnersPhoto = insertMedia(b, "MESSAGE");
+        Client me = connect(a);
+
+        me.session.send("/app/dm.send", imageBody(conversation, UUID.randomUUID().toString(), "사진", feedPhoto));
+        assertThat(me.nextError()).containsEntry("status", 400).containsEntry("code", "MEDIA_PURPOSE_MISMATCH");
+
+        me.session.send("/app/dm.send", imageBody(conversation, UUID.randomUUID().toString(), "사진", partnersPhoto));
+        assertThat(me.nextError()).containsEntry("status", 404).containsEntry("code", "MEDIA_NOT_FOUND");
+
         assertThat(countMessages()).isZero();
     }
 
@@ -301,6 +361,21 @@ class DmStompIntegrationTest {
         body.put("text", text);
         body.put("attachment", null);
         return body;
+    }
+
+    private static Map<String, Object> imageBody(long conversationId, String clientMessageId, String text, long mediaId) {
+        Map<String, Object> body = sendBody(conversationId, clientMessageId, text);
+        body.put("attachment", Map.of("type", "IMAGE", "mediaId", String.valueOf(mediaId)));
+        return body;
+    }
+
+    /** 업로드 확인까지 끝난 사진 기록 (purpose: FEED · MESSAGE) */
+    private long insertMedia(long userId, String purpose) {
+        String prefix = "MESSAGE".equals(purpose) ? "messages/" : "feeds/";
+        return jdbc.queryForObject("""
+                INSERT INTO media_files (user_id, status, purpose, storage_key, mime_type, size_bytes)
+                VALUES (?, 'UPLOADED', ?, ?, 'image/webp', 1024) RETURNING id
+                """, Long.class, userId, purpose, prefix + UUID.randomUUID() + ".webp");
     }
 
     private record Client(StompSession session, ErrorCapturingHandler handler,

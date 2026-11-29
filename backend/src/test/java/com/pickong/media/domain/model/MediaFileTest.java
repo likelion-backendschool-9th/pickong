@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.media.domain.MediaErrorCode;
+import com.pickong.media.domain.vo.MediaAccess;
+import com.pickong.media.domain.vo.MediaPurpose;
 import com.pickong.media.domain.vo.MediaStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +30,44 @@ class MediaFileTest {
         assertThat(media.getMimeType()).isEqualTo(contentType.trim().toLowerCase());
         assertThat(media.getSizeBytes()).isEqualTo(1024);
         assertThat(media.getStorageKey()).matches("feeds/[0-9a-f-]{36}\\." + extension);
+    }
+
+    @Test
+    @DisplayName("용도: 기본은 게시물(FEED, 공개 저장소 feeds/), 채팅(MESSAGE)은 비공개 저장소 messages/")
+    void purposeDecidesStorage() {
+        MediaFile feed = MediaFile.issue(USER_ID, "image/jpeg", 1024);
+        MediaFile chat = MediaFile.issue(USER_ID, "image/webp", 1024, MediaPurpose.MESSAGE);
+
+        assertThat(feed.getPurpose()).isEqualTo(MediaPurpose.FEED);
+        assertThat(feed.access()).isEqualTo(MediaAccess.PUBLIC);
+        assertThat(chat.getPurpose()).isEqualTo(MediaPurpose.MESSAGE);
+        assertThat(chat.access()).isEqualTo(MediaAccess.PRIVATE);
+        assertThat(chat.getStorageKey()).matches("messages/[0-9a-f-]{36}\\.webp");
+    }
+
+    @Test
+    @DisplayName("다른 용도로 쓰려 하면 400 MEDIA_PURPOSE_MISMATCH")
+    void ensurePurpose() {
+        MediaFile chat = MediaFile.issue(USER_ID, "image/webp", 1024, MediaPurpose.MESSAGE);
+
+        chat.ensurePurpose(MediaPurpose.MESSAGE);
+        assertThatThrownBy(() -> chat.ensurePurpose(MediaPurpose.FEED))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"'', FEED", "feed, FEED", "MESSAGE, MESSAGE", "' message ', MESSAGE"}, nullValues = "NULL")
+    @DisplayName("요청 값 → 용도: 비면 FEED, 대소문자 · 앞뒤 공백 무시")
+    void parsePurpose(String value, MediaPurpose expected) {
+        assertThat(MediaPurpose.parse(value)).isEqualTo(expected);
+        assertThat(MediaPurpose.parse(null)).isEqualTo(MediaPurpose.FEED);
+    }
+
+    @Test
+    @DisplayName("모르는 용도는 400 INVALID_INPUT")
+    void parseUnknownPurpose() {
+        assertThatThrownBy(() -> MediaPurpose.parse("PROFILE"))
+                .extracting("errorCode").isEqualTo(CommonErrorCode.INVALID_INPUT);
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.pickong.media.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +12,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
 import com.pickong.media.application.port.out.ObjectStoragePort;
+import com.pickong.media.domain.vo.MediaPurpose;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Map;
@@ -136,6 +138,36 @@ class MediaUploadIntegrationTest {
     }
 
     @Test
+    @DisplayName("채팅 사진: purpose MESSAGE면 채팅 저장소 messages/에 서명하고, 확인하면 공개 주소 없이(url null) UPLOADED")
+    void issueAndConfirmMessagePhoto() throws Exception {
+        String body = issueWithPurpose(me, "\"MESSAGE\"")
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long mediaId = ((Number) JsonPath.read(body, "$.mediaId")).longValue();
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM media_files WHERE id = ?", mediaId);
+        assertThat(row.get("purpose")).isEqualTo("MESSAGE");
+        assertThat((String) row.get("storage_key")).startsWith("messages/").endsWith(".webp");
+        assertThat(JsonPath.<String>read(body, "$.uploadUrl")).isEqualTo("signed:MESSAGE:" + row.get("storage_key"));
+
+        storage.put((String) row.get("storage_key"), 2048, "image/webp");
+        confirm(me, mediaId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.url").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("발급: purpose를 빼면 게시물(FEED), 모르는 값이면 400 INVALID_INPUT")
+    void issuePurposeValues() throws Exception {
+        String body = issueWithPurpose(me, "null").andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long mediaId = ((Number) JsonPath.read(body, "$.mediaId")).longValue();
+        assertThat(jdbc.queryForObject("SELECT purpose FROM media_files WHERE id = ?", String.class, mediaId)).isEqualTo("FEED");
+
+        issueWithPurpose(me, "\"PROFILE\"")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test
     @DisplayName("확인 성공: R2에 같은 파일이 있으면 200, DB가 UPLOADED와 공개 주소로 바뀜")
     void confirm() throws Exception {
         long mediaId = issueAndGetId(me, "image/png", 4096);
@@ -204,6 +236,15 @@ class MediaUploadIntegrationTest {
                 .with(authentication(member(userId))));
     }
 
+    /** @param purposeJson JSON 값 그대로 ("\"MESSAGE\"", "null" 등) */
+    private ResultActions issueWithPurpose(long userId, String purposeJson) throws Exception {
+        return mvc.perform(post("/api/v1/media/presigned").servletPath("/api/v1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"contentType\": \"image/webp\", \"sizeBytes\": 2048, \"purpose\": " + purposeJson + "}")
+                .with(csrf())
+                .with(authentication(member(userId))));
+    }
+
     private long issueAndGetId(long userId, String contentType, long sizeBytes) throws Exception {
         String body = issue(userId, contentType, sizeBytes).andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.mediaId")).longValue();
@@ -253,22 +294,23 @@ class MediaUploadIntegrationTest {
         }
 
         @Override
-        public boolean isConfigured() {
+        public boolean isConfigured(MediaPurpose purpose) {
             return configured;
         }
 
         @Override
-        public UploadUrl createUploadUrl(String key, String contentType, long contentLength) {
-            return new UploadUrl("signed:" + key, Map.of("Content-Type", contentType, "If-None-Match", "*"));
+        public UploadUrl createUploadUrl(MediaPurpose purpose, String key, String contentType, long contentLength) {
+            String bucket = purpose == MediaPurpose.MESSAGE ? "MESSAGE:" : "";
+            return new UploadUrl("signed:" + bucket + key, Map.of("Content-Type", contentType, "If-None-Match", "*"));
         }
 
         @Override
-        public Optional<StoredObject> findObject(String key) {
+        public Optional<StoredObject> findObject(MediaPurpose purpose, String key) {
             return Optional.ofNullable(objects.get(key));
         }
 
         @Override
-        public void deleteObject(String key) {
+        public void deleteObject(MediaPurpose purpose, String key) {
             if (failDelete) {
                 throw new IllegalStateException("R2 연결 실패 흉내");
             }
@@ -276,8 +318,13 @@ class MediaUploadIntegrationTest {
         }
 
         @Override
-        public String publicUrl(String key) {
+        public String publicUrl(MediaPurpose purpose, String key) {
             return "https://pub.example/" + key;
+        }
+
+        @Override
+        public DownloadUrl createDownloadUrl(MediaPurpose purpose, String key) {
+            return new DownloadUrl("https://private.example/" + key + "?signed", java.time.Duration.ofMinutes(10));
         }
     }
 }

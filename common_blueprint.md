@@ -218,11 +218,13 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 목적지 | 본문 | 결과 |
 | --- | --- | --- |
-| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "text": "안녕", "attachment": null }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
+| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "text": "안녕", "attachment": null }` 또는 사진과 함께 `"attachment": { "type": "IMAGE", "mediaId": "123" }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
 | `/app/dm.read` | `{ "conversationId": "42", "lastReadMessageId": "1001" }` | 다른 참여자와 내 다른 탭에 `READ_UPDATED`. 읽음 위치는 뒤로 가지 않습니다 |
 
-- 지금은 `text`만 보냅니다. 본문은 2,000자(코드 포인트, 이모지 한 개 = 1자)까지이고 받은 그대로 저장합니다(앞뒤 공백 유지). 비었거나 공백뿐이면 400 `EMPTY_MESSAGE`, 넘으면 400 `MESSAGE_TOO_LONG`입니다.
-- **첨부(사진 · 장소 · 게시물)는 아직 받지 않습니다.** `attachment`가 null이 아니면 400 `ATTACHMENT_NOT_SUPPORTED`입니다. 업로드 API · 공개 범위 확인과 함께 별도 이슈에서 형식을 정하고, 그때 "`text`와 `attachment` 중 하나"로 바꿉니다.
+- 본문은 2,000자(코드 포인트, 이모지 한 개 = 1자)까지이고 받은 그대로 저장합니다(앞뒤 공백 유지). 넘으면 400 `MESSAGE_TOO_LONG`입니다. **첨부가 없으면** 본문이 비었거나 공백뿐일 때 400 `EMPTY_MESSAGE`이고, **첨부가 있으면 본문은 선택**입니다(`text`가 null · 빈 값 · 공백뿐이면 본문 없이 저장).
+- **첨부는 메시지당 1개, 지금은 사진(`IMAGE`)만 받습니다** (#230). 장소 · 게시물은 400 `ATTACHMENT_NOT_SUPPORTED`입니다.
+  - 사진은 먼저 `POST /media/presigned`에 `purpose: "MESSAGE"`로 올리고 확인(`confirm`)까지 마친 뒤 그 `mediaId`를 보냅니다(5.10). 채팅 사진은 공개 주소가 없는 저장소에 들어갑니다.
+  - 오류: 없거나 남의 사진 404 `MEDIA_NOT_FOUND`, 확인 전 400 `MEDIA_NOT_UPLOADED`, 실패한 사진 409 `MEDIA_UPLOAD_FAILED`, 채팅용이 아닌 사진(피드용 등) 400 `MEDIA_PURPOSE_MISMATCH`, 다른 메시지에 이미 보낸 사진 409 `MESSAGE_IMAGE_IN_USE`. 같은 `clientMessageId`로 다시 보내면 이 확인 없이 기존 메시지를 다시 확인해 줍니다.
 - `clientMessageId`는 프론트가 메시지마다 만드는 UUID입니다. **다시 보낼 때는 같은 값을 씁니다.** 서버는 같은 값이면 새로 저장하지 않고 기존 메시지로 다시 확인해 줍니다.
 - 메시지 보내기용 HTTP API는 없습니다. 읽음은 HTTP `PATCH /conversations/{id}/read`로도 할 수 있습니다.
 
@@ -250,10 +252,36 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 종류 | 전달 | 연결 |
 | --- | --- | --- |
-| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
+| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 사진 첨부 오류(5.9 첨부 · 5.10), 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
 | 토큰 만료 | STOMP ERROR 프레임 (`message` 헤더 `TOKEN_EXPIRED`). 받기만 하는 연결은 프레임 없이 WebSocket close(1008, 이유 `TOKEN_EXPIRED`) | 서버가 닫음 → 재발급 후 재연결 |
 | 허용되지 않은 목적지 구독 · 보내기, 로그인 없이 CONNECT, 연결 중 이용할 수 없게 된 계정 | STOMP ERROR 프레임 (`FORBIDDEN_DESTINATION` · `UNAUTHORIZED` · `ACCOUNT_UNAVAILABLE`) | 서버가 닫음 |
 | 전송 확인이 오지 않음 | (서버 응답 없음) | 프론트가 10초 뒤 실패로 표시하고, 재전송은 같은 `clientMessageId`로 (제안) |
+
+### 5.10 채팅 사진 (비공개 사진 · 서명된 주소, #230)
+
+채팅 사진은 대화방 참여자만 봐야 해서 **공개 주소가 없는 저장소**에 두고, 볼 때마다 몇 분짜리 서명된 주소(Presigned GET)로 엽니다. 피드 사진은 지금처럼 공개 저장소입니다.
+
+**올리기:** 피드와 같은 흐름에 용도만 더합니다.
+
+| 단계 | 요청 | 응답 |
+| --- | --- | --- |
+| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE`, 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
+| 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
+| 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`MESSAGE`는 `url`이 null**(공개 주소 없음) |
+| 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
+
+- 사진 한 장은 메시지 하나에만 보낼 수 있습니다. 다시 보내려면 새로 올립니다.
+
+**받기:** 메시지(`MessageDto`, 내역 · 마지막 메시지 · `MESSAGE_CREATED` 모두)의 `attachment`는 아래 형식입니다.
+
+```json
+{ "type": "IMAGE", "url": "/api/v1/conversations/42/messages/1001/image" }
+```
+
+- `url`은 **바뀌지 않는 우리 API 주소**입니다. 저장소 주소를 직접 주지 않습니다.
+- `GET /conversations/{conversationId}/messages/{messageId}/image`: 로그인한 참여자가 그 메시지를 볼 수 있으면(대화 내역과 같은 기준) **302**로 서명된 저장소 주소(유효 10분)로 보냅니다. 응답에 `Cache-Control: private, max-age=540`을 붙여 같은 브라우저는 9분 동안 다시 묻지 않습니다. 볼 수 없으면 404 `CONVERSATION_NOT_FOUND` · `MESSAGE_NOT_FOUND`(있다는 것을 알리지 않음), 사진이 없는 메시지도 404 `MESSAGE_NOT_FOUND`입니다.
+- 브라우저는 `<img src>`로 이 주소를 그대로 엽니다. 같은 출처(`/api/*` rewrites, 5.1)라 쿠키가 실리고, 302 뒤의 저장소 주소는 이미지 요청이라 CORS가 필요 없습니다. **Next 이미지 최적화(`/_next/image`)를 거치면 안 됩니다**(서버가 쿠키 없이 가져와 401).
+- 대화방을 나간 사람은 새 서명 주소를 받을 수 없고, 이미 받은 서명 주소는 10분 안에 만료됩니다.
 
 ---
 

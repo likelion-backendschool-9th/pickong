@@ -19,6 +19,7 @@ import com.pickong.conversation.application.dto.MessagePageResult;
 import com.pickong.conversation.application.dto.MessageResult;
 import com.pickong.conversation.application.port.out.ConversationPersistencePort;
 import com.pickong.conversation.application.port.out.ConversationQueryPort;
+import com.pickong.media.application.port.in.MediaDownloadUseCase;
 import com.pickong.conversation.domain.ConversationErrorCode;
 import com.pickong.conversation.domain.model.Conversation;
 import com.pickong.conversation.domain.model.ConversationMember;
@@ -42,7 +43,8 @@ class ConversationQueryServiceTest {
 
     private final ConversationPersistencePort conversations = mock(ConversationPersistencePort.class);
     private final ConversationQueryPort queries = mock(ConversationQueryPort.class);
-    private final ConversationQueryService service = new ConversationQueryService(conversations, queries);
+    private final MediaDownloadUseCase media = mock(MediaDownloadUseCase.class);
+    private final ConversationQueryService service = new ConversationQueryService(conversations, queries, media);
 
     @BeforeEach
     void member() {

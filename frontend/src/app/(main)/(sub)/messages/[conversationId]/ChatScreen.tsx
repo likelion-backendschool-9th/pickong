@@ -14,7 +14,10 @@ import {
   useMessages,
   useSendMessage,
   type Message,
+  type MessageAttachment,
+  type OutgoingAttachment,
 } from "@/entities/conversation";
+import { uploadPhoto } from "@/entities/media";
 import { categoryLabel, useSavedPlaces, type Place } from "@/entities/place";
 import { PlaceSearchPanel } from "@/features/place-search";
 import { errorMessage } from "@/shared/api/errors";
@@ -25,6 +28,9 @@ import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Avatar, ErrorState, Photo, Skeleton, Thumb } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
+
+/** 채팅 사진 업로드 (비공개 저장소). 엔티티끼리는 API 함수를 부르지 않아 대화 엔티티에 여기서 넘깁니다 (frontend 5장 ※2) */
+const uploadChatPhoto = (file: Blob) => uploadPhoto(file, "MESSAGE").then((photo) => photo.mediaId);
 
 /**
  * DM 대화방: 날짜별로 묶은 말풍선 + 게시물 · 장소 공유 카드 + 하단 입력창.
@@ -201,7 +207,7 @@ function MessageItem({
 
 /** 보내지 못한 메시지: 같은 clientMessageId로 다시 보내서 서버가 두 번 저장하지 않습니다. */
 function RetryButton({ id, message }: { id: string; message: Message }) {
-  const { retry } = useSendMessage(id);
+  const { retry } = useSendMessage(id, uploadChatPhoto);
   const toast = useToast();
   return (
     <button
@@ -251,10 +257,11 @@ function AttachmentCard({ attachment }: { attachment: NonNullable<Message["attac
   );
 }
 
-/** 보내기 전 첨부 (사진은 브라우저 임시 URL: 업로드 API 연결 전) */
-type Draft = { type: "IMAGE"; url: string } | { type: "PLACE"; place: Place };
+/** 보내기 전 첨부. 사진은 고른 파일과 미리보기용 브라우저 임시 주소 (보낼 때 줄여서 올림) */
+type Draft = { type: "IMAGE"; url: string; file: File } | { type: "PLACE"; place: Place };
 
-const MAX_IMAGE_MB = 10;
+/** 고를 수 있는 원본 크기. 보낼 때 1MB 안팎으로 줄이므로 서버 제한(10MB)보다 큰 휴대폰 원본도 받습니다 */
+const MAX_IMAGE_MB = 30;
 
 /**
  * 입력창: 왼쪽 + 버튼으로 사진 · 장소를 첨부하고, Enter로 보내고 Shift+Enter로 줄바꿈 (한글 조합 중 Enter는 무시).
@@ -265,7 +272,7 @@ function Composer({ id, disabled }: { id: string; disabled: boolean }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sheet, setSheet] = useState<"menu" | "place" | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const { send } = useSendMessage(id);
+  const { send } = useSendMessage(id, uploadChatPhoto);
   const toast = useToast();
   const { data: saved = [] } = useSavedPlaces();
   const canSend = !disabled && (text.trim().length > 0 || !!draft);
@@ -282,17 +289,26 @@ function Composer({ id, disabled }: { id: string; disabled: boolean }) {
     if (!file.type.startsWith("image/")) return toast({ message: "사진 파일만 보낼 수 있어요" });
     if (file.size > MAX_IMAGE_MB * 1024 * 1024) return toast({ message: `사진은 ${MAX_IMAGE_MB}MB까지 보낼 수 있어요` });
     clearDraft();
-    setDraft({ type: "IMAGE", url: URL.createObjectURL(file) });
+    setDraft({ type: "IMAGE", url: URL.createObjectURL(file), file });
   };
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (!canSend) return;
-    const attachment = draft ? (draft.type === "IMAGE" ? draft : { type: "PLACE" as const, placeId: draft.place.id }) : null;
-    // 보내는 중 말풍선이 바로 생기므로 입력창은 바로 비웁니다. 실패하면 말풍선에 '다시 보내기'가 남습니다.
-    send({ text: text.trim(), attachment, preview: draft }).catch((err) => toast({ message: errorMessage(err) }));
+    const attachment: OutgoingAttachment | null = !draft
+      ? null
+      : draft.type === "IMAGE"
+        ? { type: "IMAGE", file: draft.file }
+        : { type: "PLACE", placeId: draft.place.id };
+    const preview: MessageAttachment | null = !draft
+      ? null
+      : draft.type === "IMAGE"
+        ? { type: "IMAGE", url: draft.url }
+        : { type: "PLACE", place: draft.place };
+    // 보내는 중 말풍선이 바로 생기므로 입력창은 바로 비웁니다. 사진은 줄이고 올린 뒤 보내고, 실패하면 말풍선에 '다시 보내기'가 남습니다.
+    send({ text: text.trim(), attachment, preview }).catch((err) => toast({ message: errorMessage(err) }));
     setText("");
-    setDraft(null); // 보낸 사진 URL은 말풍선에서 계속 쓰므로 해제하지 않습니다.
+    setDraft(null); // 보낸 사진의 임시 주소는 말풍선에서 계속 쓰고, 확정되면 해제합니다.
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

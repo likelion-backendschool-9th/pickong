@@ -16,6 +16,8 @@ interface PhotoProps {
 /** 영역에 맞춰 크롭하는 사진 (원본 비율을 늘리지 않음). 부모에 크기와 relative가 필요합니다. */
 export function Photo({ src, alt, className, sizes = "(max-width: 480px) 100vw, 480px", priority }: PhotoProps) {
   const isLocalBlob = src.startsWith("blob:") || src.startsWith("data:");
+  // 우리 API가 권한을 확인하고 서명된 주소로 302하는 사진(채팅 사진 등). 이미지 최적화 서버는 쿠키 없이 가져와 401이 나므로 브라우저가 직접 엽니다
+  const isAuthorizedApi = src.startsWith("/api/");
   return (
     <Image
       src={src}
@@ -23,7 +25,7 @@ export function Photo({ src, alt, className, sizes = "(max-width: 480px) 100vw, 
       fill
       sizes={sizes}
       priority={priority}
-      unoptimized={isLocalBlob}
+      unoptimized={isLocalBlob || isAuthorizedApi}
       className={cn("object-cover", className)}
       draggable={false}
     />

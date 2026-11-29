@@ -1,0 +1,48 @@
+package com.pickong.media.domain.vo;
+
+import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
+
+/**
+ * 사진을 어디에 쓰려고 올리는지 (media_files.purpose). 용도마다 저장소(공개 · 비공개)와 파일 이름 앞부분이 정해짐.
+ * 다른 용도의 사진은 연결할 수 없음: 공개 게시물에 비공개 사진이 붙으면 깨지고, 채팅에 공개 사진이 붙으면 주소만으로 열림
+ */
+public enum MediaPurpose {
+    /** 게시물 사진: 공개 버킷 feeds/… */
+    FEED("feeds/", MediaAccess.PUBLIC),
+    /** 채팅 사진: 비공개 버킷 messages/… (대화방 참여자만 서명된 주소로 봄) */
+    MESSAGE("messages/", MediaAccess.PRIVATE);
+
+    private final String keyPrefix;
+    private final MediaAccess access;
+
+    MediaPurpose(String keyPrefix, MediaAccess access) {
+        this.keyPrefix = keyPrefix;
+        this.access = access;
+    }
+
+    public String keyPrefix() {
+        return keyPrefix;
+    }
+
+    public MediaAccess access() {
+        return access;
+    }
+
+    /**
+     * 요청 값 → 용도. 비어 있으면 게시물(FEED)로 봄 (용도가 생기기 전 클라이언트와 호환)
+     *
+     * @throws BusinessException 400 INVALID_INPUT — 모르는 용도
+     */
+    public static MediaPurpose parse(String value) {
+        if (value == null || value.isBlank()) {
+            return FEED;
+        }
+        for (MediaPurpose purpose : values()) {
+            if (purpose.name().equalsIgnoreCase(value.trim())) {
+                return purpose;
+            }
+        }
+        throw new BusinessException(CommonErrorCode.INVALID_INPUT);
+    }
+}

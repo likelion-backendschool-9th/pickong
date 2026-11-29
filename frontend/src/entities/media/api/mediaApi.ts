@@ -2,9 +2,13 @@ import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
 
 /*
- * 사진 업로드 API (백엔드 media 모듈, blueprint 사진 업로드)
+ * 사진 업로드 API (백엔드 media 모듈, frontend_blueprint 8.9)
  * 발급(presigned) → 브라우저가 저장소(R2)에 직접 PUT → 확인(confirm). 서버는 파일 내용을 받지 않음
+ * 용도(purpose): 게시물 FEED(공개 저장소) · 채팅 MESSAGE(비공개 저장소, 공개 주소 없음. common 5.10)
  */
+
+/** 사진을 어디에 쓰는지. 다른 용도의 사진은 연결할 수 없음(400 MEDIA_PURPOSE_MISMATCH) */
+export type MediaPurpose = "FEED" | "MESSAGE";
 
 interface UploadTicketDto {
   mediaId: number;
@@ -16,14 +20,16 @@ interface UploadTicketDto {
 
 interface UploadedMediaDto {
   mediaId: number;
-  url: string;
+  /** 공개 주소. 채팅 사진(MESSAGE)은 null */
+  url: string | null;
   contentType: string;
   sizeBytes: number;
 }
 
 export interface UploadedPhoto {
   mediaId: number;
-  url: string;
+  /** 공개 주소. 채팅 사진(MESSAGE)은 null (대화방 사진 주소로 봄) */
+  url: string | null;
 }
 
 /** 예시 사진처럼 파일이 없는 사진을 주소에서 읽어 옴 (같은 출처의 정적 파일 또는 blob:) */
@@ -34,8 +40,8 @@ export async function readImage(url: string): Promise<Blob> {
 }
 
 /** 준비한 사진 한 장을 올리고 확인까지 마친 결과 */
-export async function uploadPhoto(file: Blob): Promise<UploadedPhoto> {
-  const ticket = await http.post<UploadTicketDto>("/media/presigned", { contentType: file.type, sizeBytes: file.size });
+export async function uploadPhoto(file: Blob, purpose: MediaPurpose = "FEED"): Promise<UploadedPhoto> {
+  const ticket = await http.post<UploadTicketDto>("/media/presigned", { contentType: file.type, sizeBytes: file.size, purpose });
 
   let stored: Response;
   try {

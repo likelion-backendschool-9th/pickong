@@ -11,6 +11,9 @@ public interface MediaPersistencePort {
     /** 새 기록이면 id를 채워서, 있던 기록이면 바뀐 값을 저장해서 돌려줌 */
     MediaFile save(MediaFile media);
 
+    /** 잠그지 않고 읽음 (비공개 사진의 서명된 주소를 만들 때) */
+    Optional<MediaFile> findById(Long mediaId);
+
     /** 확인(confirm) 중에 같은 사진의 확인 요청이 동시에 와도 한 번씩만 처리되게 행을 잠그고 읽음 */
     Optional<MediaFile> findByIdForUpdate(Long mediaId);
 

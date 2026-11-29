@@ -29,4 +29,6 @@ public interface MessageJpaRepository extends JpaRepository<MessageJpaEntity, Lo
     boolean existsFromStart(@Param("conversationId") long conversationId, @Param("id") long id);
 
     Optional<MessageJpaEntity> findBySenderIdAndClientMessageId(Long senderId, UUID clientMessageId);
+
+    boolean existsByAttachmentMediaId(Long attachmentMediaId);
 }
