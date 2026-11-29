@@ -11,7 +11,6 @@ import { adminRoutes } from "./handlers/admin.ts";
 import { authRoutes } from "./handlers/auth.ts";
 import { creatorRoutes } from "./handlers/creator.ts";
 import { discoverRoutes } from "./handlers/discover.ts";
-import { groupChatRoutes } from "./handlers/groupChats.ts";
 import { importRoutes } from "./handlers/imports.ts";
 import { messageRoutes } from "./handlers/messages.ts";
 import { myPlaceRoutes } from "./handlers/myPlaces.ts";
@@ -21,6 +20,7 @@ import { placeRoutes } from "./handlers/places.ts";
 import { planRoutes } from "./handlers/plans.ts";
 import { postRoutes } from "./handlers/posts.ts";
 import { userRoutes } from "./handlers/users.ts";
+import { attachStomp } from "./realtime.ts";
 import { createRouter } from "./router.ts";
 
 const PORT = Number(process.env.MOCK_PORT ?? 4000);
@@ -39,10 +39,12 @@ const handle = createRouter([
   ...myPlaceRoutes,
   ...creatorRoutes,
   ...paymentRoutes,
-  ...groupChatRoutes,
   ...adminRoutes,
 ]);
 
-createServer(handle).listen(PORT, () => {
-  console.log(`[mock] http://localhost:${PORT}/api/v1`);
+const server = createServer(handle);
+// 채팅 STOMP (ws://localhost:4000/api/v1/ws). 프론트는 NEXT_PUBLIC_WS_URL로 연결합니다.
+attachStomp(server);
+server.listen(PORT, () => {
+  console.log(`[mock] http://localhost:${PORT}/api/v1 · ws://localhost:${PORT}/api/v1/ws`);
 });
