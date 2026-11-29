@@ -1,10 +1,21 @@
 import type { Visibility } from "@/shared/config/visibility";
 import type { PlaceDto } from "@/entities/place";
-import type { UserDto } from "@/entities/user";
+
+/** 게시물 작성자 요약. 백엔드 FeedResponse.Author (화면은 아이디 · 프로필 사진 · 지역만 씀) */
+export interface PostAuthorDto {
+  /** users.public_id */
+  id: string;
+  username: string;
+  /** 이름 ?? 아이디 (서버가 계산) */
+  nickname: string;
+  profileImageUrl: string | null;
+  region: string | null;
+}
 
 export interface PostDto {
+  /** 게시물 id. 백엔드 경로가 숫자 id를 받는 동안 숫자 id의 문자열 (#200) */
   id: string;
-  author: UserDto;
+  author: PostAuthorDto;
   photos: { url: string; placeId: string | null }[];
   places: PlaceDto[];
   content: string;
@@ -16,15 +27,25 @@ export interface PostDto {
   createdAt: string;
 }
 
+/** 댓글. 백엔드 CommentResponse(#207). 작성자는 게시물과 같은 요약 */
 export interface CommentDto {
   id: string;
   postId: string;
   parentId: string | null;
-  author: UserDto;
+  author: PostAuthorDto;
   content: string | null;
   // 소프트 삭제된 댓글 여부 — true면 대댓글이 남아있어 목록에 보이는 상태
   deleted: boolean;
+  /** 살아 있는 답글 수 (최상위 댓글만 의미 있음). 0보다 크면 답글 페이지를 불러옴 */
+  replyCount?: number;
   createdAt: string;
+}
+
+/** 댓글 · 답글 커서 페이지. 백엔드 CommentPageResponse: comments, nextCursor(Long), hasNext */
+export interface CommentPageDto {
+  comments: CommentDto[];
+  nextCursor: number | null;
+  hasNext: boolean;
 }
 
 export interface FeedPlaceDto {
