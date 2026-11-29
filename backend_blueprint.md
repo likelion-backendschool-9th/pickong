@@ -341,6 +341,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 설정: `R2_ACCOUNT_ID` · `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_BUCKET` · `R2_PUBLIC_BASE_URL`(`backend/.env.example`). 값이 없어도 앱은 시작하고 업로드 API만 503. 버킷 CORS는 PUT과 `Content-Type` · `If-None-Match` 헤더를 허용해야 함
 - 공개 방식은 8.7 #5 참고
 
+**비공개 사진 (#230, common 5.10):** 채팅 사진처럼 볼 수 있는 사람이 정해진 사진은 공개 주소가 없는 버킷에 둡니다.
+- **용도 `purpose`:** 발급 요청의 `purpose`는 `FEED`(기본) · `MESSAGE`. `media_files.purpose`(V26)에 저장하고, 용도마다 버킷과 파일 이름 앞부분이 정해짐: `FEED` → 공개 버킷 `R2_BUCKET`, `feeds/…` / `MESSAGE` → 비공개 버킷 `R2_PRIVATE_BUCKET`, `messages/…`. 버킷이 공개 주소를 켜 두면 서명된 주소에 보이는 파일 이름으로 영구히 열리므로, **비공개 버킷은 r2.dev · 도메인 연결을 켜지 않습니다.**
+- 확인(`confirm`)은 그 용도의 버킷에 HEAD로 확인합니다. 비공개 사진은 `url`을 채우지 않습니다(응답 `url: null`). `R2_PRIVATE_BUCKET`이 없으면 `MESSAGE` 발급만 503 `MEDIA_STORAGE_UNAVAILABLE`
+- **연결 확인:** `MediaAttachmentUseCase`에 용도를 함께 넘깁니다. 게시물은 `FEED`, 메시지는 `MESSAGE`만 받고 다르면 400 `MEDIA_PURPOSE_MISMATCH`(공개 게시물에 비공개 사진이 붙어 깨지거나, 채팅에 공개 사진이 붙어 주소로 열리는 것을 막음). 소유자 · 상태 확인 순서는 위와 같음
+- **보기:** `MediaDownloadUseCase.privateDownloadUrl(mediaId)`가 비공개 버킷의 Presigned GET 주소(10분, `pickong.media.r2.download-url-ttl`)를 만듭니다. R2를 부르지 않고 서명만 계산합니다. **볼 권한은 부르는 모듈이 먼저 확인합니다**(채팅은 conversation이 참여자 · 메시지 볼 수 있는지 확인 후). media는 권한을 모릅니다
+- 피드 사진을 비공개로 옮길 때: 용도별 버킷 매핑만 바꾸면 새 사진은 비공개 버킷에 들어갑니다. 이미 올라간 사진은 버킷이 달라서 옮기는 작업이 따로 필요합니다
+
 ### place
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
 | --- | --- | --- | --- |
@@ -549,6 +556,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PATCH | `/conversations/{conversationId}` | `ConversationCommandUseCase.update` (그룹 이름 · 내 알림 끄기) |
 | POST | `/conversations/{conversationId}/members` | `ConversationCommandUseCase.invite` (그룹 초대) |
 | GET | `/conversations/{conversationId}/messages` | `ConversationQueryUseCase.messages` (`cursor`: 이전 내역, `after`: 끊긴 동안 빠진 메시지 보충, 5.4.6) |
+| GET | `/conversations/{conversationId}/messages/{messageId}/image` | `ConversationQueryUseCase.imageUrl` → 302 서명된 저장소 주소 (common 5.10) |
 | PATCH | `/conversations/{conversationId}/read` | `MessageUseCase.markRead` (HTTP 대체 수단) |
 | DELETE | `/conversations/{conversationId}/members/me` | `ConversationCommandUseCase.leave` |
 | STOMP SEND | `/app/dm.send` | `MessageUseCase.send` (메시지 보내기는 STOMP만. HTTP 보내기 API 없음) |
@@ -595,6 +603,15 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - 대화방 응답(목록 · 상세 · 만들기 · 바꾸기)에 **읽음 위치** `readPositions: [{ userId(공개 id), lastReadMessageId | null }]`를 넣습니다. 그룹은 참여 중인 사람만 넣고 나간 사람은 빠집니다. 1:1은 나간 상대도 `partner`로 계속 보이므로 넣습니다(읽지 않고 나갔다면 내 메시지의 "1"이 그대로 남음).
 - 프론트가 메시지마다 "아직 안 읽은 사람 수" = 보낸 사람을 뺀 참여자 중 `lastReadMessageId < 메시지 id`인 사람 수를 계산해 카카오톡처럼 보여 줍니다(0이면 숨김, 1:1 · 그룹 같음). 보낸 사람은 보낼 때 읽음 위치가 그 메시지로 옮겨지고, 그룹에 새로 들어온 사람은 들어올 때까지의 메시지를 읽은 것으로 저장되므로 따로 처리하지 않습니다.
 - 실시간: 읽으면 이미 있는 `READ_UPDATED`, 새 메시지는 보낸 사람의 위치가 그 메시지로 옮겨진 것으로 프론트가 캐시를 바로 고칩니다. 누가 읽었는지 목록은 범위 밖입니다.
+
+#### 사진 첨부 (2026-11-29, #230)
+
+- **규칙(사용자 결정):** 메시지 하나에 사진 1장, 글은 선택(사진 + 글을 한 메시지로). 사진은 비공개 버킷에 두고 참여자만 서명된 주소로 봅니다(common 5.10). 장소 · 게시물 첨부는 아직 400 `ATTACHMENT_NOT_SUPPORTED`.
+- **마이그레이션 V26:** `media_files.purpose`(`FEED` 기본 · `MESSAGE`), `messages.attachment_type`(`IMAGE`) · `attachment_media_id`(`media_files` FK `RESTRICT`, UNIQUE: 사진 한 장은 메시지 하나에만). 본문 CHECK는 "TEXT는 본문 1~2,000자 **또는** 첨부(본문은 없거나 1~2,000자)"로 바뀝니다. 장소 첨부는 `attachment_type`에 `PLACE`와 장소 컬럼을 더해 같은 자리에 붙입니다.
+- **보내기 순서:** 본문 · 첨부 형식 확인(domain) → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 기존 메시지로 다시 확인(사진 확인 안 함) → **사진 확인**: media `ensureAttachable(MESSAGE)`(사진 행 잠금, 소유자 · 상태 · 용도) → 다른 메시지에 쓴 사진이면 409 `MESSAGE_IMAGE_IN_USE`(UNIQUE 위반도 같은 오류) → 저장 → 커밋 후 전달.
+- **응답:** `MessageDto.attachment`는 `{ type: "IMAGE", url: "/api/v1/conversations/{id}/messages/{messageId}/image" }`. 저장소 주소를 넣지 않으므로 내역 · 이벤트 · 마지막 메시지가 만료되지 않습니다. 앞부분 `/api/v1`은 서블릿 경로입니다.
+- **사진 열기:** `GET …/messages/{messageId}/image`는 참여 확인 → 그 메시지가 내 기준으로 보이는지(내역과 같은 `visibleFrom`, 지우지 않음) → 사진 첨부가 있는지 → media `privateDownloadUrl` → 302 + `Cache-Control: private, max-age=540`. 실패는 모두 404(`CONVERSATION_NOT_FOUND` · `MESSAGE_NOT_FOUND`).
+- **남은 것:** 장소 첨부, 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF).
 
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -1859,7 +1876,7 @@ class ArchitectureTest {
 | 2 | enum 값 목록이 없는 컬럼: `media_files.purpose/status`, `payments.status/purpose/provider`, `import_jobs.status/source_type/platform`, `places.source_type/category`, `reports.reason`(접수는 `ReportReason` 여섯 값. 컬럼은 문자열이라 기존 다른 값은 관리자 조회에 남음. 상태·대상·처리 액션은 확정), `notifications.type/target_type`, `messages.attachment_type`, `plan_item_reservations.type`, 이동 수단 `mode` |
 | 3 | 길찾기 · 날씨 · LLM · PG · 메일 제공자 |
 | 4 | 보류 테이블(tags 등)을 Flyway 초기 스크립트에 포함할지 (제안: 보류를 풀 때 마이그레이션 추가) |
-| 5 | R2 파일 접근 방식: 공개 버킷이면 비공개 게시물 · 유료 컬렉션 사진이 URL만으로 열림 → 비공개 버킷 + 서명 URL(GET) 여부. **게시물 사진은 공개 버킷 + 랜덤 UUID 파일 이름으로 시작함(PR #168, #155).** 이름을 추측할 수는 없지만, 볼 권한이 있던 사람이 주소를 퍼뜨리면 비공개 글의 사진도 열리는 한계가 있음. 유료 컬렉션 사진은 비공개 버킷 + 서명 GET을 따로 정함 |
+| 5 | R2 파일 접근 방식: 공개 버킷이면 비공개 게시물 · 유료 컬렉션 사진이 URL만으로 열림 → 비공개 버킷 + 서명 URL(GET) 여부. **게시물 사진은 공개 버킷 + 랜덤 UUID 파일 이름으로 시작함(PR #168, #155).** 이름을 추측할 수는 없지만, 볼 권한이 있던 사람이 주소를 퍼뜨리면 비공개 글의 사진도 열리는 한계가 있음. 유료 컬렉션 사진은 비공개 버킷 + 서명 GET을 따로 정함. **채팅 사진은 비공개 버킷 + 서명 GET으로 정함(#230, common 5.10).** 같은 방식(`purpose`에 따라 비공개 버킷)을 팔로워 공개 · 나만 보기 게시물 사진에도 쓸 수 있음 |
 | 6 | DM으로 공유한 FOLLOWERS 게시물을 팔로워가 아닌 상대가 볼 수 있는지 (제안: 열람 시점에 공개 범위 다시 확인) |
 | 7 | 해결: 피드 단건 접근(#175), 목록(#91), 신고 접수(#178)가 모두 `Feed.ensureReadable` 한 기준을 씁니다. 팔로워는 `FOLLOWERS` 게시물을 보고 신고할 수 있습니다 |
 

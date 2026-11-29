@@ -814,9 +814,12 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 연결을 켜는 곳: 하단바(`BottomTabBar`, 탭 화면 전체), 대화방(`ChatScreen`), DM 보내기 시트(`SendDmSheet`, 하단바가 없는 화면에서도 열림). 대화 목록 · 안 읽은 수 · 메시지는 더 이상 폴링하지 않습니다.
 - 메시지 캐시는 `MessageThread { items(오래된 순), olderCursor }`이고 `staleTime: Infinity`입니다(실시간으로 받은 메시지 · 보내는 중 말풍선을 덮어쓰지 않게). 이전 내역은 '이전 메시지 보기'로 앞에 붙입니다.
 - 조회만으로는 읽음이 되지 않으므로, 대화방이 보이는 동안 상대가 보낸 마지막 메시지까지 `PATCH /read`를 보냅니다(`useMarkReadWhileVisible`).
-- 실패한 메시지는 말풍선에 '다시 보내기'가 남고, 같은 `clientMessageId`로 다시 보냅니다(서버가 두 번 저장하지 않음). 첨부는 백엔드가 아직 받지 않아 보내면 서버 오류 문구가 뜹니다.
+- 실패한 메시지는 말풍선에 '다시 보내기'가 남고, 같은 `clientMessageId`로 다시 보냅니다(서버가 두 번 저장하지 않음). 사진은 아래 '사진 보내기', 장소 · 게시물 첨부는 백엔드가 아직 받지 않아 보내면 서버 오류 문구가 뜹니다.
 - **그룹 채팅 (#202):** 1:1과 같은 `entities/conversation`을 씁니다(`type: DIRECT | GROUP`). DM 목록에 그룹도 최근 순으로 섞여 나오고, 대화방은 같은 `ChatScreen`에서 그룹이면 말풍선마다 보낸 사람 아이디 · 사진, 안내 메시지(만들기 · 초대 · 나가기 · 이름 변경, `systemText`)를 가운데에 보여 줍니다. 방장이 없어 이름 변경 · 초대는 멤버 누구나, 내보내기 UI는 없습니다. 사람 검색 API가 없어 초대는 아이디 입력 → `GET /users/{username}`으로 확인합니다(`messages/groups/_components/UsernamePicker`). 인원(나 포함 3~10) · 이름(1~20자) 규칙 상수는 `@/entities/conversation`에 있습니다. `CONVERSATION_UPDATED`를 받으면 목록 · 상세를 다시 불러옵니다.
 - **읽음 표시 (#217):** 메시지마다 안 읽은 사람 수를 말풍선 옆에 숫자로(0이면 숨김). 계산은 순수 함수 `entities/conversation/readReceipts.ts`(`unreadBy` · `advanceRead`)이고, `READ_UPDATED`와 새 메시지(보낸 사람은 자기 메시지까지 읽음)로 상세 캐시의 `readPositions`를 바로 옮깁니다.
+- **사진 보내기 (#230, common 5.10):** 메시지 하나에 사진 1장, 글은 함께 보낼 수 있습니다.
+  - 순서: 고른 사진을 `prepareImage`(8.9와 같은 압축 · EXIF 제거)로 준비 → 보내는 중 말풍선(브라우저 임시 주소로 미리보기) → `uploadPhoto(file, "MESSAGE")`(발급 · 저장소 PUT · 확인) → `/app/dm.send`에 `attachment: { type: "IMAGE", mediaId }`. 업로드 실패도 말풍선을 '실패'로 바꾸고, 다시 보낼 때 이미 올린 사진이면 `mediaId`를 그대로 씁니다(같은 `clientMessageId`).
+  - 표시: 서버가 주는 `attachment.url`은 우리 API 주소(`/api/v1/…/image`, 302로 서명된 주소)라 **Next 이미지 최적화를 끕니다**(`Photo`가 `/api/` 주소는 `unoptimized`). 최적화 서버는 쿠키 없이 가져와 401이 납니다. 확정된 말풍선은 임시 주소를 해제하고 서버 주소로 바꿉니다.
 - **mock 결정 (2026-11-28):** mock 서버에 의존성 없는 최소 WebSocket · STOMP(`mocks/realtime.ts`, `ws://localhost:4000/api/v1/ws`)를 넣어 mock과 백엔드가 같은 코드로 동작합니다. `USE_MOCK` 같은 분기는 없고 주소(`NEXT_PUBLIC_WS_URL`)만 바꿉니다(8.6). mock의 보내기 규칙 · 오류 코드 · 중복 처리도 백엔드와 같습니다.
 
 ---
@@ -837,7 +840,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 ```
 
 - 압축: 긴 변 1440px(피드 최대 폭 480px × 고해상도 3배), WebP 0.8. 브라우저가 WebP를 못 만들면(일부 Safari는 PNG를 돌려줌) JPEG 0.82. 1MB를 넘으면 품질을 0.7 → 0.6으로 낮추고, 그래도 넘으면 긴 변을 0.8배씩 줄여 다시 시도합니다(최대 3번). 끝까지 10MB(서버 제한)를 넘으면 올리지 않습니다. 재시도 순서는 `encodeWithinTarget`(저장 함수를 받는 순수 로직)로 테스트합니다.
-- 위치: 이 화면에서만 써서 페이지 범위에 둡니다. `_api/mediaApi.ts`(발급 · 저장소 PUT · 확인), `_lib/image.ts`(다시 그리기, 크기 계산은 순수 함수), `_lib/uploadPhotos.ts`(순서대로 올리기). 장소 사진 등 두 번째 사용처가 생기면 승격합니다(6장).
+- 위치: 채팅 사진(#230)이 두 번째 사용처라 승격했습니다(6장). 발급 · 저장소 PUT · 확인은 `entities/media`(`uploadPhoto(file, purpose)`, 용도 `FEED` · `MESSAGE`), 다시 그리기 · 압축은 도메인이 없는 `shared/lib/image.ts`(크기 계산은 순수 함수)입니다. 여러 장을 순서대로 올리는 `_lib/uploadPhotos.ts`는 게시물 작성에만 있어 페이지 범위에 남깁니다.
 - 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
 - 진행 상태는 "사진 올리는 중 n/전체"로 보여 줍니다. 일부만 실패하면 성공한 사진의 `mediaId`를 기억해 두고, 다시 누르면 남은 사진만 올립니다(업로드 주소는 한 번만 쓸 수 있음).
 - 브라우저가 읽지 못하는 형식(예: Chrome의 HEIC)은 올리기 전에 안내합니다. HEIC 변환은 후속입니다.
