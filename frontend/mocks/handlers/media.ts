@@ -1,0 +1,117 @@
+import { randomUUID } from "node:crypto";
+import { ME_ID } from "../db.ts";
+import { HttpError, RawResponse, type Route } from "../router.ts";
+
+/**
+ * 사진 업로드 mock (백엔드 media 모듈과 같은 계약 · 오류 코드).
+ * 발급(presigned) → 브라우저가 저장소에 PUT → 확인(confirm). R2 대신 이 mock 서버 메모리에 저장합니다.
+ * 저장소 주소는 같은 출처의 /api/v1/mock-storage/{key}라 next.config rewrites로 이 서버에 옵니다.
+ */
+
+const ALLOWED = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+]);
+const MAX_SIZE_BYTES = 10 * 1024 * 1024;
+const STORAGE = "/api/v1/mock-storage";
+
+type MediaStatus = "PENDING" | "UPLOADED" | "FAILED";
+
+interface MockMedia {
+  id: number;
+  ownerId: string;
+  key: string;
+  contentType: string;
+  sizeBytes: number;
+  status: MediaStatus;
+  url: string | null;
+}
+
+const media = new Map<number, MockMedia>();
+/** 저장소에 올라간 파일 (key → 내용) */
+const objects = new Map<string, { contentType: string; bytes: Buffer }>();
+let seq = 0;
+
+const json = (status: number, data: unknown) =>
+  new RawResponse(status, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(data));
+
+/**
+ * 게시물에 연결할 사진 확인 (백엔드 MediaAttachmentService와 같은 순서).
+ * 1. 하나라도 없으면 404 → 2. 모든 사진의 주인 확인(404) → 3. 상태(실패 409, 확인 전 400)
+ * 소유자 확인을 모두 끝낸 뒤 상태를 봐야 남의 사진이 섞였는지 응답 차이로 드러나지 않음
+ */
+export function attachablePhotoUrls(ownerId: string, ids: number[]): string[] {
+  const found = ids.map((id) => media.get(id));
+  if (found.some((m) => !m)) throw new HttpError(404, "MEDIA_NOT_FOUND", "사진을 찾을 수 없어요.");
+  const photos = found as MockMedia[];
+  if (photos.some((m) => m.ownerId !== ownerId)) throw new HttpError(404, "MEDIA_NOT_FOUND", "사진을 찾을 수 없어요.");
+  if (photos.some((m) => m.status === "FAILED")) throw new HttpError(409, "MEDIA_UPLOAD_FAILED", "실패한 업로드예요. 사진을 새로 올려 주세요.");
+  if (photos.some((m) => m.status !== "UPLOADED")) throw new HttpError(400, "MEDIA_NOT_UPLOADED", "사진 업로드가 끝나지 않았어요. 다시 올려 주세요.");
+  return photos.map((m) => m.url as string);
+}
+
+export const mediaRoutes: Route[] = [
+  {
+    method: "POST",
+    path: "/api/v1/media/presigned",
+    handler: ({ body }) => {
+      const contentType = String(body?.contentType ?? "").toLowerCase();
+      const sizeBytes = Number(body?.sizeBytes);
+      const ext = ALLOWED.get(contentType);
+      if (!ext) throw new HttpError(400, "MEDIA_TYPE_NOT_ALLOWED", "jpg, png, webp 사진만 올릴 수 있어요.");
+      if (!Number.isInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_SIZE_BYTES) {
+        throw new HttpError(400, "MEDIA_TOO_LARGE", "사진은 10MB까지 올릴 수 있어요.");
+      }
+      const id = ++seq;
+      const key = `feeds-${randomUUID()}.${ext}`;
+      media.set(id, { id, ownerId: ME_ID, key, contentType, sizeBytes, status: "PENDING", url: null });
+      // 백엔드처럼 201과 함께, 서명에 들어가는 헤더를 그대로 붙여 보내라고 알려 줌
+      return json(201, {
+        mediaId: id,
+        uploadUrl: `${STORAGE}/${key}`,
+        uploadHeaders: { "Content-Type": contentType, "Content-Length": String(sizeBytes), "If-None-Match": "*" },
+      });
+    },
+  },
+  {
+    method: "PUT",
+    path: "/api/v1/mock-storage/:key",
+    handler: ({ params, body, headers }) => {
+      // R2처럼 같은 key에 다시 올리면 412 (If-None-Match: *)
+      if (objects.has(params.key)) return new RawResponse(412, {}, "");
+      if (!Buffer.isBuffer(body)) return new RawResponse(400, {}, "");
+      objects.set(params.key, { contentType: String(headers["content-type"] ?? ""), bytes: body });
+      return new RawResponse(200, {}, "");
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/mock-storage/:key",
+    handler: ({ params }) => {
+      const object = objects.get(params.key);
+      if (!object) return new RawResponse(404, {}, "");
+      return new RawResponse(200, { "Content-Type": object.contentType, "Cache-Control": "public, max-age=31536000" }, object.bytes);
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/media/:id/confirm",
+    handler: ({ params }) => {
+      const m = media.get(Number(params.id));
+      if (!m || m.ownerId !== ME_ID) throw new HttpError(404, "MEDIA_NOT_FOUND", "사진을 찾을 수 없어요.");
+      if (m.status === "FAILED") throw new HttpError(409, "MEDIA_UPLOAD_FAILED", "실패한 업로드예요. 사진을 새로 올려 주세요.");
+      if (m.status === "PENDING") {
+        const object = objects.get(m.key);
+        if (!object) throw new HttpError(400, "MEDIA_NOT_UPLOADED", "사진 업로드가 끝나지 않았어요. 다시 올려 주세요.");
+        if (object.bytes.length !== m.sizeBytes || object.contentType.toLowerCase() !== m.contentType) {
+          m.status = "FAILED";
+          throw new HttpError(400, "MEDIA_FILE_MISMATCH", "올린 파일이 요청한 형식이나 크기와 달라요. 다시 올려 주세요.");
+        }
+        m.status = "UPLOADED";
+        m.url = `${STORAGE}/${m.key}`;
+      }
+      return { mediaId: m.id, url: m.url, contentType: m.contentType, sizeBytes: m.sizeBytes };
+    },
+  },
+];
