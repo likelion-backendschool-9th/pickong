@@ -1,5 +1,6 @@
 package com.pickong.conversation.adapter.in.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
@@ -21,6 +22,7 @@ import com.pickong.common.security.LoginUser;
 import com.pickong.conversation.application.port.out.MessagePersistencePort;
 import com.pickong.conversation.domain.ConversationErrorCode;
 import com.pickong.conversation.domain.model.Message;
+import com.pickong.conversation.domain.vo.MessageAttachment;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -294,7 +296,8 @@ class ConversationIntegrationTest {
         long conversation = Long.parseLong(openId(me, jiminName, 201));
         long media = insertMedia(jimin);
         insertImageMessage(conversation, jimin, media);
-        Message again = Message.write(conversation, jimin, UUID.randomUUID(), "", media, OffsetDateTime.now());
+        Message again = Message.write(conversation, jimin, UUID.randomUUID(), "", MessageAttachment.image(media),
+                OffsetDateTime.now());
 
         assertThatThrownBy(() -> messagePersistence.save(again))
                 .extracting("errorCode").isEqualTo(ConversationErrorCode.MESSAGE_IMAGE_IN_USE);
@@ -323,6 +326,59 @@ class ConversationIntegrationTest {
                 .andExpect(header().string("Cache-Control", "max-age=540, private"));
         // 보낸 사람도 같은 방식으로 봄
         image(jimin, id, photo).andExpect(status().isFound());
+    }
+
+    @Test
+    @DisplayName("장소 메시지: 내역 · 마지막 메시지에 지금 장소 정보의 카드. 지우면(soft delete) · 비공개로 바뀌면 place null")
+    void placeMessage() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long conversation = Long.parseLong(id);
+        long place = insertPlace("PUBLIC");
+        String placeId = jdbc.queryForObject("SELECT public_id::text FROM places WHERE id = ?", String.class, place);
+        insertPlaceMessage(conversation, jimin, "여기 어때?", place);
+
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].text").value("여기 어때?"))
+                .andExpect(jsonPath("$.items[0].attachment.type").value("PLACE"))
+                .andExpect(jsonPath("$.items[0].attachment.place.id").value(placeId))
+                .andExpect(jsonPath("$.items[0].attachment.place.name").value("대화 카페"))
+                .andExpect(jsonPath("$.items[0].attachment.place.region").value("성수"))
+                .andExpect(jsonPath("$.items[0].attachment.place.lat").value(37.5))
+                .andExpect(jsonPath("$.items[0].attachment.place.isCustom").value(false));
+        detail(me, id).andExpect(jsonPath("$.lastMessage.attachment.place.id").value(placeId));
+        list(me).andExpect(jsonPath("$[0].lastMessage.attachment.place.id").value(placeId));
+
+        // 장소 정보가 바뀌면 카드도 바뀜 (보낼 때 복사하지 않음)
+        jdbc.update("UPDATE places SET name = '새 이름' WHERE id = ?", place);
+        messages(me, id, "").andExpect(jsonPath("$.items[0].attachment.place.name").value("새 이름"));
+
+        jdbc.update("UPDATE places SET visibility = 'PRIVATE' WHERE id = ?", place);
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.type").value("PLACE"))
+                .andExpect(jsonPath("$.items[0].attachment.place").value(nullValue()));
+
+        jdbc.update("UPDATE places SET visibility = 'PUBLIC', deleted_at = now() WHERE id = ?", place);
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].text").value("여기 어때?"))
+                .andExpect(jsonPath("$.items[0].attachment.place").value(nullValue()));
+        detail(me, id).andExpect(jsonPath("$.lastMessage.attachment.place").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("장소를 실제로 지우면 메시지는 남고 장소 id만 비움(SET NULL), 카드는 place null")
+    void placeHardDeleteSetsNull() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long place = insertPlace("PUBLIC");
+        long message = insertPlaceMessage(Long.parseLong(id), jimin, null, place);
+
+        jdbc.update("DELETE FROM places WHERE id = ?", place);
+
+        assertThat(jdbc.queryForObject("SELECT attachment_place_id FROM messages WHERE id = ?", Long.class, message)).isNull();
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].id").value(String.valueOf(message)))
+                .andExpect(jsonPath("$.items[0].text").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].attachment.type").value("PLACE"))
+                .andExpect(jsonPath("$.items[0].attachment.place").value(nullValue()));
     }
 
     @Test
@@ -490,6 +546,24 @@ class ConversationIntegrationTest {
                 INSERT INTO media_files (user_id, status, purpose, storage_key, mime_type, size_bytes)
                 VALUES (?, 'UPLOADED', 'MESSAGE', ?, 'image/webp', 1024) RETURNING id
                 """, Long.class, userId, "messages/" + UUID.randomUUID() + ".webp");
+    }
+
+    private long insertPlace(String visibility) {
+        return jdbc.queryForObject("""
+                INSERT INTO places (source_type, name, region, location, category, visibility)
+                VALUES ('SYSTEM', '대화 카페', '성수', ST_SetSRID(ST_MakePoint(127.0, 37.5), 4326)::geography, 'CAFE', ?)
+                RETURNING id
+                """, Long.class, visibility);
+    }
+
+    /** 장소를 붙인 메시지 (글은 선택) */
+    private long insertPlaceMessage(long conversationId, long senderId, String text, long placeId) {
+        OffsetDateTime createdAt = OffsetDateTime.now().plusSeconds(++messageSeq);
+        return jdbc.queryForObject("""
+                INSERT INTO messages (conversation_id, sender_id, client_message_id, content, attachment_type,
+                                      attachment_place_id, created_at)
+                VALUES (?, ?, gen_random_uuid(), ?, 'PLACE', ?, ?) RETURNING id
+                """, Long.class, conversationId, senderId, text, placeId, createdAt);
     }
 
     /** 글 없이 사진만 보낸 메시지 */

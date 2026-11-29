@@ -13,19 +13,27 @@ import java.time.OffsetDateTime;
  * @param text       TEXT의 본문(사진만 보냈으면 null). SYSTEM이면 null
  * @param system     SYSTEM의 안내 내용. TEXT면 null
  * @param attachment 첨부 종류. 없으면 null (사진은 저장소 주소가 아니라 {@link #imagePath()}로 보여 줌)
+ * @param place      장소 첨부의 카드. 장소 첨부가 아니거나, 장소가 지워졌거나 공개가 아니면 null
  */
 public record MessageResult(long id, long conversationId, ConversationPartner sender, boolean mine, MessageType type,
-                            String text, SystemEvent system, OffsetDateTime createdAt, AttachmentType attachment) {
+                            String text, SystemEvent system, OffsetDateTime createdAt, AttachmentType attachment,
+                            SharedPlace place) {
 
     /** 첨부 없는 메시지 */
     public MessageResult(long id, long conversationId, ConversationPartner sender, boolean mine, MessageType type,
                          String text, SystemEvent system, OffsetDateTime createdAt) {
-        this(id, conversationId, sender, mine, type, text, system, createdAt, null);
+        this(id, conversationId, sender, mine, type, text, system, createdAt, null, null);
+    }
+
+    /** 장소가 아닌 첨부(사진) 또는 첨부 없음 */
+    public MessageResult(long id, long conversationId, ConversationPartner sender, boolean mine, MessageType type,
+                         String text, SystemEvent system, OffsetDateTime createdAt, AttachmentType attachment) {
+        this(id, conversationId, sender, mine, type, text, system, createdAt, attachment, null);
     }
 
     /** 받는 사람마다 isMine이 달라서 실시간 전달 때 바꿔 씁니다. */
     public MessageResult withMine(boolean value) {
-        return new MessageResult(id, conversationId, sender, value, type, text, system, createdAt, attachment);
+        return new MessageResult(id, conversationId, sender, value, type, text, system, createdAt, attachment, place);
     }
 
     /**
