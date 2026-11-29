@@ -819,6 +819,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - **읽음 표시 (#217):** 메시지마다 안 읽은 사람 수를 말풍선 옆에 숫자로(0이면 숨김). 계산은 순수 함수 `entities/conversation/readReceipts.ts`(`unreadBy` · `advanceRead`)이고, `READ_UPDATED`와 새 메시지(보낸 사람은 자기 메시지까지 읽음)로 상세 캐시의 `readPositions`를 바로 옮깁니다.
 - **사진 보내기 (#230, common 5.10):** 메시지 하나에 사진 1장, 글은 함께 보낼 수 있습니다.
   - 순서: 고른 사진을 `prepareImage`(8.9와 같은 압축 · EXIF 제거)로 준비 → 보내는 중 말풍선(브라우저 임시 주소로 미리보기) → `uploadPhoto(file, "MESSAGE")`(발급 · 저장소 PUT · 확인) → `/app/dm.send`에 `attachment: { type: "IMAGE", mediaId }`. 업로드 실패도 말풍선을 '실패'로 바꾸고, 다시 보낼 때 이미 올린 사진이면 `mediaId`를 그대로 씁니다(같은 `clientMessageId`).
+  - 개발 연결: `BACKEND_URL`을 정해도 `/api/v1/media`는 아직 `BACKEND_PATHS`에 없어 mock으로 갑니다(게시물 작성이 mock이라 사진 id가 섞이지 않게). 그래서 실제 백엔드로 채팅 사진을 보내려면 비공개 버킷을 만든 뒤 `/api/v1/media/:path*`를 `BACKEND_PATHS`에 넣어야 합니다. mock만으로는 끝까지 동작합니다.
   - 표시: 서버가 주는 `attachment.url`은 우리 API 주소(`/api/v1/…/image`, 302로 서명된 주소)라 **Next 이미지 최적화를 끕니다**(`Photo`가 `/api/` 주소는 `unoptimized`). 최적화 서버는 쿠키 없이 가져와 401이 납니다. 확정된 말풍선은 임시 주소를 해제하고 서버 주소로 바꿉니다.
 - **mock 결정 (2026-11-28):** mock 서버에 의존성 없는 최소 WebSocket · STOMP(`mocks/realtime.ts`, `ws://localhost:4000/api/v1/ws`)를 넣어 mock과 백엔드가 같은 코드로 동작합니다. `USE_MOCK` 같은 분기는 없고 주소(`NEXT_PUBLIC_WS_URL`)만 바꿉니다(8.6). mock의 보내기 규칙 · 오류 코드 · 중복 처리도 백엔드와 같습니다.
 
