@@ -829,13 +829,14 @@ export async function getFeed(id: Id): Promise<Feed> {
 ```
 [게시] → 사진마다 (순서대로)
            ① 원본 읽기 (기기 파일 또는 예시 사진 주소)
-           ② canvas로 다시 그리기: EXIF(촬영 위치 GPS · 기기 정보) 제거, 회전 적용, 긴 변 2048px, JPEG 0.85
+           ② canvas로 다시 그리기: EXIF(촬영 위치 GPS · 기기 정보) 제거, 회전 적용, 압축(아래)
            ③ POST /media/presigned { contentType, sizeBytes } → { mediaId, uploadUrl, uploadHeaders }
            ④ PUT uploadUrl (저장소에 직접, uploadHeaders 그대로. Content-Length는 브라우저가 채움)
            ⑤ POST /media/{mediaId}/confirm
        → POST /feeds { content, visibility, mediaFileIds }
 ```
 
+- 압축: 긴 변 1440px(피드 최대 폭 480px × 고해상도 3배), WebP 0.8. 브라우저가 WebP를 못 만들면(일부 Safari는 PNG를 돌려줌) JPEG 0.82. 1MB를 넘으면 품질을 0.7 → 0.6으로 낮추고, 그래도 넘으면 긴 변을 0.8배씩 줄여 다시 시도합니다(최대 3번). 끝까지 10MB(서버 제한)를 넘으면 올리지 않습니다. 재시도 순서는 `encodeWithinTarget`(저장 함수를 받는 순수 로직)로 테스트합니다.
 - 위치: 이 화면에서만 써서 페이지 범위에 둡니다. `_api/mediaApi.ts`(발급 · 저장소 PUT · 확인), `_lib/image.ts`(다시 그리기, 크기 계산은 순수 함수), `_lib/uploadPhotos.ts`(순서대로 올리기). 장소 사진 등 두 번째 사용처가 생기면 승격합니다(6장).
 - 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
 - 진행 상태는 "사진 올리는 중 n/전체"로 보여 줍니다. 일부만 실패하면 성공한 사진의 `mediaId`를 기억해 두고, 다시 누르면 남은 사진만 올립니다(업로드 주소는 한 번만 쓸 수 있음).
