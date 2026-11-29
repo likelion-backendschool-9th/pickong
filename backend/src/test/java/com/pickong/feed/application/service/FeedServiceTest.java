@@ -14,6 +14,7 @@ import com.pickong.feed.application.dto.UpdateFeedCommand;
 import com.pickong.feed.application.port.out.FeedPlaceQueryPort;
 import com.pickong.feed.application.port.out.FeedRepository;
 import com.pickong.feed.domain.model.Feed;
+import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -59,6 +60,10 @@ class FeedServiceTest {
     @Mock
     private MediaAttachmentUseCase mediaAttachmentUseCase;
 
+    // 프로필 게시물 수는 user 모듈 숫자라 작성 · 삭제 때 +1 · -1을 요청하는지만 봄
+    @Mock
+    private UserCounterUseCase userCounterUseCase;
+
     @InjectMocks
     private FeedService feedService;
 
@@ -101,6 +106,35 @@ class FeedServiceTest {
         assertThat(saved.getUserId()).isEqualTo(1L);
         assertThat(saved.getContent()).isEqualTo("테스트 게시물");
         assertThat(saved.getVisibility()).isEqualTo(Visibility.PUBLIC);
+    }
+
+    @Test
+    void createFeed_성공하면_작성자_게시물_수를_올림() {
+        given(feedRepository.save(any(Feed.class))).willReturn(sampleFeed());
+
+        feedService.createFeed(new CreateFeedCommand(7L, "글", Visibility.PRIVATE, List.of(), List.of()));
+
+        // 공개 범위와 상관없이 셈
+        verify(userCounterUseCase).incrementFeedCount(7L);
+    }
+
+    @Test
+    void createFeed_사진_확인에서_막히면_게시물_수를_올리지_않음() {
+        CreateFeedCommand command = new CreateFeedCommand(1L, "중복", Visibility.PUBLIC, List.of(5L, 5L), List.of());
+
+        assertThatThrownBy(() -> feedService.createFeed(command)).isInstanceOf(BusinessException.class);
+        verify(userCounterUseCase, never()).incrementFeedCount(anyLong());
+    }
+
+    @Test
+    void deleteFeed_본인_삭제면_게시물_수를_내림_남의_글이면_그대로() {
+        given(feedRepository.findByIdForUpdate(1L)).willReturn(sampleFeed());
+
+        feedService.deleteFeed(1L, 1L);
+        verify(userCounterUseCase).decrementFeedCount(1L);
+
+        assertThatThrownBy(() -> feedService.deleteFeed(1L, 99L)).isInstanceOf(BusinessException.class);
+        verify(userCounterUseCase, never()).decrementFeedCount(99L);
     }
 
     @Test
