@@ -86,6 +86,8 @@ export const postRoutes: Route[] = [
     handler: ({ body }) => {
       // 백엔드 CreateFeedRequest와 같음: 업로드 · 확인을 마친 사진 id(mediaFileIds, 최대 10장)
       // 확인 순서도 백엔드와 같음: 개수 · null(400) → 중복(400) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
+      // 본문은 백엔드처럼 필수 (@NotBlank → 400 INVALID_INPUT)
+      if (!String(body?.content ?? "").trim()) throw new HttpError(400, "INVALID_INPUT", "내용은 필수입니다.");
       const ids: unknown[] = Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : [];
       if (ids.length > 10 || ids.some((id) => typeof id !== "number")) {
         throw new HttpError(400, "INVALID_INPUT", "사진은 10장까지 올릴 수 있어요.");

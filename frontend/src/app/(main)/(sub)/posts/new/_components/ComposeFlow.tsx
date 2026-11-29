@@ -6,8 +6,9 @@ import { useCreatePost, type Post } from "@/entities/post";
 import { usePlan } from "@/entities/plan";
 import type { Visibility } from "@/shared/config/visibility";
 import { readImage, uploadPhoto } from "../_api/mediaApi";
-import type { DraftPhoto } from "../_lib/draft";
+import { contentError, type DraftPhoto } from "../_lib/draft";
 import { prepareImage } from "../_lib/image";
+import { publishError, shouldReuploadAfter } from "../_lib/publishError";
 import { uploadPhotosInOrder } from "../_lib/uploadPhotos";
 import { DoneStep } from "./DoneStep";
 import { LinkStep } from "./LinkStep";
@@ -41,8 +42,10 @@ export function ComposeFlow() {
   const uploaded = useRef(new Map<string, number>());
   const create = useCreatePost();
 
-  // 1. 사진 업로드(순서대로) → 2. 게시물 작성(mediaFileIds). 업로드 중 · 작성 중에는 버튼이 로딩이라 두 번 눌리지 않음
+  // 0. 본문 확인 → 1. 사진 업로드(순서대로) → 2. 게시물 작성(mediaFileIds). 업로드 중 · 작성 중에는 버튼이 로딩이라 두 번 눌리지 않음
+  // 본문을 업로드보다 먼저 봐야 사진을 다 올린 뒤에 백엔드 400(본문 필수)으로 실패하지 않음
   const publish = async () => {
+    if (contentError(content)) return;
     setUploadError(null);
     setUploading(true);
     let mediaFileIds: number[];
@@ -64,6 +67,10 @@ export function ComposeFlow() {
           uploaded.current.clear();
           setCreated(post);
           setStep("done");
+        },
+        // 사진 · 사진 연결 오류면 다음에 새로 올리게 기억을 비움 (같은 id로는 같은 오류만 반복됨)
+        onError: (error) => {
+          if (shouldReuploadAfter(error)) uploaded.current.clear();
         },
       },
     );
@@ -94,7 +101,7 @@ export function ComposeFlow() {
           onPublish={publish}
           publishing={uploading || create.isPending}
           progress={progress}
-          error={uploadError ?? create.error}
+          error={uploadError ?? publishError(create.error)}
         />
       );
     case "done":

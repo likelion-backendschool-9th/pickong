@@ -8,7 +8,7 @@ import { Notice, Photo } from "@/shared/ui/display";
 import { Field, SelectTrigger, Textarea } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { VisibilitySheet } from "@/shared/ui/VisibilitySheet";
-import { summarizePhotoPlaces, uniqueDraftPlaces, type DraftPhoto } from "../_lib/draft";
+import { contentError, summarizePhotoPlaces, type DraftPhoto } from "../_lib/draft";
 
 export function WriteStep({
   photos,
@@ -35,6 +35,8 @@ export function WriteStep({
   error: unknown;
 }) {
   const [visibilityOpen, setVisibilityOpen] = useState(false);
+  // 본문을 한 번 건드린 뒤에만 '본문을 입력해 주세요'를 보여 줌 (처음부터 빨간 글씨가 뜨지 않게)
+  const [touched, setTouched] = useState(false);
   return (
     <Screen>
       <TopBar title="게시물 작성" onBack={onBack} />
@@ -50,15 +52,17 @@ export function WriteStep({
         <div>
           <h3 className="text-[13px] font-bold">사진별 장소 확인</h3>
           <p className="mt-1 text-[13px] text-ink-sub">{summarizePhotoPlaces(photos)}</p>
+          <p className="mt-1 text-[12px] text-ink-faint">장소 저장은 준비 중이라 게시물에는 저장되지 않아요.</p>
           <button type="button" onClick={onBack} className="mt-2 text-[13px] font-bold text-primary-deep">
             사진 순서 / 장소 다시 편집 →
           </button>
         </div>
-        <Field label="본문" htmlFor="post-content">
+        <Field label="본문" htmlFor="post-content" hint={touched ? (contentError(content) ?? undefined) : undefined}>
           <Textarea
             id="post-content"
             value={content}
             onChange={(e) => onContent(e.target.value)}
+            onBlur={() => setTouched(true)}
             placeholder={"오늘 다녀온 장소 이야기를 남겨 주세요.\n예: 주말엔 성수 한 바퀴, 커피부터 산책까지!"}
             className="min-h-36"
             maxLength={2000}
@@ -67,11 +71,7 @@ export function WriteStep({
         <Field
           label="공개 범위"
           htmlFor="post-vis"
-          hint={
-            visibility === "PUBLIC"
-              ? `전체 공개 게시물의 장소 ${uniqueDraftPlaces(photos).length}곳은 피드 지도에 표시될 수 있어요.`
-              : undefined
-          }
+          // 사진별 장소는 아직 저장되지 않아(#214) 피드 지도 안내를 보여 주지 않음
         >
           <SelectTrigger id="post-vis" value={visibilityLabel(visibility)} onClick={() => setVisibilityOpen(true)} />
         </Field>
@@ -84,7 +84,7 @@ export function WriteStep({
         )}
       </div>
       <BottomCta>
-        <Button block onClick={onPublish} loading={publishing}>
+        <Button block onClick={onPublish} loading={publishing} disabled={!!contentError(content)}>
           {publishing && progress && progress.done < progress.total
             ? `사진 올리는 중 ${progress.done + 1}/${progress.total}`
             : error
