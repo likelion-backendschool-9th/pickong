@@ -252,6 +252,34 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("읽음 위치: 1:1은 나와 상대 2개, 상대가 읽으면 바뀌고, 상대가 나가도 마지막 읽은 위치 그대로 남는다")
+    void readPositions() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long conversation = Long.parseLong(id);
+        String jiminId = publicIdOf(jimin);
+        long first = insertMessage(conversation, me, "첫 메시지");
+
+        detail(me, id)
+                .andExpect(jsonPath("$.readPositions", hasSize(2)))
+                .andExpect(jsonPath("$.readPositions[?(@.userId == '" + jiminId + "')].lastReadMessageId",
+                        contains(nullValue())));
+
+        read(jimin, id, String.valueOf(first)).andExpect(status().isNoContent());
+        detail(me, id).andExpect(jsonPath("$.readPositions[?(@.userId == '" + jiminId + "')].lastReadMessageId",
+                contains(String.valueOf(first))));
+
+        // 상대가 다음 메시지를 읽지 않고 나가도 위치는 first에 머물러, 내 두 번째 메시지는 계속 안 읽음으로 보입니다.
+        insertMessage(conversation, me, "두 번째 메시지");
+        leave(jimin, id).andExpect(status().isNoContent());
+        detail(me, id)
+                .andExpect(jsonPath("$.partner.username").value(jiminName))
+                .andExpect(jsonPath("$.readPositions", hasSize(2)))
+                .andExpect(jsonPath("$.readPositions[?(@.userId == '" + jiminId + "')].lastReadMessageId",
+                        contains(String.valueOf(first))));
+        list(me).andExpect(jsonPath("$[0].readPositions", hasSize(2)));
+    }
+
+    @Test
     @DisplayName("읽음 입력 오류: 다른 대화방의 메시지는 404 MESSAGE_NOT_FOUND, 숫자가 아니면 400")
     void markReadInvalid() throws Exception {
         String withJimin = openId(me, jiminName, 201);
