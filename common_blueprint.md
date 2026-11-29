@@ -218,10 +218,11 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 목적지 | 본문 | 결과 |
 | --- | --- | --- |
-| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "content": "안녕", "attachment": null }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
+| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "text": "안녕", "attachment": null }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
 | `/app/dm.read` | `{ "conversationId": "42", "lastReadMessageId": "1001" }` | 다른 참여자와 내 다른 탭에 `READ_UPDATED`. 읽음 위치는 뒤로 가지 않습니다 |
 
-- `content`와 `attachment` 중 하나만 보냅니다. 본문은 2,000자까지입니다. 첨부 형식(사진 · 장소 · 게시물)은 메시지 API 구현 이슈에서 ERD에 맞춰 정합니다.
+- 지금은 `text`만 보냅니다. 본문은 2,000자(코드 포인트, 이모지 한 개 = 1자)까지이고 받은 그대로 저장합니다(앞뒤 공백 유지). 비었거나 공백뿐이면 400 `EMPTY_MESSAGE`, 넘으면 400 `MESSAGE_TOO_LONG`입니다.
+- **첨부(사진 · 장소 · 게시물)는 아직 받지 않습니다.** `attachment`가 null이 아니면 400 `ATTACHMENT_NOT_SUPPORTED`입니다. 업로드 API · 공개 범위 확인과 함께 별도 이슈에서 형식을 정하고, 그때 "`text`와 `attachment` 중 하나"로 바꿉니다.
 - `clientMessageId`는 프론트가 메시지마다 만드는 UUID입니다. **다시 보낼 때는 같은 값을 씁니다.** 서버는 같은 값이면 새로 저장하지 않고 기존 메시지로 다시 확인해 줍니다.
 - 메시지 보내기용 HTTP API는 없습니다. 읽음은 HTTP `PATCH /conversations/{id}/read`로도 할 수 있습니다.
 
@@ -236,20 +237,22 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | `type` | `data` | 언제 |
 | --- | --- | --- |
-| `MESSAGE_CREATED` | 메시지 목록 API의 메시지 항목과 같은 형식 + `conversationId`, `clientMessageId` | 새 메시지 (보낸 사람에게는 전송 확인) |
-| `READ_UPDATED` | `{ "conversationId", "username", "lastReadMessageId" }` | 누군가 읽음 위치를 옮김 |
+| `MESSAGE_CREATED` | 메시지 목록 API의 메시지 항목과 같은 형식(`type` · `sender` · `system` 포함) + `conversationId`, `clientMessageId` | 새 메시지 (보낸 사람에게는 전송 확인). 그룹 안내 메시지(`type: "SYSTEM"`)도 이 이벤트로 옵니다 |
+| `READ_UPDATED` | `{ "conversationId", "userId", "lastReadMessageId" }` (`userId`는 회원 공개 id) | 누군가 읽음 위치를 옮김 |
+| `CONVERSATION_UPDATED` | `{ "conversationId" }` | 대화방 정보가 바뀌었는데 메시지를 받지 않는 회원에게(예: 그룹을 나간 사람의 다른 탭). 프론트는 목록 · 상세를 다시 불러옵니다 |
 
-- 입력 중 표시, 참여자 나감 · 초대 같은 이벤트는 만들 때 `type`을 추가합니다. **프론트는 모르는 `type`을 무시합니다.**
+- 그룹의 만들기 · 초대 · 나가기 · 이름 변경은 안내 메시지(`MESSAGE_CREATED`, 메시지 `type: "SYSTEM"`, `system: { event, actor, targets, title }`)로 오므로 받은 쪽은 목록 · 상세를 다시 불러오면 됩니다. 안내 메시지는 안 읽은 수에 세지 않습니다.
+- 입력 중 표시 같은 이벤트는 만들 때 `type`을 추가합니다. **프론트는 모르는 `type`을 무시합니다.**
 - 메시지 순서는 `id` 순서입니다. 이벤트와 다시 불러온 목록이 겹칠 수 있으므로 `id`로 중복을 없앱니다.
-- 보낸 사람은 `username`으로 나타냅니다. 회원 내부 id는 보내지 않습니다.
+- 보낸 사람은 `senderId`(회원 공개 id `users.public_id`)로 나타냅니다. 회원 내부 id는 보내지 않습니다.
 
 **오류**
 
 | 종류 | 전달 | 연결 |
 | --- | --- | --- |
-| 업무 오류 (권한 없음, 차단, 나간 대화방, 본문 길이, 입력 형식 400 `INVALID_INPUT`) | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
-| 토큰 만료 | STOMP ERROR 프레임 (`message` 헤더 `TOKEN_EXPIRED`) | 서버가 닫음 → 재발급 후 재연결 |
-| 허용되지 않은 목적지 구독 · 보내기 | STOMP ERROR 프레임 | 서버가 닫음 |
+| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
+| 토큰 만료 | STOMP ERROR 프레임 (`message` 헤더 `TOKEN_EXPIRED`). 받기만 하는 연결은 프레임 없이 WebSocket close(1008, 이유 `TOKEN_EXPIRED`) | 서버가 닫음 → 재발급 후 재연결 |
+| 허용되지 않은 목적지 구독 · 보내기, 로그인 없이 CONNECT, 연결 중 이용할 수 없게 된 계정 | STOMP ERROR 프레임 (`FORBIDDEN_DESTINATION` · `UNAUTHORIZED` · `ACCOUNT_UNAVAILABLE`) | 서버가 닫음 |
 | 전송 확인이 오지 않음 | (서버 응답 없음) | 프론트가 10초 뒤 실패로 표시하고, 재전송은 같은 `clientMessageId`로 (제안) |
 
 ---
@@ -341,8 +344,9 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 일정: 곧 떠나는 하루 + 지난 일정(방문 기록). 본인만 조회. `/plans`는 내 프로필 일정 탭으로 이동
 - [껍데기] DM (1:1 메시지): 대화 목록(`/messages`, 대화 · 사람 검색) · 대화방(`/messages/[conversationId]`), 게시물 · 장소 공유 카드, 입력창 + 버튼으로 사진 · 장소 첨부, 프로필의 ‘메시지’ 버튼이나 검색으로 시작
   - API: `GET/POST /api/conversations`, `GET /api/conversations/unread-count`(하단바 배지), `GET /api/conversations/:id`, `GET/POST /api/conversations/:id/messages` (목록 조회 시 읽음 처리, 보낼 때 `attachment: { type: "IMAGE", url } | { type: "PLACE", placeId }`). 사진은 업로드 API 연결 전까지 브라우저 임시 URL
-  - 실시간 연결 전까지 열린 대화방은 5초마다 새 메시지를 확인
-  - 백엔드 연동 시: 보내기는 STOMP `/app/dm.send`로 바뀌고 `POST …/messages`는 없습니다. 읽음은 목록 조회가 아니라 `PATCH /conversations/{id}/read` 또는 `/app/dm.read`로 따로 처리합니다. 새 메시지 · 읽음은 폴링 대신 `/user/queue/dm` 이벤트로 받습니다 (5.9)
+  - **백엔드 연동 완료 (1:1, #188 · #190 · #192):** 대화방 열기 `POST /conversations/direct`, 메시지 내역 커서 페이지(`{ items, nextCursor }`), 읽음 `PATCH /conversations/{id}/read`(조회만으로는 읽지 않음), 보내기 · 새 메시지 · 읽음은 STOMP(5.9). 폴링은 없앴고, mock도 같은 계약 · 최소 STOMP로 동작합니다. 경로 · 형식은 [backend_blueprint.md](backend_blueprint.md) 3장 conversation
+  - 그룹 채팅 백엔드(#201): 방장 없음, 멤버 누구나 이름 변경 · 초대, 내보내기 없음, 나 포함 3~10명, 초대된 사람도 이전 대화 전부, 만들기 · 초대 · 나가기 · 이름 변경 안내 메시지. 같은 `/conversations` 자원 (backend 3장 conversation)
+  - 남은 것: 첨부 보내기(백엔드 미지원, 보내면 서버 오류 안내), 사람 검색 API(대화 상대 검색은 아직 mock), 그룹 채팅 프론트는 #202에서 연결 (DM 목록에 그룹 통합, 같은 대화방 화면, 아이디로 초대)
 - [껍데기] 팔로우 / 언팔로우, 팔로워·팔로잉 목록
 - 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 업로드 API 연결 후
   - 아이디는 14일에 한 번만 바꿀 수 있음(가입 후 첫 변경은 바로). 아직 바꿀 수 없으면 입력칸을 잠그고 `usernameChangeableAt`으로 다음 변경 가능 날짜를 보여 줌. 지금과 같은 아이디를 보내는 것은 변경으로 치지 않음

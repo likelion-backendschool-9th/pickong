@@ -233,7 +233,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - 검토한 다른 안: 연결 없음(복구 수단 없음), 자체 로그인(비밀번호 · 재설정 메일/SMS · 무차별 대입 방어가 필요하고 소셜 전용 정책이 바뀜), 카카오톡 메시지로 재설정(카카오를 잃으면 받을 수 없음). 소셜과 무관한 복구가 필요해지면 휴대폰 본인확인을 붙입니다.
 > - **연결 시작:** CSRF 보호된 `POST /me/social-accounts/{provider}` → 서명 연결 토큰(`token_type=link`, sub=회원 id, provider, 5분)을 붙인 시작 주소. 시작할 때 `LinkAwareAuthorizationRequestResolver`가 ① 토큰이 유효하고 같은 제공자용인지 ② 로그인 쿠키(`pickong_at`)의 회원과 같은지 확인합니다. 둘 다 맞아야 회원 id를 OAuth 시작 정보에 넣어 서명된 state 쿠키로 콜백까지 가져갑니다. 다른 사이트가 링크로 연결을 시작시키거나, 새어 나간 주소를 남이 쓰는 것을 막습니다. 토큰은 1회용 기록 없이 짧은 만료로만 제한(로그인 쿠키가 함께 있어야 쓸 수 있어서).
 >   - OAuth 시작 필터가 JWT 쿠키 필터보다 앞에 있어 resolver가 쿠키를 직접 검증합니다. 시작 단계 예외는 Spring 기본값이 500이라, 시작 필터에도 `OAuth2LoginFailureHandler`를 연결했습니다(`withObjectPostProcessor`). 그래서 모르는 제공자로 시작해도 이제 `/login?error=OAUTH_FAILED`.
-> - 연결할 때만 `prompt=select_account`로 제공자의 계정 선택 화면을 띄웁니다(브라우저에 다른 사람 계정이 로그인돼 있어도 모르고 연결하지 않게). 일반 로그인은 그대로.
+> - 연결할 때는 `prompt=select_account`로 제공자의 계정 선택 화면을 띄웁니다(브라우저에 다른 사람 계정이 로그인돼 있어도 모르고 연결하지 않게). 일반 로그인은 Google만 띄웁니다(Google은 한 번 고른 계정으로 바로 통과시켜서, 이미 다른 수단으로 가입된 이메일로 실패하면 다른 Google 계정으로 다시 시도할 수 없기 때문). 카카오 로그인은 그대로.
 > - **콜백 규칙(`SocialAccountService.link`):** 회원 상태(ACCOUNT_UNAVAILABLE) → 이미 내 계정에 연결된 같은 계정이면 그대로 성공 → 남의 계정이면 SOCIAL_ACCOUNT_ALREADY_LINKED → 같은 제공자의 다른 계정이 있으면 PROVIDER_ALREADY_LINKED → 인증된 이메일이 다른 회원의 소셜 계정에 있으면 EMAIL_ALREADY_REGISTERED. 동시 요청은 DB UNIQUE가 막고 어댑터가 제약 이름(`uk_user_social_accounts_user_provider` 추가)으로 같은 코드로 바꿉니다. 로그인 세션 쿠키는 건드리지 않습니다.
 > - 해제는 찜콩 DB에서만(카카오 unlink · Google revoke는 호출하지 않음, 제공자 토큰을 저장하지 않으므로). 탈퇴할 때도 같습니다(아래 '회원 탈퇴 결정').
 
@@ -367,9 +367,9 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | --- | --- | --- | --- |
 | GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨 |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
-| POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현 대상 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
-| PATCH | `/saved-places` | `SavedPlaceCommandUseCase.update` | 구현 대상 (#145). 방문 상태 · 메모 |
-| DELETE | `/saved-places` | `SavedPlaceCommandUseCase.delete` | 구현 대상 (#145) |
+| POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현됨 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
+| PATCH | `/saved-places` | `SavedPlaceCommandUseCase.update` | 구현됨 (#145). 방문 상태 · 메모 |
+| DELETE | `/saved-places` | `SavedPlaceCommandUseCase.delete` | 구현됨 (#145) |
 | GET · POST · DELETE | `/me/places/{placeId}/photos` | `SavedPlaceCommandUseCase.addPhotos / removePhotos` | 이후 구현. ERD `saved_place_photos` (8.1 #4) |
 | GET · PUT | `/me/places/{placeId}/tags` | `SavedPlaceTagUseCase.tagsOf / replaceTags` | 이후 구현. ERD `saved_place_tags` (8.1 #7) |
 | GET | `/users/{username}/saved-places` | `SavedPlaceQueryUseCase.publicMapOf` | 공개 기준 미정 (8.1 #3) |
@@ -405,24 +405,31 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | (API로 받지 않음) | `PLAN_VISIT` | 일정 방문 기록으로 저장할 때 서버가 씀 | | `SEARCH`로 보냄 (프론트에 값 없음) |
 
 - 출처 값은 ERD 메모(`saved_places.source_type`)를 따릅니다. 프론트가 게시물을 `POST`라고 부르는 것만 `FEED`로 바꾸고 나머지는 이름이 같습니다.
-- `source_feed_id`는 `FEED`일 때만, `source_collection_id`는 `COLLECTION`일 때만 채웁니다(둘 중 최대 1개, ERD 제약 ④). 게시물 · 컬렉션 공개 id를 내부 id로 바꾸는 조회는 savedplace의 `adapter/out/persistence/query/` 아래 `*QueryAdapter`에서 `feeds` · `collections`를 읽기만 합니다(6.1의 조회 예외). 공개 id에 해당하는 게시물 · 컬렉션이 없으면 출처 id 없이 종류 · 문구만 저장합니다.
-- 응답의 `source.refId`는 게시물 · 컬렉션의 공개 id, 링크 가져오기는 원문 URL입니다. `source.label`은 저장한 `source_label`이고, 없으면 종류별 기본 문구("게시물에서 저장" 등)입니다.
+- `source_feed_id`는 `FEED`일 때만, `source_collection_id`는 `COLLECTION`일 때만 채웁니다(둘 중 최대 1개, ERD 제약 ④). 게시물 · 컬렉션 공개 id를 내부 id로 바꾸는 조회는 savedplace의 `adapter/out/persistence/query/` 아래 `*QueryAdapter`에서 `feeds` · `collections`를 읽기만 합니다(6.1의 조회 예외).
+- **출처 연결 조건 (#193 리뷰):** 출처 id는 다음을 모두 만족할 때만 연결합니다. 하나라도 어긋나면 저장은 막지 않고 출처 id 없이 종류 · 문구만 남깁니다. 볼 수 없는 출처가 있다는 사실도 드러내지 않습니다.
+  - 게시물 · 컬렉션이 삭제되지 않았고 숨김이 아닐 것 (숨김은 작성자도 연결 불가, `Feed.ensureAcceptsInteraction`과 같은 기준)
+  - 저장하는 회원이 공개 범위상 볼 수 있을 것: `PUBLIC`은 모두, `FOLLOWERS`는 본인과 팔로워(`follows`), `PRIVATE`는 본인 (`Visibility.allows`와 같은 기준)
+  - 유료 컬렉션(`price`)은 구매 기록(`collection_purchases`)이 생기기 전까지 본인 것만
+  - 저장하는 장소가 그 출처에 실제로 들어 있을 것 (`feed_places` · `collection_places`). 여러 장소를 한 번에 저장하면 들어 있는 장소에만 연결합니다
+  - savedplace는 feed · collection 모듈에 의존할 수 없어(6.2) 위 규칙을 `query/SourceVisibilitySql`의 SQL 조건(`readableBy` · `collectionUnlockedFor`)으로 옮겨 둡니다. 원래 규칙이 바뀌면 함께 고칩니다. **#179(회원 차단)** 때 차단 조건을 여기에 더하고, 출처 연결 · 기존 저장 장소의 `refId` · 출처 컬렉션 세 경우를 함께 검증합니다(#195 리뷰).
+- 응답의 `source.refId`는 게시물 · 컬렉션의 공개 id, 링크 가져오기는 원문 URL입니다. 게시물 · 컬렉션은 **지금 이 회원이 열 수 있을 때만** 내보냅니다. 저장 뒤 삭제 · 숨김(작성자 제외)되거나 공개 범위가 바뀌거나 팔로우를 끊거나, 남의 컬렉션이 유료로 바뀌면 `refId`는 `null`이고, 출처 종류 · 문구와 저장 기록은 그대로입니다(다시 볼 수 있게 되면 다시 나옴). `source.label`은 저장한 `source_label`이고, 없으면 종류별 기본 문구("게시물에서 저장" 등)입니다.
+- **원문 URL 검증:** `SavedPlaceOrigin`이 URI로 파싱해 scheme이 `http` · `https`이고 host가 있으며 사용자 정보(`user@host`)가 없는 2,048자 이하 절대 주소만 `source_url`에 남깁니다(앞뒤 공백 제거). 맞지 않으면 저장은 하되 URL은 비웁니다. 서버가 이 주소에 직접 접속하게 되면 SSRF 검증(사설 · 루프백 주소 차단)을 그쪽에 따로 둡니다.
 - **링크 가져오기의 `refId`:** 지금 프론트 · mock은 추출 작업 id를 보내지만, ERD에는 작업 id를 담을 칸이 없고 `source_url`(원문 주소)만 있습니다. 프론트가 원문 URL을 보내도록 바꿉니다(프론트 작업).
-- **`source_collection_id`:** `collections` · `collection_places` 테이블은 V19에서 만들었습니다. `source_collection_id` 컬럼과 FK는 savedplace의 저장 API 작업에서 추가합니다. 그 전에는 `COLLECTION` 출처를 종류 · 문구만 저장합니다.
-- `collectionIds`(저장하면서 컬렉션에 담기)는 이벤트로 collection에 넘깁니다(8.1 #13, `SavedPlaceCollectionsChangedEvent`). 테이블은 V19로 생겼지만, collection의 리스너를 만들기 전까지는 받기만 하고 저장하지 않습니다.
+- **`source_collection_id`:** V22에서 컬럼과 FK(`ON DELETE SET NULL`), `COLLECTION`일 때만 채우는 CHECK를 추가했습니다(#145). 연결 조건은 위의 "출처 연결 조건"과 같습니다.
+- `collectionIds`(저장하면서 컬렉션에 담기)는 이벤트로 collection에 넘깁니다(8.1 #13, `SavedPlaceCollectionsChangedEvent`). 리스너를 만들기 전까지는 **값이 있으면 400 `COLLECTION_LINK_NOT_SUPPORTED`** 로 거절합니다(받고 무시하면 성공처럼 보이므로, #193 리뷰). 프론트는 컬렉션을 고르지 않아도 `collectionIds: []`를 보내므로 빈 목록은 받습니다. PATCH의 `add/set/removeCollectionIds`도 같습니다.
 
-**DB 맞추기 (구현 예정, 마이그레이션 미작성):** 지금 `V17__create_saved_places.sql`은 이전 JPA 엔티티를 기준으로 만들어 ERD와 다릅니다. 저장 · 수정 · 삭제(#145)를 구현할 때 새 마이그레이션으로 ERD에 맞춥니다.
+**DB 맞추기 (V22, #145):** `V17__create_saved_places.sql`은 이전 JPA 엔티티를 기준으로 만들어 ERD와 달랐습니다. `V22__align_saved_places_with_erd.sql`로 ERD에 맞췄습니다. `source_collection_id` FK 때문에 `collections`(V19) 뒤에 둡니다(기존 값은 `COLLECTION_SNAPSHOT`→`COLLECTION`, `AI_IMPORT`→`LINK_IMPORT`, 그 밖→`SEARCH`, `NOT_INTERESTED`→`WANT_TO_GO`로 옮김).
 
-| 항목 | 지금 (V17) | ERD 기준으로 바꿀 것 |
+| 항목 | 이전 (V17) | V22 이후 (ERD) |
 | --- | --- | --- |
 | 출처 종류 | `source` VARCHAR(30), NULL 허용, CHECK 없음 | `source_type` VARCHAR(15) NOT NULL, CHECK `FEED` · `COLLECTION` · `LINK_IMPORT` · `SEARCH` · `CUSTOM` · `PLAN_VISIT` |
 | 출처 문구 · 원본 URL | 없음 | `source_label` VARCHAR(100), `source_url` TEXT 추가 |
-| 출처 컬렉션 | 없음 | `source_collection_id` (FK → collections). `collections`는 V19로 생겼으므로 저장 API 작업에서 추가 |
+| 출처 컬렉션 | 없음 | `source_collection_id` (FK → collections, `ON DELETE SET NULL`) |
 | 출처 id 제약 | `source_feed_id`는 FEED일 때만 | + `source_collection_id`는 COLLECTION일 때만, 둘 중 최대 1개 |
 | 방문 상태 | CHECK에 `NOT_INTERESTED` 포함 | `WANT_TO_GO` · `VISITED`만 |
 | 메모 | TEXT | VARCHAR(500) |
 
-코드의 `SavedPlaceSource`(`FEED` · `COLLECTION_SNAPSHOT` · `AI_IMPORT` · `DIRECT`)와 `VisitStatus`(`NOT_INTERESTED` 포함)도 같은 작업에서 ERD 값으로 바꿉니다.
+코드의 `SavedPlaceSource` · `VisitStatus`도 ERD 값으로 바꿨습니다. 프론트 출처 값(`POST` 등)과의 변환은 웹 어댑터의 `SourceTypes`가 합니다. 새로 저장할 때는 `INSERT … ON CONFLICT DO NOTHING`으로 넣어, 같은 장소를 동시에 저장해도 UNIQUE 위반 없이 한 건만 남고 나머지는 `linkedPlaceIds`가 됩니다. 한 요청에서 다루는 id는 100개까지입니다(넘으면 400 `TOO_MANY_PLACES`).
 
 **PATCH `/saved-places` — 방문 상태 · 메모 수정**
 
@@ -435,7 +442,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - `visitStatus`는 `WANT_TO_GO` · `VISITED`만 받습니다(ERD 제약 ④). 다른 값은 400입니다.
 - `VISITED`로 바꾸면 `visited_at`에 현재 시각을, `WANT_TO_GO`로 바꾸면 `null`을 넣습니다.
-- `memo`는 500자까지입니다(ERD). 빈 문자열은 `null`(메모 없음)로 저장합니다. 태그는 별도 API(`/me/places/{placeId}/tags`, 8.1 #7)입니다.
+- `memo`는 500자까지입니다(ERD). **생략하거나 `null`이면 그대로 두고, 빈 문자열(공백만 포함)이면 메모를 지웁니다**(`null`로 저장). 태그는 별도 API(`/me/places/{placeId}/tags`, 8.1 #7)입니다.
 - 컬렉션 필드(`addCollectionIds` · `setCollectionIds` · `removeCollectionIds`)도 같은 이벤트로 collection에 넘깁니다(8.1 #13). 컬렉션 마이그레이션 전에는 무시합니다.
 
 **DELETE `/saved-places` — 삭제**
@@ -447,7 +454,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ```
 
 - 저장 기록만 지웁니다. 공용 장소(`places`)와 일정의 장소는 지우지 않습니다.
-- 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). 컬렉션 테이블이 생기기 전까지는 듣는 쪽이 없습니다.
+- 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). collection의 `adapter/in/event/SavedPlaceDeletingListener`가 `collection_places` 행을 지우고 `collections.place_count`를 줄입니다(`collection_places.saved_place_id`는 `ON DELETE RESTRICT`).
 - 본문이 있는 DELETE를 쓰는 이유는 여러 개를 고른 삭제를 한 번에 처리하기 위해서입니다. Spring은 `@RequestBody`로 받습니다.
 
 ### feed
@@ -481,6 +488,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 프로필 피드: `relationOf`로 관계를 구한 뒤 `Visibility.allows`가 허용하는 공개 범위만(본인은 삭제 · 숨김을 제외한 전체, 팔로워 PUBLIC · FOLLOWERS, 그 외와 비로그인 PUBLIC). 컬렉션 탭과 같은 방식입니다.
   - 피드 지도: 탭과 같은 기준. SQL이 `query/FeedPlaceQueryAdapter`에 있어 `follows`를 읽기 전용으로 JOIN합니다.
   - 피드 지도 응답은 프론트 `FeedPlaceDto` 모양입니다(#208): `{ place, postIds, postCount }`. `postIds`는 게시물 응답의 `id`와 같이 숫자 id의 문자열이고, `place`는 `PlaceDto` 모양(공개 장소만이라 `visibility`는 항상 `PUBLIC`, 장소 상세에만 있는 설명 · 대표 사진 · 영업시간은 `null`)입니다.
+- 게시물 응답은 프론트 `PostDto` 모양입니다(#206). 목록 · 상세 · 작성 · 수정 · 프로필 피드가 같은 `FeedResponse`를 씁니다.
+  - 컨트롤러가 `FeedUseCase`로 볼 수 있는 게시물을 받은 뒤, `FeedViewUseCase`로 화면용 정보를 붙입니다. 공개 범위 검사는 앞 단계에서 끝나고 이 단계는 붙이기만 합니다.
+  - 다른 모듈 테이블은 `query/FeedViewQueryAdapter`의 SQL로 읽습니다(6.1). 작성자는 `users`, 사진 주소는 `media_files.url`, 장소는 `places`, 좋아요 · 북마크 여부는 `feed_likes` · `feed_bookmarks`입니다. 목록이어도 종류별로 한 번씩 IN 조회해서 쿼리 수가 게시물 수와 무관합니다.
+  - 작성자는 `author.id = users.public_id`이고 내부 순번 `userId`는 내보내지 않습니다. 표시 이름(`nickname`)은 이름 ?? 아이디로 프로필 응답과 같습니다.
+  - 사진은 확인이 끝난 것(`UPLOADED` · `PROCESSED`)만 `sort_order` 순서로 냅니다. 장소는 삭제된 것을 빼고, 비공개 장소는 그 장소의 주인이 볼 때만 냅니다.
+  - 사진별 장소는 아직 저장하지 않습니다(`feed_places`는 게시물 단위, #155). 장소가 1개면 모든 사진의 `placeId`에 그 장소를 넣고, 여러 개면 `null`입니다.
+  - 게시물 `id`는 경로가 아직 숫자 id를 받아서 숫자 id의 문자열입니다. `public_id`로 바꾸는 작업은 #200입니다.
 
 ### collection
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
@@ -523,9 +537,12 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 메서드 | 경로 · 목적지 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | GET | `/conversations` | `ConversationQueryUseCase.myConversations` |
+| GET | `/conversations/unread-count` | `ConversationQueryUseCase.unreadCount` (8.1 #11) |
 | POST | `/conversations/direct` | `ConversationCommandUseCase.openDirect` (있으면 기존 반환) |
-| POST | `/conversations/group` | `ConversationCommandUseCase.createGroup` |
+| POST | `/conversations/group` | `ConversationCommandUseCase.createGroup` (201) |
 | GET | `/conversations/{conversationId}` | `ConversationQueryUseCase.getDetail` |
+| PATCH | `/conversations/{conversationId}` | `ConversationCommandUseCase.update` (그룹 이름 · 내 알림 끄기) |
+| POST | `/conversations/{conversationId}/members` | `ConversationCommandUseCase.invite` (그룹 초대) |
 | GET | `/conversations/{conversationId}/messages` | `ConversationQueryUseCase.messages` (`cursor`: 이전 내역, `after`: 끊긴 동안 빠진 메시지 보충, 5.4.6) |
 | PATCH | `/conversations/{conversationId}/read` | `MessageUseCase.markRead` (HTTP 대체 수단) |
 | DELETE | `/conversations/{conversationId}/members/me` | `ConversationCommandUseCase.leave` |
@@ -534,6 +551,39 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | STOMP SUBSCRIBE | `/user/queue/dm` (이벤트 종류는 `type`), `/user/queue/errors` | 출력: `MessagePushPort` · `@MessageExceptionHandler` |
 
 STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md](common_blueprint.md) 5.9가 기준입니다.
+
+#### 대화방 HTTP API 구현 현황 (2026-11-28, #188)
+
+- **1:1만 구현했습니다.** 그룹(`/conversations/group`, 방장 · 초대 등)은 별도 이슈이고, STOMP 보내기 · 실시간 전달도 별도 이슈입니다. 마이그레이션은 V23(`conversations`, `conversation_members`, `messages`)이고 첨부 컬럼은 보내기 이슈에서 추가합니다. (V21은 `media_files`, V22는 #193이 씁니다)
+- **볼 수 있는 메시지** = 지우지 않았고(`deleted_at IS NULL`) 내 참여 시각(`joined_at`) 이후에 보낸 메시지. `joined_at`과 메시지 `created_at`은 둘 다 앱 `Clock`이 정합니다(DB `now()`를 쓰지 않음). 다시 참여한 시각과 같은 시각의 메시지는 보입니다(`>=`). 서버가 여러 대가 되어 서버 간 시계 차이가 문제가 되면 '참여할 때의 마지막 메시지 id' 기준(`m.id > :visibleAfterId`)으로 바꿉니다. 내역 · 마지막 메시지 · 안 읽은 수가 모두 이 기준입니다. 안 읽은 메시지는 그중 상대가 보냈고 `last_read_message_id`보다 뒤에 있는 것입니다.
+- `GET /conversations`: 배열. 참여 중이고 볼 수 있는 메시지가 있는 1:1 대화방만, 마지막 메시지 id 내림차순. `GET /conversations/{id}`는 메시지가 없어도 보이고, 그때 `updatedAt`은 내 참여 시각입니다.
+- `POST /conversations/direct` `{username}`: 새로 만들면 201, 있으면 200(본문은 같은 `ConversationDto`). 상대가 없거나 ACTIVE가 아니면 404 `USER_NOT_FOUND`, 나 자신은 400 `SELF_CONVERSATION_NOT_ALLOWED`. 동시에 열어도 `INSERT … ON CONFLICT (direct_key) DO NOTHING`으로 하나만 생깁니다. **내가 나갔던 대화방이면 다시 참여**하고(참여 시각을 지금으로 바꿔 예전 메시지는 보이지 않음), 상대가 나간 상태는 그대로 둡니다(상대는 보내기 이슈에서 새 메시지를 받을 때 다시 참여).
+- `GET /conversations/{id}/messages?cursor=|after=&size=`: `{ items, nextCursor }`, `items`는 항상 오래된 순. `size` 기본 30, 1~100. `cursor`와 `after`를 함께 보내면 400 `INVALID_INPUT`. 조회는 읽음 위치를 바꾸지 않습니다.
+- `PATCH /conversations/{id}/read`: 본문 `{ lastReadMessageId }`는 선택이고 없으면 마지막 메시지까지. 뒤로 가지 않으며 동시 요청도 조건부 UPDATE로 막습니다. 이 대화방에서 볼 수 없는 메시지면 404 `MESSAGE_NOT_FOUND`. 204.
+- `DELETE /conversations/{id}/members/me`: 204. 나간 뒤에는 목록에서 빠지고 상세 · 내역 · 읽음 · 나가기가 404 `CONVERSATION_NOT_FOUND`입니다. 참여하지 않은 대화방도 같은 404입니다(있다는 것을 알리지 않음).
+- `GET /conversations/unread-count`: `{ count }`. 참여 중인 모든 대화방의 안 읽은 메시지 수 합.
+- 응답 필드는 프론트 DTO에 맞췄습니다. `ConversationDto { id, partner { id, username, nickname, profileImageUrl }, lastMessage, unreadCount, updatedAt }`, `MessageDto { id, conversationId, senderId, isMine, text, attachment, createdAt }`. `partner.id` · `senderId`는 회원 공개 id(`users.public_id`), `nickname`은 이름이 없으면 아이디, `attachment`는 첨부를 만들 때까지 항상 null, 대화방 · 메시지 id는 문자열입니다.
+- 남은 것: 차단 관계 확인(`user_blocks`, #179 이후), 첨부, 그룹. 프론트는 아직 mock 계약(`POST /conversations`, 배열 내역, 조회 시 읽음)을 쓰므로 `BACKEND_PATHS`에 넣지 않았습니다. 프론트 연동 이슈에서 이 계약으로 바꿉니다.
+
+#### 메시지 보내기 · 실시간 전달 구현 현황 (2026-11-28, #190)
+
+- **STOMP:** `/api/v1/ws`(SockJS 없음)에서 `/app/dm.send` · `/app/dm.read`를 받고 `/user/queue/dm` · `/user/queue/errors`로 보냅니다. 형식은 common 5.9, 구조는 5.4입니다.
+- **보내기 순서:** 본문 확인 → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 저장 없이 보낸 사람에게만 다시 확인(다른 대화방에서 쓴 값이면 400 `INVALID_INPUT`) → 1:1에서 나간 상대 다시 참여 → 저장 · `conversations.updated_at` · 보낸 사람 읽음 위치 → 커밋 후 전달.
+- **읽음:** `PATCH /read`와 `/app/dm.read` 모두 읽음 위치가 실제로 앞으로 갔을 때만 참여 중인 회원(내 다른 탭 포함)에게 `READ_UPDATED`를 보냅니다.
+- **Redis:** `REDIS_HOST`가 있을 때만 켜집니다(5.4.5). 로컬 compose에는 `--profile redis`로 띄우는 선택 서비스로 넣었습니다. `compose.prod.yml`은 아직 비어 있어 운영 Redis는 배포 설정에서 띄우고 `REDIS_HOST`를 넣어야 합니다.
+- **남은 것:** 첨부(400 `ATTACHMENT_NOT_SUPPORTED`로 거절 중), 차단 확인(#179 이후), 입력 중 표시 같은 추가 이벤트, 그룹 채팅, 프론트 연동.
+
+#### 그룹 채팅 구현 현황 (2026-11-28, #201)
+
+- **규칙(사용자 결정):** 방장 없음. 멤버 누구나 이름 변경 · 초대, **내보내기 없음**. 나를 포함해 3~10명(만들 때 나를 빼고 2명 이상), 이름 1~20자(코드 포인트, 앞뒤 공백 제거). 1:1과 같은 `/conversations` 자원(type `GROUP`)이고 메시지 내역 · 읽음 · STOMP 보내기도 그대로 씁니다.
+- **마이그레이션 V24:** `conversation_members.muted`(값만 저장, 알림 기능 전), `messages.type`(TEXT · SYSTEM) · `system_payload`(JSONB), 그룹 이름 CHECK. V23의 본문 CHECK는 "TEXT는 본문 1~2,000자, SYSTEM은 본문 없이 payload"로 바뀌었습니다.
+- **보이는 메시지:** 1:1은 참여 시각 이후, **그룹은 처음부터**입니다. 초대된 사람(나갔다가 다시 초대된 사람 포함)도 이전 대화를 전부 봅니다. 대신 들어올 때까지의 메시지는 읽은 것으로 두어 안 읽은 수가 쌓이지 않습니다.
+- **안내 메시지(SYSTEM):** 만들기(`CREATED`) · 초대(`INVITED`) · 나가기(`LEFT`) · 이름 변경(`RENAMED`). `system_payload`는 `{ event, actor{id, username}, targets[], title }`이고 사람은 그때의 아이디로 남깁니다. 안 읽은 수에 세지 않고, 마지막 메시지 미리보기에는 나옵니다. 보낸 사람(`sender_id`)은 그 일을 한 사람이고 `client_message_id`는 서버가 만듭니다.
+- **초대:** 이미 참여 중인 사람은 건너뛰고(모두 참여 중이면 안내 메시지 없이 그대로), 초대 후 10명을 넘으면 409 `GROUP_FULL`. 1:1에는 400 `NOT_A_GROUP`. 없거나 ACTIVE가 아닌 아이디는 404 `USER_NOT_FOUND`.
+- **이름 변경 · 알림 끄기:** `PATCH /conversations/{id}` `{ title?, muted? }`. 이름은 그룹만(1:1은 `NOT_A_GROUP`), 실제로 바뀔 때만 안내 메시지. 알림 끄기는 1:1 · 그룹 모두 내 설정만 바뀝니다.
+- **나가기:** 그룹이면 남은 사람에게 `LEFT` 안내 메시지, 나간 사람(의 다른 탭)에게는 `CONVERSATION_UPDATED`. 마지막 사람이 나가도 대화방 행은 남습니다(아무에게도 보이지 않음).
+- **동시성:** 초대 · 이름 변경 · 나가기 모두 메시지 보내기와 같은 대화방 행 `FOR UPDATE`를 거친 뒤 시각을 정합니다(5.4.4).
+- **응답:** `ConversationDto`에 `type` · `title` · `members`(그룹, 나 포함, `isMe`) · `memberCount` · `muted` · `createdAt`이 추가되고 `partner`는 1:1에만 있습니다. `MessageDto`에 `type` · `sender{id, username, nickname, profileImageUrl}` · `system`이 추가됐습니다. 목록은 1:1과 그룹이 마지막 메시지 최근 순으로 섞여 나옵니다.
 
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -1400,7 +1450,7 @@ conversation/
 │   │   │   └── MessageUseCase.java              # send(STOMP), markRead(HTTP · STOMP 공용)
 │   │   └── out/
 │   │       ├── ConversationPersistencePort.java # Conversation + Members
-│   │       ├── MessagePersistencePort.java      # 저장 · (sender, clientMessageId)로 기존 메시지 찾기
+│   │       ├── MessagePersistencePort.java      # 볼 수 있는 마지막 메시지 · 메시지 확인 (보내기 이슈: 저장 · clientMessageId로 찾기)
 │   │       ├── ConversationQueryPort.java
 │   │       └── MessagePushPort.java             # pushMessage(받는 사람들, 메시지), pushRead(받는 사람들, 읽음 정보)
 │   ├── service/
@@ -1413,10 +1463,13 @@ conversation/
 └── adapter/
     ├── in/web/ConversationController.java  # + request/ · response/
     ├── in/websocket/
-    │   ├── DmStompController.java          # @MessageMapping("dm.send" · "dm.read"), @MessageExceptionHandler(보내기 오류에 clientMessageId)
-    │   └── payload/                        # SendMessagePayload, ReadPayload, DmEventPayload({type, data}) (STOMP 전용 DTO)
-    ├── out/persistence/
-    └── out/websocket/StompMessagePushAdapter.java   # 커밋 후(TransactionSynchronization) UserPushRelay.publish
+    │   ├── DmStompController.java          # @MessageMapping("/dm.send" · "/dm.read"). 업무 오류를 StompRequestException(+ clientMessageId)으로 바꿔 던짐
+    │   └── payload/                        # SendMessagePayload, ReadPayload (문자열 ID → 내부 id, 첨부는 아직 거절)
+    ├── out/persistence/                    # ConversationPersistenceAdapter(1:1은 INSERT … ON CONFLICT), MessagePersistenceAdapter
+    │   └── query/ConversationQueryAdapter.java  # 목록 · 상세 · 내역 · 안 읽은 수 SQL (users는 JOIN으로 읽기만)
+    └── out/websocket/
+        ├── StompMessagePushAdapter.java    # 커밋 후(TransactionSynchronization) sendLocal(보낸 사람) + publish(참여자). 받는 사람마다 isMine
+        └── payload/DmEventPayload.java     # {type, data}: MESSAGE_CREATED · READ_UPDATED
 ```
 
 ```
@@ -1429,11 +1482,18 @@ common/websocket/
 │                                 # — 모듈의 Push 어댑터가 쓰는 유일한 출구
 ├── RedisUserPushRelay.java       # REDIS_HOST가 있을 때: Redis 채널에 발행 + 구독해서 이 서버의 사용자에게 convertAndSendToUser
 ├── LocalUserPushRelay.java       # REDIS_HOST가 없을 때: 발행 없이 이 서버의 사용자에게 바로 (서버 1대 전제, 로컬 · 테스트)
-└── StompExceptionHandler.java    # @ControllerAdvice + @MessageExceptionHandler. 모듈이 따로 처리하지 않은 오류 → /user/queue/errors
+├── UserPushRelayConfig.java      # pickong.redis.host(REDIS_HOST)로 둘 중 하나를 고르고, Redis일 때만 연결 · 구독을 만듦
+├── StompExceptionHandler.java    # @ControllerAdvice + @MessageExceptionHandler. 요청 오류 → 보낸 세션의 /user/queue/errors
+├── StompRequestException.java · StompErrorPayload.java   # 요청 오류(+ clientMessageId)와 그 응답 형식
+├── StompSessionRejector.java     # 연결 단위 거절: ERROR 프레임(message = 코드)을 clientOutboundChannel로 보내고 연결 종료
+├── ExpiredSessionCloser.java     # 30초마다 Access Token 만료 시각이 지난 연결을 닫음 (받기만 하는 연결 포함)
+└── StompPrincipal.java · UserIdHandshakeHandler.java · WebSocketSessionAttributes.java   # Principal = 회원 내부 id
 ```
 
 - `common`은 `auth`를 import하지 않습니다. 인증 인터셉터는 `auth`가 Spring 타입(`HandshakeInterceptor`, `ChannelInterceptor`) 빈으로 등록하고, `WebSocketConfig`는 그 빈들을 받아 붙이기만 합니다.
 - 모듈은 `SimpMessagingTemplate`을 직접 쓰지 않고 `UserPushRelay`만 씁니다. 직접 쓰면 그 서버에 붙은 사용자에게만 가서, 서버가 여러 대일 때 메시지가 빠집니다.
+- **한 연결의 프레임은 받은 순서대로 처리합니다**(`setPreserveReceiveOrder(true)`). 빠르게 연달아 보낸 메시지가 뒤바뀌거나 구독보다 보내기가 먼저 처리되지 않게 하려는 것입니다. 이 설정에서는 ChannelInterceptor가 예외를 던지면 Spring이 삼켜 ERROR 프레임이 가지 않으므로([spring-framework#33937](https://github.com/spring-projects/spring-framework/issues/33937)), 인터셉터는 예외 대신 `StompSessionRejector`로 ERROR를 보내고 프레임을 버립니다(`null` 반환).
+- Spring Boot의 Redis 자동 설정은 `application.yml`에서 끕니다. 켜 두면 Redis가 없을 때 `/actuator/health`가 DOWN이 됩니다.
 
 #### 5.4.3 연결 인증 · 권한
 
@@ -1441,12 +1501,12 @@ common/websocket/
 | --- | --- | --- |
 | 연결 (`/api/v1/ws` 핸드셰이크) | `common/websocket/WebSocketConfig` | **Origin이 허용 목록(`pickong.frontend.base-url`)에 없으면 거절.** 쿠키로 인증하므로 다른 사이트가 사용자 브라우저로 연결하는 것(CSWSH)을 막습니다. SameSite=Lax 쿠키도 다른 사이트의 핸드셰이크에는 실리지 않지만, 같은 사이트의 다른 하위 도메인까지 막으려고 Origin을 확인합니다 |
 | 연결 (`/api/v1/ws` 핸드셰이크) | 보안 필터 체인 + `auth/adapter/in/websocket/WebSocketAuthHandshakeInterceptor` | 핸드셰이크는 REST와 같은 `/api/v1/**` 보안 필터를 거칩니다(비로그인 · 만료 · ACTIVE가 아닌 계정 401, 필수 약관 재동의 필요 403 `TERMS_RECONSENT_REQUIRED`). 그다음 인터셉터가 httpOnly 쿠키의 Access Token을 검증해 Principal을 만듭니다. JS가 토큰을 읽을 수 없으므로 CONNECT 헤더 대신 핸드셰이크 쿠키를 씀. 토큰 만료 시각을 세션 속성에 저장 |
-| Principal 이름 | 위와 같음 | **회원 내부 id 문자열.** 아이디(`username`)는 바꿀 수 있어 사용자 목적지 키로 쓰지 않습니다. 응답에는 내부 id 대신 `username`을 씁니다(8.6) |
+| Principal 이름 | 위와 같음 | **회원 내부 id 문자열.** 아이디(`username`)는 바꿀 수 있어 사용자 목적지 키로 쓰지 않습니다. 응답에는 내부 id 대신 공개 id(`public_id`)와 `username`을 씁니다(8.6) |
 | CSRF | — | STOMP CONNECT에 CSRF 토큰을 요구하지 않습니다(Spring Security 메시지 보안 미사용). 위의 Origin 확인과 SameSite 쿠키가 같은 역할을 합니다 |
 | 구독 (SUBSCRIBE) | `auth/adapter/in/websocket/StompDestinationGuard` | `/user/queue/**` 외 목적지 구독 거부. 사용자 목적지는 본인에게만 전달되므로 대화방별 구독 권한 검사가 필요 없음 |
 | 보내기 (SEND) | `StompDestinationGuard` → `MessageService` | 목적지는 `/app/**`만 허용. 대화방 참여 · 차단 · 첨부 권한은 서비스가 검사 (HTTP와 같은 코드) |
 | 토큰 만료 | `StompDestinationGuard` + 세션 만료 확인 | Access Token 만료 시각이 지난 연결은 다음 프레임을 받을 때 STOMP ERROR(`TOKEN_EXPIRED`)를 보내고 닫습니다. 수신만 하는 연결도 만료 시각이 지나면 서버가 닫습니다. 프론트는 `/auth/refresh`로 재발급한 뒤 다시 연결하고 빠진 메시지를 보충합니다(5.4.6). 로그아웃 · 탈퇴 후에도 연결이 남는 시간은 Access Token 수명 이하입니다. 참고: 수명이 15분이라 모든 연결이 15분마다 재연결 → 목록 재조회를 합니다. 동시 접속이 늘어 부하가 되면 재연결 때 다시 맞추는 범위를 줄이거나(열린 대화방만) 연결 수명을 따로 두는 것을 검토합니다 |
-| 회원 상태 | 핸드셰이크 인터셉터 · `MessageService` | HTTP 요청과 같은 계정 상태 확인을 핸드셰이크에서 하고, 보낼 때마다 다시 확인합니다. SUSPENDED · BANNED는 회원 기능을 쓸 수 없으므로(common 5.8) 연결과 보내기 모두 거절합니다 |
+| 회원 상태 | 보안 필터 체인 · `StompDestinationGuard` | 핸드셰이크는 HTTP 요청과 같은 계정 상태 확인(`canLogin`)을 거치고, SEND 프레임마다 다시 확인해 ACTIVE가 아니면 ERROR(`ACCOUNT_UNAVAILABLE`) 후 연결을 닫습니다. SUSPENDED · BANNED는 회원 기능을 쓸 수 없습니다(common 5.8) |
 
 #### 5.4.4 보내기 · 전송 확인 · 오류
 
@@ -1454,7 +1514,7 @@ common/websocket/
 클라이언트                          서버 (어느 인스턴스든)
   │ SEND /app/dm.send                 │
   │ {conversationId, clientMessageId, │
-  │  content | attachment}            │
+  │  text | attachment}               │
   │──────────────────────────────────▶│ MessageService: 권한 · 규칙 확인 → 대화방 행 잠금 → 저장(tx) → 커밋
   │                                   │ 커밋 후 보낸 사람에게 sendLocal(MESSAGE_CREATED) + publish(참여자 전원)
   │◀── /user/queue/dm ────────────────│  보낸 사람의 다른 탭 · 다른 참여자도 같은 이벤트를 받음
@@ -1471,7 +1531,7 @@ common/websocket/
 | 입력 형식 오류 (payload 검증) | 400 `INVALID_INPUT`, 같은 오류 큐 |
 | 응답이 오지 않음 | 프론트가 일정 시간(제안: 10초) 뒤 실패로 표시하고, 다시 보낼 때 **같은 `clientMessageId`** 를 씁니다 |
 | 전달 시점 | 메시지는 DB 커밋 후에 보냅니다. 커밋 전에 보내면 롤백된 메시지가 상대 화면에 나타날 수 있습니다 |
-| 순서 | 같은 대화방의 메시지 순서는 `messages.id` 순서입니다. 프론트는 받은 순서가 아니라 id 순서로 끼워 넣습니다. id는 INSERT 때 정해지고 커밋 순서는 다를 수 있어서, 100번이 101번보다 늦게 커밋되면 `after=101`로 보충한 클라이언트는 100번을 놓칩니다. 그래서 **`MessageService`는 메시지를 INSERT하기 전에 대화방 행을 `SELECT … FOR UPDATE`로 잠가** 같은 대화방 안에서는 id 순서와 커밋 순서를 같게 합니다. 대화방 행은 어차피 마지막 메시지 시각(`updated_at`) 갱신으로 수정하므로 추가 비용이 거의 없습니다 |
+| 순서 | 같은 대화방의 메시지 순서는 `messages.id` 순서입니다. 프론트는 받은 순서가 아니라 id 순서로 끼워 넣습니다. id는 INSERT 때 정해지고 커밋 순서는 다를 수 있어서, 100번이 101번보다 늦게 커밋되면 `after=101`로 보충한 클라이언트는 100번을 놓칩니다. 그래서 **`MessageService`는 메시지를 INSERT하기 전에 대화방 행을 `SELECT … FOR UPDATE`로 잠가** 같은 대화방 안에서는 id 순서와 커밋 순서를 같게 합니다. 대화방 행은 어차피 마지막 메시지 시각(`updated_at`) 갱신으로 수정하므로 추가 비용이 거의 없습니다. **메시지 시각(`created_at`)은 잠금을 얻은 뒤에 정하고**, 1:1 다시 참여 · 나가기도 같은 행 잠금을 거칩니다. 그래서 id가 큰 메시지가 시각이 더 이르거나, '참여 시각 이후만 보임' 경계에서 실시간으로 받은 메시지가 내역에서 빠지는 일이 없습니다 |
 
 #### 5.4.5 Redis Pub/Sub 서버 간 전달
 
@@ -1702,10 +1762,10 @@ class ArchitectureTest {
 | 7 | 저장 장소 개인 태그: 이전에는 보류였지만 ERD에 `saved_place_tags`(2026-11-20)가 추가됐고, 프론트 · mock은 `/me/places/{placeId}/tags`를 씀 | savedplace | 메모는 `PATCH /saved-places`의 `memo`. 태그는 ERD대로 구현(달거나 지울 때 `place_tags.count`, `user_tag_stats.score` 갱신). 태그 테이블(`tags` 등) 마이그레이션 필요 |
 | 8 ★ | **관리자 로그인 · 토큰 API 없음.** `refresh_tokens.user_id`는 회원만 가리킴 | admin, auth | 관리자 로그인 API + 관리자 세션 방식 결정 (별도 토큰 테이블 또는 짧은 세션) |
 | 9 | **비밀번호 재설정 토큰** 저장 위치 없음 | auth | 테이블(해시 · 만료 · 사용 시각) 또는 만료 있는 캐시 |
-| 10 | DM 재전송 중복 방지 키 없음 (재연결 시 같은 메시지 두 번 저장) | conversation | **결정 (2026-11-27):** `messages.client_message_id UUID NOT NULL` + UNIQUE(sender_id, client_message_id). 같은 키로 다시 오면 저장하지 않고 기존 메시지로 전송 확인 (5.4.4). `messages` 마이그레이션을 만들 때 함께 추가 |
-| 11 | DM 안 읽은 대화 수(프론트 하단바 배지, mock `GET /conversations/unread-count`)가 명세에 없음 | conversation | 명세 추가 (`last_read_message_id`로 계산 가능) |
-| 12 | **저장 출처 컬렉션:** ERD의 `saved_places.source_collection_id`(FK → collections)는 `collections` 마이그레이션이 없어 만들지 못했음(V19로 테이블이 생겨 이제 추가 가능). 출처 문구(`source_label`) · 원본 URL(`source_url`) · 게시물(`source_feed_id`)은 ERD에 있어 해결됨 | savedplace, collection | savedplace 저장 API 작업에서 컬럼 · FK 추가. 그 전에는 `COLLECTION` 출처를 종류 · 문구만 저장 |
-| 13 | **저장하면서 컬렉션에 담기:** 프론트 · mock은 `POST /saved-places`의 `collectionIds`와 `PATCH /saved-places`의 `add/set/removeCollectionIds`로 컬렉션 구성까지 한 번에 바꿈. `collection_places`는 collection 모듈 소유라 savedplace가 직접 쓰거나 collection의 UseCase를 부르면 `savedplace → collection` 화살표가 생겨, 이미 있는 `collection → savedplace`와 서로 의존하게 됨(6.2 비순환 원칙). DB 관계(`collection_places`가 `collections` · `saved_places`를 FK로 잇는 다대다)에는 문제가 없음 | savedplace, collection | **결정: 이벤트 방식 (2026-11-26).** savedplace가 저장 · 수정 직후 같은 트랜잭션에서 `SavedPlaceCollectionsChangedEvent`를 발행하고, collection의 리스너가 `collection_places`를 쓰며 컬렉션 소유자를 검증함(실패하면 함께 롤백). 삭제의 `SavedPlaceDeletingEvent`와 같은 방식이고, 코드 의존은 `collection → savedplace` 한 방향뿐. `collections` · `collection_places`는 V19로 생겼으므로 리스너를 구현할 수 있음. 구현 전에는 필드를 받기만 하고 무시 |
+| 10 | DM 재전송 중복 방지 키 없음 (재연결 시 같은 메시지 두 번 저장) | conversation | **결정 (2026-11-27):** `messages.client_message_id UUID NOT NULL` + UNIQUE(sender_id, client_message_id). 같은 키로 다시 오면 저장하지 않고 기존 메시지로 전송 확인 (5.4.4). V23에 추가함 |
+| 11 | DM 안 읽은 대화 수(프론트 하단바 배지, mock `GET /conversations/unread-count`)가 명세에 없음 | conversation | **구현 (#188):** `GET /conversations/unread-count` → `{ count }`. mock과 같이 안 읽은 **메시지** 수의 합 (`last_read_message_id`로 계산) |
+| 12 | **저장 출처 컬렉션:** ERD의 `saved_places.source_collection_id`(FK → collections)는 `collections` 마이그레이션이 없어 만들지 못했음. 출처 문구(`source_label`) · 원본 URL(`source_url`) · 게시물(`source_feed_id`)은 ERD에 있어 해결됨 | savedplace, collection | **해결 (#145).** V22에서 컬럼 · FK · CHECK 추가, 저장 API가 컬렉션 공개 id를 내부 id로 바꿔 저장 |
+| 13 | **저장하면서 컬렉션에 담기:** 프론트 · mock은 `POST /saved-places`의 `collectionIds`와 `PATCH /saved-places`의 `add/set/removeCollectionIds`로 컬렉션 구성까지 한 번에 바꿈. `collection_places`는 collection 모듈 소유라 savedplace가 직접 쓰거나 collection의 UseCase를 부르면 `savedplace → collection` 화살표가 생겨, 이미 있는 `collection → savedplace`와 서로 의존하게 됨(6.2 비순환 원칙). DB 관계(`collection_places`가 `collections` · `saved_places`를 FK로 잇는 다대다)에는 문제가 없음 | savedplace, collection | **결정: 이벤트 방식 (2026-11-26).** savedplace가 저장 · 수정 직후 같은 트랜잭션에서 `SavedPlaceCollectionsChangedEvent`를 발행하고, collection의 리스너가 `collection_places`를 쓰며 컬렉션 소유자를 검증함(실패하면 함께 롤백). 삭제의 `SavedPlaceDeletingEvent`와 같은 방식이고, 코드 의존은 `collection → savedplace` 한 방향뿐. `collections` · `collection_places`는 V19로 생겼으므로 리스너를 구현할 수 있음. 구현 전에는 값이 있으면 400 `COLLECTION_LINK_NOT_SUPPORTED`(빈 목록은 받음) |
 | 12 | 개인 크리에이터 · 사업자 구분 없음 → 원천징수 3.3% "개인만" 적용 불가 | settlement, creator | `creators.business_type` 또는 정산 계좌에 사업자 정보 |
 | 13 | 일정 날씨: `plans.region`은 자유 텍스트라 좌표가 없음 | plan | 일정 장소들의 좌표(첫 장소 또는 중심점) 사용 — 스키마 변경 없이 가능 |
 
