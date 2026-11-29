@@ -26,9 +26,17 @@ const BACKEND_PATHS = [
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
   "/api/v1/admin/reports/:path*",
-  // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 · 방문 탭은 아직 mock입니다.
+  // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 탭은 아래 피드 경로, 방문 탭(/users/:username/places)은 아직 mock입니다.
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
+  // 피드: 목록 · 작성 · 상세(/feeds/places 지도도 이 패턴) · 좋아요 · 북마크 · 프로필 게시물 탭, 사진 업로드
+  // 댓글(/feeds/:id/comments)은 아직 mock입니다(댓글 연결 PR에서 옮김)
+  "/api/v1/feeds",
+  "/api/v1/feeds/:id",
+  "/api/v1/feeds/:id/likes",
+  "/api/v1/feeds/:id/bookmarks",
+  "/api/v1/users/:username/feeds",
+  "/api/v1/media/:path*",
   // 1:1 DM (목록 · 열기 · 내역 · 읽음). 보내기 · 실시간은 rewrites를 거치지 않는 WebSocket(NEXT_PUBLIC_WS_URL)입니다.
   "/api/v1/conversations",
   "/api/v1/conversations/:path*",
