@@ -564,6 +564,12 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **동시성:** 초대 · 이름 변경 · 나가기 모두 메시지 보내기와 같은 대화방 행 `FOR UPDATE`를 거친 뒤 시각을 정합니다(5.4.4).
 - **응답:** `ConversationDto`에 `type` · `title` · `members`(그룹, 나 포함, `isMe`) · `memberCount` · `muted` · `createdAt`이 추가되고 `partner`는 1:1에만 있습니다. `MessageDto`에 `type` · `sender{id, username, nickname, profileImageUrl}` · `system`이 추가됐습니다. 목록은 1:1과 그룹이 마지막 메시지 최근 순으로 섞여 나옵니다.
 
+#### 읽음 표시 (2026-11-29, #217)
+
+- 대화방 응답(목록 · 상세 · 만들기 · 바꾸기)에 **참여 중인 사람의 읽음 위치** `readPositions: [{ userId(공개 id), lastReadMessageId | null }]`를 넣습니다. 나간 사람은 빠집니다.
+- 프론트가 메시지마다 "아직 안 읽은 사람 수" = 보낸 사람을 뺀 참여자 중 `lastReadMessageId < 메시지 id`인 사람 수를 계산해 카카오톡처럼 보여 줍니다(0이면 숨김, 1:1 · 그룹 같음). 보낸 사람은 보낼 때 읽음 위치가 그 메시지로 옮겨지고, 그룹에 새로 들어온 사람은 들어올 때까지의 메시지를 읽은 것으로 저장되므로 따로 처리하지 않습니다.
+- 실시간: 읽으면 이미 있는 `READ_UPDATED`, 새 메시지는 보낸 사람의 위치가 그 메시지로 옮겨진 것으로 프론트가 캐시를 바로 고칩니다. 누가 읽었는지 목록은 범위 밖입니다.
+
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
