@@ -8,6 +8,8 @@ import type { NextConfig } from "next";
  */
 const apiBaseUrl = process.env.API_BASE_URL ?? "http://localhost:4000";
 const backendUrl = process.env.BACKEND_URL;
+/** 업로드한 사진의 공개 도메인 (운영에서 R2 버킷에 연결한 도메인, 예: media.pickong.app). 개발은 *.r2.dev라 없어도 됨 */
+const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 
 /**
  * 백엔드에 구현된 API. 백엔드에 새 API가 생기면 여기에 경로를 추가합니다.
@@ -43,6 +45,9 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       { protocol: "https", hostname: "*.kakaocdn.net" },
       { protocol: "https", hostname: "lh3.googleusercontent.com" },
+      // 업로드한 사진 (Cloudflare R2 공개 주소). 개발용 r2.dev 주소와, 운영에서 버킷에 연결한 도메인(MEDIA_PUBLIC_HOST)
+      { protocol: "https", hostname: "*.r2.dev" },
+      ...(mediaPublicHost ? [{ protocol: "https" as const, hostname: mediaPublicHost }] : []),
     ],
   },
   turbopack: {
