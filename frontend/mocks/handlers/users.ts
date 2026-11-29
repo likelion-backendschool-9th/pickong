@@ -97,14 +97,18 @@ export const userRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/users/:username/feeds",
-    handler: ({ params }) => {
+    handler: ({ params, query }) => {
       const user = userOr404(params.username);
-      // 백엔드 FeedPageResponse와 같은 커서 페이지 모양 (mock은 한 번에 다 줌)
-      const feeds = db.posts
+      // 백엔드 FeedPageResponse와 같은 커서 페이지 모양. limit(1~50)씩 나눠 줘서 여러 페이지 상황을 재현함
+      // cursor는 피드 목록 mock과 같이 다음 페이지 시작 인덱스 (숫자)
+      const all = db.posts
         .filter((p) => p.authorId === user.id && canView(p.authorId, p.visibility))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map(postDto);
-      return { feeds, nextCursor: null, hasNext: false };
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const limit = Math.min(50, Math.max(1, Number(query.get("limit") ?? "30")));
+      const startIdx = query.get("cursor") ? Number(query.get("cursor")) : 0;
+      const feeds = all.slice(startIdx, startIdx + limit).map(postDto);
+      const hasNext = startIdx + limit < all.length;
+      return { feeds, nextCursor: hasNext ? startIdx + limit : null, hasNext };
     },
   },
   {
