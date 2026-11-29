@@ -26,6 +26,11 @@ export interface RealtimeConnection {
   whenConnected(timeoutMs: number): Promise<void>;
   /** 연결 실패 뒤 다시 연결하기 전에 부를 확인 요청 */
   setProbe(probe: (() => Promise<unknown>) | null): void;
+  /**
+   * 쓰는 곳이 있는데 연결이 멈춰 있으면 다시 시작합니다. 확인 요청이 401 · 403이라 멈춘 뒤(재로그인 · 약관 재동의를 마치고)
+   * 화면이 다시 보일 때 부릅니다.
+   */
+  wake(): void;
 }
 
 /** 화면 이동(목록 → 대화방)처럼 잠깐 쓰는 곳이 없어도 연결을 유지하는 시간 */
@@ -77,7 +82,14 @@ export function createRealtimeConnection(url: () => string): RealtimeConnection 
         try {
           await probe();
         } catch (error) {
-          if (isFatalProbeError(error)) await c.deactivate();
+          if (!isFatalProbeError(error)) return;
+          // 401 · 403: 재연결을 멈추고 상태를 비웁니다. 그대로 두면 acquire()가 멈춘 연결을 살아 있다고 보고
+          // 다시 시작하지 않아, 재동의 화면에서 돌아와도 새로 고칠 때까지 보내기 · 받기가 안 됩니다.
+          await c.deactivate();
+          if (client === c) {
+            client = null;
+            remote.clear();
+          }
         }
       },
       onConnect: () => {
@@ -108,7 +120,8 @@ export function createRealtimeConnection(url: () => string): RealtimeConnection 
         clearTimeout(releaseTimer);
         releaseTimer = null;
       }
-      if (!client) start();
+      // 연결이 없거나 멈춰 있으면(401 · 403으로 멈춘 경우 포함) 새로 시작합니다.
+      if (!client?.active) start();
       let released = false;
       return () => {
         if (released) return;
@@ -167,6 +180,10 @@ export function createRealtimeConnection(url: () => string): RealtimeConnection 
 
     setProbe(next) {
       probe = next;
+    },
+
+    wake() {
+      if (refs > 0 && !client?.active) start();
     },
   };
 }
