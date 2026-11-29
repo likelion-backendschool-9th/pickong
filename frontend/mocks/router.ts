@@ -122,7 +122,12 @@ async function readBody(req: IncomingMessage) {
   // JSON이 아닌 본문(가짜 저장소에 올리는 사진 파일)은 그대로 넘김
   if (!(req.headers["content-type"] ?? "").includes("json")) return Buffer.concat(chunks);
   const text = Buffer.concat(chunks).toString("utf8");
-  return text ? JSON.parse(text) : undefined;
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(400, "INVALID_INPUT", "요청 형식을 확인해 주세요.");
+  }
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -9,6 +9,7 @@ import com.pickong.feed.adapter.in.web.request.UpdateCommentRequest;
 import com.pickong.feed.adapter.in.web.response.CommentPageResponse;
 import com.pickong.feed.adapter.in.web.response.CommentResponse;
 import com.pickong.feed.application.dto.CommentPage;
+import com.pickong.feed.application.dto.CommentSort;
 import com.pickong.feed.application.port.in.CommentUseCase;
 import com.pickong.feed.application.port.in.CommentViewUseCase;
 import jakarta.validation.Valid;
@@ -34,14 +35,17 @@ public class CommentController {
         this.commentViewUseCase = commentViewUseCase;
     }
 
-    // 댓글 목록 조회 (최상위 댓글만) — 로그인 필수
+    // 댓글 목록 조회 (최상위 댓글만) — 로그인 필수. 정렬은 sort (기본 오래된순)
     @GetMapping
     public CommentPageResponse getComments(
             @PathVariable @Positive Long feedId,
             @RequestParam(required = false) Long cursor,
             @RequestParam @Min(value = 1, message = "limit은 1 이상이어야 합니다") @Max(value = 50, message = "limit은 50 이하이어야 합니다") int limit,
+            // oldest(기본, 오래된순) | newest(최신순). 그 밖의 값은 400 INVALID_COMMENT_SORT (#225)
+            @RequestParam(required = false) String sort,
             @CurrentUser(required = false) LoginUser viewer, Authentication authentication) {
-        CommentPage page = commentUseCase.getComments(feedId, cursor, limit, viewer == null ? null : viewer.userId(), isAdmin(authentication));
+        CommentPage page = commentUseCase.getComments(feedId, cursor, limit, viewer == null ? null : viewer.userId(),
+                isAdmin(authentication), CommentSort.from(sort));
         return CommentPageResponse.of(
                 commentViewUseCase.viewsOf(page.getComments()).stream().map(CommentResponse::from).toList(),
                 page.getNextCursor(),

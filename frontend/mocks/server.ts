@@ -6,8 +6,10 @@
  * 실행: npm run mock (npm run dev에 포함)
  */
 import { createServer } from "node:http";
+import { handleAdminPlaceMedia } from "./handlers/adminPlaceMedia.ts";
 import { accountRoutes } from "./handlers/account.ts";
 import { adminRoutes } from "./handlers/admin.ts";
+import { adminPlaceRoutes } from "./handlers/adminPlaces.ts";
 import { authRoutes } from "./handlers/auth.ts";
 import { creatorRoutes } from "./handlers/creator.ts";
 import { discoverRoutes } from "./handlers/discover.ts";
@@ -41,10 +43,15 @@ const handle = createRouter([
   ...myPlaceRoutes,
   ...creatorRoutes,
   ...paymentRoutes,
+  ...adminPlaceRoutes,
   ...adminRoutes,
 ]);
 
-const server = createServer(handle);
+// 관리자 지도 관리의 mock 사진 업로드(이진 본문)는 라우터보다 먼저 처리함 (#215)
+const server = createServer(async (req, res) => {
+  if (await handleAdminPlaceMedia(req, res)) return;
+  return handle(req, res);
+});
 // 채팅 STOMP (ws://localhost:4000/api/v1/ws). 프론트는 NEXT_PUBLIC_WS_URL로 연결합니다.
 attachStomp(server);
 server.listen(PORT, () => {

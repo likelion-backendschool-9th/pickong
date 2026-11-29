@@ -1,5 +1,6 @@
 package com.pickong.feed.adapter.out.persistence;
 
+import com.pickong.feed.application.dto.CommentSort;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.adapter.out.persistence.entity.CommentJpaEntity;
@@ -34,9 +35,13 @@ public class JpaCommentAdapter implements CommentRepository {
     }
 
     @Override
-    public List<Comment> findByFeedId(Long feedId, Long cursor, int limit, Long viewerId, boolean admin) {
+    public List<Comment> findByFeedId(Long feedId, Long cursor, int limit, Long viewerId, boolean admin, CommentSort sort) {
         // Object[0] = CommentJpaEntity, Object[1] = 대댓글 수(Long)
-        return commentJpaRepository.findTopLevelByFeedId(feedId, cursor, viewerId, admin, PageRequest.of(0, limit))
+        PageRequest page = PageRequest.of(0, limit);
+        List<Object[]> rows = sort == CommentSort.NEWEST
+                ? commentJpaRepository.findTopLevelByFeedId(feedId, cursor, viewerId, admin, page)
+                : commentJpaRepository.findTopLevelByFeedIdOldest(feedId, cursor, viewerId, admin, page);
+        return rows
                 .stream()
                 .map(row -> {
                     CommentJpaEntity entity = (CommentJpaEntity) row[0];
