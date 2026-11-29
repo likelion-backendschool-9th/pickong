@@ -5,7 +5,8 @@ import { useEffect } from "react";
 import { ApiError } from "@/shared/api/errors";
 import { realtime } from "@/shared/realtime/connection";
 import { latestServerMessage, markFailed, markSending, mergeMessages, pendingId, upsertMessage } from "../messageList";
-import type { Message, MessageAttachment, MessageThread, OutgoingAttachment } from "../model";
+import type { Conversation, Message, MessageAttachment, MessageThread, OutgoingAttachment } from "../model";
+import { advanceRead } from "../readReceipts";
 import { conversationApi, type MessagePage } from "./conversationApi";
 import type { DmEventDto, StompErrorDto } from "./dto";
 import { toMessage } from "./mapper";
@@ -49,13 +50,25 @@ const refreshSummaries = (qc: QueryClient, conversationId?: string) => {
   qc.invalidateQueries({ queryKey: conversationId ? conversationKeys.detail(conversationId) : [...conversationKeys.all, "detail"] });
 };
 
+/** 대화방 상세 캐시의 읽음 위치를 바로 옮겨 숫자가 즉시 줄게 합니다 (상세도 곧 다시 불러옴). */
+const advanceInDetail = (qc: QueryClient, conversationId: string, userId: string, messageId: string) =>
+  qc.setQueryData<Conversation>(conversationKeys.detail(conversationId), (c) =>
+    c ? { ...c, readPositions: advanceRead(c.readPositions, userId, messageId) } : c,
+  );
+
 function handleEvent(qc: QueryClient, event: DmEventDto) {
   if (event.type === "MESSAGE_CREATED") {
     const message = toMessage((event as Extract<DmEventDto, { type: "MESSAGE_CREATED" }>).data);
     updateThread(qc, message.conversationId, (items) => upsertMessage(items, message));
+    // 보낸 사람은 자기 메시지까지 읽은 것 (서버도 보낼 때 그렇게 저장)
+    if (message.type === "TEXT") advanceInDetail(qc, message.conversationId, message.senderId, message.id);
     if (message.isMine && message.clientMessageId) pending.get(message.clientMessageId)?.resolve(message);
     refreshSummaries(qc, message.conversationId);
-  } else if (event.type === "READ_UPDATED" || event.type === "CONVERSATION_UPDATED") {
+  } else if (event.type === "READ_UPDATED") {
+    const { conversationId, userId, lastReadMessageId } = (event as Extract<DmEventDto, { type: "READ_UPDATED" }>).data;
+    advanceInDetail(qc, conversationId, userId, lastReadMessageId);
+    refreshSummaries(qc, conversationId);
+  } else if (event.type === "CONVERSATION_UPDATED") {
     // 읽음 · 대화방 정보(이름 · 참여자, 나간 대화방) 변경: 목록 · 안 읽은 수 · 상세를 다시 불러옵니다
     const { conversationId } = event.data as { conversationId: string };
     refreshSummaries(qc, conversationId);

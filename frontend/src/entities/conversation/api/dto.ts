@@ -61,6 +61,7 @@ export interface ConversationDto {
   memberCount: number;
   lastMessage: MessageDto | null;
   unreadCount: number;
+  readPositions: { userId: string; lastReadMessageId: string | null }[];
   muted: boolean;
   createdAt: string;
   updatedAt: string;

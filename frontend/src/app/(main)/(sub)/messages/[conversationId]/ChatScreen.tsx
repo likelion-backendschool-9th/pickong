@@ -6,6 +6,7 @@ import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent
 import {
   ConversationAvatar,
   systemText,
+  unreadBy,
   useConversation,
   useConversationRealtime,
   useLoadOlderMessages,
@@ -45,6 +46,7 @@ export function ChatScreen({ id }: { id: string }) {
   }, [lastId]);
 
   const partner = conversation?.partner ?? null;
+  const readPositions = conversation?.readPositions ?? [];
   const isGroup = conversation?.type === "GROUP";
 
   return (
@@ -121,6 +123,7 @@ export function ChatScreen({ id }: { id: string }) {
                       id={id}
                       message={m}
                       showTime={showTime}
+                      unread={unreadBy(m, readPositions)}
                       avatar={showAvatar ? (m.sender ?? partner ?? undefined) : undefined}
                       senderName={isGroup && showAvatar ? m.sender?.username : undefined}
                     />
@@ -142,12 +145,15 @@ function MessageItem({
   id,
   message: m,
   showTime,
+  unread,
   avatar,
   senderName,
 }: {
   id: string;
   message: Message;
   showTime: boolean;
+  /** 이 메시지를 아직 안 읽은 사람 수 (0이면 숨김, 카카오톡처럼) */
+  unread: number;
   avatar?: { username: string; profileImageUrl: string | null };
   /** 그룹에서 다른 사람의 연속 글 첫 말풍선 위에 보여 줄 아이디 */
   senderName?: string;
@@ -174,7 +180,20 @@ function MessageItem({
       ) : m.status === "sending" ? (
         <span className="shrink-0 pb-0.5 text-[10px] text-ink-faint">보내는 중</span>
       ) : (
-        showTime && <time className="shrink-0 pb-0.5 text-[10px] text-ink-faint" dateTime={m.createdAt}>{formatClock(m.createdAt)}</time>
+        (unread > 0 || showTime) && (
+          <span className={cn("flex shrink-0 flex-col pb-0.5 leading-tight", m.isMine ? "items-end" : "items-start")}>
+            {unread > 0 && (
+              <span className="text-[10px] font-bold text-primary-deep tabular-nums" aria-label={`안 읽은 사람 ${unread}명`}>
+                {unread}
+              </span>
+            )}
+            {showTime && (
+              <time className="text-[10px] text-ink-faint" dateTime={m.createdAt}>
+                {formatClock(m.createdAt)}
+              </time>
+            )}
+          </span>
+        )
       )}
     </li>
   );

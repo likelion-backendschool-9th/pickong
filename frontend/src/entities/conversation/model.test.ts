@@ -19,6 +19,7 @@ const base = {
   members: [],
   memberCount: 2,
   unreadCount: 0,
+  readPositions: [],
   muted: false,
   createdAt: "",
   updatedAt: "",

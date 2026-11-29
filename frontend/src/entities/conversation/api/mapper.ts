@@ -33,6 +33,7 @@ export const toConversation = (dto: ConversationDto): Conversation => ({
   memberCount: dto.memberCount,
   lastMessage: dto.lastMessage ? toMessage(dto.lastMessage) : null,
   unreadCount: dto.unreadCount,
+  readPositions: dto.readPositions ?? [],
   muted: dto.muted,
   createdAt: dto.createdAt,
   updatedAt: dto.updatedAt,
