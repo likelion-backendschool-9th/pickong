@@ -15,6 +15,7 @@ import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
+import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -34,17 +35,21 @@ public class FeedService implements FeedUseCase {
     private final RelationQueryUseCase relationQueryUseCase;
     // 게시물에 연결할 사진이 본인 것이고 업로드 확인이 끝났는지 확인함 (feed → media, blueprint 6.2)
     private final MediaAttachmentUseCase mediaAttachmentUseCase;
+    // 프로필 게시물 수(users.feed_count)는 user 모듈 숫자라 작성 · 삭제 때 +1 · -1을 요청함 (feed → user, blueprint 6.2)
+    private final UserCounterUseCase userCounterUseCase;
 
     public FeedService(FeedRepository feedRepository,
                        FeedPlaceQueryPort feedPlaceQueryPort,
                        UserQueryUseCase userQueryUseCase,
                        RelationQueryUseCase relationQueryUseCase,
-                       MediaAttachmentUseCase mediaAttachmentUseCase) {
+                       MediaAttachmentUseCase mediaAttachmentUseCase,
+                       UserCounterUseCase userCounterUseCase) {
         this.feedRepository = feedRepository;
         this.feedPlaceQueryPort = feedPlaceQueryPort;
         this.userQueryUseCase = userQueryUseCase;
         this.relationQueryUseCase = relationQueryUseCase;
         this.mediaAttachmentUseCase = mediaAttachmentUseCase;
+        this.userCounterUseCase = userCounterUseCase;
     }
 
     @Override
@@ -90,7 +95,10 @@ public class FeedService implements FeedUseCase {
         Feed feed = Feed.create(command.getUserId(), command.getContent(), command.getVisibility(),
                 command.getMediaFileIds(),
                 command.getPlaceIds());
-        return feedRepository.save(feed);
+        Feed saved = feedRepository.save(feed);
+        // 같은 트랜잭션이라 저장이 실패하면 게시물 수도 늘지 않음
+        userCounterUseCase.incrementFeedCount(command.getUserId());
+        return saved;
     }
 
     @Override
@@ -121,6 +129,8 @@ public class FeedService implements FeedUseCase {
         // 신고된 게시물은 신고 접수 때 저장한 스냅샷이 남아 관리자가 내용을 확인할 수 있음
         // 탈퇴 회원의 게시물은 30일 유예 뒤 소프트 삭제(deleted_at)하는 별도 정책 (#103)
         feedRepository.deleteById(feedId);
+        // 게시물 행을 잠그고 지워서, 같은 게시물을 동시에 두 번 지워도 두 번째는 404라 한 번만 줄어듦
+        userCounterUseCase.decrementFeedCount(feed.getUserId());
     }
 
     @Override

@@ -7,6 +7,11 @@ package com.pickong.user.application.port.in;
  */
 public interface UserCounterUseCase {
 
+    // 게시물 수 (users.feed_count). 게시물을 만들거나 본인이 지울 때 feed 모듈이 같은 트랜잭션에서 부름. 0 아래로는 내려가지 않음
+    void incrementFeedCount(Long userId);
+
+    void decrementFeedCount(Long userId);
+
     void incrementFollowerCount(Long userId);
 
     void decrementFollowerCount(Long userId);

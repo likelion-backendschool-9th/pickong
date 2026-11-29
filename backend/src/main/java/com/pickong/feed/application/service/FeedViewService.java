@@ -33,6 +33,7 @@ public class FeedViewService implements FeedViewUseCase {
         Map<Long, FeedAuthor> authors = feedViewQueryPort.findAuthors(authorIds);
         Map<Long, List<String>> photoUrls = feedViewQueryPort.findPhotoUrls(feedIds);
         Map<Long, List<FeedViewPlace>> places = feedViewQueryPort.findPlaces(feedIds, viewerId);
+        Map<Long, Long> commentCounts = feedViewQueryPort.findCommentCounts(feedIds);
         // 비로그인이면 좋아요 · 북마크 조회 없이 전부 false
         Set<Long> liked = viewerId == null ? Set.of() : feedViewQueryPort.findLikedFeedIds(viewerId, feedIds);
         Set<Long> bookmarked = viewerId == null ? Set.of() : feedViewQueryPort.findBookmarkedFeedIds(viewerId, feedIds);
@@ -43,6 +44,7 @@ public class FeedViewService implements FeedViewUseCase {
                         authors.getOrDefault(feed.getUserId(), FeedAuthor.unknown()),
                         photoUrls.getOrDefault(feed.getId(), List.of()),
                         places.getOrDefault(feed.getId(), List.of()),
+                        commentCounts.getOrDefault(feed.getId(), 0L),
                         liked.contains(feed.getId()),
                         bookmarked.contains(feed.getId())))
                 .toList();

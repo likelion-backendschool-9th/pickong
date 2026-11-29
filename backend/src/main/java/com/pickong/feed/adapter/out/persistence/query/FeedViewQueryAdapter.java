@@ -54,6 +54,16 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
             ORDER BY fpl.feed_id, fpl.id
             """;
 
+    // 삭제 · 숨김을 뺀 댓글과 답글. ix_comments_feed_id(feed_id, id) 인덱스(V27)로 페이지마다 한 번 셈
+    private static final String COMMENT_COUNTS_SQL = """
+            SELECT c.feed_id, count(*) AS cnt
+            FROM comments c
+            WHERE c.feed_id IN (:ids)
+              AND c.deleted_at IS NULL
+              AND c.hidden_at IS NULL
+            GROUP BY c.feed_id
+            """;
+
     private static final String LIKED_SQL =
             "SELECT feed_id FROM feed_likes WHERE user_id = :viewerId AND feed_id IN (:ids)";
 
@@ -117,6 +127,17 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
                     rs.getString("description")));
         });
         return places;
+    }
+
+    @Override
+    public Map<Long, Long> findCommentCounts(Collection<Long> feedIds) {
+        if (feedIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        jdbc.query(COMMENT_COUNTS_SQL, new MapSqlParameterSource("ids", feedIds),
+                rs -> { counts.put(rs.getLong("feed_id"), rs.getLong("cnt")); });
+        return counts;
     }
 
     @Override

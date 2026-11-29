@@ -126,6 +126,18 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
 
     @Override
     @Transactional
+    public void incrementFeedCount(Long userId) {
+        userJpaRepository.incrementFeedCount(userId);
+    }
+
+    @Override
+    @Transactional
+    public void decrementFeedCount(Long userId) {
+        userJpaRepository.decrementFeedCount(userId);
+    }
+
+    @Override
+    @Transactional
     public void incrementFollowerCount(Long userId) {
         userJpaRepository.incrementFollowerCount(userId);
     }

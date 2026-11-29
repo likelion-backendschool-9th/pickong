@@ -1,0 +1,146 @@
+package com.pickong.feed.adapter.in.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import com.pickong.TestcontainersConfiguration;
+import com.pickong.common.security.LoginUser;
+import jakarta.persistence.EntityManager;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 화면 숫자 두 개를 실제 API와 DB로 확인함 (#184)
+ * - 프로필 "게시물 N"(users.feed_count): 작성 +1, 본인 삭제 -1
+ * - 피드 카드 "댓글 N개"(commentCount): 삭제 · 숨김을 뺀 댓글과 답글을 보여 줄 때 셈
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@Transactional
+class FeedCounterIntegrationTest {
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    // 같은 테스트 트랜잭션 안에서 API로 다시 읽기 전에 쓰기를 내보내고(flush) 읽어 둔 엔티티를 비움(clear)
+    @Autowired
+    EntityManager entityManager;
+
+    private long me;
+    private String myUsername;
+
+    @BeforeEach
+    void setUp() {
+        me = insertUser();
+        myUsername = jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, me);
+    }
+
+    @Test
+    @DisplayName("게시물을 쓰면 프로필 게시물 수가 오르고(비공개도 셈), 본인이 지우면 내려감")
+    void postCountFollowsCreateAndDelete() throws Exception {
+        long first = createFeed("PUBLIC");
+        createFeed("PRIVATE");
+        assertThat(profilePostCount()).isEqualTo(2);
+
+        mvc.perform(as(delete("/api/v1/feeds/" + first))).andExpect(status().isNoContent());
+        assertThat(profilePostCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("본문이 없어 작성이 실패하면 게시물 수는 그대로")
+    void failedCreateKeepsCount() throws Exception {
+        mvc.perform(as(post("/api/v1/feeds")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"  \",\"visibility\":\"PUBLIC\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(profilePostCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("피드 응답의 댓글 수는 답글을 포함하고 삭제 · 숨김 댓글은 빼서, 보여 줄 때 실제 개수로 셈")
+    void commentCountIsLive() throws Exception {
+        long feed = createFeed("PUBLIC");
+        long root = insertComment(feed, null);
+        insertComment(feed, root);
+        long deleted = insertComment(feed, null);
+        jdbc.update("UPDATE comments SET deleted_at = now() WHERE id = ?", deleted);
+        long hidden = insertComment(feed, null);
+        jdbc.update("UPDATE comments SET hidden_at = now() WHERE id = ?", hidden);
+        // 다른 게시물의 댓글은 섞이지 않아야 됨
+        insertComment(createFeed("PUBLIC"), null);
+
+        String detail = body(as(get("/api/v1/feeds/" + feed)));
+        assertThat(((Number) JsonPath.read(detail, "$.commentCount")).longValue()).isEqualTo(2);
+
+        String page = body(as(get("/api/v1/users/" + myUsername + "/feeds").param("limit", "10")));
+        List<Number> counts = JsonPath.read(page, "$.feeds[?(@.id == '" + feed + "')].commentCount");
+        assertThat(counts).extracting(Number::longValue).containsExactly(2L);
+    }
+
+    private long profilePostCount() throws Exception {
+        // 게시물 수는 DB를 바로 고치는 UPDATE라, 같은 테스트 트랜잭션에 먼저 읽어 둔 회원 엔티티가 남아 있으면 옛 값이 보임
+        // 실제 요청은 매번 새로 읽어서 상관없음. 테스트에서만 비우고 다시 읽음
+        entityManager.flush();
+        entityManager.clear();
+        String body = body(as(get("/api/v1/users/" + myUsername)));
+        return ((Number) JsonPath.read(body, "$.postCount")).longValue();
+    }
+
+    private long createFeed(String visibility) throws Exception {
+        String body = mvc.perform(as(post("/api/v1/feeds")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"본문\",\"visibility\":\"" + visibility + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return Long.parseLong(JsonPath.read(body, "$.id"));
+    }
+
+    private long insertComment(long feedId, Long parentId) {
+        return jdbc.queryForObject("INSERT INTO comments (feed_id, user_id, content, parent_id) VALUES (?, ?, '댓글', ?) RETURNING id",
+                Long.class, feedId, me, parentId);
+    }
+
+    private String body(MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
+        return request.servletPath("/api/v1").with(csrf()).with(authentication(UsernamePasswordAuthenticationToken.authenticated(
+                new LoginUser(me), null, List.of(new SimpleGrantedAuthority("ROLE_USER")))));
+    }
+
+    private long insertUser() {
+        String username = "k" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        long id = jdbc.queryForObject("INSERT INTO users (username, email) VALUES (?, ?) RETURNING id",
+                Long.class, username, username + "@example.com");
+        // 필수 약관 재동의 필터에 걸리지 않도록 동의해 둠
+        jdbc.update("""
+                INSERT INTO user_terms_agreements (user_id, terms_id, agreed_at)
+                SELECT ?, id, now() FROM terms WHERE is_required = TRUE
+                """, id);
+        return id;
+    }
+}

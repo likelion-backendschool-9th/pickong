@@ -66,6 +66,8 @@ class ModerationSchemaMigrationTest {
                 INSERT INTO reports(reporter_id,target_type,target_id,reason,snapshot,status,resolution_action,resolution_memo,handled_by,handled_at)
                 VALUES (?,'COMMENT',?,'ABUSE','legacy snapshot','RESOLVED','DISMISS','기존 기각',999,?)
                 """, user, comment, NOW);
+        // V26은 users.feed_count를 실제 게시물 수로 맞춤(#184). 이 테스트는 '바뀌면 안 되는 값'을 보므로 처음부터 맞는 값을 넣음
+        jdbc.update("UPDATE users SET feed_count = (SELECT count(*) FROM feeds f WHERE f.user_id = users.id AND f.deleted_at IS NULL)");
         Map<String, List<Map<String, Object>>> before = Map.of(
                 "users", rows("users"), "reports", rows("reports"), "feeds", rows("feeds"), "comments", rows("comments"));
         String pendingIndex = index("ux_reports_pending_reporter_target");

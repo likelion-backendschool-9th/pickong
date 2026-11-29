@@ -44,7 +44,7 @@ class FeedControllerTest {
     // 화면용 정보는 조회 SQL 없이 빈 값으로 붙임 (작성자 SQL은 FeedViewQueryAdapterIntegrationTest에서 확인)
     private final FeedViewUseCase feedViewUseCase = (feeds, viewerId) -> feeds.stream()
             .map(feed -> new FeedView(feed, new FeedAuthor("author-public-id", "writer", null, null, "서울"),
-                    List.of("https://cdn.example/a.jpg"), List.of(), false, false))
+                    List.of("https://cdn.example/a.jpg"), List.of(), 3L, false, false))
             .toList();
 
     private MockMvc mockMvc;
@@ -100,6 +100,7 @@ class FeedControllerTest {
                 .andExpect(jsonPath("$.author.username").value("writer"))
                 .andExpect(jsonPath("$.author.nickname").value("writer"))
                 .andExpect(jsonPath("$.photos[0].url").value("https://cdn.example/a.jpg"))
+                .andExpect(jsonPath("$.commentCount").value(3))
                 .andExpect(jsonPath("$.isLiked").value(false))
                 .andExpect(jsonPath("$.isBookmarked").value(false))
                 .andExpect(jsonPath("$.userId").doesNotExist())
