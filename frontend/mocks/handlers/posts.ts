@@ -176,12 +176,15 @@ export const postRoutes: Route[] = [
     method: "GET",
     path: "/api/v1/feeds/:id/comments",
     // 백엔드와 같음: 최상위 댓글만 커서 페이지로. 삭제된 댓글은 살아 있는 답글이 있을 때만 남음. mock은 한 번에 다 줌
-    handler: ({ params }) => {
+    handler: ({ params, query }) => {
       postOr404(params.id);
+      // 백엔드 #225와 같음: sort=oldest(기본) | newest, 그 밖은 400
+      const sort = query.get("sort") ?? "oldest";
+      if (sort !== "oldest" && sort !== "newest") throw new HttpError(400, "INVALID_COMMENT_SORT", "sort는 oldest 또는 newest만 허용됩니다");
       const roots = db.comments
         .filter((c) => c.postId === params.id && !c.parentId)
         .filter((c) => !c.deleted || liveReplies(c.id).length > 0)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        .sort((a, b) => (sort === "newest" ? b.createdAt.localeCompare(a.createdAt) : a.createdAt.localeCompare(b.createdAt)));
       return { comments: roots.map(commentDto), nextCursor: null, hasNext: false };
     },
   },
