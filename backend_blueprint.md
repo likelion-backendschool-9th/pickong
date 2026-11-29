@@ -301,7 +301,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - 차단한 사이의 팔로우: 내가 차단했으면 409 `CANNOT_FOLLOW_BLOCKED`, 상대가 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`.
 > - `GET /me/blocks?limit=1~50&cursor=`: 최근 차단순 커서 페이지(`{users, nextCursor, hasNext}`, cursor = 차단 행 id). 회원 정보는 `query/BlockListQueryAdapter`가 `users`를 JOIN해 읽고(6.1), 공개 id · 아이디 · 표시 이름(없으면 아이디) · 프로필 사진 · 차단 시각만 내보냅니다. 탈퇴한 회원도 풀 수 있게 남깁니다.
 > - 다른 모듈은 공개 범위 없이 차단만 볼 때 `RelationQueryUseCase.isBlockedEitherWay`를 씁니다(DM 1:1 등).
-> - 아직 안 한 것: 목록(피드 두 탭 · 피드 지도 · 프로필 게시물 · 댓글 목록)에서 차단 상대 빼기, 저장 장소 출처 조건(`SourceVisibilitySql`), 프로필 응답의 차단 표시, DM 적용.
+> - **목록에서 빼기 (2단계):** feed는 `user_blocks`를 직접 읽지 않고 `RelationQueryUseCase.blockedUserIds`(차단 사이인 회원 id, 양방향)를 받아 JPA 쿼리에 `작성자 NOT IN`으로 넣습니다(팔로잉 탭의 `getFollowingIds`와 같은 방식). 목록이 비면 `NOT IN ()`을 피하려고 어댑터가 없는 id(0) 하나를 넣습니다(`ExcludedIds`).
+>   - 추천 탭: 차단 사이인 회원의 글을 뺌. 추천 지도(`query/FeedPlaceQueryAdapter`)는 `user_blocks`를 `NOT EXISTS`로 직접 읽음(6.1)
+>   - 팔로잉 탭 · 팔로잉 지도: 차단하면 팔로우가 끊겨서 따로 조건이 없음
+>   - 프로필 게시물: `Visibility.allows(BLOCKED)`가 모두 false라 빈 목록
+>   - 댓글: 차단 사이인 회원의 최상위 댓글은 답글까지 통째로 빠지고(그 댓글의 답글 목록 API는 404 `COMMENT_NOT_FOUND`), 다른 사람 댓글에 단 답글은 목록 · 답글 수에서 빠짐. 남은 답글이 차단 상대 것뿐인 삭제된 댓글은 자리 표시도 남기지 않음. 관리자는 모두 봄
+>   - 게시물의 `commentCount`는 사람마다 다르게 세지 않음(#233)
+> - 아직 안 한 것: 저장 장소 출처 조건(`SourceVisibilitySql`), 프로필 응답의 차단 표시, DM 적용.
 
 ### terms
 | 메서드 | 경로 | 입력 포트 · 메서드 |
