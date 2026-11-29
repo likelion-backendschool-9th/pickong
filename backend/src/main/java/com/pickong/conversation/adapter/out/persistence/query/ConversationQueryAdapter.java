@@ -4,6 +4,7 @@ import com.pickong.conversation.application.dto.ConversationPartner;
 import com.pickong.conversation.application.dto.ConversationSummaryResult;
 import com.pickong.conversation.application.dto.GroupMemberResult;
 import com.pickong.conversation.application.dto.MessageResult;
+import com.pickong.conversation.application.dto.ReadPosition;
 import com.pickong.conversation.application.dto.SentMessage;
 import com.pickong.conversation.application.port.out.ConversationQueryPort;
 import com.pickong.conversation.domain.vo.ConversationType;
@@ -67,7 +68,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
 
     /** 대화방들의 참여자 (나간 사람 포함, 들어온 순). 1:1 상대는 나갔어도 보여 주고, 그룹은 참여 중인 사람만 씁니다. */
     private static final String SELECT_MEMBERS = """
-            SELECT cm.conversation_id, cm.user_id, cm.left_at, u.public_id, u.username, u.display_name, u.profile_image_url
+            SELECT cm.conversation_id, cm.user_id, cm.left_at, cm.last_read_message_id,
+                   u.public_id, u.username, u.display_name, u.profile_image_url
               FROM conversation_members cm
               JOIN users u ON u.id = cm.user_id
              WHERE cm.conversation_id IN (:conversationIds)
@@ -197,6 +199,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             members.computeIfAbsent(rs.getLong("conversation_id"), k -> new ArrayList<>()).add(new MemberRow(
                     rs.getLong("user_id"),
                     rs.getObject("left_at") == null,
+                    rs.getObject("last_read_message_id", Long.class),
                     new ConversationPartner(rs.getObject("public_id", UUID.class), rs.getString("username"),
                             rs.getString("display_name"), rs.getString("profile_image_url"))));
         });
@@ -210,8 +213,11 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                             m.user().profileImageUrl(), m.userId() == viewerId))
                     .toList() : List.of();
             int memberCount = group ? groupMembers.size() : 2;
+            // 메시지별 안 읽은 사람 수 계산용: 참여 중인 사람만 (나간 사람은 세지 않음)
+            List<ReadPosition> readPositions = all.stream().filter(MemberRow::active)
+                    .map(m -> new ReadPosition(m.user().publicId(), m.lastReadMessageId())).toList();
             return new ConversationSummaryResult(row.id(), row.type(), row.title(), partner, groupMembers, memberCount,
-                    row.lastMessage(), row.unreadCount(), row.muted(), row.createdAt(), row.updatedAt());
+                    row.lastMessage(), row.unreadCount(), readPositions, row.muted(), row.createdAt(), row.updatedAt());
         }).toList();
     }
 
@@ -244,6 +250,6 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                        boolean muted, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
     }
 
-    private record MemberRow(long userId, boolean active, ConversationPartner user) {
+    private record MemberRow(long userId, boolean active, Long lastReadMessageId, ConversationPartner user) {
     }
 }

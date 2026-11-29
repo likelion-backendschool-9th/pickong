@@ -5,8 +5,10 @@ export type {
   MessageAttachment,
   MessageThread,
   OutgoingAttachment,
+  ReadPosition,
   SystemEvent,
 } from "./model";
+export { unreadBy } from "./readReceipts";
 export {
   conversationName,
   GROUP_MAX_MEMBERS,

@@ -272,7 +272,7 @@ class ConversationCommandServiceTest {
 
     private static ConversationSummaryResult summary() {
         return new ConversationSummaryResult(CONVERSATION, ConversationType.DIRECT, null,
-                new ConversationPartner(UUID.randomUUID(), "jimin", null, null), List.of(), 2, null, 0, false, NOW, NOW);
+                new ConversationPartner(UUID.randomUUID(), "jimin", null, null), List.of(), 2, null, 0, List.of(), false, NOW, NOW);
     }
 
     private static SentMessage sent() {

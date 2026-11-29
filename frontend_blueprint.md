@@ -816,6 +816,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 조회만으로는 읽음이 되지 않으므로, 대화방이 보이는 동안 상대가 보낸 마지막 메시지까지 `PATCH /read`를 보냅니다(`useMarkReadWhileVisible`).
 - 실패한 메시지는 말풍선에 '다시 보내기'가 남고, 같은 `clientMessageId`로 다시 보냅니다(서버가 두 번 저장하지 않음). 첨부는 백엔드가 아직 받지 않아 보내면 서버 오류 문구가 뜹니다.
 - **그룹 채팅 (#202):** 1:1과 같은 `entities/conversation`을 씁니다(`type: DIRECT | GROUP`). DM 목록에 그룹도 최근 순으로 섞여 나오고, 대화방은 같은 `ChatScreen`에서 그룹이면 말풍선마다 보낸 사람 아이디 · 사진, 안내 메시지(만들기 · 초대 · 나가기 · 이름 변경, `systemText`)를 가운데에 보여 줍니다. 방장이 없어 이름 변경 · 초대는 멤버 누구나, 내보내기 UI는 없습니다. 사람 검색 API가 없어 초대는 아이디 입력 → `GET /users/{username}`으로 확인합니다(`messages/groups/_components/UsernamePicker`). 인원(나 포함 3~10) · 이름(1~20자) 규칙 상수는 `@/entities/conversation`에 있습니다. `CONVERSATION_UPDATED`를 받으면 목록 · 상세를 다시 불러옵니다.
+- **읽음 표시 (#217):** 메시지마다 안 읽은 사람 수를 말풍선 옆에 숫자로(0이면 숨김). 계산은 순수 함수 `entities/conversation/readReceipts.ts`(`unreadBy` · `advanceRead`)이고, `READ_UPDATED`와 새 메시지(보낸 사람은 자기 메시지까지 읽음)로 상세 캐시의 `readPositions`를 바로 옮깁니다.
 - **mock 결정 (2026-11-28):** mock 서버에 의존성 없는 최소 WebSocket · STOMP(`mocks/realtime.ts`, `ws://localhost:4000/api/v1/ws`)를 넣어 mock과 백엔드가 같은 코드로 동작합니다. `USE_MOCK` 같은 분기는 없고 주소(`NEXT_PUBLIC_WS_URL`)만 바꿉니다(8.6). mock의 보내기 규칙 · 오류 코드 · 중복 처리도 백엔드와 같습니다.
 
 ---

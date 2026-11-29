@@ -238,7 +238,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | `type` | `data` | 언제 |
 | --- | --- | --- |
 | `MESSAGE_CREATED` | 메시지 목록 API의 메시지 항목과 같은 형식(`type` · `sender` · `system` 포함) + `conversationId`, `clientMessageId` | 새 메시지 (보낸 사람에게는 전송 확인). 그룹 안내 메시지(`type: "SYSTEM"`)도 이 이벤트로 옵니다 |
-| `READ_UPDATED` | `{ "conversationId", "userId", "lastReadMessageId" }` (`userId`는 회원 공개 id) | 누군가 읽음 위치를 옮김 |
+| `READ_UPDATED` | `{ "conversationId", "userId", "lastReadMessageId" }` (`userId`는 회원 공개 id) | 누군가 읽음 위치를 옮김. 프론트는 대화방의 `readPositions`를 옮겨 메시지별 안 읽은 사람 수를 줄입니다 |
 | `CONVERSATION_UPDATED` | `{ "conversationId" }` | 대화방 정보가 바뀌었는데 메시지를 받지 않는 회원에게(예: 그룹을 나간 사람의 다른 탭). 프론트는 목록 · 상세를 다시 불러옵니다 |
 
 - 그룹의 만들기 · 초대 · 나가기 · 이름 변경은 안내 메시지(`MESSAGE_CREATED`, 메시지 `type: "SYSTEM"`, `system: { event, actor, targets, title }`)로 오므로 받은 쪽은 목록 · 상세를 다시 불러오면 됩니다. 안내 메시지는 안 읽은 수에 세지 않습니다.

@@ -180,6 +180,30 @@ class GroupConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("읽음 위치: 참여 중인 사람마다 lastReadMessageId, 읽으면 바뀌고 나간 사람은 빠진다")
+    void readPositions() throws Exception {
+        String id = groupId(createGroup(me, "모임", name(1), name(2)));
+        long conversation = Long.parseLong(id);
+        insertMessage(conversation, me, "다들 읽어 줘");
+        String messageId = String.valueOf(jdbc.queryForObject(
+                "SELECT max(id) FROM messages WHERE conversation_id = ? AND type = 'TEXT'", Long.class, conversation));
+
+        detail(me, id).andExpect(jsonPath("$.readPositions", hasSize(3)));
+        mvc.perform(patch("/api/v1/conversations/" + id + "/read").servletPath("/api/v1")
+                .with(authentication(member(others.get(0)))).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"lastReadMessageId\":\"" + messageId + "\"}"))
+                .andExpect(status().isNoContent());
+
+        String reader = jdbc.queryForObject("SELECT CAST(public_id AS TEXT) FROM users WHERE id = ?", String.class, others.get(0));
+        detail(me, id).andExpect(jsonPath("$.readPositions[?(@.userId == '" + reader + "')].lastReadMessageId",
+                contains(messageId)));
+
+        mvc.perform(delete("/api/v1/conversations/" + id + "/members/me").servletPath("/api/v1")
+                .with(authentication(member(others.get(1)))).with(csrf())).andExpect(status().isNoContent());
+        detail(me, id).andExpect(jsonPath("$.readPositions", hasSize(2)));
+    }
+
+    @Test
     @DisplayName("이름 변경 · 알림 끄기: 멤버 누구나 이름을 바꾸고 안내 메시지가 남음, 알림 끄기는 내 설정만")
     void renameAndMute() throws Exception {
         String id = groupId(createGroup(me, "모임", name(1), name(2)));

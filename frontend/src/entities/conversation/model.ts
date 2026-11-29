@@ -46,6 +46,14 @@ export interface MessageThread {
   olderCursor: string | null;
 }
 
+/** 참여 중인 사람의 읽음 위치 (메시지별 안 읽은 사람 수 계산용) */
+export interface ReadPosition {
+  /** 회원 공개 id (메시지의 senderId와 같은 값) */
+  userId: string;
+  /** 여기까지 읽음. 아직 없으면 null */
+  lastReadMessageId: string | null;
+}
+
 export interface GroupMember extends UserSummary {
   isMe: boolean;
 }
@@ -63,6 +71,8 @@ export interface Conversation {
   memberCount: number;
   lastMessage: Message | null;
   unreadCount: number;
+  /** 참여 중인 사람(나 포함)의 읽음 위치. 나간 사람은 빠짐 */
+  readPositions: ReadPosition[];
   /** 내 알림 끄기 (알림 기능 전이라 값만 저장) */
   muted: boolean;
   createdAt: string;

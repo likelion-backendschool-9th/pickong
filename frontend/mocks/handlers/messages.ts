@@ -81,6 +81,12 @@ function conversationDto(c: ConversationRow) {
     memberCount: group ? c.memberIds.length : 2,
     lastMessage: last ? messageDto(last) : null,
     unreadCount: list.filter((m) => m.type !== "SYSTEM" && m.senderId !== ME_ID && m.createdAt > readAt).length,
+    // 참여 중인 사람의 읽음 위치: 읽은 시각까지의 마지막 메시지 (백엔드는 last_read_message_id)
+    readPositions: c.memberIds.map((id) => {
+      const at = c.lastReadAt[id];
+      const lastRead = at ? list.filter((m) => m.createdAt <= at).at(-1) : undefined;
+      return { userId: id, lastReadMessageId: lastRead?.id ?? null };
+    }),
     muted: (c.mutedBy ?? []).includes(ME_ID),
     createdAt: c.createdAt,
     updatedAt: last?.createdAt ?? (readAt || c.createdAt),
