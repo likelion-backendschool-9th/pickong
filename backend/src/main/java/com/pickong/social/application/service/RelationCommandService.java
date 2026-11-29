@@ -139,6 +139,15 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
         return relationRepository.existsBlockEitherWay(userA, userB);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> blockedUserIds(Long userId) {
+        if (userId == null) {
+            return List.of();
+        }
+        return relationRepository.findBlockedUserIdsEitherWay(userId);
+    }
+
     /** limit보다 1개 더 읽어 다음 페이지가 있는지 판단함 (게시물 목록과 같은 방식) */
     @Override
     @Transactional(readOnly = true)

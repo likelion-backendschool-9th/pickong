@@ -63,4 +63,9 @@ public class JpaRelationAdapter implements RelationRepository {
     public boolean existsBlockEitherWay(Long userA, Long userB) {
         return userBlockJpaRepository.existsEitherWay(userA, userB);
     }
+
+    @Override
+    public List<Long> findBlockedUserIdsEitherWay(Long userId) {
+        return userBlockJpaRepository.findBlockedUserIdsEitherWay(userId);
+    }
 }

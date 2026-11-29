@@ -25,4 +25,7 @@ public interface RelationRepository {
 
     /** 둘 중 누구든 상대를 차단했는지 (양방향) */
     boolean existsBlockEitherWay(Long userA, Long userB);
+
+    /** userId와 차단 사이인 회원 id (내가 차단했거나 나를 차단한 사람) */
+    List<Long> findBlockedUserIdsEitherWay(Long userId);
 }
