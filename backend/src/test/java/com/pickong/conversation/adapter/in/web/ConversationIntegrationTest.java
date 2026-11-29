@@ -1,5 +1,6 @@
 package com.pickong.conversation.adapter.in.web;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
@@ -17,6 +18,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
+import com.pickong.conversation.application.port.out.MessagePersistencePort;
+import com.pickong.conversation.domain.ConversationErrorCode;
+import com.pickong.conversation.domain.model.Message;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -50,6 +54,9 @@ class ConversationIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    MessagePersistencePort messagePersistence;
 
     private long me;
     private String myName;
@@ -279,6 +286,18 @@ class ConversationIntegrationTest {
                 .andExpect(jsonPath("$.readPositions[?(@.userId == '" + jiminId + "')].lastReadMessageId",
                         contains(String.valueOf(first))));
         list(me).andExpect(jsonPath("$[0].readPositions", hasSize(2)));
+    }
+
+    @Test
+    @DisplayName("사진 재사용 마지막 방어: 앱의 확인을 지나쳐 같은 사진으로 저장해도 DB UNIQUE가 막고 409 MESSAGE_IMAGE_IN_USE로 바뀜")
+    void imageUniqueTranslated() throws Exception {
+        long conversation = Long.parseLong(openId(me, jiminName, 201));
+        long media = insertMedia(jimin);
+        insertImageMessage(conversation, jimin, media);
+        Message again = Message.write(conversation, jimin, UUID.randomUUID(), "", media, OffsetDateTime.now());
+
+        assertThatThrownBy(() -> messagePersistence.save(again))
+                .extracting("errorCode").isEqualTo(ConversationErrorCode.MESSAGE_IMAGE_IN_USE);
     }
 
     @Test
