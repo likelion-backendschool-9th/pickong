@@ -213,8 +213,9 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                             m.user().profileImageUrl(), m.userId() == viewerId))
                     .toList() : List.of();
             int memberCount = group ? groupMembers.size() : 2;
-            // 메시지별 안 읽은 사람 수 계산용: 참여 중인 사람만 (나간 사람은 세지 않음)
-            List<ReadPosition> readPositions = all.stream().filter(MemberRow::active)
+            // 메시지별 안 읽은 사람 수 계산용. 그룹은 참여 중인 사람만 세고(나간 사람은 참여자 목록에서도 빠짐),
+            // 1:1은 나간 상대도 partner로 계속 보이므로 넣습니다. 읽지 않고 나갔다면 내 메시지의 "1"이 그대로 남습니다.
+            List<ReadPosition> readPositions = all.stream().filter(m -> !group || m.active())
                     .map(m -> new ReadPosition(m.user().publicId(), m.lastReadMessageId())).toList();
             return new ConversationSummaryResult(row.id(), row.type(), row.title(), partner, groupMembers, memberCount,
                     row.lastMessage(), row.unreadCount(), readPositions, row.muted(), row.createdAt(), row.updatedAt());

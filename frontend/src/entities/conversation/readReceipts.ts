@@ -2,7 +2,8 @@ import type { Message, ReadPosition } from "./model";
 
 /**
  * 읽음 표시(카카오톡처럼 메시지마다 안 읽은 사람 수)를 계산하는 순수 함수들.
- * 읽음 위치는 참여 중인 사람만 들어 있고(나간 사람은 세지 않음), 보낸 사람은 자기 메시지를 읽은 것으로 칩니다.
+ * 읽음 위치는 그룹이면 참여 중인 사람만(나간 사람은 세지 않음), 1:1이면 나간 상대도 들어 있고,
+ * 보낸 사람은 자기 메시지를 읽은 것으로 칩니다.
  */
 
 const order = (id: string | null): bigint | null => (id && /^\d+$/.test(id) ? BigInt(id) : null);

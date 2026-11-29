@@ -56,7 +56,8 @@ const advanceInDetail = (qc: QueryClient, conversationId: string, userId: string
     c ? { ...c, readPositions: advanceRead(c.readPositions, userId, messageId) } : c,
   );
 
-function handleEvent(qc: QueryClient, event: DmEventDto) {
+/** /user/queue/dm 이벤트 하나를 캐시에 반영합니다. 밖에서는 테스트만 부릅니다 (index.ts로 내보내지 않음). */
+export function handleEvent(qc: QueryClient, event: DmEventDto) {
   if (event.type === "MESSAGE_CREATED") {
     const message = toMessage((event as Extract<DmEventDto, { type: "MESSAGE_CREATED" }>).data);
     updateThread(qc, message.conversationId, (items) => upsertMessage(items, message));
