@@ -34,3 +34,8 @@ export function movePhoto(photos: DraftPhoto[], from: number, to: number): Draft
   next.splice(to, 0, item);
   return next;
 }
+
+/** 본문 확인. 백엔드 CreateFeedRequest.content가 @NotBlank라 비면 게시할 수 없음. 문제없으면 null */
+export function contentError(content: string): string | null {
+  return content.trim() ? null : "본문을 입력해 주세요.";
+}
