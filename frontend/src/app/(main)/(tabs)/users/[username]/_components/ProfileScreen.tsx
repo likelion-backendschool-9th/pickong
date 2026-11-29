@@ -3,7 +3,7 @@
 import { ChevronDown, List, Map as MapIcon, Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState, type RefObject } from "react";
+import { useState, type RefCallback } from "react";
 import { CollectionCard, useUserCollections } from "@/entities/collection";
 import { useStartConversation } from "@/entities/conversation";
 import { PostGrid, PostPlaceRow, useUserPosts } from "@/entities/post";
@@ -285,7 +285,7 @@ function VisitList({ user }: { user: User }) {
  * 걸러진 결과가 아직 없지만 다음 페이지가 있을 때: 감지 div가 화면에 보이므로 다음 페이지를 바로 부르고,
  * 받은 페이지도 모두 걸러지면 다시 불러오는 식으로 맞는 게 나오거나 페이지가 끝날 때까지 이어짐
  */
-function PageSearching({ loadMoreRef }: { loadMoreRef: RefObject<HTMLDivElement | null> }) {
+function PageSearching({ loadMoreRef }: { loadMoreRef: RefCallback<HTMLDivElement> }) {
   return (
     <div>
       <Skeleton className="m-5 h-40" />
