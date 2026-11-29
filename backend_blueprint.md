@@ -335,6 +335,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 확인: 응답 200 `{mediaId, url, contentType, sizeBytes}`. 행을 잠그고 읽은 뒤 R2에 HEAD로 실제 크기 · 종류를 비교함. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 이미 확인된 사진은 같은 결과(멱등), R2에 파일 없음 400 `MEDIA_NOT_UPLOADED`(PENDING 유지), 종류 · 크기가 다르면 FAILED로 커밋하고 R2 파일을 지운 뒤 400 `MEDIA_FILE_MISMATCH`, 이미 실패한 사진 409 `MEDIA_UPLOAD_FAILED`. R2 삭제가 실패해도 FAILED는 커밋하고 경고 로그만 남김(남은 파일은 정리 스케줄러 대상)
 - 게시물 연결(#212): `POST /feeds` · `PUT /feeds/{feedId}`의 `mediaFileIds`(최대 10장, null 항목 불가). 순서: 중복 400 `FEED_PHOTO_DUPLICATED` → media의 `MediaAttachmentUseCase.ensureAttachable`(사진 행을 id 순서로 잠그고, 없는 사진 · 남의 사진 404 `MEDIA_NOT_FOUND`, 실패 409 `MEDIA_UPLOAD_FAILED`, 확인 전 400 `MEDIA_NOT_UPLOADED`) → 다른 게시물에서 쓰는 사진 409 `FEED_PHOTO_IN_USE`(수정 중인 게시물의 사진은 허용). 수정은 본인 글 확인(403) 뒤에 사진을 확인함
   - 사진 한 장은 게시물 하나에만 연결함. 같은 파일을 두 게시물이 쓰면 한쪽을 지울 때 다른 쪽 사진이 깨지기 때문. V25가 `feed_photos.media_file_id`에 `media_files` FK(`RESTRICT`)와 UNIQUE를 걸어 동시 요청도 DB가 막음
+  - V25는 제약을 걸기 전에 예전 코드(검사 없음)로 들어갈 수 있었던 연결을 정리함: 없는 사진 → 게시물 작성자와 사진 주인이 다른 연결 → 확인 전 · 실패 사진 → 남은 중복은 먼저 연결한 것만. 중복 정리를 맨 뒤에 둬야 잘못된 '먼저 연결' 때문에 정상 연결이 지워지지 않음. 연결 행만 지우고 사진 기록은 남김 (`FeedPhotosMediaFkMigrationTest`)
   - 잠금은 게시물 저장까지 유지해야 해서 `ensureAttachable`은 부르는 쪽 트랜잭션이 필수(`MANDATORY`)
 - 파일 내용이 실제 이미지인지(디코딩), EXIF 제거, 픽셀 수 제한은 아직 서버에서 확인하지 않음. 프론트 재인코딩과 별개로 서버 측 이미지 처리에서 다룸
 - 설정: `R2_ACCOUNT_ID` · `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_BUCKET` · `R2_PUBLIC_BASE_URL`(`backend/.env.example`). 값이 없어도 앱은 시작하고 업로드 API만 503. 버킷 CORS는 PUT과 `Content-Type` · `If-None-Match` 헤더를 허용해야 함
