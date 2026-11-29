@@ -8,6 +8,11 @@ import type { NextConfig } from "next";
  */
 const apiBaseUrl = process.env.API_BASE_URL ?? "http://localhost:4000";
 const backendUrl = process.env.BACKEND_URL;
+/**
+ * 업로드한 사진의 공개 도메인 (R2 버킷의 공개 주소 호스트). 개발: pub-xxxx.r2.dev, 운영: 버킷에 연결한 도메인
+ * *.r2.dev처럼 넓게 열면 우리 이미지 최적화 서버가 남의 r2.dev 버킷 사진까지 변환해 주므로 정확한 호스트 하나만 허용함
+ */
+const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 
 /**
  * 백엔드에 구현된 API. 백엔드에 새 API가 생기면 여기에 경로를 추가합니다.
@@ -27,6 +32,9 @@ const BACKEND_PATHS = [
   // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 · 방문 탭은 아직 mock입니다.
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
+  // 1:1 DM (목록 · 열기 · 내역 · 읽음). 보내기 · 실시간은 rewrites를 거치지 않는 WebSocket(NEXT_PUBLIC_WS_URL)입니다.
+  "/api/v1/conversations",
+  "/api/v1/conversations/:path*",
   // 장소 제보 화면은 관리자 로그인이 없어 mock에 둡니다. 백엔드로 보내면 목록이 비거나 로그인으로 이동합니다.
 ];
 
@@ -40,6 +48,8 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       { protocol: "https", hostname: "*.kakaocdn.net" },
       { protocol: "https", hostname: "lh3.googleusercontent.com" },
+      // 업로드한 사진 (Cloudflare R2 공개 주소). MEDIA_PUBLIC_HOST 하나만 허용
+      ...(mediaPublicHost ? [{ protocol: "https" as const, hostname: mediaPublicHost }] : []),
     ],
   },
   turbopack: {

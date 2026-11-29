@@ -20,8 +20,9 @@ export class HttpError extends Error {
 export class RawResponse {
   status: number;
   headers: Record<string, string | string[]>;
-  body?: string;
-  constructor(status: number, headers: Record<string, string | string[]>, body?: string) {
+  /** 사진처럼 이진 데이터도 그대로 보냄 */
+  body?: string | Buffer;
+  constructor(status: number, headers: Record<string, string | string[]>, body?: string | Buffer) {
     this.status = status;
     this.headers = headers;
     this.body = body;
@@ -44,6 +45,8 @@ export interface Ctx {
   params: Record<string, string>;
   query: URLSearchParams;
   body: any;
+  /** 요청 헤더 (소문자 이름). 가짜 저장소가 Content-Type을 확인할 때 씀 */
+  headers: Record<string, string | string[] | undefined>;
   /** 요청 쿠키 (이름 → 값) */
   cookies: Record<string, string>;
 }
@@ -74,7 +77,7 @@ export function createRouter(routes: Route[]) {
       const body = await readBody(req);
       const params = { ...(url.pathname.match(route.re)?.groups ?? {}) };
       await sleep(route.delay ?? 150);
-      const data = await route.handler({ params, query: url.searchParams, body, cookies: parseCookies(req.headers.cookie) });
+      const data = await route.handler({ params, query: url.searchParams, body, headers: req.headers, cookies: parseCookies(req.headers.cookie) });
       if (data instanceof RawResponse) {
         res.writeHead(data.status, withoutEmpty(data.headers)).end(data.body);
       } else if (data === undefined) {
@@ -116,6 +119,8 @@ async function readBody(req: IncomingMessage) {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   if (chunks.length === 0) return undefined;
+  // JSON이 아닌 본문(가짜 저장소에 올리는 사진 파일)은 그대로 넘김
+  if (!(req.headers["content-type"] ?? "").includes("json")) return Buffer.concat(chunks);
   const text = Buffer.concat(chunks).toString("utf8");
   if (!text) return undefined;
   try {

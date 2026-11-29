@@ -14,7 +14,7 @@
 | 완료 | 메서드 | 경로 | UseCase 메서드 | 비고 |
 | :---: | --- | --- | --- | --- |
 | ✅ | GET | `/feeds?tab=following\|recommended` | `FeedUseCase.feed` | PR #92. 로그인 필수. 두 탭 모두 PUBLIC만 (FOLLOWERS 목록 포함은 #91, 아래 2-1) |
-| ✅ | GET | `/feeds/places?tab=` | `FeedUseCase.feedPlaces` | PR #135 |
+| ✅ | GET | `/feeds/places?tab=` | `FeedUseCase.feedPlaces` | PR #135. 응답은 FeedPlaceDto 모양 `{ place, postIds, postCount }` (#208) |
 | ✅ | POST | `/feeds` | `FeedUseCase.write` | |
 | ✅ | GET | `/feeds/{feedId}` | `FeedUseCase.getDetail` | 공개 범위 검사 (PR #176) |
 | ✅ | PUT | `/feeds/{feedId}` | `FeedUseCase.update` | |
@@ -48,14 +48,13 @@
 
 ## 미완성 항목
 
-### ☐ 1. likedByMe / bookmarkedByMe 응답 필드 (issue #91)
+### ✅ 1. 게시물 응답을 프론트 PostDto 모양으로 (#206)
 
-현재 `FeedResponse`에 없음. 로그인 사용자 기준 좋아요·북마크 여부 추가 필요.
-
-- `feed_likes`, `feed_bookmarks` LEFT JOIN 후 EXISTS 계산
-- `FeedResponse`, `FeedPageResponse` 둘 다 수정 필요
-- JOIN SQL은 `adapter/out/persistence/query/` 하위 QueryAdapter에서 처리 (blueprint 6.1)
-- 비로그인 시 `likedByMe = false`, `bookmarkedByMe = false`
+- `author`(공개 id · 아이디 · 표시 이름 · 프로필 사진 · 지역), `photos[].url`, `places[]`, `isLiked` · `isBookmarked`
+- 내부 `userId`는 내보내지 않음
+- 조회 SQL은 `query/FeedViewQueryAdapter` (blueprint 6.1), 목록도 종류별 IN 조회 한 번씩
+- 댓글 응답도 `author` · `postId` (#207, `CommentViewUseCase`)
+- 남은 것: 피드 지도 응답 #208, 게시물 id를 `public_id`로 #200, 사진별 장소 #155
 
 ### ◐ 2. 사진 업로드 — Cloudflare R2 연동
 
@@ -63,7 +62,7 @@
 1. 클라이언트 → POST /media/presigned           : Presigned PUT URL 발급             ✅ PR #168
 2. 클라이언트 → R2 직접 PUT                                                          ☐ #170 (프론트)
 3. 클라이언트 → POST /media/{mediaId}/confirm   : R2 HEAD로 크기와 Content-Type 검증  ✅ PR #168
-4. POST /feeds {mediaFileIds}                   : 본인 · UPLOADED · 1:1 참조 검증       ☐ #155
+4. POST /feeds {mediaFileIds}                   : 본인 · UPLOADED · 1:1 참조 검증       ✅ #212 (V25 FK · UNIQUE)
 5. 피드 응답 photos[].url                                                            ☐ #155
 ```
 

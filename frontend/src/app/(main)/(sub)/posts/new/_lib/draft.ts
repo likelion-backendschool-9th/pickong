@@ -2,7 +2,10 @@ import type { Place } from "@/entities/place";
 
 export interface DraftPhoto {
   key: string;
+  /** 화면 미리보기 주소 (기기 사진은 blob:, 예시 사진은 /images/...) */
   url: string;
+  /** 기기에서 고른 원본 파일. 예시 사진은 없음 (게시할 때 url에서 읽음) */
+  file?: File;
   place: Place | null;
 }
 
@@ -30,4 +33,9 @@ export function movePhoto(photos: DraftPhoto[], from: number, to: number): Draft
   const [item] = next.splice(from, 1);
   next.splice(to, 0, item);
   return next;
+}
+
+/** 본문 확인. 백엔드 CreateFeedRequest.content가 @NotBlank라 비면 게시할 수 없음. 문제없으면 null */
+export function contentError(content: string): string | null {
+  return content.trim() ? null : "본문을 입력해 주세요.";
 }

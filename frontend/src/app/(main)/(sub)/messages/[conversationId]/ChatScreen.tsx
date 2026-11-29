@@ -3,7 +3,18 @@
 import { ArrowUp, ImagePlus, MapPin, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
-import { useConversation, useMessages, useSendMessage, type Message } from "@/entities/conversation";
+import {
+  ConversationAvatar,
+  systemText,
+  unreadBy,
+  useConversation,
+  useConversationRealtime,
+  useLoadOlderMessages,
+  useMarkReadWhileVisible,
+  useMessages,
+  useSendMessage,
+  type Message,
+} from "@/entities/conversation";
 import { categoryLabel, useSavedPlaces, type Place } from "@/entities/place";
 import { PlaceSearchPanel } from "@/features/place-search";
 import { errorMessage } from "@/shared/api/errors";
@@ -15,26 +26,42 @@ import { Avatar, ErrorState, Photo, Skeleton, Thumb } from "@/shared/ui/display"
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 
-/** DM 대화방: 날짜별로 묶은 말풍선 + 게시물 · 장소 공유 카드 + 하단 입력창 */
+/**
+ * DM 대화방: 날짜별로 묶은 말풍선 + 게시물 · 장소 공유 카드 + 하단 입력창.
+ * 새 메시지는 실시간(STOMP)으로 받고, 보고 있는 동안 상대 메시지를 읽음으로 표시합니다.
+ */
 export function ChatScreen({ id }: { id: string }) {
+  useConversationRealtime();
   const { data: conversation, isError: convError, error: convErr } = useConversation(id);
-  const { data: messages, isPending, isError, error, refetch } = useMessages(id);
+  const { data: thread, isPending, isError, error, refetch } = useMessages(id);
+  const messages = thread?.items;
+  const loadOlder = useLoadOlderMessages(id);
+  useMarkReadWhileVisible(id, messages);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const count = messages?.length ?? 0;
+  const lastId = messages?.at(-1)?.id;
 
-  // 처음 열 때와 새 메시지가 올 때 맨 아래로
+  // 처음 열 때와 새 메시지가 올 때 맨 아래로 (이전 내역을 앞에 붙일 때는 그대로)
   useEffect(() => {
-    if (count) bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [count]);
+    if (lastId) bottomRef.current?.scrollIntoView({ block: "end" });
+  }, [lastId]);
 
-  const partner = conversation?.partner;
+  const partner = conversation?.partner ?? null;
+  const readPositions = conversation?.readPositions ?? [];
+  const isGroup = conversation?.type === "GROUP";
 
   return (
     <div className="flex min-h-dvh flex-col">
       <TopBar
         backHref={routes.messages()}
         title={
-          partner ? (
+          isGroup && conversation ? (
+            // 그룹: 이름 · 인원을 누르면 채팅방 설정(이름 변경 · 초대 · 알림 · 나가기)
+            <Link href={routes.groupChat(conversation.id)} className="inline-flex min-w-0 items-center gap-2">
+              <ConversationAvatar conversation={conversation} size={28} />
+              <span className="truncate">{conversation.title}</span>
+              <span className="shrink-0 text-[13px] font-normal text-ink-faint tabular-nums">{conversation.memberCount}</span>
+            </Link>
+          ) : partner ? (
             <Link href={routes.user(partner.username)} className="inline-flex items-center gap-2">
               <Avatar src={partner.profileImageUrl} name={partner.username} size={28} />
               {partner.username}
@@ -56,17 +83,32 @@ export function ChatScreen({ id }: { id: string }) {
           </div>
         ) : isError ? (
           <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
-        ) : messages.length === 0 ? (
-          <p className="pt-10 text-center text-[13px] text-ink-faint">{partner ? `${partner.username}님에게 첫 메시지를 보내 보세요.` : ""}</p>
+        ) : !messages || messages.length === 0 ? (
+          <p className="pt-10 text-center text-[13px] text-ink-faint">
+            {isGroup ? "첫 메시지를 보내 보세요." : partner ? `${partner.username}님에게 첫 메시지를 보내 보세요.` : ""}
+          </p>
         ) : (
           <ol className="space-y-1.5">
+            {thread.olderCursor && (
+              <li className="pb-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => loadOlder.mutate()}
+                  disabled={loadOlder.isPending}
+                  className="rounded-full bg-fill px-3 py-1.5 text-[12px] text-ink-sub active:bg-line disabled:text-ink-faint"
+                >
+                  {loadOlder.isPending ? "불러오는 중" : "이전 메시지 보기"}
+                </button>
+              </li>
+            )}
             {messages.map((m, i) => {
               const prev = messages[i - 1];
               const next = messages[i + 1];
               const newDay = !prev || localYmd(prev.createdAt) !== localYmd(m.createdAt);
-              // 같은 사람이 같은 분에 보낸 연속 메시지는 마지막에만 시각 표시
-              const showTime = !next || next.isMine !== m.isMine || formatClock(next.createdAt) !== formatClock(m.createdAt);
-              const showAvatar = !m.isMine && (!prev || prev.isMine || newDay);
+              // 같은 사람이 같은 분에 이어 보낸 글은 마지막에만 시각, 처음에만 사진(그룹은 아이디도). 안내 메시지에서 끊깁니다
+              const sameSender = (a?: Message) => !!a && a.type === "TEXT" && a.senderId === m.senderId && a.isMine === m.isMine;
+              const showTime = !sameSender(next) || formatClock(next!.createdAt) !== formatClock(m.createdAt);
+              const showAvatar = !m.isMine && (!sameSender(prev) || newDay);
               return (
                 <Fragment key={m.id}>
                   {newDay && (
@@ -74,7 +116,18 @@ export function ChatScreen({ id }: { id: string }) {
                       {formatLongDate(localYmd(m.createdAt))}
                     </li>
                   )}
-                  <MessageItem message={m} showTime={showTime} avatar={showAvatar ? partner : undefined} />
+                  {m.type === "SYSTEM" && m.system ? (
+                    <li className="py-2 text-center text-[12px] text-ink-faint">{systemText(m.system)}</li>
+                  ) : (
+                    <MessageItem
+                      id={id}
+                      message={m}
+                      showTime={showTime}
+                      unread={unreadBy(m, readPositions)}
+                      avatar={showAvatar ? (m.sender ?? partner ?? undefined) : undefined}
+                      senderName={isGroup && showAvatar ? m.sender?.username : undefined}
+                    />
+                  )}
                 </Fragment>
               );
             })}
@@ -89,18 +142,27 @@ export function ChatScreen({ id }: { id: string }) {
 }
 
 function MessageItem({
+  id,
   message: m,
   showTime,
+  unread,
   avatar,
+  senderName,
 }: {
+  id: string;
   message: Message;
   showTime: boolean;
+  /** 이 메시지를 아직 안 읽은 사람 수 (0이면 숨김, 카카오톡처럼) */
+  unread: number;
   avatar?: { username: string; profileImageUrl: string | null };
+  /** 그룹에서 다른 사람의 연속 글 첫 말풍선 위에 보여 줄 아이디 */
+  senderName?: string;
 }) {
   return (
-    <li className={cn("flex items-end gap-1.5", m.isMine ? "flex-row-reverse" : "flex-row")}>
+    <li className={cn("flex items-end gap-1.5", m.isMine ? "flex-row-reverse" : "flex-row", m.status === "sending" && "opacity-60")}>
       {!m.isMine && <span className="w-7 shrink-0">{avatar && <Avatar src={avatar.profileImageUrl} name={avatar.username} size={28} />}</span>}
       <div className={cn("flex max-w-[75%] flex-col gap-1", m.isMine ? "items-end" : "items-start")}>
+        {senderName && <span className="px-1 text-[12px] text-ink-sub">{senderName}</span>}
         {m.attachment && <AttachmentCard attachment={m.attachment} />}
         {m.text && (
           <p
@@ -113,8 +175,42 @@ function MessageItem({
           </p>
         )}
       </div>
-      {showTime && <time className="shrink-0 pb-0.5 text-[10px] text-ink-faint" dateTime={m.createdAt}>{formatClock(m.createdAt)}</time>}
+      {m.status === "failed" ? (
+        <RetryButton id={id} message={m} />
+      ) : m.status === "sending" ? (
+        <span className="shrink-0 pb-0.5 text-[10px] text-ink-faint">보내는 중</span>
+      ) : (
+        (unread > 0 || showTime) && (
+          <span className={cn("flex shrink-0 flex-col pb-0.5 leading-tight", m.isMine ? "items-end" : "items-start")}>
+            {unread > 0 && (
+              <span className="text-[10px] font-bold text-primary-deep tabular-nums" aria-label={`안 읽은 사람 ${unread}명`}>
+                {unread}
+              </span>
+            )}
+            {showTime && (
+              <time className="text-[10px] text-ink-faint" dateTime={m.createdAt}>
+                {formatClock(m.createdAt)}
+              </time>
+            )}
+          </span>
+        )
+      )}
     </li>
+  );
+}
+
+/** 보내지 못한 메시지: 같은 clientMessageId로 다시 보내서 서버가 두 번 저장하지 않습니다. */
+function RetryButton({ id, message }: { id: string; message: Message }) {
+  const { retry } = useSendMessage(id);
+  const toast = useToast();
+  return (
+    <button
+      type="button"
+      onClick={() => retry(message).catch((err) => toast({ message: errorMessage(err) }))}
+      className="shrink-0 pb-0.5 text-[11px] font-bold text-danger"
+    >
+      전송 실패 · 다시 보내기
+    </button>
   );
 }
 
@@ -169,10 +265,10 @@ function Composer({ id, disabled }: { id: string; disabled: boolean }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sheet, setSheet] = useState<"menu" | "place" | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const send = useSendMessage(id);
+  const { send } = useSendMessage(id);
   const toast = useToast();
   const { data: saved = [] } = useSavedPlaces();
-  const canSend = !disabled && (text.trim().length > 0 || !!draft) && !send.isPending;
+  const canSend = !disabled && (text.trim().length > 0 || !!draft);
 
   const clearDraft = () => {
     if (draft?.type === "IMAGE") URL.revokeObjectURL(draft.url);
@@ -193,16 +289,10 @@ function Composer({ id, disabled }: { id: string; disabled: boolean }) {
     e?.preventDefault();
     if (!canSend) return;
     const attachment = draft ? (draft.type === "IMAGE" ? draft : { type: "PLACE" as const, placeId: draft.place.id }) : null;
-    send.mutate(
-      { text: text.trim(), attachment },
-      {
-        onSuccess: () => {
-          setText("");
-          setDraft(null); // 보낸 사진 URL은 말풍선에서 계속 쓰므로 해제하지 않습니다.
-        },
-        onError: (err) => toast({ message: errorMessage(err) }),
-      },
-    );
+    // 보내는 중 말풍선이 바로 생기므로 입력창은 바로 비웁니다. 실패하면 말풍선에 '다시 보내기'가 남습니다.
+    send({ text: text.trim(), attachment, preview: draft }).catch((err) => toast({ message: errorMessage(err) }));
+    setText("");
+    setDraft(null); // 보낸 사진 URL은 말풍선에서 계속 쓰므로 해제하지 않습니다.
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
