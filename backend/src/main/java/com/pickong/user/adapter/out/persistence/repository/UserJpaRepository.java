@@ -85,6 +85,15 @@ public interface UserJpaRepository extends JpaRepository<UserJpaEntity, Long> {
             """)
     java.util.List<Long> findWithdrawalIdsRequestedBefore(@Param("threshold") OffsetDateTime threshold);
 
+    // 게시물 수: feed 모듈이 게시물 작성 · 본인 삭제 때 요청함 (#184). 0 아래로는 내려가지 않음
+    @Modifying
+    @Query("UPDATE UserJpaEntity u SET u.feedCount = u.feedCount + 1 WHERE u.id = :userId")
+    void incrementFeedCount(@Param("userId") Long userId);
+
+    @Modifying
+    @Query("UPDATE UserJpaEntity u SET u.feedCount = u.feedCount - 1 WHERE u.id = :userId AND u.feedCount > 0")
+    void decrementFeedCount(@Param("userId") Long userId);
+
     @Modifying
     @Query("UPDATE UserJpaEntity u SET u.followerCount = u.followerCount + 1 WHERE u.id = :userId")
     void incrementFollowerCount(@Param("userId") Long userId);
