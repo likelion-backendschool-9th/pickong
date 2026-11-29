@@ -29,7 +29,7 @@ export interface PickContext {
 export function pickError(username: string, { me, members = [], picked }: PickContext, seats: number): string | null {
   if (!username) return "아이디를 입력해 주세요.";
   const same = (other: string) => other.toLowerCase() === username;
-  if (me && same(me)) return "나는 이미 참여하고 있어요.";
+  if (me && same(me)) return "나 자신은 추가할 수 없어요.";
   if (members.some(same)) return "이미 참여 중인 사람이에요.";
   if (picked.some(same)) return "이미 추가한 사람이에요.";
   if (seats <= 0) return `그룹 채팅은 ${GROUP_MAX_MEMBERS}명까지 참여할 수 있어요.`;

@@ -42,7 +42,7 @@ export function UsernamePicker({
     setChecking(true);
     try {
       const user = await userApi.get(username);
-      if (user.isMe) return setError("나는 이미 참여하고 있어요.");
+      if (user.isMe) return setError("나 자신은 추가할 수 없어요.");
       onChange([...picked, { username: user.username, profileImageUrl: user.profileImageUrl }]);
       setInput("");
       setError(null);
