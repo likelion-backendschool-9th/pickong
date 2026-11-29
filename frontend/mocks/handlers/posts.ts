@@ -39,6 +39,20 @@ const feedPosts = (tab: string, region?: string | null) => {
   );
 };
 
+type MockComment = (typeof db.comments)[number];
+
+/** 살아 있는(삭제되지 않은) 답글 */
+const liveReplies = (commentId: string) => db.comments.filter((c) => c.parentId === commentId && !c.deleted);
+
+/** 백엔드 CommentResponse 모양 (작성자 요약 · 답글 수 · 삭제면 본문 없음) */
+const commentDto = (c: MockComment) => ({
+  ...c,
+  deleted: c.deleted ?? false,
+  content: c.deleted ? null : c.content,
+  replyCount: c.parentId ? 0 : liveReplies(c.id).length,
+  author: userDto(findUser(c.authorId)!),
+});
+
 export const postRoutes: Route[] = [
   {
     method: "GET",
@@ -161,12 +175,29 @@ export const postRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/feeds/:id/comments",
+    // 백엔드와 같음: 최상위 댓글만 커서 페이지로. 삭제된 댓글은 살아 있는 답글이 있을 때만 남음. mock은 한 번에 다 줌
+    handler: ({ params, query }) => {
+      postOr404(params.id);
+      // 백엔드 #225와 같음: sort=oldest(기본) | newest, 그 밖은 400
+      const sort = query.get("sort") ?? "oldest";
+      if (sort !== "oldest" && sort !== "newest") throw new HttpError(400, "INVALID_COMMENT_SORT", "sort는 oldest 또는 newest만 허용됩니다");
+      const roots = db.comments
+        .filter((c) => c.postId === params.id && !c.parentId)
+        .filter((c) => !c.deleted || liveReplies(c.id).length > 0)
+        .sort((a, b) => (sort === "newest" ? b.createdAt.localeCompare(a.createdAt) : a.createdAt.localeCompare(b.createdAt)));
+      return { comments: roots.map(commentDto), nextCursor: null, hasNext: false };
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/feeds/:id/comments/:commentId/replies",
+    // 답글 페이지. 삭제된 답글은 빠짐
     handler: ({ params }) => {
       postOr404(params.id);
-      return db.comments
-        .filter((c) => c.postId === params.id)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .map((c) => ({ ...c, deleted: c.deleted ?? false, author: userDto(findUser(c.authorId)!) }));
+      const parent = db.comments.find((c) => c.id === params.commentId && c.postId === params.id);
+      if (!parent) throw new HttpError(404, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다");
+      const replies = liveReplies(parent.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      return { comments: replies.map(commentDto), nextCursor: null, hasNext: false };
     },
   },
   {
@@ -186,7 +217,7 @@ export const postRoutes: Route[] = [
         createdAt: new Date().toISOString(),
       };
       db.comments.push(comment);
-      return { ...comment, author: userDto(findUser(ME_ID)!) };
+      return commentDto(comment);
     },
   },
   {
@@ -200,7 +231,7 @@ export const postRoutes: Route[] = [
       const content = String(body?.content ?? "").trim();
       if (!content) throw new HttpError(400, "EMPTY", "댓글 내용을 입력해 주세요.");
       db.comments[idx] = { ...db.comments[idx], content };
-      return { ...db.comments[idx], author: userDto(findUser(ME_ID)!) };
+      return commentDto(db.comments[idx]);
     },
   },
   {
@@ -220,7 +251,8 @@ export const postRoutes: Route[] = [
         // 대댓글이 없으면 목록에서 제거
         db.comments = db.comments.filter((c) => c.id !== commentId);
       }
-      return null;
+      // 백엔드처럼 204 (본문 없음)
+      return undefined;
     },
   },
 ];

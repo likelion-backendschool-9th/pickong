@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { Post, PostComment } from "../model";
 import { removeComment } from "../commentUtils";
-import { postApi, type FeedTab } from "./postApi";
+import { postApi, type CommentSort, type FeedTab } from "./postApi";
 
 export const postKeys = {
   all: ["posts"] as const,
@@ -10,7 +10,9 @@ export const postKeys = {
   detail: (id: string) => [...postKeys.all, "detail", id] as const,
   byUser: (username: string) => [...postKeys.all, "user", username] as const,
   placesByUser: (username: string) => [...postKeys.all, "user-places", username] as const,
-  comments: (id: string) => [...postKeys.all, "comments", id] as const,
+  /** 정렬을 빼면 그 게시물의 모든 정렬 캐시를 가리킴 (작성 · 수정 · 삭제 후 함께 고칠 때) */
+  comments: (id: string, sort?: CommentSort) =>
+    sort ? ([...postKeys.all, "comments", id, sort] as const) : ([...postKeys.all, "comments", id] as const),
 };
 
 export const useFeed = (tab: FeedTab, region?: string) =>
@@ -26,13 +28,27 @@ export const useFeed = (tab: FeedTab, region?: string) =>
 export const useFeedPlaces = (tab: FeedTab, region?: string) =>
   useQuery({ queryKey: postKeys.feedPlaces(tab, region), queryFn: () => postApi.feedPlaces(tab, region) });
 export const usePost = (id: string) => useQuery({ queryKey: postKeys.detail(id), queryFn: () => postApi.get(id) });
+/** 프로필 게시물 탭 · 방문 기록 (무한 스크롤). 캐시 모양이 useFeed와 같아 patchPostInCache가 좋아요 · 북마크를 그대로 반영함 */
 export const useUserPosts = (username: string) =>
-  useQuery({ queryKey: postKeys.byUser(username), queryFn: () => postApi.byUser(username) });
+  useInfiniteQuery({
+    queryKey: postKeys.byUser(username),
+    queryFn: ({ pageParam }) => postApi.byUser(username, pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
 /** 방문 지도: 이 사용자의 게시물에 연결된 장소 (게시물을 올리면 postKeys.all 무효화로 함께 갱신) */
 export const useUserPlaces = (username: string) =>
   useQuery({ queryKey: postKeys.placesByUser(username), queryFn: () => postApi.placesByUser(username) });
-export const useComments = (id: string, enabled = true) =>
-  useQuery({ queryKey: postKeys.comments(id), queryFn: () => postApi.comments(id), enabled });
+export const useComments = (id: string, enabled = true, sort: CommentSort = "oldest") =>
+  useQuery({ queryKey: postKeys.comments(id, sort), queryFn: () => postApi.comments(id, sort), enabled });
+
+/** 이 게시물의 정렬별 댓글 캐시를 모두 고침. 정렬은 캐시 키의 마지막 값 */
+function updateCommentCaches(qc: QueryClient, postId: string, update: (prev: PostComment[], sort: CommentSort) => PostComment[]) {
+  for (const [key, data] of qc.getQueriesData<PostComment[]>({ queryKey: postKeys.comments(postId) })) {
+    if (!data) continue;
+    qc.setQueryData(key, update(data, key[key.length - 1] as CommentSort));
+  }
+}
 
 /**
  * 캐시에 있는 같은 게시물을 모두 갱신합니다.
@@ -84,7 +100,10 @@ export function useAddComment(postId: string) {
   return useMutation({
     mutationFn: (input: { content: string; parentId: string | null }) => postApi.addComment(postId, input),
     onSuccess: (comment) => {
-      qc.setQueryData(postKeys.comments(postId), (prev: unknown[] | undefined) => [...(prev ?? []), comment]);
+      // 최신순 캐시의 새 최상위 댓글은 맨 앞, 그 밖(오래된순 · 답글)은 맨 뒤. 화면은 답글을 부모 밑에 다시 모음
+      updateCommentCaches(qc, postId, (prev, sort) =>
+        sort === "newest" && !comment.parentId ? [comment, ...prev] : [...prev, comment],
+      );
       patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: p.commentCount + 1 }));
     },
   });
@@ -96,9 +115,7 @@ export function useUpdateComment(postId: string) {
     mutationFn: ({ commentId, content }: { commentId: string; content: string }) =>
       postApi.updateComment(postId, commentId, content),
     onSuccess: (updated) => {
-      qc.setQueryData(postKeys.comments(postId), (prev: PostComment[] | undefined) =>
-        prev?.map((c) => (c.id === updated.id ? updated : c)) ?? [],
-      );
+      updateCommentCaches(qc, postId, (prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
     },
   });
 }
@@ -108,11 +125,16 @@ export function useDeleteComment(postId: string) {
   return useMutation({
     mutationFn: (commentId: string) => postApi.deleteComment(postId, commentId),
     onSuccess: (_, commentId) => {
-      // 현재 캐시에서 결과 계산 후 두 캐시를 각각 갱신 (setQueryData updater는 순수하게 유지)
-      const prev = qc.getQueryData<PostComment[]>(postKeys.comments(postId));
-      const { next, removedCount } = removeComment(prev ?? [], commentId);
-      qc.setQueryData(postKeys.comments(postId), next);
+      // 화면에서 바로 지운 뒤(정렬별 캐시 모두) 서버 기준으로 다시 불러옴
+      // 다시 불러와야 '삭제된 원댓글'의 마지막 답글을 지웠을 때 원댓글도 사라짐 (PR #224 리뷰)
+      let removedCount = 0;
+      updateCommentCaches(qc, postId, (prev) => {
+        const result = removeComment(prev, commentId);
+        removedCount = Math.max(removedCount, result.removedCount);
+        return result.next;
+      });
       patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: Math.max(0, p.commentCount - removedCount) }));
+      qc.invalidateQueries({ queryKey: postKeys.comments(postId) });
     },
   });
 }

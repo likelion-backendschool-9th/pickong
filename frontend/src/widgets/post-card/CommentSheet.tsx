@@ -2,17 +2,20 @@
 
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useAddComment, useComments, useDeleteComment, useUpdateComment, type PostComment } from "@/entities/post";
+import { useAddComment, useComments, useDeleteComment, useUpdateComment, type CommentSort, type PostComment } from "@/entities/post";
 import { useMe } from "@/entities/user";
 import { ApiError, errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatRelative } from "@/shared/lib/date";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { Chip } from "@/shared/ui/controls";
 import { Avatar, Skeleton } from "@/shared/ui/display";
 
 /** 댓글 시트: 댓글 · 답글 보기와 작성 */
 export function CommentSheet({ postId, open, onClose }: { postId: string; open: boolean; onClose: () => void }) {
-  const { data: comments, isPending } = useComments(postId, open);
+  // 기본은 오래된순 (입력창이 아래라 대화처럼 위 → 아래). 최신순은 칩으로 고름
+  const [sort, setSort] = useState<CommentSort>("oldest");
+  const { data: comments, isPending } = useComments(postId, open, sort);
   const { data: me } = useMe();
   const add = useAddComment(postId);
   const [text, setText] = useState("");
@@ -99,6 +102,15 @@ export function CommentSheet({ postId, open, onClose }: { postId: string; open: 
         </form>
       }
     >
+      {/* 정렬: 오래된순(기본) | 최신순. 정렬마다 캐시가 따로라 바꿔도 앞의 목록이 남아 있음 */}
+      <div className="flex gap-1.5 pb-3" role="group" aria-label="댓글 정렬">
+        <Chip selected={sort === "oldest"} onClick={() => setSort("oldest")}>
+          오래된순
+        </Chip>
+        <Chip selected={sort === "newest"} onClick={() => setSort("newest")}>
+          최신순
+        </Chip>
+      </div>
       {isPending ? (
         <div className="space-y-4">
           <Skeleton className="h-12" />
