@@ -3,7 +3,7 @@
 import { ChevronDown, List, Map as MapIcon, Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { CollectionCard, useUserCollections } from "@/entities/collection";
 import { useStartConversation } from "@/entities/conversation";
 import { PostGrid, PostPlaceRow, useUserPosts } from "@/entities/post";
@@ -26,6 +26,7 @@ import {
   visibilityFilterLabel,
   type VisibilityFilterValue,
 } from "./VisibilityFilter";
+import { pagedFilterView } from "../_lib/pagedFilter";
 import { PlansTab } from "./PlansTab";
 import { VisitMap } from "./VisitMap";
 
@@ -191,9 +192,13 @@ function PostsTab({ username, isMe, vis }: { username: string; isMe: boolean; vi
   const loadMoreRef = useLoadMore(query);
   const all = query.data?.pages.flatMap((p) => p.items) ?? [];
   if (query.isPending) return <Skeleton className="m-5 h-40" />;
-  if (!all.length) return <EmptyState title="아직 게시물이 없어요" />;
   const posts = all.filter((p) => matchesVisibility(vis, p.visibility));
-  if (!posts.length) return <EmptyState title={`${visibilityFilterLabel(vis)} 게시물이 없어요`} />;
+  // 받은 페이지가 모두 걸러져도 다음 페이지가 있으면 빈 화면 대신 계속 불러옴 (감지 div를 남겨 둠)
+  const view = pagedFilterView(posts.length, query.hasNextPage);
+  if (view === "searching") return <PageSearching loadMoreRef={loadMoreRef} />;
+  if (view === "empty") {
+    return <EmptyState title={all.length === 0 ? "아직 게시물이 없어요" : `${visibilityFilterLabel(vis)} 게시물이 없어요`} />;
+  }
   return (
     <div className="pt-0.5">
       {vis !== "ALL" && (
@@ -246,7 +251,10 @@ function VisitList({ user }: { user: User }) {
   const loadMoreRef = useLoadMore(query);
   if (query.isPending) return <Skeleton className="m-5 h-40" />;
   const posts = (query.data?.pages.flatMap((p) => p.items) ?? []).filter((p) => p.places.length > 0);
-  if (!posts.length) {
+  // 장소가 연결된 게시물이 뒤 페이지에만 있을 수 있어 PostsTab과 같은 기준으로 계속 불러옴
+  const view = pagedFilterView(posts.length, query.hasNextPage);
+  if (view === "searching") return <PageSearching loadMoreRef={loadMoreRef} />;
+  if (view === "empty") {
     return (
       <EmptyState
         title="아직 방문 기록이 없어요"
@@ -269,6 +277,19 @@ function VisitList({ user }: { user: User }) {
       </ul>
       <div ref={loadMoreRef} className="h-4" />
       {query.isFetchingNextPage && <Skeleton className="m-5 h-20" />}
+    </div>
+  );
+}
+
+/**
+ * 걸러진 결과가 아직 없지만 다음 페이지가 있을 때: 감지 div가 화면에 보이므로 다음 페이지를 바로 부르고,
+ * 받은 페이지도 모두 걸러지면 다시 불러오는 식으로 맞는 게 나오거나 페이지가 끝날 때까지 이어짐
+ */
+function PageSearching({ loadMoreRef }: { loadMoreRef: RefObject<HTMLDivElement | null> }) {
+  return (
+    <div>
+      <Skeleton className="m-5 h-40" />
+      <div ref={loadMoreRef} className="h-4" />
     </div>
   );
 }
