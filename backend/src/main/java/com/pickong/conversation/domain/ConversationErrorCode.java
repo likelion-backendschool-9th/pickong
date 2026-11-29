@@ -18,7 +18,9 @@ public enum ConversationErrorCode implements ErrorCode {
     /** 본문이 2,000자(코드 포인트)를 넘음 */
     MESSAGE_TOO_LONG(400, "메시지는 2,000자까지 보낼 수 있어요."),
     /** 첨부(사진 · 장소 · 게시물)는 아직 보낼 수 없음 (별도 이슈) */
-    ATTACHMENT_NOT_SUPPORTED(400, "아직 사진이나 장소는 보낼 수 없어요."),
+    ATTACHMENT_NOT_SUPPORTED(400, "아직 장소나 게시물은 보낼 수 없어요."),
+    // 사진 한 장은 메시지 하나에만 (UNIQUE attachment_media_id)
+    MESSAGE_IMAGE_IN_USE(409, "이미 보낸 사진이에요. 사진을 새로 올려 주세요."),
     /** 그룹 이름이 비었거나 20자를 넘음 */
     INVALID_GROUP_TITLE(400, "채팅방 이름은 1~20자로 입력해 주세요."),
     /** 그룹을 만들 때 나를 빼고 2명 미만 */

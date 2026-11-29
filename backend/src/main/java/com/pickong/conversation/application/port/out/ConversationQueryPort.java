@@ -31,6 +31,13 @@ public interface ConversationQueryPort {
     List<MessageResult> findMessagesAfter(long viewerId, long conversationId, OffsetDateTime visibleFrom,
                                           long afterId, int limit);
 
+    /**
+     * 볼 수 있는 메시지에 붙은 사진(media_files.id). 볼 수 없는 메시지이거나 사진이 없으면 빈 값
+     *
+     * @param visibleFrom 1:1은 참여 시각, 그룹은 null(처음부터) — 내역과 같은 기준
+     */
+    Optional<Long> findImageMediaId(long conversationId, long messageId, OffsetDateTime visibleFrom);
+
     /** 실시간으로 보낼 메시지 (보낸 사람 공개 id 포함) */
     Optional<SentMessage> findSentMessage(long messageId);
 

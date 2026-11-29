@@ -1,5 +1,6 @@
 package com.pickong.conversation.application.dto;
 
+import com.pickong.conversation.domain.vo.AttachmentType;
 import com.pickong.conversation.domain.vo.MessageType;
 import com.pickong.conversation.domain.vo.SystemEvent;
 import java.time.OffsetDateTime;
@@ -7,16 +8,35 @@ import java.time.OffsetDateTime;
 /**
  * 메시지 한 건.
  *
- * @param sender 보낸 사람 (SYSTEM이면 그 일을 한 사람). 응답에는 공개 id를 씁니다
- * @param mine   조회한 회원이 보낸 메시지인지
- * @param text   TEXT의 본문. SYSTEM이면 null
- * @param system SYSTEM의 안내 내용. TEXT면 null
+ * @param sender     보낸 사람 (SYSTEM이면 그 일을 한 사람). 응답에는 공개 id를 씁니다
+ * @param mine       조회한 회원이 보낸 메시지인지
+ * @param text       TEXT의 본문(사진만 보냈으면 null). SYSTEM이면 null
+ * @param system     SYSTEM의 안내 내용. TEXT면 null
+ * @param attachment 첨부 종류. 없으면 null (사진은 저장소 주소가 아니라 {@link #imagePath()}로 보여 줌)
  */
 public record MessageResult(long id, long conversationId, ConversationPartner sender, boolean mine, MessageType type,
-                            String text, SystemEvent system, OffsetDateTime createdAt) {
+                            String text, SystemEvent system, OffsetDateTime createdAt, AttachmentType attachment) {
+
+    /** 첨부 없는 메시지 */
+    public MessageResult(long id, long conversationId, ConversationPartner sender, boolean mine, MessageType type,
+                         String text, SystemEvent system, OffsetDateTime createdAt) {
+        this(id, conversationId, sender, mine, type, text, system, createdAt, null);
+    }
 
     /** 받는 사람마다 isMine이 달라서 실시간 전달 때 바꿔 씁니다. */
     public MessageResult withMine(boolean value) {
-        return new MessageResult(id, conversationId, sender, value, type, text, system, createdAt);
+        return new MessageResult(id, conversationId, sender, value, type, text, system, createdAt, attachment);
+    }
+
+    /**
+     * 사진을 여는 우리 API 주소 (common 5.10). 바뀌지 않는 주소라 내역 · 이벤트 · 미리보기가 만료되지 않고,
+     * 열 때마다 서버가 볼 수 있는지 확인한 뒤 서명된 저장소 주소로 302 리다이렉트합니다. 앞부분 /api/v1은 서블릿 경로입니다.
+     *
+     * @return 사진이 없으면 null
+     */
+    public String imagePath() {
+        return attachment == AttachmentType.IMAGE
+                ? "/api/v1/conversations/" + conversationId + "/messages/" + id + "/image"
+                : null;
     }
 }

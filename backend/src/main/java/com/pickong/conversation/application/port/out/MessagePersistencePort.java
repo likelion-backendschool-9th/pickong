@@ -15,6 +15,9 @@ public interface MessagePersistencePort {
 
     boolean existsVisible(long conversationId, long messageId, OffsetDateTime visibleFrom);
 
+    /** 이 사진(media_files.id)을 붙인 메시지가 있는지 (지운 메시지 포함, 사진 한 장은 메시지 하나에만) */
+    boolean existsByImageMediaId(long mediaId);
+
     /** @return 저장한 메시지의 id */
     long save(Message message);
 

@@ -36,6 +36,11 @@ public class MessagePersistenceAdapter implements MessagePersistencePort {
                 : messages.existsVisible(conversationId, messageId, visibleFrom);
     }
 
+    @Override
+    public boolean existsByImageMediaId(long mediaId) {
+        return messages.existsByAttachmentMediaId(mediaId);
+    }
+
     /** 안내 메시지는 SystemEvent를 JSON으로 저장합니다(system_payload). */
     @Override
     public long save(Message message) {

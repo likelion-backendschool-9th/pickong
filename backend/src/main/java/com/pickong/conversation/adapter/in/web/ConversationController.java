@@ -10,6 +10,7 @@ import com.pickong.conversation.adapter.in.web.request.UpdateConversationRequest
 import com.pickong.conversation.adapter.in.web.response.ConversationResponse;
 import com.pickong.conversation.adapter.in.web.response.MessagePageResponse;
 import com.pickong.conversation.adapter.in.web.response.UnreadCountResponse;
+import com.pickong.conversation.application.dto.MessageImageLink;
 import com.pickong.conversation.application.dto.MessagePageQuery;
 import com.pickong.conversation.application.dto.OpenDirectResult;
 import com.pickong.conversation.application.port.in.ConversationCommandUseCase;
@@ -19,7 +20,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
+import java.net.URI;
+import java.time.Duration;
 import java.util.List;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -46,6 +50,9 @@ public class ConversationController {
     private final ConversationQueryUseCase queries;
     private final ConversationCommandUseCase commands;
     private final MessageUseCase messages;
+
+    /** 캐시가 끝나기 전에 서명이 먼저 끝나지 않게 둔 여유 */
+    private static final Duration IMAGE_CACHE_MARGIN = Duration.ofMinutes(1);
 
     public ConversationController(ConversationQueryUseCase queries, ConversationCommandUseCase commands,
                                   MessageUseCase messages) {
@@ -125,6 +132,22 @@ public class ConversationController {
             @Max(value = 100, message = "size는 100 이하이어야 합니다") int size) {
         return MessagePageResponse.from(
                 queries.messages(me.userId(), conversationId, new MessagePageQuery(cursor, after, size)));
+    }
+
+    /**
+     * GET /api/v1/conversations/{conversationId}/messages/{messageId}/image — 메시지 사진 열기 (common 5.10).
+     * 볼 수 있으면 302로 몇 분짜리 서명된 저장소 주소로 보냅니다. 사진 데이터는 서버를 거치지 않습니다.
+     * 같은 브라우저가 서명이 끝나기 전까지만 다시 묻지 않게 서명 시간보다 1분 짧게 캐시합니다(private: 공유 캐시 금지).
+     */
+    @GetMapping("/conversations/{conversationId}/messages/{messageId}/image")
+    public ResponseEntity<Void> image(@CurrentUser LoginUser me, @PathVariable long conversationId,
+                                      @PathVariable long messageId) {
+        MessageImageLink link = queries.imageUrl(me.userId(), conversationId, messageId);
+        Duration cacheFor = link.validFor().minus(IMAGE_CACHE_MARGIN);
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(link.url()))
+                .cacheControl(CacheControl.maxAge(cacheFor.isNegative() ? Duration.ZERO : cacheFor).cachePrivate())
+                .build();
     }
 
     /**

@@ -7,6 +7,7 @@ import com.pickong.conversation.application.dto.MessageResult;
 import com.pickong.conversation.application.dto.ReadPosition;
 import com.pickong.conversation.application.dto.SentMessage;
 import com.pickong.conversation.application.port.out.ConversationQueryPort;
+import com.pickong.conversation.domain.vo.AttachmentType;
 import com.pickong.conversation.domain.vo.ConversationType;
 import com.pickong.conversation.domain.vo.MessageType;
 import com.pickong.conversation.domain.vo.SystemEvent;
@@ -43,6 +44,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             SELECT c.id, c.type, c.title, c.created_at AS conversation_created_at, me.joined_at, me.muted,
                    lm.id AS m_id, lm.sender_id AS m_sender_id, lm.type AS m_type, lm.content AS m_content,
                    CAST(lm.system_payload AS TEXT) AS m_system, lm.created_at AS m_created_at,
+                   lm.attachment_type AS m_attachment,
                    ls.public_id AS s_public_id, ls.username AS s_username, ls.display_name AS s_name,
                    ls.profile_image_url AS s_image,
                    (SELECT count(*)
@@ -55,7 +57,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
               FROM conversation_members me
               JOIN conversations c ON c.id = me.conversation_id
               LEFT JOIN LATERAL (
-                   SELECT m.id, m.sender_id, m.type, m.content, m.system_payload, m.created_at
+                   SELECT m.id, m.sender_id, m.type, m.content, m.system_payload, m.created_at, m.attachment_type
                      FROM messages m
                     WHERE m.conversation_id = c.id
                       AND %s
@@ -92,6 +94,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
     private static final String SELECT_MESSAGES = """
             SELECT m.id AS m_id, m.conversation_id, m.sender_id AS m_sender_id, m.type AS m_type, m.content AS m_content,
                    CAST(m.system_payload AS TEXT) AS m_system, m.created_at AS m_created_at, m.client_message_id,
+                   m.attachment_type AS m_attachment,
                    s.public_id AS s_public_id, s.username AS s_username, s.display_name AS s_name,
                    s.profile_image_url AS s_image
               FROM messages m
@@ -143,6 +146,17 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
         String sql = SELECT_MESSAGES + messageFilter(visibleFrom) + " AND m.id > :afterId ORDER BY m.id ASC LIMIT :limit";
         MapSqlParameterSource params = messageParams(conversationId, visibleFrom, limit).addValue("afterId", afterId);
         return jdbc.query(sql, params, (rs, n) -> message(rs, rs.getLong("conversation_id"), viewerId));
+    }
+
+    @Override
+    public Optional<Long> findImageMediaId(long conversationId, long messageId, OffsetDateTime visibleFrom) {
+        String sql = "SELECT m.attachment_media_id FROM messages m" + messageFilter(visibleFrom)
+                + " AND m.id = :messageId AND m.attachment_type = 'IMAGE'";
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("conversationId", conversationId)
+                .addValue("visibleFrom", visibleFrom)
+                .addValue("messageId", messageId);
+        return jdbc.queryForList(sql, params, Long.class).stream().findFirst();
     }
 
     @Override
@@ -235,6 +249,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
     private MessageResult message(ResultSet rs, long conversationId, long viewerId) throws SQLException {
         MessageType type = MessageType.valueOf(rs.getString("m_type"));
         String system = rs.getString("m_system");
+        String attachment = rs.getString("m_attachment");
         return new MessageResult(
                 rs.getLong("m_id"),
                 conversationId,
@@ -244,7 +259,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                 type,
                 rs.getString("m_content"),
                 system == null ? null : json.readValue(system, SystemEvent.class),
-                rs.getObject("m_created_at", OffsetDateTime.class));
+                rs.getObject("m_created_at", OffsetDateTime.class),
+                attachment == null ? null : AttachmentType.valueOf(attachment));
     }
 
     private record Row(long id, ConversationType type, String title, MessageResult lastMessage, long unreadCount,
