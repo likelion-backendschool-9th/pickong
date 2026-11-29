@@ -821,6 +821,29 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 ---
 
+
+### 8.9 사진 업로드 (게시물 작성)
+
+게시물 작성(`/posts/new`)은 고른 사진을 먼저 올리고, 게시물에는 사진 id만 보냅니다(백엔드 media 모듈, #170).
+
+```
+[게시] → 사진마다 (순서대로)
+           ① 원본 읽기 (기기 파일 또는 예시 사진 주소)
+           ② canvas로 다시 그리기: EXIF(촬영 위치 GPS · 기기 정보) 제거, 회전 적용, 긴 변 2048px, JPEG 0.85
+           ③ POST /media/presigned { contentType, sizeBytes } → { mediaId, uploadUrl, uploadHeaders }
+           ④ PUT uploadUrl (저장소에 직접, uploadHeaders 그대로. Content-Length는 브라우저가 채움)
+           ⑤ POST /media/{mediaId}/confirm
+       → POST /feeds { content, visibility, mediaFileIds }
+```
+
+- 위치: 이 화면에서만 써서 페이지 범위에 둡니다. `_api/mediaApi.ts`(발급 · 저장소 PUT · 확인), `_lib/image.ts`(다시 그리기, 크기 계산은 순수 함수), `_lib/uploadPhotos.ts`(순서대로 올리기). 장소 사진 등 두 번째 사용처가 생기면 승격합니다(6장).
+- 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
+- 진행 상태는 "사진 올리는 중 n/전체"로 보여 줍니다. 일부만 실패하면 성공한 사진의 `mediaId`를 기억해 두고, 다시 누르면 남은 사진만 올립니다(업로드 주소는 한 번만 쓸 수 있음).
+- 브라우저가 읽지 못하는 형식(예: Chrome의 HEIC)은 올리기 전에 안내합니다. HEIC 변환은 후속입니다.
+- 사진별 장소는 아직 보내지 않습니다. 백엔드 `placeIds`가 장소 공개 id를 받게 되면 연결합니다(#214).
+- mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
+- 표시: `next/image` 허용 목록에 `*.r2.dev`(개발)와 `MEDIA_PUBLIC_HOST`(운영 커스텀 도메인)를 둡니다. 실제 R2로 올리려면 버킷 CORS에 프론트 출처 · `PUT` · `Content-Type` · `If-None-Match`를 허용해야 합니다.
+
 ## 9. 실제 파일 배치 예시
 
 ### 9.1 피드
