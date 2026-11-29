@@ -1,7 +1,8 @@
 package com.pickong.media.adapter.out.external.r2;
 
 import com.pickong.media.application.port.out.ObjectStoragePort;
-import com.pickong.media.domain.vo.MediaAccess;
+import com.pickong.media.adapter.out.external.r2.R2Properties.Store;
+import com.pickong.media.domain.vo.MediaPurpose;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -31,8 +32,8 @@ public class R2StorageAdapter implements ObjectStoragePort {
     }
 
     @Override
-    public boolean isConfigured(MediaAccess access) {
-        return properties.isConfigured(access);
+    public boolean isConfigured(MediaPurpose purpose) {
+        return properties.isConfigured(purpose);
     }
 
     /**
@@ -42,9 +43,9 @@ public class R2StorageAdapter implements ObjectStoragePort {
      * (Presigned URL은 일회용이 아니어서 이 조건이 없으면 업로드 확인이 끝난 사진을 덮어쓸 수 있음)
      */
     @Override
-    public UploadUrl createUploadUrl(MediaAccess access, String key, String contentType, long contentLength) {
+    public UploadUrl createUploadUrl(MediaPurpose purpose, String key, String contentType, long contentLength) {
         PutObjectRequest put = PutObjectRequest.builder()
-                .bucket(properties.bucketFor(access))
+                .bucket(properties.store(purpose).bucket())
                 .key(key)
                 .contentType(contentType)
                 .contentLength(contentLength)
@@ -61,9 +62,9 @@ public class R2StorageAdapter implements ObjectStoragePort {
 
     /** HEAD 요청으로 파일 내용은 빼고 크기와 종류만 받아 옴. 없으면 빈 값 */
     @Override
-    public Optional<StoredObject> findObject(MediaAccess access, String key) {
+    public Optional<StoredObject> findObject(MediaPurpose purpose, String key) {
         try {
-            HeadObjectResponse head = client.headObject(request -> request.bucket(properties.bucketFor(access)).key(key));
+            HeadObjectResponse head = client.headObject(request -> request.bucket(properties.store(purpose).bucket()).key(key));
             return Optional.of(new StoredObject(head.contentLength(), head.contentType()));
         } catch (NoSuchKeyException e) {
             return Optional.empty();
@@ -78,30 +79,31 @@ public class R2StorageAdapter implements ObjectStoragePort {
 
     /** S3 삭제는 파일이 없어도 성공으로 응답해서 따로 확인하지 않음 */
     @Override
-    public void deleteObject(MediaAccess access, String key) {
-        client.deleteObject(request -> request.bucket(properties.bucketFor(access)).key(key));
+    public void deleteObject(MediaPurpose purpose, String key) {
+        client.deleteObject(request -> request.bucket(properties.store(purpose).bucket()).key(key));
     }
 
     @Override
-    public String publicUrl(String key) {
-        return properties.publicBaseUrl() + "/" + key;
+    public String publicUrl(MediaPurpose purpose, String key) {
+        return properties.store(purpose).publicBaseUrl() + "/" + key;
     }
 
     /**
-     * 비공개 버킷의 Presigned GET URL. R2를 부르지 않고 서명만 계산함
+     * 그 용도 버킷의 Presigned GET URL. R2를 부르지 않고 서명만 계산함 (유효 시간도 용도의 설정)
      * 브라우저가 img 태그로 여는 주소라 서명에 넣는 헤더가 없음 (Host만)
      */
     @Override
-    public DownloadUrl createDownloadUrl(String key) {
+    public DownloadUrl createDownloadUrl(MediaPurpose purpose, String key) {
+        Store store = properties.store(purpose);
         GetObjectRequest get = GetObjectRequest.builder()
-                .bucket(properties.privateBucket())
+                .bucket(store.bucket())
                 .key(key)
                 .build();
         String url = presigner.presignGetObject(request -> request
-                        .signatureDuration(properties.downloadUrlTtl())
+                        .signatureDuration(store.downloadUrlTtl())
                         .getObjectRequest(get))
                 .url()
                 .toString();
-        return new DownloadUrl(url, properties.downloadUrlTtl());
+        return new DownloadUrl(url, store.downloadUrlTtl());
     }
 }

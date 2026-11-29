@@ -342,11 +342,16 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 공개 방식은 8.7 #5 참고
 
 **비공개 사진 (#230, common 5.10):** 채팅 사진처럼 볼 수 있는 사람이 정해진 사진은 공개 주소가 없는 버킷에 둡니다.
-- **용도 `purpose`:** 발급 요청의 `purpose`는 `FEED`(기본) · `MESSAGE`. `media_files.purpose`(V28)에 저장하고, 용도마다 버킷과 파일 이름 앞부분이 정해짐: `FEED` → 공개 버킷 `R2_BUCKET`, `feeds/…` / `MESSAGE` → 비공개 버킷 `R2_PRIVATE_BUCKET`, `messages/…`. 버킷이 공개 주소를 켜 두면 서명된 주소에 보이는 파일 이름으로 영구히 열리므로, **비공개 버킷은 r2.dev · 도메인 연결을 켜지 않습니다.**
-- 확인(`confirm`)은 그 용도의 버킷에 HEAD로 확인합니다. 비공개 사진은 `url`을 채우지 않습니다(응답 `url: null`). `R2_PRIVATE_BUCKET`이 없으면 `MESSAGE` 발급만 503 `MEDIA_STORAGE_UNAVAILABLE`
+- **용도 `purpose`:** 발급 요청의 `purpose`는 `FEED`(기본) · `MESSAGE`. `media_files.purpose`(V28)에 저장합니다. 용도마다 공개 여부와 파일 이름 앞부분이 정해지고(`MediaPurpose`), 버킷 · 공개 주소 · 서명 시간은 용도마다 설정합니다(`pickong.media.r2.feed` · `.message`).
+  | 용도 | 공개 여부 | 버킷 (환경변수) | 파일 이름 | 서명 주소 유효 시간 |
+  | --- | --- | --- | --- | --- |
+  | `FEED` | 공개 | `R2_BUCKET` (+ `R2_PUBLIC_BASE_URL`) | `feeds/…` | 1시간 (비공개로 바꿀 때 씀) |
+  | `MESSAGE` | 비공개 | `R2_MESSAGE_BUCKET` | `messages/…` | 10분 |
+  - 저장소 out-port(`ObjectStoragePort`)는 모든 메서드가 용도를 받습니다. 그래서 게시물 사진을 비공개로 바꿔도 채팅 버킷에 섞이지 않습니다. 버킷이 공개 주소를 켜 두면 서명된 주소에 보이는 파일 이름으로 영구히 열리므로, **비공개 버킷은 r2.dev · 도메인 연결을 켜지 않습니다.**
+- 확인(`confirm`)은 그 용도의 버킷에 HEAD로 확인합니다. 비공개 사진은 `url`을 채우지 않습니다(응답 `url: null`). `R2_MESSAGE_BUCKET`이 없으면 `MESSAGE` 발급만 503 `MEDIA_STORAGE_UNAVAILABLE`
 - **연결 확인:** `MediaAttachmentUseCase`의 게시물용 `ensureAttachable`은 `FEED`, 메시지용 `ensureAttachableToMessage`는 `MESSAGE`만 받고 다르면 400 `MEDIA_PURPOSE_MISMATCH`(공개 게시물에 비공개 사진이 붙어 깨지거나, 채팅에 공개 사진이 붙어 주소로 열리는 것을 막음). 소유자 · 상태 확인 순서는 위와 같음
-- **보기:** `MediaDownloadUseCase.privateDownloadUrl(mediaId)`가 비공개 버킷의 Presigned GET 주소(10분, `pickong.media.r2.download-url-ttl`)를 만듭니다. R2를 부르지 않고 서명만 계산합니다. **볼 권한은 부르는 모듈이 먼저 확인합니다**(채팅은 conversation이 참여자 · 메시지 볼 수 있는지 확인 후). media는 권한을 모릅니다
-- 피드 사진을 비공개로 옮길 때: 용도별 버킷 매핑만 바꾸면 새 사진은 비공개 버킷에 들어갑니다. 이미 올라간 사진은 버킷이 달라서 옮기는 작업이 따로 필요합니다
+- **보기:** `MediaDownloadUseCase.privateDownloadUrl(mediaId)`가 그 사진 용도의 버킷 · 유효 시간으로 Presigned GET 주소를 만듭니다(채팅 10분, `pickong.media.r2.message.download-url-ttl`). R2를 부르지 않고 서명만 계산합니다. **볼 권한은 부르는 모듈이 먼저 확인합니다**(채팅은 conversation이 참여자 · 메시지 볼 수 있는지 확인 후). media는 권한을 모릅니다
+- 피드 사진을 비공개로 옮길 때(#231): `FEED`의 공개 여부를 비공개로 바꾸고, 게시물 버킷의 공개 주소를 끄고, 게시물을 볼 수 있는지 확인하는 사진 열기 API를 feed에 더합니다. 버킷과 서명 시간(1시간)은 이미 용도별이라 저장소 코드는 바꾸지 않습니다. 이미 올라간 사진의 공개 주소(`url`)를 어떻게 할지는 따로 정합니다
 
 ### place
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
@@ -642,7 +647,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **보내기 순서:** 본문 · 첨부 형식 확인(domain) → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 기존 메시지로 다시 확인(사진 확인 안 함) → **사진 확인**: media `ensureAttachableToMessage`(사진 행 잠금, 소유자 · 상태 · 용도) → 다른 메시지에 쓴 사진이면 409 `MESSAGE_IMAGE_IN_USE`(UNIQUE 위반도 같은 오류) → 저장 → 커밋 후 전달.
 - **응답:** `MessageDto.attachment`는 `{ type: "IMAGE", url: "/api/v1/conversations/{id}/messages/{messageId}/image" }`. 저장소 주소를 넣지 않으므로 내역 · 이벤트 · 마지막 메시지가 만료되지 않습니다. 앞부분 `/api/v1`은 서블릿 경로입니다.
 - **사진 열기:** `GET …/messages/{messageId}/image`는 참여 확인 → 그 메시지가 내 기준으로 보이는지(내역과 같은 `visibleFrom`, 지우지 않음) → 사진 첨부가 있는지 → media `MediaDownloadUseCase.privateDownloadUrl` → 302 + `Cache-Control: private, max-age=540`. 실패는 모두 404(`CONVERSATION_NOT_FOUND` · `MESSAGE_NOT_FOUND`).
-- **남은 것:** 장소 첨부, 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF).
+- **남은 것:** 장소 첨부, 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF), 같은 사진을 두 요청이 동시에 보내는 경우의 테스트(사진 행 잠금 + `uk_messages_attachment_media`로 한 건만 저장되는지. #213 ④와 같이 후속).
 
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |

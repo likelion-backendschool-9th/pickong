@@ -9,7 +9,6 @@ import com.pickong.media.application.port.out.MediaPersistencePort;
 import com.pickong.media.application.port.out.ObjectStoragePort;
 import com.pickong.media.domain.MediaErrorCode;
 import com.pickong.media.domain.model.MediaFile;
-import com.pickong.media.domain.vo.MediaAccess;
 import com.pickong.media.domain.vo.MediaPurpose;
 import com.pickong.media.domain.vo.MediaStatus;
 import java.util.ArrayList;
@@ -68,13 +67,13 @@ class MediaUploadServiceTest {
         MediaFile saved = persistence.get(ticket.mediaId());
         assertThat(saved.getPurpose()).isEqualTo(MediaPurpose.MESSAGE);
         assertThat(saved.getStorageKey()).startsWith("messages/").endsWith(".webp");
-        assertThat(storage.accesses).containsExactly(MediaAccess.PRIVATE);
+        assertThat(storage.purposes).containsExactly(MediaPurpose.MESSAGE);
     }
 
     @Test
     @DisplayName("채팅 사진 발급: 비공개 저장소 설정이 없으면 503, 게시물 사진은 그대로 발급")
     void issuePrivateWithoutConfig() {
-        storage.privateConfigured = false;
+        storage.messageConfigured = false;
 
         assertThatThrownBy(() -> service.issueUploadUrl(ME, "image/webp", 2048, MediaPurpose.MESSAGE))
                 .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
@@ -93,7 +92,7 @@ class MediaUploadServiceTest {
 
         assertThat(media.url()).isNull();
         assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.UPLOADED);
-        assertThat(storage.accesses).containsExactly(MediaAccess.PRIVATE, MediaAccess.PRIVATE);
+        assertThat(storage.purposes).containsExactly(MediaPurpose.MESSAGE, MediaPurpose.MESSAGE);
     }
 
     @Test
@@ -257,10 +256,10 @@ class MediaUploadServiceTest {
         private final Map<String, StoredObject> objects = new HashMap<>();
         final List<String> deletedKeys = new ArrayList<>();
         int headCalls;
-        /** 부른 저장소 순서 (발급 · HEAD · 삭제) */
-        final List<MediaAccess> accesses = new ArrayList<>();
+        /** 부른 저장소(용도) 순서 (발급 · HEAD · 삭제) */
+        final List<MediaPurpose> purposes = new ArrayList<>();
         boolean configured = true;
-        boolean privateConfigured = true;
+        boolean messageConfigured = true;
         boolean failDelete;
 
         void put(String key, long size, String type) {
@@ -268,27 +267,27 @@ class MediaUploadServiceTest {
         }
 
         @Override
-        public boolean isConfigured(MediaAccess access) {
-            return access == MediaAccess.PUBLIC ? configured : privateConfigured;
+        public boolean isConfigured(MediaPurpose purpose) {
+            return purpose == MediaPurpose.FEED ? configured : messageConfigured;
         }
 
         @Override
-        public UploadUrl createUploadUrl(MediaAccess access, String key, String contentType, long contentLength) {
-            accesses.add(access);
+        public UploadUrl createUploadUrl(MediaPurpose purpose, String key, String contentType, long contentLength) {
+            purposes.add(purpose);
             return new UploadUrl("signed:" + key + ":" + contentType + ":" + contentLength,
                     Map.of("Content-Type", contentType, "If-None-Match", "*"));
         }
 
         @Override
-        public Optional<StoredObject> findObject(MediaAccess access, String key) {
+        public Optional<StoredObject> findObject(MediaPurpose purpose, String key) {
             headCalls++;
-            accesses.add(access);
+            purposes.add(purpose);
             return Optional.ofNullable(objects.get(key));
         }
 
         @Override
-        public void deleteObject(MediaAccess access, String key) {
-            accesses.add(access);
+        public void deleteObject(MediaPurpose purpose, String key) {
+            purposes.add(purpose);
             if (failDelete) {
                 throw new IllegalStateException("R2 연결 실패 흉내");
             }
@@ -297,12 +296,12 @@ class MediaUploadServiceTest {
         }
 
         @Override
-        public String publicUrl(String key) {
+        public String publicUrl(MediaPurpose purpose, String key) {
             return "https://pub.example/" + key;
         }
 
         @Override
-        public DownloadUrl createDownloadUrl(String key) {
+        public DownloadUrl createDownloadUrl(MediaPurpose purpose, String key) {
             return new DownloadUrl("https://private.example/" + key + "?signed", java.time.Duration.ofMinutes(10));
         }
     }

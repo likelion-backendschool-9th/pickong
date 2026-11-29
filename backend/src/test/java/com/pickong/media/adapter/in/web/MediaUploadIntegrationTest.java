@@ -12,7 +12,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
 import com.pickong.media.application.port.out.ObjectStoragePort;
-import com.pickong.media.domain.vo.MediaAccess;
+import com.pickong.media.domain.vo.MediaPurpose;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Map;
@@ -138,7 +138,7 @@ class MediaUploadIntegrationTest {
     }
 
     @Test
-    @DisplayName("채팅 사진: purpose MESSAGE면 비공개 저장소 messages/에 서명하고, 확인하면 공개 주소 없이(url null) UPLOADED")
+    @DisplayName("채팅 사진: purpose MESSAGE면 채팅 저장소 messages/에 서명하고, 확인하면 공개 주소 없이(url null) UPLOADED")
     void issueAndConfirmMessagePhoto() throws Exception {
         String body = issueWithPurpose(me, "\"MESSAGE\"")
                 .andExpect(status().isCreated())
@@ -147,7 +147,7 @@ class MediaUploadIntegrationTest {
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM media_files WHERE id = ?", mediaId);
         assertThat(row.get("purpose")).isEqualTo("MESSAGE");
         assertThat((String) row.get("storage_key")).startsWith("messages/").endsWith(".webp");
-        assertThat(JsonPath.<String>read(body, "$.uploadUrl")).isEqualTo("signed:PRIVATE:" + row.get("storage_key"));
+        assertThat(JsonPath.<String>read(body, "$.uploadUrl")).isEqualTo("signed:MESSAGE:" + row.get("storage_key"));
 
         storage.put((String) row.get("storage_key"), 2048, "image/webp");
         confirm(me, mediaId)
@@ -294,23 +294,23 @@ class MediaUploadIntegrationTest {
         }
 
         @Override
-        public boolean isConfigured(MediaAccess access) {
+        public boolean isConfigured(MediaPurpose purpose) {
             return configured;
         }
 
         @Override
-        public UploadUrl createUploadUrl(MediaAccess access, String key, String contentType, long contentLength) {
-            String bucket = access == MediaAccess.PRIVATE ? "PRIVATE:" : "";
+        public UploadUrl createUploadUrl(MediaPurpose purpose, String key, String contentType, long contentLength) {
+            String bucket = purpose == MediaPurpose.MESSAGE ? "MESSAGE:" : "";
             return new UploadUrl("signed:" + bucket + key, Map.of("Content-Type", contentType, "If-None-Match", "*"));
         }
 
         @Override
-        public Optional<StoredObject> findObject(MediaAccess access, String key) {
+        public Optional<StoredObject> findObject(MediaPurpose purpose, String key) {
             return Optional.ofNullable(objects.get(key));
         }
 
         @Override
-        public void deleteObject(MediaAccess access, String key) {
+        public void deleteObject(MediaPurpose purpose, String key) {
             if (failDelete) {
                 throw new IllegalStateException("R2 연결 실패 흉내");
             }
@@ -318,12 +318,12 @@ class MediaUploadIntegrationTest {
         }
 
         @Override
-        public String publicUrl(String key) {
+        public String publicUrl(MediaPurpose purpose, String key) {
             return "https://pub.example/" + key;
         }
 
         @Override
-        public DownloadUrl createDownloadUrl(String key) {
+        public DownloadUrl createDownloadUrl(MediaPurpose purpose, String key) {
             return new DownloadUrl("https://private.example/" + key + "?signed", java.time.Duration.ofMinutes(10));
         }
     }

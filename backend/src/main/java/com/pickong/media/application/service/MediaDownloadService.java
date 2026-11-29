@@ -23,14 +23,14 @@ public class MediaDownloadService implements MediaDownloadUseCase {
         this.objectStoragePort = objectStoragePort;
     }
 
-    /** 1. 사진 읽기 → 2. 비공개 저장소에 있고 확인이 끝난 사진만 → 3. 서명만 계산 (R2를 부르지 않음) */
+    /** 1. 사진 읽기 → 2. 비공개 용도이고 확인이 끝난 사진만 → 3. 그 용도의 버킷 · 유효 시간으로 서명만 계산 (R2를 부르지 않음) */
     @Override
     @Transactional(readOnly = true)
     public PrivateMediaLink privateDownloadUrl(Long mediaId) {
         MediaFile media = mediaPersistencePort.findById(mediaId)
                 .filter(m -> m.access() == MediaAccess.PRIVATE && m.isConfirmed())
                 .orElseThrow(() -> new BusinessException(MediaErrorCode.MEDIA_NOT_FOUND));
-        DownloadUrl download = objectStoragePort.createDownloadUrl(media.getStorageKey());
+        DownloadUrl download = objectStoragePort.createDownloadUrl(media.getPurpose(), media.getStorageKey());
         return new PrivateMediaLink(download.url(), download.validFor());
     }
 }

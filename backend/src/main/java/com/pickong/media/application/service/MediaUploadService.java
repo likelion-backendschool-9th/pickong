@@ -38,11 +38,11 @@ public class MediaUploadService implements MediaUploadUseCase {
     @Override
     @Transactional
     public UploadTicket issueUploadUrl(Long userId, String contentType, long sizeBytes, MediaPurpose purpose) {
-        if (!objectStoragePort.isConfigured(purpose.access())) {
+        if (!objectStoragePort.isConfigured(purpose)) {
             throw new BusinessException(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
         }
         MediaFile media = mediaPersistencePort.save(MediaFile.issue(userId, contentType, sizeBytes, purpose));
-        UploadUrl upload = objectStoragePort.createUploadUrl(media.access(), media.getStorageKey(), media.getMimeType(),
+        UploadUrl upload = objectStoragePort.createUploadUrl(media.getPurpose(), media.getStorageKey(), media.getMimeType(),
                 sizeBytes);
         return new UploadTicket(media.getId(), upload.url(), upload.headers());
     }
@@ -69,7 +69,7 @@ public class MediaUploadService implements MediaUploadUseCase {
             throw new BusinessException(MediaErrorCode.MEDIA_UPLOAD_FAILED);
         }
 
-        Optional<StoredObject> stored = objectStoragePort.findObject(media.access(), media.getStorageKey());
+        Optional<StoredObject> stored = objectStoragePort.findObject(media.getPurpose(), media.getStorageKey());
         if (stored.isEmpty()) {
             throw new BusinessException(MediaErrorCode.MEDIA_NOT_UPLOADED);
         }
@@ -80,7 +80,9 @@ public class MediaUploadService implements MediaUploadUseCase {
             throw new BusinessException(MediaErrorCode.MEDIA_FILE_MISMATCH);
         }
 
-        media.markUploaded(media.access() == MediaAccess.PUBLIC ? objectStoragePort.publicUrl(media.getStorageKey()) : null);
+        media.markUploaded(media.access() == MediaAccess.PUBLIC
+                ? objectStoragePort.publicUrl(media.getPurpose(), media.getStorageKey())
+                : null);
         return UploadedMedia.from(mediaPersistencePort.save(media));
     }
 
@@ -90,7 +92,7 @@ public class MediaUploadService implements MediaUploadUseCase {
      */
     private void deleteQuietly(MediaFile media) {
         try {
-            objectStoragePort.deleteObject(media.access(), media.getStorageKey());
+            objectStoragePort.deleteObject(media.getPurpose(), media.getStorageKey());
         } catch (RuntimeException e) {
             log.warn("FAILED 사진의 R2 파일 삭제 실패, 정리 스케줄러 대상으로 남김 mediaId={} key={}",
                     media.getId(), media.getStorageKey(), e);
