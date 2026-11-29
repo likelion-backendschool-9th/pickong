@@ -38,7 +38,7 @@ export function NewGroupChatScreen() {
         >
           초대할 사람
         </SectionTitle>
-        <UsernamePicker picked={picked} onChange={setPicked} taken={me ? [me.username] : []} seats={GROUP_MAX_MEMBERS - 1} />
+        <UsernamePicker picked={picked} onChange={setPicked} me={me?.username} seats={GROUP_MAX_MEMBERS - 1} />
         {create.isError && <Notice tone="danger" className="mt-3">{errorMessage(create.error)}</Notice>}
       </div>
       <BottomCta>

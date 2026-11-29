@@ -9,11 +9,16 @@ describe("normalizeUsername", () => {
 });
 
 describe("pickError", () => {
-  it("빈 아이디 · 이미 고른 사람 · 자리 없음", () => {
-    expect(pickError("", [], 5)).toBe("아이디를 입력해 주세요.");
-    expect(pickError("jimin", ["jimin"], 5)).toBe("이미 추가한 사람이에요.");
-    expect(pickError("haeun", [], 0)).toBe("그룹 채팅은 10명까지 참여할 수 있어요.");
-    expect(pickError("haeun", ["jimin"], 1)).toBeNull();
+  it("나 · 이미 참여 중 · 이미 고른 사람을 구분해서 알려 준다 (대소문자 무시)", () => {
+    expect(pickError("", { picked: [] }, 5)).toBe("아이디를 입력해 주세요.");
+    expect(pickError("tmdwh", { me: "TmDwh", picked: [] }, 5)).toBe("나는 이미 참여하고 있어요.");
+    expect(pickError("jimin", { members: ["jimin"], picked: [] }, 5)).toBe("이미 참여 중인 사람이에요.");
+    expect(pickError("jimin", { picked: ["jimin"] }, 5)).toBe("이미 추가한 사람이에요.");
+  });
+
+  it("자리가 없으면 안 되고, 1:1 대화를 한 사람인지와는 관계없이 추가할 수 있다", () => {
+    expect(pickError("haeun", { picked: [] }, 0)).toBe("그룹 채팅은 10명까지 참여할 수 있어요.");
+    expect(pickError("haeun", { me: "seungjo", picked: ["jimin"] }, 1)).toBeNull();
   });
 });
 

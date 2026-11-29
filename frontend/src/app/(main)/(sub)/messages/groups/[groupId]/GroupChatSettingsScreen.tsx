@@ -178,7 +178,13 @@ function InviteForm({ g, seats, onClose }: { g: Conversation; seats: number; onC
   const toast = useToast();
   return (
     <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">
-      <UsernamePicker picked={picked} onChange={setPicked} taken={g.members.map((m) => m.username)} seats={seats} />
+      <UsernamePicker
+        picked={picked}
+        onChange={setPicked}
+        me={g.members.find((m) => m.isMe)?.username}
+        members={g.members.filter((m) => !m.isMe).map((m) => m.username)}
+        seats={seats}
+      />
       {invite.isError && <Notice tone="danger" className="mt-2">{errorMessage(invite.error)}</Notice>}
       <Button
         block

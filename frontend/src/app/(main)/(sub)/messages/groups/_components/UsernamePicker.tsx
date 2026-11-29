@@ -13,18 +13,21 @@ import { normalizeUsername, pickError, type PickedUser } from "../_lib/group";
  * 아이디로 초대할 사람 추가하기. 입력한 아이디를 프로필 API(GET /users/{username})로 확인한 뒤 목록에 넣습니다.
  * 사람 검색 API가 아직 없어 아이디를 직접 입력합니다.
  *
- * @param taken 고를 수 없는 아이디 (나 · 이미 참여 중인 사람)
- * @param seats 더 고를 수 있는 사람 수 (이미 고른 사람 포함하지 않음)
+ * @param me      내 아이디 (나는 추가할 수 없음)
+ * @param members 이미 참여 중인 사람의 아이디 (초대할 때)
+ * @param seats   더 고를 수 있는 사람 수 (이미 고른 사람 포함하지 않음)
  */
 export function UsernamePicker({
   picked,
   onChange,
-  taken,
+  me,
+  members = [],
   seats,
 }: {
   picked: PickedUser[];
   onChange: (users: PickedUser[]) => void;
-  taken: string[];
+  me?: string;
+  members?: string[];
   seats: number;
 }) {
   const [input, setInput] = useState("");
@@ -34,7 +37,7 @@ export function UsernamePicker({
   const add = async (e: FormEvent) => {
     e.preventDefault();
     const username = normalizeUsername(input);
-    const problem = pickError(username, [...taken, ...picked.map((p) => p.username)], seats - picked.length);
+    const problem = pickError(username, { me, members, picked: picked.map((p) => p.username) }, seats - picked.length);
     if (problem) return setError(problem);
     setChecking(true);
     try {

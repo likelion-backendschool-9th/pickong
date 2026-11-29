@@ -14,15 +14,24 @@ export interface PickedUser {
 /** 입력한 아이디를 정리합니다: 앞뒤 공백 · 맨 앞 @ 제거, 소문자 (아이디는 대소문자를 구분하지 않음) */
 export const normalizeUsername = (raw: string) => raw.trim().replace(/^@/, "").toLowerCase();
 
+/** 고를 수 없는 사람: 나 · 이미 참여 중인 사람 · 이미 고른 사람 (1:1 대화 여부와는 관계없음) */
+export interface PickContext {
+  me?: string;
+  members?: string[];
+  picked: string[];
+}
+
 /**
- * 아이디를 추가하기 전에 확인합니다. 문제가 없으면 null.
+ * 아이디를 추가하기 전에 확인합니다. 문제가 없으면 null. 아이디는 대소문자를 구분하지 않습니다.
  *
- * @param taken 이미 고른 사람 · 이미 참여 중인 사람 · 나의 아이디 (소문자)
- * @param seats 더 고를 수 있는 사람 수
+ * @param seats 더 고를 수 있는 사람 수 (이미 고른 사람은 뺀 값)
  */
-export function pickError(username: string, taken: string[], seats: number): string | null {
+export function pickError(username: string, { me, members = [], picked }: PickContext, seats: number): string | null {
   if (!username) return "아이디를 입력해 주세요.";
-  if (taken.includes(username)) return "이미 추가한 사람이에요.";
+  const same = (other: string) => other.toLowerCase() === username;
+  if (me && same(me)) return "나는 이미 참여하고 있어요.";
+  if (members.some(same)) return "이미 참여 중인 사람이에요.";
+  if (picked.some(same)) return "이미 추가한 사람이에요.";
   if (seats <= 0) return `그룹 채팅은 ${GROUP_MAX_MEMBERS}명까지 참여할 수 있어요.`;
   return null;
 }
