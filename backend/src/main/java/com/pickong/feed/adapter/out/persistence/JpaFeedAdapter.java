@@ -13,6 +13,7 @@ import com.pickong.feed.domain.model.Feed;
 import com.pickong.feed.domain.model.FeedPhoto;
 import com.pickong.feed.domain.model.FeedPlace;
 import com.pickong.common.domain.Visibility;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -67,8 +68,9 @@ public class JpaFeedAdapter implements FeedRepository {
     }
 
     @Override
-    public List<Feed> findRecommendedFeeds(Long viewerId, Long cursor, int limit) {
-        return toDomain(feedJpaRepository.findRecommendedFeeds(viewerId, cursor, PageRequest.of(0, limit)));
+    public List<Feed> findRecommendedFeeds(Long viewerId, Collection<Long> excludedUserIds, Long cursor, int limit) {
+        return toDomain(feedJpaRepository.findRecommendedFeeds(
+                viewerId, ExcludedIds.orNone(excludedUserIds), cursor, PageRequest.of(0, limit)));
     }
 
     @Override

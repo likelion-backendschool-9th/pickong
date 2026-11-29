@@ -71,8 +71,10 @@ public class FeedService implements FeedUseCase {
     @Transactional(readOnly = true)
     public FeedPage getRecommendedFeeds(Long userId, Long cursor, int limit) {
         // 추천 탭은 처음 보는 사람의 글을 발견하는 곳이라 다른 사람의 PUBLIC만 (팔로워 공개 글은 팔로잉 탭에서만 보임)
+        // 차단 사이인 회원(양방향)의 글은 뺌. 요청마다 새로 받아서 차단 · 해제가 바로 반영됨
         // limit+1개 조회해서 hasNext 판별
-        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, cursor, limit + 1);
+        List<Long> blocked = relationQueryUseCase.blockedUserIds(userId);
+        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, blocked, cursor, limit + 1);
         return toPage(feeds, limit);
     }
 

@@ -335,7 +335,7 @@ class FeedServiceTest {
     @Test
     void getRecommendedFeeds_성공() {
         // given
-        given(feedRepository.findRecommendedFeeds(null, null, 11))
+        given(feedRepository.findRecommendedFeeds(null, List.of(), null, 11))
                 .willReturn(List.of(sampleFeed()));
         // when
         FeedPage page = feedService.getRecommendedFeeds(null, null, 10);
