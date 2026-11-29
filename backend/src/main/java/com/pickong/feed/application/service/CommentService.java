@@ -48,7 +48,9 @@ public class CommentService implements CommentUseCase {
     public CommentPage getComments(Long feedId, Long cursor, int limit, Long viewerId, boolean admin, CommentSort sort) {
         ensureFeedReadable(feedRepository.findById(feedId), viewerId, admin);
         // 다음 페이지 커서는 정렬과 상관없이 이 페이지 마지막 댓글 id (toPage). 방향은 sort가 정함
-        List<Comment> comments = commentRepository.findByFeedId(feedId, cursor, limit + 1, viewerId, admin, sort);
+        // 차단 사이인 회원의 댓글은 뺌 (제3자 게시물에 달린 것도, #179)
+        List<Comment> comments = commentRepository.findByFeedId(feedId, cursor, limit + 1, viewerId, admin, sort,
+                blockedAuthors(viewerId, admin));
         return toPage(comments, limit);
     }
 
@@ -68,7 +70,13 @@ public class CommentService implements CommentUseCase {
             throw new BusinessException(FeedErrorCode.COMMENT_FEED_MISMATCH);
         }
         parent.ensureReadable(viewerId, admin);
-        List<Comment> replies = commentRepository.findRepliesByParentId(commentId, cursor, limit + 1, viewerId, admin);
+        // 1. 차단 사이인 회원의 댓글이면 그 답글까지 통째로 안 보임 → 없는 댓글처럼 404 → 2. 답글 중 차단 사이인 회원 것은 뺌
+        List<Long> blocked = blockedAuthors(viewerId, admin);
+        if (blocked.contains(parent.getUserId())) {
+            throw new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND);
+        }
+        List<Comment> replies = commentRepository.findRepliesByParentId(commentId, cursor, limit + 1, viewerId, admin,
+                blocked);
         return toPage(replies, limit);
     }
 
@@ -152,5 +160,10 @@ public class CommentService implements CommentUseCase {
         List<Comment> result = hasNext ? comments.subList(0, limit) : comments;
         Long nextCursor = hasNext ? result.get(result.size() - 1).getId() : null;
         return new CommentPage(result, nextCursor, hasNext);
+    }
+
+    // 목록에서 뺄 작성자: 차단 사이인 회원(양방향). 관리자는 모두 보고, 비로그인은 차단 관계가 없음
+    private List<Long> blockedAuthors(Long viewerId, boolean admin) {
+        return admin ? List.of() : relationQueryUseCase.blockedUserIds(viewerId);
     }
 }
