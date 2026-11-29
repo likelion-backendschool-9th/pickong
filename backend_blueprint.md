@@ -233,7 +233,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - 검토한 다른 안: 연결 없음(복구 수단 없음), 자체 로그인(비밀번호 · 재설정 메일/SMS · 무차별 대입 방어가 필요하고 소셜 전용 정책이 바뀜), 카카오톡 메시지로 재설정(카카오를 잃으면 받을 수 없음). 소셜과 무관한 복구가 필요해지면 휴대폰 본인확인을 붙입니다.
 > - **연결 시작:** CSRF 보호된 `POST /me/social-accounts/{provider}` → 서명 연결 토큰(`token_type=link`, sub=회원 id, provider, 5분)을 붙인 시작 주소. 시작할 때 `LinkAwareAuthorizationRequestResolver`가 ① 토큰이 유효하고 같은 제공자용인지 ② 로그인 쿠키(`pickong_at`)의 회원과 같은지 확인합니다. 둘 다 맞아야 회원 id를 OAuth 시작 정보에 넣어 서명된 state 쿠키로 콜백까지 가져갑니다. 다른 사이트가 링크로 연결을 시작시키거나, 새어 나간 주소를 남이 쓰는 것을 막습니다. 토큰은 1회용 기록 없이 짧은 만료로만 제한(로그인 쿠키가 함께 있어야 쓸 수 있어서).
 >   - OAuth 시작 필터가 JWT 쿠키 필터보다 앞에 있어 resolver가 쿠키를 직접 검증합니다. 시작 단계 예외는 Spring 기본값이 500이라, 시작 필터에도 `OAuth2LoginFailureHandler`를 연결했습니다(`withObjectPostProcessor`). 그래서 모르는 제공자로 시작해도 이제 `/login?error=OAUTH_FAILED`.
-> - 연결할 때만 `prompt=select_account`로 제공자의 계정 선택 화면을 띄웁니다(브라우저에 다른 사람 계정이 로그인돼 있어도 모르고 연결하지 않게). 일반 로그인은 그대로.
+> - 연결할 때는 `prompt=select_account`로 제공자의 계정 선택 화면을 띄웁니다(브라우저에 다른 사람 계정이 로그인돼 있어도 모르고 연결하지 않게). 일반 로그인은 Google만 띄웁니다(Google은 한 번 고른 계정으로 바로 통과시켜서, 이미 다른 수단으로 가입된 이메일로 실패하면 다른 Google 계정으로 다시 시도할 수 없기 때문). 카카오 로그인은 그대로.
 > - **콜백 규칙(`SocialAccountService.link`):** 회원 상태(ACCOUNT_UNAVAILABLE) → 이미 내 계정에 연결된 같은 계정이면 그대로 성공 → 남의 계정이면 SOCIAL_ACCOUNT_ALREADY_LINKED → 같은 제공자의 다른 계정이 있으면 PROVIDER_ALREADY_LINKED → 인증된 이메일이 다른 회원의 소셜 계정에 있으면 EMAIL_ALREADY_REGISTERED. 동시 요청은 DB UNIQUE가 막고 어댑터가 제약 이름(`uk_user_social_accounts_user_provider` 추가)으로 같은 코드로 바꿉니다. 로그인 세션 쿠키는 건드리지 않습니다.
 > - 해제는 찜콩 DB에서만(카카오 unlink · Google revoke는 호출하지 않음, 제공자 토큰을 저장하지 않으므로). 탈퇴할 때도 같습니다(아래 '회원 탈퇴 결정').
 
@@ -367,9 +367,9 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | --- | --- | --- | --- |
 | GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨 |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
-| POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현 대상 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
-| PATCH | `/saved-places` | `SavedPlaceCommandUseCase.update` | 구현 대상 (#145). 방문 상태 · 메모 |
-| DELETE | `/saved-places` | `SavedPlaceCommandUseCase.delete` | 구현 대상 (#145) |
+| POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현됨 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
+| PATCH | `/saved-places` | `SavedPlaceCommandUseCase.update` | 구현됨 (#145). 방문 상태 · 메모 |
+| DELETE | `/saved-places` | `SavedPlaceCommandUseCase.delete` | 구현됨 (#145) |
 | GET · POST · DELETE | `/me/places/{placeId}/photos` | `SavedPlaceCommandUseCase.addPhotos / removePhotos` | 이후 구현. ERD `saved_place_photos` (8.1 #4) |
 | GET · PUT | `/me/places/{placeId}/tags` | `SavedPlaceTagUseCase.tagsOf / replaceTags` | 이후 구현. ERD `saved_place_tags` (8.1 #7) |
 | GET | `/users/{username}/saved-places` | `SavedPlaceQueryUseCase.publicMapOf` | 공개 기준 미정 (8.1 #3) |
@@ -405,24 +405,31 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | (API로 받지 않음) | `PLAN_VISIT` | 일정 방문 기록으로 저장할 때 서버가 씀 | | `SEARCH`로 보냄 (프론트에 값 없음) |
 
 - 출처 값은 ERD 메모(`saved_places.source_type`)를 따릅니다. 프론트가 게시물을 `POST`라고 부르는 것만 `FEED`로 바꾸고 나머지는 이름이 같습니다.
-- `source_feed_id`는 `FEED`일 때만, `source_collection_id`는 `COLLECTION`일 때만 채웁니다(둘 중 최대 1개, ERD 제약 ④). 게시물 · 컬렉션 공개 id를 내부 id로 바꾸는 조회는 savedplace의 `adapter/out/persistence/query/` 아래 `*QueryAdapter`에서 `feeds` · `collections`를 읽기만 합니다(6.1의 조회 예외). 공개 id에 해당하는 게시물 · 컬렉션이 없으면 출처 id 없이 종류 · 문구만 저장합니다.
-- 응답의 `source.refId`는 게시물 · 컬렉션의 공개 id, 링크 가져오기는 원문 URL입니다. `source.label`은 저장한 `source_label`이고, 없으면 종류별 기본 문구("게시물에서 저장" 등)입니다.
+- `source_feed_id`는 `FEED`일 때만, `source_collection_id`는 `COLLECTION`일 때만 채웁니다(둘 중 최대 1개, ERD 제약 ④). 게시물 · 컬렉션 공개 id를 내부 id로 바꾸는 조회는 savedplace의 `adapter/out/persistence/query/` 아래 `*QueryAdapter`에서 `feeds` · `collections`를 읽기만 합니다(6.1의 조회 예외).
+- **출처 연결 조건 (#193 리뷰):** 출처 id는 다음을 모두 만족할 때만 연결합니다. 하나라도 어긋나면 저장은 막지 않고 출처 id 없이 종류 · 문구만 남깁니다. 볼 수 없는 출처가 있다는 사실도 드러내지 않습니다.
+  - 게시물 · 컬렉션이 삭제되지 않았고 숨김이 아닐 것 (숨김은 작성자도 연결 불가, `Feed.ensureAcceptsInteraction`과 같은 기준)
+  - 저장하는 회원이 공개 범위상 볼 수 있을 것: `PUBLIC`은 모두, `FOLLOWERS`는 본인과 팔로워(`follows`), `PRIVATE`는 본인 (`Visibility.allows`와 같은 기준)
+  - 유료 컬렉션(`price`)은 구매 기록(`collection_purchases`)이 생기기 전까지 본인 것만
+  - 저장하는 장소가 그 출처에 실제로 들어 있을 것 (`feed_places` · `collection_places`). 여러 장소를 한 번에 저장하면 들어 있는 장소에만 연결합니다
+  - savedplace는 feed · collection 모듈에 의존할 수 없어(6.2) 위 규칙을 `query/SourceVisibilitySql`의 SQL 조건(`readableBy` · `collectionUnlockedFor`)으로 옮겨 둡니다. 원래 규칙이 바뀌면 함께 고칩니다. **#179(회원 차단)** 때 차단 조건을 여기에 더하고, 출처 연결 · 기존 저장 장소의 `refId` · 출처 컬렉션 세 경우를 함께 검증합니다(#195 리뷰).
+- 응답의 `source.refId`는 게시물 · 컬렉션의 공개 id, 링크 가져오기는 원문 URL입니다. 게시물 · 컬렉션은 **지금 이 회원이 열 수 있을 때만** 내보냅니다. 저장 뒤 삭제 · 숨김(작성자 제외)되거나 공개 범위가 바뀌거나 팔로우를 끊거나, 남의 컬렉션이 유료로 바뀌면 `refId`는 `null`이고, 출처 종류 · 문구와 저장 기록은 그대로입니다(다시 볼 수 있게 되면 다시 나옴). `source.label`은 저장한 `source_label`이고, 없으면 종류별 기본 문구("게시물에서 저장" 등)입니다.
+- **원문 URL 검증:** `SavedPlaceOrigin`이 URI로 파싱해 scheme이 `http` · `https`이고 host가 있으며 사용자 정보(`user@host`)가 없는 2,048자 이하 절대 주소만 `source_url`에 남깁니다(앞뒤 공백 제거). 맞지 않으면 저장은 하되 URL은 비웁니다. 서버가 이 주소에 직접 접속하게 되면 SSRF 검증(사설 · 루프백 주소 차단)을 그쪽에 따로 둡니다.
 - **링크 가져오기의 `refId`:** 지금 프론트 · mock은 추출 작업 id를 보내지만, ERD에는 작업 id를 담을 칸이 없고 `source_url`(원문 주소)만 있습니다. 프론트가 원문 URL을 보내도록 바꿉니다(프론트 작업).
-- **`source_collection_id`:** `collections` · `collection_places` 테이블은 V19에서 만들었습니다. `source_collection_id` 컬럼과 FK는 savedplace의 저장 API 작업에서 추가합니다. 그 전에는 `COLLECTION` 출처를 종류 · 문구만 저장합니다.
-- `collectionIds`(저장하면서 컬렉션에 담기)는 이벤트로 collection에 넘깁니다(8.1 #13, `SavedPlaceCollectionsChangedEvent`). 테이블은 V19로 생겼지만, collection의 리스너를 만들기 전까지는 받기만 하고 저장하지 않습니다.
+- **`source_collection_id`:** V22에서 컬럼과 FK(`ON DELETE SET NULL`), `COLLECTION`일 때만 채우는 CHECK를 추가했습니다(#145). 연결 조건은 위의 "출처 연결 조건"과 같습니다.
+- `collectionIds`(저장하면서 컬렉션에 담기)는 이벤트로 collection에 넘깁니다(8.1 #13, `SavedPlaceCollectionsChangedEvent`). 리스너를 만들기 전까지는 **값이 있으면 400 `COLLECTION_LINK_NOT_SUPPORTED`** 로 거절합니다(받고 무시하면 성공처럼 보이므로, #193 리뷰). 프론트는 컬렉션을 고르지 않아도 `collectionIds: []`를 보내므로 빈 목록은 받습니다. PATCH의 `add/set/removeCollectionIds`도 같습니다.
 
-**DB 맞추기 (구현 예정, 마이그레이션 미작성):** 지금 `V17__create_saved_places.sql`은 이전 JPA 엔티티를 기준으로 만들어 ERD와 다릅니다. 저장 · 수정 · 삭제(#145)를 구현할 때 새 마이그레이션으로 ERD에 맞춥니다.
+**DB 맞추기 (V22, #145):** `V17__create_saved_places.sql`은 이전 JPA 엔티티를 기준으로 만들어 ERD와 달랐습니다. `V22__align_saved_places_with_erd.sql`로 ERD에 맞췄습니다. `source_collection_id` FK 때문에 `collections`(V19) 뒤에 둡니다(기존 값은 `COLLECTION_SNAPSHOT`→`COLLECTION`, `AI_IMPORT`→`LINK_IMPORT`, 그 밖→`SEARCH`, `NOT_INTERESTED`→`WANT_TO_GO`로 옮김).
 
-| 항목 | 지금 (V17) | ERD 기준으로 바꿀 것 |
+| 항목 | 이전 (V17) | V22 이후 (ERD) |
 | --- | --- | --- |
 | 출처 종류 | `source` VARCHAR(30), NULL 허용, CHECK 없음 | `source_type` VARCHAR(15) NOT NULL, CHECK `FEED` · `COLLECTION` · `LINK_IMPORT` · `SEARCH` · `CUSTOM` · `PLAN_VISIT` |
 | 출처 문구 · 원본 URL | 없음 | `source_label` VARCHAR(100), `source_url` TEXT 추가 |
-| 출처 컬렉션 | 없음 | `source_collection_id` (FK → collections). `collections`는 V19로 생겼으므로 저장 API 작업에서 추가 |
+| 출처 컬렉션 | 없음 | `source_collection_id` (FK → collections, `ON DELETE SET NULL`) |
 | 출처 id 제약 | `source_feed_id`는 FEED일 때만 | + `source_collection_id`는 COLLECTION일 때만, 둘 중 최대 1개 |
 | 방문 상태 | CHECK에 `NOT_INTERESTED` 포함 | `WANT_TO_GO` · `VISITED`만 |
 | 메모 | TEXT | VARCHAR(500) |
 
-코드의 `SavedPlaceSource`(`FEED` · `COLLECTION_SNAPSHOT` · `AI_IMPORT` · `DIRECT`)와 `VisitStatus`(`NOT_INTERESTED` 포함)도 같은 작업에서 ERD 값으로 바꿉니다.
+코드의 `SavedPlaceSource` · `VisitStatus`도 ERD 값으로 바꿨습니다. 프론트 출처 값(`POST` 등)과의 변환은 웹 어댑터의 `SourceTypes`가 합니다. 새로 저장할 때는 `INSERT … ON CONFLICT DO NOTHING`으로 넣어, 같은 장소를 동시에 저장해도 UNIQUE 위반 없이 한 건만 남고 나머지는 `linkedPlaceIds`가 됩니다. 한 요청에서 다루는 id는 100개까지입니다(넘으면 400 `TOO_MANY_PLACES`).
 
 **PATCH `/saved-places` — 방문 상태 · 메모 수정**
 
@@ -435,7 +442,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - `visitStatus`는 `WANT_TO_GO` · `VISITED`만 받습니다(ERD 제약 ④). 다른 값은 400입니다.
 - `VISITED`로 바꾸면 `visited_at`에 현재 시각을, `WANT_TO_GO`로 바꾸면 `null`을 넣습니다.
-- `memo`는 500자까지입니다(ERD). 빈 문자열은 `null`(메모 없음)로 저장합니다. 태그는 별도 API(`/me/places/{placeId}/tags`, 8.1 #7)입니다.
+- `memo`는 500자까지입니다(ERD). **생략하거나 `null`이면 그대로 두고, 빈 문자열(공백만 포함)이면 메모를 지웁니다**(`null`로 저장). 태그는 별도 API(`/me/places/{placeId}/tags`, 8.1 #7)입니다.
 - 컬렉션 필드(`addCollectionIds` · `setCollectionIds` · `removeCollectionIds`)도 같은 이벤트로 collection에 넘깁니다(8.1 #13). 컬렉션 마이그레이션 전에는 무시합니다.
 
 **DELETE `/saved-places` — 삭제**
@@ -447,16 +454,16 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ```
 
 - 저장 기록만 지웁니다. 공용 장소(`places`)와 일정의 장소는 지우지 않습니다.
-- 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). 컬렉션 테이블이 생기기 전까지는 듣는 쪽이 없습니다.
+- 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). collection의 `adapter/in/event/SavedPlaceDeletingListener`가 `collection_places` 행을 지우고 `collections.place_count`를 줄입니다(`collection_places.saved_place_id`는 `ON DELETE RESTRICT`).
 - 본문이 있는 DELETE를 쓰는 이유는 여러 개를 고른 삭제를 한 번에 처리하기 위해서입니다. Spring은 `@RequestBody`로 받습니다.
 
 ### feed
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
 | --- | --- | --- | --- |
-| GET | `/feeds?tab=following\|recommended` | `FeedQueryUseCase.feed` | 추천은 비로그인 허용 |
-| GET | `/feeds/places?tab=` | `FeedQueryUseCase.feedPlaces` | |
+| GET | `/feeds?tab=following\|recommended` | `FeedQueryUseCase.feed` | 로그인 필수(비로그인 401). 두 탭 모두 같음 |
+| GET | `/feeds/places?tab=` | `FeedQueryUseCase.feedPlaces` | 로그인 필수(비로그인 401). SecurityConfig에서 `/feeds/*` 허용보다 먼저 막음 |
 | POST | `/feeds` | `FeedCommandUseCase.write` | |
-| GET · PUT · DELETE | `/feeds/{feedId}` | `FeedQueryUseCase.getDetail` / `FeedCommandUseCase.update / delete` | feedId = `feeds.public_id` |
+| GET · PUT · DELETE | `/feeds/{feedId}` | `FeedQueryUseCase.getDetail` / `FeedCommandUseCase.update / delete` | feedId = `feeds.public_id`. 본인 삭제는 하드 삭제(204)라 댓글 · 반응 · 사진 · 장소 연결이 CASCADE로 함께 지워짐(신고는 접수 때 스냅샷이 남음). 탈퇴 회원의 게시물은 30일 유예 뒤 소프트 삭제(`deleted_at`)하는 별도 정책(#103). R2 사진 파일 정리는 #171 |
 | GET | `/feeds/{feedId}/comments` | `CommentQueryUseCase.list` | 댓글 + 대댓글 일부 |
 | GET | `/feeds/{feedId}/comments/{commentId}/replies` | `CommentQueryUseCase.replies` | |
 | POST · PUT · DELETE | `/feeds/{feedId}/comments/**` | `CommentCommandUseCase.write / edit / delete` | |
@@ -473,7 +480,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 반응 추가와 댓글 작성(`ensureAcceptsInteraction`)은 여기에 더해 작성자도 숨김 글에는 할 수 없습니다.
 - 취소 · 수정 · 삭제도 먼저 판정합니다. 볼 수 없는 게시물에서 `LIKE_NOT_FOUND` · `COMMENT_NOT_OWNER` · `FEED_NOT_OWNER` 같은 다른 오류가 나가면 게시물이 있다는 사실이 드러나기 때문입니다.
 - 그래서 게시물이 PRIVATE로 바뀌면 다른 회원이 전에 남긴 좋아요 · 북마크 · 댓글은 남고, 그 회원도 취소하거나 지울 수 없습니다.
-- 목록(팔로잉 탭, 프로필 피드, 피드 지도)은 아직 PUBLIC만 보여 줍니다. FOLLOWERS 게시물을 목록에 넣는 것은 후속입니다.
+- 목록도 같은 공개 범위 규칙을 따릅니다(#91). 목록에 보이는 게시물은 상세로 열 수 있어야 하기 때문입니다.
+  - 접근: 피드 목록 · 피드 지도는 로그인 필수입니다(앱 흐름: 시작하기 → 로그인 → 피드). 비로그인은 게시물 상세(공유 링크)와 프로필 피드만 볼 수 있습니다.
+  - 모든 목록은 삭제 · 숨김 게시물을 뺍니다. 숨김 게시물은 작성자도 목록에서는 보이지 않고 상세로만 볼 수 있습니다(목록에 숨김 표시 UI가 없음).
+  - 팔로잉 탭: 삭제 · 숨김을 제외한 내 게시물 전부 + 팔로우한 사람의 PUBLIC · FOLLOWERS. 팔로우 목록은 social의 `RelationQueryUseCase.getFollowingIds`로 받고, feed는 `follows` 테이블을 읽지 않습니다(6.1).
+  - 추천 탭: 다른 사람의 PUBLIC만. 처음 보는 사람의 글을 발견하는 탭이라 팔로워 공개 글은 팔로잉 탭에서만 보입니다(`_local/algorithm-plan.md` 6단계, 프론트 mock과 같음).
+  - 프로필 피드: `relationOf`로 관계를 구한 뒤 `Visibility.allows`가 허용하는 공개 범위만(본인은 삭제 · 숨김을 제외한 전체, 팔로워 PUBLIC · FOLLOWERS, 그 외와 비로그인 PUBLIC). 컬렉션 탭과 같은 방식입니다.
+  - 피드 지도: 탭과 같은 기준. SQL이 `query/FeedPlaceQueryAdapter`에 있어 `follows`를 읽기 전용으로 JOIN합니다.
 
 ### collection
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
@@ -597,7 +610,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 
 신고 목록은 `?status=PENDING|RESOLVED`이고 응답은 배열입니다. 공통 목록 규칙의 `page · size`는 이 화면에 페이지가 생기기 전까지 쓰지 않습니다. 정렬은 접수 시각 내림차순, 같으면 id 내림차순입니다. 저장 상태와 처리 액션은 분리합니다. 상태는 `PENDING · RESOLVED`, 액션은 `DISMISS · HIDE_CONTENT · SANCTION_USER`입니다. 도메인의 게시물 대상은 `FEED`이고 관리자 응답에서만 `POST`로 바꿉니다. 기각·사용자 제재·게시물 및 댓글 숨김을 저장합니다. 기각은 선택한 신고만 `SELECT … FOR UPDATE`로 잠그고, 그 행이 아직 `PENDING`일 때만 `RESOLVED`로 바꿉니다. 같은 대상의 다른 대기 신고, 이미 완료된 행, 처리 중에 새로 들어온 신고는 바꾸지 않습니다. 같은 신고를 동시에 기각하면 한쪽만 성공하고 다른 쪽은 409 `ALREADY_RESOLVED`입니다. 사용자 제재는 `SanctionUseCase`, 게시물·댓글 숨김은 `FeedModerationUseCase`를 재사용합니다. 컬렉션 숨김·제재만 501 `REPORT_ACTION_NOT_SUPPORTED`로 대기에 남습니다. mock도 어떤 액션이든 선택한 신고만 닫습니다. 대상 미리보기는 신고 id마다 따로 만듭니다. 같은 대상이라도 신고마다 저장된 `snapshot`을 유지하고, 현재 글을 읽을 때는 대상 종류별로 한 번씩 조회합니다. `target.text`는 스냅샷 첫 줄이고, 스냅샷이 없으면 현재 첫 줄, 그것도 없으면 상태별 안내입니다. `target.imageUrl`은 스냅샷에 저장된 이미지만 쓰고 현재 내용으로 채우지 않습니다. `target.link`는 `visibility`가 `LIVE`일 때만 둡니다. `target.snapshot`은 저장된 원문 `{text, imageUrl}`이고 비어 있으면 null입니다. 현재 글을 복사해 채우지 않습니다. 컬럼은 기존 `snapshot TEXT`입니다. 회원 접수가 저장하는 전체 본문 스냅샷은 `{text, imageUrl: null, reportedUserId, textScope:"FULL"}`입니다. `text`가 null이면 본문 누락이고 빈 문자열은 빈 본문입니다. 이미지는 넣지 않고 비교하지 않습니다. 저장한 스냅샷은 글이 바뀌거나 신고를 기각해도 고치지 않습니다. 응답 `reportedUser.id`는 게시물·댓글 행이 있으면 그 `user_id`이고 숨김·소프트 삭제도 같습니다. 행이 없으면 스냅샷의 `reportedUserId`를 쓰며, 대상 id를 작성자 id로 쓰지 않습니다. `textScope`는 관리자 응답과 접수 응답 어디에도 넣지 않습니다. `target.current`는 `LIVE`·`HIDDEN`일 때만 `{text, imageUrl: null}`이고, `DELETED`·`UNAVAILABLE`이면 null입니다. 게시물·댓글의 `current.text`는 현재 본문 전체이고, 회원은 `닉네임 (@username)`입니다. 값은 비교용으로 자른 문자열이 아니라 조회한 원문입니다. `target.modified`는 `true`·`false`·`null`입니다. 게시물·댓글에서 `textScope`가 정확히 `"FULL"`이면 본문 전체를 비교합니다. 평문 스냅샷, `textScope`가 없는 스냅샷, null, `"FULL"`이 아닌 값은 첫 줄만 비교합니다. 회원은 표시 이름의 첫 줄만 비교합니다. 컬렉션과 이미지는 비교하지 않아 null입니다. 스냅샷이 없거나 본문이 누락됐거나 현재 본문을 읽을 수 없거나 스냅샷을 해석할 수 없으면 null입니다. 양쪽이 빈 문자열이면 false이고, 한쪽만 빈 문자열이면 true입니다. 비교 전에 CRLF와 단독 CR을 LF로 맞추고 본문 양끝 공백만 제거합니다. 중간 공백, 빈 줄, 대소문자, HTML, Markdown은 유지합니다. `false`는 그 범위의 글이 지금과 같다는 뜻입니다. `target.visibility`는 `LIVE · HIDDEN · DELETED · UNAVAILABLE`입니다. `deleted_at`이 있으면 `DELETED`이고 현재 글은 비웁니다. `hidden_at`만 있으면 `HIDDEN`이며 현재 글은 보여 주고 링크는 없습니다. 행이 없거나 컬렉션이면 `UNAVAILABLE`이고 "삭제됨"으로 쓰지 않습니다. 알려진 삭제 안내는 게시물·댓글 "삭제된 …", 사용자 "탈퇴한 사용자"입니다. `handled_by`에는 과거 데이터 검증 없는 FK를 추가하지 않았습니다. 신고 결과·제재·숨김·관리자 작업 로그는 같은 트랜잭션으로 저장하고, 알림 발송은 구현하지 않았습니다.
 
-회원 접수 `POST /reports`는 `ReportService`가 처리합니다. 로그인 회원(`LoginUser`)만 호출하고, 신고자 id는 요청 본문이 아니라 인증 주체에서 읽습니다. 본문에 신고자 · 작성자 · 본문 · 이미지를 넣어도 저장하지 않습니다. 로그인하지 않으면 401이고, POST의 CSRF와 필수 약관 재동의는 기존 필터를 그대로 탑니다. 컨트롤러 경로는 `/reports`이고 서블릿 `/api/v1`과 겹치지 않아 공개 주소는 `/api/v1/reports`입니다. 요청은 `{targetType, targetId, reason, detail}`입니다. `targetType`은 `POST`와 `FEED`를 게시물로 받고 `COMMENT`만 댓글입니다. 응답 201은 `{id, targetType, targetId, reason, status, createdAt}`이고 게시물은 `POST`, 상태는 `PENDING`입니다. 스냅샷 · 상세 · 작성자는 응답에 없습니다. 접수 사유는 `SPAM · ABUSE · IMPERSONATION · COPYRIGHT · INAPPROPRIATE · ETC`만 받습니다. `reports.reason` 컬럼은 문자열이라 이 목록으로 바꾸지 않았고, 관리자 목록은 기존 다른 문자열도 그대로 보여 줍니다. 상세는 선택이고 `ETC`만 필수입니다. 공백만 있으면 빈 값이며 500자(코드 포인트)를 넘으면 400 `REPORT_DETAIL_TOO_LONG`입니다. 관리자 처리 메모 200자와는 별개입니다. 대상은 있고, 삭제 · 숨김이 아니고, 현재 회원이 볼 수 있어야 합니다. 다른 회원 글은 `PUBLIC`만 신고할 수 있습니다. 작성자 본인 글은 공개 범위와 관계없이 조회한 뒤 400 `SELF_REPORT`로 거절합니다. 없거나 볼 수 없으면 둘 다 404 `REPORT_TARGET_NOT_FOUND`이고 작성자 · 본문을 알려 주지 않습니다. 댓글은 부모 게시물도 같은 조건으로 볼 수 있어야 하고, 자기 신고 여부는 댓글 작성자 id로 판단합니다. 상위 게시물 작성자는 타인의 댓글을 신고할 수 있습니다. 알 수 없는 공개 범위는 아무도 신고할 수 없습니다. `FOLLOWERS`도 다른 회원에게는 열지 않습니다. 피드 목록은 PUBLIC만 반환하고 `follows` 마이그레이션이 없으므로, 피드 상세 조회도 공개 범위와 관리자 숨김을 검사하며 신고 제한을 유지합니다. 팔로우 · 차단 테이블은 조회하지 않습니다. 회원 · 컬렉션은 400 `INVALID_REPORT_TARGET`입니다. 같은 신고자 · 대상 · `PENDING`이 있으면 사유가 달라도 409 `DUPLICATE_REPORT`입니다. 앱의 `existsPending`과 부분 유니크 인덱스 `ux_reports_pending_reporter_target`(V13, `reporter_id, target_type, target_id`, `status = 'PENDING'`)가 같이 막고, 그 인덱스 위반(`SQLState 23505`)만 중복으로 바꿉니다. V7과 약관 V12는 수정하지 않습니다. 같은 신고자·대상의 `PENDING`이 이미 둘 이상이면 V13 적용은 실패하고, 기존 행·스냅샷·처리 이력은 지우거나 바꾸지 않습니다. 그 데이터가 확인되면 배포를 보류합니다. `RESOLVED` 뒤에는 같은 대상을 새 행으로 다시 신고할 수 있고, 이전 행과 스냅샷은 다시 열지 않습니다. 대상 조회는 `ReportTargetLookupPort`를 JDBC로 구현하고 feed · social 엔티티를 주입하지 않습니다. 스냅샷은 `ReportSnapshot.full`로 만든 뒤 `ReportSnapshotWriter`가 저장 트랜잭션 안에서 JSON으로 씁니다. 관리자 미리보기는 그 `snapshot` 컬럼을 신고 id마다 읽고, `textScope`가 정확히 `"FULL"`인 게시물 · 댓글만 전체 본문을 비교합니다. 관리자 숨김·제재 API는 구현되어 있으며 회원 신고 화면은 아직 없습니다.
+회원 접수 `POST /reports`는 `ReportService`가 처리합니다. 로그인 회원(`LoginUser`)만 호출하고, 신고자 id는 요청 본문이 아니라 인증 주체에서 읽습니다. 본문에 신고자 · 작성자 · 본문 · 이미지를 넣어도 저장하지 않습니다. 로그인하지 않으면 401이고, POST의 CSRF와 필수 약관 재동의는 기존 필터를 그대로 탑니다. 컨트롤러 경로는 `/reports`이고 서블릿 `/api/v1`과 겹치지 않아 공개 주소는 `/api/v1/reports`입니다. 요청은 `{targetType, targetId, reason, detail}`입니다. `targetType`은 `POST`와 `FEED`를 게시물로 받고 `COMMENT`만 댓글입니다. 응답 201은 `{id, targetType, targetId, reason, status, createdAt}`이고 게시물은 `POST`, 상태는 `PENDING`입니다. 스냅샷 · 상세 · 작성자는 응답에 없습니다. 접수 사유는 `SPAM · ABUSE · IMPERSONATION · COPYRIGHT · INAPPROPRIATE · ETC`만 받습니다. `reports.reason` 컬럼은 문자열이라 이 목록으로 바꾸지 않았고, 관리자 목록은 기존 다른 문자열도 그대로 보여 줍니다. 상세는 선택이고 `ETC`만 필수입니다. 공백만 있으면 빈 값이며 500자(코드 포인트)를 넘으면 400 `REPORT_DETAIL_TOO_LONG`입니다. 관리자 처리 메모 200자와는 별개입니다. 대상은 있고, 삭제 · 숨김이 아니고, 현재 회원이 볼 수 있어야 합니다. 볼 수 있는지는 게시물 상세 열람과 같은 기준(`Feed.ensureReadable`)이고, 접수 서비스가 feed의 `FeedAccessQueryUseCase.isReadableBy`에 물어봅니다(#178). 그래서 팔로워는 `FOLLOWERS` 게시물과 그 댓글을 신고할 수 있고, 팔로우를 끊으면 다음 신고부터 404입니다. 작성자 본인 글은 공개 범위와 관계없이 조회한 뒤 400 `SELF_REPORT`로 거절합니다. 없거나 볼 수 없으면 둘 다 404 `REPORT_TARGET_NOT_FOUND`이고 작성자 · 본문을 알려 주지 않습니다. 댓글은 부모 게시물도 같은 조건으로 볼 수 있어야 하고, 자기 신고 여부는 댓글 작성자 id로 판단합니다. 상위 게시물 작성자는 타인의 댓글을 신고할 수 있습니다. 알 수 없는 공개 범위는 아무도 신고할 수 없습니다. 볼 수 있는지 확인은 자기 신고 확인보다 먼저라, 볼 수 없는 글의 작성자가 `SELF_REPORT`로도 드러나지 않습니다. moderation은 `follows`를 직접 읽지 않습니다(6.2에 moderation → social이 없음). 판단을 feed 한 곳에 둬서 차단(#179) 같은 규칙이 생겨도 신고가 따로 고칠 필요가 없습니다. 회원 · 컬렉션은 400 `INVALID_REPORT_TARGET`입니다. 같은 신고자 · 대상 · `PENDING`이 있으면 사유가 달라도 409 `DUPLICATE_REPORT`입니다. 앱의 `existsPending`과 부분 유니크 인덱스 `ux_reports_pending_reporter_target`(V13, `reporter_id, target_type, target_id`, `status = 'PENDING'`)가 같이 막고, 그 인덱스 위반(`SQLState 23505`)만 중복으로 바꿉니다. V7과 약관 V12는 수정하지 않습니다. 같은 신고자·대상의 `PENDING`이 이미 둘 이상이면 V13 적용은 실패하고, 기존 행·스냅샷·처리 이력은 지우거나 바꾸지 않습니다. 그 데이터가 확인되면 배포를 보류합니다. `RESOLVED` 뒤에는 같은 대상을 새 행으로 다시 신고할 수 있고, 이전 행과 스냅샷은 다시 열지 않습니다. 대상 조회는 `ReportTargetLookupPort`를 JDBC로 구현하고 feed · social 엔티티를 주입하지 않습니다. 조회는 없음 · 삭제 · 숨김 · 알 수 없는 공개 범위만 거르고 공개 범위 판단은 하지 않으며, 댓글이면 상위 게시물 id(`feedId`)를 함께 돌려줍니다. 두 검사는 역할이 다릅니다. feed의 `isReadableBy`는 **신고자가 그 게시물을 볼 수 있는지**이고, 신고 조회의 삭제 · 숨김 확인은 **그 게시물이 지금 신고 대상이 될 수 있는 상태인지**입니다. 그래서 작성자는 자기 숨김 게시물을 상세로 볼 수 있지만, 숨김 게시물은 누구도 신고할 수 없습니다(이미 관리자가 처리한 글). 스냅샷은 `ReportSnapshot.full`로 만든 뒤 `ReportSnapshotWriter`가 저장 트랜잭션 안에서 JSON으로 씁니다. 관리자 미리보기는 그 `snapshot` 컬럼을 신고 id마다 읽고, `textScope`가 정확히 `"FULL"`인 게시물 · 댓글만 전체 본문을 비교합니다. 관리자 숨김·제재 API는 구현되어 있으며 회원 신고 화면은 아직 없습니다.
 
 ---
 
@@ -1729,8 +1742,8 @@ class ArchitectureTest {
 | 9 | **비밀번호 재설정 토큰** 저장 위치 없음 | auth | 테이블(해시 · 만료 · 사용 시각) 또는 만료 있는 캐시 |
 | 10 | DM 재전송 중복 방지 키 없음 (재연결 시 같은 메시지 두 번 저장) | conversation | **결정 (2026-11-27):** `messages.client_message_id UUID NOT NULL` + UNIQUE(sender_id, client_message_id). 같은 키로 다시 오면 저장하지 않고 기존 메시지로 전송 확인 (5.4.4). V23에 추가함 |
 | 11 | DM 안 읽은 대화 수(프론트 하단바 배지, mock `GET /conversations/unread-count`)가 명세에 없음 | conversation | **구현 (#188):** `GET /conversations/unread-count` → `{ count }`. mock과 같이 안 읽은 **메시지** 수의 합 (`last_read_message_id`로 계산) |
-| 12 | **저장 출처 컬렉션:** ERD의 `saved_places.source_collection_id`(FK → collections)는 `collections` 마이그레이션이 없어 만들지 못했음(V19로 테이블이 생겨 이제 추가 가능). 출처 문구(`source_label`) · 원본 URL(`source_url`) · 게시물(`source_feed_id`)은 ERD에 있어 해결됨 | savedplace, collection | savedplace 저장 API 작업에서 컬럼 · FK 추가. 그 전에는 `COLLECTION` 출처를 종류 · 문구만 저장 |
-| 13 | **저장하면서 컬렉션에 담기:** 프론트 · mock은 `POST /saved-places`의 `collectionIds`와 `PATCH /saved-places`의 `add/set/removeCollectionIds`로 컬렉션 구성까지 한 번에 바꿈. `collection_places`는 collection 모듈 소유라 savedplace가 직접 쓰거나 collection의 UseCase를 부르면 `savedplace → collection` 화살표가 생겨, 이미 있는 `collection → savedplace`와 서로 의존하게 됨(6.2 비순환 원칙). DB 관계(`collection_places`가 `collections` · `saved_places`를 FK로 잇는 다대다)에는 문제가 없음 | savedplace, collection | **결정: 이벤트 방식 (2026-11-26).** savedplace가 저장 · 수정 직후 같은 트랜잭션에서 `SavedPlaceCollectionsChangedEvent`를 발행하고, collection의 리스너가 `collection_places`를 쓰며 컬렉션 소유자를 검증함(실패하면 함께 롤백). 삭제의 `SavedPlaceDeletingEvent`와 같은 방식이고, 코드 의존은 `collection → savedplace` 한 방향뿐. `collections` · `collection_places`는 V19로 생겼으므로 리스너를 구현할 수 있음. 구현 전에는 필드를 받기만 하고 무시 |
+| 12 | **저장 출처 컬렉션:** ERD의 `saved_places.source_collection_id`(FK → collections)는 `collections` 마이그레이션이 없어 만들지 못했음. 출처 문구(`source_label`) · 원본 URL(`source_url`) · 게시물(`source_feed_id`)은 ERD에 있어 해결됨 | savedplace, collection | **해결 (#145).** V22에서 컬럼 · FK · CHECK 추가, 저장 API가 컬렉션 공개 id를 내부 id로 바꿔 저장 |
+| 13 | **저장하면서 컬렉션에 담기:** 프론트 · mock은 `POST /saved-places`의 `collectionIds`와 `PATCH /saved-places`의 `add/set/removeCollectionIds`로 컬렉션 구성까지 한 번에 바꿈. `collection_places`는 collection 모듈 소유라 savedplace가 직접 쓰거나 collection의 UseCase를 부르면 `savedplace → collection` 화살표가 생겨, 이미 있는 `collection → savedplace`와 서로 의존하게 됨(6.2 비순환 원칙). DB 관계(`collection_places`가 `collections` · `saved_places`를 FK로 잇는 다대다)에는 문제가 없음 | savedplace, collection | **결정: 이벤트 방식 (2026-11-26).** savedplace가 저장 · 수정 직후 같은 트랜잭션에서 `SavedPlaceCollectionsChangedEvent`를 발행하고, collection의 리스너가 `collection_places`를 쓰며 컬렉션 소유자를 검증함(실패하면 함께 롤백). 삭제의 `SavedPlaceDeletingEvent`와 같은 방식이고, 코드 의존은 `collection → savedplace` 한 방향뿐. `collections` · `collection_places`는 V19로 생겼으므로 리스너를 구현할 수 있음. 구현 전에는 값이 있으면 400 `COLLECTION_LINK_NOT_SUPPORTED`(빈 목록은 받음) |
 | 12 | 개인 크리에이터 · 사업자 구분 없음 → 원천징수 3.3% "개인만" 적용 불가 | settlement, creator | `creators.business_type` 또는 정산 계좌에 사업자 정보 |
 | 13 | 일정 날씨: `plans.region`은 자유 텍스트라 좌표가 없음 | plan | 일정 장소들의 좌표(첫 장소 또는 중심점) 사용 — 스키마 변경 없이 가능 |
 
@@ -1815,7 +1828,7 @@ class ArchitectureTest {
 | 4 | 보류 테이블(tags 등)을 Flyway 초기 스크립트에 포함할지 (제안: 보류를 풀 때 마이그레이션 추가) |
 | 5 | R2 파일 접근 방식: 공개 버킷이면 비공개 게시물 · 유료 컬렉션 사진이 URL만으로 열림 → 비공개 버킷 + 서명 URL(GET) 여부. **게시물 사진은 공개 버킷 + 랜덤 UUID 파일 이름으로 시작함(PR #168, #155).** 이름을 추측할 수는 없지만, 볼 권한이 있던 사람이 주소를 퍼뜨리면 비공개 글의 사진도 열리는 한계가 있음. 유료 컬렉션 사진은 비공개 버킷 + 서명 GET을 따로 정함 |
 | 6 | DM으로 공유한 FOLLOWERS 게시물을 팔로워가 아닌 상대가 볼 수 있는지 (제안: 열람 시점에 공개 범위 다시 확인) |
-| 7 | 피드 단건 접근(상세, 댓글, 반응, 수정 · 삭제)은 공개 범위를 검사합니다(이슈 #175, 위 feed 절). 신고 접수는 여전히 다른 회원에게 `PUBLIC`만 허용합니다. 팔로워는 이제 `FOLLOWERS` 게시물을 상세로 볼 수 있지만 신고할 수 없습니다. 피드 목록이 팔로워 글을 보여 주면(후속) 신고 조건을 같은 기준으로 맞춥니다 |
+| 7 | 해결: 피드 단건 접근(#175), 목록(#91), 신고 접수(#178)가 모두 `Feed.ensureReadable` 한 기준을 씁니다. 팔로워는 `FOLLOWERS` 게시물을 보고 신고할 수 있습니다 |
 
 ---
 
