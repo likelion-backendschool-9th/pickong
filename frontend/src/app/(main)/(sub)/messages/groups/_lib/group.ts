@@ -1,4 +1,4 @@
-import { GROUP_MAX_MEMBERS } from "@/entities/conversation";
+import { GROUP_MAX_MEMBERS, GROUP_MIN_MEMBERS, groupTitleError } from "@/entities/conversation";
 
 /*
  * 그룹 채팅 화면 규칙 (백엔드와 같음): 방장 없음, 나 포함 3~10명, 초대는 아이디로.
@@ -34,6 +34,18 @@ export function pickError(username: string, { me, members = [], picked }: PickCo
   if (picked.some(same)) return "이미 추가한 사람이에요.";
   if (seats <= 0) return `그룹 채팅은 ${GROUP_MAX_MEMBERS}명까지 참여할 수 있어요.`;
   return null;
+}
+
+/**
+ * 만들기 버튼: 무엇이 빠졌는지 문구로 알려 줍니다 (이름 → 인원 순).
+ * 버튼이 꺼져 있는데 '2명과 만들기'처럼 보여 이유를 알 수 없던 문제를 막습니다.
+ */
+export function createButton(title: string, pickedCount: number): { ready: boolean; label: string } {
+  const minInvites = GROUP_MIN_MEMBERS - 1;
+  if (!title.trim()) return { ready: false, label: "채팅방 이름을 입력해 주세요" };
+  if (groupTitleError(title)) return { ready: false, label: "채팅방 이름을 20자 이하로 줄여 주세요" };
+  if (pickedCount < minInvites) return { ready: false, label: `${minInvites - pickedCount}명 더 초대해 주세요` };
+  return { ready: true, label: `${pickedCount}명과 채팅방 만들기` };
 }
 
 /** 지금 인원(나 포함)에 더 초대할 수 있는 사람 수 */

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { GROUP_MAX_MEMBERS, GROUP_MIN_MEMBERS, GROUP_TITLE_MAX, groupTitleError, useCreateGroup } from "@/entities/conversation";
+import { GROUP_MAX_MEMBERS, GROUP_MIN_MEMBERS, GROUP_TITLE_MAX, useCreateGroup } from "@/entities/conversation";
 import { useMe } from "@/entities/user";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -12,7 +12,7 @@ import { Field, Input } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { UsernamePicker } from "../_components/UsernamePicker";
-import type { PickedUser } from "../_lib/group";
+import { createButton, type PickedUser } from "../_lib/group";
 
 /** 그룹 채팅 만들기: 이름 1~20자 + 아이디로 2~9명 초대 (나 포함 3~10명). 만들면 바로 대화방으로 */
 export function NewGroupChatScreen() {
@@ -22,8 +22,7 @@ export function NewGroupChatScreen() {
   const { data: me } = useMe();
   const [title, setTitle] = useState("");
   const [picked, setPicked] = useState<PickedUser[]>([]);
-  const minInvites = GROUP_MIN_MEMBERS - 1;
-  const ready = !groupTitleError(title) && picked.length >= minInvites;
+  const button = createButton(title, picked.length);
 
   return (
     <Screen>
@@ -44,7 +43,7 @@ export function NewGroupChatScreen() {
       <BottomCta>
         <Button
           block
-          disabled={!ready}
+          disabled={!button.ready}
           loading={create.isPending}
           onClick={() =>
             create.mutate(
@@ -58,7 +57,7 @@ export function NewGroupChatScreen() {
             )
           }
         >
-          {picked.length >= minInvites ? `${picked.length}명과 채팅방 만들기` : `${minInvites}명 이상 초대해 주세요`}
+          {button.label}
         </Button>
       </BottomCta>
     </Screen>
