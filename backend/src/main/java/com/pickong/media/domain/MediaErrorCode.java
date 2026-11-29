@@ -13,6 +13,8 @@ public enum MediaErrorCode implements ErrorCode {
     MEDIA_NOT_UPLOADED(400, "사진 업로드가 끝나지 않았어요. 다시 올려 주세요."),
     MEDIA_FILE_MISMATCH(400, "올린 파일이 요청한 형식이나 크기와 달라요. 다시 올려 주세요."),
     MEDIA_UPLOAD_FAILED(409, "실패한 업로드예요. 사진을 새로 올려 주세요."),
+    // 게시물용 사진을 채팅에 보내는 것처럼 다른 용도로 올린 사진 (저장소가 달라 쓸 수 없음)
+    MEDIA_PURPOSE_MISMATCH(400, "이 사진은 여기에 쓸 수 없어요. 사진을 다시 올려 주세요."),
     // R2 설정값이 없는 서버. 쓸 수 없는 Presigned URL을 내주지 않으려고 발급 전에 막음
     MEDIA_STORAGE_UNAVAILABLE(503, "지금은 사진을 올릴 수 없어요. 잠시 후 다시 시도해 주세요.");
 

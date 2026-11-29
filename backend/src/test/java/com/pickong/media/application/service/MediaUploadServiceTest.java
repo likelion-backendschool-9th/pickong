@@ -9,6 +9,8 @@ import com.pickong.media.application.port.out.MediaPersistencePort;
 import com.pickong.media.application.port.out.ObjectStoragePort;
 import com.pickong.media.domain.MediaErrorCode;
 import com.pickong.media.domain.model.MediaFile;
+import com.pickong.media.domain.vo.MediaAccess;
+import com.pickong.media.domain.vo.MediaPurpose;
 import com.pickong.media.domain.vo.MediaStatus;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -56,6 +58,42 @@ class MediaUploadServiceTest {
         assertThatThrownBy(() -> service.issueUploadUrl(ME, "image/jpeg", 2048))
                 .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
         assertThat(persistence.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("채팅 사진 발급: 비공개 저장소에 messages/ 파일 이름으로 서명, 용도 MESSAGE로 저장")
+    void issuePrivate() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/webp", 2048, MediaPurpose.MESSAGE);
+
+        MediaFile saved = persistence.get(ticket.mediaId());
+        assertThat(saved.getPurpose()).isEqualTo(MediaPurpose.MESSAGE);
+        assertThat(saved.getStorageKey()).startsWith("messages/").endsWith(".webp");
+        assertThat(storage.accesses).containsExactly(MediaAccess.PRIVATE);
+    }
+
+    @Test
+    @DisplayName("채팅 사진 발급: 비공개 저장소 설정이 없으면 503, 게시물 사진은 그대로 발급")
+    void issuePrivateWithoutConfig() {
+        storage.privateConfigured = false;
+
+        assertThatThrownBy(() -> service.issueUploadUrl(ME, "image/webp", 2048, MediaPurpose.MESSAGE))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
+        assertThat(persistence.count()).isZero();
+        assertThat(service.issueUploadUrl(ME, "image/webp", 2048).mediaId()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("채팅 사진 확인: 비공개 저장소에 HEAD로 확인하고 공개 주소 없이 UPLOADED")
+    void confirmPrivate() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/webp", 2048, MediaPurpose.MESSAGE);
+        String key = persistence.get(ticket.mediaId()).getStorageKey();
+        storage.put(key, 2048, "image/webp");
+
+        UploadedMedia media = service.confirmUpload(ME, ticket.mediaId());
+
+        assertThat(media.url()).isNull();
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.UPLOADED);
+        assertThat(storage.accesses).containsExactly(MediaAccess.PRIVATE, MediaAccess.PRIVATE);
     }
 
     @Test
@@ -172,12 +210,18 @@ class MediaUploadServiceTest {
         public MediaFile save(MediaFile media) {
             Long id = media.getId() != null ? media.getId() : nextId++;
             MediaFile saved = MediaFile.builder()
-                    .id(id).userId(media.getUserId()).status(media.getStatus()).storageKey(media.getStorageKey())
+                    .id(id).userId(media.getUserId()).status(media.getStatus()).purpose(media.getPurpose())
+                    .storageKey(media.getStorageKey())
                     .url(media.getUrl()).mimeType(media.getMimeType()).sizeBytes(media.getSizeBytes())
                     .retryCount(media.getRetryCount())
                     .build();
             rows.put(id, saved);
             return copy(saved);
+        }
+
+        @Override
+        public Optional<MediaFile> findById(Long mediaId) {
+            return Optional.ofNullable(rows.get(mediaId)).map(this::copy);
         }
 
         @Override
@@ -201,7 +245,8 @@ class MediaUploadServiceTest {
         // 서비스가 받은 객체를 바꿔도 저장된 값이 바뀌지 않게 복사본을 줌 (DB와 같은 동작)
         private MediaFile copy(MediaFile m) {
             return MediaFile.builder()
-                    .id(m.getId()).userId(m.getUserId()).status(m.getStatus()).storageKey(m.getStorageKey())
+                    .id(m.getId()).userId(m.getUserId()).status(m.getStatus()).purpose(m.getPurpose())
+                    .storageKey(m.getStorageKey())
                     .url(m.getUrl()).mimeType(m.getMimeType()).sizeBytes(m.getSizeBytes()).retryCount(m.getRetryCount())
                     .build();
         }
@@ -212,7 +257,10 @@ class MediaUploadServiceTest {
         private final Map<String, StoredObject> objects = new HashMap<>();
         final List<String> deletedKeys = new ArrayList<>();
         int headCalls;
+        /** 부른 저장소 순서 (발급 · HEAD · 삭제) */
+        final List<MediaAccess> accesses = new ArrayList<>();
         boolean configured = true;
+        boolean privateConfigured = true;
         boolean failDelete;
 
         void put(String key, long size, String type) {
@@ -220,24 +268,27 @@ class MediaUploadServiceTest {
         }
 
         @Override
-        public boolean isConfigured() {
-            return configured;
+        public boolean isConfigured(MediaAccess access) {
+            return access == MediaAccess.PUBLIC ? configured : privateConfigured;
         }
 
         @Override
-        public UploadUrl createUploadUrl(String key, String contentType, long contentLength) {
+        public UploadUrl createUploadUrl(MediaAccess access, String key, String contentType, long contentLength) {
+            accesses.add(access);
             return new UploadUrl("signed:" + key + ":" + contentType + ":" + contentLength,
                     Map.of("Content-Type", contentType, "If-None-Match", "*"));
         }
 
         @Override
-        public Optional<StoredObject> findObject(String key) {
+        public Optional<StoredObject> findObject(MediaAccess access, String key) {
             headCalls++;
+            accesses.add(access);
             return Optional.ofNullable(objects.get(key));
         }
 
         @Override
-        public void deleteObject(String key) {
+        public void deleteObject(MediaAccess access, String key) {
+            accesses.add(access);
             if (failDelete) {
                 throw new IllegalStateException("R2 연결 실패 흉내");
             }
@@ -248,6 +299,11 @@ class MediaUploadServiceTest {
         @Override
         public String publicUrl(String key) {
             return "https://pub.example/" + key;
+        }
+
+        @Override
+        public DownloadUrl createDownloadUrl(String key) {
+            return new DownloadUrl("https://private.example/" + key + "?signed", java.time.Duration.ofMinutes(10));
         }
     }
 }

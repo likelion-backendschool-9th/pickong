@@ -2,6 +2,8 @@ package com.pickong.media.domain.model;
 
 import com.pickong.common.error.BusinessException;
 import com.pickong.media.domain.MediaErrorCode;
+import com.pickong.media.domain.vo.MediaAccess;
+import com.pickong.media.domain.vo.MediaPurpose;
 import com.pickong.media.domain.vo.MediaStatus;
 import java.time.OffsetDateTime;
 import java.util.Map;
@@ -14,6 +16,7 @@ import lombok.Getter;
 /**
  * 사진 한 장의 기록
  * 흐름: issue(PENDING) → R2에 직접 업로드 → confirm 결과에 따라 markUploaded(UPLOADED) 또는 markFailed(FAILED)
+ * 용도(purpose)가 저장소(공개 · 비공개)와 파일 이름 앞부분을 정함. 비공개 사진은 공개 주소(url)가 없음
  */
 @Getter
 @Builder
@@ -32,6 +35,8 @@ public class MediaFile {
     private Long id;
     private Long userId;
     private MediaStatus status;
+    @Builder.Default
+    private MediaPurpose purpose = MediaPurpose.FEED;
     private String storageKey;
     private String url;
     private String mimeType;
@@ -42,12 +47,17 @@ public class MediaFile {
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 
+    /** 게시물 사진(FEED)으로 새 기록을 만듦 */
+    public static MediaFile issue(Long userId, String contentType, long sizeBytes) {
+        return issue(userId, contentType, sizeBytes, MediaPurpose.FEED);
+    }
+
     /**
      * Presigned URL을 발급하기 전에 새 기록을 만듦
-     * 1. 종류 검사 → 2. 크기 검사 → 3. 추측할 수 없는 파일 이름(feeds/랜덤UUID.확장자) 생성
+     * 1. 종류 검사 → 2. 크기 검사 → 3. 추측할 수 없는 파일 이름(용도 앞부분/랜덤UUID.확장자, 예: feeds/…, messages/…) 생성
      * 회원 id를 이름에 넣지 않아 주소만 보고 누구 사진인지 알 수 없음
      */
-    public static MediaFile issue(Long userId, String contentType, long sizeBytes) {
+    public static MediaFile issue(Long userId, String contentType, long sizeBytes, MediaPurpose purpose) {
         String mimeType = contentType == null ? "" : contentType.trim().toLowerCase();
         String extension = EXTENSIONS.get(mimeType);
         if (extension == null) {
@@ -59,7 +69,8 @@ public class MediaFile {
         return MediaFile.builder()
                 .userId(userId)
                 .status(MediaStatus.PENDING)
-                .storageKey("feeds/" + UUID.randomUUID() + "." + extension)
+                .purpose(purpose)
+                .storageKey(purpose.keyPrefix() + UUID.randomUUID() + "." + extension)
                 .mimeType(mimeType)
                 .sizeBytes(sizeBytes)
                 .build();
@@ -87,7 +98,27 @@ public class MediaFile {
                 && actualContentType != null && mimeType.equalsIgnoreCase(actualContentType.trim());
     }
 
-    /** 확인 통과: 보는 주소를 채우고 UPLOADED로 바꿈 */
+    /** 이 사진이 들어 있는 저장소 (용도로 정해짐) */
+    public MediaAccess access() {
+        return purpose.access();
+    }
+
+    /**
+     * 이 용도에 연결할 수 있는 사진인지
+     *
+     * @throws BusinessException 400 MEDIA_PURPOSE_MISMATCH — 다른 용도로 올린 사진
+     */
+    public void ensurePurpose(MediaPurpose expected) {
+        if (purpose != expected) {
+            throw new BusinessException(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+        }
+    }
+
+    /**
+     * 확인 통과: UPLOADED로 바꿈
+     *
+     * @param publicUrl 공개 사진은 보는 주소, 비공개 사진은 null (볼 때마다 서명된 주소를 만듦)
+     */
     public void markUploaded(String publicUrl) {
         this.status = MediaStatus.UPLOADED;
         this.url = publicUrl;

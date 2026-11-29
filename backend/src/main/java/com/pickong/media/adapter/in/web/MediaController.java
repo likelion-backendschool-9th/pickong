@@ -6,6 +6,7 @@ import com.pickong.media.adapter.in.web.request.IssueUploadRequest;
 import com.pickong.media.adapter.in.web.response.MediaResponse;
 import com.pickong.media.adapter.in.web.response.UploadTicketResponse;
 import com.pickong.media.application.port.in.MediaUploadUseCase;
+import com.pickong.media.domain.vo.MediaPurpose;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
@@ -38,7 +39,8 @@ public class MediaController {
     public UploadTicketResponse issueUploadUrl(@CurrentUser LoginUser user,
             @Valid @RequestBody IssueUploadRequest request) {
         return UploadTicketResponse.from(
-                mediaUploadUseCase.issueUploadUrl(user.userId(), request.contentType(), request.sizeBytes()));
+                mediaUploadUseCase.issueUploadUrl(user.userId(), request.contentType(), request.sizeBytes(),
+                        MediaPurpose.parse(request.purpose())));
     }
 
     // 업로드 확인 — 200. 같은 요청을 다시 보내도 같은 결과

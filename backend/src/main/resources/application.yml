@@ -104,6 +104,10 @@ pickong:
       public-base-url: ${R2_PUBLIC_BASE_URL:not-configured}
       # 업로드용 Presigned URL 유효 시간. 길수록 URL이 유출됐을 때 같은 key를 덮어쓸 수 있는 시간이 늘어남
       upload-url-ttl: 5m
+      # 채팅 사진처럼 볼 수 있는 사람이 정해진 사진의 버킷. 공개 주소(r2.dev · 도메인)를 켜지 않은 버킷이어야 함
+      private-bucket: ${R2_PRIVATE_BUCKET:not-configured}
+      # 비공개 사진을 보는 Presigned GET URL 유효 시간. 이미 받은 주소는 이 시간 안에 만료됨
+      download-url-ttl: 10m
 
 server:
   port: 8080

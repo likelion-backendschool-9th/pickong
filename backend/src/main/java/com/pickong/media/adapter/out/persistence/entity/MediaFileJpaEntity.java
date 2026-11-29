@@ -1,6 +1,7 @@
 package com.pickong.media.adapter.out.persistence.entity;
 
 import com.pickong.media.domain.model.MediaFile;
+import com.pickong.media.domain.vo.MediaPurpose;
 import com.pickong.media.domain.vo.MediaStatus;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -30,6 +31,10 @@ public class MediaFileJpaEntity {
     /** 파일 처리 상태. 값 목록: PENDING, UPLOADED, PROCESSED, FAILED */
     @Column(name = "status", nullable = false, length = 20)
     private String status;
+
+    /** 사진 용도 (V28). 값 목록: FEED, MESSAGE */
+    @Column(name = "purpose", nullable = false, length = 20)
+    private String purpose;
 
     /** 스토리지 키. 업로드 완료 후 세팅. */
     @Column(name = "storage_key", unique = true)
@@ -67,6 +72,7 @@ public class MediaFileJpaEntity {
         entity.id = media.getId();
         entity.userId = media.getUserId();
         entity.status = media.getStatus().name();
+        entity.purpose = media.getPurpose().name();
         entity.storageKey = media.getStorageKey();
         entity.url = media.getUrl();
         entity.mimeType = media.getMimeType();
@@ -85,6 +91,7 @@ public class MediaFileJpaEntity {
                 .id(id)
                 .userId(userId)
                 .status(MediaStatus.valueOf(status))
+                .purpose(MediaPurpose.valueOf(purpose))
                 .storageKey(storageKey)
                 .url(url)
                 .mimeType(mimeType)

@@ -25,6 +25,11 @@ public class JpaMediaFileAdapter implements MediaPersistencePort {
         return mediaFileJpaRepository.save(MediaFileJpaEntity.from(media)).toDomain();
     }
 
+    @Override
+    public Optional<MediaFile> findById(Long mediaId) {
+        return mediaFileJpaRepository.findById(mediaId).map(MediaFileJpaEntity::toDomain);
+    }
+
     // 잠금은 트랜잭션 안에서만 의미가 있어서 서비스 트랜잭션이 없으면 바로 오류를 냄
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
