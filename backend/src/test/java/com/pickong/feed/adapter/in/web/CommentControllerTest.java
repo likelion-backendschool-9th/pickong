@@ -7,6 +7,7 @@ import com.pickong.common.security.LoginUser;
 import com.pickong.common.web.CurrentUserArgumentResolver;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.application.dto.CommentPage;
+import com.pickong.feed.application.dto.CommentSort;
 import com.pickong.feed.application.port.in.CommentUseCase;
 import com.pickong.feed.application.port.in.CommentViewUseCase;
 import com.pickong.feed.application.dto.CommentView;
@@ -80,14 +81,33 @@ class CommentControllerTest {
     }
 
     @Test
-    void getComments_목록조회_200반환() throws Exception {
-        given(commentUseCase.getComments(anyLong(), isNull(), anyInt(), anyLong(), org.mockito.ArgumentMatchers.anyBoolean()))
+    void getComments_목록조회_200반환_정렬을_안_주면_오래된순() throws Exception {
+        given(commentUseCase.getComments(anyLong(), isNull(), anyInt(), anyLong(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.eq(CommentSort.OLDEST)))
                 .willReturn(new CommentPage(List.of(sampleComment()), null, false));
 
         mockMvc.perform(get("/feeds/10/comments").param("limit", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.comments").isArray())
                 .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test
+    void getComments_sort_newest면_최신순으로_조회() throws Exception {
+        given(commentUseCase.getComments(anyLong(), isNull(), anyInt(), anyLong(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.eq(CommentSort.NEWEST)))
+                .willReturn(new CommentPage(List.of(sampleComment()), null, false));
+
+        mockMvc.perform(get("/feeds/10/comments").param("limit", "10").param("sort", "newest"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comments").isArray());
+    }
+
+    @Test
+    void getComments_허용되지_않은_sort는_400() throws Exception {
+        mockMvc.perform(get("/feeds/10/comments").param("limit", "10").param("sort", "popular"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_COMMENT_SORT"));
     }
 
     @Test
