@@ -7,6 +7,7 @@ import { ADMIN_PLACE_IDS } from "../fixtures/adminPlaces.ts";
 import { adminPlaceRoutes } from "../handlers/adminPlaces.ts";
 import { placeSubmissionRoutes } from "../handlers/placeSubmissions.ts";
 import { adminPlaceRecord, listAdminPlaceSummaries, resetAdminPlaces } from "../lib/adminPlaces.ts";
+import { confirmAdminPlaceMedia, issueAdminPlaceMedia, putAdminPlaceMedia, resetAdminPlaceMedia } from "../lib/adminPlaceMedia.ts";
 import { db } from "../db.ts";
 import { createRouter } from "../router.ts";
 
@@ -311,6 +312,7 @@ describe("관리자 장소 Mock API", () => {
 
   it("adminPlaceApi가 같은 Mock 핸들러를 사용한다", async () => {
     await up();
+    resetAdminPlaceMedia();
     const native = globalThis.fetch.bind(globalThis);
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -328,8 +330,12 @@ describe("관리자 장소 Mock API", () => {
     });
     expect(created.sourceType).toBe("SYSTEM");
     expect(created.name).toBe("API 카페");
-    const updated = await adminPlaceApi.update(created.id, { photo: { action: "set", imageUrl: "/images/photos/cafe.jpg" } });
-    expect(updated.imageUrl).toBe("/images/photos/cafe.jpg");
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+    const { mediaId } = issueAdminPlaceMedia("image/jpeg", bytes.length);
+    putAdminPlaceMedia(mediaId, bytes, "image/jpeg", "*");
+    const photo = confirmAdminPlaceMedia(mediaId);
+    const updated = await adminPlaceApi.update(created.id, { photo: { action: "set", mediaId } });
+    expect(updated.imageUrl).toBe(photo.url);
     expect(updated.businessHours).toHaveLength(1);
     await adminPlaceApi.remove(created.id);
     await expect(adminPlaceApi.detail(created.id)).rejects.toBeInstanceOf(ApiError);

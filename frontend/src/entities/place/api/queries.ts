@@ -8,12 +8,20 @@ import { mapCategoryApi, placeApi, savedPlaceApi, type SavePlacesInput, type Upd
 export const placeKeys = {
   all: ["places"] as const,
   detail: (id: string) => [...placeKeys.all, "detail", id] as const,
+  publicDetails: () => [...placeKeys.all, "publicDetail"] as const,
+  publicDetail: (id: string) => [...placeKeys.publicDetails(), id] as const,
   search: (q: string) => [...placeKeys.all, "search", q] as const,
-  inBounds: (key: string, category: PlaceCategory | null) => [...placeKeys.all, "bounds", key, category] as const,
-  inCluster: (id: string, category: PlaceCategory | null) => [...placeKeys.all, "cluster", id, category] as const,
+  bounds: () => [...placeKeys.all, "bounds"] as const,
+  clusters: () => [...placeKeys.all, "cluster"] as const,
+  inBounds: (key: string, category: PlaceCategory | null, memberMap = false) => [...placeKeys.bounds(), key, category, memberMap] as const,
+  inCluster: (id: string, category: PlaceCategory | null, memberMap = false) => [...placeKeys.clusters(), id, category, memberMap] as const,
   saved: () => ["saved-places"] as const,
   mapCategories: () => ["me", "map-categories"] as const,
 };
+
+export const usePublicPlaceDetail = (id: string) => useQuery({
+  queryKey: placeKeys.publicDetail(id), queryFn: ({ signal }) => placeApi.publicDetail(id, signal),
+});
 
 /** 내 지도 카테고리 칩 (불러오기 전에는 기본값) */
 export const useMapCategories = () =>
@@ -40,17 +48,18 @@ const categoryFilter = (category: PlaceCategory | "ALL") => (category === "ALL" 
  * - 가로·세로 15km를 넘는 광역은 조회하지 않습니다.
  * - 새 범위를 불러오는 동안에는 이전 결과를 잠시 유지합니다.
  */
-export function usePlacesInBounds(bounds: LatLngBounds | null, category: PlaceCategory | "ALL" = "ALL") {
+export function usePlacesInBounds(bounds: LatLngBounds | null, category: PlaceCategory | "ALL" = "ALL", memberMap = false) {
   const allowed = !!bounds && isPlaceBoundsQueryAllowed(bounds);
   const quantized = allowed && bounds ? quantizePlaceBounds(bounds) : null;
   const key = quantized ? placeBoundsCacheKey(quantized) : "";
   const filter = categoryFilter(category);
   const result = useQuery({
-    queryKey: placeKeys.inBounds(key || "none", filter),
-    queryFn: ({ signal }) => placeApi.inBounds(quantized!, filter, signal),
+    queryKey: placeKeys.inBounds(key || "none", filter, memberMap),
+    queryFn: ({ signal }) => placeApi.inBounds(quantized!, filter, signal, memberMap),
     enabled: !!quantized,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    refetchOnWindowFocus: memberMap,
   });
   // 광역·미준비 구간에서는 이전 동네 핀을 그대로 두지 않습니다.
   if (!quantized) {
@@ -60,13 +69,14 @@ export function usePlacesInBounds(bounds: LatLngBounds | null, category: PlaceCa
 }
 
 /** 한 묶음에 든 장소 목록. 묶음을 열었을 때만 조회합니다. */
-export function usePlacesInCluster(cluster: PlaceCluster | null, category: PlaceCategory | "ALL" = "ALL") {
+export function usePlacesInCluster(cluster: PlaceCluster | null, category: PlaceCategory | "ALL" = "ALL", memberMap = false) {
   const filter = categoryFilter(category);
   return useQuery({
-    queryKey: placeKeys.inCluster(cluster?.id ?? "none", filter),
-    queryFn: ({ signal }) => placeApi.listInBounds(cluster!.bounds, filter, signal),
+    queryKey: placeKeys.inCluster(cluster?.id ?? "none", filter, memberMap),
+    queryFn: ({ signal }) => placeApi.listInBounds(cluster!.bounds, filter, signal, memberMap),
     enabled: !!cluster,
     staleTime: 60_000,
+    refetchOnWindowFocus: memberMap,
   });
 }
 

@@ -1,5 +1,5 @@
-import type { Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace } from "../model";
-import type { PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
+import type { MapPlace, Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace } from "../model";
+import type { PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, PublicMapPlaceDto, SavedPlaceDto } from "./dto";
 
 export const toPlace = (dto: PlaceDto): Place => ({
   id: dto.id,
@@ -22,8 +22,14 @@ export const toPlaceCluster = ({ lat, lng, count, bounds }: PlaceClusterDto): Pl
   bounds,
 });
 
+function toMapPlace(dto: PlaceDto | PublicMapPlaceDto): MapPlace {
+  if (!("sourceType" in dto)) return toPlace(dto);
+  return { publicSummary: true, id: dto.id, name: dto.name, address: dto.address,
+    location: { lat: dto.lat, lng: dto.lng }, category: dto.category, sourceType: dto.sourceType };
+}
+
 export const toPlacesInBounds = (dto: PlacesInBoundsDto): PlacesInBounds => ({
-  places: dto.places.map(toPlace),
+  places: dto.places.map(toMapPlace),
   clusters: dto.clusters.map(toPlaceCluster),
 });
 

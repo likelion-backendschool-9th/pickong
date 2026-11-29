@@ -12,6 +12,7 @@ import { cn } from "@/shared/lib/cn";
 import { Skeleton } from "@/shared/ui/display";
 import { PageHeader } from "@/shared/ui/layout";
 import { useAdminSummary } from "./_api/adminApi";
+import { useAdminLogout, useAdminSession } from "./_lib/adminSession";
 
 /** 관리자 홈: 처리할 일 개수와 각 관리 화면으로 가는 메뉴 */
 export function AdminDashboard() {
@@ -20,6 +21,9 @@ export function AdminDashboard() {
   const { data: submissions } = usePlaceSubmissions();
   const pendingSubmissions = submissions?.filter((item) => item.status === "PENDING").length;
   const logout = useMutation({ mutationFn: authApi.logout, onSuccess: () => router.replace(routes.start()) });
+  const admin = useAdminSession();
+  const adminLogout = useAdminLogout();
+  const signOut = admin?.kind === "admin" ? adminLogout : logout;
 
   const todo = data ? data.pendingReports + data.pendingCreatorApplications + data.pendingRefunds + data.scheduledSettlements : null;
 
@@ -31,8 +35,8 @@ export function AdminDashboard() {
         right={
           <button
             type="button"
-            onClick={() => logout.mutate()}
-            disabled={logout.isPending}
+            onClick={() => signOut.mutate()}
+            disabled={signOut.isPending}
             className="inline-flex h-9 items-center gap-1 rounded-control border border-line px-3 text-[13px] font-medium"
           >
             <LogOut size={14} /> 로그아웃

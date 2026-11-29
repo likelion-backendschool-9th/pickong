@@ -6,7 +6,9 @@ import com.pickong.media.domain.vo.MediaAccess;
 import com.pickong.media.domain.vo.MediaPurpose;
 import com.pickong.media.domain.vo.MediaStatus;
 import java.time.OffsetDateTime;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -34,6 +36,7 @@ public class MediaFile {
 
     private Long id;
     private Long userId;
+    private Long adminId;
     private MediaStatus status;
     @Builder.Default
     private MediaPurpose purpose = MediaPurpose.FEED;
@@ -58,7 +61,15 @@ public class MediaFile {
      * 회원 id를 이름에 넣지 않아 주소만 보고 누구 사진인지 알 수 없음
      */
     public static MediaFile issue(Long userId, String contentType, long sizeBytes, MediaPurpose purpose) {
-        String mimeType = contentType == null ? "" : contentType.trim().toLowerCase();
+        return newUpload(purpose, contentType, sizeBytes).userId(userId).build();
+    }
+
+    public static MediaFile issueAdminPlaceImage(long adminId, String contentType, long sizeBytes) {
+        return newUpload(MediaPurpose.ADMIN_PLACE_IMAGE, contentType, sizeBytes).adminId(adminId).build();
+    }
+
+    private static MediaFileBuilder newUpload(MediaPurpose purpose, String contentType, long sizeBytes) {
+        String mimeType = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
         String extension = EXTENSIONS.get(mimeType);
         if (extension == null) {
             throw new BusinessException(MediaErrorCode.MEDIA_TYPE_NOT_ALLOWED);
@@ -67,18 +78,22 @@ public class MediaFile {
             throw new BusinessException(MediaErrorCode.MEDIA_TOO_LARGE);
         }
         return MediaFile.builder()
-                .userId(userId)
                 .status(MediaStatus.PENDING)
                 .purpose(purpose)
                 .storageKey(purpose.keyPrefix() + UUID.randomUUID() + "." + extension)
                 .mimeType(mimeType)
-                .sizeBytes(sizeBytes)
-                .build();
+                .sizeBytes(sizeBytes);
     }
 
     /** 남의 사진이면 있다는 사실을 숨기려고 없는 사진과 같은 404를 냄 */
     public void ensureOwnedBy(Long viewerId) {
-        if (!userId.equals(viewerId)) {
+        if (userId == null || !userId.equals(viewerId)) {
+            throw new BusinessException(MediaErrorCode.MEDIA_NOT_FOUND);
+        }
+    }
+
+    public void ensureAdminPlaceImageOwnedBy(long viewerId) {
+        if (userId != null || !Objects.equals(adminId, viewerId) || purpose != MediaPurpose.ADMIN_PLACE_IMAGE) {
             throw new BusinessException(MediaErrorCode.MEDIA_NOT_FOUND);
         }
     }
@@ -95,7 +110,7 @@ public class MediaFile {
     /** R2에 실제로 올라간 파일이 발급할 때 말한 종류와 크기와 같은지 */
     public boolean matches(long actualSizeBytes, String actualContentType) {
         return sizeBytes != null && sizeBytes == actualSizeBytes
-                && actualContentType != null && mimeType.equalsIgnoreCase(actualContentType.trim());
+                && actualContentType != null && mimeType != null && mimeType.equalsIgnoreCase(actualContentType.trim());
     }
 
     /** 이 사진이 들어 있는 저장소 (용도로 정해짐) */

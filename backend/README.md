@@ -121,6 +121,32 @@ echo "JWT_SECRET=$(openssl rand -base64 32)" >> .env   # 또는 .env를 열어 �
 - `V1__create_auth_tables.sql`: 인증에 필요한 테이블(`users`, `user_social_accounts`, `refresh_tokens`, `terms`, `user_terms_agreements`)만 있습니다. 다른 테이블은 각 모듈 담당자가 **새 파일(`V2__…`, `V3__…`)** 로 추가합니다.
 - 이미 적용된 마이그레이션 파일은 고치지 않습니다. 바꿀 것이 있으면 새 버전 파일을 추가합니다.
 
+#### 관리자 장소 사진 마이그레이션 사전 점검
+
+배포 담당자는 `extend_media_files_for_admin_ownership` 마이그레이션 적용 전에 아래 읽기 전용 쿼리로 회원 미디어 현황과 기존 참조를 확인합니다. 집계만 출력하므로 객체 키와 URL은 노출되지 않습니다. 장소와 피드 사진의 고아 참조가 있다면 별도 데이터 정합성 검토에 남깁니다. 이 마이그레이션은 해당 참조를 유지합니다.
+
+```sql
+SELECT m.status,
+       count(*) AS media_count,
+       count(*) FILTER (WHERE m.user_id IS NULL OR u.id IS NULL) AS invalid_user_count,
+       count(m.storage_key) AS storage_key_count,
+       count(m.url) AS url_count
+FROM media_files m
+LEFT JOIN users u ON u.id = m.user_id
+GROUP BY m.status
+ORDER BY m.status;
+
+SELECT 'places' AS source, count(*) AS reference_count,
+       count(*) FILTER (WHERE m.id IS NULL) AS orphan_count
+FROM places p
+LEFT JOIN media_files m ON m.id = p.image_media_id
+WHERE p.image_media_id IS NOT NULL
+UNION ALL
+SELECT 'feed_photos', count(*), count(*) FILTER (WHERE m.id IS NULL)
+FROM feed_photos p
+LEFT JOIN media_files m ON m.id = p.media_file_id;
+```
+
 ### 테스트
 
 - DB가 필요 없는 테스트(서비스 · 컨트롤러 단위 테스트)는 Mockito로 DB 없이 돕니다.
@@ -145,6 +171,27 @@ Gradle을 따로 설치하지 않아도 `./gradlew`가 필요한 버전(9.8.2)�
 - **Redis는 선택입니다.** `REDIS_HOST`가 없으면 Redis 없이 서버 안에서만 전달합니다(로컬 · 서버 1대). `bootRun`과 테스트에 Redis가 필요 없습니다.
 - 서버 간 중계를 써 보려면 저장소 루트에서 `docker compose --profile redis up -d redis`를 실행하고 `backend/.env`에 `REDIS_HOST=localhost`(Docker로 띄운 백엔드는 `redis`)를 넣습니다. 서버가 여러 대인 운영에서는 반드시 켭니다.
 - 테스트에서는 Redis 중계 테스트(`RedisUserPushRelayIntegrationTest`)만 Redis 컨테이너를 따로 띄웁니다.
+
+### 관리자 지도 검증과 배포 점검
+
+[관리자 장소·사진 API 계약](../common_blueprint.md#511-관리자-지도-장소와-사진)과 [백엔드 ERD](../backend_blueprint.md#place)를 참고합니다. Java 21과 Docker Desktop이 필요합니다. 로컬 개발은 프로젝트 Compose의 PostGIS를 사용합니다. Compose 실행 전 대상 DB가 로컬 개발용인지 확인한 뒤 백엔드를 시작하면 Flyway가 적용됩니다. 배포 전에는 대상 환경의 적용 이력과 원격 버전을 대조합니다.
+
+DB 통합 검증은 개발 DB와 별도로 `@ServiceConnection`이 제공하는 PostgreSQL 16/PostGIS Testcontainers를 사용합니다. 실제 환경 파일이 없는 작업 디렉터리에서 DB·R2 환경변수를 전달하지 않고 실행합니다. 전체는 Gradle Wrapper의 `build`, 스키마 중심은 `test --tests '*PlaceHoursSchemaMigrationTest' --tests '*AdminMediaOwnershipMigrationTest'`입니다. 실제 관리자 로그인·인가·회원 상세 HTTP는 `test --tests '*AdminSessionHttpIntegrationTest'`로 검증합니다. 격리 Testcontainers는 테스트가 종료되면 정리됩니다. 사용자 개발 Compose는 평소 실행한 서비스만 `docker compose stop`으로 멈춥니다.
+
+관리자 API는 활성 관리자 세션과 CSRF가 필요합니다. 관리자 로그인은 `admins`의 BCrypt 해시를 사용합니다. 세션은 단일 서버 메모리에 유지되며 15분 유휴 만료, HttpOnly, SameSite=Lax, `/api/v1/admin` 쿠키 범위를 사용합니다. 운영은 `COOKIE_SECURE=true`를 유지합니다. 로그인 시도 제한은 인스턴스와 요청의 서버 관측 주소 기준입니다. 여러 인스턴스와 프록시의 운영 정책은 배포 전에 정합니다. 테스트 계정 생성은 승인된 격리 DB를 사용합니다. Mock의 화면 흐름은 [프론트 실행 가이드](../frontend/README.md#mock-api--실제-백엔드)를 참고합니다.
+
+R2는 위 환경변수의 이름을 사용합니다. 관리용 객체 키는 서버가 `admin-places/` 아래 생성합니다. 테스트 전용 버킷이나 접두어에 대한 승인 후 브라우저 Origin, PUT, `Content-Type`과 `If-None-Match`를 허용하는 CORS 구성을 검증합니다. PUT의 파일 크기는 서명에 포함되고 Confirm은 HEAD와 ETag 조건부 범위 GET으로 컨테이너 시그니처를 검사합니다. 전체 이미지 디코딩은 현재 범위 밖입니다. 가짜 저장소와 오프라인 서명으로 재현할 수 있는 검증과 실제 PUT·HEAD·GET·공개 URL·CORS를 별도로 기록합니다.
+
+배포 전 읽기 전용 집계 SQL은 위 절을 사용합니다. 이미 적용된 Flyway의 이름과 체크섬을 보존합니다. 사진 교체·제거와 장소 삭제는 기존 R2 바이트를 유지합니다. 미참조 객체의 수명과 정리 작업의 담당자는 운영 배포 전에 합의합니다.
+
+대상 환경 담당자는 승인된 읽기 전용 접속에서 아래 이력을 확인합니다. 최신 dev의 V28 다음에 영업시간 V29와 관리자 미디어 V30을 적용합니다. 예전 PR의 영업시간 V22 또는 관리자 미디어 V23을 이미 적용한 환경은 이력을 대조해 별도 전환 계획을 확정한 뒤 배포합니다.
+
+```sql
+SELECT installed_rank, version, description, checksum, success
+FROM flyway_schema_history
+WHERE version IN ('22', '23')
+ORDER BY installed_rank;
+```
 
 ## 인증 · 보안
 

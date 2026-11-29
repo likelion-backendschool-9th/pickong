@@ -46,10 +46,11 @@ pickong/
 
 | 대상 | 명령 | 주소 |
 | --- | --- | --- |
-| 프론트 + mock API | `cd frontend && npm install && npm run dev` | http://localhost:3000 (mock: 4000) |
+| 프론트 + mock API | `cd frontend && npm ci && npm run dev` | http://localhost:3000 (mock: 4000) |
 | 백엔드 | `cd backend && ./gradlew bootRun` | http://localhost:8080 |
 
-백엔드 API가 준비되기 전까지 프론트는 mock API로 동작합니다. 연결 방법은 [frontend/README.md](frontend/README.md)와 [backend/README.md](backend/README.md)에 있습니다.
+기본 프론트 모드는 Mock입니다. 관리자 지도는 Mock 또는 구현된 백엔드 경로만 연결하는 모드로 실행할 수 있습니다. 회원 지도 실제 GET은 격리 검증에만 켭니다. [프론트 실행](frontend/README.md#mock-api--실제-백엔드), [백엔드 검증과 배포](backend/README.md#관리자-지도-검증과-배포-점검), [관리자 지도 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 참고합니다.
+
 
 ## 필요한 도구
 

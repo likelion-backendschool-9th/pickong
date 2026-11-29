@@ -177,7 +177,7 @@ pickong/
 
 ### 5.8 사용자 제재·게시물 관리의 현재 API 계약 (2026-11-26)
 
-이 절은 저장소의 실제 구현과 이번 작업의 구현 방향을 기록합니다. **팀 전체 정책 합의·외부 API 명세 공유는 아직 미완료**이며, 관리자 로그인 전체 구현과 컬렉션 연동은 별도 범위입니다. 아래 경로 앞에는 모두 `/api/v1`이 붙습니다.
+이 절은 저장소의 실제 구현과 이번 작업의 구현 방향을 기록합니다. **팀 전체 정책 합의·외부 API 명세 공유는 아직 미완료**이며, 관리자 세션은 5.11을 따르고 컬렉션 연동은 별도 범위입니다. 아래 경로 앞에는 모두 `/api/v1`이 붙습니다.
 
 | 기능 | Method · 경로 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
@@ -282,6 +282,45 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 - `GET /conversations/{conversationId}/messages/{messageId}/image`: 로그인한 참여자가 그 메시지를 볼 수 있으면(대화 내역과 같은 기준) **302**로 서명된 저장소 주소(유효 10분)로 보냅니다. 응답에 `Cache-Control: private, max-age=540`을 붙여 같은 브라우저는 9분 동안 다시 묻지 않습니다. 볼 수 없으면 404 `CONVERSATION_NOT_FOUND` · `MESSAGE_NOT_FOUND`(있다는 것을 알리지 않음), 사진이 없는 메시지도 404 `MESSAGE_NOT_FOUND`입니다.
 - 브라우저는 `<img src>`로 이 주소를 그대로 엽니다. 같은 출처(`/api/*` rewrites, 5.1)라 쿠키가 실리고, 302 뒤의 저장소 주소는 이미지 요청이라 CORS가 필요 없습니다. **Next 이미지 최적화(`/_next/image`)를 거치면 안 됩니다**(서버가 쿠키 없이 가져와 401).
 - 대화방을 나간 사람은 새 서명 주소를 받을 수 없고, 이미 받은 서명 주소는 10분 안에 만료됩니다.
+
+### 5.11 관리자 지도 장소와 사진
+
+모든 경로에 `/api/v1`이 붙습니다. 성공 응답은 래퍼 없이 반환합니다. 조회는 활성 `ROLE_ADMIN`, 쓰기와 사진 발급·확인은 `SUPER_ADMIN` 또는 `OPERATOR`가 필요합니다. CS 관리자는 조회만 가능하며 쓰기에는 기존 CSRF가 필요합니다.
+
+| Method · 경로 | 요청 | 성공 |
+| --- | --- | --- |
+| `GET /admin/places` | 본문·페이지 파라미터 없음 | 200 `PlaceSummary[]`, 비어 있으면 `[]` |
+| `GET /admin/places/{placeId}` | 공개 UUID | 200 `PlaceDetail` |
+| `POST /admin/places` | `{name,address,category,lat,lng,businessHours?,hoursExceptions?,mediaId?}` | 201 `PlaceDetail` |
+| `PATCH /admin/places/{placeId}` | 수정할 필드만 | 200 `PlaceDetail` |
+| `DELETE /admin/places/{placeId}` | 본문 없음 | 204 |
+| `POST /admin/media/presigned` | `{contentType,sizeBytes}` | 201 `{mediaId,uploadUrl,uploadHeaders}` |
+| `POST /admin/media/{mediaId}/confirm` | 본문 없음 | 200 `{mediaId,url,contentType,sizeBytes}` |
+
+`PlaceSummary`는 `{id,name,address,category,sourceType,imageUrl}`입니다. ID는 UUID 문자열, 주소·카테고리·대표 사진 URL은 기존 데이터에서 null일 수 있습니다. 상세는 `visibility`, `lat`, `lng`, `businessHours`, `hoursExceptions`를 추가합니다. 빈 영업시간 배열은 `[]`입니다. 출처는 저장값 그대로 반환하며 알려지지 않은 출처도 조회합니다.
+
+등록은 이름·주소·허용 카테고리·위도·경도를 요구하고 서버가 SYSTEM·PUBLIC을 정합니다. 수정은 활성 PUBLIC SYSTEM만 가능하며 생략한 값은 유지됩니다. 시간 배열의 `[]`는 전체 제거, `null`은 400입니다. 명시적 `mediaId: null`은 사진 연결을 제거합니다. `mediaId`는 양의 BIGINT를 나타내는 문자열이고, 쓰기 본문의 `imageUrl`은 허용하지 않습니다. 삭제는 장소와 관련 행을 보존하고 활성 조회에서 제외합니다.
+
+정기 영업시간 원소는 `{dayOfWeek,openTime,closeTime,closed}`이며 일요일은 0입니다. 시간은 자정부터의 분이며 시작은 0~1439, 종료는 시작보다 크고 길이는 최대 1440분입니다. 정기 휴무는 `0,0,true`입니다. 날짜 예외는 `{exceptionDate,closed,openTime,closeTime,note}`이며 ISO 날짜를 사용합니다. 예외 휴무의 두 시간은 null입니다. 요일별·날짜별 각 한 행을 허용합니다.
+
+사진은 JPEG·PNG·WebP의 원본 바이트를 PUT합니다. 1바이트~10 MiB 범위의 크기로 발급받습니다. 발급이 반환한 `Content-Type`, `If-None-Match: *`를 PUT에 그대로 보냅니다. 헤더와 객체를 확인한 뒤 발급한 관리자만 새 연결에 사용할 수 있습니다. 한 사진을 둘 이상의 장소에 연결할 수 없습니다.
+
+공통 오류는 `{status,code,message}`입니다. 잘못된 입력·UUID는 400, 비인증은 401, 권한 또는 CSRF 실패는 403, 조회 범위 밖은 404 `PLACE_NOT_FOUND`, 비-SYSTEM 변경은 409 `PLACE_NOT_MANAGEABLE`, 이미 연결된 사진은 409 `PLACE_IMAGE_ALREADY_LINKED`입니다. 사진 미등록·형식 불일치는 400, 소유 경계 밖 사진은 404, 실패 상태 재확인은 409, 저장소 통신 실패는 503입니다.
+
+**관리자 세션**
+
+| Method · 경로 | 요청 | 성공 |
+| --- | --- | --- |
+| `GET /admin/auth/csrf` | 본문 없음 | 204, XSRF-TOKEN 쿠키 준비 |
+| `POST /admin/auth/login` | `{username,password}`, CSRF 필요 | 200 `{role,sessionKey}`, 관리자 세션 쿠키 |
+| `GET /admin/auth/me` | 유효한 관리자 세션 | 200 `{role,sessionKey}` |
+| `POST /admin/auth/logout` | 유효한 관리자 세션과 CSRF | 204, 서버 세션 무효화 |
+
+관리자 세션은 요청 경로가 `/api/v1/admin`인 HttpOnly 쿠키를 사용합니다. `sessionKey`는 클라이언트 캐시 구분값입니다. 익명 조회와 잘못된 로그인은 401, 회원의 관리자 조회와 CSRF 불일치는 403, 로그인 시도 제한은 429입니다.
+
+**회원 공개 상세**
+
+회원 `GET /places?bbox=서,남,동,북&category=&cluster=`는 클러스터와 활성 PUBLIC 장소 요약을 반환합니다. 로그인한 회원의 `GET /places/{placeId}`는 같은 공개 UUID에 대해 `PlaceDetail`의 필드와 본인의 `saved` boolean을 반환합니다. 비공개·삭제·미존재는 404입니다. 기록·소유자 관련 미지원 필드는 반환하지 않습니다. 기본 지도는 Mock을 사용하며 격리에서 지도 GET과 해당 핀 상세 GET을 함께 실제 연결합니다. 기존 회원 POST·검색을 유지합니다.
 
 ---
 

@@ -70,7 +70,7 @@ describe("목록·상세 변환", () => {
 
 describe("등록·수정 요청", () => {
   it("등록 요청에 서버가 정하는 필드를 넣지 않습니다", () => {
-    const input: AdminPlaceCreateInput = { ...form(), photo: { action: "set", imageUrl: "https://cdn.example/place.jpg" } };
+    const input: AdminPlaceCreateInput = { ...form(), photo: { action: "set", mediaId: "9223372036854775807" } };
     const body = toAdminPlaceCreateRequest(input);
     expect(body).toMatchObject({
       name: "성심당",
@@ -78,21 +78,26 @@ describe("등록·수정 요청", () => {
       category: "CAFE",
       lat: 36.3277,
       lng: 127.427,
-      imageUrl: "https://cdn.example/place.jpg",
+      mediaId: "9223372036854775807",
     });
     expect(body.hoursExceptions[0]).toMatchObject({ closed: true, openTime: null, closeTime: null, note: null });
     expect(body).not.toHaveProperty("sourceType");
     expect(body).not.toHaveProperty("visibility");
+    expect(body).not.toHaveProperty("imageUrl");
+    expect(toAdminPlaceCreateRequest(form())).not.toHaveProperty("mediaId");
   });
 
   it("수정에서 빼낸 필드와 사진 유지는 본문에 없고 영업시간 빈 배열은 제거입니다", () => {
     const kept = toAdminPlaceUpdateRequest(toAdminPlaceUpdateInput(form()));
     expect(kept).not.toHaveProperty("imageUrl");
+    expect(kept).not.toHaveProperty("mediaId");
     expect(kept).not.toHaveProperty("sourceType");
     expect(kept).not.toHaveProperty("description");
     expect(toAdminPlaceUpdateRequest({ businessHours: [] })).toEqual({ businessHours: [] });
     expect(toAdminPlaceUpdateRequest({ hoursExceptions: [] })).toEqual({ hoursExceptions: [] });
-    expect(toAdminPlaceUpdateRequest({ photo: { action: "delete" } })).toEqual({ imageUrl: null });
+    expect(toAdminPlaceUpdateRequest({ photo: { action: "delete" } })).toEqual({ mediaId: null });
+    expect(toAdminPlaceUpdateRequest({ location: { lat: 0 }, photo: { action: "set", mediaId: "9007199254740993" } }))
+      .toEqual({ lat: 0, mediaId: "9007199254740993" });
   });
 
   it("휴무 요일은 0분 자리 값으로 보내고 브라우저 주소는 거부합니다", () => {
@@ -100,6 +105,7 @@ describe("등록·수정 요청", () => {
       businessHours: [{ dayOfWeek: 0, closed: true, openTime: 540, closeTime: 100 }],
     });
     expect(body.businessHours).toEqual([{ dayOfWeek: 0, openTime: 0, closeTime: 0, closed: true }]);
-    expect(() => toAdminPlaceUpdateRequest({ photo: { action: "set", imageUrl: "blob:http://local/1" } })).toThrow(/브라우저 임시 주소/);
+    expect(() => toAdminPlaceUpdateRequest({ photo: { action: "set", mediaId: "blob:http://local/1" } })).toThrow(/미디어 ID/);
+    expect(() => toAdminPlaceUpdateRequest({ photo: { action: "set", mediaId: "9223372036854775808" } })).toThrow(/미디어 ID/);
   });
 });

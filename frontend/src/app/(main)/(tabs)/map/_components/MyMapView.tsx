@@ -2,12 +2,14 @@
 
 import { ChevronDown, ChevronUp, Info, Link2, LocateFixed, MapPinPlus } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   categoryLabel,
   formatHours,
+  isPublicMapPlace,
   isStackedCluster,
   usePlacesInBounds,
+  type MapPlace,
   type Place,
   type PlaceCategory,
   type PlaceCluster,
@@ -69,10 +71,12 @@ export function MyMapView({
   const toast = useToast();
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
   // 저장한 곳만 볼 때는 범위를 넘기지 않아 주변 장소를 조회하지 않습니다.
-  const { data: nearbyInBounds } = usePlacesInBounds(savedOnly ? null : bounds, category);
+  const nearbyQuery = usePlacesInBounds(savedOnly ? null : bounds, category, true);
+  const { data: nearbyInBounds, dataUpdatedAt } = nearbyQuery;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** 고른 주변 장소. 지도를 옮기거나 축소해 묶음에 들어가도 선택을 유지합니다. */
-  const [pickedPoi, setPickedPoi] = useState<Place | null>(null);
+  const [picked, setPicked] = useState<{ place: MapPlace; version: number } | null>(null);
+  const pickedPoi = picked && (!isPublicMapPlace(picked.place) || picked.version === dataUpdatedAt) ? picked.place : null;
   /** 목록으로 열어 둔 묶음 (확대해도 나뉘지 않는 묶음) */
   const [openCluster, setOpenCluster] = useState<PlaceCluster | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -194,7 +198,7 @@ export function MyMapView({
   /** 지도 빈 곳을 누르면 하단 장소 카드를 닫습니다. */
   const clearSelection = () => {
     setSelectedId(null);
-    setPickedPoi(null);
+    setPicked(null);
     setExpanded(false);
   };
 
@@ -215,17 +219,17 @@ export function MyMapView({
     setSelectedId(id);
     setExpanded(false);
     const poi = pois.find((p) => POI + p.id === id) ?? null;
-    setPickedPoi(poi);
+    setPicked(poi ? { place: poi, version: dataUpdatedAt } : null);
     const place = poi ?? saved.find((s) => s.id === id)?.place;
     if (place) setMapFocus({ key: `tap:${id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
 
   /** 묶음 목록에서 장소를 고릅니다. 저장한 장소면 그 핀을 선택합니다. */
-  const selectFromCluster = (place: Place) => {
+  const selectFromCluster = (place: MapPlace) => {
     const mine = saved.find((s) => s.place.id === place.id);
     setOpenCluster(null);
     setSelectedId(mine ? mine.id : POI + place.id);
-    setPickedPoi(mine ? null : place);
+    setPicked(mine ? null : { place, version: dataUpdatedAt });
     setExpanded(false);
     setMapFocus({ key: `tap:${place.id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
@@ -297,6 +301,12 @@ export function MyMapView({
         userLocation={userLocation}
         caption={undefined}
       >
+        {!savedOnly && nearbyQuery.isError && (
+          <div role="alert" className="absolute inset-x-12 top-3 z-10 flex items-center justify-between gap-2 rounded-card bg-bg px-3 py-2 text-[12px] text-ink-sub">
+            주변 장소를 불러오지 못했어요.
+            <button type="button" className="font-medium text-primary-deep" onClick={() => void nearbyQuery.refetch()}>다시 시도</button>
+          </div>
+        )}
         {gpsBootError && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-map-land/95 px-6 text-center">
             <p className="text-[13px] text-ink-sub">{gpsBootError}</p>
@@ -352,18 +362,23 @@ export function MyMapView({
           place={selectedPoi}
           expanded={expanded}
           onToggle={() => setExpanded((v) => !v)}
-          action={<SavePlaceButton place={selectedPoi} source={{ type: "SEARCH", refId: null, label: "내 지도에서 발견" }} />}
+          action={!isPublicMapPlace(selectedPoi) && <SavePlaceButton place={selectedPoi} source={{ type: "SEARCH", refId: null, label: "내 지도에서 발견" }} />}
         >
-          <p className="text-[12px] text-ink-sub">영업 {formatHours(selectedPoi.businessHours)}</p>
-          <Link href={routes.place(selectedPoi.id)} className="mt-2 block py-1 text-center text-[13px] font-bold text-primary-deep">
-            장소 상세 보기 →
-          </Link>
+          {isPublicMapPlace(selectedPoi) ? (
+            <Link href={`${routes.place(selectedPoi.id)}?_map=member`} className="mt-2 block py-1 text-center text-[13px] font-bold text-primary-deep">장소 상세 보기 →</Link>
+          ) : (
+            <>
+              <p className="text-[12px] text-ink-sub">영업 {formatHours(selectedPoi.businessHours)}</p>
+              <Link href={routes.place(selectedPoi.id)} className="mt-2 block py-1 text-center text-[13px] font-bold text-primary-deep">장소 상세 보기 →</Link>
+            </>
+          )}
         </PlaceCard>
       )}
 
       <PlaceClusterSheet
         cluster={openCluster}
         category={category}
+        memberMap
         onClose={() => setOpenCluster(null)}
         onSelect={selectFromCluster}
       />
@@ -394,7 +409,7 @@ function PlaceCard({
   action,
   children,
 }: {
-  place: Place;
+  place: MapPlace;
   expanded: boolean;
   onToggle: () => void;
   badge?: ReactNode;
@@ -405,14 +420,14 @@ function PlaceCard({
     <div className="absolute inset-x-3 bottom-3 z-10 rounded-card bg-bg p-3 shadow-[0_2px_16px_rgba(0,0,0,0.12)]">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onToggle} aria-expanded={expanded} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-          <Thumb src={place.imageUrl} alt="" className="size-14" />
+          {!isPublicMapPlace(place) && <Thumb src={place.imageUrl} alt="" className="size-14" />}
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5">
               <span className="truncate text-[15px] font-bold">{place.name}</span>
               {badge}
             </span>
             <span className="block truncate text-[12px] text-ink-sub">
-              {place.region} · {categoryLabel(place.category)}
+              {[isPublicMapPlace(place) ? place.address : place.region, categoryLabel(place.category)].filter(Boolean).join(" · ")}
             </span>
           </span>
           <span className="sr-only">{expanded ? "접기" : "펼치기"}</span>

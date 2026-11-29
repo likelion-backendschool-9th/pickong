@@ -47,8 +47,33 @@ export interface PlaceCluster {
 
 /** 지도 범위 조회 결과: 혼자 있는 장소와 묶음 */
 export interface PlacesInBounds {
-  places: Place[];
+  places: MapPlace[];
   clusters: PlaceCluster[];
+}
+
+/** 공개 지도 GET은 회원별 저장·방문이나 상세 정보를 제공하지 않습니다. */
+export interface PublicMapPlace {
+  publicSummary: true;
+  id: string;
+  name: string;
+  address: string | null;
+  location: LatLng;
+  category: string | null;
+  sourceType: string;
+}
+
+export interface PublicPlaceDetail extends Omit<PublicMapPlace, "publicSummary"> {
+  imageUrl: string | null;
+  visibility: "PUBLIC";
+  saved: boolean;
+  businessHours: { dayOfWeek: number; openTime: number; closeTime: number; closed: boolean }[];
+  hoursExceptions: { exceptionDate: string; openTime: number | null; closeTime: number | null; closed: boolean; note: string | null }[];
+}
+
+export type MapPlace = Place | PublicMapPlace;
+
+export function isPublicMapPlace(place: MapPlace): place is PublicMapPlace {
+  return "publicSummary" in place;
 }
 
 export type VisitStatus = "WANT_TO_GO" | "VISITED";

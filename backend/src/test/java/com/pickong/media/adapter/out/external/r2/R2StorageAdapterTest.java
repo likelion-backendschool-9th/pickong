@@ -1,16 +1,25 @@
 package com.pickong.media.adapter.out.external.r2;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.pickong.media.adapter.out.external.r2.R2Properties.Store;
 import com.pickong.media.application.port.out.ObjectStoragePort.DownloadUrl;
 import com.pickong.media.application.port.out.ObjectStoragePort.UploadUrl;
 import com.pickong.media.domain.vo.MediaPurpose;
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
 /**
  * Presigned URL 형식만 확인함. 서명은 R2에 접속하지 않고 계산하므로 가짜 키로도 만들어짐
@@ -50,6 +59,42 @@ class R2StorageAdapterTest {
                 Map.entry("Content-Type", "image/jpeg"), Map.entry("If-None-Match", "*"));
         // 비밀키는 주소에 들어가지 않음 (Access Key만 Credential에 들어감)
         assertThat(url.toString()).doesNotContain("test-secret-key");
+    }
+
+    @Test
+    void administratorPutSignsAnExactLengthAndTheCreateOnlyConditionOffline() {
+        var upload = adapter.createUploadUrl(MediaPurpose.ADMIN_PLACE_IMAGE, "admin-places/fixture.png", "image/png", 128);
+        URI url = URI.create(upload.url());
+        String signedHeaders = url.getQuery().split("X-Amz-SignedHeaders=")[1].split("&")[0];
+        assertThat(url.getPath()).endsWith("/admin-places/fixture.png");
+        assertThat(signedHeaders.split(";")).contains("content-length", "content-type", "if-none-match");
+        assertThat(upload.headers()).containsEntry("If-None-Match", "*").containsEntry("Content-Type", "image/png");
+        var response = new com.pickong.media.adapter.in.web.AdminMediaController.PresignedResponse(
+                "1", upload.url(), upload.headers());
+        assertThat(response.toString()).isEqualTo("PresignedResponse[mediaId=1]");
+    }
+
+    @Test
+    void readsOnlyTheRequestedVersionAndByteRange() {
+        byte[] bytes = {1, 2, 3, 4};
+        S3Client storage = mock(S3Client.class);
+        when(storage.getObject(org.mockito.ArgumentMatchers.<Consumer<GetObjectRequest.Builder>>any())).thenAnswer(call -> {
+            Consumer<GetObjectRequest.Builder> configure = call.getArgument(0);
+            var builder = GetObjectRequest.builder();
+            configure.accept(builder);
+            var request = builder.build();
+            assertThat(request.bucket()).isEqualTo(properties.store(MediaPurpose.FEED).bucket());
+            assertThat(request.key()).isEqualTo("admin-places/fixture.png");
+            assertThat(request.range()).isEqualTo("bytes=10-13");
+            assertThat(request.ifMatch()).isEqualTo("\"etag\"");
+            return new ResponseInputStream<>(GetObjectResponse.builder().contentRange("bytes 10-13/128")
+                    .contentLength(4L).eTag("\"etag\"").build(), new ByteArrayInputStream(bytes));
+        });
+        var bounded = new R2StorageAdapter(storage, config.r2Presigner(properties), properties);
+        assertThat(bounded.readRange(MediaPurpose.ADMIN_PLACE_IMAGE, "admin-places/fixture.png", "\"etag\"", 10, 4)).hasValueSatisfying(
+                actual -> assertThat(actual).containsExactly(bytes));
+        assertThatThrownBy(() -> bounded.readRange(MediaPurpose.ADMIN_PLACE_IMAGE, "admin-places/fixture.png", "\"etag\"", 10, 65))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

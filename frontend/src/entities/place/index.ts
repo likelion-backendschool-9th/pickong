@@ -1,5 +1,8 @@
 export type {
   BusinessHours,
+  MapPlace,
+  PublicMapPlace,
+  PublicPlaceDetail,
   Place,
   PlaceCategory,
   PlaceCluster,
@@ -10,6 +13,7 @@ export type {
   SaveResult,
   VisitStatus,
 } from "./model";
+export { isPublicMapPlace } from "./model";
 export type { PlaceDto } from "./api/dto";
 export { toPlace } from "./api/mapper";
 export { ALL_CATEGORIES, CATEGORY_LABEL, FILTER_CATEGORIES, categoryLabel } from "./categories";
@@ -30,6 +34,7 @@ export {
   useDeleteSavedPlaces,
   useMapCategories,
   usePlaceDetail,
+  usePublicPlaceDetail,
   usePlacesInBounds,
   usePlacesInCluster,
   usePlaceSearch,

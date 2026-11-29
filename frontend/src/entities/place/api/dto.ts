@@ -24,8 +24,13 @@ export interface PlaceClusterDto {
 }
 
 export interface PlacesInBoundsDto {
-  places: PlaceDto[];
+  places: (PlaceDto | PublicMapPlaceDto)[];
   clusters: PlaceClusterDto[];
+}
+
+export interface PublicMapPlaceDto extends Pick<PlaceDto, "id" | "name" | "address" | "lat" | "lng"> {
+  category: string | null;
+  sourceType: string;
 }
 
 export interface SavedPlaceDto {
@@ -46,3 +51,6 @@ export interface PlaceDetailDto {
   visits: { planId: string; title: string; date: string }[];
   isOwner?: boolean;
 }
+import type { PublicPlaceDetail } from "../model";
+
+export type PublicPlaceDetailDto = Omit<PublicPlaceDetail, "location"> & { lat: number; lng: number };

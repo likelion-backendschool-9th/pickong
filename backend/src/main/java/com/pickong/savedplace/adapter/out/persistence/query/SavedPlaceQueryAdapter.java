@@ -66,6 +66,16 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
         return jdbc.query(SELECT_MINE + " AND s.id IN (:ids)" + ORDER, params, (rs, rowNum) -> toResult(rs));
     }
 
+    @Override
+    public boolean existsByUserAndPlace(long userId, UUID placeId) {
+        var params = new MapSqlParameterSource("userId", userId).addValue("placeId", placeId);
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM saved_places s JOIN places p ON p.id = s.place_id
+                               WHERE s.user_id = :userId AND p.public_id = :placeId AND p.deleted_at IS NULL
+                                 AND (p.visibility = 'PUBLIC' OR p.owner_id = s.user_id))
+                """, params, Boolean.class));
+    }
+
     private static SavedPlaceResult toResult(ResultSet rs) throws SQLException {
         String source = rs.getString("saved_source");
         return new SavedPlaceResult(

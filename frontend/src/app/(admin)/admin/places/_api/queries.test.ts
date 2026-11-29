@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryObserver, type MutationOptions } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminPlaceCreateInput } from "../_lib/models";
+import { placeKeys } from "@/entities/place";
 import { adminPlaceApi } from "./adminPlaceApi";
 import { adminPlaceKeys, useCreateAdminPlace, useDeleteAdminPlace, useUpdateAdminPlace } from "./queries";
 
@@ -46,6 +47,9 @@ beforeEach(() => {
   captured.client.setQueryData(adminPlaceKeys.detail(id), { id, name: "이전" });
   captured.client.setQueryData(["admin", "reports", "PENDING"], ["신고"]);
   captured.client.setQueryData(["places"], ["회원 장소"]);
+  captured.client.setQueryData(placeKeys.inBounds("bbox", null, true), { places: [] });
+  captured.client.setQueryData(placeKeys.inCluster("cluster", null, true), []);
+  captured.client.setQueryData(placeKeys.saved(), []);
   vi.stubGlobal("document", { cookie: "XSRF-TOKEN=valid-csrf" });
 });
 afterEach(() => { captured.client?.clear(); vi.unstubAllGlobals(); });
@@ -70,9 +74,12 @@ describe.each(cases)("%s", (name, component, input, status, result) => {
     expect(captured.client?.getQueryState(adminPlaceKeys.list())?.isInvalidated).toBe(true);
     expect(captured.client?.getQueryState(["admin", "reports", "PENDING"])?.isInvalidated).toBe(false);
     expect(captured.client?.getQueryState(["places"])?.isInvalidated).toBe(false);
+    expect(captured.client?.getQueryState(placeKeys.inBounds("bbox", null, true))?.isInvalidated).toBe(true);
+    expect(captured.client?.getQueryState(placeKeys.inCluster("cluster", null, true))?.isInvalidated).toBe(true);
+    expect(captured.client?.getQueryState(placeKeys.saved())?.isInvalidated).toBe(false);
     if (name === "수정") expect(captured.client?.getQueryData(adminPlaceKeys.detail(id))).toMatchObject({ name: "성심당" });
     if (name === "삭제") expect(captured.client?.getQueryData(adminPlaceKeys.detail(id))).toBeUndefined();
-    if (name === "등록") expect(captured.client?.getQueryData(adminPlaceKeys.detail(id))).toEqual({ id, name: "이전" });
+    if (name === "등록") expect(captured.client?.getQueryData(adminPlaceKeys.detail(id))).toMatchObject({ id, name: "성심당" });
   });
 
   it("실패하면 성공으로 보이지 않고 캐시를 지우지 않습니다", async () => {

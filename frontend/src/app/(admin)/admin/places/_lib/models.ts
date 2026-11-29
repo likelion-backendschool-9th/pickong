@@ -11,13 +11,22 @@ export type AdminPlaceSourceType = (typeof ADMIN_PLACE_SOURCE_TYPES)[number];
 
 /**
  * 회원 업로드 MediaFile.MAX_SIZE_BYTES와 같은 상한입니다.
- * 관리자 전용 저장소 정책은 아직 없고, 이 값은 파일 선택 검증에만 씁니다.
+ * 관리자 업로드도 같은 상한을 적용합니다.
  */
 export const ADMIN_PLACE_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 
 export const ADMIN_PLACE_PHOTO_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 
 export type AdminPlacePhotoMimeType = (typeof ADMIN_PLACE_PHOTO_MIME_TYPES)[number];
+
+export function isMockAdminPlaceMediaId(value: string) {
+  return /^mock-[0-9a-f-]{36}$/.test(value);
+}
+
+export function isAdminPlaceMediaId(value: string) {
+  return (/^[1-9][0-9]{0,18}$/.test(value) && (value.length < 19 || value <= "9223372036854775807"))
+    || isMockAdminPlaceMediaId(value);
+}
 
 /** 요일별 영업 한 구간. 휴무가 아니면 시작·종료가 있고, 휴무면 시간은 영업으로 해석하지 않습니다. */
 export interface AdminPlaceBusinessHours {
@@ -82,15 +91,15 @@ export interface AdminPlaceFormValues {
 /**
  * 사진 저장 요청에 실리는 값.
  * File과 blob URL은 여기 넣지 않습니다. 파일을 고른 상태는 AdminPlacePhotoDraft입니다.
- * keep은 요청에서 필드를 빼고, delete는 null, set은 이미 저장된 주소입니다.
+ * keep은 요청에서 필드를 빼고, delete는 null, set은 확인 완료 미디어 ID입니다.
  */
 export type AdminPlacePhotoChange =
   | { action: "keep" }
   | { action: "delete" }
-  | { action: "set"; imageUrl: string };
+  | { action: "set"; mediaId: string };
 
 export interface AdminPlaceCreateInput extends AdminPlaceFormValues {
-  photo?: { action: "set"; imageUrl: string };
+  photo?: Extract<AdminPlacePhotoChange, { action: "set" }>;
 }
 
 /** 필드가 없으면 서버 값을 유지합니다. 빈 영업시간 배열은 전체 제거입니다. */
@@ -98,7 +107,7 @@ export interface AdminPlaceUpdateInput {
   name?: string;
   address?: string;
   category?: string;
-  location?: LatLng | null;
+  location?: Partial<LatLng> | null;
   businessHours?: AdminPlaceHourInput[];
   hoursExceptions?: AdminPlaceExceptionInput[];
   photo?: AdminPlacePhotoChange;

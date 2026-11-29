@@ -6,6 +6,7 @@ import { ApiError } from "@/shared/api/errors";
 import { ToastProvider } from "@/shared/ui/Toast";
 import type { AdminPlaceSummary } from "../_lib/models";
 import { AdminPlacesScreen, leaveAdminPlaces } from "./AdminPlacesScreen";
+import { AdminPlaceAccessProvider } from "../_lib/writeAccess";
 
 const state = vi.hoisted(() => ({
   search: "",
@@ -44,9 +45,12 @@ const places = [
   place({ id: "j", name: "출처를 알 수 없는 장소", address: "서울 중구", category: "PHOTO_SPOT", sourceType: "KAKAO" }),
 ];
 
-function render() {
+function render(role = "OPERATOR") {
   const client = new QueryClient();
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(ToastProvider, null, createElement(AdminPlacesScreen))));
+  const screen = createElement(AdminPlaceAccessProvider, {
+    access: { kind: "admin", role, sessionKey: "test-session" },
+  }, createElement(AdminPlacesScreen));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(ToastProvider, null, screen)));
 }
 
 beforeEach(() => {
@@ -58,6 +62,13 @@ beforeEach(() => {
 });
 
 describe("관리자 장소 목록 화면", () => {
+  it("CS에게 등록·수정·삭제를 표시하지 않습니다", () => {
+    const html = render("CS");
+    expect(html).toContain("찜콩 카페");
+    expect(html).not.toContain("장소 추가");
+    expect(html).not.toContain("mode=edit");
+    expect(html).not.toContain(">삭제<");
+  });
   it("조회한 장소를 출처와 관리 상태와 함께 보여 주고 상세와 수정으로 이동한다", () => {
     const html = render();
     expect(html).toContain("찜콩 카페");

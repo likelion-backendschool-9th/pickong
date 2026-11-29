@@ -19,7 +19,8 @@ import type {
   AdminPlaceSummary,
   AdminPlaceUpdateInput,
 } from "../_lib/models";
-import { isStoredImageUrl, normalizeAdminPlaceText } from "../_lib/validation";
+import { normalizeAdminPlaceText } from "../_lib/validation";
+import { isAdminPlaceMediaId } from "../_lib/models";
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -102,13 +103,6 @@ export function toAdminPlaceFormValues(place: AdminPlaceDetail): AdminPlaceFormV
   };
 }
 
-function storedImageUrl(url: string): string {
-  if (!isStoredImageUrl(url)) {
-    throw new Error("브라우저 임시 주소는 장소 저장 요청에 넣을 수 없습니다.");
-  }
-  return url;
-}
-
 /** 휴무 행의 open_time·close_time은 NOT NULL이라 0을 넣습니다. 이 0은 영업 구간이 아닙니다. */
 function toHoursDto(row: AdminPlaceHourInput): AdminPlaceBusinessHoursDto {
   if (row.closed) {
@@ -139,14 +133,9 @@ function toExceptionDto(row: AdminPlaceExceptionInput): AdminPlaceHoursException
   };
 }
 
-function applyPhoto(body: { imageUrl?: string | null }, photo: AdminPlacePhotoChange | undefined, allowDelete: boolean) {
-  if (!photo || photo.action === "keep") return;
-  if (photo.action === "delete") {
-    if (!allowDelete) return;
-    body.imageUrl = null;
-    return;
-  }
-  body.imageUrl = storedImageUrl(photo.imageUrl);
+function mediaId(value: string) {
+  if (!isAdminPlaceMediaId(value)) throw new Error("확인된 사진의 미디어 ID가 필요합니다.");
+  return value;
 }
 
 export function toAdminPlaceCreateRequest(input: AdminPlaceCreateInput): AdminPlaceCreateRequestDto {
@@ -160,7 +149,7 @@ export function toAdminPlaceCreateRequest(input: AdminPlaceCreateInput): AdminPl
     businessHours: input.businessHours.map(toHoursDto),
     hoursExceptions: input.hoursExceptions.map(toExceptionDto),
   };
-  applyPhoto(body, input.photo, false);
+  if (input.photo?.action === "set") body.mediaId = mediaId(input.photo.mediaId);
   return body;
 }
 
@@ -182,11 +171,12 @@ export function toAdminPlaceUpdateRequest(input: AdminPlaceUpdateInput): AdminPl
   if (input.address !== undefined) body.address = normalizeAdminPlaceText(input.address);
   if (input.category !== undefined) body.category = input.category.trim();
   if (input.location) {
-    body.lat = input.location.lat;
-    body.lng = input.location.lng;
+    if (input.location.lat !== undefined) body.lat = input.location.lat;
+    if (input.location.lng !== undefined) body.lng = input.location.lng;
   }
   if (input.businessHours !== undefined) body.businessHours = input.businessHours.map(toHoursDto);
   if (input.hoursExceptions !== undefined) body.hoursExceptions = input.hoursExceptions.map(toExceptionDto);
-  applyPhoto(body, input.photo, true);
+  if (input.photo?.action === "delete") body.mediaId = null;
+  if (input.photo?.action === "set") body.mediaId = mediaId(input.photo.mediaId);
   return body;
 }

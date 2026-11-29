@@ -6,6 +6,7 @@ import { ApiError } from "@/shared/api/errors";
 import { ToastProvider } from "@/shared/ui/Toast";
 import type { AdminPlaceDetail } from "../_lib/models";
 import { AdminPlaceDetailScreen } from "./AdminPlaceDetailScreen";
+import { AdminPlaceAccessProvider } from "../_lib/writeAccess";
 
 const state = vi.hoisted(() => ({
   search: "",
@@ -46,12 +47,25 @@ function detail(patch: Partial<AdminPlaceDetail> & Pick<AdminPlaceDetail, "id" |
   };
 }
 
-function render(placeId = "a") {
+function render(placeId = "a", role = "OPERATOR") {
   const client = new QueryClient();
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(ToastProvider, null, createElement(AdminPlaceDetailScreen, { placeId }))));
+  const screen = createElement(AdminPlaceAccessProvider, {
+    access: { kind: "admin", role, sessionKey: "test-session" },
+  }, createElement(AdminPlaceDetailScreen, { placeId }));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(ToastProvider, null, screen)));
 }
 
 describe("관리자 장소 상세 화면", () => {
+  it("CS의 직접 수정 주소도 조회 화면만 엽니다", () => {
+    state.search = "mode=edit";
+    state.pending = false;
+    state.error = null;
+    state.place = detail({ id: "a", sourceType: "SYSTEM" });
+    const html = render("a", "CS");
+    expect(html).toContain("찜콩 카페");
+    expect(html).not.toContain('id="admin-place-name"');
+    expect(html).not.toContain(">삭제<");
+  });
   it("시스템 장소의 영업시간과 수정 삭제를 보여 준다", () => {
     state.search = "";
     state.pending = false;
