@@ -24,7 +24,9 @@ export const postApi = {
   feedPlaces: async (tab: FeedTab, region?: string) =>
     (await http.get<FeedPlaceDto[]>("/feeds/places", { query: region ? { tab, region } : { tab } })).map(toFeedPlace),
   get: async (id: string) => toPost(await http.get<PostDto>(`/feeds/${id}`)),
-  byUser: async (username: string) => (await http.get<PostDto[]>(`/users/${username}/feeds`)).map(toPost),
+  /** 프로필 게시물 탭. 백엔드는 커서 페이지(limit 필수, 최대 50)라 최근 50개를 한 번에 받음 (그리드 무한 스크롤은 후속) */
+  byUser: async (username: string) =>
+    (await http.get<FeedPageDto>(`/users/${username}/feeds`, { query: { limit: "50" } })).feeds.map(toPost),
   /** 방문 지도: 이 사용자의 게시물에 연결된 장소 */
   placesByUser: async (username: string) =>
     (await http.get<FeedPlaceDto[]>(`/users/${username}/places`)).map(toFeedPlace),

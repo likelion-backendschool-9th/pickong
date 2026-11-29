@@ -99,10 +99,12 @@ export const userRoutes: Route[] = [
     path: "/api/v1/users/:username/feeds",
     handler: ({ params }) => {
       const user = userOr404(params.username);
-      return db.posts
+      // 백엔드 FeedPageResponse와 같은 커서 페이지 모양 (mock은 한 번에 다 줌)
+      const feeds = db.posts
         .filter((p) => p.authorId === user.id && canView(p.authorId, p.visibility))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map(postDto);
+      return { feeds, nextCursor: null, hasNext: false };
     },
   },
   {
