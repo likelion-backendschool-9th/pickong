@@ -115,7 +115,10 @@ function install(qc: QueryClient) {
   const offErrors = realtime.subscribe(ERRORS, (body) => handleError(body as StompErrorDto));
   const offConnected = realtime.onConnected(() => void resync(qc));
   const onVisible = () => {
-    if (document.visibilityState === "visible") void resync(qc);
+    if (document.visibilityState !== "visible") return;
+    // 401 · 403으로 연결이 멈춘 뒤 다시 돌아왔다면 다시 연결합니다 (연결되면 onConnected가 다시 맞춤)
+    realtime.wake();
+    void resync(qc);
   };
   document.addEventListener("visibilitychange", onVisible);
   uninstall = () => {
