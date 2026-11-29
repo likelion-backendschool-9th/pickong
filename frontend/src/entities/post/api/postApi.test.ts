@@ -31,6 +31,11 @@ describe("postApi.comments", () => {
   beforeEach(() => {
     pages.clear();
     vi.mocked(http.get).mockClear();
+    vi.mocked(http.get).mockImplementation((async (path: string, options?: { query?: Record<string, string | undefined> }) => {
+      const key = `${path}?cursor=${options?.query?.cursor ?? ""}`;
+      if (!pages.has(key)) throw new Error(`예상하지 못한 요청: ${key}`);
+      return pages.get(key);
+    }) as never);
   });
 
   it("최상위 댓글 페이지를 끝까지 따라가고, 답글이 있는 댓글만 답글을 불러 평평하게 합친다", async () => {
@@ -53,6 +58,35 @@ describe("postApi.comments", () => {
     expect(vi.mocked(http.get).mock.calls.map(([path]) => path)).not.toContain("/feeds/12/comments/2/replies");
     // 답글이 남아 있는 삭제된 댓글은 '삭제됨'으로 남고 작성자는 게시물과 같은 요약
     expect(result.find((c) => c.id === "3")).toMatchObject({ deleted: true, content: null, author: { username: "jimin", region: "" } });
+  });
+
+  it("정렬을 최상위 댓글 요청에 붙이고, 기본은 oldest", async () => {
+    pages.set("/feeds/12/comments?cursor=", { comments: [], nextCursor: null, hasNext: false });
+
+    await postApi.comments("12");
+    await postApi.comments("12", "newest");
+
+    const sorts = vi.mocked(http.get).mock.calls.map(([, options]) => (options as { query: { sort?: string } }).query.sort);
+    expect(sorts).toEqual(["oldest", "newest"]);
+  });
+
+  it("답글 요청은 한 번에 5개까지만 동시에 보낸다", async () => {
+    const roots = Array.from({ length: 12 }, (_, i) => comment(String(i + 1), null, 1));
+    pages.set("/feeds/12/comments?cursor=", { comments: roots, nextCursor: null, hasNext: false });
+    let running = 0;
+    let peak = 0;
+    vi.mocked(http.get).mockImplementation(async (path: string) => {
+      if (path === "/feeds/12/comments") return pages.get("/feeds/12/comments?cursor=");
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running -= 1;
+      return { comments: [], nextCursor: null, hasNext: false };
+    });
+
+    await postApi.comments("12");
+
+    expect(peak).toBe(5);
   });
 
   it("댓글이 없으면 답글 요청 없이 빈 배열", async () => {
