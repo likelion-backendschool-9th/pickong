@@ -4,7 +4,7 @@ import { latestServerMessage, mergeMessages } from "../messageList";
 import type { Conversation, Message, MessageAttachment, MessageThread, OutgoingAttachment } from "../model";
 import { conversationApi } from "./conversationApi";
 import { conversationKeys } from "./keys";
-import { sendMessage, type SendInput } from "./realtime";
+import { photoGone, photoToRetry, sendMessage, type SendInput } from "./realtime";
 
 export { conversationKeys };
 
@@ -93,19 +93,19 @@ export function useSendMessage(id: string) {
   const qc = useQueryClient();
   return {
     send: (input: SendInput) => sendMessage(qc, id, input),
-    retry: (message: Message) =>
-      sendMessage(
-        qc,
-        id,
-        { text: message.text, attachment: toOutgoing(message.attachment), preview: message.attachment },
-        message.clientMessageId,
-      ),
+    retry: (message: Message) => {
+      const attachment = toOutgoing(message);
+      // 사진 파일이 없으면(새로고침 뒤) 사진 없이 보내지 않고 다시 고르게 합니다
+      if (message.attachment?.type === "IMAGE" && !attachment) return Promise.reject(photoGone());
+      return sendMessage(qc, id, { text: message.text, attachment, preview: message.attachment }, message.clientMessageId);
+    },
   };
 }
 
-/** 다시 보낼 때 말풍선의 첨부를 보낼 형식으로 되돌립니다. 게시물 공유는 입력창에서 만들지 않으므로 없음 */
-function toOutgoing(attachment: MessageAttachment | null): OutgoingAttachment | null {
-  if (attachment?.type === "IMAGE") return { type: "IMAGE", url: attachment.url };
+/** 다시 보낼 때 말풍선의 첨부를 보낼 형식으로 되돌립니다. 사진은 보내던 파일(이미 올렸으면 그 사진). 게시물 공유는 입력창에서 만들지 않으므로 없음 */
+function toOutgoing(message: Message): OutgoingAttachment | null {
+  const attachment: MessageAttachment | null = message.attachment;
+  if (attachment?.type === "IMAGE") return photoToRetry(message.clientMessageId);
   if (attachment?.type === "PLACE" && attachment.place) return { type: "PLACE", placeId: attachment.place.id };
   return null;
 }

@@ -2,7 +2,9 @@
 
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { uploadPhoto } from "@/entities/media";
 import { ApiError } from "@/shared/api/errors";
+import { prepareImage } from "@/shared/lib/image";
 import { realtime } from "@/shared/realtime/connection";
 import { latestServerMessage, markFailed, markSending, mergeMessages, pendingId, upsertMessage } from "../messageList";
 import type { Conversation, Message, MessageAttachment, MessageThread, OutgoingAttachment } from "../model";
@@ -150,16 +152,52 @@ export function useConversationRealtime() {
 
 export interface SendInput {
   text: string;
-  /** 서버로 보내는 첨부 (지금 백엔드는 받지 않아 ATTACHMENT_NOT_SUPPORTED로 거절) */
+  /** 서버로 보내는 첨부. 사진은 고른 파일(보낼 때 줄이고 올림), 장소는 id (장소는 아직 ATTACHMENT_NOT_SUPPORTED) */
   attachment?: OutgoingAttachment | null;
-  /** 보내는 중 말풍선에 보여 줄 첨부 */
+  /** 보내는 중 말풍선에 보여 줄 첨부 (사진은 브라우저 임시 주소) */
   preview?: MessageAttachment | null;
 }
 
 /**
- * 메시지를 보냅니다. 보내는 중 말풍선을 먼저 넣고, 서버 확인이 오면 저장된 메시지를 돌려줍니다.
- * 실패(서버 오류 · 시간 초과 · 연결 없음)하면 말풍선을 '실패'로 바꾸고 ApiError로 거절합니다.
- * 다시 보낼 때는 같은 clientMessageId를 넘깁니다(서버가 두 번 저장하지 않음).
+ * 보내는 중인 사진 (clientMessageId → 고른 파일 · 올린 사진 id · 미리보기 주소).
+ * 다시 보낼 때 이미 올린 사진은 다시 올리지 않습니다(업로드 주소는 한 번만 쓸 수 있고, 저장소에 쓰지 않는 파일이 남음).
+ * 확정되면 지우고 미리보기 주소를 해제합니다.
+ */
+const outgoingPhotos = new Map<string, { file: Blob; mediaId: number | null; previewUrl: string | null }>();
+
+/** 실패한 사진 메시지를 다시 보낼 첨부. 새로고침 등으로 파일이 없으면 null(사진을 다시 골라야 함) */
+export function photoToRetry(clientMessageId: string | undefined): OutgoingAttachment | null {
+  const photo = clientMessageId ? outgoingPhotos.get(clientMessageId) : undefined;
+  return photo ? { type: "IMAGE", file: photo.file } : null;
+}
+
+/** 다시 보낼 사진 파일이 없을 때 (새로고침 뒤 등) */
+export const photoGone = () => new ApiError(0, "PHOTO_GONE", "사진을 다시 골라 보내 주세요.");
+
+/** 보낼 첨부를 STOMP 형식으로: 사진은 줄이고(EXIF 제거) 채팅용으로 올린 뒤 mediaId */
+async function toSendAttachment(clientMessageId: string, attachment: OutgoingAttachment | null | undefined, preview: string | null) {
+  if (!attachment) return null;
+  if (attachment.type === "PLACE") return { type: "PLACE", placeId: attachment.placeId };
+  const photo = outgoingPhotos.get(clientMessageId) ?? { file: attachment.file, mediaId: null, previewUrl: preview };
+  outgoingPhotos.set(clientMessageId, photo);
+  if (photo.mediaId === null) {
+    photo.mediaId = (await uploadPhoto(await prepareImage(photo.file), "MESSAGE")).mediaId;
+  }
+  return { type: "IMAGE", mediaId: String(photo.mediaId) };
+}
+
+function forgetPhoto(clientMessageId: string) {
+  const photo = outgoingPhotos.get(clientMessageId);
+  if (!photo) return;
+  outgoingPhotos.delete(clientMessageId);
+  if (photo.previewUrl?.startsWith("blob:")) URL.revokeObjectURL(photo.previewUrl);
+}
+
+/**
+ * 메시지를 보냅니다. 보내는 중 말풍선을 먼저 넣고, (사진이면 준비 · 업로드한 뒤) 보내고, 서버 확인이 오면 저장된 메시지를 돌려줍니다.
+ * 실패(사진 준비 · 업로드 · 서버 오류 · 시간 초과 · 연결 없음)하면 말풍선을 '실패'로 바꾸고 ApiError로 거절합니다.
+ * 다시 보낼 때는 같은 clientMessageId를 넘깁니다(서버가 두 번 저장하지 않고, 이미 올린 사진은 다시 올리지 않음).
+ * 확인 대기(10초)는 보낸 뒤부터 셉니다(느린 회선에서 사진 업로드 시간 때문에 실패로 보이지 않게).
  */
 export function sendMessage(
   qc: QueryClient,
@@ -187,36 +225,39 @@ export function sendMessage(
 
   const release = realtime.acquire();
   return new Promise<Message>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
     const settle = () => {
+      settled = true;
       clearTimeout(timer);
       pending.delete(clientMessageId);
       release();
     };
     const fail = (error: ApiError) => {
+      if (settled) return;
       settle();
       updateThread(qc, conversationId, (items) => markFailed(items, clientMessageId));
       reject(error);
     };
-    const timer = setTimeout(() => fail(TIMED_OUT()), CONFIRM_TIMEOUT_MS);
     pending.set(clientMessageId, {
       conversationId,
       resolve: (message) => {
+        if (settled) return;
         settle();
+        forgetPhoto(clientMessageId);
         resolve(message);
       },
       reject: fail,
     });
-    realtime
-      .whenConnected(CONNECT_TIMEOUT_MS)
-      .then(() => {
-        const sent = realtime.publish(SEND, {
-          conversationId,
-          clientMessageId,
-          text: input.text,
-          attachment: input.attachment ?? null,
-        });
+    const preview = input.preview?.type === "IMAGE" ? input.preview.url : null;
+    toSendAttachment(clientMessageId, input.attachment, preview)
+      .then(async (attachment) => {
+        await realtime.whenConnected(CONNECT_TIMEOUT_MS).catch(() => Promise.reject(NOT_CONNECTED()));
+        if (settled) return;
+        timer = setTimeout(() => fail(TIMED_OUT()), CONFIRM_TIMEOUT_MS);
+        const sent = realtime.publish(SEND, { conversationId, clientMessageId, text: input.text, attachment });
         if (!sent) fail(NOT_CONNECTED());
       })
-      .catch(() => fail(NOT_CONNECTED()));
+      .catch((error: unknown) => fail(error instanceof ApiError ? error : NOT_CONNECTED()));
   });
 }

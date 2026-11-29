@@ -7,8 +7,11 @@ export type MessageAttachment =
   | { type: "PLACE"; place: Place | null }
   | { type: "IMAGE"; url: string };
 
-/** 보낼 때 첨부 (사진은 URL, 장소는 id) */
-export type OutgoingAttachment = { type: "IMAGE"; url: string } | { type: "PLACE"; placeId: string };
+/**
+ * 보낼 때 첨부. 사진은 고른 파일(보낼 때 줄이고 채팅용으로 올린 뒤 mediaId로 보냄), 장소는 id
+ * 사진의 화면 주소(attachment.url)는 서버가 주는 바뀌지 않는 대화방 사진 주소입니다 (common 5.10)
+ */
+export type OutgoingAttachment = { type: "IMAGE"; file: Blob } | { type: "PLACE"; placeId: string };
 
 /** 그룹 안내 메시지 내용. 사람은 그 일이 있었던 때의 아이디입니다 */
 export interface SystemEvent {
