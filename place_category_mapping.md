@@ -212,6 +212,8 @@
 
 지도에서 `source_type`이 `SYSTEM`인 장소의 핀은 `category`에 따라 색을 다르게 칠합니다(#243). 회원이 저장한 장소의 핀은 지금 모양(연두 · 흐린 핀, 번호)을 그대로 씁니다.
 
+아래 10.2의 색은 **카테고리별 기본 색**입니다. 회원은 핀 색상 설정의 시스템 탭에서 카테고리마다 이 10색 중 다른 색을 고를 수 있습니다([10.6](#106-시스템-핀-색상-설정)).
+
 ### 10.1 정하는 기준
 
 1. **브랜드 · 기존 지도 색과 겹치지 않습니다.**
@@ -227,18 +229,18 @@
 
 ### 10.2 색상표
 
-| `category` | 이름 | 색 | 값 | 토큰 (`@theme`) | 아이콘 (lucide) | 흰색 대비 | `map-land` 대비 | `map-park` 대비 |
+| `category` | 이름 | 기본 색 | 값 | 토큰 (`@theme static`) | 아이콘 (lucide) | 흰색 대비 | `map-land` 대비 | `map-park` 대비 |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: |
-| `RESTAURANT` | 식당 | 주황 | `#D9480F` | `--color-pin-restaurant` | `Utensils` | 4.30 | 3.92 | 3.48 |
-| `CAFE` | 카페 | 갈색 | `#8D5B3A` | `--color-pin-cafe` | `Coffee` | 5.69 | 5.19 | 4.61 |
-| `SHOP` | 소품샵 | 분홍 | `#D6336C` | `--color-pin-shop` | `ShoppingBag` | 4.62 | 4.21 | 3.74 |
-| `EXHIBITION` | 전시 | 보라 | `#7048E8` | `--color-pin-exhibition` | `Palette` | 5.55 | 5.07 | 4.50 |
-| `PHOTO_SPOT` | 사진 명소 | 자주 | `#AE3EC9` | `--color-pin-photo-spot` | `Camera` | 4.85 | 4.42 | 3.93 |
-| `ATTRACTION` | 명소 | 청록 | `#0C8599` | `--color-pin-attraction` | `Landmark` | 4.35 | 3.97 | 3.52 |
-| `PARK` | 공원·산책 | 초록 | `#2B8A3E` | `--color-pin-park` | `Trees` | 4.37 | 3.99 | 3.54 |
-| `STATION` | 역 | 남색 | `#364FC7` | `--color-pin-station` | `TrainFront` | 6.77 | 6.18 | 5.49 |
-| `STREET` | 거리 | 회청 | `#5F6F81` | `--color-pin-street` | `Signpost` | 5.15 | 4.70 | 4.17 |
-| `ETC` | 기타 | 회색 | `#737B85` | `--color-pin-etc` | `MapPin` | 4.28 | 3.91 | 3.47 |
+| `RESTAURANT` | 식당 | 주황 | `#D9480F` | `--color-pin-orange` | `Utensils` | 4.30 | 3.92 | 3.48 |
+| `CAFE` | 카페 | 갈색 | `#8D5B3A` | `--color-pin-brown` | `Coffee` | 5.69 | 5.19 | 4.61 |
+| `SHOP` | 소품샵 | 분홍 | `#D6336C` | `--color-pin-pink` | `ShoppingBag` | 4.62 | 4.21 | 3.74 |
+| `EXHIBITION` | 전시 | 보라 | `#7048E8` | `--color-pin-purple` | `Palette` | 5.55 | 5.07 | 4.50 |
+| `PHOTO_SPOT` | 사진 명소 | 자주 | `#AE3EC9` | `--color-pin-magenta` | `Camera` | 4.85 | 4.42 | 3.93 |
+| `ATTRACTION` | 명소 | 청록 | `#0C8599` | `--color-pin-teal` | `Landmark` | 4.35 | 3.97 | 3.52 |
+| `PARK` | 공원·산책 | 초록 | `#2B8A3E` | `--color-pin-green` | `Trees` | 4.37 | 3.99 | 3.54 |
+| `STATION` | 역 | 남색 | `#364FC7` | `--color-pin-indigo` | `TrainFront` | 6.77 | 6.18 | 5.49 |
+| `STREET` | 거리 | 회청 | `#5F6F81` | `--color-pin-slate` | `Signpost` | 5.15 | 4.70 | 4.17 |
+| `ETC` | 기타 | 회색 | `#737B85` | `--color-pin-gray` | `MapPin` | 4.28 | 3.91 | 3.47 |
 
 - 대비는 WCAG 상대 휘도 공식으로 계산했습니다.
 - 처음 고른 식당 `#E8590C`(공원 대비 2.90)와 기타 `#868E96`(공원 대비 2.69)은 3:1에 못 미쳐 한 단계 어둡게 바꿨습니다.
@@ -255,9 +257,9 @@
 
 ### 10.4 적용 규칙
 
-- 색은 `frontend/src/app/globals.css`의 `@theme`에 위 토큰으로 추가하고, 컴포넌트에서는 토큰 이름으로만 씁니다(AGENT.md 프론트 규칙 17). hex 값을 컴포넌트에 직접 쓰지 않습니다.
-- `category → 토큰` 매핑은 `entities/place`의 `CATEGORY_LABEL` 옆에 같은 `Record<PlaceCategory, …>` 형태로 둡니다. 모든 카테고리에 값이 있는지 타입으로 확인할 수 있습니다.
-- 알 수 없는 `category` 값은 `ETC` 색을 씁니다(`categoryLabel`이 모르는 값을 "기타"로 보여 주는 것과 같습니다).
+- 색은 `frontend/src/app/globals.css`의 `@theme static`에 **색 이름 토큰**(`--color-pin-orange` 등)으로 두고, 컴포넌트에서는 토큰 이름으로만 씁니다(AGENT.md 프론트 규칙 17). hex 값을 컴포넌트에 직접 쓰지 않습니다. 회원이 카테고리 색을 바꿀 수 있으므로 토큰 이름에 카테고리를 넣지 않습니다.
+- 카테고리 아이콘은 `entities/place/categories.ts`의 `CATEGORY_PIN_ICON`, 팔레트 · 카테고리별 기본 색 · 회원 설정 적용은 `entities/place/pinColors.ts`(`SYSTEM_PIN_PALETTE`, `DEFAULT_SYSTEM_PIN_COLORS`, `categoryPin()`)에 있습니다. 모두 `Record<PlaceCategory, …>`라 빠진 카테고리를 타입으로 확인할 수 있습니다.
+- 알 수 없는 `category` 값은 `ETC` 색 · 아이콘을 씁니다(`categoryLabel`이 모르는 값을 "기타"로 보여 주는 것과 같습니다).
 - 카테고리를 추가하면 이 표에 색을 먼저 정하고, 10.1의 대비 기준을 다시 계산합니다.
 
 ### 10.5 저장 핀 색상 팔레트
@@ -280,4 +282,25 @@
 - **뺀 색:** 주황(`#E8590C`)은 흰 글자 대비가 3.58이라 뺐습니다. 파랑은 내 위치(`map-me`)와 헷갈려 뺐습니다.
 - **카테고리 핀과의 관계:** `ROSE` · `VIOLET`은 소품샵 · 전시 핀과 색이 비슷합니다. 저장 핀은 더 크고(28px) 번호가 있으며 카테고리 핀 위에 그려지므로 구분됩니다. 화면을 보고 겹쳐 보이면 조정합니다.
 - 색은 `@theme static`에 두어(지도 마커가 실행 중에 읽음), 쓰는 클래스가 없어도 항상 CSS에 들어갑니다.
+
+### 10.6 시스템 핀 색상 설정
+
+회원은 핀 색상 설정의 시스템 탭에서 SYSTEM 장소의 카테고리 핀 색을 카테고리마다 고를 수 있습니다(#245). 서버에는 카테고리 → 팔레트 키만 저장합니다(`GET/PUT /api/me/pin-colors`의 `system`, `common_blueprint.md` A.3).
+
+| 키 | 이름 | 토큰 | 기본으로 쓰는 카테고리 |
+| --- | --- | --- | --- |
+| `ORANGE` | 주황 | `--color-pin-orange` | `RESTAURANT` |
+| `BROWN` | 갈색 | `--color-pin-brown` | `CAFE` |
+| `PINK` | 분홍 | `--color-pin-pink` | `SHOP` |
+| `PURPLE` | 보라 | `--color-pin-purple` | `EXHIBITION` |
+| `MAGENTA` | 자주 | `--color-pin-magenta` | `PHOTO_SPOT` |
+| `TEAL` | 청록 | `--color-pin-teal` | `ATTRACTION` |
+| `GREEN` | 초록 | `--color-pin-green` | `PARK` |
+| `INDIGO` | 남색 | `--color-pin-indigo` | `STATION` |
+| `SLATE` | 회청 | `--color-pin-slate` | `STREET` |
+| `GRAY` | 회색 | `--color-pin-gray` | `ETC` |
+
+- 팔레트는 10.2의 기본 색 10개와 같습니다. 모두 흰 아이콘 · 지도 배경과 대비 3:1 이상이라, 어떤 카테고리에 어떤 색을 골라도 10.1 기준을 지킵니다.
+- 아이콘은 바꾸지 않습니다. 두 카테고리가 같은 색이어도 아이콘으로 구분됩니다(같은 색을 고르는 것도 허용합니다).
+- 저장 전이거나 모르는 색 · 빠진 카테고리는 그 카테고리의 기본 색으로 보여 줍니다.
 
