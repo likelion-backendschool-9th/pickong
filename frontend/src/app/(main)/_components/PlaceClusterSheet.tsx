@@ -1,6 +1,6 @@
 "use client";
 
-import { PlaceListItem, usePlacesInCluster, type Place, type PlaceCategory, type PlaceCluster } from "@/entities/place";
+import { PlaceListItem, usePlacesInCluster, type MapPlace, type PlaceCategory, type PlaceCluster } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
@@ -19,7 +19,7 @@ export function PlaceClusterSheet({
   /** 묶음을 만들 때 쓴 출처 조건 (true: SYSTEM만 · false: SYSTEM 제외 · 없음: 전체) */
   system?: boolean;
   onClose: () => void;
-  onSelect: (place: Place) => void;
+  onSelect: (place: MapPlace) => void;
 }) {
   const { data, isPending, isError, error } = usePlacesInCluster(cluster, category, system);
   const rest = cluster && data ? cluster.count - data.length : 0;

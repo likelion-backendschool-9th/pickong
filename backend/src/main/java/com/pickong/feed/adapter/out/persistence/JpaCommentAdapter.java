@@ -11,6 +11,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
 import java.time.OffsetDateTime;
 import jakarta.persistence.EntityManager;
@@ -35,12 +36,14 @@ public class JpaCommentAdapter implements CommentRepository {
     }
 
     @Override
-    public List<Comment> findByFeedId(Long feedId, Long cursor, int limit, Long viewerId, boolean admin, CommentSort sort) {
+    public List<Comment> findByFeedId(Long feedId, Long cursor, int limit, Long viewerId, boolean admin, CommentSort sort,
+            Collection<Long> excludedAuthorIds) {
         // Object[0] = CommentJpaEntity, Object[1] = 대댓글 수(Long)
         PageRequest page = PageRequest.of(0, limit);
+        Collection<Long> excluded = ExcludedIds.orNone(excludedAuthorIds);
         List<Object[]> rows = sort == CommentSort.NEWEST
-                ? commentJpaRepository.findTopLevelByFeedId(feedId, cursor, viewerId, admin, page)
-                : commentJpaRepository.findTopLevelByFeedIdOldest(feedId, cursor, viewerId, admin, page);
+                ? commentJpaRepository.findTopLevelByFeedId(feedId, cursor, viewerId, admin, excluded, page)
+                : commentJpaRepository.findTopLevelByFeedIdOldest(feedId, cursor, viewerId, admin, excluded, page);
         return rows
                 .stream()
                 .map(row -> {
@@ -52,8 +55,10 @@ public class JpaCommentAdapter implements CommentRepository {
     }
 
     @Override
-    public List<Comment> findRepliesByParentId(Long parentId, Long cursor, int limit, Long viewerId, boolean admin) {
-        return commentJpaRepository.findRepliesByParentId(parentId, cursor, viewerId, admin, PageRequest.of(0, limit))
+    public List<Comment> findRepliesByParentId(Long parentId, Long cursor, int limit, Long viewerId, boolean admin,
+            Collection<Long> excludedAuthorIds) {
+        return commentJpaRepository.findRepliesByParentId(parentId, cursor, viewerId, admin,
+                        ExcludedIds.orNone(excludedAuthorIds), PageRequest.of(0, limit))
                 .stream().map(CommentJpaEntity::toDomain).toList();
     }
 

@@ -114,6 +114,19 @@ class FeedPhotoAttachIntegrationTest {
                 .containsExactly(photo, added);
     }
 
+    @Test
+    @DisplayName("기존 사진을 유지한 수정은 허용하고 새 PENDING·FAILED 사진은 차단함")
+    void updateKeepsExistingLegacyPhotoButRejectsNewUnconfirmedPhotos() throws Exception {
+        long retained = media(me, "UPLOADED", "https://cdn.example/legacy.jpg");
+        long feed = feedIdOf(create(me, List.of(retained)).andExpect(status().isOk()));
+        jdbc.update("UPDATE media_files SET status = 'FAILED' WHERE id = ?", retained);
+        update(me, feed, List.of(retained)).andExpect(status().isOk());
+        expectError(update(me, feed, List.of(retained, media(me, "PENDING", null))), 400, "MEDIA_NOT_UPLOADED");
+        expectError(update(me, feed, List.of(retained, media(me, "FAILED", null))), 409, "MEDIA_UPLOAD_FAILED");
+        assertThat(jdbc.queryForList("SELECT media_file_id FROM feed_photos WHERE feed_id = ?", Long.class, feed))
+                .containsExactly(retained);
+    }
+
     // 제약 위반이 한 번 나면 PostgreSQL이 같은 트랜잭션의 다음 쿼리를 거부해서 제약마다 테스트를 나눔
     @Test
     @DisplayName("DB도 한 사진을 두 게시물에 연결하지 못하게 막음 (UNIQUE, 앱 확인을 동시 요청이 지나쳤을 때 대비)")

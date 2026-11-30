@@ -1,4 +1,4 @@
-import type { Place, PlaceCategory, PlacesInBounds } from "@/entities/place";
+import type { MapPlace, Place, PlaceCategory, PlacesInBounds } from "@/entities/place";
 import { DEFAULT_MAP_ZOOM } from "../../../_lib/mapSession";
 
 export interface NearbyOptions {
@@ -15,7 +15,7 @@ export interface NearbyOptions {
 
 /** 고른 주변 장소와, 고를 때 SYSTEM 장소였는지 (축소해 SYSTEM 목록에서 빠져도 같은 모습으로 남깁니다) */
 export interface PickedPlace {
-  place: Place;
+  place: MapPlace;
   system: boolean;
 }
 
@@ -41,15 +41,15 @@ export const showsSystemPlaces = (zoom: number) => zoom >= SYSTEM_PLACE_MIN_ZOOM
  */
 export function nearbyToShow(
   nearby: PlacesInBounds,
-  systemPlaces: readonly Place[],
+  systemPlaces: readonly MapPlace[],
   { savedOnly, savedPlaceIds, category, picked, focus }: NearbyOptions,
 ): NearbyToShow {
   if (savedOnly) return NOTHING;
-  const matches = (p: Place) => !savedPlaceIds.has(p.id) && (category === "ALL" || p.category === category);
+  const matches = (p: MapPlace) => !savedPlaceIds.has(p.id) && (category === "ALL" || p.category === category);
   const system = systemPlaces.filter(matches);
   const places = [...nearby.places.filter(matches), ...system];
   const systemIds = new Set(system.map((p) => p.id));
-  const has = (p: Place) => places.some((x) => x.id === p.id);
+  const has = (p: MapPlace) => places.some((x) => x.id === p.id);
   if (picked && matches(picked.place) && !has(picked.place)) {
     places.push(picked.place);
     if (picked.system) systemIds.add(picked.place.id);

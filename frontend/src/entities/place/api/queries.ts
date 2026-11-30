@@ -8,12 +8,15 @@ import { mapCategoryApi, pinColorApi, placeApi, savedPlaceApi, type SavePlacesIn
 
 export const placeKeys = {
   all: ["places"] as const,
-  detail: (id: string) => [...placeKeys.all, "detail", id] as const,
+  details: () => [...placeKeys.all, "detail"] as const,
+  detail: (id: string) => [...placeKeys.details(), id] as const,
   search: (q: string) => [...placeKeys.all, "search", q] as const,
+  bounds: () => [...placeKeys.all, "bounds"] as const,
+  clusters: () => [...placeKeys.all, "cluster"] as const,
   inBounds: (key: string, category: PlaceCategory | null, options: PlaceBoundsOptions = {}) =>
-    [...placeKeys.all, "bounds", key, category, options.system ?? null, options.cluster ?? true] as const,
+    [...placeKeys.bounds(), key, category, options.system ?? null, options.cluster ?? true] as const,
   inCluster: (id: string, category: PlaceCategory | null, system: boolean | null = null) =>
-    [...placeKeys.all, "cluster", id, category, system] as const,
+    [...placeKeys.clusters(), id, category, system] as const,
   saved: () => ["saved-places"] as const,
   mapCategories: () => ["me", "map-categories"] as const,
   pinColors: () => ["me", "pin-colors"] as const,
@@ -45,7 +48,7 @@ export function useSavePinColors() {
 }
 
 /** 내 지도·저장 목록·일정 후보가 함께 쓰는 저장 장소 데이터 (지도와 목록은 같은 데이터) */
-export const useSavedPlaces = () => useQuery({ queryKey: placeKeys.saved(), queryFn: savedPlaceApi.list });
+export const useSavedPlaces = (enabled = true) => useQuery({ queryKey: placeKeys.saved(), queryFn: savedPlaceApi.list, enabled });
 
 /**
  * 지도 범위 조회 옵션.
@@ -85,6 +88,7 @@ export function usePlacesInBounds(
     enabled: !!quantized,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
   // 광역·미준비 구간에서는 이전 동네 핀을 그대로 두지 않습니다.
   if (!quantized) {
@@ -105,11 +109,12 @@ export function usePlacesInCluster(
     queryFn: ({ signal }) => placeApi.listInBounds(cluster!.bounds, filter, signal),
     enabled: !!cluster,
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 }
 
 export const usePlaceDetail = (id: string) =>
-  useQuery({ queryKey: placeKeys.detail(id), queryFn: () => placeApi.detail(id) });
+  useQuery({ queryKey: placeKeys.detail(id), queryFn: ({ signal }) => placeApi.detail(id, signal) });
 
 export const usePlaceSearch = (q: string) =>
   useQuery({

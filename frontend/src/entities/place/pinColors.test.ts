@@ -108,6 +108,8 @@ describe("categoryPin", () => {
     const unknown = categoryPin("UNKNOWN" as PlaceCategory);
     expect(unknown.colorToken).toBe("--color-pin-gray");
     expect(unknown.icon).toBe(CATEGORY_PIN_ICON.ETC);
+    // 실제 지도 응답은 카테고리가 null일 수 있습니다.
+    expect(categoryPin(null)).toEqual(categoryPin("ETC"));
   });
 });
 

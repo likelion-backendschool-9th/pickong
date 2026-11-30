@@ -8,7 +8,7 @@ export const collectionKeys = {
   detail: (id: string) => [...collectionKeys.all, "detail", id] as const,
 };
 
-export const useMyCollections = () => useQuery({ queryKey: collectionKeys.mine(), queryFn: collectionApi.mine });
+export const useMyCollections = (enabled = true) => useQuery({ queryKey: collectionKeys.mine(), queryFn: collectionApi.mine, enabled });
 export const useUserCollections = (username: string) =>
   useQuery({ queryKey: collectionKeys.byUser(username), queryFn: () => collectionApi.byUser(username) });
 export const useCollection = (id: string) =>

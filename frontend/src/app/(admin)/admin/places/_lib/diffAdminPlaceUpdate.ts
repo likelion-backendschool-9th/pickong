@@ -8,9 +8,12 @@ import type {
   AdminPlaceUpdateInput,
 } from "./models";
 
-function sameLocation(left: LatLng | null, right: LatLng | null) {
-  if (left == null || right == null) return left == null && right == null;
-  return left.lat === right.lat && left.lng === right.lng;
+function changedLocation(before: LatLng | null, after: LatLng | null) {
+  if (after == null) return before == null ? undefined : null;
+  const fields: Partial<LatLng> = {};
+  if (before?.lat !== after.lat) fields.lat = after.lat;
+  if (before?.lng !== after.lng) fields.lng = after.lng;
+  return Object.keys(fields).length ? fields : undefined;
 }
 
 function hourKey(row: AdminPlaceHourInput) {
@@ -50,7 +53,8 @@ export function diffAdminPlaceUpdate(
   if (normalizeAdminPlaceText(current.name) !== normalizeAdminPlaceText(baseline.name)) patch.name = current.name;
   if (normalizeAdminPlaceText(current.address) !== normalizeAdminPlaceText(baseline.address)) patch.address = current.address;
   if (current.category.trim() !== baseline.category.trim()) patch.category = current.category;
-  if (!sameLocation(baseline.location, current.location)) patch.location = current.location;
+  const location = changedLocation(baseline.location, current.location);
+  if (location !== undefined) patch.location = location;
   if (!sameHours(baseline.businessHours, current.businessHours)) patch.businessHours = current.businessHours;
   if (!sameExceptions(baseline.hoursExceptions, current.hoursExceptions)) patch.hoursExceptions = current.hoursExceptions;
   if (photo.action !== "keep") patch.photo = photo;

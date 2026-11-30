@@ -6,6 +6,7 @@ import { isStoredImageUrl, normalizeAdminPlaceText } from "../../src/app/(admin)
 import { ALL_CATEGORIES } from "../../src/entities/place/categories.ts";
 import { adminPlaceFixtures, type AdminPlaceRecord } from "../fixtures/adminPlaces.ts";
 import { HttpError } from "../router.ts";
+import { confirmedAdminPlaceMediaUrl } from "./adminPlaceMedia.ts";
 
 /**
  * 관리자 장소 Mock 저장소.
@@ -179,6 +180,15 @@ function bodyOf(value: unknown): Record<string, unknown> {
   return value;
 }
 
+function confirmedImage(value: unknown, placeId?: string): string {
+  if (typeof value !== "string" || !/^mock-[0-9a-f-]{36}$/.test(value)) invalid("사진 ID를 확인해 주세요.");
+  const url = confirmedAdminPlaceMediaUrl(value);
+  if (places.some((row) => row.id !== placeId && row.imageUrl === url)) {
+    throw new HttpError(409, "PLACE_IMAGE_ALREADY_LINKED", "이미 다른 장소에 연결된 사진이에요.");
+  }
+  return url;
+}
+
 function has(body: Record<string, unknown>, key: string) {
   return Object.prototype.hasOwnProperty.call(body, key);
 }
@@ -192,7 +202,8 @@ export function createAdminPlace(value: unknown): AdminPlaceDetailDto {
   const location = coordinate(body.lat, body.lng);
   const businessHours = has(body, "businessHours") ? hoursFrom(body.businessHours) : [];
   const hoursExceptions = has(body, "hoursExceptions") ? exceptionsFrom(body.hoursExceptions) : [];
-  const imageUrl = has(body, "imageUrl") ? imageFrom(body.imageUrl, false) : null;
+  const imageUrl = has(body, "mediaId") ? confirmedImage(body.mediaId)
+    : has(body, "imageUrl") ? imageFrom(body.imageUrl, false) : null;
   const row: AdminPlaceRecord = {
     id: randomUUID(),
     name,
@@ -230,7 +241,8 @@ export function updateAdminPlace(id: string, value: unknown): AdminPlaceDetailDt
   }
   if (has(body, "businessHours")) next.businessHours = hoursFrom(body.businessHours);
   if (has(body, "hoursExceptions")) next.hoursExceptions = exceptionsFrom(body.hoursExceptions);
-  if (has(body, "imageUrl")) next.imageUrl = imageFrom(body.imageUrl, true);
+  if (has(body, "mediaId")) next.imageUrl = body.mediaId === null ? null : confirmedImage(body.mediaId, id);
+  else if (has(body, "imageUrl")) next.imageUrl = imageFrom(body.imageUrl, true);
   const index = places.findIndex((place) => place.id === id);
   places[index] = next;
   return toAdminPlaceDetailDto(next);

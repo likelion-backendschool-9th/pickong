@@ -1,7 +1,7 @@
 import { http } from "@/shared/api/http";
 import type { Visibility } from "@/shared/config/visibility";
 import type { LatLngBounds } from "@/shared/lib/geo";
-import type { Place, PlaceCategory, PlacesInBounds, SavedPlace, SavedPlaceSourceType, SaveResult, VisitStatus } from "../model";
+import type { MapPlace, PlaceCategory, PlacesInBounds, SavedPlace, SavedPlaceSourceType, SaveResult, VisitStatus } from "../model";
 import type { PinColors } from "../pinColors";
 import type { PinColorsDto, PinColorsUpdateDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
 import { toPlace, toPlaceDetail, toPinColors, toPlacesInBounds, toSavedPlace } from "./mapper";
@@ -48,12 +48,13 @@ const boundsQuery = (b: LatLngBounds, { category, system }: PlaceBoundsFilter) =
 export const placeApi = {
   search: async (q: string, signal?: AbortSignal) =>
     (await http.get<PlaceDto[]>("/places/search", { query: { q }, signal })).map(toPlace),
-  detail: async (id: string) => toPlaceDetail(await http.get<PlaceDetailDto>(`/places/${id}`)),
+  detail: async (id: string, signal?: AbortSignal) =>
+    toPlaceDetail(await http.get<PlaceDetailDto>("/places/" + encodeURIComponent(id), { signal })),
   /** 지도 범위 안의 장소 (일반 지도처럼 주변 장소를 깔아 두는 용도). 많으면 서버가 묶어서 돌려줍니다. */
   inBounds: async (b: LatLngBounds, filter: PlaceBoundsFilter, signal?: AbortSignal): Promise<PlacesInBounds> =>
     toPlacesInBounds(await http.get<PlacesInBoundsDto>("/places", { query: boundsQuery(b, filter), signal })),
   /** 지도 범위 안의 장소 목록. 묶지 않습니다 (한 묶음에 든 장소를 보여 주는 용도) */
-  listInBounds: async (b: LatLngBounds, filter: PlaceBoundsFilter, signal?: AbortSignal): Promise<Place[]> =>
+  listInBounds: async (b: LatLngBounds, filter: PlaceBoundsFilter, signal?: AbortSignal): Promise<MapPlace[]> =>
     toPlacesInBounds(
       await http.get<PlacesInBoundsDto>("/places", { query: { ...boundsQuery(b, filter), cluster: "false" }, signal }),
     ).places,

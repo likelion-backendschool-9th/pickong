@@ -1,6 +1,6 @@
-import type { Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace } from "../model";
+import type { MapPlace, Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace } from "../model";
 import { normalizeSavedPinColors, normalizeSystemPinColors, type PinColors } from "../pinColors";
-import type { PinColorsDto, PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
+import type { PinColorsDto, PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, PublicMapPlaceDto, SavedPlaceDto } from "./dto";
 
 export const toPlace = (dto: PlaceDto): Place => ({
   id: dto.id,
@@ -23,8 +23,14 @@ export const toPlaceCluster = ({ lat, lng, count, bounds }: PlaceClusterDto): Pl
   bounds,
 });
 
+function toMapPlace(dto: PlaceDto | PublicMapPlaceDto): MapPlace {
+  if (!("sourceType" in dto)) return toPlace(dto);
+  return { publicSummary: true, id: dto.id, name: dto.name, address: dto.address,
+    location: { lat: dto.lat, lng: dto.lng }, category: dto.category, sourceType: dto.sourceType };
+}
+
 export const toPlacesInBounds = (dto: PlacesInBoundsDto): PlacesInBounds => ({
-  places: dto.places.map(toPlace),
+  places: dto.places.map(toMapPlace),
   clusters: dto.clusters.map(toPlaceCluster),
 });
 
@@ -39,11 +45,21 @@ export const toSavedPlace = (dto: SavedPlaceDto): SavedPlace => ({
 });
 
 export const toPlaceDetail = (dto: PlaceDetailDto): PlaceDetail => ({
-  place: toPlace(dto.place),
+  place: {
+    ...dto.place,
+    address: dto.place.address ?? "",
+    region: dto.place.region ?? "",
+    description: dto.place.description ?? "",
+    businessHours: dto.place.businessHours ?? null,
+    location: { lat: dto.place.lat, lng: dto.place.lng },
+  },
+  weeklyHours: dto.weeklyHours,
+  hoursExceptions: dto.hoursExceptions,
+  hasPersonalRecords: dto.hasPersonalRecords ?? false,
   saved: dto.saved ? toSavedPlace(dto.saved) : null,
-  discoveredFrom: dto.discoveredFrom,
-  relatedPostCount: dto.relatedPostCount,
-  visits: dto.visits,
+  discoveredFrom: dto.discoveredFrom ?? null,
+  relatedPostCount: dto.relatedPostCount ?? null,
+  visits: dto.visits ?? null,
   isOwner: dto.isOwner ?? false,
 });
 

@@ -41,7 +41,7 @@ describe("관리자 장소 수정 비교", () => {
       lng: 127.057,
       businessHours: [],
       hoursExceptions: [],
-      imageUrl: null,
+      mediaId: null,
     });
   });
 

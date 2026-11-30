@@ -130,15 +130,18 @@ export function normalizeSystemPinColors(value: Partial<Record<string, unknown>>
 export const sameSystemPinColors = (a: SystemPinColors, b: SystemPinColors) =>
   ALL_CATEGORIES.every((category) => a[category] === b[category]);
 
-/** 이 카테고리의 시스템 핀 색 (모르는 카테고리는 기타) */
-export const systemPinSwatch = (colors: SystemPinColors, category: PlaceCategory): SystemPinSwatch =>
-  SYSTEM_PIN_PALETTE[colors[category] ?? colors.ETC] ?? SYSTEM_PIN_PALETTE[DEFAULT_SYSTEM_PIN_COLORS.ETC];
+/** 이 카테고리의 시스템 핀 색. 모르는 카테고리나 카테고리가 없는 장소(null)는 기타 */
+export const systemPinSwatch = (colors: SystemPinColors, category: PlaceCategory | string | null): SystemPinSwatch =>
+  SYSTEM_PIN_PALETTE[(category && colors[category as PlaceCategory]) || colors.ETC] ?? SYSTEM_PIN_PALETTE[DEFAULT_SYSTEM_PIN_COLORS.ETC];
 
 /** 지도 카테고리 핀 모습: 회원이 고른 색(없으면 기본 색)과 카테고리 아이콘. 모르는 카테고리는 기타 */
-export function categoryPin(category: PlaceCategory, colors: SystemPinColors = DEFAULT_SYSTEM_PIN_COLORS): MarkerAppearance {
+export function categoryPin(
+  category: PlaceCategory | string | null,
+  colors: SystemPinColors = DEFAULT_SYSTEM_PIN_COLORS,
+): MarkerAppearance {
   return {
     colorToken: systemPinSwatch(colors, category).colorToken,
-    icon: CATEGORY_PIN_ICON[category] ?? CATEGORY_PIN_ICON.ETC,
+    icon: (category && CATEGORY_PIN_ICON[category as PlaceCategory]) || CATEGORY_PIN_ICON.ETC,
   };
 }
 

@@ -233,6 +233,16 @@ class MediaUploadServiceTest {
             return mediaIds.stream().distinct().sorted().map(rows::get).filter(java.util.Objects::nonNull).map(this::copy).toList();
         }
 
+        @Override
+        public Optional<MediaFile> findAdminPlaceImage(long mediaId, long adminId) {
+            throw new UnsupportedOperationException("Member-only fixture");
+        }
+
+        @Override
+        public Optional<MediaFile> findAdminPlaceImageForUpdate(long mediaId, long adminId) {
+            throw new UnsupportedOperationException("Member-only fixture");
+        }
+
         MediaFile get(Long id) {
             return rows.get(id);
         }
@@ -283,6 +293,11 @@ class MediaUploadServiceTest {
             headCalls++;
             purposes.add(purpose);
             return Optional.ofNullable(objects.get(key));
+        }
+
+        @Override
+        public Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length) {
+            throw new UnsupportedOperationException("Member-only fixture");
         }
 
         @Override

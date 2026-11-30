@@ -23,6 +23,16 @@ public class AdminAccountStatusFilter extends OncePerRequestFilter {
             if (authentication.getPrincipal() instanceof AdminPrincipal admin) {
                 if (!authentication.isAuthenticated() || !role || admin.adminId() == null || !admins.isActive(admin.adminId())) {
                     SecurityContextHolder.clearContext();
+                    var session = request.getSession(false);
+                    if (session != null) {
+                        try {
+                            if (admin.equals(session.getAttribute(AdminSessionAuthenticationFilter.ADMIN_SESSION))) {
+                                session.invalidate();
+                            }
+                        } catch (IllegalStateException ignored) {
+                            // A concurrent logout already invalidated the session.
+                        }
+                    }
                 }
             } else if (role) {
                 SecurityContextHolder.clearContext();

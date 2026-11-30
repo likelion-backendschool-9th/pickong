@@ -2,23 +2,25 @@
 
 import { ChevronDown, ChevronUp, Info, Link2, LocateFixed, MapPinPlus, Settings } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   categoryLabel,
   categoryPin,
   DEFAULT_PIN_COLORS,
   formatHours,
+  isPublicMapPlace,
   isStackedCluster,
   savedPinSwatch,
   usePlacesInBounds,
   usePinColors,
   systemPinSwatch,
+  type MapPlace,
   type Place,
   type PlaceCategory,
   type PlaceCluster,
   type SavedPlace,
 } from "@/entities/place";
-import { SavePlaceButton } from "@/features/save-place";
+import { PlaceSaveToggle, SavePlaceButton } from "@/features/save-place";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { getCurrentPosition, type LatLng, type LatLngBounds } from "@/shared/lib/geo";
@@ -79,8 +81,11 @@ export function MyMapView({
   const toast = useToast();
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  /** 고른 주변 장소. 지도를 옮기거나 축소해 묶음에 들어가도 선택을 유지합니다. */
-  const [pickedPoi, setPickedPoi] = useState<PickedPlace | null>(null);
+  /**
+   * 고른 주변 장소와, 고를 때 SYSTEM 장소였는지 · 그때의 조회 결과 버전.
+   * 지도를 옮기거나 축소해 묶음에 들어가도 선택을 유지하고, 공개 지도 장소는 다시 불러온 목록이 오면 버립니다(아래 pickedPoi).
+   */
+  const [picked, setPicked] = useState<{ place: MapPlace; system: boolean; version: number } | null>(null);
   /** 목록으로 열어 둔 묶음 (확대해도 나뉘지 않는 묶음) */
   const [openCluster, setOpenCluster] = useState<PlaceCluster | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -107,11 +112,24 @@ export function MyMapView({
   // SYSTEM이 아닌 장소는 묶어서, SYSTEM 장소는 충분히 확대했을 때만 묶지 않고 따로 조회합니다.
   const zoom = bootCamera?.zoom ?? DEFAULT_MAP_ZOOM;
   const nearbyBounds = savedOnly ? null : bounds;
-  const { data: nearbyInBounds } = usePlacesInBounds(nearbyBounds, category, { system: false });
-  const { data: systemInBounds } = usePlacesInBounds(showsSystemPlaces(zoom) ? nearbyBounds : null, category, {
-    system: true,
-    cluster: false,
-  });
+  const nearbyQuery = usePlacesInBounds(nearbyBounds, category, { system: false });
+  const systemEnabled = !!nearbyBounds && showsSystemPlaces(zoom);
+  const systemQuery = usePlacesInBounds(systemEnabled ? nearbyBounds : null, category, { system: true, cluster: false });
+  const nearbyInBounds = nearbyQuery.data;
+  const systemInBounds = systemQuery.data;
+  /** 장소를 가져온 쿼리의 조회 결과 버전 */
+  const versionOf = (system: boolean) => (system ? systemQuery.dataUpdatedAt : nearbyQuery.dataUpdatedAt);
+  /**
+   * 고른 장소를 계속 그릴지. 공개 지도 장소는 그 장소를 가져온 쿼리가 다시 불러오면 버립니다(새 목록에 있으면 거기서 그려짐).
+   * 축소해 SYSTEM 쿼리가 꺼진 동안에는 비교할 새 목록이 없으므로 고른 SYSTEM 장소를 그대로 둡니다.
+   */
+  const pickedFresh = !!picked && (!isPublicMapPlace(picked.place)
+    || (picked.system && !systemEnabled)
+    || picked.version === versionOf(picked.system));
+  const pickedPoi = useMemo<PickedPlace | null>(
+    () => (picked && pickedFresh ? { place: picked.place, system: picked.system } : null),
+    [picked, pickedFresh],
+  );
 
   const applyGpsPosition = (position: LatLng, focusKey: string) => {
     const camera: MapCamera = { center: position, zoom: DEFAULT_MAP_ZOOM };
@@ -222,7 +240,7 @@ export function MyMapView({
   /** 지도 빈 곳을 누르면 하단 장소 카드를 닫습니다. */
   const clearSelection = () => {
     setSelectedId(null);
-    setPickedPoi(null);
+    setPicked(null);
     setExpanded(false);
   };
 
@@ -243,18 +261,18 @@ export function MyMapView({
     setSelectedId(id);
     setExpanded(false);
     const poi = pois.find((p) => POI + p.id === id) ?? null;
-    setPickedPoi(poi && { place: poi, system: nearby.systemIds.has(poi.id) });
+    setPicked(poi ? { place: poi, system: nearby.systemIds.has(poi.id), version: versionOf(nearby.systemIds.has(poi.id)) } : null);
     const place = poi ?? saved.find((s) => s.id === id)?.place;
     if (place) setMapFocus({ key: `tap:${id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
 
   /** 묶음 목록에서 장소를 고릅니다. 저장한 장소면 그 핀을 선택합니다. */
-  const selectFromCluster = (place: Place) => {
+  const selectFromCluster = (place: MapPlace) => {
     const mine = saved.find((s) => s.place.id === place.id);
     setOpenCluster(null);
     setSelectedId(mine ? mine.id : POI + place.id);
     // 묶음 목록은 SYSTEM이 아닌 장소만 담습니다 (system=false)
-    setPickedPoi(mine ? null : { place, system: false });
+    setPicked(mine ? null : { place, system: false, version: versionOf(false) });
     setExpanded(false);
     setMapFocus({ key: `tap:${place.id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
@@ -352,6 +370,15 @@ export function MyMapView({
         userLocation={userLocation}
         caption={undefined}
       >
+        {!savedOnly && (nearbyQuery.isError || systemQuery.isError) && (
+          <div role="alert" className="absolute inset-x-12 top-3 z-10 flex items-center justify-between gap-2 rounded-card bg-bg px-3 py-2 text-[12px] text-ink-sub">
+            주변 장소를 불러오지 못했어요.
+            <button type="button" className="font-medium text-primary-deep" onClick={() => {
+              if (nearbyQuery.isError) void nearbyQuery.refetch();
+              if (systemQuery.isError) void systemQuery.refetch();
+            }}>다시 시도</button>
+          </div>
+        )}
         {gpsBootError && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-map-land/95 px-6 text-center">
             <p className="text-[13px] text-ink-sub">{gpsBootError}</p>
@@ -385,6 +412,7 @@ export function MyMapView({
           place={selectedSaved.place}
           expanded={expanded}
           onToggle={() => setExpanded((v) => !v)}
+          action={<PlaceSaveToggle place={selectedSaved.place} savedId={selectedSaved.id} />}
           badge={selectedSaved.visitStatus === "VISITED" ? <Badge tone="neutral">방문 완료</Badge> : null}
         >
           <p className="truncate text-[12px] text-ink-faint">{selectedSaved.source.label}</p>
@@ -407,12 +435,16 @@ export function MyMapView({
           place={selectedPoi}
           expanded={expanded}
           onToggle={() => setExpanded((v) => !v)}
-          action={<SavePlaceButton place={selectedPoi} source={{ type: "SEARCH", refId: null, label: "내 지도에서 발견" }} />}
+          action={isPublicMapPlace(selectedPoi) ? <PlaceSaveToggle place={selectedPoi} /> : <SavePlaceButton place={selectedPoi} source={{ type: "SEARCH", refId: null, label: "내 지도에서 발견" }} />}
         >
-          <p className="text-[12px] text-ink-sub">영업 {formatHours(selectedPoi.businessHours)}</p>
-          <Link href={routes.place(selectedPoi.id)} className="mt-2 block py-1 text-center text-[13px] font-bold text-primary-deep">
-            장소 상세 보기 →
-          </Link>
+          {isPublicMapPlace(selectedPoi) ? (
+            <Link href={routes.place(selectedPoi.id)} className="mt-2 block py-1 text-center text-[13px] font-bold text-primary-deep">장소 상세 보기 →</Link>
+          ) : (
+            <>
+              <p className="text-[12px] text-ink-sub">영업 {formatHours(selectedPoi.businessHours)}</p>
+              <Link href={routes.place(selectedPoi.id)} className="mt-2 block py-1 text-center text-[13px] font-bold text-primary-deep">장소 상세 보기 →</Link>
+            </>
+          )}
         </PlaceCard>
       )}
 
@@ -452,7 +484,7 @@ function PlaceCard({
   action,
   children,
 }: {
-  place: Place;
+  place: MapPlace;
   expanded: boolean;
   onToggle: () => void;
   badge?: ReactNode;
@@ -463,14 +495,14 @@ function PlaceCard({
     <div className="absolute inset-x-3 bottom-3 z-10 rounded-card bg-bg p-3 shadow-[0_2px_16px_rgba(0,0,0,0.12)]">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onToggle} aria-expanded={expanded} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-          <Thumb src={place.imageUrl} alt="" className="size-14" />
+          {!isPublicMapPlace(place) && <Thumb src={place.imageUrl} alt="" className="size-14" />}
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5">
               <span className="truncate text-[15px] font-bold">{place.name}</span>
               {badge}
             </span>
             <span className="block truncate text-[12px] text-ink-sub">
-              {place.region} · {categoryLabel(place.category)}
+              {[isPublicMapPlace(place) ? place.address : place.region, categoryLabel(place.category)].filter(Boolean).join(" · ")}
             </span>
           </span>
           <span className="sr-only">{expanded ? "접기" : "펼치기"}</span>
