@@ -1,17 +1,30 @@
 import type { Place } from "@/entities/place";
 import type { UserSummary } from "@/entities/user";
 
-/** 메시지에 붙은 공유 카드. 볼 수 없는 게시물 · 사라진 장소는 null */
+/** 공유한 게시물의 미리보기 (보는 사람이 볼 수 있을 때만) */
+export interface SharedPostPreview {
+  id: string;
+  imageUrl: string | null;
+  content: string;
+}
+
+/**
+ * 메시지에 붙은 공유 카드. 볼 수 없는 게시물(post) · 사라진 장소(place)는 null.
+ * 게시물은 볼 수 없어도 작성자(author)를 보여 줘서 프로필로 가 팔로우할 수 있게 합니다. 게시물이 지워졌으면 author도 null
+ */
 export type MessageAttachment =
-  | { type: "POST"; post: { id: string; imageUrl: string | null; authorUsername: string; content: string } | null }
+  | { type: "POST"; author: UserSummary | null; post: SharedPostPreview | null }
   | { type: "PLACE"; place: Place | null }
   | { type: "IMAGE"; url: string };
 
 /**
- * 보낼 때 첨부. 사진은 고른 파일(보낼 때 줄이고 채팅용으로 올린 뒤 mediaId로 보냄), 장소는 id
+ * 보낼 때 첨부. 사진은 고른 파일(보낼 때 줄이고 채팅용으로 올린 뒤 mediaId로 보냄), 장소 · 게시물은 id
  * 사진의 화면 주소(attachment.url)는 서버가 주는 바뀌지 않는 대화방 사진 주소입니다 (common 5.10)
  */
-export type OutgoingAttachment = { type: "IMAGE"; file: Blob } | { type: "PLACE"; placeId: string };
+export type OutgoingAttachment =
+  | { type: "IMAGE"; file: Blob }
+  | { type: "PLACE"; placeId: string }
+  | { type: "POST"; postId: string };
 
 /** 그룹 안내 메시지 내용. 사람은 그 일이 있었던 때의 아이디입니다 */
 export interface SystemEvent {

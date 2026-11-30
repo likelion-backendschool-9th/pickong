@@ -36,7 +36,7 @@ const shareablePlace = (id: string) => {
   return place && place.visibility === "PUBLIC" ? place : null;
 };
 
-/** 공유 카드: 볼 수 없는 게시물(비공개 등) · 장소(비공개 · 사라짐)는 null */
+/** 공유 카드: 볼 수 없는 게시물(비공개 등) · 장소(비공개 · 사라짐)는 null. 게시물은 볼 수 없어도 작성자는 보여 줌 */
 function attachmentDto(m: MessageRow) {
   if (!m.attachment) return null;
   // 바뀌지 않는 대화방 사진 주소 (열면 참여자 확인 뒤 저장소로 302, common 5.10)
@@ -47,11 +47,13 @@ function attachmentDto(m: MessageRow) {
   }
   const refId = m.attachment.refId;
   const post = db.posts.find((p) => p.id === refId);
-  if (!post || !canView(post.authorId, post.visibility)) return { type: "POST" as const, post: null };
-  const author = findUser(post.authorId)!;
+  if (!post) return { type: "POST" as const, author: null, post: null };
+  const author = userSummary(post.authorId);
+  if (!canView(post.authorId, post.visibility)) return { type: "POST" as const, author, post: null };
   return {
     type: "POST" as const,
-    post: { id: post.id, imageUrl: post.photos[0]?.url ?? null, authorUsername: author.username, content: post.content },
+    author,
+    post: { id: post.id, imageUrl: post.photos[0]?.url ?? null, content: post.content },
   };
 }
 
@@ -140,14 +142,14 @@ function resolveUsernames(raw: unknown): string[] {
   return ids;
 }
 
-type SendAttachment = { type: "IMAGE"; mediaId: number } | { type: "PLACE"; placeId: string };
+type SendAttachment = { type: "IMAGE"; mediaId: number } | { type: "PLACE"; placeId: string } | { type: "POST"; postId: string };
 
 const invalid = () => new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
 
-/** 첨부: 사진 { type: "IMAGE", mediaId } · 장소 { type: "PLACE", placeId }. 게시물은 400 ATTACHMENT_NOT_SUPPORTED */
+/** 첨부: 사진 { type: "IMAGE", mediaId } · 장소 { type: "PLACE", placeId } · 게시물 { type: "POST", postId }. 그 밖은 400 ATTACHMENT_NOT_SUPPORTED */
 function sendAttachment(raw: unknown): SendAttachment | null {
   if (raw == null) return null;
-  const a = raw as { type?: unknown; mediaId?: unknown; placeId?: unknown };
+  const a = raw as { type?: unknown; mediaId?: unknown; placeId?: unknown; postId?: unknown };
   if (typeof a.type !== "string" || !a.type) throw invalid();
   if (a.type === "IMAGE") {
     const id = Number(a.mediaId);
@@ -159,7 +161,12 @@ function sendAttachment(raw: unknown): SendAttachment | null {
     if (typeof a.placeId !== "string" || !a.placeId) throw invalid();
     return { type: "PLACE", placeId: a.placeId };
   }
-  throw new HttpError(400, "ATTACHMENT_NOT_SUPPORTED", "아직 게시물은 보낼 수 없어요.");
+  // 백엔드는 게시물 id(양의 정수)만 받지만 mock 게시물 id는 숫자가 아니라 빈 값만 막음
+  if (a.type === "POST") {
+    if (typeof a.postId !== "string" || !a.postId) throw invalid();
+    return { type: "POST", postId: a.postId };
+  }
+  throw new HttpError(400, "ATTACHMENT_NOT_SUPPORTED", "보낼 수 없는 첨부예요.");
 }
 
 /**
@@ -192,6 +199,11 @@ export function sendMessage(body: { conversationId?: unknown; clientMessageId?: 
   if (attachment?.type === "PLACE" && !shareablePlace(attachment.placeId)) {
     throw new HttpError(404, "PLACE_NOT_FOUND", "장소를 찾을 수 없어요.");
   }
+  if (attachment?.type === "POST") {
+    // 보내는 사람(나)이 볼 수 있는 게시물만
+    const post = db.posts.find((p) => p.id === attachment.postId);
+    if (!post || !canView(post.authorId, post.visibility)) throw new HttpError(404, "POST_NOT_FOUND", "게시물을 찾을 수 없어요.");
+  }
   const now = new Date().toISOString();
   const m: MessageRow = {
     id: String(++messageSeq),
@@ -203,7 +215,9 @@ export function sendMessage(body: { conversationId?: unknown; clientMessageId?: 
         ? null
         : attachment.type === "IMAGE"
           ? { type: "IMAGE", mediaId: attachment.mediaId }
-          : { type: "PLACE", refId: attachment.placeId },
+          : attachment.type === "PLACE"
+            ? { type: "PLACE", refId: attachment.placeId }
+            : { type: "POST", refId: attachment.postId },
     createdAt: now,
   };
   db.messages.push(m);
