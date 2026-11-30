@@ -218,14 +218,15 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 목적지 | 본문 | 결과 |
 | --- | --- | --- |
-| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "text": "안녕", "attachment": null }` 또는 사진과 함께 `"attachment": { "type": "IMAGE", "mediaId": "123" }`, 장소와 함께 `"attachment": { "type": "PLACE", "placeId": "장소 공개 id(UUID)" }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
+| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "text": "안녕", "attachment": null }` 또는 사진과 함께 `"attachment": { "type": "IMAGE", "mediaId": "123" }`, 장소와 함께 `"attachment": { "type": "PLACE", "placeId": "장소 공개 id(UUID)" }`, 게시물과 함께 `"attachment": { "type": "POST", "postId": "77" }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
 | `/app/dm.read` | `{ "conversationId": "42", "lastReadMessageId": "1001" }` | 다른 참여자와 내 다른 탭에 `READ_UPDATED`. 읽음 위치는 뒤로 가지 않습니다 |
 
 - 본문은 2,000자(코드 포인트, 이모지 한 개 = 1자)까지이고 받은 그대로 저장합니다(앞뒤 공백 유지). 넘으면 400 `MESSAGE_TOO_LONG`입니다. **첨부가 없으면** 본문이 비었거나 공백뿐일 때 400 `EMPTY_MESSAGE`이고, **첨부가 있으면 본문은 선택**입니다(`text`가 null · 빈 값 · 공백뿐이면 본문 없이 저장).
-- **첨부는 메시지당 1개, 사진(`IMAGE`, #230)과 장소(`PLACE`, #236)를 받습니다.** 게시물은 아직 400 `ATTACHMENT_NOT_SUPPORTED`입니다. 첨부 종류가 없거나 id 형식이 틀리면 400 `INVALID_INPUT`입니다.
+- **첨부는 메시지당 1개, 사진(`IMAGE`, #230) · 장소(`PLACE`, #236) · 게시물(`POST`, #241)을 받습니다.** 모르는 종류는 400 `ATTACHMENT_NOT_SUPPORTED`, 첨부 종류가 없거나 id 형식이 틀리면 400 `INVALID_INPUT`입니다.
   - 사진은 먼저 `POST /media/presigned`에 `purpose: "MESSAGE"`로 올리고 확인(`confirm`)까지 마친 뒤 그 `mediaId`를 보냅니다(5.10). 채팅 사진은 공개 주소가 없는 저장소에 들어갑니다.
   - 오류: 없거나 남의 사진 404 `MEDIA_NOT_FOUND`, 확인 전 400 `MEDIA_NOT_UPLOADED`, 실패한 사진 409 `MEDIA_UPLOAD_FAILED`, 채팅용이 아닌 사진(피드용 등) 400 `MEDIA_PURPOSE_MISMATCH`, 다른 메시지에 이미 보낸 사진 409 `MESSAGE_IMAGE_IN_USE`. 같은 `clientMessageId`로 다시 보내면 이 확인 없이 기존 메시지를 다시 확인해 줍니다.
   - 장소는 장소의 공개 id(`places.public_id`)를 보냅니다. 지워지지 않은 **공개 장소만** 보낼 수 있고, 없거나 지웠거나 공개가 아니면(내 비공개 장소도) 404 `PLACE_NOT_FOUND`입니다. 메시지에는 장소 id만 저장하고 카드는 볼 때마다 지금 장소 정보로 보여 줍니다(아래 받기).
+  - 게시물은 게시물 id(게시물 API의 `id`, 문자열 정수)를 보냅니다. **보내는 사람이 볼 수 있는 게시물만** 보낼 수 있고(게시물 상세와 같은 기준), 아니면 404 `POST_NOT_FOUND`입니다. 받는 사람은 자기 권한으로 봅니다(5.12).
 - `clientMessageId`는 프론트가 메시지마다 만드는 UUID입니다. **다시 보낼 때는 같은 값을 씁니다.** 서버는 같은 값이면 새로 저장하지 않고 기존 메시지로 다시 확인해 줍니다.
 - 메시지 보내기용 HTTP API는 없습니다. 읽음은 HTTP `PATCH /conversations/{id}/read`로도 할 수 있습니다.
 
@@ -253,7 +254,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 종류 | 전달 | 연결 |
 | --- | --- | --- |
-| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 사진 첨부 오류(5.9 첨부 · 5.10), 장소 첨부 404 `PLACE_NOT_FOUND`, 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
+| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 사진 첨부 오류(5.9 첨부 · 5.10), 장소 첨부 404 `PLACE_NOT_FOUND`, 게시물 첨부 404 `POST_NOT_FOUND`, 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
 | 토큰 만료 | STOMP ERROR 프레임 (`message` 헤더 `TOKEN_EXPIRED`). 받기만 하는 연결은 프레임 없이 WebSocket close(1008, 이유 `TOKEN_EXPIRED`) | 서버가 닫음 → 재발급 후 재연결 |
 | 허용되지 않은 목적지 구독 · 보내기, 로그인 없이 CONNECT, 연결 중 이용할 수 없게 된 계정 | STOMP ERROR 프레임 (`FORBIDDEN_DESTINATION` · `UNAUTHORIZED` · `ACCOUNT_UNAVAILABLE`) | 서버가 닫음 |
 | 전송 확인이 오지 않음 | (서버 응답 없음) | 프론트가 10초 뒤 실패로 표시하고, 재전송은 같은 `clientMessageId`로 (제안) |
@@ -302,6 +303,26 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 - **`place`가 `null`이면 "찾을 수 없는 장소"** 로 보여 줍니다. 장소를 지웠거나(soft delete · 실제 삭제) 공개가 아니게 된 경우입니다. 메시지와 글은 그대로 남습니다.
 - 대화방 모두에게 같은 카드가 보이도록 보는 사람에 따라 다르게 하지 않습니다. 그래서 비공개로 바꾼 내 장소도 나에게 "찾을 수 없는 장소"입니다.
 - 장소는 공개 데이터라 사진(5.10)처럼 서명된 주소나 열기 API가 없습니다.
+
+### 5.12 채팅 게시물 공유 (보는 사람마다, #241)
+
+게시물을 보내면 메시지에는 **게시물 id만** 저장하고, 카드는 볼 때마다 **보는 사람의 권한으로** 보여 줍니다. 게시물은 전체 · 팔로워 · 나만 공개가 있어서 같은 대화방이라도 사람마다 보이는 것이 다릅니다.
+
+| 단계 | 요청 | 결과 |
+| --- | --- | --- |
+| 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "POST", postId }` (5.9). 글은 선택. 보내는 사람이 볼 수 있어야 함 | `MESSAGE_CREATED` (받는 사람마다 그 사람 기준의 카드) |
+
+**받기:** 메시지(`MessageDto`, 내역 · 마지막 메시지 · `MESSAGE_CREATED` 모두)의 `attachment`는 아래 형식입니다. `author`는 메시지의 `sender`와 같은 `UserSummaryDto`입니다.
+
+```json
+{ "type": "POST",
+  "author": { "id": "작성자 공개 id", "username": "…", "nickname": "…", "profileImageUrl": null },
+  "post": { "id": "77", "imageUrl": "첫 사진 주소 | null", "content": "본문" } }
+```
+
+- **볼 수 있는지는 게시물 상세와 같은 기준**입니다. 지우지 않았고, 작성자 본인이거나, 숨김이 아니면서 전체 공개이거나 팔로워 공개이고 작성자를 팔로우하는 경우입니다.
+- **볼 수 없으면 `post: null`("볼 수 없는 게시물")이고, `author`는 그대로 줍니다.** 카드 위에 작성자 프로필을 피드처럼 보여 줘서, 눌러서 프로필로 가 팔로우할 수 있게 합니다. 예를 들어 팔로워 공개 글을 작성자를 팔로우하지 않는 사람에게 보내면 그 사람에게는 작성자만 보입니다. 나중에 팔로우하면 카드가 보입니다(보낼 때 정하지 않고 볼 때마다 판단).
+- 게시물을 실제로 지우면 메시지와 글은 남고 `author` · `post` 모두 `null`입니다(`ON DELETE SET NULL`).
 
 ---
 

@@ -656,7 +656,16 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **마이그레이션 V31** (V29는 #235 · #216, V30은 #216이 씀): `messages.attachment_place_id`(`places` FK **`ON DELETE SET NULL`**, 부분 인덱스 `ix_messages_attachment_place`). `ck_messages_attachment`는 "사진은 사진 id만, 장소는 장소 id만(지워지면 null 허용)"으로 바뀝니다. 본문 CHECK는 그대로입니다.
 - **보내기 순서:** 사진과 같고, 첨부 확인에서 장소 공개 id → 내부 id(`ConversationQueryPort.findShareablePlaceId`, 조회 어댑터가 `places`를 읽기만 함). 지워지지 않은 공개 장소만, 아니면 404 `PLACE_NOT_FOUND`(대화 모듈 오류 코드). 장소는 잠그지 않습니다(보낸 뒤 지워져도 카드가 null이 될 뿐).
 - **응답:** 메시지 SQL이 `places`를 LEFT JOIN해 `SharedPlace`를 싣고, `MessageAttachmentResponse`가 `{ type: "PLACE", place: PlaceDto | null }`로 바꿉니다. 메시지 목록 API와 실시간 `MESSAGE_CREATED`가 같은 형식을 씁니다. JOIN 조건은 `deleted_at IS NULL AND visibility = 'PUBLIC'`이고, 보는 사람에 따라 다르게 하지 않습니다(대화방 모두에게 같은 카드).
-- **남은 것:** 게시물 공유 첨부. 장소 검색(`GET /places/search`, 카카오 프록시)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
+- **남은 것:** 장소 검색(`GET /places/search`, 카카오 프록시)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
+
+#### 게시물 공유 첨부 (2026-11-30, #241)
+
+- **규칙(사용자 결정):** 메시지에는 게시물 id만 저장하고, 카드는 볼 때마다 **보는 사람의 권한으로** 보여 줍니다(common 5.12). 볼 수 없으면 게시물은 빼고 작성자만 보여 줘서 프로필로 가 팔로우할 수 있게 합니다. 메시지 하나에 게시물 1개, 글은 선택.
+- **마이그레이션 V32** (V29 · V30은 #235 · #216, V31은 #238): `messages.attachment_feed_id`(`feeds` FK **`ON DELETE SET NULL`**, 부분 인덱스 `ix_messages_attachment_feed`). `ck_messages_attachment`는 "종류마다 그 종류의 id만"으로 바뀝니다.
+- **보내기:** 첨부 확인에서 feed in-port `FeedAccessQueryUseCase.isReadableBy(postId, 보내는 사람)`. 볼 수 없으면 404 `POST_NOT_FOUND`(대화 모듈 오류 코드). 게시물 id는 게시물 API와 같은 내부 id입니다(게시물 API는 아직 공개 UUID가 아니라 내부 id를 씀, common 5.1 참고).
+- **카드(내역 · 마지막 메시지):** 조회 어댑터가 `feeds` · `users`(작성자)를 LEFT JOIN하고, 첫 사진(`feed_photos` · `media_files`)과 본문은 보는 사람이 볼 수 있을 때만 읽습니다. 볼 수 있는지는 SQL `POST_READABLE`이 `Feed.ensureReadable` · `Visibility.allows`와 같은 조건으로 판단합니다(`follows`를 읽기만 함). 내역에서 메시지마다 in-port를 부르면 N+1이라 SQL로 맞췄으므로, **게시물 공개 규칙이 바뀌면 이 SQL도 함께 고칩니다.**
+- **실시간:** `MESSAGE_CREATED`는 받는 사람마다 볼 수 있는지가 달라서, 보낸 뒤 `findPostViewers(게시물, 받는 사람들)`로 볼 수 있는 사람을 정하고(`SentMessage.postViewers`), 전달 어댑터가 볼 수 있는 사람과 없는 사람(작성자만)으로 나눠 publish합니다. 같은 `clientMessageId`로 다시 보내면 보낸 사람 기준으로 다시 정합니다.
+- **남은 것:** 차단(#179)이 들어오면 차단 관계의 게시물 카드도 볼 수 없게 할지 정합니다.
 
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
