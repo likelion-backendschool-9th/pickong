@@ -96,6 +96,11 @@ class PublicPlaceVisibilityTest {
         }
 
         @Override
+        public Map<UUID, Long> findLinkableIds(Long userId, Collection<UUID> publicIds) {
+            throw new UnsupportedOperationException("이 테스트는 장소 연결을 쓰지 않음");
+        }
+
+        @Override
         public Map<Long, UUID> findPublicIdsByIds(Collection<Long> placeIds) {
             Map<Long, UUID> found = new LinkedHashMap<>();
             for (Place place : rows) {
