@@ -47,7 +47,17 @@ export interface PlaceDetailDto {
   isOwner?: boolean;
 }
 
-/** GET/PUT /me/pin-colors. 키는 방문 상태, 값은 팔레트 키입니다. 시스템 핀 설정은 나중에 system 키로 붙습니다. */
+/**
+ * GET/PUT /me/pin-colors.
+ * saved: 방문 상태 → 저장 핀 팔레트 키, system: 카테고리 → 카테고리 핀 팔레트 키.
+ * PUT은 보낸 쪽(saved · system)만 바꾸고, 응답은 늘 둘 다 돌려줍니다.
+ */
 export interface PinColorsDto {
   saved: Partial<Record<VisitStatus, string>>;
+  system?: Partial<Record<string, string>>;
 }
+
+export type PinColorsUpdateDto = Partial<{
+  saved: Record<VisitStatus, string>;
+  system: Record<PlaceCategory, string>;
+}>;

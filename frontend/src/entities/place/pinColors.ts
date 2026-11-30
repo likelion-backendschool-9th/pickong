@@ -1,4 +1,6 @@
-import type { VisitStatus } from "./model";
+import type { MarkerAppearance } from "@/shared/map";
+import { ALL_CATEGORIES, CATEGORY_PIN_ICON } from "./categories";
+import type { PlaceCategory, VisitStatus } from "./model";
 
 /** 저장 핀 팔레트 색 (place_category_mapping.md 10.5). 서버에는 이 키로 저장합니다. */
 export type SavedPinColor = "LIME" | "WHITE" | "AMBER" | "FOREST" | "ROSE" | "VIOLET" | "NAVY" | "INK";
@@ -57,3 +59,94 @@ export const savedPinSwatch = (colors: SavedPinColors, status: VisitStatus): Sav
 
 export const sameSavedPinColors = (a: SavedPinColors, b: SavedPinColors) =>
   a.WANT_TO_GO === b.WANT_TO_GO && a.VISITED === b.VISITED;
+
+/* ── 시스템 핀 (SYSTEM 장소의 카테고리 핀) ─────────────────── */
+
+/** 카테고리 핀 팔레트 색 (place_category_mapping.md 10.2). 서버에는 이 키로 저장합니다. */
+export type SystemPinColor =
+  | "ORANGE"
+  | "BROWN"
+  | "PINK"
+  | "PURPLE"
+  | "MAGENTA"
+  | "TEAL"
+  | "GREEN"
+  | "INDIGO"
+  | "SLATE"
+  | "GRAY";
+
+/** 카테고리별 시스템 핀 색 */
+export type SystemPinColors = Record<PlaceCategory, SystemPinColor>;
+
+/** 카테고리 핀 한 색의 모습. 핀 위에는 늘 흰 아이콘을 그립니다. */
+export interface SystemPinSwatch {
+  label: string;
+  colorToken: string;
+}
+
+/** 고를 수 있는 색과 화면에 보이는 순서. 모두 흰 아이콘 · 지도 배경과 대비 3:1 이상입니다. */
+export const SYSTEM_PIN_PALETTE: Record<SystemPinColor, SystemPinSwatch> = {
+  ORANGE: { label: "주황", colorToken: "--color-pin-orange" },
+  BROWN: { label: "갈색", colorToken: "--color-pin-brown" },
+  PINK: { label: "분홍", colorToken: "--color-pin-pink" },
+  PURPLE: { label: "보라", colorToken: "--color-pin-purple" },
+  MAGENTA: { label: "자주", colorToken: "--color-pin-magenta" },
+  TEAL: { label: "청록", colorToken: "--color-pin-teal" },
+  GREEN: { label: "초록", colorToken: "--color-pin-green" },
+  INDIGO: { label: "남색", colorToken: "--color-pin-indigo" },
+  SLATE: { label: "회청", colorToken: "--color-pin-slate" },
+  GRAY: { label: "회색", colorToken: "--color-pin-gray" },
+};
+
+export const SYSTEM_PIN_COLORS = Object.keys(SYSTEM_PIN_PALETTE) as SystemPinColor[];
+
+/** 카테고리별 기본 색 (place_category_mapping.md 10.2의 색상표) */
+export const DEFAULT_SYSTEM_PIN_COLORS: SystemPinColors = {
+  RESTAURANT: "ORANGE",
+  CAFE: "BROWN",
+  SHOP: "PINK",
+  EXHIBITION: "PURPLE",
+  PHOTO_SPOT: "MAGENTA",
+  ATTRACTION: "TEAL",
+  PARK: "GREEN",
+  STATION: "INDIGO",
+  STREET: "SLATE",
+  ETC: "GRAY",
+};
+
+export const isSystemPinColor = (value: unknown): value is SystemPinColor =>
+  typeof value === "string" && Object.hasOwn(SYSTEM_PIN_PALETTE, value);
+
+/** 팔레트에 없는 값은 그 카테고리의 기본 색으로 바꿉니다. */
+export function normalizeSystemPinColors(value: Partial<Record<string, unknown>> | null | undefined): SystemPinColors {
+  return Object.fromEntries(
+    ALL_CATEGORIES.map((category) => {
+      const color = value?.[category];
+      return [category, isSystemPinColor(color) ? color : DEFAULT_SYSTEM_PIN_COLORS[category]];
+    }),
+  ) as SystemPinColors;
+}
+
+export const sameSystemPinColors = (a: SystemPinColors, b: SystemPinColors) =>
+  ALL_CATEGORIES.every((category) => a[category] === b[category]);
+
+/** 이 카테고리의 시스템 핀 색 (모르는 카테고리는 기타) */
+export const systemPinSwatch = (colors: SystemPinColors, category: PlaceCategory): SystemPinSwatch =>
+  SYSTEM_PIN_PALETTE[colors[category] ?? colors.ETC] ?? SYSTEM_PIN_PALETTE[DEFAULT_SYSTEM_PIN_COLORS.ETC];
+
+/** 지도 카테고리 핀 모습: 회원이 고른 색(없으면 기본 색)과 카테고리 아이콘. 모르는 카테고리는 기타 */
+export function categoryPin(category: PlaceCategory, colors: SystemPinColors = DEFAULT_SYSTEM_PIN_COLORS): MarkerAppearance {
+  return {
+    colorToken: systemPinSwatch(colors, category).colorToken,
+    icon: CATEGORY_PIN_ICON[category] ?? CATEGORY_PIN_ICON.ETC,
+  };
+}
+
+/* ── 핀 색 설정 전체 (GET/PUT /me/pin-colors) ─────────────────── */
+
+export interface PinColors {
+  saved: SavedPinColors;
+  system: SystemPinColors;
+}
+
+export const DEFAULT_PIN_COLORS: PinColors = { saved: DEFAULT_SAVED_PIN_COLORS, system: DEFAULT_SYSTEM_PIN_COLORS };

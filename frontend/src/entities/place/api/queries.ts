@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import type { LatLngBounds } from "@/shared/lib/geo";
 import { isPlaceBoundsQueryAllowed, placeBoundsCacheKey, quantizePlaceBounds } from "../boundsQuery";
 import { FILTER_CATEGORIES } from "../categories";
-import { DEFAULT_SAVED_PIN_COLORS } from "../pinColors";
+import { DEFAULT_PIN_COLORS } from "../pinColors";
 import type { PlaceCategory, PlaceCluster, PlacesInBounds } from "../model";
 import { mapCategoryApi, pinColorApi, placeApi, savedPlaceApi, type SavePlacesInput, type UpdateSavedPlacesInput } from "./placeApi";
 
@@ -31,14 +31,15 @@ export function useSaveMapCategories() {
   });
 }
 
-/** 저장 핀 색 (불러오기 전에는 지금까지의 기본 색) */
-export const useSavedPinColors = () =>
-  useQuery({ queryKey: placeKeys.pinColors(), queryFn: pinColorApi.get, placeholderData: DEFAULT_SAVED_PIN_COLORS });
+/** 지도 핀 색 설정: 저장 핀 · 시스템 핀 (불러오기 전에는 기본 색) */
+export const usePinColors = () =>
+  useQuery({ queryKey: placeKeys.pinColors(), queryFn: pinColorApi.get, placeholderData: DEFAULT_PIN_COLORS });
 
-export function useSaveSavedPinColors() {
+/** 핀 색 설정 저장. { saved } 또는 { system }처럼 바꿀 쪽만 넘깁니다. */
+export function useSavePinColors() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: pinColorApi.saveSaved,
+    mutationFn: pinColorApi.save,
     onSuccess: (colors) => qc.setQueryData(placeKeys.pinColors(), colors),
   });
 }
