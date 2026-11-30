@@ -9,17 +9,27 @@ import java.util.UUID;
 /**
  * SEND /app/dm.send 본문 (common 5.9):
  * {@code {"conversationId":"42","clientMessageId":"UUID","text":"안녕","attachment":null}}.
- * 사진은 {@code "attachment":{"type":"IMAGE","mediaId":"123"}}이고 글은 선택입니다. ID는 문자열입니다.
+ * 사진은 {@code "attachment":{"type":"IMAGE","mediaId":"123"}}, 장소는 {@code {"type":"PLACE","placeId":"UUID"}}이고
+ * 첨부가 있으면 글은 선택입니다. ID는 문자열입니다.
  */
 public record SendMessagePayload(String conversationId, String clientMessageId, String text, AttachmentPayload attachment) {
 
     /**
      * @throws BusinessException 400 INVALID_INPUT — id 형식이 틀림 · 첨부 종류가 없음,
-     *         400 ATTACHMENT_NOT_SUPPORTED — 사진이 아닌 첨부(장소 · 게시물)
+     *         400 ATTACHMENT_NOT_SUPPORTED — 사진 · 장소가 아닌 첨부(게시물)
      */
     public SendMessageCommand toCommand(long senderId) {
-        return new SendMessageCommand(senderId, PayloadIds.positiveLong(conversationId), uuid(clientMessageId), text,
-                attachment == null ? null : attachment.imageMediaId());
+        long conversation = PayloadIds.positiveLong(conversationId);
+        UUID clientId = uuid(clientMessageId);
+        if (attachment == null) {
+            return new SendMessageCommand(senderId, conversation, clientId, text);
+        }
+        return switch (attachment.kind()) {
+            case "IMAGE" -> new SendMessageCommand(senderId, conversation, clientId, text,
+                    PayloadIds.positiveLong(attachment.mediaId()));
+            case "PLACE" -> SendMessageCommand.withPlace(senderId, conversation, clientId, text, uuid(attachment.placeId()));
+            default -> throw new BusinessException(ConversationErrorCode.ATTACHMENT_NOT_SUPPORTED);
+        };
     }
 
     private static UUID uuid(String value) {
@@ -34,20 +44,18 @@ public record SendMessagePayload(String conversationId, String clientMessageId, 
     }
 
     /**
-     * 첨부 하나. 지금은 사진(IMAGE)만 받습니다.
+     * 첨부 하나. 사진(IMAGE)과 장소(PLACE)를 받습니다.
      *
-     * @param mediaId 업로드 확인까지 끝난 채팅용(MESSAGE) 사진 id (문자열)
+     * @param mediaId 사진: 업로드 확인까지 끝난 채팅용(MESSAGE) 사진 id (문자열)
+     * @param placeId 장소: 장소의 공개 id (UUID 문자열)
      */
-    public record AttachmentPayload(String type, String mediaId) {
+    public record AttachmentPayload(String type, String mediaId, String placeId) {
 
-        long imageMediaId() {
+        String kind() {
             if (type == null || type.isBlank()) {
                 throw new BusinessException(CommonErrorCode.INVALID_INPUT);
             }
-            if (!"IMAGE".equals(type)) {
-                throw new BusinessException(ConversationErrorCode.ATTACHMENT_NOT_SUPPORTED);
-            }
-            return PayloadIds.positiveLong(mediaId);
+            return type;
         }
     }
 }
