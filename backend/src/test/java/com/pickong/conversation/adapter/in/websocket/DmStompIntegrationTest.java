@@ -63,6 +63,7 @@ class DmStompIntegrationTest {
     private WebSocketStompClient client;
     private final List<Long> users = new ArrayList<>();
     private final List<Long> places = new ArrayList<>();
+    private final List<Long> feeds = new ArrayList<>();
     private final List<StompSession> sessions = new ArrayList<>();
 
     private long a;
@@ -90,6 +91,8 @@ class DmStompIntegrationTest {
         client.stop();
         // 장소는 주인(회원)보다 먼저 지움. 장소를 붙인 메시지는 SET NULL이라 막지 않음
         places.forEach(id -> jdbc.update("DELETE FROM places WHERE id = ?", id));
+        // 게시물은 작성자보다 먼저, 게시물 사진 연결(feed_photos, CASCADE)은 사진 기록보다 먼저 지움
+        feeds.forEach(id -> jdbc.update("DELETE FROM feeds WHERE id = ?", id));
         users.forEach(id -> {
             // 사진을 붙인 메시지가 사진 기록을 RESTRICT로 붙잡고 있어 메시지 → 사진 순서로 지웁니다
             jdbc.update("DELETE FROM messages WHERE sender_id = ?", id);
@@ -165,10 +168,15 @@ class DmStompIntegrationTest {
         me.session.send("/app/dm.send", sendBody(conversation, UUID.randomUUID().toString(), "   "));
         assertThat(me.nextError()).containsEntry("code", "EMPTY_MESSAGE");
 
-        Map<String, Object> post = sendBody(conversation, UUID.randomUUID().toString(), "게시물");
-        post.put("attachment", Map.of("type", "POST", "postId", "1"));
-        me.session.send("/app/dm.send", post);
+        Map<String, Object> unknown = sendBody(conversation, UUID.randomUUID().toString(), "모름");
+        unknown.put("attachment", Map.of("type", "COLLECTION", "collectionId", "1"));
+        me.session.send("/app/dm.send", unknown);
         assertThat(me.nextError()).containsEntry("code", "ATTACHMENT_NOT_SUPPORTED");
+
+        Map<String, Object> badPostId = sendBody(conversation, UUID.randomUUID().toString(), "게시물");
+        badPostId.put("attachment", Map.of("type", "POST", "postId", "abc"));
+        me.session.send("/app/dm.send", badPostId);
+        assertThat(me.nextError()).containsEntry("code", "INVALID_INPUT");
 
         Map<String, Object> badPlaceId = sendBody(conversation, UUID.randomUUID().toString(), "장소");
         badPlaceId.put("attachment", Map.of("type", "PLACE", "placeId", "p1"));
@@ -276,6 +284,53 @@ class DmStompIntegrationTest {
         for (UUID place : List.of(UUID.randomUUID(), placePublicId(deleted), placePublicId(mine))) {
             me.session.send("/app/dm.send", placeBody(conversation, UUID.randomUUID().toString(), "여기", place));
             assertThat(me.nextError()).containsEntry("status", 404).containsEntry("code", "PLACE_NOT_FOUND");
+        }
+        assertThat(countMessages()).isZero();
+    }
+
+    @Test
+    @DisplayName("게시물: 팔로워 공개 글을 작성자를 팔로우하는 내가 보내면, 나는 게시물 카드 · 팔로우하지 않는 상대는 작성자만 받는다")
+    void sendPost() throws Exception {
+        String authorName = randomUsername();
+        long author = insertUser(authorName);
+        long feed = insertFeed(author, "FOLLOWERS", "팔로워에게만\n둘째 줄");
+        String photoUrl = "https://pub.example/feeds/" + UUID.randomUUID() + ".jpg";
+        insertFeedPhoto(feed, author, photoUrl);
+        jdbc.update("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", a, author);
+        Client me = connect(a);
+        Client partner = connect(b);
+
+        me.session.send("/app/dm.send", postBody(conversation, UUID.randomUUID().toString(), "이거 봐", feed));
+
+        Map<String, Object> theirs = attachment(data(partner.nextEvent()));
+        assertThat(theirs).containsEntry("type", "POST").containsEntry("post", null);
+        assertThat(author(theirs)).containsEntry("username", authorName).containsEntry("id", publicIdOf(author));
+
+        Map<String, Object> data = data(me.nextEvent());
+        assertThat(data.get("text")).isEqualTo("이거 봐");
+        Map<String, Object> mine = attachment(data);
+        assertThat(author(mine)).containsEntry("username", authorName);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> post = (Map<String, Object>) mine.get("post");
+        assertThat(post).containsEntry("id", String.valueOf(feed)).containsEntry("imageUrl", photoUrl)
+                .containsEntry("content", "팔로워에게만\n둘째 줄");
+        assertThat(jdbc.queryForObject("SELECT attachment_feed_id FROM messages WHERE id = ?", Long.class,
+                Long.parseLong((String) data.get("id")))).isEqualTo(feed);
+    }
+
+    @Test
+    @DisplayName("게시물 확인: 없는 게시물 · 남의 나만 보기 · 팔로우하지 않은 사람의 팔로워 공개 · 지운 게시물은 404 POST_NOT_FOUND")
+    void postRules() throws Exception {
+        long author = insertUser(randomUsername());
+        long privateFeed = insertFeed(author, "PRIVATE", "나만");
+        long followersFeed = insertFeed(author, "FOLLOWERS", "팔로워만");
+        long deletedFeed = insertFeed(author, "PUBLIC", "지움");
+        jdbc.update("UPDATE feeds SET deleted_at = now() WHERE id = ?", deletedFeed);
+        Client me = connect(a);
+
+        for (long feed : List.of(999_999_999L, privateFeed, followersFeed, deletedFeed)) {
+            me.session.send("/app/dm.send", postBody(conversation, UUID.randomUUID().toString(), "봐", feed));
+            assertThat(me.nextError()).containsEntry("status", 404).containsEntry("code", "POST_NOT_FOUND");
         }
         assertThat(countMessages()).isZero();
     }
@@ -416,6 +471,39 @@ class DmStompIntegrationTest {
         Map<String, Object> body = sendBody(conversationId, clientMessageId, text);
         body.put("attachment", Map.of("type", "IMAGE", "mediaId", String.valueOf(mediaId)));
         return body;
+    }
+
+    private static Map<String, Object> postBody(long conversationId, String clientMessageId, String text, long feedId) {
+        Map<String, Object> body = sendBody(conversationId, clientMessageId, text);
+        body.put("attachment", Map.of("type", "POST", "postId", String.valueOf(feedId)));
+        return body;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> attachment(Map<String, Object> data) {
+        return (Map<String, Object>) data.get("attachment");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> author(Map<String, Object> attachment) {
+        return (Map<String, Object>) attachment.get("author");
+    }
+
+    /** 게시물. 테스트가 끝나면 지웁니다 */
+    private long insertFeed(long authorId, String visibility, String content) {
+        long id = jdbc.queryForObject("INSERT INTO feeds (user_id, content, visibility) VALUES (?, ?, ?) RETURNING id",
+                Long.class, authorId, content, visibility);
+        feeds.add(id);
+        return id;
+    }
+
+    /** 게시물 사진 (확인이 끝난 공개 사진) */
+    private void insertFeedPhoto(long feedId, long authorId, String url) {
+        long media = jdbc.queryForObject("""
+                INSERT INTO media_files (user_id, status, purpose, storage_key, url, mime_type, size_bytes)
+                VALUES (?, 'UPLOADED', 'FEED', ?, ?, 'image/jpeg', 1024) RETURNING id
+                """, Long.class, authorId, "feeds/" + UUID.randomUUID() + ".jpg", url);
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feedId, media);
     }
 
     private static Map<String, Object> placeBody(long conversationId, String clientMessageId, String text, UUID placeId) {

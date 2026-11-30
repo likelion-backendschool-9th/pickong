@@ -5,8 +5,10 @@ import com.pickong.conversation.application.dto.MessageResult;
 import com.pickong.conversation.application.dto.SentMessage;
 import com.pickong.conversation.domain.vo.SystemEvent;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -44,7 +46,16 @@ public interface ConversationQueryPort {
      */
     Optional<Long> findShareablePlaceId(UUID placePublicId);
 
-    /** 실시간으로 보낼 메시지 (보낸 사람 공개 id 포함) */
+    /**
+     * 그 게시물을 지금 볼 수 있는 회원 (#241). 게시물 상세와 같은 기준(Feed.ensureReadable): 지우지 않았고,
+     * 작성자 본인이거나 숨김이 아니면서 공개 범위 안(전체 · 팔로워 공개는 작성자를 팔로우할 때)
+     *
+     * @param userIds 확인할 회원 내부 id
+     * @return userIds 중 볼 수 있는 회원
+     */
+    Set<Long> findPostViewers(long feedId, Collection<Long> userIds);
+
+    /** 실시간으로 보낼 메시지 (보낸 사람 공개 id 포함). 게시물 카드는 보낸 사람 기준입니다 */
     Optional<SentMessage> findSentMessage(long messageId);
 
     /** 회원 공개 id (users.public_id) */

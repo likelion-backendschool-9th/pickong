@@ -20,6 +20,7 @@ import com.pickong.conversation.application.dto.MessageResult;
 import com.pickong.conversation.application.dto.ReadReceipt;
 import com.pickong.conversation.application.dto.SendMessageCommand;
 import com.pickong.conversation.application.dto.SentMessage;
+import com.pickong.conversation.application.dto.SharedPost;
 import com.pickong.conversation.application.port.out.ConversationPersistencePort;
 import com.pickong.conversation.application.port.out.ConversationQueryPort;
 import com.pickong.conversation.application.port.out.MessagePersistencePort;
@@ -32,6 +33,7 @@ import com.pickong.conversation.domain.model.Message;
 import com.pickong.conversation.domain.vo.AttachmentType;
 import com.pickong.conversation.domain.vo.ConversationType;
 import com.pickong.conversation.domain.vo.MessageType;
+import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.media.domain.MediaErrorCode;
 import java.time.Clock;
@@ -39,6 +41,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -57,7 +60,8 @@ class MessageServiceTest {
     private final ConversationQueryPort queries = mock(ConversationQueryPort.class);
     private final MessagePushPort push = mock(MessagePushPort.class);
     private final MediaAttachmentUseCase media = mock(MediaAttachmentUseCase.class);
-    private final MessageService service = new MessageService(conversations, messages, queries, push, media,
+    private final FeedAccessQueryUseCase feeds = mock(FeedAccessQueryUseCase.class);
+    private final MessageService service = new MessageService(conversations, messages, queries, push, media, feeds,
             Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
 
     @Test
@@ -86,7 +90,7 @@ class MessageServiceTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenReturn(NOW.toInstant());
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
-        MessageService withClock = new MessageService(conversations, messages, queries, push, media, clock);
+        MessageService withClock = new MessageService(conversations, messages, queries, push, media, feeds, clock);
         direct(member(10, ME, null), member(11, PARTNER, null));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
         when(messages.save(any())).thenReturn(900L);
@@ -232,6 +236,66 @@ class MessageServiceTest {
     }
 
     @Test
+    @DisplayName("게시물: 보내는 사람이 볼 수 있는지 feed in-port로 확인하고 게시물과 함께 저장, 받는 사람 중 볼 수 있는 사람을 정해 전달")
+    void sendPost() {
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(feeds.isReadableBy(77L, ME)).thenReturn(true);
+        when(messages.save(any())).thenReturn(900L);
+        SentMessage sent = sentPost(900, 77);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent));
+        when(queries.findPostViewers(eq(77L), any())).thenReturn(Set.of(ME));
+
+        service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "이거 봐", 77));
+
+        ArgumentCaptor<Message> saved = ArgumentCaptor.forClass(Message.class);
+        verify(messages).save(saved.capture());
+        assertThat(saved.getValue().getAttachmentType()).isEqualTo(AttachmentType.POST);
+        assertThat(saved.getValue().getAttachmentFeedId()).isEqualTo(77L);
+        assertThat(saved.getValue().getContent()).isEqualTo("이거 봐");
+        verify(queries).findPostViewers(77L, Set.of(ME, PARTNER));
+        ArgumentCaptor<SentMessage> pushed = ArgumentCaptor.forClass(SentMessage.class);
+        verify(push).pushMessage(eq(List.of(ME, PARTNER)), pushed.capture());
+        // 볼 수 없는 상대에게는 작성자만 있는 카드
+        assertThat(pushed.getValue().messageFor(ME).post().preview()).isNotNull();
+        assertThat(pushed.getValue().messageFor(PARTNER).post().preview()).isNull();
+        assertThat(pushed.getValue().messageFor(PARTNER).post().author()).isNotNull();
+        verifyNoInteractions(media);
+    }
+
+    @Test
+    @DisplayName("보내는 사람이 볼 수 없는 게시물(없음 · 지움 · 숨김 · 공개 범위 밖)은 404 POST_NOT_FOUND, 저장 · 전달 없음")
+    void postNotReadable() {
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(feeds.isReadableBy(77L, ME)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", 77)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ConversationErrorCode.POST_NOT_FOUND);
+        verify(messages, never()).save(any());
+        verifyNoInteractions(push);
+    }
+
+    @Test
+    @DisplayName("게시물 메시지를 같은 clientMessageId로 다시 보내면 확인 없이, 보낸 사람이 지금 볼 수 있는지만 다시 정해 전송 확인")
+    void duplicatePostIsResent() {
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.of(new StoredMessage(900, CONVERSATION)));
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sentPost(900, 77)));
+        when(queries.findPostViewers(eq(77L), any())).thenReturn(Set.of());
+
+        service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", 77));
+
+        verifyNoInteractions(feeds);
+        verify(queries).findPostViewers(77L, Set.of(ME));
+        ArgumentCaptor<SentMessage> resent = ArgumentCaptor.forClass(SentMessage.class);
+        verify(push).resendToSender(resent.capture());
+        assertThat(resent.getValue().messageFor(ME).post().preview()).isNull();
+    }
+
+    @Test
     @DisplayName("다른 메시지에 이미 보낸 사진은 409 MESSAGE_IMAGE_IN_USE, 저장 · 전달 없음")
     void imageAlreadyUsed() {
         direct(member(10, ME, null), member(11, PARTNER, null));
@@ -312,6 +376,15 @@ class MessageServiceTest {
 
     private static ConversationMember member(long id, long userId, OffsetDateTime leftAt) {
         return ConversationMember.builder().id(id).userId(userId).joinedAt(NOW.minusDays(3)).leftAt(leftAt).build();
+    }
+
+    /** 보낸 사람 기준(볼 수 있음)의 게시물 메시지 */
+    private static SentMessage sentPost(long id, long feedId) {
+        SharedPost post = new SharedPost(feedId, new ConversationPartner(UUID.randomUUID(), "author", null, null),
+                new SharedPost.Preview(null, "게시물 본문"));
+        MessageResult message = new MessageResult(id, CONVERSATION, new ConversationPartner(UUID.randomUUID(), "me", null, null),
+                true, MessageType.TEXT, "이거 봐", null, NOW, AttachmentType.POST, null, post);
+        return new SentMessage(message, ME, CLIENT_ID);
     }
 
     private static SentMessage sent(long id) {

@@ -7,6 +7,7 @@ import com.pickong.conversation.application.dto.MessageResult;
 import com.pickong.conversation.application.dto.ReadPosition;
 import com.pickong.conversation.application.dto.SentMessage;
 import com.pickong.conversation.application.dto.SharedPlace;
+import com.pickong.conversation.application.dto.SharedPost;
 import com.pickong.conversation.application.port.out.ConversationQueryPort;
 import com.pickong.conversation.domain.vo.AttachmentType;
 import com.pickong.conversation.domain.vo.ConversationType;
@@ -16,11 +17,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -29,7 +33,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 대화 목록 · 상세 · 메시지 내역 · 안 읽은 수를 읽습니다. 상대 · 참여자 · 보낸 사람은 users(user), 장소 첨부 카드는
- * places(place)를 읽기만 하고, 다른 모듈의 저장소와 엔티티는 주입하지 않습니다 (blueprint 6.1 조회용 JOIN 예외).
+ * places(place), 게시물 첨부 카드는 feeds · feed_photos(feed) · media_files(media) · follows(social)를 읽기만 하고,
+ * 다른 모듈의 저장소와 엔티티는 주입하지 않습니다 (blueprint 6.1 조회용 JOIN 예외).
  * <p>
  * "볼 수 있는 메시지" = 지우지 않았고(deleted_at IS NULL), 1:1이면 내 참여 시각(joined_at) 이후(그룹은 처음부터).
  * 안 읽은 메시지 = 그중 다른 사람이 보낸 글(TEXT, 안내 메시지 제외)이고 내 마지막 읽은 메시지보다 뒤에 있는 것.
@@ -53,12 +58,39 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                    %1$s.category AS p_category, %1$s.source_type AS p_source_type, %1$s.visibility AS p_visibility,
                    %1$s.description AS p_description, %1$s.image_url AS p_image""";
 
+    /**
+     * 보는 사람(%2$s)이 게시물(%1$s)을 볼 수 있는지 (#241). 게시물 상세와 같은 기준(Feed.ensureReadable · Visibility.allows):
+     * 지우지 않았고, 작성자 본인이거나(숨김 · 나만 보기도 봄), 숨김이 아니면서 전체 공개이거나 팔로워 공개이고 작성자를 팔로우함
+     */
+    private static final String POST_READABLE = """
+            (%1$s.deleted_at IS NULL AND (%1$s.user_id = %2$s OR (%1$s.hidden_at IS NULL AND (%1$s.visibility = 'PUBLIC'
+                OR (%1$s.visibility = 'FOLLOWERS' AND EXISTS (SELECT 1 FROM follows fw
+                    WHERE fw.follower_id = %2$s AND fw.followee_id = %1$s.user_id))))))""";
+
+    /**
+     * 게시물 카드 컬럼 (별칭 f_). 작성자(%2$s)는 게시물을 볼 수 없어도 보여 주고, 첫 사진 · 본문은 볼 수 있을 때만
+     * (%1$s 게시물 별칭, %3$s 보는 사람 식). 첫 사진은 게시물 화면과 같이 확인이 끝난 공개 사진 중 순서가 가장 앞선 것
+     */
+    private static final String POST_COLUMNS = """
+            %1$s.id AS f_id, %2$s.public_id AS fa_public_id, %2$s.username AS fa_username, %2$s.display_name AS fa_name,
+                   %2$s.profile_image_url AS fa_image, (%4$s) AS f_readable,
+                   CASE WHEN %4$s THEN COALESCE(%1$s.content, '') END AS f_content,
+                   CASE WHEN %4$s THEN (SELECT mf.url FROM feed_photos fp JOIN media_files mf ON mf.id = fp.media_file_id
+                                         WHERE fp.feed_id = %1$s.id AND mf.status IN ('UPLOADED', 'PROCESSED')
+                                           AND mf.url IS NOT NULL
+                                         ORDER BY fp.sort_order, fp.id LIMIT 1) END AS f_image""";
+
+    private static String postColumns(String feed, String author, String viewer) {
+        return POST_COLUMNS.formatted(feed, author, viewer, POST_READABLE.formatted(feed, viewer));
+    }
+
     /** 참여 중인 대화방 + 마지막 메시지 + 안 읽은 수. 참여자는 따로 읽어 붙입니다. 뒤에 조건과 정렬을 붙여 씁니다. */
     private static final String SELECT_SUMMARY = """
             SELECT c.id, c.type, c.title, c.created_at AS conversation_created_at, me.joined_at, me.muted,
                    lm.id AS m_id, lm.sender_id AS m_sender_id, lm.type AS m_type, lm.content AS m_content,
                    CAST(lm.system_payload AS TEXT) AS m_system, lm.created_at AS m_created_at,
                    lm.attachment_type AS m_attachment,
+                   %s,
                    %s,
                    ls.public_id AS s_public_id, ls.username AS s_username, ls.display_name AS s_name,
                    ls.profile_image_url AS s_image,
@@ -73,7 +105,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
               JOIN conversations c ON c.id = me.conversation_id
               LEFT JOIN LATERAL (
                    SELECT m.id, m.sender_id, m.type, m.content, m.system_payload, m.created_at, m.attachment_type,
-                          m.attachment_place_id
+                          m.attachment_place_id, m.attachment_feed_id
                      FROM messages m
                     WHERE m.conversation_id = c.id
                       AND %s
@@ -81,9 +113,12 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                     LIMIT 1) lm ON TRUE
               LEFT JOIN users ls ON ls.id = lm.sender_id
               LEFT JOIN places lp ON lp.id = lm.attachment_place_id AND %s
+              LEFT JOIN feeds lf ON lf.id = lm.attachment_feed_id
+              LEFT JOIN users lfa ON lfa.id = lf.user_id
              WHERE me.user_id = :userId
                AND me.left_at IS NULL
-            """.formatted(PLACE_COLUMNS.formatted("lp"), VISIBLE, VISIBLE, SHAREABLE_PLACE.formatted("lp"));
+            """.formatted(PLACE_COLUMNS.formatted("lp"), postColumns("lf", "lfa", "me.user_id"), VISIBLE, VISIBLE,
+            SHAREABLE_PLACE.formatted("lp"));
 
     /** 대화방들의 참여자 (나간 사람 포함, 들어온 순). 1:1 상대는 나갔어도 보여 주고, 그룹은 참여 중인 사람만 씁니다. */
     private static final String SELECT_MEMBERS = """
@@ -108,17 +143,27 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                AND m.id > COALESCE(me.last_read_message_id, 0)
             """.formatted(VISIBLE);
 
+    /** 게시물 카드를 볼 사람: 내역은 조회한 회원(:viewerId), 실시간 전달용(viewerId 없음)은 보낸 사람 */
+    private static final String MESSAGE_VIEWER = "COALESCE(CAST(:viewerId AS BIGINT), m.sender_id)";
+
     private static final String SELECT_MESSAGES = """
             SELECT m.id AS m_id, m.conversation_id, m.sender_id AS m_sender_id, m.type AS m_type, m.content AS m_content,
                    CAST(m.system_payload AS TEXT) AS m_system, m.created_at AS m_created_at, m.client_message_id,
                    m.attachment_type AS m_attachment,
+                   %s,
                    %s,
                    s.public_id AS s_public_id, s.username AS s_username, s.display_name AS s_name,
                    s.profile_image_url AS s_image
               FROM messages m
               JOIN users s ON s.id = m.sender_id
               LEFT JOIN places mp ON mp.id = m.attachment_place_id AND %s
-            """.formatted(PLACE_COLUMNS.formatted("mp"), SHAREABLE_PLACE.formatted("mp"));
+              LEFT JOIN feeds mf2 ON mf2.id = m.attachment_feed_id
+              LEFT JOIN users mfa ON mfa.id = mf2.user_id
+            """.formatted(PLACE_COLUMNS.formatted("mp"), postColumns("mf2", "mfa", MESSAGE_VIEWER),
+            SHAREABLE_PLACE.formatted("mp"));
+
+    private static final String POST_VIEWERS = "SELECT u.id FROM users u JOIN feeds pf ON pf.id = :feedId"
+            + " WHERE u.id IN (:userIds) AND " + POST_READABLE.formatted("pf", "u.id");
 
     private static final String SHAREABLE_PLACE_ID = "SELECT p.id FROM places p WHERE p.public_id = :publicId AND "
             + SHAREABLE_PLACE.formatted("p");
@@ -158,7 +203,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
         // null 파라미터를 ":x IS NULL" 한 줄로 쓰면 PostgreSQL이 타입을 추론하지 못해 조건을 나눠 붙입니다.
         String sql = SELECT_MESSAGES + messageFilter(visibleFrom)
                 + (beforeId == null ? "" : " AND m.id < :beforeId") + " ORDER BY m.id DESC LIMIT :limit";
-        MapSqlParameterSource params = messageParams(conversationId, visibleFrom, limit).addValue("beforeId", beforeId);
+        MapSqlParameterSource params = messageParams(conversationId, visibleFrom, limit).addValue("beforeId", beforeId)
+                .addValue("viewerId", viewerId);
         return jdbc.query(sql, params, (rs, n) -> message(rs, rs.getLong("conversation_id"), viewerId));
     }
 
@@ -166,7 +212,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
     public List<MessageResult> findMessagesAfter(long viewerId, long conversationId, OffsetDateTime visibleFrom,
                                                  long afterId, int limit) {
         String sql = SELECT_MESSAGES + messageFilter(visibleFrom) + " AND m.id > :afterId ORDER BY m.id ASC LIMIT :limit";
-        MapSqlParameterSource params = messageParams(conversationId, visibleFrom, limit).addValue("afterId", afterId);
+        MapSqlParameterSource params = messageParams(conversationId, visibleFrom, limit).addValue("afterId", afterId)
+                .addValue("viewerId", viewerId);
         return jdbc.query(sql, params, (rs, n) -> message(rs, rs.getLong("conversation_id"), viewerId));
     }
 
@@ -188,9 +235,19 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
     }
 
     @Override
+    public Set<Long> findPostViewers(long feedId, Collection<Long> userIds) {
+        if (userIds.isEmpty()) {
+            return Set.of();
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource().addValue("feedId", feedId).addValue("userIds", userIds);
+        return new HashSet<>(jdbc.queryForList(POST_VIEWERS, params, Long.class));
+    }
+
+    @Override
     public Optional<SentMessage> findSentMessage(long messageId) {
         String sql = SELECT_MESSAGES + " WHERE m.id = :id";
-        return jdbc.query(sql, new MapSqlParameterSource("id", messageId), (rs, n) -> {
+        MapSqlParameterSource params = new MapSqlParameterSource("id", messageId).addValue("viewerId", null);
+        return jdbc.query(sql, params, (rs, n) -> {
             long senderId = rs.getLong("m_sender_id");
             return new SentMessage(message(rs, rs.getLong("conversation_id"), senderId), senderId,
                     rs.getObject("client_message_id", UUID.class));
@@ -289,7 +346,22 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                 system == null ? null : json.readValue(system, SystemEvent.class),
                 rs.getObject("m_created_at", OffsetDateTime.class),
                 attachment == null ? null : AttachmentType.valueOf(attachment),
-                place(rs));
+                place(rs),
+                post(rs));
+    }
+
+    /** f_ · fa_ 별칭 컬럼의 게시물 카드. 게시물 첨부가 아니거나 게시물이 실제로 지워졌으면(SET NULL) null */
+    private static SharedPost post(ResultSet rs) throws SQLException {
+        long feedId = rs.getLong("f_id");
+        if (rs.wasNull()) {
+            return null;
+        }
+        ConversationPartner author = new ConversationPartner(rs.getObject("fa_public_id", UUID.class),
+                rs.getString("fa_username"), rs.getString("fa_name"), rs.getString("fa_image"));
+        SharedPost.Preview preview = rs.getBoolean("f_readable")
+                ? new SharedPost.Preview(rs.getString("f_image"), rs.getString("f_content"))
+                : null;
+        return new SharedPost(feedId, author, preview);
     }
 
     /** p_ 별칭 컬럼의 장소 카드. 장소 첨부가 아니거나 보여 줄 수 없는 장소(지움 · 비공개)면 null */
