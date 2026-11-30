@@ -390,7 +390,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
-  - `place_categories`: 카테고리 마스터. 카테고리 목록과 카테고리별 기본 핀 색(`default_pin_color`)은 **여기 한 곳에만** 둡니다. 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category` · `user_map_category_settings.category`는 아직 이 표를 FK로 가리키지 않습니다.
+  - `place_categories`: 카테고리 마스터. 카테고리 목록과 카테고리별 기본 핀 색(`default_pin_color`)은 **여기 한 곳에만** 둡니다.
+    - `places.category` FK를 걸기 전에 V35가 기존 값을 마스터에 맞춥니다: 대소문자 · 앞뒤 공백만 다른 값은 그 코드로, 그래도 목록에 없는 값은 `ETC`로 바꿉니다(장소는 지우지 않음). 그래서 기존 데이터 때문에 FK 추가가 실패하지 않습니다(`PlaceCategoriesMigrationTest`). 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category` · `user_map_category_settings.category`는 아직 이 표를 FK로 가리키지 않습니다.
   - `user_category_pin_colors`: 회원 × 카테고리 → 색 (시스템 탭). `category`는 `place_categories.code` FK. 행이 없으면 기본 색
   - `user_saved_pin_colors`: 회원 × 방문 상태 → 색 (커스텀 탭). 행이 없으면 `WANT_TO_GO` `LIME`, `VISITED` `WHITE`(코드 규칙)
 - 항상 모든 방문 상태 · 카테고리에 색이 있습니다. 응답의 `system`은 `place_categories`의 모든 카테고리입니다.
