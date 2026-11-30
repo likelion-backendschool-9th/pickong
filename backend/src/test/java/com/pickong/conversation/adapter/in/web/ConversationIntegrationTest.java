@@ -315,6 +315,17 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("게시물 삭제 경합 마지막 방어: 확인 뒤 작성자가 게시물을 지워(실제 삭제) FK 위반이 나도 500이 아니라 404 POST_NOT_FOUND")
+    void postForeignKeyTranslated() throws Exception {
+        long conversation = Long.parseLong(openId(me, jiminName, 201));
+        Message gone = Message.write(conversation, jimin, UUID.randomUUID(), "", MessageAttachment.post(Long.MAX_VALUE),
+                OffsetDateTime.now());
+
+        assertThatThrownBy(() -> messagePersistence.save(gone))
+                .extracting("errorCode").isEqualTo(ConversationErrorCode.POST_NOT_FOUND);
+    }
+
+    @Test
     @DisplayName("사진 메시지: 내역 · 마지막 메시지에 고정 주소 첨부, 주소를 열면 302로 서명된 비공개 저장소 주소(9분 캐시, private)")
     void imageMessage() throws Exception {
         String id = openId(me, jiminName, 201);
