@@ -90,6 +90,12 @@ describe("diffMarkers", () => {
     expect(diff(before, planMarkers([place("a"), place("b", "--color-pin-cafe", Utensils)], null))).toEqual({ remove: ["b"], add: ["b"] });
   });
 
+  it("핀 색이 바뀐 핀만 다시 그린다", () => {
+    const colored = (id: string, colorToken: string): MapMarker => ({ ...pin(id), pinColor: { colorToken, textColorToken: "--t" } });
+    const before = planMarkers([colored("a", "--lime"), colored("b", "--lime")], null);
+    expect(diff(before, planMarkers([colored("a", "--rose"), colored("b", "--lime")], null))).toEqual({ remove: ["a"], add: ["a"] });
+  });
+
   it("아이콘 식별자는 아이콘 이름이고, 아이콘이 없으면 null", () => {
     expect(markerIconKey(place("a"))).toBe("Coffee");
     expect(markerIconKey(poi("a"))).toBeNull();
