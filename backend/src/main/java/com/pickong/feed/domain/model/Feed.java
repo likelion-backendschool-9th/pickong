@@ -7,6 +7,7 @@ import com.pickong.feed.domain.FeedErrorCode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import lombok.AccessLevel;
@@ -41,24 +42,28 @@ public class Feed {
     @Builder.Default
     private List<FeedPlace> places = new ArrayList<>();
 
+    /**
+     * @param mediaFileIds  사진 (올린 순서)
+     * @param photoPlaceIds 사진마다 붙인 장소의 내부 id. mediaFileIds와 같은 순서이고, 장소가 없는 사진은 null.
+     *                      null이거나 짧으면 남은 사진은 장소 없음. 게시물 장소(places)는 이 값들에서 중복 없이 만듦 (#214)
+     */
     public static Feed create(Long userId, String content, Visibility visibility,
-            List<Long> mediaFileIds, List<Long> placeIds) {
+            List<Long> mediaFileIds, List<Long> photoPlaceIds) {
         Feed feed = Feed.builder()
                 .publicId(UUID.randomUUID())
                 .userId(userId)
                 .content(content)
                 .visibility(visibility)
                 .build();
-        feed.replacePhotos(mediaFileIds);
-        feed.replacePlaces(placeIds);
+        feed.replacePhotos(mediaFileIds, photoPlaceIds);
         return feed;
     }
 
-    public void update(String content, Visibility visibility, List<Long> mediaFileIds, List<Long> placeIds) {
+    /** 사진 · 사진별 장소를 통째로 바꿈. 인자 규칙은 create와 같음 */
+    public void update(String content, Visibility visibility, List<Long> mediaFileIds, List<Long> photoPlaceIds) {
         this.content = content;
         this.visibility = visibility;
-        replacePhotos(mediaFileIds);
-        replacePlaces(placeIds);
+        replacePhotos(mediaFileIds, photoPlaceIds);
     }
 
     /**
@@ -128,15 +133,19 @@ public class Feed {
         return List.copyOf(places);
     }
 
-    private void replacePhotos(List<Long> mediaFileIds) {
+    // 1. 사진마다 같은 순서의 장소를 붙임 → 2. 게시물 장소 = 사진들의 장소를 처음 나온 순서대로 중복 없이
+    // 게시물 장소(feed_places)를 따로 두는 이유: 지도 · 장소 저장 등이 게시물 단위로 장소를 읽음. 나중에 사진 없는 글의 장소도 여기에 둠 (#233)
+    private void replacePhotos(List<Long> mediaFileIds, List<Long> photoPlaceIds) {
         List<Long> ids = mediaFileIds == null ? List.of() : mediaFileIds;
+        List<Long> placeIds = photoPlaceIds == null ? List.of() : photoPlaceIds;
         this.photos = new ArrayList<>(IntStream.range(0, ids.size())
-                .mapToObj(i -> FeedPhoto.create(ids.get(i), i))
+                .mapToObj(i -> FeedPhoto.create(ids.get(i), i, i < placeIds.size() ? placeIds.get(i) : null))
                 .toList());
-    }
-
-    private void replacePlaces(List<Long> placeIds) {
-        List<Long> ids = placeIds == null ? List.of() : placeIds;
-        this.places = new ArrayList<>(ids.stream().distinct().map(FeedPlace::create).toList());
+        this.places = new ArrayList<>(this.photos.stream()
+                .map(FeedPhoto::getPlaceId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .map(FeedPlace::create)
+                .toList());
     }
 }

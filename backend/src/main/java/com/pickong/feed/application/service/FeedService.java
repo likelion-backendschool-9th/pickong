@@ -15,6 +15,7 @@ import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.feed.domain.model.FeedPhoto;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
+import com.pickong.place.application.port.in.PlaceLinkUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
@@ -22,7 +23,9 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -38,19 +41,23 @@ public class FeedService implements FeedUseCase {
     private final MediaAttachmentUseCase mediaAttachmentUseCase;
     // 프로필 게시물 수(users.feed_count)는 user 모듈 숫자라 작성 · 삭제 때 +1 · -1을 요청함 (feed → user, blueprint 6.2)
     private final UserCounterUseCase userCounterUseCase;
+    // 사진에 붙일 장소가 연결해도 되는 장소인지 확인하고 공개 id → 내부 id로 바꿈 (feed → place, blueprint 6.2)
+    private final PlaceLinkUseCase placeLinkUseCase;
 
     public FeedService(FeedRepository feedRepository,
                        FeedPlaceQueryPort feedPlaceQueryPort,
                        UserQueryUseCase userQueryUseCase,
                        RelationQueryUseCase relationQueryUseCase,
                        MediaAttachmentUseCase mediaAttachmentUseCase,
-                       UserCounterUseCase userCounterUseCase) {
+                       UserCounterUseCase userCounterUseCase,
+                       PlaceLinkUseCase placeLinkUseCase) {
         this.feedRepository = feedRepository;
         this.feedPlaceQueryPort = feedPlaceQueryPort;
         this.userQueryUseCase = userQueryUseCase;
         this.relationQueryUseCase = relationQueryUseCase;
         this.mediaAttachmentUseCase = mediaAttachmentUseCase;
         this.userCounterUseCase = userCounterUseCase;
+        this.placeLinkUseCase = placeLinkUseCase;
     }
 
     @Override
@@ -98,10 +105,11 @@ public class FeedService implements FeedUseCase {
     @Transactional
     public Feed createFeed(CreateFeedCommand command) {
         // userId는 Controller에서 @CurrentUser로 꺼내 command에 담아 넘어옴
+        // 1. 사진 확인 → 2. 사진별 장소 확인(공개 id → 내부 id) → 3. 저장
         ensurePhotosAttachable(command.getUserId(), command.getMediaFileIds(), null);
+        List<Long> photoPlaceIds = resolvePhotoPlaces(command.getUserId(), command.getPhotoPlaceIds());
         Feed feed = Feed.create(command.getUserId(), command.getContent(), command.getVisibility(),
-                command.getMediaFileIds(),
-                command.getPlaceIds());
+                command.getMediaFileIds(), photoPlaceIds);
         Feed saved = feedRepository.save(feed);
         // 같은 트랜잭션이라 저장이 실패하면 게시물 수도 늘지 않음
         userCounterUseCase.incrementFeedCount(command.getUserId());
@@ -119,7 +127,10 @@ public class FeedService implements FeedUseCase {
         }
         // 3. 사진 확인 (본인 글인지 먼저 봐야 남의 글에 사진 오류로 응답하지 않음)
         ensurePhotosAttachable(userId, command.getMediaFileIds(), feed);
-        feed.update(command.getContent(), command.getVisibility(), command.getMediaFileIds(), command.getPlaceIds());
+        // 4. 사진별 장소 확인. 수정은 사진과 장소를 통째로 다시 보내므로, 이미 붙어 있던 장소도 지금 연결할 수 있어야 됨
+        //    (그새 삭제되거나 남의 비공개가 된 장소는 빼고 다시 보내야 저장됨)
+        List<Long> photoPlaceIds = resolvePhotoPlaces(userId, command.getPhotoPlaceIds());
+        feed.update(command.getContent(), command.getVisibility(), command.getMediaFileIds(), photoPlaceIds);
         return feedRepository.save(feed);
     }
 
@@ -217,5 +228,19 @@ public class FeedService implements FeedUseCase {
         if (feedRepository.existsPhotoInOtherFeed(newPhotos, existingFeed == null ? null : existingFeed.getId())) {
             throw new BusinessException(FeedErrorCode.FEED_PHOTO_IN_USE);
         }
+    }
+
+    /**
+     * 사진별 장소 공개 id → 같은 순서의 내부 id (장소 없는 사진은 null)
+     * 1. 붙인 장소만 모아 place in-port로 한 번에 확인 (없는 장소 · 삭제된 장소 · 남의 비공개 장소가 하나라도 있으면 404)
+     * → 2. 사진 순서대로 내부 id로 바꿈. 같은 장소를 여러 사진에 붙여도 됨 (게시물 장소에는 한 번만)
+     */
+    private List<Long> resolvePhotoPlaces(Long userId, List<UUID> photoPlaceIds) {
+        if (photoPlaceIds == null || photoPlaceIds.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> linked = photoPlaceIds.stream().filter(Objects::nonNull).toList();
+        Map<UUID, Long> internal = placeLinkUseCase.resolveLinkable(userId, linked);
+        return photoPlaceIds.stream().map(id -> id == null ? null : internal.get(id)).toList();
     }
 }

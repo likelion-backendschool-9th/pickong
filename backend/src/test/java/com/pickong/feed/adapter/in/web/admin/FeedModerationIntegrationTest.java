@@ -71,6 +71,8 @@ class FeedModerationIntegrationTest {
     private long feed;
     // 게시물에 연결된 사진 (feed_photos.media_file_id는 media_files FK, V25)
     private long media;
+    // 게시물에 붙인 공개 장소 (#214부터 feed_places.place_id는 실제 장소여야 됨)
+    private UUID placePublicId;
     private long comment;
     private long report;
     private UUID publicId;
@@ -92,7 +94,10 @@ class FeedModerationIntegrationTest {
         jdbc.update("INSERT INTO comment_likes(comment_id,user_id) VALUES (?,?)", comment, owner);
         media = jdbc.queryForObject("INSERT INTO media_files(user_id,status,url) VALUES (?,'UPLOADED','https://cdn.example/m.jpg') RETURNING id", Long.class, owner);
         jdbc.update("INSERT INTO feed_photos(feed_id,media_file_id,sort_order) VALUES (?,?,0)", feed, media);
-        jdbc.update("INSERT INTO feed_places(feed_id,place_id) VALUES (?,201)", feed);
+        long place = jdbc.queryForObject("INSERT INTO places(source_type,name,location,visibility) VALUES ('SYSTEM','숨김 확인용 장소',"
+                + "ST_SetSRID(ST_MakePoint(127.0,37.5),4326)::geography,'PUBLIC') RETURNING id", Long.class);
+        placePublicId = jdbc.queryForObject("SELECT public_id FROM places WHERE id=?", UUID.class, place);
+        jdbc.update("INSERT INTO feed_places(feed_id,place_id) VALUES (?,?)", feed, place);
         report = jdbc.queryForObject("INSERT INTO reports(reporter_id,target_type,target_id,reason,snapshot) VALUES (?,'FEED',?,'SPAM','original snapshot') RETURNING id", Long.class, other, feed);
     }
 
@@ -258,7 +263,7 @@ class FeedModerationIntegrationTest {
     @Test
     void editingHiddenContentDoesNotUnhideItOrOverwriteReactionCounters() throws Exception {
         patchState(true, "사유").andExpect(status().isOk());
-        feeds.updateFeed(feed, owner, new UpdateFeedCommand("수정 본문", Visibility.FOLLOWERS, List.of(media), List.of(201L)));
+        feeds.updateFeed(feed, owner, new UpdateFeedCommand("수정 본문", Visibility.FOLLOWERS, List.of(media), List.of(placePublicId)));
         assertThat(hiddenAt()).isEqualTo(NOW);
         assertThat(jdbc.queryForObject("SELECT like_count FROM feeds WHERE id=?", Long.class, feed)).isEqualTo(1);
         assertThat(logs()).isEqualTo(1);
@@ -299,7 +304,7 @@ class FeedModerationIntegrationTest {
     @Test
     void editingAndHidingSerializeOnSameFeedAndRefreshStaleManagedRow() throws Exception {
         race(() -> moderation.setHidden(publicId, true, "숨김", admin),
-                () -> feeds.updateFeed(feed, owner, new UpdateFeedCommand("동시 수정", Visibility.PRIVATE, List.of(media), List.of(201L))));
+                () -> feeds.updateFeed(feed, owner, new UpdateFeedCommand("동시 수정", Visibility.PRIVATE, List.of(media), List.of(placePublicId))));
         assertThat(hiddenAt()).isEqualTo(NOW);
         assertThat(jdbc.queryForObject("SELECT content FROM feeds WHERE id=?", String.class, feed)).isEqualTo("동시 수정");
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
