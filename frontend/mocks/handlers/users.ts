@@ -19,6 +19,11 @@ const userOr404 = (username: string) => findUserByName(username) ?? notFound("�
 const ALL_CATEGORIES = ["CAFE", "RESTAURANT", "PHOTO_SPOT", "SHOP", "EXHIBITION", "STREET", "PARK", "ATTRACTION", "STATION", "ETC"];
 const DEFAULT_MAP_CATEGORIES = ["CAFE", "RESTAURANT", "SHOP", "PARK", "PHOTO_SPOT", "EXHIBITION", "STREET"];
 
+/** 저장 핀 팔레트 키와 기본값 (프론트 entities/place/pinColors.ts와 같게) */
+const SAVED_PIN_COLORS = ["LIME", "WHITE", "AMBER", "FOREST", "ROSE", "VIOLET", "NAVY", "INK"];
+const DEFAULT_SAVED_PIN_COLORS = { WANT_TO_GO: "LIME", VISITED: "WHITE" };
+const VISIT_STATUSES = Object.keys(DEFAULT_SAVED_PIN_COLORS);
+
 export const userRoutes: Route[] = [
   { method: "GET", path: "/api/v1/me", handler: () => userDto(db.users.find((u) => u.id === ME_ID)!) },
   {
@@ -87,6 +92,30 @@ export const userRoutes: Route[] = [
       }
       db.mapCategories[ME_ID] = list;
       return { categories: list };
+    },
+  },
+  {
+    /** 지도 핀 색 설정. 저장 핀은 방문 상태별 팔레트 키입니다. 시스템 핀 설정(system)은 아직 없습니다. */
+    method: "GET",
+    path: "/api/v1/me/pin-colors",
+    handler: () => ({ saved: db.savedPinColors[ME_ID] ?? DEFAULT_SAVED_PIN_COLORS }),
+  },
+  {
+    /** 두 방문 상태의 색을 함께 바꿉니다. 빠지거나 모르는 키 · 색이면 400 */
+    method: "PUT",
+    path: "/api/v1/me/pin-colors",
+    handler: ({ body }) => {
+      const saved: unknown = body?.saved;
+      const valid =
+        !!saved &&
+        typeof saved === "object" &&
+        !Array.isArray(saved) &&
+        Object.keys(saved).length === VISIT_STATUSES.length &&
+        VISIT_STATUSES.every((status) => SAVED_PIN_COLORS.includes((saved as Record<string, unknown>)[status] as string));
+      if (!valid) throw new HttpError(400, "BAD_PIN_COLORS", "핀 색 설정을 확인해 주세요.");
+      const next = { WANT_TO_GO: (saved as Record<string, string>).WANT_TO_GO, VISITED: (saved as Record<string, string>).VISITED };
+      db.savedPinColors[ME_ID] = next;
+      return { saved: next };
     },
   },
   {

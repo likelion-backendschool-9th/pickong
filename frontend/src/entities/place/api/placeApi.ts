@@ -2,8 +2,9 @@ import { http } from "@/shared/api/http";
 import type { Visibility } from "@/shared/config/visibility";
 import type { LatLngBounds } from "@/shared/lib/geo";
 import type { Place, PlaceCategory, PlacesInBounds, SavedPlace, SavedPlaceSourceType, SaveResult, VisitStatus } from "../model";
-import type { PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
-import { toPlace, toPlaceDetail, toPlacesInBounds, toSavedPlace } from "./mapper";
+import type { SavedPinColors } from "../pinColors";
+import type { PinColorsDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
+import { toPlace, toPlaceDetail, toPlacesInBounds, toSavedPinColors, toSavedPlace } from "./mapper";
 
 export interface CreateCustomPlaceInput {
   name: string;
@@ -64,6 +65,13 @@ export const mapCategoryApi = {
   get: async () => (await http.get<{ categories: PlaceCategory[] }>("/me/map-categories")).categories,
   save: async (categories: PlaceCategory[]) =>
     (await http.put<{ categories: PlaceCategory[] }>("/me/map-categories", { categories })).categories,
+};
+
+/** 지도 핀 색 설정: 저장 핀은 방문 상태별 팔레트 색 (계정에 저장) */
+export const pinColorApi = {
+  get: async () => toSavedPinColors(await http.get<PinColorsDto>("/me/pin-colors")),
+  saveSaved: async (saved: SavedPinColors) =>
+    toSavedPinColors(await http.put<PinColorsDto>("/me/pin-colors", { saved } satisfies PinColorsDto)),
 };
 
 export const savedPlaceApi = {
