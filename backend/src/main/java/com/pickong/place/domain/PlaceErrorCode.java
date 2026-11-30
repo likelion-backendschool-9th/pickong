@@ -22,7 +22,9 @@ public enum PlaceErrorCode implements ErrorCode {
     /** 지도 장소 조회 범위가 너무 넓음 (MapBoundsPolicy) */
     BOUNDS_TOO_LARGE(400, "지도를 조금 더 확대해 주세요."),
     REJECT_REASON_REQUIRED(400, "반려 사유를 입력해 주세요."),
-    REJECT_REASON_TOO_LONG(400, "반려 사유는 200자까지 쓸 수 있어요.");
+    REJECT_REASON_TOO_LONG(400, "반려 사유는 200자까지 쓸 수 있어요."),
+    /** 핀 색 설정의 키가 빠졌거나, 모르는 방문 상태 · 카테고리 · 색이 있음 */
+    INVALID_PIN_COLORS(400, "핀 색 설정을 확인해 주세요.");
 
     private final int status;
     private final String message;

@@ -1,5 +1,6 @@
 import type { MapPlace, Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace } from "../model";
-import type { PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, PublicMapPlaceDto, SavedPlaceDto } from "./dto";
+import { normalizeSavedPinColors, normalizeSystemPinColors, type PinColors } from "../pinColors";
+import type { PinColorsDto, PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, PublicMapPlaceDto, SavedPlaceDto } from "./dto";
 
 export const toPlace = (dto: PlaceDto): Place => ({
   id: dto.id,
@@ -60,4 +61,10 @@ export const toPlaceDetail = (dto: PlaceDetailDto): PlaceDetail => ({
   relatedPostCount: dto.relatedPostCount ?? null,
   visits: dto.visits ?? null,
   isOwner: dto.isOwner ?? false,
+});
+
+/** 핀 색 설정. 모르는 색이나 빠진 값은 기본 색으로 바꿉니다. */
+export const toPinColors = (dto: PinColorsDto): PinColors => ({
+  saved: normalizeSavedPinColors(dto.saved),
+  system: normalizeSystemPinColors(dto.system),
 });

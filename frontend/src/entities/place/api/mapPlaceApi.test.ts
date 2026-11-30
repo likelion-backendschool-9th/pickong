@@ -13,7 +13,7 @@ it("실제 지도 응답의 UUID와 좌표를 유지하고 상세·회원 값을
   const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
     Response.json({ places: [backendPlace], clusters: [{ lat: 37.5, lng: 127, count: 2, bounds }] }));
   vi.stubGlobal("fetch", fetchMock);
-  const result = await placeApi.inBounds(bounds, "CAFE");
+  const result = await placeApi.inBounds(bounds, { category: "CAFE" });
   expect(result.places[0]).toEqual({
     publicSummary: true, id: backendPlace.id, name: "실제 장소", sourceType: "SYSTEM", address: null,
     location: { lat: 37.5, lng: 127 }, category: null,
@@ -22,9 +22,9 @@ it("실제 지도 응답의 UUID와 좌표를 유지하고 상세·회원 값을
   const [path, query] = String(fetchMock.mock.calls[0][0]).split("?");
   expect(path).toBe("/api/v1/places");
   expect(Object.fromEntries(new URLSearchParams(query))).toEqual({ bbox: "126.9,37.4,127,37.5", category: "CAFE" });
-  await placeApi.listInBounds(bounds, null);
+  await placeApi.listInBounds(bounds, { category: null });
   expect(fetchMock.mock.calls[1][0]).toContain("cluster=false");
-  await placeApi.inBounds(bounds, null);
+  await placeApi.inBounds(bounds, { category: null });
   expect(fetchMock.mock.calls[2][0]).not.toContain("_map");
 });
 

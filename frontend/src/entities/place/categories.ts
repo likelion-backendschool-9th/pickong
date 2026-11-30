@@ -1,3 +1,16 @@
+import {
+  Camera,
+  Coffee,
+  Landmark,
+  MapPin,
+  Palette,
+  ShoppingBag,
+  Signpost,
+  TrainFront,
+  Trees,
+  Utensils,
+  type LucideIcon,
+} from "lucide-react";
 import type { PlaceCategory } from "./model";
 
 export const CATEGORY_LABEL: Record<PlaceCategory, string> = {
@@ -20,3 +33,17 @@ export const FILTER_CATEGORIES: PlaceCategory[] = ["CAFE", "RESTAURANT", "SHOP",
 export const ALL_CATEGORIES = Object.keys(CATEGORY_LABEL) as PlaceCategory[];
 
 export const categoryLabel = (c: string | null) => c && Object.hasOwn(CATEGORY_LABEL, c) ? CATEGORY_LABEL[c as PlaceCategory] : "기타";
+
+/** 지도 카테고리 핀의 아이콘 (place_category_mapping.md 10장). 색은 pinColors.ts의 시스템 핀 색에서 정합니다. */
+export const CATEGORY_PIN_ICON: Record<PlaceCategory, LucideIcon> = {
+  RESTAURANT: Utensils,
+  CAFE: Coffee,
+  SHOP: ShoppingBag,
+  EXHIBITION: Palette,
+  PHOTO_SPOT: Camera,
+  ATTRACTION: Landmark,
+  PARK: Trees,
+  STATION: TrainFront,
+  STREET: Signpost,
+  ETC: MapPin,
+};

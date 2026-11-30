@@ -1,14 +1,19 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Info, Link2, LocateFixed, MapPinPlus } from "lucide-react";
+import { ChevronDown, ChevronUp, Info, Link2, LocateFixed, MapPinPlus, Settings } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   categoryLabel,
+  categoryPin,
+  DEFAULT_PIN_COLORS,
   formatHours,
   isPublicMapPlace,
   isStackedCluster,
+  savedPinSwatch,
   usePlacesInBounds,
+  usePinColors,
+  systemPinSwatch,
   type MapPlace,
   type Place,
   type PlaceCategory,
@@ -38,14 +43,19 @@ import {
   type MapCamera,
   type MapSessionState,
 } from "../../../_lib/mapSession";
-import { nearbyToShow } from "../_lib/nearbyToShow";
+import { nearbyToShow, showsSystemPlaces, type PickedPlace } from "../_lib/nearbyToShow";
+import { PinColorSheet } from "./PinColorSheet";
 
 const POI = "poi:";
+
+/** 범례에 색 점으로 보여 줄 카테고리 (지금 데이터가 가장 많은 순) */
+const LEGEND_CATEGORIES: PlaceCategory[] = ["RESTAURANT", "CAFE", "SHOP"];
 
 type FocusRequest = { key: string; position: LatLng; keepZoom?: boolean; bounds?: LatLngBounds } | null;
 
 /**
  * 내 지도 (지도 우선형): 주변 장소는 작은 점(많으면 숫자 원으로 묶음), 내가 저장한 곳은 초록 핀.
+ * 출처가 SYSTEM인 장소는 묶지 않고, 기본 줌(15) 이상일 때만 점으로 보여 줍니다.
  * ‘저장한 곳만 보기’를 켜면 주변 장소를 조회하지 않고 저장한 곳만 그립니다.
  * 세션 최초 진입 때만 GPS로 중심을 잡고, 이후 재진입은 마지막 카메라(중심·줌)를 복원합니다.
  * 장소를 누르면 지도가 그 핀으로 옮겨지고(카드에 가리지 않게), 아래에 작은 요약 카드가 뜹니다.
@@ -70,17 +80,18 @@ export function MyMapView({
 }) {
   const toast = useToast();
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
-  // 저장한 곳만 볼 때는 범위를 넘기지 않아 주변 장소를 조회하지 않습니다.
-  const nearbyQuery = usePlacesInBounds(savedOnly ? null : bounds, category);
-  const { data: nearbyInBounds, dataUpdatedAt } = nearbyQuery;
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  /** 고른 주변 장소. 지도를 옮기거나 축소해 묶음에 들어가도 선택을 유지합니다. */
-  const [picked, setPicked] = useState<{ place: MapPlace; version: number } | null>(null);
-  const pickedPoi = picked && (!isPublicMapPlace(picked.place) || picked.version === dataUpdatedAt) ? picked.place : null;
+  /**
+   * 고른 주변 장소와, 고를 때 SYSTEM 장소였는지 · 그때의 조회 결과 버전.
+   * 지도를 옮기거나 축소해 묶음에 들어가도 선택을 유지하고, 공개 지도 장소는 다시 불러온 목록이 오면 버립니다(아래 pickedPoi).
+   */
+  const [picked, setPicked] = useState<{ place: MapPlace; system: boolean; version: number } | null>(null);
   /** 목록으로 열어 둔 묶음 (확대해도 나뉘지 않는 묶음) */
   const [openCluster, setOpenCluster] = useState<PlaceCluster | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [pinColorOpen, setPinColorOpen] = useState(false);
+  const { data: pinColors = DEFAULT_PIN_COLORS } = usePinColors();
   const [addOpen, setAddOpen] = useState(false);
   const [mapFocus, setMapFocus] = useState<FocusRequest>(null);
   const [locating, setLocating] = useState(false);
@@ -96,6 +107,29 @@ export function MyMapView({
   /** 최초 GPS 실패 메시지. 있으면 지도 위에 재시도 UI를 띄웁니다. */
   const [gpsBootError, setGpsBootError] = useState<string | null>(null);
   const [gpsBootRetrying, setGpsBootRetrying] = useState(false);
+
+  // 저장한 곳만 볼 때는 범위를 넘기지 않아 주변 장소를 조회하지 않습니다.
+  // SYSTEM이 아닌 장소는 묶어서, SYSTEM 장소는 충분히 확대했을 때만 묶지 않고 따로 조회합니다.
+  const zoom = bootCamera?.zoom ?? DEFAULT_MAP_ZOOM;
+  const nearbyBounds = savedOnly ? null : bounds;
+  const nearbyQuery = usePlacesInBounds(nearbyBounds, category, { system: false });
+  const systemEnabled = !!nearbyBounds && showsSystemPlaces(zoom);
+  const systemQuery = usePlacesInBounds(systemEnabled ? nearbyBounds : null, category, { system: true, cluster: false });
+  const nearbyInBounds = nearbyQuery.data;
+  const systemInBounds = systemQuery.data;
+  /** 장소를 가져온 쿼리의 조회 결과 버전 */
+  const versionOf = (system: boolean) => (system ? systemQuery.dataUpdatedAt : nearbyQuery.dataUpdatedAt);
+  /**
+   * 고른 장소를 계속 그릴지. 공개 지도 장소는 그 장소를 가져온 쿼리가 다시 불러오면 버립니다(새 목록에 있으면 거기서 그려짐).
+   * 축소해 SYSTEM 쿼리가 꺼진 동안에는 비교할 새 목록이 없으므로 고른 SYSTEM 장소를 그대로 둡니다.
+   */
+  const pickedFresh = !!picked && (!isPublicMapPlace(picked.place)
+    || (picked.system && !systemEnabled)
+    || picked.version === versionOf(picked.system));
+  const pickedPoi = useMemo<PickedPlace | null>(
+    () => (picked && pickedFresh ? { place: picked.place, system: picked.system } : null),
+    [picked, pickedFresh],
+  );
 
   const applyGpsPosition = (position: LatLng, focusKey: string) => {
     const camera: MapCamera = { center: position, zoom: DEFAULT_MAP_ZOOM };
@@ -171,8 +205,9 @@ export function MyMapView({
   }
 
   const nearby = useMemo(
-    () => nearbyToShow(nearbyInBounds, { savedOnly, savedPlaceIds, category, picked: pickedPoi, focus }),
-    [nearbyInBounds, savedOnly, savedPlaceIds, category, pickedPoi, focus],
+    () =>
+      nearbyToShow(nearbyInBounds, systemInBounds.places, { savedOnly, savedPlaceIds, category, picked: pickedPoi, focus }),
+    [nearbyInBounds, systemInBounds, savedOnly, savedPlaceIds, category, pickedPoi, focus],
   );
   const pois = nearby.places;
 
@@ -180,16 +215,23 @@ export function MyMapView({
   const markers = useMemo<MapMarker[]>(
     () => [
       ...nearby.clusters.map(toClusterMarker),
-      ...pois.map((p) => ({ id: POI + p.id, position: p.location, title: p.name, tone: "poi" as const })),
+      // SYSTEM 장소는 카테고리 색 · 아이콘 원, 그 밖의 주변 장소는 작은 점
+      ...pois.map((p): MapMarker =>
+        nearby.systemIds.has(p.id)
+          ? { id: POI + p.id, position: p.location, title: p.name, tone: "place", appearance: categoryPin(p.category, pinColors.system) }
+          : { id: POI + p.id, position: p.location, title: p.name, tone: "poi" },
+      ),
+      // 저장 핀은 회원이 방문 상태별로 고른 색 (핀 색상 설정)
       ...saved.map((s, i) => ({
         id: s.id,
         position: s.place.location,
         label: String(i + 1),
         title: s.place.name,
         tone: s.visitStatus === "VISITED" ? ("muted" as const) : ("primary" as const),
+        pinColor: savedPinSwatch(pinColors.saved, s.visitStatus),
       })),
     ],
-    [nearby.clusters, pois, saved],
+    [nearby.clusters, nearby.systemIds, pois, saved, pinColors],
   );
 
   const selectedSaved = saved.find((s) => s.id === selectedId) ?? null;
@@ -219,7 +261,7 @@ export function MyMapView({
     setSelectedId(id);
     setExpanded(false);
     const poi = pois.find((p) => POI + p.id === id) ?? null;
-    setPicked(poi ? { place: poi, version: dataUpdatedAt } : null);
+    setPicked(poi ? { place: poi, system: nearby.systemIds.has(poi.id), version: versionOf(nearby.systemIds.has(poi.id)) } : null);
     const place = poi ?? saved.find((s) => s.id === id)?.place;
     if (place) setMapFocus({ key: `tap:${id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
@@ -229,7 +271,8 @@ export function MyMapView({
     const mine = saved.find((s) => s.place.id === place.id);
     setOpenCluster(null);
     setSelectedId(mine ? mine.id : POI + place.id);
-    setPicked(mine ? null : { place, version: dataUpdatedAt });
+    // 묶음 목록은 SYSTEM이 아닌 장소만 담습니다 (system=false)
+    setPicked(mine ? null : { place, system: false, version: versionOf(false) });
     setExpanded(false);
     setMapFocus({ key: `tap:${place.id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
@@ -272,10 +315,26 @@ export function MyMapView({
         {legendOpen && (
           <div className="mt-1.5 space-y-1 rounded-lg bg-white/95 px-3 py-2 text-[11px] text-ink shadow-sm">
             <p className="flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full border border-white bg-primary" /> 내가 저장한 곳
+              <span
+                className="size-2.5 rounded-full border border-line"
+                style={{ backgroundColor: `var(${savedPinSwatch(pinColors.saved, "WANT_TO_GO").colorToken})` }}
+              />{" "}
+              내가 저장한 곳
             </p>
             <p className="flex items-center gap-1.5 text-ink-sub">
               <span className="size-2 rounded-full bg-ink-faint" /> 주변 장소
+            </p>
+            <p className="flex items-center gap-1.5 text-ink-sub">
+              <span className="flex -space-x-0.5" aria-hidden>
+                {LEGEND_CATEGORIES.map((category) => (
+                  <span
+                    key={category}
+                    className="size-2.5 rounded-full border border-white"
+                    style={{ backgroundColor: `var(${systemPinSwatch(pinColors.system, category).colorToken})` }}
+                  />
+                ))}
+              </span>
+              카테고리별 장소 (확대하면 보여요)
             </p>
             <p className="flex items-center gap-1.5 text-ink-sub">
               <span className="inline-flex size-4 items-center justify-center rounded-full bg-ink text-[9px] font-bold text-bg">9</span>
@@ -287,6 +346,16 @@ export function MyMapView({
           </div>
         )}
       </div>
+      {/* 핀 색상 설정: 범례 버튼과 같은 모양으로 오른쪽 위에 */}
+      <button
+        type="button"
+        onClick={() => setPinColorOpen(true)}
+        aria-label="핀 색상 설정"
+        aria-haspopup="dialog"
+        className="absolute top-3 right-3 z-10 inline-flex size-8 items-center justify-center rounded-full bg-white/95 text-ink-sub shadow-sm"
+      >
+        <Settings size={16} />
+      </button>
       <MapView
         className="h-[calc(100dvh-250px)] min-h-[360px]"
         center={bootCamera?.center}
@@ -301,10 +370,13 @@ export function MyMapView({
         userLocation={userLocation}
         caption={undefined}
       >
-        {!savedOnly && nearbyQuery.isError && (
+        {!savedOnly && (nearbyQuery.isError || systemQuery.isError) && (
           <div role="alert" className="absolute inset-x-12 top-3 z-10 flex items-center justify-between gap-2 rounded-card bg-bg px-3 py-2 text-[12px] text-ink-sub">
             주변 장소를 불러오지 못했어요.
-            <button type="button" className="font-medium text-primary-deep" onClick={() => void nearbyQuery.refetch()}>다시 시도</button>
+            <button type="button" className="font-medium text-primary-deep" onClick={() => {
+              if (nearbyQuery.isError) void nearbyQuery.refetch();
+              if (systemQuery.isError) void systemQuery.refetch();
+            }}>다시 시도</button>
           </div>
         )}
         {gpsBootError && (
@@ -376,9 +448,12 @@ export function MyMapView({
         </PlaceCard>
       )}
 
+      <PinColorSheet open={pinColorOpen} onClose={() => setPinColorOpen(false)} current={pinColors} />
+
       <PlaceClusterSheet
         cluster={openCluster}
         category={category}
+        system={false}
         onClose={() => setOpenCluster(null)}
         onSelect={selectFromCluster}
       />

@@ -15,7 +15,29 @@ export type {
 export { isPublicMapPlace } from "./model";
 export type { PlaceDto } from "./api/dto";
 export { toPlace } from "./api/mapper";
-export { ALL_CATEGORIES, CATEGORY_LABEL, FILTER_CATEGORIES, categoryLabel } from "./categories";
+export { ALL_CATEGORIES, CATEGORY_LABEL, CATEGORY_PIN_ICON, FILTER_CATEGORIES, categoryLabel } from "./categories";
+export {
+  categoryPin,
+  DEFAULT_PIN_COLORS,
+  DEFAULT_SAVED_PIN_COLORS,
+  DEFAULT_SYSTEM_PIN_COLORS,
+  SAVED_PIN_COLORS,
+  SAVED_PIN_PALETTE,
+  SYSTEM_PIN_COLORS,
+  SYSTEM_PIN_PALETTE,
+  VISIT_STATUS_PIN_LABEL,
+  sameSavedPinColors,
+  sameSystemPinColors,
+  savedPinSwatch,
+  systemPinSwatch,
+  type PinColors,
+  type SavedPinColor,
+  type SavedPinColors,
+  type SavedPinSwatch,
+  type SystemPinColor,
+  type SystemPinColors,
+  type SystemPinSwatch,
+} from "./pinColors";
 export { formatHours, openStateAt, type OpenState } from "./businessHours";
 export { formatClusterCount, isStackedCluster } from "./cluster";
 export {
@@ -38,6 +60,8 @@ export {
   usePlaceSearch,
   useSavedPlaces,
   useSaveMapCategories,
+  usePinColors,
+  useSavePinColors,
   useSavePlaces,
   useUpdateSavedPlaces,
 } from "./api/queries";
