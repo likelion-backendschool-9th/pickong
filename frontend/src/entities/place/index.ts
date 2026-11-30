@@ -12,7 +12,7 @@ export type {
 } from "./model";
 export type { PlaceDto } from "./api/dto";
 export { toPlace } from "./api/mapper";
-export { ALL_CATEGORIES, CATEGORY_LABEL, FILTER_CATEGORIES, categoryLabel } from "./categories";
+export { ALL_CATEGORIES, CATEGORY_LABEL, CATEGORY_PIN, FILTER_CATEGORIES, categoryLabel, categoryPin } from "./categories";
 export { formatHours, openStateAt, type OpenState } from "./businessHours";
 export { formatClusterCount, isStackedCluster } from "./cluster";
 export {
