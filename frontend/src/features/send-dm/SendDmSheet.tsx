@@ -13,6 +13,8 @@ import {
   useConversationRealtime,
   useConversations,
   type Conversation,
+  type MessageAttachment,
+  type OutgoingAttachment,
 } from "@/entities/conversation";
 import { useUserSearch } from "@/entities/user";
 import { useDebounced } from "@/shared/lib/useDebounced";
@@ -34,19 +36,40 @@ interface Target {
   conversation?: Conversation;
 }
 
+/** 함께 보낼 공유 카드 (게시물 등). 업로드가 필요 없는 첨부만 받습니다 */
+export interface DmShare {
+  attachment: Exclude<OutgoingAttachment, { type: "IMAGE" }>;
+  /** 보내는 중 말풍선에 보여 줄 카드 */
+  preview: MessageAttachment;
+  /** 시트 위에 보여 줄 보낼 내용 한 줄 */
+  summary: string;
+}
+
 /**
- * DM으로 보내기: 받을 사람을 고르면 대화방을 열거나 만들어 text를 메시지로 보냅니다.
+ * DM으로 보내기: 받을 사람을 고르면 대화방을 열거나 만들어 메시지로 보냅니다. text(글) 또는 share(공유 카드)를 보냅니다.
  * 최근 대화한 사람이 먼저 보이고, 검색하면 아직 대화하지 않은 사람도 찾을 수 있습니다.
  */
-export function SendDmSheet({ open, onClose, text, title = "DM으로 보내기" }: { open: boolean; onClose: () => void; text: string; title?: string }) {
+export function SendDmSheet({
+  open,
+  onClose,
+  text = "",
+  share,
+  title = "DM으로 보내기",
+}: {
+  open: boolean;
+  onClose: () => void;
+  text?: string;
+  share?: DmShare;
+  title?: string;
+}) {
   return (
     <BottomSheet open={open} onClose={onClose} title={title} className="h-[85dvh]">
-      {open && <Picker text={text} onDone={onClose} />}
+      {open && <Picker text={text} share={share} onDone={onClose} />}
     </BottomSheet>
   );
 }
 
-function Picker({ text, onDone }: { text: string; onDone: () => void }) {
+function Picker({ text, share, onDone }: { text: string; share?: DmShare; onDone: () => void }) {
   // 게시물 · 장소 화면처럼 하단바가 없는 곳에서도 열리므로, 보내기 확인을 받을 연결을 여기서도 켭니다.
   useConversationRealtime();
   const [query, setQuery] = useState("");
@@ -59,7 +82,7 @@ function Picker({ text, onDone }: { text: string; onDone: () => void }) {
   const send = useMutation({
     mutationFn: async (target: Target) => {
       const id = target.conversation?.id ?? (await conversationApi.start(target.username!)).id;
-      await sendMessage(qc, id, { text });
+      await sendMessage(qc, id, { text, attachment: share?.attachment, preview: share?.preview });
     },
     onSuccess: (_r, target) => {
       qc.invalidateQueries({ queryKey: conversationKeys.all });
@@ -99,7 +122,7 @@ function Picker({ text, onDone }: { text: string; onDone: () => void }) {
         {isFetching && <Spinner className="absolute top-1/2 right-3.5 size-4 -translate-y-1/2" />}
       </div>
 
-      <p className="mt-3 rounded-card bg-fill px-3 py-2.5 text-[12px] whitespace-pre-line text-ink-sub">{text}</p>
+      <p className="mt-3 rounded-card bg-fill px-3 py-2.5 text-[12px] whitespace-pre-line text-ink-sub">{share?.summary ?? text}</p>
 
       <h3 className="mt-4 mb-1 text-[13px] font-bold">{query.trim() ? "검색 결과" : "최근 대화"}</h3>
       {targets.length === 0 ? (

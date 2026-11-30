@@ -37,7 +37,7 @@ class MessageRulesTest {
     }
 
     @Test
-    @DisplayName("첨부: 사진은 사진 id만, 장소는 장소 id만 채움. 첨부가 있으면 빈 글은 본문 없이")
+    @DisplayName("첨부: 종류마다 그 종류의 id만 채움(사진 · 장소 · 게시물). 첨부가 있으면 빈 글은 본문 없이")
     void attachments() {
         Message image = Message.write(1, 2, CLIENT_ID, "", MessageAttachment.image(77), NOW);
         assertThat(image.getAttachmentType()).isEqualTo(AttachmentType.IMAGE);
@@ -50,6 +50,13 @@ class MessageRulesTest {
         assertThat(place.getAttachmentPlaceId()).isEqualTo(300L);
         assertThat(place.getAttachmentMediaId()).isNull();
         assertThat(place.getContent()).isEqualTo("여기 어때?");
+
+        Message post = Message.write(1, 2, CLIENT_ID, null, MessageAttachment.post(55), NOW);
+        assertThat(post.getAttachmentType()).isEqualTo(AttachmentType.POST);
+        assertThat(post.getAttachmentFeedId()).isEqualTo(55L);
+        assertThat(post.getAttachmentMediaId()).isNull();
+        assertThat(post.getAttachmentPlaceId()).isNull();
+        assertThat(post.getContent()).isNull();
     }
 
     @ParameterizedTest

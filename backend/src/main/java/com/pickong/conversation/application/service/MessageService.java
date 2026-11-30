@@ -16,10 +16,15 @@ import com.pickong.conversation.domain.model.Conversation;
 import com.pickong.conversation.domain.model.ConversationMember;
 import com.pickong.conversation.domain.model.Message;
 import com.pickong.conversation.domain.vo.MessageAttachment;
+import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,21 +41,23 @@ public class MessageService implements MessageUseCase {
     private final ConversationQueryPort queries;
     private final MessagePushPort push;
     private final MediaAttachmentUseCase media;
+    private final FeedAccessQueryUseCase feeds;
     private final Clock clock;
 
     public MessageService(ConversationPersistencePort conversations, MessagePersistencePort messages,
                           ConversationQueryPort queries, MessagePushPort push, MediaAttachmentUseCase media,
-                          Clock clock) {
+                          FeedAccessQueryUseCase feeds, Clock clock) {
         this.conversations = conversations;
         this.messages = messages;
         this.queries = queries;
         this.push = push;
         this.media = media;
+        this.feeds = feeds;
         this.clock = clock;
     }
 
     /**
-     * 본문 확인(domain) → 대화방 행 잠금 → 시각 정하기 → 참여 확인 → 같은 clientMessageId 확인 → 첨부 확인(사진 · 장소)
+     * 본문 확인(domain) → 대화방 행 잠금 → 시각 정하기 → 참여 확인 → 같은 clientMessageId 확인 → 첨부 확인(사진 · 장소 · 게시물)
      * → (1:1) 나간 상대 다시 참여 → 저장 · 대화방 시각 갱신 · 보낸 사람 읽음 위치 → 커밋 후 전달.
      * <p>잠금 덕분에 같은 대화방의 메시지는 id 순서대로 커밋되고, 같은 clientMessageId 두 개가 동시에 와도 하나만 저장됩니다.
      * 시각을 잠근 뒤에 정해서 id가 큰 메시지가 시각이 더 이르지 않게 합니다. 다시 참여 · 나가기도 같은 잠금을 거치므로,
@@ -71,7 +78,7 @@ public class MessageService implements MessageUseCase {
                 // 다른 대화방에서 이미 쓴 clientMessageId (프론트 오류)
                 throw new BusinessException(CommonErrorCode.INVALID_INPUT);
             }
-            push.resendToSender(loadSent(existing.get().id()));
+            push.resendToSender(withPostViewers(loadSent(existing.get().id()), List.of(command.senderId())));
             return;
         }
 
@@ -86,7 +93,8 @@ public class MessageService implements MessageUseCase {
         conversations.touch(conversation.getId(), now);
         conversations.advanceLastRead(sender.getId(), id);
 
-        push.pushMessage(conversation.recipientsOfNewMessage(), loadSent(id));
+        Collection<Long> recipients = conversation.recipientsOfNewMessage();
+        push.pushMessage(recipients, withPostViewers(loadSent(id), recipients));
     }
 
     /**
@@ -127,7 +135,28 @@ public class MessageService implements MessageUseCase {
             return MessageAttachment.place(queries.findShareablePlaceId(command.placeId())
                     .orElseThrow(() -> new BusinessException(ConversationErrorCode.PLACE_NOT_FOUND)));
         }
+        if (command.postId() != null) {
+            // 보내는 사람이 볼 수 있는 게시물만. 판단은 feed의 상세 조회와 같은 기준(Feed.ensureReadable)
+            if (!feeds.isReadableBy(command.postId(), command.senderId())) {
+                throw new BusinessException(ConversationErrorCode.POST_NOT_FOUND);
+            }
+            return MessageAttachment.post(command.postId());
+        }
         return null;
+    }
+
+    /**
+     * 게시물 첨부면 받는 사람(보낸 사람 포함) 중 그 게시물을 볼 수 있는 사람을 정합니다(#241).
+     * 볼 수 없는 사람은 작성자만 있는 카드를 받습니다. 게시물이 아니면 그대로입니다.
+     */
+    private SentMessage withPostViewers(SentMessage sent, Collection<Long> recipients) {
+        Long feedId = sent.sharedFeedId();
+        if (feedId == null) {
+            return sent;
+        }
+        Set<Long> userIds = new HashSet<>(recipients);
+        userIds.add(sent.senderId());
+        return sent.withPostViewers(queries.findPostViewers(feedId, userIds));
     }
 
     /**

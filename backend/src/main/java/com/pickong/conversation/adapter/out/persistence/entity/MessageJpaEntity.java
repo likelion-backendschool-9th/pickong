@@ -18,7 +18,7 @@ import lombok.NoArgsConstructor;
 /**
  * messages 테이블 JPA 엔티티.
  * 대화방 메시지를 저장한다. TEXT는 content(사진이 있으면 선택), SYSTEM(그룹 안내)은 system_payload(JSON)를 쓴다.
- * 첨부는 attachment_type + 사진 attachment_media_id (V28) · 장소 attachment_place_id (V34).
+ * 첨부는 attachment_type + 사진 attachment_media_id (V28) · 장소 attachment_place_id (V34) · 게시물 attachment_feed_id (V35).
  */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -52,7 +52,7 @@ public class MessageJpaEntity {
     @Column(name = "system_payload", columnDefinition = "jsonb")
     private String systemPayload;
 
-    /** 첨부 종류: IMAGE · PLACE. 없으면 null */
+    /** 첨부 종류: IMAGE · PLACE · POST. 없으면 null */
     @Column(name = "attachment_type", length = 20)
     private String attachmentType;
 
@@ -63,6 +63,10 @@ public class MessageJpaEntity {
     /** 장소 첨부의 places.id. 장소가 지워지면 DB가 null로 바꿈 (ON DELETE SET NULL) */
     @Column(name = "attachment_place_id")
     private Long attachmentPlaceId;
+
+    /** 게시물 첨부의 feeds.id. 게시물이 지워지면 DB가 null로 바꿈 (ON DELETE SET NULL) */
+    @Column(name = "attachment_feed_id")
+    private Long attachmentFeedId;
 
     @Column(name = "deleted_at")
     private OffsetDateTime deletedAt;
@@ -86,6 +90,7 @@ public class MessageJpaEntity {
         entity.attachmentType = message.getAttachmentType() == null ? null : message.getAttachmentType().name();
         entity.attachmentMediaId = message.getAttachmentMediaId();
         entity.attachmentPlaceId = message.getAttachmentPlaceId();
+        entity.attachmentFeedId = message.getAttachmentFeedId();
         entity.createdAt = message.getCreatedAt();
         return entity;
     }
