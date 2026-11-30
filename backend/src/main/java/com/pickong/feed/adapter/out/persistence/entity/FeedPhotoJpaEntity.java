@@ -31,7 +31,7 @@ public class FeedPhotoJpaEntity {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 
-    /** 이 사진에 붙인 장소 (places.id, V36). 장소가 없으면 null */
+    /** 이 사진에 붙인 장소 (places.id, V38). 장소가 없으면 null */
     @Column(name = "place_id")
     private Long placeId;
 

@@ -17,8 +17,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * V36(사진별 장소, feed_places FK)이 기존 데이터를 맞게 바꾸는지 확인함 (#214)
- * V33까지 적용한 DB에 검증 없이 저장되던 장소 연결을 넣고 V36까지만 적용함. 이 클래스 전용 컨테이너만 씀
+ * V38(사진별 장소, feed_places FK)이 기존 데이터를 맞게 바꾸는지 확인함 (#214)
+ * V36까지 적용한 DB에 검증 없이 저장되던 장소 연결을 넣고 V38까지만 적용함. 이 클래스 전용 컨테이너만 씀
  */
 @Testcontainers
 class FeedPhotoPlacesMigrationTest {
@@ -39,7 +39,7 @@ class FeedPhotoPlacesMigrationTest {
     @Test
     @DisplayName("없는 장소 연결은 지우고, 장소가 1개뿐인 게시물만 모든 사진에 그 장소를 채운다 (2개 이상 · 장소 없음은 비워 둠)")
     void cleansAndBackfills() {
-        flyway("33").migrate();
+        flyway("36").migrate();
         long writer = user("v36writer");
         long cafe = place();
         long park = place();
@@ -58,10 +58,10 @@ class FeedPhotoPlacesMigrationTest {
         // 검증이 없던 시절 저장된 없는 장소 id (V4에는 FK가 없었음)
         jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?)", onlyMissing, 999_999L);
 
-        // 실행 수는 사이에 들어오는 다른 마이그레이션(V34 등) 때문에 달라져서, V36까지 올라갔는지만 봄
-        Flyway upTo36 = flyway("36");
-        upTo36.migrate();
-        assertThat(upTo36.info().current().getVersion().getVersion()).isEqualTo("36");
+        // 실행 수는 사이에 들어오는 다른 마이그레이션(V37 등) 때문에 달라져서, V38까지 올라갔는지만 봄
+        Flyway upTo38 = flyway("38");
+        upTo38.migrate();
+        assertThat(upTo38.info().current().getVersion().getVersion()).isEqualTo("38");
 
         assertThat(placesOf(single)).containsExactly(cafe);
         assertThat(placesOf(many)).containsExactlyInAnyOrder(cafe, park);
@@ -71,14 +71,14 @@ class FeedPhotoPlacesMigrationTest {
         assertThat(photoPlace(manyA)).isNull();
         assertThat(photoPlace(noneA)).isNull();
         assertThat(photoPlace(onlyMissingA)).isNull();
-        flyway("36").validate();
+        flyway("38").validate();
     }
 
     @Test
-    @DisplayName("V36 뒤에는 없는 장소를 게시물 장소 · 사진 장소에 넣을 수 없다 (FK)")
+    @DisplayName("V38 뒤에는 없는 장소를 게시물 장소 · 사진 장소에 넣을 수 없다 (FK)")
     void constraintsAfterMigration() {
-        flyway("36").migrate();
-        long feed = feed(user("v36after"));
+        flyway("38").migrate();
+        long feed = feed(user("v38after"));
         long photo = photo(feed, 0);
 
         assertThatThrownBy(() -> jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?)", feed, 999_999L))
