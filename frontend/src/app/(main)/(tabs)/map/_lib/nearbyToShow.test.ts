@@ -21,7 +21,7 @@ const ids = (result: PlacesInBounds) => result.places.map((p) => p.id);
 
 describe("nearbyToShow", () => {
   it("저장한 곳만 보기를 켜면 주변 장소와 묶음을 모두 뺀다", () => {
-    const result = nearbyToShow(nearby, [], options({ savedOnly: true, picked: place("a"), focus: place("x") }));
+    const result = nearbyToShow(nearby, [], options({ savedOnly: true, picked: { place: place("a"), system: false }, focus: place("x") }));
     expect(result.places).toEqual([]);
     expect(result.clusters).toEqual([]);
   });
@@ -37,12 +37,12 @@ describe("nearbyToShow", () => {
   });
 
   it("고른 주변 장소와 검색에서 고른 장소는 조회 결과에 없어도 남긴다", () => {
-    const result = nearbyToShow(nearby, [], options({ picked: place("p"), focus: place("f") }));
+    const result = nearbyToShow(nearby, [], options({ picked: { place: place("p"), system: false }, focus: place("f") }));
     expect(ids(result)).toEqual(["a", "b", "p", "f"]);
   });
 
   it("고른 장소가 이미 있거나 저장한 장소면 다시 넣지 않는다", () => {
-    expect(ids(nearbyToShow(nearby, [], options({ picked: place("a"), focus: place("saved") })))).toEqual(["a", "b"]);
+    expect(ids(nearbyToShow(nearby, [], options({ picked: { place: place("a"), system: false }, focus: place("saved") })))).toEqual(["a", "b"]);
   });
 
   it("SYSTEM 장소는 묶지 않은 점으로 함께 보여 주고, 저장 · 카테고리 조건을 똑같이 적용한다", () => {
@@ -55,11 +55,26 @@ describe("nearbyToShow", () => {
   });
 
   it("고른 장소가 SYSTEM 장소에 있으면 다시 넣지 않는다", () => {
-    expect(ids(nearbyToShow(nearby, [place("s1")], options({ picked: place("s1") })))).toEqual(["a", "b", "s1"]);
+    expect(ids(nearbyToShow(nearby, [place("s1")], options({ picked: { place: place("s1"), system: true } })))).toEqual(["a", "b", "s1"]);
+  });
+
+  it("SYSTEM 장소 id를 따로 알려 주고, 저장 · 카테고리로 뺀 장소는 넣지 않는다", () => {
+    const system = [place("s1"), place("s2", "SHOP"), place("saved")];
+    expect([...nearbyToShow(nearby, system, options()).systemIds]).toEqual(["s1", "s2"]);
+    expect([...nearbyToShow(nearby, system, options({ category: "SHOP" })).systemIds]).toEqual(["s2"]);
+    expect(nearbyToShow(nearby, system, options({ savedOnly: true })).systemIds.size).toBe(0);
+  });
+
+  it("축소해 SYSTEM 목록에서 빠져도 고를 때 SYSTEM이던 장소는 SYSTEM으로 남긴다", () => {
+    const kept = nearbyToShow(nearby, [], options({ picked: { place: place("s1"), system: true } }));
+    expect(ids(kept)).toContain("s1");
+    expect(kept.systemIds.has("s1")).toBe(true);
+    const plain = nearbyToShow(nearby, [], options({ picked: { place: place("p"), system: false } }));
+    expect(plain.systemIds.has("p")).toBe(false);
   });
 
   it("조회 결과를 바꾸지 않는다", () => {
-    nearbyToShow(nearby, [], options({ picked: place("p") }));
+    nearbyToShow(nearby, [], options({ picked: { place: place("p"), system: false } }));
     expect(ids(nearby)).toEqual(["a", "b", "saved"]);
   });
 });

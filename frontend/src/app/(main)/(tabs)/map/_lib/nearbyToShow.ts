@@ -7,13 +7,24 @@ export interface NearbyOptions {
   /** 저장한 모든 장소 id. 저장 핀과 겹치지 않게 주변 장소에서 뺍니다. */
   savedPlaceIds: Set<string>;
   category: PlaceCategory | "ALL";
-  /** 고른 주변 장소. 지도를 옮겨 묶음에 들어가도 점을 유지합니다. */
-  picked: Place | null;
+  /** 고른 주변 장소. 지도를 옮기거나 축소해도 점을 유지합니다. */
+  picked: PickedPlace | null;
   /** 검색에서 고른 장소 */
   focus: Place | null;
 }
 
-const NOTHING: PlacesInBounds = { places: [], clusters: [] };
+/** 고른 주변 장소와, 고를 때 SYSTEM 장소였는지 (축소해 SYSTEM 목록에서 빠져도 같은 모습으로 남깁니다) */
+export interface PickedPlace {
+  place: Place;
+  system: boolean;
+}
+
+/** 그릴 주변 장소 · 묶음과, 그중 카테고리 핀으로 그릴 SYSTEM 장소 id */
+export interface NearbyToShow extends PlacesInBounds {
+  systemIds: ReadonlySet<string>;
+}
+
+const NOTHING: NearbyToShow = { places: [], clusters: [], systemIds: new Set() };
 
 /**
  * 출처가 SYSTEM인 장소를 그리기 시작하는 줌.
@@ -32,12 +43,17 @@ export function nearbyToShow(
   nearby: PlacesInBounds,
   systemPlaces: readonly Place[],
   { savedOnly, savedPlaceIds, category, picked, focus }: NearbyOptions,
-): PlacesInBounds {
+): NearbyToShow {
   if (savedOnly) return NOTHING;
   const matches = (p: Place) => !savedPlaceIds.has(p.id) && (category === "ALL" || p.category === category);
-  const places = [...nearby.places, ...systemPlaces].filter(matches);
+  const system = systemPlaces.filter(matches);
+  const places = [...nearby.places.filter(matches), ...system];
+  const systemIds = new Set(system.map((p) => p.id));
   const has = (p: Place) => places.some((x) => x.id === p.id);
-  if (picked && matches(picked) && !has(picked)) places.push(picked);
+  if (picked && matches(picked.place) && !has(picked.place)) {
+    places.push(picked.place);
+    if (picked.system) systemIds.add(picked.place.id);
+  }
   if (focus && !savedPlaceIds.has(focus.id) && !has(focus)) places.push(focus);
-  return { places, clusters: nearby.clusters };
+  return { places, clusters: nearby.clusters, systemIds };
 }
