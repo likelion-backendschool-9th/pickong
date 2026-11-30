@@ -4,7 +4,6 @@ import com.pickong.savedplace.application.dto.SavedPlaceResult;
 import com.pickong.savedplace.application.port.in.SavedPlaceQueryUseCase;
 import com.pickong.savedplace.application.port.out.SavedPlaceQueryPort;
 import java.util.List;
-import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,10 +20,5 @@ public class SavedPlaceQueryService implements SavedPlaceQueryUseCase {
     @Override
     public List<SavedPlaceResult> myList(long userId) {
         return savedPlaces.findByUserId(userId);
-    }
-
-    @Override
-    public boolean isSaved(long userId, UUID placeId) {
-        return savedPlaces.existsByUserAndPlace(userId, placeId);
     }
 }

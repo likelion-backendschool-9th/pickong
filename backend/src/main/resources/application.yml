@@ -116,6 +116,7 @@ pickong:
 server:
   port: 8080
   servlet:
+    # 관리자만 서블릿 세션을 사용합니다. 회원 JWT 체인은 STATELESS입니다.
     session:
       timeout: 15m
       tracking-modes: cookie
@@ -123,7 +124,7 @@ server:
         name: pickong_admin_sid
         path: /api/v1/admin
         http-only: true
-        secure: ${COOKIE_SECURE:true}
+        secure: ${pickong.auth.cookie.secure}
         same-site: lax
 
 # 상태 확인: GET /api/v1/actuator/health (servlet path가 /api/v1)

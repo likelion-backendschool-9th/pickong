@@ -31,7 +31,7 @@ public class AdminSessionController {
     private final AdminSessionUseCase admins;
     private final boolean secureCookies;
 
-    public AdminSessionController(AdminSessionUseCase admins, @Value("${pickong.auth.cookie.secure:true}") boolean secureCookies) {
+    public AdminSessionController(AdminSessionUseCase admins, @Value("${server.servlet.session.cookie.secure:true}") boolean secureCookies) {
         this.admins = admins;
         this.secureCookies = secureCookies;
     }

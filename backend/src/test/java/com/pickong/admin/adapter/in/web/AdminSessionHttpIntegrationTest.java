@@ -101,12 +101,23 @@ class AdminSessionHttpIntegrationTest {
                     """, second.id(), placeUuid);
             assertThat(send(client, "GET", path, null, null, null).statusCode()).isEqualTo(401);
             JsonNode before = getDetail(client, path, first.cookie());
-            assertThat(before.path("id").asString()).isEqualTo(id);
-            assertThat(before.path("saved").asBoolean()).isFalse();
-            assertThat(before.path("imageUrl").asString()).isEqualTo(mediaUrl);
-            assertThat(before.path("businessHours").get(0).path("closeTime").asInt()).isEqualTo(1500);
+            assertThat(before.path("place").path("id").asString()).isEqualTo(id);
+            assertThat(before.path("saved").isNull()).isTrue();
+            assertThat(before.path("place").path("imageUrl").asString()).isEqualTo(mediaUrl);
+            assertThat(before.path("weeklyHours").get(0).path("closeTime").asInt()).isEqualTo(1500);
             assertThat(before.path("hoursExceptions").get(0).path("openTime").isNull()).isTrue();
-            assertThat(getDetail(client, path, second.cookie()).path("saved").asBoolean()).isTrue();
+            assertThat(getDetail(client, path, second.cookie()).path("saved").path("id").asString()).isNotBlank();
+            assertThat(send(client, "GET", "/places/invalid-id", null, first.cookie(), null).statusCode()).isEqualTo(400);
+            assertThat(send(client, "GET", "/places/" + UUID.randomUUID(), null, first.cookie(), null).statusCode()).isEqualTo(404);
+            String memberCookies = first.cookie() + "; " + csrf;
+            String save = JSON.writeValueAsString(Map.of("placeIds", java.util.List.of(id), "collectionIds", java.util.List.of()));
+            assertThat(send(client, "POST", "/saved-places", save, memberCookies, value(csrf)).statusCode()).isEqualTo(200);
+            String firstSaved = getDetail(client, path, first.cookie()).path("saved").path("id").asString();
+            assertThat(firstSaved).isNotBlank();
+            String remove = JSON.writeValueAsString(Map.of("ids", java.util.List.of(firstSaved)));
+            assertThat(send(client, "DELETE", "/saved-places", remove, memberCookies, value(csrf)).statusCode()).isEqualTo(204);
+            assertThat(getDetail(client, path, first.cookie()).path("saved").isNull()).isTrue();
+            assertThat(getDetail(client, path, second.cookie()).path("saved").path("id").asString()).isNotEqualTo(firstSaved);
             assertThat(mapContains(client, map, second.cookie(), id)).isTrue();
             assertThat(before.has("adminId")).isFalse();
             assertThat(before.has("mediaId")).isFalse();
@@ -114,8 +125,8 @@ class AdminSessionHttpIntegrationTest {
             assertThat(send(client, "PATCH", PLACES + "/" + id, "{\"name\":\"Revised\",\"businessHours\":[],\"hoursExceptions\":[]}", admin,
                     value(csrf)).statusCode()).isEqualTo(200);
             JsonNode after = getDetail(client, path, second.cookie());
-            assertThat(after.path("name").asString()).isEqualTo("Revised");
-            assertThat(after.path("businessHours").size()).isZero();
+            assertThat(after.path("place").path("name").asString()).isEqualTo("Revised");
+            assertThat(after.path("weeklyHours").size()).isZero();
             assertThat(after.path("hoursExceptions").size()).isZero();
 
             jdbc.update("UPDATE places SET visibility='PRIVATE' WHERE public_id=?::uuid", placeUuid);
@@ -127,6 +138,23 @@ class AdminSessionHttpIntegrationTest {
             assertThat(mapContains(client, map, second.cookie(), id)).isFalse();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM saved_places s JOIN places p ON p.id=s.place_id WHERE p.public_id=?::uuid",
                     Integer.class, placeUuid)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void usernameRateLimitDoesNotBlockOtherAdminsSharingThePeer() throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            String csrf = cookie(send(client, "GET", ADMIN + "/csrf", null, null, null), "XSRF-TOKEN");
+            String operator = admin("OPERATOR", "ACTIVE", UUID.randomUUID().toString());
+            for (int attempt = 0; attempt < 10; attempt++) {
+                assertThat(send(client, "POST", ADMIN + "/login", login(operator, "wrong"), csrf, value(csrf)).statusCode())
+                        .isEqualTo(401);
+            }
+            var limited = send(client, "POST", ADMIN + "/login", login(operator, "wrong"), csrf, value(csrf));
+            assertThat(limited.statusCode()).isEqualTo(429);
+            assertThat(JSON.readTree(limited.body()).path("code").asString()).isEqualTo("TOO_MANY_REQUESTS");
+            String otherPassword = UUID.randomUUID().toString();
+            assertThat(authorizationCookie(client, admin("CS", "ACTIVE", otherPassword), otherPassword, csrf)).isNotBlank();
         }
     }
 

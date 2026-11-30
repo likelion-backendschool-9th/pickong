@@ -1,11 +1,9 @@
 package com.pickong.admin.application.port.in;
 
-import com.pickong.admin.domain.vo.AdminRole;
+import com.pickong.admin.application.dto.AdminAccount;
 
 public interface AdminSessionUseCase {
-    Account authenticate(String username, String password, String clientAddress);
+    AdminAccount authenticate(String username, String password, String clientAddress);
 
-    Account activeAccount(long adminId);
-
-    record Account(long id, AdminRole role) { }
+    AdminAccount activeAccount(long adminId);
 }
