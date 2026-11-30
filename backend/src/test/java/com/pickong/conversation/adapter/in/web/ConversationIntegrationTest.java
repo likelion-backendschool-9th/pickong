@@ -315,6 +315,17 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("게시물 삭제 경합 마지막 방어: 확인 뒤 작성자가 게시물을 지워(실제 삭제) FK 위반이 나도 500이 아니라 404 POST_NOT_FOUND")
+    void postForeignKeyTranslated() throws Exception {
+        long conversation = Long.parseLong(openId(me, jiminName, 201));
+        Message gone = Message.write(conversation, jimin, UUID.randomUUID(), "", MessageAttachment.post(Long.MAX_VALUE),
+                OffsetDateTime.now());
+
+        assertThatThrownBy(() -> messagePersistence.save(gone))
+                .extracting("errorCode").isEqualTo(ConversationErrorCode.POST_NOT_FOUND);
+    }
+
+    @Test
     @DisplayName("사진 메시지: 내역 · 마지막 메시지에 고정 주소 첨부, 주소를 열면 302로 서명된 비공개 저장소 주소(9분 캐시, private)")
     void imageMessage() throws Exception {
         String id = openId(me, jiminName, 201);
@@ -373,6 +384,125 @@ class ConversationIntegrationTest {
                 .andExpect(jsonPath("$.items[0].text").value("여기 어때?"))
                 .andExpect(jsonPath("$.items[0].attachment.place").value(nullValue()));
         detail(me, id).andExpect(jsonPath("$.lastMessage.attachment.place").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("게시물 메시지: 같은 메시지를 보는 사람마다 권한으로 — 팔로우하는 사람은 카드, 아닌 사람은 작성자만(post null)")
+    void postMessagePerViewer() throws Exception {
+        String id = openId(me, jiminName, 201);
+        String authorName = randomUsername();
+        long author = insertUser(authorName, "작성자");
+        long feed = insertFeed(author, "FOLLOWERS", "팔로워에게만 보이는 글");
+        jdbc.update("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", jimin, author);
+        insertPostMessage(Long.parseLong(id), jimin, "봐 봐", feed);
+
+        messages(jimin, id, "")
+                .andExpect(jsonPath("$.items[0].text").value("봐 봐"))
+                .andExpect(jsonPath("$.items[0].attachment.type").value("POST"))
+                .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
+                .andExpect(jsonPath("$.items[0].attachment.author.nickname").value("작성자"))
+                .andExpect(jsonPath("$.items[0].attachment.post.id").value(String.valueOf(feed)))
+                .andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("팔로워에게만 보이는 글"))
+                .andExpect(jsonPath("$.items[0].attachment.post.imageUrl").value(nullValue()));
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.type").value("POST"))
+                .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
+                .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()));
+        detail(me, id).andExpect(jsonPath("$.lastMessage.attachment.post").value(nullValue()));
+        detail(jimin, id).andExpect(jsonPath("$.lastMessage.attachment.post.id").value(String.valueOf(feed)));
+
+        // 나도 작성자를 팔로우하면 카드가 보임 (보낼 때 정하지 않고 볼 때마다 판단)
+        jdbc.update("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", me, author);
+        messages(me, id, "").andExpect(jsonPath("$.items[0].attachment.post.id").value(String.valueOf(feed)));
+        list(me).andExpect(jsonPath("$[0].lastMessage.attachment.post.id").value(String.valueOf(feed)));
+
+        // 지우면(soft delete) 모두 작성자만
+        jdbc.update("UPDATE feeds SET deleted_at = now() WHERE id = ?", feed);
+        messages(jimin, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
+                .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("게시물 카드 차단: 작성자가 받는 사람을 차단했거나 받는 사람이 작성자를 차단했으면 작성자 · 게시물 모두 null")
+    void postBlockedEitherWay() throws Exception {
+        String id = openId(me, jiminName, 201);
+        String authorName = randomUsername();
+        long author = insertUser(authorName, "작성자");
+        long feed = insertFeed(author, "PUBLIC", "전체 공개 글");
+        insertPostMessage(Long.parseLong(id), jimin, null, feed);
+
+        // 작성자가 나를 차단
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", author, me);
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.type").value("POST"))
+                .andExpect(jsonPath("$.items[0].attachment.author").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()));
+        list(me).andExpect(jsonPath("$[0].lastMessage.attachment.author").value(nullValue()))
+                .andExpect(jsonPath("$[0].lastMessage.attachment.post").value(nullValue()));
+        // 차단 사이가 아닌 상대는 그대로 봄
+        messages(jimin, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
+                .andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("전체 공개 글"));
+
+        // 반대로 내가 작성자를 차단
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", author);
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, author);
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.author").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()));
+
+        // 차단을 풀면 다시 보임 (볼 때마다 판단)
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", me);
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
+                .andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("전체 공개 글"));
+    }
+
+    @Test
+    @DisplayName("게시물 카드의 excerpt는 본문 첫 줄을 100자까지만 (본문 전체를 싣지 않음)")
+    void postExcerpt() throws Exception {
+        String id = openId(me, jiminName, 201);
+        String firstLine = "가".repeat(150);
+        long feed = insertFeed(jimin, "PUBLIC", firstLine + "\n둘째 줄");
+        insertPostMessage(Long.parseLong(id), jimin, null, feed);
+
+        messages(me, id, "").andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("가".repeat(100)));
+    }
+
+    @Test
+    @DisplayName("게시물 카드: 작성자는 숨김 · 나만 보기 글도 보고, 다른 사람은 숨긴 전체 공개 글을 못 봄")
+    void postHiddenAndPrivate() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long privateFeed = insertFeed(me, "PRIVATE", "나만 보기");
+        long hiddenFeed = insertFeed(me, "PUBLIC", "숨긴 글");
+        jdbc.update("UPDATE feeds SET hidden_at = now() WHERE id = ?", hiddenFeed);
+        insertPostMessage(Long.parseLong(id), me, null, privateFeed);
+        insertPostMessage(Long.parseLong(id), me, null, hiddenFeed);
+
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("나만 보기"))
+                .andExpect(jsonPath("$.items[1].attachment.post.excerpt").value("숨긴 글"));
+        messages(jimin, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()))
+                .andExpect(jsonPath("$.items[1].attachment.post").value(nullValue()))
+                .andExpect(jsonPath("$.items[1].attachment.author.username").value(myName));
+    }
+
+    @Test
+    @DisplayName("게시물을 실제로 지우면 메시지는 남고 게시물 id만 비움(SET NULL), 카드는 작성자 · 게시물 모두 null")
+    void postHardDeleteSetsNull() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long feed = insertFeed(jimin, "PUBLIC", "전체 공개");
+        long message = insertPostMessage(Long.parseLong(id), jimin, null, feed);
+
+        jdbc.update("DELETE FROM feeds WHERE id = ?", feed);
+
+        assertThat(jdbc.queryForObject("SELECT attachment_feed_id FROM messages WHERE id = ?", Long.class, message)).isNull();
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.type").value("POST"))
+                .andExpect(jsonPath("$.items[0].attachment.author").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()));
     }
 
     @Test
@@ -575,6 +705,21 @@ class ConversationIntegrationTest {
                                       attachment_place_id, created_at)
                 VALUES (?, ?, gen_random_uuid(), ?, 'PLACE', ?, ?) RETURNING id
                 """, Long.class, conversationId, senderId, text, placeId, createdAt);
+    }
+
+    private long insertFeed(long authorId, String visibility, String content) {
+        return jdbc.queryForObject("INSERT INTO feeds (user_id, content, visibility) VALUES (?, ?, ?) RETURNING id",
+                Long.class, authorId, content, visibility);
+    }
+
+    /** 게시물을 붙인 메시지 (글은 선택) */
+    private long insertPostMessage(long conversationId, long senderId, String text, long feedId) {
+        OffsetDateTime createdAt = OffsetDateTime.now().plusSeconds(++messageSeq);
+        return jdbc.queryForObject("""
+                INSERT INTO messages (conversation_id, sender_id, client_message_id, content, attachment_type,
+                                      attachment_feed_id, created_at)
+                VALUES (?, ?, gen_random_uuid(), ?, 'POST', ?, ?) RETURNING id
+                """, Long.class, conversationId, senderId, text, feedId, createdAt);
     }
 
     /** 글 없이 사진만 보낸 메시지 */

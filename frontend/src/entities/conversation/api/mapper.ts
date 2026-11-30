@@ -7,7 +7,7 @@ const toAttachment = (dto: MessageAttachmentDto | null): MessageAttachment | nul
   if (!dto) return null;
   if (dto.type === "PLACE") return { type: "PLACE", place: dto.place ? toPlace(dto.place) : null };
   if (dto.type === "IMAGE") return { type: "IMAGE", url: dto.url };
-  return { type: "POST", post: dto.post };
+  return { type: "POST", author: dto.author ? toUserSummary(dto.author) : null, post: dto.post };
 };
 
 export const toMessage = (dto: MessageDto): Message => ({

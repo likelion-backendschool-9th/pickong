@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { AdminPlaceBusinessHoursDto, AdminPlaceDetailDto, AdminPlaceHoursExceptionDto, AdminPlaceSummaryDto } from "../../src/app/(admin)/admin/places/_api/dto.ts";
 import { validateBusinessHours, validateHoursExceptions } from "../../src/app/(admin)/admin/places/_lib/businessHours.ts";
 import type { AdminPlaceExceptionInput, AdminPlaceHourInput } from "../../src/app/(admin)/admin/places/_lib/models.ts";
-import { isStoredImageUrl, normalizeAdminPlaceText } from "../../src/app/(admin)/admin/places/_lib/text.ts";
+import { normalizeAdminPlaceText } from "../../src/app/(admin)/admin/places/_lib/text.ts";
 import { ALL_CATEGORIES } from "../../src/entities/place/categories.ts";
 import { adminPlaceFixtures, type AdminPlaceRecord } from "../fixtures/adminPlaces.ts";
 import { HttpError } from "../router.ts";
-import { confirmedAdminPlaceMediaUrl } from "./adminPlaceMedia.ts";
+import { adminPlaceMedia, adminPlaceMediaUrl, confirmedAdminPlaceMedia } from "./adminPlaceMedia.ts";
 
 /**
  * 관리자 장소 Mock 저장소.
@@ -166,12 +166,14 @@ function exceptionsFrom(value: unknown): AdminPlaceHoursExceptionDto[] {
   });
 }
 
-function imageFrom(value: unknown, allowNull: boolean): string | null {
-  if (value == null) {
-    if (allowNull) return null;
+function legacyImage(owner: string | undefined, value: unknown): string {
+  if (typeof value !== "string") invalid("저장할 수 있는 사진 주소가 아니에요.");
+  if (/^\/images\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)) return value;
+  const imageId = value.slice(value.lastIndexOf("/") + 1);
+  const record = adminPlaceMedia(imageId);
+  if (value !== adminPlaceMediaUrl(imageId) || !record?.legacyOwner || record.legacyOwner !== owner) {
     invalid("저장할 수 있는 사진 주소가 아니에요.");
   }
-  if (typeof value !== "string" || !isStoredImageUrl(value)) invalid("저장할 수 있는 사진 주소가 아니에요.");
   return value;
 }
 
@@ -180,20 +182,19 @@ function bodyOf(value: unknown): Record<string, unknown> {
   return value;
 }
 
-function confirmedImage(value: unknown, placeId?: string): string {
-  if (typeof value !== "string" || !/^mock-[0-9a-f-]{36}$/.test(value)) invalid("사진 ID를 확인해 주세요.");
-  const url = confirmedAdminPlaceMediaUrl(value);
-  if (places.some((row) => row.id !== placeId && row.imageUrl === url)) {
+function confirmedImage(owner: string | undefined, value: unknown, placeId?: string) {
+  const image = confirmedAdminPlaceMedia(owner, value);
+  if (places.some((row) => row.id !== placeId && row.imageMediaId === image.imageMediaId)) {
     throw new HttpError(409, "PLACE_IMAGE_ALREADY_LINKED", "이미 다른 장소에 연결된 사진이에요.");
   }
-  return url;
+  return image;
 }
 
 function has(body: Record<string, unknown>, key: string) {
   return Object.prototype.hasOwnProperty.call(body, key);
 }
 
-export function createAdminPlace(value: unknown): AdminPlaceDetailDto {
+export function createAdminPlace(value: unknown, owner?: string): AdminPlaceDetailDto {
   const body = bodyOf(value);
   const name = textIssue(body.name, "장소 이름을 입력해 주세요.");
   const address = textIssue(body.address, "주소를 입력해 주세요.");
@@ -202,8 +203,9 @@ export function createAdminPlace(value: unknown): AdminPlaceDetailDto {
   const location = coordinate(body.lat, body.lng);
   const businessHours = has(body, "businessHours") ? hoursFrom(body.businessHours) : [];
   const hoursExceptions = has(body, "hoursExceptions") ? exceptionsFrom(body.hoursExceptions) : [];
-  const imageUrl = has(body, "mediaId") ? confirmedImage(body.mediaId)
-    : has(body, "imageUrl") ? imageFrom(body.imageUrl, false) : null;
+  const image = has(body, "mediaId") ? confirmedImage(owner, body.mediaId) : {
+    imageMediaId: null, imageUrl: has(body, "imageUrl") ? legacyImage(owner, body.imageUrl) : null,
+  };
   const row: AdminPlaceRecord = {
     id: randomUUID(),
     name,
@@ -213,7 +215,7 @@ export function createAdminPlace(value: unknown): AdminPlaceDetailDto {
     visibility: "PUBLIC",
     lat: location.lat,
     lng: location.lng,
-    imageUrl,
+    ...image,
     businessHours,
     hoursExceptions,
     deletedAt: null,
@@ -225,7 +227,7 @@ export function createAdminPlace(value: unknown): AdminPlaceDetailDto {
   return toAdminPlaceDetailDto(row);
 }
 
-export function updateAdminPlace(id: string, value: unknown): AdminPlaceDetailDto {
+export function updateAdminPlace(id: string, value: unknown, owner?: string): AdminPlaceDetailDto {
   const current = places.find((place) => place.id === id);
   const row = readable(current);
   if (row.sourceType !== "SYSTEM") notManageable();
@@ -241,8 +243,12 @@ export function updateAdminPlace(id: string, value: unknown): AdminPlaceDetailDt
   }
   if (has(body, "businessHours")) next.businessHours = hoursFrom(body.businessHours);
   if (has(body, "hoursExceptions")) next.hoursExceptions = exceptionsFrom(body.hoursExceptions);
-  if (has(body, "mediaId")) next.imageUrl = body.mediaId === null ? null : confirmedImage(body.mediaId, id);
-  else if (has(body, "imageUrl")) next.imageUrl = imageFrom(body.imageUrl, true);
+  if (has(body, "mediaId") && body.mediaId !== null) {
+    Object.assign(next, confirmedImage(owner, body.mediaId, id));
+  } else if (has(body, "mediaId") || has(body, "imageUrl")) {
+    next.imageUrl = has(body, "mediaId") || body.imageUrl === null ? null : legacyImage(owner, body.imageUrl);
+    next.imageMediaId = null;
+  }
   const index = places.findIndex((place) => place.id === id);
   places[index] = next;
   return toAdminPlaceDetailDto(next);

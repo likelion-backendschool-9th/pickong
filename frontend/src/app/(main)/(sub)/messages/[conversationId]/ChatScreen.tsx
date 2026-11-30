@@ -229,19 +229,7 @@ function AttachmentCard({ attachment }: { attachment: NonNullable<Message["attac
       </a>
     );
   }
-  if (attachment.type === "POST") {
-    const post = attachment.post;
-    if (!post) return <p className={cn(box, "px-3 py-2.5 text-[12px] text-ink-faint")}>볼 수 없는 게시물이에요</p>;
-    return (
-      <Link href={routes.post(post.id)} className={box}>
-        {post.imageUrl && <Thumb src={post.imageUrl} alt="" className="aspect-[4/3] w-full rounded-none" />}
-        <span className="block px-3 py-2">
-          <span className="block text-[12px] font-bold">{post.authorUsername}님의 게시물</span>
-          <span className="block truncate text-[12px] text-ink-sub">{post.content.split("\n")[0]}</span>
-        </span>
-      </Link>
-    );
-  }
+  if (attachment.type === "POST") return <PostShareCard author={attachment.author} post={attachment.post} />;
   const place = attachment.place;
   if (!place) return <p className={cn(box, "px-3 py-2.5 text-[12px] text-ink-faint")}>찾을 수 없는 장소예요</p>;
   return (
@@ -254,6 +242,31 @@ function AttachmentCard({ attachment }: { attachment: NonNullable<Message["attac
         </span>
       </span>
     </Link>
+  );
+}
+
+/**
+ * 공유한 게시물: 위에 작성자(피드처럼 사진 · 아이디, 누르면 프로필), 아래에 게시물 또는 '볼 수 없는 게시물'.
+ * 볼 수 없는 게시물(팔로워 공개 · 나만 보기 · 숨김 · 삭제)이어도 작성자는 보여서 프로필로 가 팔로우할 수 있습니다.
+ */
+function PostShareCard({ author, post }: Pick<Extract<MessageAttachment, { type: "POST" }>, "author" | "post">) {
+  return (
+    <div className="w-56 overflow-hidden rounded-card border border-line bg-bg">
+      {author ? (
+        <Link href={routes.user(author.username)} className="flex items-center gap-2 px-3 py-2 active:bg-fill">
+          <Avatar src={author.profileImageUrl} name={author.username} size={24} />
+          <span className="min-w-0 truncate text-[12px] font-bold">{author.username}</span>
+        </Link>
+      ) : null}
+      {post ? (
+        <Link href={routes.post(post.id)} className="block active:bg-fill">
+          {post.imageUrl && <Thumb src={post.imageUrl} alt="" className="aspect-[4/3] w-full rounded-none" />}
+          {post.excerpt && <span className="block truncate px-3 py-2 text-[12px] text-ink-sub">{post.excerpt}</span>}
+        </Link>
+      ) : (
+        <p className={cn("px-3 py-2.5 text-[12px] text-ink-faint", author && "border-t border-line")}>볼 수 없는 게시물이에요</p>
+      )}
+    </div>
   );
 }
 

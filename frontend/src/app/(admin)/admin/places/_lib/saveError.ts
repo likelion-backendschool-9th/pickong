@@ -17,6 +17,7 @@ const mediaErrors: Record<string, string> = {
   MEDIA_FILE_MISMATCH: "사진의 형식 또는 크기가 맞지 않아요. 다른 파일을 선택해 주세요.",
   MEDIA_UPLOAD_FAILED: "실패한 업로드예요. 새로 올려 주세요.",
   MEDIA_STORAGE_UNAVAILABLE: "사진 저장소에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.",
+  MEDIA_UPLOAD_ORIGIN_UNCONFIGURED: "사진 업로드 주소가 설정되지 않았어요. 관리자에게 문의해 주세요.",
   MEDIA_TYPE_NOT_ALLOWED: "JPEG, PNG, WEBP 사진만 올릴 수 있어요.",
   MEDIA_TOO_LARGE: "사진은 10MB까지 올릴 수 있어요.",
   PLACE_IMAGE_ALREADY_LINKED: "이미 장소에 연결된 사진이에요. 저장 결과를 먼저 확인해 주세요.",

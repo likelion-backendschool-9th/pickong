@@ -194,6 +194,22 @@ describe("사진 보내기", () => {
     });
   });
 
+  it("게시물은 업로드 없이 게시물 id로 보내고, 서버가 보는 사람 기준 카드(볼 수 없으면 작성자만)로 바꿈", async () => {
+    const id = crypto.randomUUID();
+    const author = { id: "u-author", username: "author", nickname: "작성자", profileImageUrl: null };
+    const preview = { type: "POST", author, post: { id: "77", imageUrl: null, excerpt: "게시물 본문" } } as const;
+
+    const sent = sendMessage(qc, ROOM, { text: "", attachment: { type: "POST", postId: "77" }, preview, uploadImage }, id);
+    expect(thread(qc).items[0]).toMatchObject({ status: "sending", attachment: preview });
+    await flush();
+
+    expect(uploadImage).not.toHaveBeenCalled();
+    expect(realtime.published[0].body.attachment).toEqual({ type: "POST", postId: "77" });
+    handleEvent(qc, { type: "MESSAGE_CREATED", data: confirmed(id, { attachment: { type: "POST", author, post: null } }) });
+    await sent;
+    expect(thread(qc).items[0].attachment).toEqual({ type: "POST", author, post: null });
+  });
+
   it("글만 보내면 업로드 없이 attachment null", async () => {
     const id = crypto.randomUUID();
 

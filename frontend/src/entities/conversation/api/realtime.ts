@@ -154,7 +154,7 @@ export function useConversationRealtime() {
 
 export interface SendInput {
   text: string;
-  /** 서버로 보내는 첨부. 사진은 고른 파일(보낼 때 줄이고 올림), 장소는 장소 id(공개 id) */
+  /** 서버로 보내는 첨부. 사진은 고른 파일(보낼 때 줄이고 올림), 장소는 장소 id(공개 id), 게시물은 게시물 id */
   attachment?: OutgoingAttachment | null;
   /** 보내는 중 말풍선에 보여 줄 첨부 (사진은 브라우저 임시 주소) */
   preview?: MessageAttachment | null;
@@ -201,6 +201,7 @@ async function toSendAttachment(clientMessageId: string, input: SendInput, previ
   const { attachment, uploadImage } = input;
   if (!attachment) return null;
   if (attachment.type === "PLACE") return { type: "PLACE", placeId: attachment.placeId };
+  if (attachment.type === "POST") return { type: "POST", postId: attachment.postId };
   const photo = outgoingPhotos.get(clientMessageId) ?? { file: attachment.file, mediaId: null, previewUrl: preview };
   outgoingPhotos.set(clientMessageId, photo);
   if (photo.mediaId === null) {

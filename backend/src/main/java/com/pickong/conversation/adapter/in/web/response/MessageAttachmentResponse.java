@@ -2,6 +2,7 @@ package com.pickong.conversation.adapter.in.web.response;
 
 import com.pickong.conversation.application.dto.MessageResult;
 import com.pickong.conversation.application.dto.SharedPlace;
+import com.pickong.conversation.application.dto.SharedPost;
 import com.pickong.conversation.domain.vo.AttachmentType;
 
 /**
@@ -12,6 +13,9 @@ import com.pickong.conversation.domain.vo.AttachmentType;
  * <ul>
  *   <li>사진 {@code {type: "IMAGE", url}}: 바뀌지 않는 우리 API 주소, 열면 서명된 저장소 주소로 302 (common 5.10)</li>
  *   <li>장소 {@code {type: "PLACE", place: PlaceDto | null}}: 지워졌거나 공개가 아닌 장소는 null ('찾을 수 없는 장소')</li>
+ *   <li>게시물 {@code {type: "POST", author: UserSummaryDto | null, post: {id, imageUrl, excerpt} | null}}: 보는 사람이
+ *       볼 수 없으면 post null('볼 수 없는 게시물'), 작성자는 그래도 보여 줌. 작성자와 차단 사이거나 게시물이 실제로
+ *       지워졌으면 둘 다 null. excerpt는 본문의 첫 줄 100자까지</li>
  * </ul>
  */
 public sealed interface MessageAttachmentResponse {
@@ -24,6 +28,12 @@ public sealed interface MessageAttachmentResponse {
         if (m.attachment() == AttachmentType.PLACE) {
             return new Place(m.attachment().name(), m.place() == null ? null : PlaceCard.from(m.place()));
         }
+        if (m.attachment() == AttachmentType.POST) {
+            SharedPost shared = m.post();
+            return new Post(m.attachment().name(),
+                    shared == null || shared.author() == null ? null : MessageResponse.Sender.from(shared.author()),
+                    shared == null || shared.preview() == null ? null : PostCard.from(shared));
+        }
         return null;
     }
 
@@ -31,6 +41,17 @@ public sealed interface MessageAttachmentResponse {
     }
 
     record Place(String type, PlaceCard place) implements MessageAttachmentResponse {
+    }
+
+    record Post(String type, MessageResponse.Sender author, PostCard post) implements MessageAttachmentResponse {
+    }
+
+    /** 게시물 카드: 게시물 id(게시물 API의 id) · 첫 사진(없으면 null) · 본문 */
+    record PostCard(String id, String imageUrl, String excerpt) {
+
+        static PostCard from(SharedPost p) {
+            return new PostCard(String.valueOf(p.feedId()), p.preview().imageUrl(), p.preview().excerpt());
+        }
     }
 
     /** 프론트 PlaceDto. 장소 상세에만 있는 영업시간은 null (게시물의 장소 응답과 같은 기준) */

@@ -1,6 +1,6 @@
 "use client";
 
-import { MapPinPlus, MessageCircle, MoreHorizontal, Send } from "lucide-react";
+import { MapPinPlus, MessageCircle, MoreHorizontal, Send, Share } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { PlaceInfoBar, type Place } from "@/entities/place";
@@ -8,16 +8,39 @@ import { placeOfPhoto, type Post } from "@/entities/post";
 import { BookmarkButton } from "@/features/bookmark-post";
 import { LikeButton } from "@/features/like-post";
 import { SavePlaceSheet } from "@/features/save-place";
+import { SendDmSheet, type DmShare } from "@/features/send-dm";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { formatRelative } from "@/shared/lib/date";
+import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Carousel, Dots } from "@/shared/ui/Carousel";
 import { Avatar, Photo } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
 import { CommentSheet } from "./CommentSheet";
 import { PlaceMapSheet } from "./PlaceMapSheet";
 
-type Sheet = { type: "map"; place: Place } | { type: "save"; single?: Place } | { type: "comments" } | null;
+type Sheet =
+  | { type: "map"; place: Place }
+  | { type: "save"; single?: Place }
+  | { type: "comments" }
+  | { type: "share" }
+  | { type: "dm" }
+  | null;
+
+/** DM으로 보낼 게시물 카드. 받는 사람은 자기 권한으로 보고, 볼 수 없으면 작성자만 보입니다 (common 5.13) */
+function postShare(post: Post): DmShare {
+  const { id, username, nickname, profileImageUrl } = post.author;
+  const firstLine = post.content.split("\n")[0];
+  return {
+    attachment: { type: "POST", postId: post.id },
+    preview: {
+      type: "POST",
+      author: { id, username, nickname, profileImageUrl },
+      post: { id: post.id, imageUrl: post.photos[0]?.url ?? null, excerpt: firstLine.slice(0, 100) },
+    },
+    summary: firstLine ? `${username}님의 게시물 · ${firstLine}` : `${username}님의 게시물`,
+  };
+}
 
 /**
  * 피드 카드. 사진을 넘기면 사진 아래 장소 정보도 함께 바뀝니다.
@@ -30,7 +53,8 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
   const currentPlace = placeOfPhoto(post, index);
   const close = () => setSheet(null);
 
-  const share = async () => {
+  /** 다른 앱으로 공유: 기기 공유 시트가 있으면 열고, 없으면 링크 복사 */
+  const shareLink = async () => {
     const url = `${window.location.origin}${routes.post(post.id)}`;
     try {
       if (navigator.share) await navigator.share({ title: "찜콩", url });
@@ -84,7 +108,12 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
         >
           <MessageCircle size={23} strokeWidth={1.6} />
         </button>
-        <button type="button" aria-label="공유" onClick={share} className="inline-flex size-11 items-center justify-center rounded-full active:bg-fill">
+        <button
+          type="button"
+          aria-label="공유"
+          onClick={() => setSheet({ type: "share" })}
+          className="inline-flex size-11 items-center justify-center rounded-full active:bg-fill"
+        >
           <Send size={22} strokeWidth={1.6} />
         </button>
 
@@ -133,6 +162,28 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
         source={{ type: "POST", refId: post.id, label: `${post.author.username}님의 게시물에서 발견` }}
       />
       <CommentSheet postId={post.id} open={sheet?.type === "comments"} onClose={close} />
+      <BottomSheet open={sheet?.type === "share"} onClose={close} title="공유">
+        <div className="grid gap-1 pb-2">
+          <button
+            type="button"
+            onClick={() => setSheet({ type: "dm" })}
+            className="flex h-12 items-center gap-3 rounded-card px-2 text-[15px] font-bold active:bg-fill"
+          >
+            <Send size={20} strokeWidth={1.8} /> DM으로 보내기
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              void shareLink();
+            }}
+            className="flex h-12 items-center gap-3 rounded-card px-2 text-[15px] font-bold active:bg-fill"
+          >
+            <Share size={20} strokeWidth={1.8} /> 다른 앱으로 공유
+          </button>
+        </div>
+      </BottomSheet>
+      <SendDmSheet open={sheet?.type === "dm"} onClose={close} share={postShare(post)} title="게시물을 DM으로 보내기" />
     </article>
   );
 }

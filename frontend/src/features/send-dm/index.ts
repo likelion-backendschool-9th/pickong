@@ -1,1 +1,1 @@
-export { SendDmSheet } from "./SendDmSheet";
+export { SendDmSheet, type DmShare } from "./SendDmSheet";

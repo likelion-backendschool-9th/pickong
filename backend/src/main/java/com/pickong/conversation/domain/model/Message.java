@@ -15,7 +15,7 @@ import lombok.Getter;
 
 /**
  * 메시지 애그리거트. soft delete. 회원이 보낸 글(TEXT)과 그룹 안내(SYSTEM)가 있습니다.
- * 글에는 첨부 1개(사진 #230 · 장소 #236)를 붙일 수 있고, 첨부가 있으면 본문은 선택입니다.
+ * 글에는 첨부 1개(사진 #230 · 장소 #236 · 게시물 #241)를 붙일 수 있고, 첨부가 있으면 본문은 선택입니다.
  * <p>{@code clientMessageId}는 프론트가 메시지마다 만드는 UUID로, 같은 값이 다시 오면 새로 저장하지 않습니다.
  */
 @Getter
@@ -41,6 +41,8 @@ public class Message {
     private Long attachmentMediaId;
     /** 장소 첨부의 places.id (PLACE일 때만. 장소가 지워지면 DB에서 null) */
     private Long attachmentPlaceId;
+    /** 게시물 첨부의 feeds.id (POST일 때만. 게시물이 지워지면 DB에서 null) */
+    private Long attachmentFeedId;
     private OffsetDateTime deletedAt;
     private OffsetDateTime createdAt;
 
@@ -68,6 +70,7 @@ public class Message {
                 .attachmentType(type)
                 .attachmentMediaId(type == AttachmentType.IMAGE ? attachment.targetId() : null)
                 .attachmentPlaceId(type == AttachmentType.PLACE ? attachment.targetId() : null)
+                .attachmentFeedId(type == AttachmentType.POST ? attachment.targetId() : null)
                 .createdAt(now)
                 .build();
     }
