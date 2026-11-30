@@ -37,6 +37,11 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
               AND f.visibility = 'PUBLIC'
               -- 추천 탭과 같게 내 글은 뺌. 비로그인(null)이면 PUBLIC 전체 (null은 타입을 알 수 없어 BIGINT로 지정)
               AND (CAST(:viewerId AS BIGINT) IS NULL OR f.user_id <> :viewerId)
+              -- 추천 탭과 같게 차단 사이(양방향)인 회원의 글도 뺌. user_blocks는 social 모듈 테이블이지만 query/ 아래 읽기 전용 SQL이라 허용 (blueprint 6.1)
+              AND (CAST(:viewerId AS BIGINT) IS NULL OR NOT EXISTS (
+                    SELECT 1 FROM user_blocks ub
+                    WHERE (ub.blocker_id = :viewerId AND ub.blocked_id = f.user_id)
+                       OR (ub.blocker_id = f.user_id AND ub.blocked_id = :viewerId)))
               AND p.deleted_at IS NULL
               AND p.visibility = 'PUBLIC'
               AND p.location IS NOT NULL
@@ -65,6 +70,11 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
               AND p.visibility = 'PUBLIC'
               AND p.location IS NOT NULL
               -- 팔로잉 탭과 같은 기준: 내 글 전부 + 팔로우한 사람의 PUBLIC, FOLLOWERS
+              -- 차단하면 서로의 팔로우가 끊기지만(#179), 혹시 팔로우가 남아 있어도 차단 사이인 회원의 글은 뺌 (추천 지도와 같은 조건)
+              AND NOT EXISTS (
+                    SELECT 1 FROM user_blocks ub
+                    WHERE (ub.blocker_id = :userId AND ub.blocked_id = f.user_id)
+                       OR (ub.blocker_id = f.user_id AND ub.blocked_id = :userId))
               -- follows는 social 모듈 테이블이지만 query/ 아래 읽기 전용 SQL이라 JOIN 허용 (blueprint 6.1)
               AND (f.user_id = :userId
                    OR (f.visibility IN ('PUBLIC', 'FOLLOWERS')

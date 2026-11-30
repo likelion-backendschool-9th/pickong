@@ -24,6 +24,20 @@ const placeOr404 = (id: string) => {
   return place;
 };
 
+function weeklyHours(hours: { open: string; close: string; closedDays: number[] } | null) {
+  if (!hours) return [];
+  const minutes = (value: string) => {
+    const [hour, minute] = value.split(":").map(Number);
+    return hour * 60 + minute;
+  };
+  const openTime = minutes(hours.open);
+  const close = minutes(hours.close);
+  const closeTime = close <= openTime ? close + 1440 : close;
+  return Array.from({ length: 7 }, (_, dayOfWeek) => hours.closedDays.includes(dayOfWeek)
+    ? { dayOfWeek, openTime: 0, closeTime: 0, closed: true }
+    : { dayOfWeek, openTime, closeTime, closed: false });
+}
+
 const mySaved = () => db.savedPlaces.filter((s) => s.ownerId === ME_ID);
 
 const collectionOr404 = (id: string) => {
@@ -115,6 +129,9 @@ export const placeRoutes: Route[] = [
         .map((p) => ({ planId: p.id, title: p.title, date: p.date }));
       return {
         place: placeDto(place),
+        weeklyHours: weeklyHours(place.businessHours ?? null),
+        hoursExceptions: [],
+        hasPersonalRecords: true,
         saved: saved ? savedPlaceDto(saved) : null,
         discoveredFrom:
           sourcePost && author

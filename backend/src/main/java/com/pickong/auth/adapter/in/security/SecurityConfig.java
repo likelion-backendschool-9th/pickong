@@ -4,6 +4,7 @@ import com.pickong.auth.adapter.out.external.jwt.JwtProperties;
 import com.pickong.common.security.AccessTokenVerifier;
 import com.pickong.common.security.AdminAccessVerifier;
 import com.pickong.common.security.AdminAccountStatusFilter;
+import com.pickong.common.security.AdminSessionAuthenticationFilter;
 import com.pickong.user.application.port.in.UserAccountUseCase;
 import com.pickong.terms.application.port.in.TermsUseCase;
 import jakarta.servlet.DispatcherType;
@@ -11,6 +12,7 @@ import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -22,6 +24,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
@@ -78,6 +81,34 @@ public class SecurityConfig {
      * 카카오 · Google에 등록하는 Redirect URI는 application.yml에서 FRONTEND_BASE_URL로 만듭니다.
      */
     static final String OAUTH2_CALLBACK_URI = "/api/v1/auth/oauth2/callback/*";
+
+    @Bean
+    @Order(1)
+    SecurityFilterChain adminSecurityFilterChain(HttpSecurity http, AccessTokenVerifier verifier, UserAccountUseCase accounts,
+            AdminAccessVerifier admins, RestAuthenticationEntryPoint authenticationEntryPoint, RestAccessDeniedHandler accessDeniedHandler,
+            PathPatternRequestMatcher.Builder matchers) {
+        var adminPaths = matchers.matcher("/admin/**");
+        return http.securityMatcher(adminPaths)
+                .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfTokenRepository()))
+                // The login controller alone owns the servlet session and rotates its ID on sign-in.
+                .sessionManagement(AbstractHttpConfigurer::disable)
+                .securityContext(context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
+                .requestCache(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .addFilterBefore(new JwtCookieAuthenticationFilter(verifier, accounts), AnonymousAuthenticationFilter.class)
+                .addFilterBefore(new AdminAccountStatusFilter(admins), AuthorizationFilter.class)
+                .addFilterBefore(new AdminSessionAuthenticationFilter(adminPaths), AdminAccountStatusFilter.class)
+                .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
+                .authorizeHttpRequests(authorize -> authorize
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/admin/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/admin/auth/login").permitAll()
+                        .anyRequest().hasRole("ADMIN"))
+                .build();
+    }
 
     @Bean
     SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, AccessTokenVerifier verifier,
@@ -142,7 +173,6 @@ public class SecurityConfig {
                         // 프로필 피드 목록: 비로그인 시 PUBLIC만 반환하므로 열어 둠
                         .requestMatchers(HttpMethod.GET, "/users/*/feeds").permitAll()
                         // 관리자 API. 회원(ROLE_USER)은 403, 비로그인은 401. 공개로 열지 않습니다.
-                        // 관리자 로그인 필터는 아직 없고, 인증된 AdminPrincipal(ROLE_ADMIN)만 통과합니다.
                         // POST의 CSRF 검사는 이 규칙보다 먼저라, 토큰이 없으면 403 INVALID_CSRF_TOKEN입니다.
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         // 나머지는 전부 로그인 필요. 새 API를 만들면 기본으로 보호됩니다.

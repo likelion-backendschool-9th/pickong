@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -64,6 +65,13 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
         }
         MapSqlParameterSource params = new MapSqlParameterSource("userId", userId).addValue("ids", ids);
         return jdbc.query(SELECT_MINE + " AND s.id IN (:ids)" + ORDER, params, (rs, rowNum) -> toResult(rs));
+    }
+
+    @Override
+    public Optional<SavedPlaceResult> findByUserIdAndPlace(long userId, UUID placeId) {
+        var params = new MapSqlParameterSource("userId", userId).addValue("placeId", placeId);
+        return jdbc.query(SELECT_MINE + " AND p.public_id = :placeId", params, (rs, rowNum) -> toResult(rs))
+                .stream().findFirst();
     }
 
     private static SavedPlaceResult toResult(ResultSet rs) throws SQLException {

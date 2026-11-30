@@ -1,9 +1,25 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { adminPlaceMedia, adminPlaceMediaUrl, resetAdminPlaceMedia, saveAdminPlaceMedia } from "../lib/adminPlaceMedia.ts";
+import { adminPlaceMedia, adminPlaceMediaUrl, confirmAdminPlaceMedia, issueAdminPlaceMedia, putAdminPlaceMedia, resetAdminPlaceMedia, saveAdminPlaceMedia } from "../lib/adminPlaceMedia.ts";
+import { HttpError, RawResponse, type Route } from "../router.ts";
 
 const PREFIX = "/api/v1/admin/places/mock-media";
 const MAX_BYTES = 10 * 1024 * 1024;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export const adminPlaceMediaRoutes: Route[] = [
+  {
+    method: "POST", path: "/api/v1/admin/media/presigned", delay: 0,
+    handler: ({ body }) => {
+      const request = (body ?? {}) as { contentType?: unknown; sizeBytes?: unknown };
+      return new RawResponse(201, { "Content-Type": "application/json; charset=utf-8" },
+        JSON.stringify(issueAdminPlaceMedia(request.contentType, request.sizeBytes)));
+    },
+  },
+  {
+    method: "POST", path: "/api/v1/admin/media/:mediaId/confirm", delay: 0,
+    handler: ({ params }) => confirmAdminPlaceMedia(params.mediaId),
+  },
+];
 
 /**
  * 관리자 장소 사진 Mock. 실제 백엔드 미디어 API가 아닙니다.
@@ -15,6 +31,23 @@ export async function handleAdminPlaceMedia(req: IncomingMessage, res: ServerRes
 
   if (req.method === "POST" && url.pathname === PREFIX) {
     await postMedia(req, res);
+    return true;
+  }
+  if (req.method === "PUT" && url.pathname.startsWith(`${PREFIX}/upload/`)) {
+    const id = url.pathname.slice(`${PREFIX}/upload/`.length);
+    const bytes = await readLimited(req);
+    if (bytes === "too-big") {
+      sendJson(res, 400, { code: "MEDIA_TOO_LARGE", message: "사진은 10MB까지 올릴 수 있어요." });
+      return true;
+    }
+    try {
+      putAdminPlaceMedia(id, bytes, String(req.headers["content-type"] ?? ""), String(req.headers["if-none-match"] ?? ""));
+      res.writeHead(200);
+      res.end();
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      sendJson(res, error.status, { code: error.code, message: error.message });
+    }
     return true;
   }
   if (req.method === "GET" && url.pathname.startsWith(`${PREFIX}/`)) {

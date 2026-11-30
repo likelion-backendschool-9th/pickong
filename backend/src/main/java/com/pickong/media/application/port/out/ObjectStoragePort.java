@@ -8,7 +8,7 @@ import java.util.Optional;
 /**
  * 오브젝트 스토리지(R2) out-port
  * 서비스는 이 인터페이스만 알고, 실제 R2 호출은 R2StorageAdapter가 함
- * 버킷 · 공개 주소 · 서명 시간은 사진 용도(게시물 · 채팅)마다 따로 있어서, 모든 메서드가 용도를 받음
+ * 버킷 · 공개 주소 · 서명 시간은 사진 용도(게시물 · 장소 · 채팅)마다 따로 있어서, 모든 메서드가 용도를 받음
  * 공개 · 비공개 여부는 용도가 정함 (MediaPurpose.access)
  */
 public interface ObjectStoragePort {
@@ -28,6 +28,9 @@ public interface ObjectStoragePort {
 
     /** R2에 key 파일이 있으면 크기와 종류를 돌려줌, 없으면 빈 값 */
     Optional<StoredObject> findObject(MediaPurpose purpose, String key);
+
+    /** Reads a bounded byte range of the object version identified by its HEAD ETag. */
+    Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length);
 
     /** R2에서 key 파일을 지움, 이미 없어도 오류를 내지 않음. 네트워크나 권한 오류면 런타임 예외를 냄 */
     void deleteObject(MediaPurpose purpose, String key);
@@ -50,7 +53,10 @@ public interface ObjectStoragePort {
     }
 
     /** R2에 실제로 저장된 파일 정보 (HEAD 응답) */
-    record StoredObject(long contentLength, String contentType) {
+    record StoredObject(long contentLength, String contentType, String etag) {
+        public StoredObject(long contentLength, String contentType) {
+            this(contentLength, contentType, null);
+        }
     }
 
     /**

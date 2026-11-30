@@ -7,5 +7,7 @@ public enum ViewerRelation {
     OWNER,
     FOLLOWER,
     OTHER,
-    ANONYMOUS
+    ANONYMOUS,
+    /** 둘 중 누구든 상대를 차단한 사이 (#179). 공개 범위와 상관없이 아무것도 볼 수 없음 */
+    BLOCKED
 }

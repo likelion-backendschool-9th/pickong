@@ -778,7 +778,8 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 - `mocks/`의 핸들러가 **DTO 형태의 응답**을 돌려줍니다. 따라서 mapper까지 실제와 같은 경로로 실행됩니다.
 - 개발 시 mock 서버(localhost:4000)를 띄우고, rewrites 대상과 `API_INTERNAL_URL`을 mock 서버로 지정합니다.
-- 백엔드에 일부 API만 있는 동안은 `BACKEND_URL`을 정합니다. `next.config.ts`의 `BACKEND_PATHS`에 있는 경로만 백엔드로 가고 나머지는 mock으로 갑니다. 백엔드에 API가 생기면 이 목록에 경로를 추가합니다. 장소 제보 화면은 관리자 로그인이 없어 mock에 둡니다. 목록은 배열입니다. `GET /api/v1/places`도 백엔드 응답에 지도 화면이 쓰는 필드가 없어 mock에 둡니다. 응답 형태는 백엔드와 같은 `{ places, clusters }`이고, mock은 장소가 적어 묶지 않으므로 `clusters`가 비어 있습니다. 관리자 지도 관리(`GET·POST·PATCH·DELETE /api/v1/admin/places`)도 컨트롤러가 없어 mock에 둡니다. `BACKEND_PATHS`에는 넣지 않습니다. 대표 사진 바이트는 Mock 전용 `POST·GET /api/v1/admin/places/mock-media`이며 실제 미디어 API가 아닙니다 (9.4).
+- `BACKEND_URL`을 설정하면 기존 실제 API와 관리자 장소 CRUD·사진 발급·확인을 Spring Boot로 보냅니다. 예약된 `mock-media` 경로와 장소 제보는 기존 Mock 라우팅을 유지합니다. 백엔드 오류는 그대로 표시합니다.
+- 기본 회원 지도는 Mock입니다. 격리 모드의 `src/proxy.ts`가 환경변수로 지도 GET, UUID 상세 GET, 기존 `/saved-places`를 실제 API에 연결합니다. `GET /places`만 선택해 같은 경로의 장소 POST와 검색은 기존 라우팅을 따릅니다. 화면과 요청 URL은 동일합니다.
 - 쓰기 요청(POST · PUT · PATCH · DELETE)은 `http.ts`가 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
 - 같은 핸들러를 Vitest 컴포넌트 테스트에서도 재사용합니다.
@@ -973,6 +974,7 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 ```text
 frontend/src/app/(admin)/admin/places/
 ├── page.tsx                         # /admin/places
+├── layout.tsx                       # Mock 및 관리자 쓰기 접근 제공
 ├── new/page.tsx                     # /admin/places/new
 ├── [placeId]/page.tsx               # 상세. 수정은 ?mode=edit
 ├── _components/
@@ -989,11 +991,11 @@ frontend/src/app/(admin)/admin/places/
 │   ├── PlacePhotoEditor.tsx
 │   └── useDismissibleDialog.tsx     # Escape, 포커스 이동·복귀·순환
 ├── _api/
-│   ├── dto.ts · mapper.ts · adminPlaceApi.ts · queries.ts
+│   ├── dto.ts · mapper.ts · adminPlaceApi.ts · adminPlaceUpload.ts · queries.ts
 └── _lib/
     ├── models.ts · validation.ts · businessHours.ts · hoursDraft.ts
     ├── diffAdminPlaceUpdate.ts · filterAdminPlaces.ts
-    ├── uploadCache.ts · saveError.ts
+    ├── uploadCache.ts · saveError.ts · writeAccess.tsx
 frontend/mocks/
 ├── fixtures/adminPlaces.ts
 ├── lib/adminPlaces.ts · lib/adminPlaceMedia.ts
@@ -1015,18 +1017,11 @@ frontend/mocks/
 
 공개이고 삭제되지 않은 장소를 가져옵니다. 응답 배열을 화면에서 `q`(이름·주소), `category`, `source`로 거릅니다. 서버 페이지네이션이나 서버 검색은 없습니다. 전체 수·결과 수, 로딩, 빈 목록, 검색 없음, 오류·재시도, 사진이 없을 때의 대체 표시, 주소가 없으면 “주소 미등록”이 있습니다.
 
-**출처 (현재 프론트·Mock)**
+**조회와 쓰기 권한**
 
-| 출처와 상태 | 상세 | 수정 | 삭제 |
-| --- | --- | --- | --- |
-| SYSTEM · PUBLIC · 활성 | 가능 | 가능 | 가능 |
-| CUSTOM · PUBLIC · 활성 | 가능 | 불가 | 불가 |
-| AI_EXTRACTED · PUBLIC · 활성 | 가능 | 불가 | 불가 |
-| 그 밖 출처 · PUBLIC · 활성 | 가능 | 불가 | 불가 |
-| PRIVATE | 불가 | 불가 | 불가 |
-| 삭제된 장소 | 불가 | 불가 | 불가 |
+활성 PUBLIC 장소를 조회합니다. 쓰기는 확인된 SUPER_ADMIN·OPERATOR와 SYSTEM 장소에 한정합니다. CS와 비-SYSTEM 장소는 조회만 가능합니다. 비공개·삭제 장소의 상세는 404입니다. `?mode=edit` 직접 진입에도 같은 UI 제한을 적용하고 서버에서 다시 인가합니다.
 
-`canManageAdminPlace`는 `sourceType`이 정확히 `SYSTEM`이고 `visibility`가 null 또는 `PUBLIC`일 때만 참입니다. 모르는 출처는 읽기 전용이고 enum에 넣지 않습니다. `?mode=edit`로 바로 열어도 같습니다. 비공개·삭제 장소의 상세는 Mock이 404입니다. 이 표는 실제 `ROLE_ADMIN` 인가가 아닙니다. SYSTEM이 아닌 장소의 백엔드 권한은 팀 합의가 필요합니다.
+`admin/layout.tsx`는 공통 `AdminSessionGate`를 사용합니다. Mock HTTP 서버와 백엔드 모두 CSRF 준비, 로그인, `/admin/auth/me`, 로그아웃 계약을 제공합니다. `writeAccess.tsx`는 서버 세션과 역할로 쓰기 권한을 판단합니다.
 
 **폼**
 
@@ -1044,31 +1039,23 @@ frontend/mocks/
 
 **영업시간**
 
-요일은 0 일요일부터 6 토요일입니다. 화면은 월요일부터 보여 줍니다. 미등록 요일은 행을 만들지 않습니다. 일반 영업은 분 단위 시작·끝입니다. 정기 휴무는 `openTime` 0, `closeTime` 0, `closed` true입니다. 24시간은 0과 1440이고 `closed`는 false입니다. 익일 종료만 1440을 넘길 수 있습니다. 예외는 `exceptionDate`(YYYY-MM-DD), `closed`, `openTime`, `closeTime`, `note`입니다. 예외 휴무는 두 시간이 null입니다. 요일별 구간과 날짜별 예외는 각각 하나입니다. 브레이크, 하루 여러 구간, 공휴일 자동 계산은 없습니다. 한 구간의 길이 1440분 이하는 현재 프론트·Mock 검사용 제한이고 백엔드 저장 계약으로 정한 것이 아닙니다.
+일요일은 0이고 화면은 월요일부터 표시합니다. 미등록 요일은 행을 만들지 않습니다. 정기 휴무는 두 시간 0과 `closed: true`, 24시간은 0~1440입니다. 익일 종료는 1440을 넘을 수 있고 한 구간의 길이는 최대 1440분입니다. 예외는 ISO 날짜를 사용하며 예외 휴무의 두 시간은 null입니다. 한 요일과 한 날짜에는 각각 한 구간만 저장합니다.
 
-**대표 사진**
+**대표 사진과 API**
 
-한 장, JPEG·PNG·WEBP, 1바이트 이상 10MB 이하입니다. 고른 뒤 미리보기하고, 저장할 때 올립니다. 유지·교체·제거가 됩니다. 잘못된 파일은 이미 고른 파일을 바꾸지 않습니다. `blob:`·`data:`·File은 장소 DTO에 넣지 않고, 업로드가 돌려준 `imageUrl`만 넣습니다. 업로드가 실패하면 장소 POST·PATCH를 보내지 않습니다. 장소 저장이 실패하면 입력과 미리보기를 유지하고, 같은 파일(이름·크기·`lastModified`)은 받은 주소를 다시 씁니다. 다른 파일이면 다시 올립니다. 여러 장과 순서는 정하지 않았습니다. 쓰이지 않는 바이트는 Mock 메모리에 남을 수 있고, 사진을 바꿀 때 이전 바이트를 지우지 않습니다.
+`adminPlaceUpload.ts`가 발급 → 원본 바이트 PUT → 확인 순으로 실행합니다. JPEG·PNG·WebP의 단일 파일을 1바이트~10 MiB까지 받습니다. PUT에는 발급한 `Content-Type`과 `If-None-Match`만 전달합니다. 장소 쓰기 DTO는 확인된 문자열 `mediaId`를 보내며 조회 모델은 `imageUrl`을 읽습니다.
 
-**프론트·Mock API**
+같은 파일과 관리자 세션에서 `uploadCache` 값을 재사용합니다. PUT 응답 유실이나 412는 Confirm으로 확인합니다. 변경 없는 사진은 PATCH에서 생략하고 제거는 `mediaId: null`, 교체는 새 `mediaId`를 보냅니다. `diffAdminPlaceUpdate`가 바뀐 필드만 고르며 시간 배열의 `[]`는 해당 시간 묶음 제거입니다. 실패 시 입력과 미리보기를 유지하고 저장 중 중복 요청을 막습니다.
 
-아래는 현재 프론트와 Node HTTP Mock의 계약입니다. Java 컨트롤러가 있는 백엔드 API가 아닙니다.
-
-| Method | Endpoint | 정상 |
-| --- | --- | --- |
-| GET | `/api/v1/admin/places` | 200 배열 |
-| GET | `/api/v1/admin/places/{placeId}` | 200 |
-| POST | `/api/v1/admin/places` | 201 |
-| PATCH | `/api/v1/admin/places/{placeId}` | 200 |
-| DELETE | `/api/v1/admin/places/{placeId}` | 204, 본문 없음 |
-
-목록은 `id`, `name`, `address`, `category`, `sourceType`, `imageUrl`입니다. 상세는 `visibility`, `lat`, `lng`, `businessHours`, `hoursExceptions`가 더 있습니다. 주소·카테고리·사진 주소는 null일 수 있습니다. 등록 본문은 이름, 주소, 카테고리, `lat`, `lng`, `businessHours`, `hoursExceptions`이고 `imageUrl`은 없을 수 있습니다. 수정은 바뀐 키만 보냅니다. 없는 키는 유지, `businessHours: []`와 `hoursExceptions: []`는 해당 묶음 전체 제거, `imageUrl: null`은 사진 제거입니다. `id`·`sourceType`·`visibility`는 서버가 정합니다. 오류는 `{ code, message }`입니다. Mock은 400 `INVALID_INPUT`, 404 `PLACE_NOT_FOUND`, 409 `PLACE_NOT_MANAGEABLE`을 씁니다. 실제 백엔드는 common 5.2의 `status`를 포함한 공통 형식을 따릅니다.
-
-Mock 전용 사진 경로는 `POST /api/v1/admin/places/mock-media`, `GET /api/v1/admin/places/mock-media/{imageId}`입니다. Content-Type, 크기, 파일 시그니처를 검사하고 UUID로 메모리에 둡니다. 프로세스가 살아 있는 동안 새로고침 뒤에도 보입니다. 실제 R2나 `media_files`가 아닙니다. 백엔드 계약 목록에 넣지 않습니다.
+[공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)의 장소 CRUD와 미디어 발급·확인 경로를 사용합니다. Mock은 기존 전용 이미지 경로도 유지하며 관리자 장소 데이터와 회원 지도 데이터가 분리되어 있습니다.
 
 **Query**
 
-목록 키는 `["admin", "places", "list"]`, 상세 키는 `["admin", "places", "detail", placeId]`입니다. 등록 성공은 목록만 무효화합니다. 수정 성공은 해당 상세를 갱신하고 목록을 무효화합니다. 삭제 성공은 상세 요청을 취소하고 캐시에서 빼며, 목록 캐시에 그 id가 있으면 빼고, 목록을 무효화합니다. 수정·삭제 실패는 캐시를 무효화하지 않습니다. 회원 `["places"]`와 다른 관리자 키는 그대로 둡니다. 저장 버튼은 진행 중 잠금과 `disabled`로 연속 클릭의 중복 POST·PATCH·DELETE를 막습니다. 목록 재조회가 실패해도 성공한 삭제를 다시 보내지 않습니다. 삭제 뒤에 도착한 상세 응답은 상세 캐시를 되돌리지 않습니다.
+목록은 `["admin", "places", "list"]`, 상세는 `["admin", "places", "detail", placeId]`입니다. 등록·수정 성공은 상세를 갱신합니다. 삭제 성공은 상세 요청을 취소하고 해당 캐시와 목록 항목을 제거합니다. 성공한 쓰기는 관리자 목록과 회원 범위·클러스터 캐시를 무효화합니다. 실패 시 폼과 캐시를 보존합니다.
+
+**회원 지도**
+
+실제 지도 GET의 `PublicMapPlace`는 공개 UUID로 상세 화면을 엽니다. 상세 화면과 지도는 `/saved-places`로 저장과 취소를 처리하고 성공 시 상세·지도·저장 목록 캐시를 갱신합니다.
 
 **화면**
 
@@ -1076,15 +1063,9 @@ Mock 전용 사진 경로는 `POST /api/v1/admin/places/mock-media`, `GET /api/v
 
 390·768·1440에서 등록, 상세, 수정, 삭제 확인창을 재었습니다. 본문 가로 스크롤은 없었고, 768·1440에서 헤더 폭은 480px, 390에서는 390px이었습니다. 삭제 카드는 390에서 너비 350px로 화면 안에 있었습니다. 시각 디자인 전반을 픽셀 단위로 검수한 것은 아닙니다.
 
-**이번 검수에서 고친 것**
+**검증**
 
-사진 업로드가 HTTP 오류로 실패하면, 장소 저장을 시도하지 않았는데도 “장소를 수정하지 못했어요”라고 안내했습니다. 업로드 단계의 실패는 “사진을 올리지 못했어요. 장소는 수정하지 않았어요.”(등록은 “등록하지 않았어요”)로 구분합니다.
-
-**검증 (2026-11-28)**
-
-브라우저에서 확인한 것: 목록 뒤로가기 다섯 경로, 지도 축소, 직접 좌표, 대표 사진 교체(저장 전 업로드 없음, 업로드 1회, 상세·목록·새로고침), 업로드 실패와 저장 실패, 같은 파일 재사용과 다른 파일의 새 업로드, 등록·수정·삭제의 중복 요청 방지, 확인창 포커스 순환, 기존 관리자 메뉴 진입, 회원 내 지도와 직접 등록 장소 진입(회원 데이터는 바꾸지 않음). 제보 관리의 뒤로가기는 방문 기록을 그대로 씁니다.
-
-자동화로 확인한 것: 뒤로가기 대상, 파일 서명 재사용, 저장 오류 문구, 실패 시 캐시 유지, 늦은 상세 응답, 목록 재조회 실패. Vitest는 67파일 394테스트 통과입니다. 확인창 포커스 순환은 jsdom이 없어 브라우저에서 확인했습니다.
+Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합니다. 격리된 Next → Spring Boot → PostGIS에서는 등록, 같은 UUID로 좌표·카테고리 이동, 소프트 삭제 후 공개 지도 제거와 저장 참조 보존을 검증했습니다. 실제 관리자 세션과 회원 상세는 격리 HTTP에서 검증합니다. 실제 R2/CORS 및 브라우저 전체 조작은 별도로 추적합니다.
 
 ---
 
@@ -1195,16 +1176,16 @@ Mock 전용 사진 경로는 `POST /api/v1/admin/places/mock-media`, `GET /api/v
 | `/checkout/[collectionId]` | 유료 컬렉션 카드 결제 (지금은 mock 결제창) | 로그인 | Client | 껍데기 |
 | `/purchases`, `/purchases/[purchaseId]/refund` | 구매 내역 · 환불 신청 | 로그인 | Client | 껍데기 |
 | `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(아이디로 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
-| `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다 | 관리자 화면(mock은 바로 진입) | Client | 껍데기 |
-| `/admin/places` | 지도 관리 목록. 이름·주소 검색과 카테고리·출처 필터(`q` · `category` · `source`)는 화면에서 거르고 URL에 둡니다 | 관리자 화면(mock은 바로 진입) | Client | 껍데기 |
-| `/admin/places/new` | SYSTEM 장소 등록. 성공·취소는 검색 조건 없는 목록으로 | 관리자 화면(mock은 바로 진입) | 폼 + 지도(Client) | 껍데기 |
-| `/admin/places/[placeId]` | 장소 상세. `placeId`는 공개 UUID. 수정은 같은 주소의 `?mode=edit`이고 별도 `/edit`는 없습니다. 상세·수정에서 목록으로 돌아올 때 `q` · `category` · `source`를 유지합니다 | 관리자 화면(mock은 바로 진입) | Client | 껍데기 |
-| `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 API 연결. 기타 관리 화면은 mock. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 로그인·컬렉션 등은 후속 |
+| `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다 | 관리자 세션 | Client | 껍데기 |
+| `/admin/places` | 지도 관리 목록. 이름·주소 검색과 카테고리·출처 필터(`q` · `category` · `source`)는 화면에서 거르고 URL에 둡니다 | 관리자 세션 | Client | 껍데기 |
+| `/admin/places/new` | SYSTEM 장소 등록. 성공·취소는 검색 조건 없는 목록으로 | 관리자 세션 | 폼 + 지도(Client) | 껍데기 |
+| `/admin/places/[placeId]` | 장소 상세. `placeId`는 공개 UUID. 수정은 같은 주소의 `?mode=edit`이고 별도 `/edit`는 없습니다. 상세·수정에서 목록으로 돌아올 때 `q` · `category` · `source`를 유지합니다 | 관리자 세션 | Client | 껍데기 |
+| `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 API 연결. 기타 관리 화면은 mock. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 세션 연결, 컬렉션은 후속 |
 
 **하단 탭 (모바일 우선):** 홈(`/feed`) · 내 지도(`/map`, `/collections`) · ➕ · DM(`/messages`) · 프로필(`/users/[username]`, 일정 탭 포함).
 ➕는 게시물 올리기(`/posts/new`) · 장소 직접 추가(`/places/new`) · AI 링크로 가져오기(`/import`) 세 갈래로 분기합니다. 탐색은 홈의 ‘추천’ 탭과 통합 검색(`/search`)이 대신합니다.
 하단 탭이 있는 화면은 `app/(main)/(tabs)`, 뒤로가기 중심의 세부 작업 화면은 `app/(main)/(sub)`에 둡니다 (URL에는 영향 없음).
-관리자 화면은 회원 화면과 섞이지 않도록 `app/(admin)/admin`에 둡니다. 관리자 로그인 방식은 소셜 로그인 전환 이후 아직 정하지 않았습니다(회원과 분리된 아이디 · 비밀번호 로그인 화면 검토 중). mock에서는 `/admin`으로 바로 들어갈 수 있습니다. `BACKEND_URL` 설정 시 사용자 제재(`/admin/users/**`)·게시물 관리(`/admin/feeds/**`)·신고 처리(`/admin/reports/**`) API를 백엔드로 전달합니다. 관리자 인증이 없으면 401을 표시하며 회원 토큰으로 재발급하거나 소셜 로그인 화면으로 이동하지 않습니다. 게시물·댓글 숨김과 사용자 제재 액션은 구현되어 있습니다. 컬렉션 제재·숨김은 기반 구현 전까지 버튼을 비활성화하고 기각만 허용합니다. mock과 서버 모두 선택한 신고만 닫고, 같은 대상의 다른 신고는 그대로 둡니다. 카드 제목은 스냅샷 첫 줄이고, 스냅샷이 없으면 현재 첫 줄입니다. 썸네일은 스냅샷 이미지만 쓰고, 링크는 공개(`LIVE`)일 때만 보여 줍니다. 스냅샷 본문이 있으면 `modified`와 관계없이 `신고 당시 전체 본문 보기`로 접어 두고, 펼치면 `신고 당시 본문`에 저장된 문자열을 줄바꿈 그대로 보여 줍니다. 빈 문자열은 `신고 당시 내용 없음`이고, 스냅샷이 없거나 본문이 null이면 버튼을 만들지 않습니다. `modified`가 true일 때만 게시물·댓글은 `본문 변경 감지`, 그 외는 `내용 변경 감지`와 현재 본문을 보여 줍니다. 현재 본문이 빈 문자열이면 `현재 내용 없음`입니다. false와 null에는 변경 감지와 수정되지 않았다는 문구를 두지 않고 현재 본문도 보여 주지 않습니다. 펼침은 신고 카드마다 따로입니다. mock 비교는 서버와 같고 `textScope`는 응답에 없습니다. mock은 컬렉션이 있으면 제목을 보여 주고 비교하지 않으며, 서버는 컬렉션 테이블이 없어 `UNAVAILABLE`입니다. `LIVE`가 아니면 배지를 붙입니다. 숨김은 경고색이고, 삭제됨과 확인할 수 없음은 중립색입니다. 이미 처리된 신고를 다시 닫으면 목록을 다시 불러오고 시트를 닫습니다. 회원 신고 접수 UI와 회원용 `/api/v1/reports` mock · 연동은 없습니다. 게시물 `더 보기`는 신고 입구가 아니고, 접수 API가 있어도 화면이 없어 `BACKEND_PATHS`에 추가하지 않습니다. 관리자 신고 화면은 기존 계약으로 연결하며 처리 성공·404·409 시 관리자·게시물·댓글 캐시를 갱신합니다. 실제 관리자 로그인 후 브라우저 E2E는 로그인 구현 이후 검증합니다.
+관리자 화면은 회원 화면과 섞이지 않도록 `app/(admin)/admin`에 둡니다. 실제 관리자 모드는 `/admin`에서 회원과 분리된 아이디·비밀번호 로그인을 사용합니다. Mock에서도 별도 관리자 계정으로 로그인합니다. `BACKEND_URL` 설정 시 사용자 제재(`/admin/users/**`)·게시물 관리(`/admin/feeds/**`)·신고 처리(`/admin/reports/**`) API를 백엔드로 전달합니다. 관리자 인증이 필요하면 관리자 로그인 폼을 표시합니다. 관리자 401은 회원 세션의 재발급과 연결하지 않습니다. 게시물·댓글 숨김과 사용자 제재 액션은 구현되어 있습니다. 컬렉션 제재·숨김은 기반 구현 전까지 버튼을 비활성화하고 기각만 허용합니다. mock과 서버 모두 선택한 신고만 닫고, 같은 대상의 다른 신고는 그대로 둡니다. 카드 제목은 스냅샷 첫 줄이고, 스냅샷이 없으면 현재 첫 줄입니다. 썸네일은 스냅샷 이미지만 쓰고, 링크는 공개(`LIVE`)일 때만 보여 줍니다. 스냅샷 본문이 있으면 `modified`와 관계없이 `신고 당시 전체 본문 보기`로 접어 두고, 펼치면 `신고 당시 본문`에 저장된 문자열을 줄바꿈 그대로 보여 줍니다. 빈 문자열은 `신고 당시 내용 없음`이고, 스냅샷이 없거나 본문이 null이면 버튼을 만들지 않습니다. `modified`가 true일 때만 게시물·댓글은 `본문 변경 감지`, 그 외는 `내용 변경 감지`와 현재 본문을 보여 줍니다. 현재 본문이 빈 문자열이면 `현재 내용 없음`입니다. false와 null에는 변경 감지와 수정되지 않았다는 문구를 두지 않고 현재 본문도 보여 주지 않습니다. 펼침은 신고 카드마다 따로입니다. mock 비교는 서버와 같고 `textScope`는 응답에 없습니다. mock은 컬렉션이 있으면 제목을 보여 주고 비교하지 않으며, 서버는 컬렉션 테이블이 없어 `UNAVAILABLE`입니다. `LIVE`가 아니면 배지를 붙입니다. 숨김은 경고색이고, 삭제됨과 확인할 수 없음은 중립색입니다. 이미 처리된 신고를 다시 닫으면 목록을 다시 불러오고 시트를 닫습니다. 회원 신고 접수 UI와 회원용 `/api/v1/reports` mock · 연동은 없습니다. 게시물 `더 보기`는 신고 입구가 아니고, 접수 API가 있어도 화면이 없어 `BACKEND_PATHS`에 추가하지 않습니다. 관리자 신고 화면은 기존 계약으로 연결하며 처리 성공·404·409 시 관리자·게시물·댓글 캐시를 갱신합니다. 실제 서버 세션은 통합 HTTP에서 검증합니다. 관리자 브라우저 E2E는 별도로 수행합니다.
 
 ---
 

@@ -50,6 +50,7 @@ describe("기본 정보 검증", () => {
   it("수정에서 뺀 필드는 유지되므로 검사하지 않고 빈 배열 제거는 허용합니다", () => {
     expect(validateAdminPlaceUpdate({}).valid).toBe(true);
     expect(validateAdminPlaceUpdate({ businessHours: [], hoursExceptions: [] }).valid).toBe(true);
+    expect(validateAdminPlaceUpdate({ location: { lng: 0 } }).valid).toBe(true);
     expect(validateAdminPlaceUpdate({ name: "  " }).issues.map((item) => item.field)).toEqual(["name"]);
     expect(validateAdminPlaceUpdate({ address: "" }).valid).toBe(false);
   });

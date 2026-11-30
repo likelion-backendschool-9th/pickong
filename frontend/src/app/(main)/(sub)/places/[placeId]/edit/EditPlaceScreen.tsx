@@ -30,7 +30,9 @@ export function EditPlaceScreen({ placeId }: { placeId: string }) {
       </Screen>
     );
   }
-  return <EditForm place={data.place} />;
+  const category = ALL_CATEGORIES.find((value) => value === data.place.category);
+  if (!category) return <ErrorState message="장소 카테고리를 확인해 주세요." />;
+  return <EditForm place={{ ...data.place, category }} />;
 }
 
 function EditForm({ place }: { place: Place }) {

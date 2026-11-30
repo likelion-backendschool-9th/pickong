@@ -19,10 +19,12 @@ function hourText(row: { closed: boolean; openTime: number | null; closeTime: nu
 
 export function AdminPlaceDetailView({
   place,
+  canWrite,
   onEdit,
   onDelete,
 }: {
   place: AdminPlaceDetail;
+  canWrite: boolean;
   onEdit: () => void;
   onDelete: () => void;
 }) {
@@ -37,7 +39,9 @@ export function AdminPlaceDetailView({
           <Badge tone={place.sourceType === "SYSTEM" ? "lime" : "neutral"}>{adminPlaceSourceText(place.sourceType)}</Badge>
           {!isKnownAdminPlaceSource(place.sourceType) && <span className="text-[12px] text-ink-faint">{place.sourceType}</span>}
         </div>
-        <p className="text-[13px] text-ink-sub">{manageable ? "관리 가능한 시스템 장소예요." : "시스템 제공 장소가 아니므로 조회만 할 수 있어요."}</p>
+        <p className="text-[13px] text-ink-sub">{manageable
+          ? canWrite ? "관리 가능한 시스템 장소예요." : "이 장소는 조회만 할 수 있어요."
+          : "시스템 제공 장소가 아니므로 조회만 할 수 있어요."}</p>
         <p className="text-[12px] text-ink-faint">공개 범위 {place.visibility === "PUBLIC" ? "공개" : (place.visibility ?? "없음")}</p>
         <p className="text-[12px] break-all text-ink-faint">ID {place.id}</p>
       </div>
@@ -81,7 +85,7 @@ export function AdminPlaceDetailView({
         )}
       </section>
       <div className="flex flex-wrap gap-2">
-        {manageable && (
+        {manageable && canWrite && (
           <>
             <Button type="button" size="md" onClick={onEdit}>
               수정
