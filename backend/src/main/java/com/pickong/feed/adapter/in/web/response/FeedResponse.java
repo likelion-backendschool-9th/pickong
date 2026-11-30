@@ -66,9 +66,8 @@ public record FeedResponse(
     public static FeedResponse from(FeedView view) {
         Feed feed = view.feed();
         List<Place> places = view.places().stream().map(Place::from).toList();
-        // 장소가 정확히 1개일 때만 모든 사진에 붙임 (여러 개면 어느 사진의 장소인지 알 수 없음)
-        String photoPlaceId = places.size() == 1 ? places.get(0).id() : null;
-        List<Photo> photos = view.photoUrls().stream().map(url -> new Photo(url, photoPlaceId)).toList();
+        // 사진마다 붙인 장소 (#214). 장소가 여러 개여도 어느 사진의 장소인지 그대로 나감
+        List<Photo> photos = view.photos().stream().map(photo -> new Photo(photo.url(), photo.placePublicId())).toList();
         return new FeedResponse(
                 String.valueOf(feed.getId()),
                 Author.from(view.author()),

@@ -11,6 +11,7 @@ import com.pickong.feed.application.port.in.FeedUseCase;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
 import com.pickong.feed.application.dto.FeedAuthor;
 import com.pickong.feed.application.dto.FeedView;
+import com.pickong.feed.application.dto.FeedViewPhoto;
 import com.pickong.feed.domain.model.Feed;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,7 +45,7 @@ class FeedControllerTest {
     // 화면용 정보는 조회 SQL 없이 빈 값으로 붙임 (작성자 SQL은 FeedViewQueryAdapterIntegrationTest에서 확인)
     private final FeedViewUseCase feedViewUseCase = (feeds, viewerId) -> feeds.stream()
             .map(feed -> new FeedView(feed, new FeedAuthor("author-public-id", "writer", null, null, "서울"),
-                    List.of("https://cdn.example/a.jpg"), List.of(), 3L, false, false))
+                    List.of(new FeedViewPhoto("https://cdn.example/a.jpg", null)), List.of(), 3L, false, false))
             .toList();
 
     private MockMvc mockMvc;
