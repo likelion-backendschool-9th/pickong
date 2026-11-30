@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * GET/PUT /me/pin-colors: 실제 보안 필터, V33 테이블(place_categories · user_*_pin_colors)과 SQL을 함께 확인합니다.
+ * GET/PUT /me/pin-colors: 실제 보안 필터, V34 테이블(place_categories · user_*_pin_colors)과 SQL을 함께 확인합니다.
  * 테스트마다 롤백합니다. PostGIS 컨테이너가 필요합니다.
  */
 @SpringBootTest
