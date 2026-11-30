@@ -58,7 +58,10 @@ class FeedPhotoPlacesMigrationTest {
         // 검증이 없던 시절 저장된 없는 장소 id (V4에는 FK가 없었음)
         jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?)", onlyMissing, 999_999L);
 
-        assertThat(flyway("36").migrate().migrationsExecuted).isEqualTo(1);
+        // 실행 수는 사이에 들어오는 다른 마이그레이션(V34 등) 때문에 달라져서, V36까지 올라갔는지만 봄
+        Flyway upTo36 = flyway("36");
+        upTo36.migrate();
+        assertThat(upTo36.info().current().getVersion().getVersion()).isEqualTo("36");
 
         assertThat(placesOf(single)).containsExactly(cafe);
         assertThat(placesOf(many)).containsExactlyInAnyOrder(cafe, park);
