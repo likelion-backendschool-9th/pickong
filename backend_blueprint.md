@@ -391,7 +391,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `admin_action_logs` | 관리자 FK와 선택 신고 FK를 유지. PLACE 대상 내부 BIGINT를 `target_id`에 기록하며 `places`로 연결되는 물리 FK는 없음 |
 | `saved_places`, `feed_places`, `collection_places`, `place_submissions` | 기존 장소 FK와 연결 행을 유지. 소프트 삭제는 행에 영향을 주지 않음. 회원 화면의 표시 정책은 별개로 협의 |
 
-이슈 #165의 `place_outs_exception` 요구는 저장소의 `place_hours_exceptions`가 충족합니다. dev의 기존 V1~V28 다음에 영업시간 V29와 관리자 미디어 V30을 적용합니다. V30은 V28의 사진 용도 컬럼을 재사용합니다. 예전 PR의 영업시간 V22 또는 관리자 미디어 V23을 적용한 환경은 배포 전에 Flyway 이력과 전환 계획을 확인합니다.
+이슈 #165의 `place_outs_exception` 요구는 `place_hours_exceptions`가 충족합니다. dev의 V1~V28 다음에 영업시간 V29, 관리자 미디어 V30, 사진 조회용 일반 부분 인덱스 V31을 적용합니다. V30은 V28의 사진 용도 컬럼을 재사용합니다. V31은 `image_media_id IS NOT NULL`인 장소를 인덱싱해 소프트 삭제 장소의 사진 점유도 보존합니다. 예전 관리자 V22·V23 적용 환경은 DBA가 전환을 검증하기 전까지 배포를 보류합니다.
 
 회원 지도 `GET /places`는 같은 활성 PUBLIC 장소 마스터를 읽으므로 새 UUID, 기본 정보와 좌표 변경, 소프트 삭제를 다음 조회에 반영합니다. `PublicPlaceDetailService`가 같은 장소 상세 읽기를 재사용하고 `SavedPlaceQueryUseCase`를 통해 실제 저장 여부를 스냅샷에서 조회합니다. 영업 중 계산과 당일 예외가 익일 영업에 미치는 영향은 별도 계약으로 확정합니다.
 
@@ -675,7 +675,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | POST | `/payments/confirm` | payment | `PaymentUseCase.confirm` |
 | GET | `/me/payments` | payment | `PaymentQueryUseCase.myPayments` |
 
-관리자 로그인과 세션 발급은 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/adapter/out/persistence/AdminAccessVerifierAdapter`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽습니다. 세션의 쿠키 범위와 로그인 시도 제한은 백엔드 실행 가이드를 참고합니다.
+관리자 로그인과 세션 발급은 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/application/service/AdminAccountAccessService`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽습니다. 세션의 쿠키 범위와 로그인 시도 제한은 백엔드 실행 가이드를 참고합니다.
 
 #### 사용자 제재·콘텐츠 관리 구현 현황 (2026-11-26)
 
@@ -940,11 +940,13 @@ backend/src/main/java/com/pickong/
 └── admin/
     ├── domain/model/Admin.java               # SUPER_ADMIN · OPERATOR · CS, ACTIVE · DISABLED
     ├── application/
-    │   ├── port/in/                          # AdminActionLogUseCase · AdminSessionUseCase
-    │   └── port/out/                         # AdminActionLogPersistencePort. 계정 로그인 저장 포트는 후속 범위
+    │   ├── dto/AdminAccount.java
+    │   ├── port/in/                          # AdminActionLogUseCase · AdminSessionUseCase · AdminPlaceWriteAccessUseCase
+    │   ├── port/out/                         # AdminActionLogPersistencePort · AdminAccountPort
+    │   └── service/                          # 관리자 세션·쓰기 권한·활성 계정 확인
     └── adapter/
-        ├── out/persistence/AdminAccessVerifierAdapter.java # common 보안 SPI 구현, ACTIVE 관리자 확인
-        └── out/persistence/
+        ├── in/web/AdminSessionController.java
+        └── out/persistence/AdminAccessVerifierAdapter.java # AdminAccountPort 구현
 
 backend/src/main/resources/
 ├── application.yml · application-local.yml · application-prod.yml
@@ -1650,6 +1652,8 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 - 다른 모듈 테이블을 JOIN하는 SQL은 `adapter/out/persistence/query/` 아래에 모아서, 테이블을 바꿀 때 `grep`으로 찾을 수 있게 합니다.
 - 공개 범위 · 차단 · soft delete 조건은 JOIN 쿼리에서도 빠뜨리지 않습니다 (통합 테스트 필수, 7.2).
 
+피드 사진은 새로 연결하는 ID에 대해 미디어의 소유자·용도·확정 상태를 검증합니다. 수정 요청에서 이미 해당 글에 연결된 ID를 유지하는 경우 기존 참조의 상태를 재검증하지 않습니다. 요청 내 중복 ID와 신규 사진의 다른 글 점유는 계속 차단합니다.
+
 ### 6.2 모듈 의존 그래프 (허용 목록)
 
 화살표는 "왼쪽이 오른쪽의 공개 API를 사용"입니다. 이벤트 구독도 의존으로 칩니다.
@@ -1666,12 +1670,15 @@ conversation ──▶ user, social, media, place, feed
 feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place
 route        ──▶ place
-place        ──▶ media
+place        ──▶ media, admin     (공개 권한·감사 UseCase)
+media        ──▶ admin           (공개 권한 UseCase)
 social       ──▶ user
 auth         ──▶ user, terms
-user · terms · media · payment · admin   (다른 모듈에 의존하지 않음)
+user · terms · payment · admin   (다른 모듈에 의존하지 않음)
 common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지 않음)
 ```
+
+회원 상세는 savedplace의 `MemberPlaceDetailService`가 place의 공개 조회와 본인 저장 행을 같은 읽기 스냅샷에서 조합합니다. place는 savedplace를 참조하지 않습니다. 관리자 권한은 admin 애플리케이션 서비스가 `AdminAccountPort`를 사용하며, 영속 어댑터는 이 out-port만 구현합니다.
 
 이 목록은 `ArchitectureTest`에 그대로 코드로 둡니다 (7.1). **새 화살표가 필요하면 이 문서와 테스트를 같은 PR에서 고치고**, 리뷰에서 순환 여부를 확인합니다.
 

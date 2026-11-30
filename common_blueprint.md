@@ -320,7 +320,16 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 **회원 공개 상세**
 
-회원 `GET /places?bbox=서,남,동,북&category=&cluster=`는 클러스터와 활성 PUBLIC 장소 요약을 반환합니다. 로그인한 회원의 `GET /places/{placeId}`는 같은 공개 UUID에 대해 `PlaceDetail`의 필드와 본인의 `saved` boolean을 반환합니다. 비공개·삭제·미존재는 404입니다. 기록·소유자 관련 미지원 필드는 반환하지 않습니다. 기본 지도는 Mock을 사용하며 격리에서 지도 GET과 해당 핀 상세 GET을 함께 실제 연결합니다. 기존 회원 POST·검색을 유지합니다.
+회원 `GET /places?bbox=서,남,동,북&category=&cluster=`는 범위 내 활성 PUBLIC 장소와 클러스터를 반환합니다. `GET /places/{placeId}`는 Mock과 Spring에서 공통 중첩 계약을 반환합니다.
+
+| 필드 | 응답 |
+| --- | --- |
+| `place` | 공개 ID, 이름, 주소, 카테고리, 평평한 `lat`·`lng`, 사진 URL, 공개 범위, `isCustom` |
+| `saved` | 요청 회원 본인의 기존 `SavedPlaceDto` 또는 `null` |
+| `weeklyHours` · `hoursExceptions` | 정기·날짜별 영업시간 배열. 정보가 없으면 각각 `[]` |
+| `visits` · `discoveredFrom` · `relatedPostCount` · `isOwner` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
+
+백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·PRIVATE·소프트 삭제 404를 반환합니다. 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
 
 ---
 

@@ -86,12 +86,12 @@ Docker Desktop에서 호스트의 mock 서버에 연결하려면 빌드할 때
 ### 관리자 사용자·콘텐츠·신고 관리 연동
 
 - `BACKEND_URL`을 설정한 뒤 Next 서버를 다시 시작하면 `/admin/users`, `/admin/contents`의 게시물 탭, `/admin/reports`가 실제 관리자 API를 사용합니다. `/admin/contents` 화면 경로는 그대로이며 게시물 API는 `/api/v1/admin/feeds`입니다.
-- `BACKEND_URL`이 연결된 `/admin`에서 별도 관리자 아이디·비밀번호로 로그인합니다. `GET /admin/auth/me`가 역할을 확인합니다. 관리자 세션은 회원 소셜 로그인과 분리되어 있고, 관리자 401은 회원 Refresh Token을 사용하지 않습니다.
+- Mock과 실제 백엔드 모두 `/admin`에서 별도 관리자 계정으로 로그인합니다. 개발 Mock 계정은 `mock-super-admin`, `mock-operator`, `mock-cs`이며 비밀번호는 `mock-admin`입니다. `GET /admin/auth/me`가 역할을 확인하며 관리자 401은 회원 Refresh Token을 사용하지 않습니다.
 - `BACKEND_URL` 없이 mock으로 화면 흐름을 확인할 수 있습니다. mock은 관리자 인증을 검증하지 않으므로 실제 관리자 로그인 검증을 대신하지 않습니다.
 
 지도 관리의 `/api/v1/admin/places`와 미디어 발급·확인 API도 `BACKEND_URL`을 설정하면 Spring Boot로 전달됩니다. 활성 SUPER_ADMIN과 OPERATOR에게 쓰기 UI를 열고 CS는 조회만 제공합니다. 로컬 Mock은 `BACKEND_URL` 없이 `API_BASE_URL`을 Mock의 루프백 주소로 두고 사용합니다. 기본값과 다른 Mock 포트를 쓰면 Next와 Mock 서버에 동일한 `MOCK_PORT`를 전달합니다.
 
-회원 지도는 기본 Mock을 사용합니다. 격리 검증에서만 Next 서버 프로세스에 `MEMBER_MAP_BACKEND=1`과 `BACKEND_URL`을 함께 설정하면 내 지도 범위·클러스터 GET과 실제 핀에서 연 동일 UUID 상세 GET이 실제 장소 API로 전달됩니다. 상세는 사진, 정기·예외 영업시간과 실제 저장 여부를 보여 줍니다. 기존 회원 장소 POST·검색·저장 쓰기 라우팅은 유지합니다.
+기본 회원 지도·검색·등록·저장은 Mock을 사용합니다. 격리 검증에서 `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 함께 설정하면 지도 GET·UUID 상세 GET과 `/saved-places`가 실제 백엔드로 전달됩니다. 중앙 `src/proxy.ts`가 메서드와 경로를 고르며 장소 POST·검색 경로는 기존 대상을 유지합니다. 격리 모드의 실제 저장에는 실제 UUID를 사용합니다. Mock 전용 장소·컬렉션 ID는 실제 저장 API에서 지원하지 않습니다. 회원 상세는 공통 응답과 한 화면을 사용하며 백엔드가 제공하지 않는 방문 기록과 개인 기능은 생략합니다.
 
 #### 관리자 지도 브라우저 검증
 
