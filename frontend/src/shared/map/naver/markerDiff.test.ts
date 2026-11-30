@@ -4,7 +4,7 @@ import type { MapMarker } from "../types";
 import { diffMarkers, MAX_PINS_WITH_TITLE, markerIconKey, planMarkers, type MarkerPlan } from "./markerDiff";
 
 const poi = (id: string, lat = 37.5): MapMarker => ({ id, position: { lat, lng: 127 }, title: id, tone: "poi" });
-const place = (id: string, colorToken = "--color-pin-cafe", icon = Coffee): MapMarker => ({
+const place = (id: string, colorToken = "--color-pin-brown", icon = Coffee): MapMarker => ({
   id, position: { lat: 37.5, lng: 127 }, title: id, tone: "place", appearance: { colorToken, icon },
 });
 const pin = (id: string): MapMarker => ({ id, position: { lat: 37.5, lng: 127 }, title: id, tone: "primary" });
@@ -86,8 +86,8 @@ describe("diffMarkers", () => {
 
   it("카테고리 색이나 아이콘이 바뀐 원만 다시 그린다", () => {
     const before = planMarkers([place("a"), place("b")], null);
-    expect(diff(before, planMarkers([place("a", "--color-pin-restaurant"), place("b")], null))).toEqual({ remove: ["a"], add: ["a"] });
-    expect(diff(before, planMarkers([place("a"), place("b", "--color-pin-cafe", Utensils)], null))).toEqual({ remove: ["b"], add: ["b"] });
+    expect(diff(before, planMarkers([place("a", "--color-pin-orange"), place("b")], null))).toEqual({ remove: ["a"], add: ["a"] });
+    expect(diff(before, planMarkers([place("a"), place("b", "--color-pin-brown", Utensils)], null))).toEqual({ remove: ["b"], add: ["b"] });
   });
 
   it("핀 색이 바뀐 핀만 다시 그린다", () => {

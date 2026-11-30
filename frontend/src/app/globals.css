@@ -14,16 +14,17 @@
  * 일반 @theme은 소스에서 쓰인 토큰만 내보내서, 개발 서버가 사용처를 늦게 반영하면 변수가 빠져 핀이 회색이 됩니다.
  */
 @theme static {
-  --color-pin-restaurant: #d9480f;
-  --color-pin-cafe: #8d5b3a;
-  --color-pin-shop: #d6336c;
-  --color-pin-exhibition: #7048e8;
-  --color-pin-photo-spot: #ae3ec9;
-  --color-pin-attraction: #0c8599;
-  --color-pin-park: #2b8a3e;
-  --color-pin-station: #364fc7;
-  --color-pin-street: #5f6f81;
-  --color-pin-etc: #737b85;
+  /* 카테고리 핀 팔레트: 색 이름 토큰. 카테고리별 기본 색과 회원이 고른 색은 entities/place/pinColors.ts에서 정합니다 */
+  --color-pin-orange: #d9480f;
+  --color-pin-brown: #8d5b3a;
+  --color-pin-pink: #d6336c;
+  --color-pin-purple: #7048e8;
+  --color-pin-magenta: #ae3ec9;
+  --color-pin-teal: #0c8599;
+  --color-pin-green: #2b8a3e;
+  --color-pin-indigo: #364fc7;
+  --color-pin-slate: #5f6f81;
+  --color-pin-gray: #737b85;
 
   /* 저장 핀 팔레트: 회원이 방문 상태별로 고르는 색 (place_category_mapping.md 10.5) */
   --color-saved-pin-lime: #86cb16;

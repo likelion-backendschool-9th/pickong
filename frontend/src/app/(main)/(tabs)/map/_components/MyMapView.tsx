@@ -6,12 +6,13 @@ import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, ty
 import {
   categoryLabel,
   categoryPin,
-  DEFAULT_SAVED_PIN_COLORS,
+  DEFAULT_PIN_COLORS,
   formatHours,
   isStackedCluster,
   savedPinSwatch,
   usePlacesInBounds,
-  useSavedPinColors,
+  usePinColors,
+  systemPinSwatch,
   type Place,
   type PlaceCategory,
   type PlaceCluster,
@@ -44,6 +45,9 @@ import { nearbyToShow, showsSystemPlaces, type PickedPlace } from "../_lib/nearb
 import { PinColorSheet } from "./PinColorSheet";
 
 const POI = "poi:";
+
+/** 범례에 색 점으로 보여 줄 카테고리 (지금 데이터가 가장 많은 순) */
+const LEGEND_CATEGORIES: PlaceCategory[] = ["RESTAURANT", "CAFE", "SHOP"];
 
 type FocusRequest = { key: string; position: LatLng; keepZoom?: boolean; bounds?: LatLngBounds } | null;
 
@@ -82,7 +86,7 @@ export function MyMapView({
   const [expanded, setExpanded] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [pinColorOpen, setPinColorOpen] = useState(false);
-  const { data: pinColors = DEFAULT_SAVED_PIN_COLORS } = useSavedPinColors();
+  const { data: pinColors = DEFAULT_PIN_COLORS } = usePinColors();
   const [addOpen, setAddOpen] = useState(false);
   const [mapFocus, setMapFocus] = useState<FocusRequest>(null);
   const [locating, setLocating] = useState(false);
@@ -196,7 +200,7 @@ export function MyMapView({
       // SYSTEM 장소는 카테고리 색 · 아이콘 원, 그 밖의 주변 장소는 작은 점
       ...pois.map((p): MapMarker =>
         nearby.systemIds.has(p.id)
-          ? { id: POI + p.id, position: p.location, title: p.name, tone: "place", appearance: categoryPin(p.category) }
+          ? { id: POI + p.id, position: p.location, title: p.name, tone: "place", appearance: categoryPin(p.category, pinColors.system) }
           : { id: POI + p.id, position: p.location, title: p.name, tone: "poi" },
       ),
       // 저장 핀은 회원이 방문 상태별로 고른 색 (핀 색상 설정)
@@ -206,7 +210,7 @@ export function MyMapView({
         label: String(i + 1),
         title: s.place.name,
         tone: s.visitStatus === "VISITED" ? ("muted" as const) : ("primary" as const),
-        pinColor: savedPinSwatch(pinColors, s.visitStatus),
+        pinColor: savedPinSwatch(pinColors.saved, s.visitStatus),
       })),
     ],
     [nearby.clusters, nearby.systemIds, pois, saved, pinColors],
@@ -295,7 +299,7 @@ export function MyMapView({
             <p className="flex items-center gap-1.5">
               <span
                 className="size-2.5 rounded-full border border-line"
-                style={{ backgroundColor: `var(${savedPinSwatch(pinColors, "WANT_TO_GO").colorToken})` }}
+                style={{ backgroundColor: `var(${savedPinSwatch(pinColors.saved, "WANT_TO_GO").colorToken})` }}
               />{" "}
               내가 저장한 곳
             </p>
@@ -304,9 +308,13 @@ export function MyMapView({
             </p>
             <p className="flex items-center gap-1.5 text-ink-sub">
               <span className="flex -space-x-0.5" aria-hidden>
-                <span className="size-2.5 rounded-full border border-white bg-pin-restaurant" />
-                <span className="size-2.5 rounded-full border border-white bg-pin-cafe" />
-                <span className="size-2.5 rounded-full border border-white bg-pin-shop" />
+                {LEGEND_CATEGORIES.map((category) => (
+                  <span
+                    key={category}
+                    className="size-2.5 rounded-full border border-white"
+                    style={{ backgroundColor: `var(${systemPinSwatch(pinColors.system, category).colorToken})` }}
+                  />
+                ))}
               </span>
               카테고리별 장소 (확대하면 보여요)
             </p>
