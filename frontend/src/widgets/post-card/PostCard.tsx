@@ -27,7 +27,7 @@ type Sheet =
   | { type: "dm" }
   | null;
 
-/** DM으로 보낼 게시물 카드. 받는 사람은 자기 권한으로 보고, 볼 수 없으면 작성자만 보입니다 (common 5.12) */
+/** DM으로 보낼 게시물 카드. 받는 사람은 자기 권한으로 보고, 볼 수 없으면 작성자만 보입니다 (common 5.13) */
 function postShare(post: Post): DmShare {
   const { id, username, nickname, profileImageUrl } = post.author;
   const firstLine = post.content.split("\n")[0];
