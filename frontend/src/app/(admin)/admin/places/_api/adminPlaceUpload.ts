@@ -1,38 +1,68 @@
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
-import { isAdminPlaceMediaId, isMockAdminPlaceMediaId } from "../_lib/models";
+import { isAdminPlaceMediaId } from "../_lib/models";
 import { findAdminPlaceUpload, type AdminPlaceUploadCache } from "../_lib/uploadCache";
 import { validateAdminPlacePhoto } from "../_lib/validation";
 import type { AdminMediaConfirmationDto, AdminMediaTicketDto } from "./dto";
 
 export type AdminPlaceUploadStage = "presign" | "put" | "confirm";
 
-const MOCK_PUT_PREFIX = "/api/v1/admin/places/mock-media/upload/";
+const ADMIN_UPLOAD_PATH = /^\/api\/v1\/admin\/media\/([1-9][0-9]{0,18})\/upload\?token=[A-Za-z0-9_-]{43}$/;
+const R2_UPLOAD_HOST = /^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/;
+const R2_UPLOAD_ORIGIN = /^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/;
+const R2_UPLOAD_PATH = /^\/[a-z0-9][a-z0-9.-]*\/admin-places\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(?:jpg|png|webp)$/;
 
 function invalidTicket() {
   return new ApiError(502, "MEDIA_INVALID_RESPONSE", "사진 업로드 응답을 확인하지 못했어요.");
 }
 
-function isHttpsUrl(value: string) {
+function isUploadUrl(value: string, mediaId: string) {
+  if (value.startsWith("/")) return ADMIN_UPLOAD_PATH.exec(value)?.[1] === mediaId;
+  if (/[\s\\#]/.test(value)) return false;
+  let url: URL;
   try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password;
+    url = new URL(value);
   } catch {
     return false;
   }
+  if (url.protocol !== "https:" || !R2_UPLOAD_HOST.test(url.hostname) || url.port || url.username || url.password
+      || !R2_UPLOAD_PATH.test(url.pathname) || !value.startsWith(`${url.origin}${url.pathname}?`)
+      || !hasValidR2Signature(url.searchParams)) return false;
+  const origin = process.env.NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN;
+  if (!origin || !R2_UPLOAD_ORIGIN.test(origin)) {
+    throw new ApiError(503, "MEDIA_UPLOAD_ORIGIN_UNCONFIGURED", "사진 업로드 주소가 설정되지 않았어요. 관리자에게 문의해 주세요.");
+  }
+  return url.origin === origin;
+}
+
+function hasValidR2Signature(query: URLSearchParams) {
+  const required = ["Algorithm", "Credential", "Date", "Expires", "SignedHeaders", "Signature"];
+  if (required.some((field) => query.getAll(`X-Amz-${field}`).length !== 1)) return false;
+  const date = query.get("X-Amz-Date") ?? "";
+  const credential = query.get("X-Amz-Credential")?.split("/") ?? [];
+  const signedHeaders = query.get("X-Amz-SignedHeaders")?.split(";") ?? [];
+  return query.get("X-Amz-Algorithm") === "AWS4-HMAC-SHA256"
+    && /^[a-f0-9]{64}$/.test(query.get("X-Amz-Signature") ?? "")
+    && /^\d{8}T\d{6}Z$/.test(date)
+    && /^[1-9]\d{0,5}$/.test(query.get("X-Amz-Expires") ?? "")
+    && credential.length === 5 && !!credential[0] && credential[1] === date.slice(0, 8)
+    && credential[2] === "auto" && credential[3] === "s3" && credential[4] === "aws4_request"
+    && ["host", "content-length", "content-type", "if-none-match"].every((name) => signedHeaders.includes(name));
 }
 
 function requestHeaders(ticket: AdminMediaTicketDto, contentType: string) {
-  if (!ticket || typeof ticket.mediaId !== "string" || typeof ticket.uploadUrl !== "string") throw invalidTicket();
-  const validUrl = isMockAdminPlaceMediaId(ticket.mediaId)
-    ? ticket.uploadUrl === MOCK_PUT_PREFIX + ticket.mediaId
-    : isHttpsUrl(ticket.uploadUrl);
-  if (!isAdminPlaceMediaId(ticket.mediaId) || !validUrl) throw invalidTicket();
+  if (!ticket || !isAdminPlaceMediaId(ticket.mediaId) || typeof ticket.uploadUrl !== "string"
+      || !isUploadUrl(ticket.uploadUrl, ticket.mediaId)) throw invalidTicket();
   const fields = Object.entries(ticket.uploadHeaders ?? {});
   if (fields.length !== 2 || fields.some(([key, value]) =>
     typeof value !== "string" || !["content-type", "if-none-match"].includes(key.toLowerCase()),
   )) throw invalidTicket();
-  const headers = new Headers(ticket.uploadHeaders);
+  let headers: Headers;
+  try {
+    headers = new Headers(ticket.uploadHeaders);
+  } catch {
+    throw invalidTicket();
+  }
   if (headers.get("Content-Type") !== contentType || headers.get("If-None-Match") !== "*") throw invalidTicket();
   return headers;
 }
@@ -87,7 +117,6 @@ export async function uploadAdminPlaceImage(
   onStage("presign");
   const ticket = await http.post<AdminMediaTicketDto>("/admin/media/presigned", { contentType, sizeBytes: file.size });
   const headers = requestHeaders(ticket, contentType);
-  if (isMockAdminPlaceMediaId(ticket.mediaId) !== (subject === "mock")) throw invalidTicket();
   cache.current = { file, subject, mediaId: ticket.mediaId };
 
   onStage("put");

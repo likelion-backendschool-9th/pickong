@@ -8,7 +8,7 @@ function created(data: unknown) {
 
 /**
  * 관리자 장소 Mock. 회원 /places, 제보 /admin/place-submissions와 경로가 다릅니다.
- * 관리자 로그인 검사는 하지 않습니다. SYSTEM 제한은 업무 규칙 검사용입니다.
+ * 서버에서 이 경로에 requireAdmin을 적용합니다.
  */
 export const adminPlaceRoutes: Route[] = [
   {
@@ -27,13 +27,15 @@ export const adminPlaceRoutes: Route[] = [
     method: "POST",
     path: "/api/v1/admin/places",
     delay: 0,
-    handler: ({ body }) => created(createAdminPlace(body)),
+    includeErrorStatus: true,
+    handler: ({ body, adminAccountId }) => created(createAdminPlace(body, adminAccountId)),
   },
   {
     method: "PATCH",
     path: "/api/v1/admin/places/:placeId",
     delay: 0,
-    handler: ({ params, body }) => updateAdminPlace(params.placeId, body),
+    includeErrorStatus: true,
+    handler: ({ params, body, adminAccountId }) => updateAdminPlace(params.placeId, body, adminAccountId),
   },
   {
     method: "DELETE",

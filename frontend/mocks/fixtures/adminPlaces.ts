@@ -15,6 +15,7 @@ export interface AdminPlaceRecord {
   lat: number;
   lng: number;
   imageUrl: string | null;
+  imageMediaId: string | null;
   businessHours: AdminPlaceBusinessHoursDto[];
   hoursExceptions: AdminPlaceHoursExceptionDto[];
   deletedAt: string | null;
@@ -53,6 +54,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 37.5446,
     lng: 127.0559,
     imageUrl: "/images/photos/cafe.jpg",
+    imageMediaId: null,
     businessHours: [{ dayOfWeek: 1, openTime: 540, closeTime: 1320, closed: false }],
     hoursExceptions: [],
     deletedAt: null,
@@ -68,6 +70,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 37.574,
     lng: 126.99,
     imageUrl: null,
+    imageMediaId: null,
     businessHours: [
       { dayOfWeek: 0, openTime: 0, closeTime: 0, closed: true },
       { dayOfWeek: 1, openTime: 660, closeTime: 1200, closed: false },
@@ -86,6 +89,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 36.351,
     lng: 127.378,
     imageUrl: null,
+    imageMediaId: null,
     businessHours: [{ dayOfWeek: 2, openTime: 0, closeTime: 1440, closed: false }],
     hoursExceptions: [],
     deletedAt: null,
@@ -101,6 +105,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 35.163,
     lng: 129.163,
     imageUrl: null,
+    imageMediaId: null,
     businessHours: [{ dayOfWeek: 5, openTime: 1080, closeTime: 1560, closed: false }],
     hoursExceptions: [{ exceptionDate: "2026-05-05", closed: false, openTime: 600, closeTime: 900, note: "단축 영업" }],
     deletedAt: null,
@@ -116,6 +121,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 37.5,
     lng: 127.0,
     imageUrl: null,
+    imageMediaId: null,
     businessHours: [],
     hoursExceptions: [],
     deletedAt: null,
@@ -133,6 +139,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 37.55,
     lng: 126.91,
     imageUrl: null,
+    imageMediaId: null,
     businessHours: [],
     hoursExceptions: [],
     deletedAt: null,
@@ -148,6 +155,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 37.53,
     lng: 126.97,
     imageUrl: null,
+    imageMediaId: null,
     businessHours: [],
     hoursExceptions: [],
     deletedAt: null,
@@ -163,6 +171,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 37.4,
     lng: 127.1,
     imageUrl: null,
+    imageMediaId: null,
     businessHours: [],
     hoursExceptions: [],
     deletedAt: null,
@@ -180,6 +189,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 37.5,
     lng: 127.03,
     imageUrl: "/images/photos/cafe.jpg",
+    imageMediaId: null,
     businessHours: [],
     hoursExceptions: [],
     deletedAt: "2026-11-01T00:00:00.000Z",
@@ -195,6 +205,7 @@ export const adminPlaceFixtures: AdminPlaceRecord[] = [
     lat: 37.56,
     lng: 126.98,
     imageUrl: null,
+    imageMediaId: null,
     businessHours: [],
     hoursExceptions: [],
     deletedAt: null,
