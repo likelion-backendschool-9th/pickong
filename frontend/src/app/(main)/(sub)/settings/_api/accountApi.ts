@@ -15,12 +15,12 @@ export interface Agreement {
   agreedAt: string | null;
 }
 
-export type NotificationItem = "like" | "comment" | "follow" | "message" | "planReminder" | "marketing";
+export type NotificationItem = "like" | "comment" | "follow" | "message" | "planReminder";
 
+/** 푸시 알림 설정. 마케팅 수신(이벤트 · 혜택)은 여기에 없습니다. 약관 동의 기록이 기준이라 화면이 약관 API(useUpdateAgreement)로 바꿉니다. */
 export interface NotificationSettings {
   pushEnabled: boolean;
   items: Record<NotificationItem, boolean>;
-  quietHours: { enabled: boolean; start: string; end: string };
 }
 
 export interface Device {
@@ -77,11 +77,7 @@ export function useUpdateAgreement() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: { type: TermsType; agreed: boolean }) => http.patch<Agreement[]>("/me/agreements", input),
-    onSuccess: (list) => {
-      qc.setQueryData(accountKeys.agreements, list);
-      // 마케팅 동의는 알림 설정의 ‘이벤트 · 혜택’과 같은 값입니다.
-      qc.invalidateQueries({ queryKey: accountKeys.notifications });
-    },
+    onSuccess: (list) => qc.setQueryData(accountKeys.agreements, list),
   });
 }
 
@@ -92,10 +88,7 @@ export function useSaveNotificationSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (settings: NotificationSettings) => http.put<NotificationSettings>("/me/notification-settings", settings),
-    onSuccess: (s) => {
-      qc.setQueryData(accountKeys.notifications, s);
-      qc.invalidateQueries({ queryKey: accountKeys.agreements });
-    },
+    onSuccess: (s) => qc.setQueryData(accountKeys.notifications, s),
   });
 }
 
