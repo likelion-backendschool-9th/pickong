@@ -1,0 +1,5 @@
+services:
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN: "${NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN:?Set the admin media R2 PUT origin for the frontend build}"

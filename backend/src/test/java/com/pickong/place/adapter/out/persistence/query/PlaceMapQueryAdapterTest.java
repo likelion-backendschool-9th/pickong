@@ -103,6 +103,24 @@ class PlaceMapQueryAdapterTest {
     }
 
     @Test
+    @DisplayName("출처가 SYSTEM인 장소만 · SYSTEM이 아닌 장소만 거른다")
+    void system() {
+        insert("시스템", 130.05, 35.05, "CAFE");
+        insert("직접", 130.06, 35.05, "CAFE");
+        jdbc.update("UPDATE places SET source_type = 'CUSTOM' WHERE name = '직접'");
+        PlaceMapQuery systemOnly = new PlaceMapQuery(AREA.west(), AREA.south(), AREA.east(), AREA.north(), null, true);
+        PlaceMapQuery withoutSystem = new PlaceMapQuery(AREA.west(), AREA.south(), AREA.east(), AREA.north(), null, false);
+
+        assertThat(port.list(systemOnly, 10)).extracting(PlaceMapItem::name).containsExactly("시스템");
+        assertThat(port.list(withoutSystem, 10)).extracting(PlaceMapItem::name).containsExactly("직접");
+        assertThat(port.list(AREA, 10)).hasSize(2);
+        assertThat(port.groupBySpot(withoutSystem, 10)).singleElement()
+                .satisfies(g -> assertThat(g.single().name()).isEqualTo("직접"));
+        assertThat(port.groupByGrid(withoutSystem, 0.0625)).singleElement()
+                .satisfies(g -> assertThat(g.single().name()).isEqualTo("직접"));
+    }
+
+    @Test
     @DisplayName("범위 밖 · 비공개 · 삭제된 장소는 읽지 않는다")
     void hidden() {
         insert("밖", 130.2, 35.05, "CAFE");

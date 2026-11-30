@@ -49,6 +49,7 @@ export interface Ctx {
   headers: Record<string, string | string[] | undefined>;
   /** 요청 쿠키 (이름 → 값) */
   cookies: Record<string, string>;
+  adminAccountId?: string;
 }
 
 export interface Route {
@@ -56,6 +57,8 @@ export interface Route {
   path: string;
   /** 응답 지연 (ms). 로딩 상태 확인용 */
   delay?: number;
+  parseJson?: (text: string) => unknown;
+  includeErrorStatus?: boolean;
   handler: (ctx: Ctx) => unknown | Promise<unknown>;
 }
 
@@ -74,7 +77,7 @@ export function createRouter(routes: Route[]) {
     }
 
     try {
-      const body = await readBody(req);
+      const body = await readBody(req, route.parseJson);
       const params = { ...(url.pathname.match(route.re)?.groups ?? {}) };
       await sleep(route.delay ?? 150);
       const data = await route.handler({ params, query: url.searchParams, body, headers: req.headers, cookies: parseCookies(req.headers.cookie) });
@@ -87,7 +90,8 @@ export function createRouter(routes: Route[]) {
       }
     } catch (error) {
       if (error instanceof HttpError) {
-        send(res, error.status, { code: error.code, message: error.message }, error.cookies);
+        const data = { code: error.code, message: error.message };
+        send(res, error.status, route.includeErrorStatus ? { status: error.status, ...data } : data, error.cookies);
       } else {
         console.error(error);
         send(res, 500, { code: "INTERNAL", message: "mock 서버 오류" });
@@ -106,7 +110,7 @@ function withoutEmpty(headers: Record<string, string | string[]>) {
   return Object.fromEntries(Object.entries(headers).filter(([, v]) => !(Array.isArray(v) && v.length === 0)));
 }
 
-function parseCookies(header: string | undefined): Record<string, string> {
+export function parseCookies(header: string | undefined): Record<string, string> {
   const cookies: Record<string, string> = {};
   for (const part of (header ?? "").split(";")) {
     const index = part.indexOf("=");
@@ -115,7 +119,7 @@ function parseCookies(header: string | undefined): Record<string, string> {
   return cookies;
 }
 
-async function readBody(req: IncomingMessage) {
+async function readBody(req: IncomingMessage, parseJson = JSON.parse) {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   if (chunks.length === 0) return undefined;
@@ -124,7 +128,7 @@ async function readBody(req: IncomingMessage) {
   const text = Buffer.concat(chunks).toString("utf8");
   if (!text) return undefined;
   try {
-    return JSON.parse(text);
+    return parseJson(text);
   } catch {
     throw new HttpError(400, "INVALID_INPUT", "요청 형식을 확인해 주세요.");
   }

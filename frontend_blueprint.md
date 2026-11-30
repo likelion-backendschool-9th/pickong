@@ -778,9 +778,10 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 - `mocks/`의 핸들러가 **DTO 형태의 응답**을 돌려줍니다. 따라서 mapper까지 실제와 같은 경로로 실행됩니다.
 - 개발 시 mock 서버(localhost:4000)를 띄우고, rewrites 대상과 `API_INTERNAL_URL`을 mock 서버로 지정합니다.
-- `BACKEND_URL`을 설정하면 기존 실제 API와 관리자 장소 CRUD·사진 발급·확인을 Spring Boot로 보냅니다. 예약된 `mock-media` 경로와 장소 제보는 기존 Mock 라우팅을 유지합니다. 백엔드 오류는 그대로 표시합니다.
-- 기본 회원 지도는 Mock입니다. 격리 모드의 `src/proxy.ts`가 환경변수로 지도 GET, UUID 상세 GET, 기존 `/saved-places`를 실제 API에 연결합니다. `GET /places`만 선택해 같은 경로의 장소 POST와 검색은 기존 라우팅을 따릅니다. 화면과 요청 URL은 동일합니다.
-- 쓰기 요청(POST · PUT · PATCH · DELETE)은 `http.ts`가 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다.
+- `BACKEND_URL`을 설정하면 기존 실제 API와 관리자 인증·장소 CRUD·사진 발급·확인을 Spring Boot로 보냅니다. `API_BASE_URL`이 Mock을 가리키면 구형 `mock-media` 경로와 장소 제보는 계속 Mock으로 전달됩니다. 백엔드 오류는 그대로 표시합니다.
+- 기본 모드에서는 관리자 발급·확인·장소 API와 바이너리 PUT, 기존 이미지 GET을 Next rewrites가 Mock으로 전달합니다. Spring에서 발급한 외부 PUT은 브라우저가 저장소로 직접 보냅니다. Next 개발 요청 로그에서 관리자 미디어 PUT 경로만 제외합니다.
+- 기본 회원 지도는 Mock입니다. `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 설정하면 `src/proxy.ts`가 지도 GET, UUID 상세 GET, 기존 `/saved-places`를 실제 API에 연결합니다. `GET /places`만 선택해 같은 경로의 장소 POST와 검색은 기존 라우팅을 따릅니다. 화면과 요청 URL은 동일합니다.
+- `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
 - 같은 핸들러를 Vitest 컴포넌트 테스트에서도 재사용합니다.
 
@@ -789,6 +790,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 | `API_BASE_URL` | 브라우저의 `/api/*`를 전달할 기본 주소. 개발은 mock, 배포는 백엔드 |
 | `BACKEND_URL` | 개발 전용. 정하면 `BACKEND_PATHS`의 경로만 이 백엔드로 보냄 |
 | `API_INTERNAL_URL` | 서버 → 백엔드(또는 mock) 주소. 서버 전용 |
+| `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN` | 실제 관리자 사진 PUT에 허용하는 단일 R2 계정 HTTPS origin. 빌드 시 공급. 기본 Mock에는 필요 없음 |
 | `NEXT_PUBLIC_WS_URL` | 채팅 STOMP 주소. mock `ws://localhost:4000/api/v1/ws`, 백엔드 `ws://localhost:8080/api/v1/ws`. 비우면 같은 도메인의 `/api/v1/ws`(운영, 리버스 프록시). Next rewrites를 거치지 않음 (8.8) |
 | `NEXT_PUBLIC_NAVER_MAP_CLIENT_ID` | 네이버 지도 Client ID (`ncpKeyId`, Web 서비스 URL·Dynamic Map 설정) |
 | `NEXT_PUBLIC_NAVER_MAP_STYLE_ID` | (선택) Map Style Editor My Style ID. 설정 시 GL + 커스텀 스타일 |
@@ -831,6 +833,8 @@ export async function getFeed(id: Id): Promise<Feed> {
   - 표시: 서버가 주는 `attachment.url`은 우리 API 주소(`/api/v1/…/image`, 302로 서명된 주소)라 **Next 이미지 최적화를 끕니다**(`Photo`가 `/api/` 주소는 `unoptimized`). 최적화 서버는 쿠키 없이 가져와 401이 납니다. 확정된 말풍선은 임시 주소를 해제하고 서버 주소로 바꿉니다.
 - **장소 보내기 (#236, common 5.12):** + 버튼의 장소 고르기(검색 · 저장한 장소)에서 고른 장소를 `attachment: { type: "PLACE", placeId }`로 보냅니다. 업로드가 없어 바로 보내고, 글과 함께 보낼 수 있습니다. 카드는 서버가 주는 지금 장소 정보이고, `place: null`이면 "찾을 수 없는 장소"입니다.
   - 개발 연결: 장소 고르기 화면의 **저장한 장소**(`GET /saved-places`)는 백엔드에 구현돼 있지만 아직 `BACKEND_PATHS`에 없고, **장소 검색**(`GET /places/search`, 카카오)은 백엔드에 없습니다. 그래서 `BACKEND_URL` 모드에서 고르는 장소는 mock id(`p-momo` 등)이고, 실제 백엔드는 장소 공개 id(UUID)만 받으므로 400 `INVALID_INPUT`이 납니다. 저장 장소 경로를 `BACKEND_PATHS`에 넣으면 저장한 장소로는 끝까지 동작합니다. mock만으로는 끝까지 동작합니다.
+- **게시물 공유 (#241, common 5.13):** 게시물 카드의 공유 버튼 → 'DM으로 보내기' · '다른 앱으로 공유'(기기 공유 · 링크 복사) 시트. DM은 받는 사람 고르기 시트(`features/send-dm`의 `SendDmSheet`)에 `share`(첨부 · 보내는 중 카드 · 한 줄 요약)를 넘겨 `attachment: { type: "POST", postId }`로 보냅니다(업로드 없음).
+  - 카드: 위에 작성자(사진 · 아이디, 누르면 프로필), 아래에 게시물(첫 사진 · 첫 줄) 또는 "볼 수 없는 게시물이에요". 서버가 보는 사람마다 `post`를 null로 주므로 프론트는 권한을 계산하지 않습니다.
 - **mock 결정 (2026-11-28):** mock 서버에 의존성 없는 최소 WebSocket · STOMP(`mocks/realtime.ts`, `ws://localhost:4000/api/v1/ws`)를 넣어 mock과 백엔드가 같은 코드로 동작합니다. `USE_MOCK` 같은 분기는 없고 주소(`NEXT_PUBLIC_WS_URL`)만 바꿉니다(8.6). mock의 보내기 규칙 · 오류 코드 · 중복 처리도 백엔드와 같습니다.
 
 ---
@@ -857,7 +861,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 브라우저가 읽지 못하는 형식(예: Chrome의 HEIC)은 올리기 전에 안내합니다. HEIC 변환은 후속입니다.
 - 사진별 장소: 백엔드는 `photos: [{ mediaFileId, placeId }]`(장소 공개 id)를 받습니다(#214). 프론트는 장소 검색이 아직 mock이라 실제 장소 id를 보낼 수 없어서, 장소 검색 백엔드 연결 뒤 `photos`로 바꿉니다. 그전까지는 `mediaFileIds`(장소 없음)를 그대로 보냅니다.
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
-- 표시: `next/image` 허용 목록에 `*.r2.dev`(개발)와 `MEDIA_PUBLIC_HOST`(운영 커스텀 도메인)를 둡니다. 실제 R2로 올리려면 버킷 CORS에 프론트 출처 · `PUT` · `Content-Type` · `If-None-Match`를 허용해야 합니다.
+- 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 해당 환경의 이미지 공개 호스트를 지정해 `next/image` 허용 목록에 추가합니다. 실제 R2로 올리려면 버킷 CORS에 프론트 출처 · `PUT` · `Content-Type` · `If-None-Match`를 허용해야 합니다.
 
 ## 9. 실제 파일 배치 예시
 
@@ -969,12 +973,12 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 
 제보 관리(`/admin/place-submissions`)와 다른 화면입니다. 제보는 회원이 올린 장소의 승인·반려이고, 지도 관리는 이미 있는 공용 장소의 조회와 SYSTEM 장소의 등록·수정·삭제입니다. 같은 API나 같은 저장소를 쓰지 않습니다. 관리자에서 만든 장소가 회원 지도 Mock에 바로 나타나지 않습니다.
 
-이 절은 2026-11-28 작업 트리 기준입니다. 커밋은 `a64a062`이고, 아래 구현은 그 위의 미커밋 변경입니다. 실제 백엔드 컨트롤러는 없습니다.
+관리자 지도와 사진 업로드는 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 화면과 업로드 함수는 서버 실행 모드를 직접 판단하지 않습니다.
 
 ```text
 frontend/src/app/(admin)/admin/places/
 ├── page.tsx                         # /admin/places
-├── layout.tsx                       # Mock 및 관리자 쓰기 접근 제공
+├── layout.tsx                       # 관리자 세션의 쓰기 권한 제공
 ├── new/page.tsx                     # /admin/places/new
 ├── [placeId]/page.tsx               # 상세. 수정은 ?mode=edit
 ├── _components/
@@ -999,7 +1003,8 @@ frontend/src/app/(admin)/admin/places/
 frontend/mocks/
 ├── fixtures/adminPlaces.ts
 ├── lib/adminPlaces.ts · lib/adminPlaceMedia.ts
-└── handlers/adminPlaces.ts · handlers/adminPlaceMedia.ts
+├── handlers/adminAuth.ts · handlers/adminPlaces.ts · handlers/adminPlaceMedia.ts
+└── router.ts
 ```
 
 `npm run dev`는 mock(`node --watch mocks/server.ts`, 포트 4000)과 Next를 함께 띄웁니다. 관리자 장소 Mock은 메모리라 프로세스를 다시 시작하면 초기 fixture로 돌아갑니다. 회원 장소(`mocks/db.ts`)와 저장소가 다릅니다.
@@ -1043,11 +1048,32 @@ frontend/mocks/
 
 **대표 사진과 API**
 
-`adminPlaceUpload.ts`가 발급 → 원본 바이트 PUT → 확인 순으로 실행합니다. JPEG·PNG·WebP의 단일 파일을 1바이트~10 MiB까지 받습니다. PUT에는 발급한 `Content-Type`과 `If-None-Match`만 전달합니다. 장소 쓰기 DTO는 확인된 문자열 `mediaId`를 보내며 조회 모델은 `imageUrl`을 읽습니다.
+PR #216 후속 수정 전에는 Mock 발급의 `mock-UUID`와 실제 관리자 쓰기 주체 `admin:${sessionKey}`의 조합이 201 응답 직후 `MEDIA_INVALID_RESPONSE`를 일으켰습니다. 발급 핸들러와 업로더를 따로 검증해 이 조합을 놓쳤습니다. 현재는 두 서버가 같은 문자열 ID 계약을 쓰고, 인증부터 사진 재조회까지 연결한 회귀 테스트가 이 경로를 검증합니다.
 
-같은 파일과 관리자 세션에서 `uploadCache` 값을 재사용합니다. PUT 응답 유실이나 412는 Confirm으로 확인합니다. 변경 없는 사진은 PATCH에서 생략하고 제거는 `mediaId: null`, 교체는 새 `mediaId`를 보냅니다. `diffAdminPlaceUpdate`가 바뀐 필드만 고르며 시간 배열의 `[]`는 해당 시간 묶음 제거입니다. 실패 시 입력과 미리보기를 유지하고 저장 중 중복 요청을 막습니다.
+관리자 인증·CSRF 준비 → 파일 검증 → 미디어 발급 → 응답 ID·URL·헤더 검증 → 원본 바이트 PUT → 확인 → 장소 POST 또는 PATCH → 장소 상세에서 사진 조회 순서입니다. 선택할 수 있는 파일은 JPEG·PNG·WebP 한 장, 1바이트~10 MiB입니다. 장소 쓰기는 확인된 `mediaId`를 보내고, 조회는 `imageUrl`을 읽습니다. Mock과 Spring은 이 흐름을 공유하며 PUT 목적지와 저장소 구현이 다릅니다.
 
-[공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)의 장소 CRUD와 미디어 발급·확인 경로를 사용합니다. Mock은 기존 전용 이미지 경로도 유지하며 관리자 장소 데이터와 회원 지도 데이터가 분리되어 있습니다.
+| PUT 목적지 | 검증 |
+| --- | --- |
+| 동일 출처 | `/api/v1/admin/media/{mediaId}/upload`의 루트 상대 경로와 발급 ID가 정확히 일치해야 합니다. 단일 `token` 값은 base64url 43자이며, 추가 파라미터·경로 변형·인코딩을 거부합니다. Mock 서버는 토큰과 ID의 대응 및 5분 만료를 검사합니다. |
+| R2 | 설정과 정확히 일치하는 계정 HTTPS origin, `/<bucket>/admin-places/<UUID>.<jpg·png·webp>` 경로, SigV4 필수 쿼리의 구조를 검사합니다. 서명 대상 헤더에는 `host`, `content-length`, `content-type`, `if-none-match`가 포함되어야 합니다. 포트·사용자 정보·fragment, 다른 계정 및 임의 외부 호스트를 거부합니다. 암호학적 서명 검증은 R2가 수행합니다. |
+
+PUT에는 검증한 주소 원문, 원본 `File`, 파일 MIME과 일치하는 `Content-Type` 및 `If-None-Match: *`만 전달합니다. 예상 외 헤더와 유효하지 않은 헤더 문자를 거부합니다. `credentials: "omit"`, `redirect: "error"`, `referrerPolicy: "no-referrer"`를 사용하며 토큰·서명 URL 원문은 로그나 검증 기록에 남기지 않습니다. 확인 응답의 ID, MIME, 크기 및 URL도 검사합니다.
+
+**사진 재시도와 캐시**
+
+같은 `File` 객체와 `admin:${sessionKey}` 조합에서 마지막 미디어 ID 또는 확정 결과를 재사용합니다. 이 주체는 프론트 재시도 캐시를 구분하며, 서버의 미디어 소유권은 관리자 계정에 속합니다. 파일 또는 관리자 세션이 바뀌면 이전 결과를 재사용하지 않습니다.
+
+PUT 응답 유실·412·5xx는 먼저 확인을 호출해 수신 여부를 확인합니다. 객체가 미업로드 상태라면 재시도에서 새 티켓을 발급합니다. 일시적인 확인 실패는 기존 ID로 확인을 다시 시도할 수 있고, 미업로드·파일 불일치·실패 상태·소유권 또는 세션 오류는 해당 캐시를 지웁니다. 장소 저장만 실패하면 확정 결과를 다시 사용합니다.
+
+변경 없는 사진은 PATCH에서 생략하고 제거는 `mediaId: null`, 교체는 새 `mediaId`를 보냅니다. `diffAdminPlaceUpdate`가 바뀐 필드만 고르며 시간 배열의 `[]`는 해당 시간 묶음 제거입니다. 실패 시 입력과 미리보기를 유지하고 저장 중 중복 요청을 막습니다.
+
+| 구현 위치 | 역할 |
+| --- | --- |
+| `_api/adminPlaceUpload.ts`, `_lib/models.ts`, `_lib/saveError.ts` | 공통 업로드 검증·전송, 양의 Long ID 계약, origin 설정 오류 안내를 반영했습니다. |
+| `_lib/uploadCache.ts`, `_lib/writeAccess.tsx` | 기존 파일·세션 캐시 구분과 쓰기 권한 판정을 재사용합니다. |
+| `mocks/lib/adminPlaceMedia.ts`, `mocks/handlers/adminPlaceMedia.ts` | 티켓·소유권·상태를 관리하고 발급·바이너리 PUT·확인·이미지 GET을 처리합니다. |
+| `mocks/lib/adminPlaces.ts`, `mocks/handlers/adminPlaces.ts` | 장소 사진 연결·점유 및 제한된 구형 이미지 쓰기를 처리합니다. |
+| `mocks/handlers/adminAuth.ts`, `mocks/router.ts`, `next.config.ts` | 인증된 계정 전달, 미디어 발급 JSON 정수 파싱, rewrite와 PUT 개발 로그 제외를 담당합니다. `mocks/server.ts`의 기존 바이너리 우선 처리를 재사용합니다. |
 
 **Query**
 
@@ -1065,7 +1091,7 @@ frontend/mocks/
 
 **검증**
 
-Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합니다. 격리된 Next → Spring Boot → PostGIS에서는 등록, 같은 UUID로 좌표·카테고리 이동, 소프트 삭제 후 공개 지도 제거와 저장 참조 보존을 검증했습니다. 실제 관리자 세션과 회원 상세는 격리 HTTP에서 검증합니다. 실제 R2/CORS 및 브라우저 전체 조작은 별도로 추적합니다.
+Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합니다. 격리된 Next → Spring Boot → PostGIS에서는 등록, 같은 UUID로 좌표·카테고리 이동, 소프트 삭제 후 공개 지도 제거와 저장 참조 보존을 검증했습니다. 실제 관리자 세션과 회원 상세는 격리 HTTP에서 검증합니다. 사진 등록·교체·제거는 Next rewrite를 거치는 Mock과 Edge에서 검증했습니다. 명령, 실행 결과와 실제 R2 검증 범위는 [프론트 실행 가이드](frontend/README.md#관리자-장소-사진-검증)를 참고합니다.
 
 ---
 

@@ -2,8 +2,9 @@ import { http } from "@/shared/api/http";
 import type { Visibility } from "@/shared/config/visibility";
 import type { LatLngBounds } from "@/shared/lib/geo";
 import type { MapPlace, PlaceCategory, PlacesInBounds, SavedPlace, SavedPlaceSourceType, SaveResult, VisitStatus } from "../model";
-import type { PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
-import { toPlace, toPlaceDetail, toPlacesInBounds, toSavedPlace } from "./mapper";
+import type { PinColors } from "../pinColors";
+import type { PinColorsDto, PinColorsUpdateDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
+import { toPlace, toPlaceDetail, toPinColors, toPlacesInBounds, toSavedPlace } from "./mapper";
 
 export interface CreateCustomPlaceInput {
   name: string;
@@ -29,9 +30,19 @@ export interface UpdateSavedPlacesInput {
   setCollectionIds?: string[];
 }
 
-const boundsQuery = (b: LatLngBounds, category: PlaceCategory | null) => ({
+/**
+ * 지도 범위 조회 조건.
+ * system: true면 출처가 SYSTEM인 장소만, false면 SYSTEM이 아닌 장소만. 없으면 전체
+ */
+export interface PlaceBoundsFilter {
+  category: PlaceCategory | null;
+  system?: boolean;
+}
+
+const boundsQuery = (b: LatLngBounds, { category, system }: PlaceBoundsFilter) => ({
   bbox: [b.west, b.south, b.east, b.north].join(","),
   ...(category && { category }),
+  ...(system !== undefined && { system: String(system) }),
 });
 
 export const placeApi = {
@@ -40,12 +51,12 @@ export const placeApi = {
   detail: async (id: string, signal?: AbortSignal) =>
     toPlaceDetail(await http.get<PlaceDetailDto>("/places/" + encodeURIComponent(id), { signal })),
   /** 지도 범위 안의 장소 (일반 지도처럼 주변 장소를 깔아 두는 용도). 많으면 서버가 묶어서 돌려줍니다. */
-  inBounds: async (b: LatLngBounds, category: PlaceCategory | null, signal?: AbortSignal): Promise<PlacesInBounds> =>
-    toPlacesInBounds(await http.get<PlacesInBoundsDto>("/places", { query: boundsQuery(b, category), signal })),
+  inBounds: async (b: LatLngBounds, filter: PlaceBoundsFilter, signal?: AbortSignal): Promise<PlacesInBounds> =>
+    toPlacesInBounds(await http.get<PlacesInBoundsDto>("/places", { query: boundsQuery(b, filter), signal })),
   /** 지도 범위 안의 장소 목록. 묶지 않습니다 (한 묶음에 든 장소를 보여 주는 용도) */
-  listInBounds: async (b: LatLngBounds, category: PlaceCategory | null, signal?: AbortSignal): Promise<MapPlace[]> =>
+  listInBounds: async (b: LatLngBounds, filter: PlaceBoundsFilter, signal?: AbortSignal): Promise<MapPlace[]> =>
     toPlacesInBounds(
-      await http.get<PlacesInBoundsDto>("/places", { query: { ...boundsQuery(b, category), cluster: "false" }, signal }),
+      await http.get<PlacesInBoundsDto>("/places", { query: { ...boundsQuery(b, filter), cluster: "false" }, signal }),
     ).places,
   createCustom: async (input: CreateCustomPlaceInput) => toPlace(await http.post<PlaceDto>("/places", input)),
 };
@@ -55,6 +66,14 @@ export const mapCategoryApi = {
   get: async () => (await http.get<{ categories: PlaceCategory[] }>("/me/map-categories")).categories,
   save: async (categories: PlaceCategory[]) =>
     (await http.put<{ categories: PlaceCategory[] }>("/me/map-categories", { categories })).categories,
+};
+
+/** 지도 핀 색 설정: 저장 핀은 방문 상태별, 시스템 핀은 카테고리별 팔레트 색 (계정에 저장) */
+export const pinColorApi = {
+  get: async () => toPinColors(await http.get<PinColorsDto>("/me/pin-colors")),
+  /** 보낸 쪽(saved · system)만 바꿉니다. */
+  save: async (input: Partial<PinColors>) =>
+    toPinColors(await http.put<PinColorsDto>("/me/pin-colors", input satisfies PinColorsUpdateDto)),
 };
 
 export const savedPlaceApi = {

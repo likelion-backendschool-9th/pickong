@@ -1,13 +1,13 @@
 "use client";
 
-import { Minus, Plus } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Minus, Plus, type LucideIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 import type { LatLng, LatLngBounds, MapMarker } from "../types";
 import { naverMapGlOptions, shouldUseNaverGl } from "./config";
 import { clampNaverZoom, fromNaverBounds, metersPerPixelToZoom, toNaverBounds, toNaverLatLng } from "./convert";
 import { loadNaverSdk } from "./loadNaverSdk";
-import { diffMarkers, planMarkers, type MarkerPlan } from "./markerDiff";
+import { diffMarkers, markerIconKey, planMarkers, type MarkerPlan } from "./markerDiff";
 
 const DEFAULT_CENTER: LatLng = { lat: 37.5446, lng: 127.0525 };
 const USE_GL = shouldUseNaverGl();
@@ -77,6 +77,8 @@ export function NaverMapView({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<naver.maps.Map | null>(null);
   const markersRef = useRef<Map<string, DrawnMarker>>(new Map());
+  /** place 마커 아이콘 원본. 숨겨 두고 마커마다 SVG를 복제해 씁니다. */
+  const iconSpriteRef = useRef<HTMLDivElement>(null);
   const userLocationMarkerRef = useRef<naver.maps.Marker | null>(null);
   const polylineRef = useRef<naver.maps.Polyline | null>(null);
   const focusedKeyRef = useRef<string | null>(null);
@@ -278,6 +280,17 @@ export function NaverMapView({
 
     // 색상은 모든 마커가 같으므로 한 번만 읽습니다.
     const colors = readMarkerColors();
+    const iconFor = (key: string) => cloneMarkerIcon(iconSpriteRef.current, key);
+    // 카테고리 색 토큰은 종류가 적으므로 토큰마다 한 번만 읽습니다.
+    const tokenColors = new Map<string, string>();
+    const colorOf = (token: string) => {
+      let value = tokenColors.get(token);
+      if (value === undefined) {
+        value = cssVar(token, colors.inkFaint);
+        tokenColors.set(token, value);
+      }
+      return value;
+    };
     for (const plan of add) {
       const { marker: m, selected } = plan;
       const size = estimateMarkerSize(plan);
@@ -285,12 +298,12 @@ export function NaverMapView({
         map,
         position: toNaverLatLng(m.position),
         icon: {
-          content: createMarkerElement(plan, colors),
+          content: createMarkerElement(plan, colors, { iconFor, colorOf }),
           size: new naver.maps.Size(size.w, size.h),
-          anchor: new naver.maps.Point(size.w / 2, m.tone === "poi" || m.tone === "cluster" ? size.h / 2 : size.h),
+          anchor: new naver.maps.Point(size.w / 2, markerAnchorY(plan, size.h)),
         },
         title: m.title,
-        zIndex: selected ? 3 : m.tone === "poi" ? 1 : 2,
+        zIndex: selected ? 3 : m.tone === "poi" || m.tone === "place" ? 1 : 2,
         clickable: true,
       });
       const listener = naver.maps.Event.addListener(marker, "click", () => {
@@ -365,6 +378,16 @@ export function NaverMapView({
     });
   }, [path, status]);
 
+  // place 마커가 쓰는 아이콘 종류만 한 번씩 그려 둡니다.
+  const markerIcons = useMemo(() => {
+    const icons = new Map<string, LucideIcon>();
+    for (const m of markers ?? []) {
+      const key = markerIconKey(m);
+      if (key && m.appearance && !icons.has(key)) icons.set(key, m.appearance.icon);
+    }
+    return [...icons];
+  }, [markers]);
+
   const zoomBy = (delta: number) => {
     const map = mapRef.current;
     if (!map) return;
@@ -383,6 +406,13 @@ export function NaverMapView({
       */}
       <div className="absolute inset-0">
         <div ref={containerRef} className="size-full" />
+      </div>
+      <div ref={iconSpriteRef} hidden aria-hidden>
+        {markerIcons.map(([key, Icon]) => (
+          <span key={key} data-marker-icon={key}>
+            <Icon size={PLACE_ICON_SIZE} strokeWidth={2.25} aria-hidden />
+          </span>
+        ))}
       </div>
 
       {status === "loading" && (
@@ -481,7 +511,31 @@ function createUserLocationElement(): HTMLElement {
   return wrap;
 }
 
+/** place 마커 원의 지름 · 아이콘 크기 (선택하면 크게, 색은 그대로) */
+const PLACE_DIAMETER = 24;
+const PLACE_SELECTED_DIAMETER = 32;
+const PLACE_ICON_SIZE = 14;
+const PLACE_SELECTED_ICON_SIZE = 18;
+
+const placeDiameter = (selected: boolean) => (selected ? PLACE_SELECTED_DIAMETER : PLACE_DIAMETER);
+
+/** 마커 기준점의 세로 위치: 점 · 원은 원의 가운데, 핀은 아래 끝 */
+function markerAnchorY({ marker: m, selected }: MarkerPlan, height: number): number {
+  if (m.tone === "place") return placeDiameter(selected) / 2;
+  return m.tone === "poi" || m.tone === "cluster" ? height / 2 : height;
+}
+
+/** 숨겨 둔 아이콘 원본에서 SVG를 복제합니다. 없으면 null */
+function cloneMarkerIcon(sprite: HTMLElement | null, key: string): SVGElement | null {
+  const source = sprite?.querySelector(`[data-marker-icon="${CSS.escape(key)}"] svg`);
+  return source ? (source.cloneNode(true) as SVGElement) : null;
+}
+
 function estimateMarkerSize({ marker: m, selected, showTitle }: MarkerPlan): { w: number; h: number } {
+  if (m.tone === "place") {
+    const d = placeDiameter(selected);
+    return { w: showTitle ? 96 : d, h: d + (showTitle ? 16 : 0) };
+  }
   if (m.tone === "poi") {
     return { w: 28, h: showTitle ? 36 : 20 };
   }
@@ -516,7 +570,11 @@ function readMarkerColors(): MarkerColors {
   };
 }
 
-function createMarkerElement({ marker: m, selected, showTitle }: MarkerPlan, colors: MarkerColors): HTMLElement {
+function createMarkerElement(
+  { marker: m, selected, showTitle }: MarkerPlan,
+  colors: MarkerColors,
+  { iconFor, colorOf }: { iconFor: (key: string) => SVGElement | null; colorOf: (token: string) => string },
+): HTMLElement {
   const { primary, primaryDeep, onPrimary, ink, inkFaint } = colors;
   const wrap = document.createElement("div");
   wrap.style.cssText =
@@ -528,6 +586,30 @@ function createMarkerElement({ marker: m, selected, showTitle }: MarkerPlan, col
     const bg = selected ? ink : inkFaint;
     dot.style.cssText = `display:block;width:${size}px;height:${size}px;border-radius:9999px;border:2px solid #fff;background:${bg};box-shadow:0 1px 3px rgba(0,0,0,0.3);`;
     wrap.appendChild(dot);
+    if (m.title && showTitle) wrap.appendChild(titleEl(m.title, ink));
+    return wrap;
+  }
+
+  if (m.tone === "place") {
+    const circle = document.createElement("span");
+    const d = placeDiameter(selected);
+    // 지도 SDK 스타일에 덮이지 않도록 배경을 인라인으로 칠합니다. 토큰이 없으면 흐린 회색
+    const bg = m.appearance ? colorOf(m.appearance.colorToken) : inkFaint;
+    circle.style.cssText = [
+      "display:flex;align-items:center;justify-content:center;",
+      `width:${d}px;height:${d}px;border-radius:9999px;border:2px solid #fff;`,
+      `background:${bg};color:#fff;`,
+      `box-shadow:${selected ? "0 2px 8px rgba(0,0,0,0.35)" : "0 1px 3px rgba(0,0,0,0.3)"};`,
+    ].join("");
+    const key = markerIconKey(m);
+    const icon = key ? iconFor(key) : null;
+    if (icon) {
+      const iconSize = String(selected ? PLACE_SELECTED_ICON_SIZE : PLACE_ICON_SIZE);
+      icon.setAttribute("width", iconSize);
+      icon.setAttribute("height", iconSize);
+      circle.appendChild(icon);
+    }
+    wrap.appendChild(circle);
     if (m.title && showTitle) wrap.appendChild(titleEl(m.title, ink));
     return wrap;
   }
@@ -551,6 +633,11 @@ function createMarkerElement({ marker: m, selected, showTitle }: MarkerPlan, col
   } else if (m.tone === "fixed") {
     bg = primaryDeep;
     color = "#ffffff";
+  }
+  // 화면이 색을 정해 준 핀(예: 회원이 고른 저장 핀 색)은 그 색을 씁니다.
+  if (m.pinColor) {
+    bg = colorOf(m.pinColor.colorToken);
+    color = colorOf(m.pinColor.textColorToken);
   }
   pin.style.cssText = [
     "display:flex;align-items:center;justify-content:center;",

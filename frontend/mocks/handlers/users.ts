@@ -19,6 +19,29 @@ const userOr404 = (username: string) => findUserByName(username) ?? notFound("�
 const ALL_CATEGORIES = ["CAFE", "RESTAURANT", "PHOTO_SPOT", "SHOP", "EXHIBITION", "STREET", "PARK", "ATTRACTION", "STATION", "ETC"];
 const DEFAULT_MAP_CATEGORIES = ["CAFE", "RESTAURANT", "SHOP", "PARK", "PHOTO_SPOT", "EXHIBITION", "STREET"];
 
+/** 저장 핀 팔레트 키와 기본값 (프론트 entities/place/pinColors.ts와 같게) */
+const SAVED_PIN_COLORS = ["LIME", "WHITE", "AMBER", "FOREST", "ROSE", "VIOLET", "NAVY", "INK"];
+const DEFAULT_SAVED_PIN_COLORS = { WANT_TO_GO: "LIME", VISITED: "WHITE" };
+const VISIT_STATUSES = Object.keys(DEFAULT_SAVED_PIN_COLORS);
+
+/** 시스템(카테고리) 핀 팔레트 키와 카테고리별 기본값 (프론트 entities/place/pinColors.ts와 같게) */
+const SYSTEM_PIN_COLORS = ["ORANGE", "BROWN", "PINK", "PURPLE", "MAGENTA", "TEAL", "GREEN", "INDIGO", "SLATE", "GRAY"];
+const DEFAULT_SYSTEM_PIN_COLORS = {
+  RESTAURANT: "ORANGE", CAFE: "BROWN", SHOP: "PINK", EXHIBITION: "PURPLE", PHOTO_SPOT: "MAGENTA",
+  ATTRACTION: "TEAL", PARK: "GREEN", STATION: "INDIGO", STREET: "SLATE", ETC: "GRAY",
+};
+
+const INVALID = Symbol("invalid");
+
+/** 키가 keys와 정확히 같고 값이 모두 colors 안에 있으면 그 맵, 없으면(undefined) undefined, 그 밖은 INVALID */
+function colorMap(value: unknown, keys: readonly string[], colors: readonly string[]): Record<string, string> | undefined | typeof INVALID {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return INVALID;
+  const entries = Object.entries(value as Record<string, unknown>);
+  const valid = entries.length === keys.length && keys.every((k) => colors.includes((value as Record<string, unknown>)[k] as string));
+  return valid ? Object.fromEntries(keys.map((k) => [k, (value as Record<string, string>)[k]])) : INVALID;
+}
+
 export const userRoutes: Route[] = [
   { method: "GET", path: "/api/v1/me", handler: () => userDto(db.users.find((u) => u.id === ME_ID)!) },
   {
@@ -87,6 +110,36 @@ export const userRoutes: Route[] = [
       }
       db.mapCategories[ME_ID] = list;
       return { categories: list };
+    },
+  },
+  {
+    /** 지도 핀 색 설정. saved: 방문 상태별 저장 핀 색, system: 카테고리별 시스템 핀 색 (모두 팔레트 키) */
+    method: "GET",
+    path: "/api/v1/me/pin-colors",
+    handler: () => ({
+      saved: db.savedPinColors[ME_ID] ?? DEFAULT_SAVED_PIN_COLORS,
+      system: db.systemPinColors[ME_ID] ?? DEFAULT_SYSTEM_PIN_COLORS,
+    }),
+  },
+  {
+    /**
+     * 보낸 쪽(saved · system)만 바꿉니다. 둘 다 없거나, 키가 빠지거나 모르는 키 · 색이 있으면 400
+     * saved는 두 방문 상태, system은 모든 카테고리를 함께 보냅니다.
+     */
+    method: "PUT",
+    path: "/api/v1/me/pin-colors",
+    handler: ({ body }) => {
+      const saved = colorMap(body?.saved, VISIT_STATUSES, SAVED_PIN_COLORS);
+      const system = colorMap(body?.system, ALL_CATEGORIES, SYSTEM_PIN_COLORS);
+      if (saved === INVALID || system === INVALID || (!saved && !system)) {
+        throw new HttpError(400, "BAD_PIN_COLORS", "핀 색 설정을 확인해 주세요.");
+      }
+      if (saved) db.savedPinColors[ME_ID] = saved;
+      if (system) db.systemPinColors[ME_ID] = system;
+      return {
+        saved: db.savedPinColors[ME_ID] ?? DEFAULT_SAVED_PIN_COLORS,
+        system: db.systemPinColors[ME_ID] ?? DEFAULT_SYSTEM_PIN_COLORS,
+      };
     },
   },
   {

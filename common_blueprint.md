@@ -218,14 +218,15 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 목적지 | 본문 | 결과 |
 | --- | --- | --- |
-| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "text": "안녕", "attachment": null }` 또는 사진과 함께 `"attachment": { "type": "IMAGE", "mediaId": "123" }`, 장소와 함께 `"attachment": { "type": "PLACE", "placeId": "장소 공개 id(UUID)" }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
+| `/app/dm.send` | `{ "conversationId": "42", "clientMessageId": "UUID", "text": "안녕", "attachment": null }` 또는 사진과 함께 `"attachment": { "type": "IMAGE", "mediaId": "123" }`, 장소와 함께 `"attachment": { "type": "PLACE", "placeId": "장소 공개 id(UUID)" }`, 게시물과 함께 `"attachment": { "type": "POST", "postId": "77" }` | 성공하면 참여자 전원(보낸 사람 포함)에게 `MESSAGE_CREATED` |
 | `/app/dm.read` | `{ "conversationId": "42", "lastReadMessageId": "1001" }` | 다른 참여자와 내 다른 탭에 `READ_UPDATED`. 읽음 위치는 뒤로 가지 않습니다 |
 
 - 본문은 2,000자(코드 포인트, 이모지 한 개 = 1자)까지이고 받은 그대로 저장합니다(앞뒤 공백 유지). 넘으면 400 `MESSAGE_TOO_LONG`입니다. **첨부가 없으면** 본문이 비었거나 공백뿐일 때 400 `EMPTY_MESSAGE`이고, **첨부가 있으면 본문은 선택**입니다(`text`가 null · 빈 값 · 공백뿐이면 본문 없이 저장).
-- **첨부는 메시지당 1개, 사진(`IMAGE`, #230)과 장소(`PLACE`, #236)를 받습니다.** 게시물은 아직 400 `ATTACHMENT_NOT_SUPPORTED`입니다. 첨부 종류가 없거나 id 형식이 틀리면 400 `INVALID_INPUT`입니다.
+- **첨부는 메시지당 1개, 사진(`IMAGE`, #230) · 장소(`PLACE`, #236) · 게시물(`POST`, #241)을 받습니다.** 모르는 종류는 400 `ATTACHMENT_NOT_SUPPORTED`, 첨부 종류가 없거나 id 형식이 틀리면 400 `INVALID_INPUT`입니다.
   - 사진은 먼저 `POST /media/presigned`에 `purpose: "MESSAGE"`로 올리고 확인(`confirm`)까지 마친 뒤 그 `mediaId`를 보냅니다(5.10). 채팅 사진은 공개 주소가 없는 저장소에 들어갑니다.
   - 오류: 없거나 남의 사진 404 `MEDIA_NOT_FOUND`, 확인 전 400 `MEDIA_NOT_UPLOADED`, 실패한 사진 409 `MEDIA_UPLOAD_FAILED`, 채팅용이 아닌 사진(피드용 등) 400 `MEDIA_PURPOSE_MISMATCH`, 다른 메시지에 이미 보낸 사진 409 `MESSAGE_IMAGE_IN_USE`. 같은 `clientMessageId`로 다시 보내면 이 확인 없이 기존 메시지를 다시 확인해 줍니다.
   - 장소는 장소의 공개 id(`places.public_id`)를 보냅니다. 지워지지 않은 **공개 장소만** 보낼 수 있고, 없거나 지웠거나 공개가 아니면(내 비공개 장소도) 404 `PLACE_NOT_FOUND`입니다. 메시지에는 장소 id만 저장하고 카드는 볼 때마다 지금 장소 정보로 보여 줍니다(아래 받기).
+  - 게시물은 게시물 id(게시물 API의 `id`, 문자열 정수)를 보냅니다. **보내는 사람이 볼 수 있는 게시물만** 보낼 수 있고(게시물 상세와 같은 기준), 아니면 404 `POST_NOT_FOUND`입니다. 받는 사람은 자기 권한으로 봅니다(5.13).
 - `clientMessageId`는 프론트가 메시지마다 만드는 UUID입니다. **다시 보낼 때는 같은 값을 씁니다.** 서버는 같은 값이면 새로 저장하지 않고 기존 메시지로 다시 확인해 줍니다.
 - 메시지 보내기용 HTTP API는 없습니다. 읽음은 HTTP `PATCH /conversations/{id}/read`로도 할 수 있습니다.
 
@@ -253,7 +254,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 종류 | 전달 | 연결 |
 | --- | --- | --- |
-| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 사진 첨부 오류(5.9 첨부 · 5.10), 장소 첨부 404 `PLACE_NOT_FOUND`, 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
+| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 사진 첨부 오류(5.9 첨부 · 5.10), 장소 첨부 404 `PLACE_NOT_FOUND`, 게시물 첨부 404 `POST_NOT_FOUND`, 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
 | 토큰 만료 | STOMP ERROR 프레임 (`message` 헤더 `TOKEN_EXPIRED`). 받기만 하는 연결은 프레임 없이 WebSocket close(1008, 이유 `TOKEN_EXPIRED`) | 서버가 닫음 → 재발급 후 재연결 |
 | 허용되지 않은 목적지 구독 · 보내기, 로그인 없이 CONNECT, 연결 중 이용할 수 없게 된 계정 | STOMP ERROR 프레임 (`FORBIDDEN_DESTINATION` · `UNAUTHORIZED` · `ACCOUNT_UNAVAILABLE`) | 서버가 닫음 |
 | 전송 확인이 오지 않음 | (서버 응답 없음) | 프론트가 10초 뒤 실패로 표시하고, 재전송은 같은 `clientMessageId`로 (제안) |
@@ -286,7 +287,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 ### 5.11 관리자 지도 장소와 사진
 
-모든 경로에 `/api/v1`이 붙습니다. 성공 응답은 래퍼 없이 반환합니다. 조회는 활성 `ROLE_ADMIN`, 쓰기와 사진 발급·확인은 `SUPER_ADMIN` 또는 `OPERATOR`가 필요합니다. CS 관리자는 조회만 가능하며 쓰기에는 기존 CSRF가 필요합니다.
+`/admin`으로 시작하는 아래 API 경로에는 `/api/v1`이 붙습니다. JSON 성공 응답은 래퍼 없이 반환합니다. JSON 조회는 활성 관리자 세션이 필요합니다. 장소 쓰기와 미디어 발급·확인은 `SUPER_ADMIN` 또는 `OPERATOR`의 세션과 CSRF 토큰이 필요합니다. `CS` 관리자는 조회만 가능합니다.
 
 | Method · 경로 | 요청 | 성공 |
 | --- | --- | --- |
@@ -295,18 +296,53 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | `POST /admin/places` | `{name,address,category,lat,lng,businessHours?,hoursExceptions?,mediaId?}` | 201 `PlaceDetail` |
 | `PATCH /admin/places/{placeId}` | 수정할 필드만 | 200 `PlaceDetail` |
 | `DELETE /admin/places/{placeId}` | 본문 없음 | 204 |
-| `POST /admin/media/presigned` | `{contentType,sizeBytes}` | 201 `{mediaId,uploadUrl,uploadHeaders}` |
+| `POST /admin/media/presigned` | `{contentType,sizeBytes}`. MIME 문자열과 Java `Long` 범위의 JSON 정수만 받고 추가 필드는 거부 | 201 `{mediaId,uploadUrl,uploadHeaders}` |
+| `PUT {uploadUrl}` | 원본 이미지 바이트와 발급 헤더 | 200, 본문 없음 |
 | `POST /admin/media/{mediaId}/confirm` | 본문 없음 | 200 `{mediaId,url,contentType,sizeBytes}` |
 
 `PlaceSummary`는 `{id,name,address,category,sourceType,imageUrl}`입니다. ID는 UUID 문자열, 주소·카테고리·대표 사진 URL은 기존 데이터에서 null일 수 있습니다. 상세는 `visibility`, `lat`, `lng`, `businessHours`, `hoursExceptions`를 추가합니다. 빈 영업시간 배열은 `[]`입니다. 출처는 저장값 그대로 반환하며 알려지지 않은 출처도 조회합니다.
 
-등록은 이름·주소·허용 카테고리·위도·경도를 요구하고 서버가 SYSTEM·PUBLIC을 정합니다. 수정은 활성 PUBLIC SYSTEM만 가능하며 생략한 값은 유지됩니다. 시간 배열의 `[]`는 전체 제거, `null`은 400입니다. 명시적 `mediaId: null`은 사진 연결을 제거합니다. `mediaId`는 양의 BIGINT를 나타내는 문자열이고, 쓰기 본문의 `imageUrl`은 허용하지 않습니다. 삭제는 장소와 관련 행을 보존하고 활성 조회에서 제외합니다.
+등록은 이름·주소·허용 카테고리·위도·경도를 요구하고 서버가 SYSTEM·PUBLIC을 정합니다. 수정은 활성 PUBLIC SYSTEM만 가능하며 생략한 값은 유지됩니다. 시간 배열의 `[]`는 전체 제거, `null`은 400입니다. 삭제는 장소와 관련 행을 보존하고 활성 조회에서 제외합니다.
 
 정기 영업시간 원소는 `{dayOfWeek,openTime,closeTime,closed}`이며 일요일은 0입니다. 시간은 자정부터의 분이며 시작은 0~1439, 종료는 시작보다 크고 길이는 최대 1440분입니다. 정기 휴무는 `0,0,true`입니다. 날짜 예외는 `{exceptionDate,closed,openTime,closeTime,note}`이며 ISO 날짜를 사용합니다. 예외 휴무의 두 시간은 null입니다. 요일별·날짜별 각 한 행을 허용합니다.
 
-사진은 JPEG·PNG·WebP의 원본 바이트를 PUT합니다. 1바이트~10 MiB 범위의 크기로 발급받습니다. 발급이 반환한 `Content-Type`, `If-None-Match: *`를 PUT에 그대로 보냅니다. 헤더와 객체를 확인한 뒤 발급한 관리자만 새 연결에 사용할 수 있습니다. 한 사진을 둘 이상의 장소에 연결할 수 없습니다.
+**미디어 발급·업로드·확인**
 
-공통 오류는 `{status,code,message}`입니다. 잘못된 입력·UUID는 400, 비인증은 401, 권한 또는 CSRF 실패는 403, 조회 범위 밖은 404 `PLACE_NOT_FOUND`, 비-SYSTEM 변경은 409 `PLACE_NOT_MANAGEABLE`, 이미 연결된 사진은 409 `PLACE_IMAGE_ALREADY_LINKED`입니다. 사진 미등록·형식 불일치는 400, 소유 경계 밖 사진은 404, 실패 상태 재확인은 409, 저장소 통신 실패는 503입니다.
+`mediaId`는 `1`~`9223372036854775807` 범위의 양의 Java `Long`을 나타내는 십진 문자열입니다. 선행 0·부호·공백이 있는 문자열과 JSON 숫자는 거부합니다. JavaScript에서는 `Number`로 변환하지 않습니다. Mock은 `bigint` 카운터로 ID를 순서대로 할당해 문자열로 반환합니다. 장소의 공개 UUID 및 Mock 이미지 GET에 쓰이는 UUID는 각각 별도 식별자입니다.
+
+발급은 JPEG·PNG·WebP의 MIME을 정규화하며 크기는 1바이트~10 MiB입니다. Spring은 기본 5분의 R2 서명 URL을, Mock은 5분의 동일 출처 토큰 URL을 발급합니다. PUT은 관리자 세션 쿠키를 생략하고 발급 응답의 `Content-Type`과 `If-None-Match: *`로 원본 바이트를 보냅니다. R2는 서명에 `Content-Length`도 포함하며 브라우저가 전송 길이를 처리합니다. 조건부 저장으로 이미 저장된 객체의 덮어쓰기를 막고 중복 PUT에 412를 반환합니다. PUT 유효기간 안에 저장된 파일은 기간이 지난 뒤에도 확인할 수 있습니다.
+
+발급 상태는 `PENDING`입니다. 확인 시 객체가 없으면 `PENDING`을 유지합니다. 저장된 객체가 크기·MIME·컨테이너 검사에 통과하면 `UPLOADED`로 확정하고, 일치하지 않으면 `FAILED`로 전환합니다. 성공한 확인을 반복하면 같은 미디어 정보를 반환합니다. Spring은 R2 객체 메타데이터와 필요한 범위의 바이트를 읽고, Mock은 저장된 버퍼를 검사합니다. 검증 범위는 파일의 메타데이터와 필요한 컨테이너 구조까지입니다.
+
+**장소 사진 연결**
+
+| 요청 | `mediaId` 생략 | `mediaId: null` | 유효한 문자열 `mediaId` |
+| --- | --- | --- | --- |
+| `POST /admin/places` | 사진 없이 등록 | 400 `INVALID_INPUT` | 확정된 사진 연결 |
+| `PATCH /admin/places/{placeId}` | 기존 사진 유지 | 연결 제거 | 다른 ID는 교체, 같은 ID는 검증 후 유지 |
+
+미디어 소유권은 발급 관리자 계정에 남으므로 같은 계정에서 재로그인한 뒤에도 유지됩니다. 본인 소유의 확정 미디어만 명시적으로 연결할 수 있으며, 미존재와 타 계정 ID는 같은 404를 반환합니다. 다른 장소에 이미 연결된 미디어는 재사용할 수 없고, 소프트 삭제된 장소도 사진 점유를 유지합니다. 사진을 제거하거나 교체해 연결이 해제되면 소유자가 이전 미디어를 다시 사용할 수 있습니다. 상세 GET은 사진 조회 주소 `imageUrl`을 반환하며 사진이 없으면 null입니다.
+
+Spring은 장소 쓰기 본문에서 `imageUrl`을 거부합니다. Mock은 구형 호출과의 호환을 위해 `POST /admin/places/mock-media`와 장소 POST·PATCH의 제한된 `imageUrl` 쓰기를 지원합니다. 구형 직접 업로드는 동일한 관리자 쓰기 권한과 CSRF를 적용하고 201 `{imageUrl}`을 반환합니다. 직접 연결에는 허용된 로컬 정적 이미지 경로 또는 본인이 구형 API로 올린 정확한 URL만 사용할 수 있습니다. 외부 URL, 다른 계정의 이미지, 신규 미디어의 조회 URL, 경로·인코딩 변형은 거부합니다. 기존 `GET /admin/places/mock-media/{imageId}`와 fixture 이미지 조회는 유지하며, 프론트 장소 쓰기는 `mediaId`를 사용합니다.
+
+**오류 응답**
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `INVALID_INPUT` | 요청 JSON, 필드·타입, 미디어 ID 또는 장소 UUID가 잘못됨 |
+| 400 | `MEDIA_TYPE_NOT_ALLOWED` | 발급할 MIME을 지원하지 않음 |
+| 400 | `MEDIA_TOO_LARGE` | 발급 크기가 1바이트~10 MiB 범위를 벗어남 |
+| 404 | `MEDIA_NOT_FOUND` | 미디어가 없거나 타 관리자 소유 |
+| 400 | `MEDIA_NOT_UPLOADED` | 객체 없이 확인을 요청하거나 확인 전 미디어를 연결함 |
+| 400 | `MEDIA_FILE_MISMATCH` | 확인 시 저장된 객체가 발급 조건 또는 이미지 구조와 불일치. Mock PUT의 크기 불일치에서도 반환 |
+| 409 | `MEDIA_UPLOAD_FAILED` | `FAILED` 상태의 미디어를 다시 확인하거나 연결함 |
+| 409 | `PLACE_IMAGE_ALREADY_LINKED` | 이미 다른 장소가 사진을 점유함 |
+| 404 · 409 | `PLACE_NOT_FOUND` · `PLACE_NOT_MANAGEABLE` | 각각 조회 범위 밖의 장소, 관리할 수 없는 비-SYSTEM 장소 |
+| 503 | `MEDIA_STORAGE_UNAVAILABLE` | Spring의 저장소 장애 또는 Mock의 ID 할당 한도 초과 |
+
+Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입니다. PUT 오류는 목적지별로 다릅니다. Mock PUT은 토큰·만료·헤더 조건 위반에 403, 중복 저장에 412를 반환하며 두 경우 모두 `MEDIA_PUT_FAILED`를 사용합니다. R2 PUT 오류는 R2가 반환합니다.
+
+프론트가 응답을 거부할 때는 `MEDIA_INVALID_RESPONSE`(내부 `ApiError.status` 502)를 생성합니다. 외부 업로드 주소의 형식은 유효하지만 R2 origin 설정이 없거나 형식이 틀리면 프론트에서 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED`(내부 503)를 생성합니다.
 
 **관리자 세션**
 
@@ -317,7 +353,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | `GET /admin/auth/me` | 유효한 관리자 세션 | 200 `{role,sessionKey}` |
 | `POST /admin/auth/logout` | 유효한 관리자 세션과 CSRF | 204, 서버 세션 무효화 |
 
-관리자 세션은 요청 경로가 `/api/v1/admin`인 HttpOnly 쿠키를 사용합니다. `sessionKey`는 클라이언트 캐시 구분값입니다. 익명 조회와 잘못된 로그인은 401, 회원의 관리자 조회와 CSRF 불일치는 403, 로그인 시도 제한은 429입니다.
+관리자 세션은 경로가 `/api/v1/admin`인 HttpOnly 쿠키를 사용합니다. `sessionKey`는 클라이언트 캐시 구분값입니다. 익명 조회와 잘못된 로그인은 401이며, 조회 전용 관리자의 쓰기는 403 `FORBIDDEN`입니다. Spring은 회원의 관리자 조회에 403, CSRF 불일치에 403 `INVALID_CSRF_TOKEN`을 반환하며 로그인 시도 제한은 429입니다. Mock은 관리자 세션이 없는 회원 조회에 401 `UNAUTHORIZED`, 세션이 있는 관리자의 CSRF 불일치에 403 `FORBIDDEN`을 반환합니다.
 
 **회원 공개 상세**
 
@@ -350,6 +386,28 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 - **`place`가 `null`이면 "찾을 수 없는 장소"** 로 보여 줍니다. 장소를 지웠거나(soft delete · 실제 삭제) 공개가 아니게 된 경우입니다. 메시지와 글은 그대로 남습니다.
 - 대화방 모두에게 같은 카드가 보이도록 보는 사람에 따라 다르게 하지 않습니다. 그래서 비공개로 바꾼 내 장소도 나에게 "찾을 수 없는 장소"입니다.
 - 장소는 공개 데이터라 사진(5.10)처럼 서명된 주소나 열기 API가 없습니다.
+
+### 5.13 채팅 게시물 공유 (보는 사람마다, #241)
+
+게시물을 보내면 메시지에는 **게시물 id만** 저장하고, 카드는 볼 때마다 **보는 사람의 권한으로** 보여 줍니다. 게시물은 전체 · 팔로워 · 나만 공개가 있어서 같은 대화방이라도 사람마다 보이는 것이 다릅니다.
+
+| 단계 | 요청 | 결과 |
+| --- | --- | --- |
+| 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "POST", postId }` (5.9). 글은 선택. 보내는 사람이 볼 수 있어야 함 | `MESSAGE_CREATED` (받는 사람마다 그 사람 기준의 카드) |
+
+**받기:** 메시지(`MessageDto`, 내역 · 마지막 메시지 · `MESSAGE_CREATED` 모두)의 `attachment`는 아래 형식입니다. `author`는 메시지의 `sender`와 같은 `UserSummaryDto`입니다.
+
+```json
+{ "type": "POST",
+  "author": { "id": "작성자 공개 id", "username": "…", "nickname": "…", "profileImageUrl": null },
+  "post": { "id": "77", "imageUrl": "첫 사진 주소 | null", "excerpt": "본문의 첫 줄" } }
+```
+
+- **볼 수 있는지는 게시물 상세와 같은 기준**입니다. 지우지 않았고, 작성자 본인이거나, 작성자와 차단 사이가 아니고 숨김이 아니면서 전체 공개이거나 팔로워 공개이고 작성자를 팔로우하는 경우입니다.
+- `excerpt`는 본문의 **첫 줄을 100자까지** 자른 값입니다. 카드는 한 줄만 보여 주므로 본문 전체를 메시지마다 싣지 않습니다. 본문이 없으면 빈 문자열입니다.
+- **볼 수 없으면 `post: null`("볼 수 없는 게시물")이고, `author`는 그대로 줍니다.** 카드 위에 작성자 프로필을 피드처럼 보여 줘서, 눌러서 프로필로 가 팔로우할 수 있게 합니다. 예를 들어 팔로워 공개 글을 작성자를 팔로우하지 않는 사람에게 보내면 그 사람에게는 작성자만 보입니다. 나중에 팔로우하면 카드가 보입니다(보낼 때 정하지 않고 볼 때마다 판단).
+- **작성자와 차단 사이면(누가 차단했든) `author` · `post` 모두 `null`입니다.** 차단 사이에서는 게시물도 프로필 카드도 보여 주지 않습니다. 차단을 풀면 다시 보입니다(볼 때마다 판단).
+- 게시물을 실제로 지우면 메시지와 글은 남고 `author` · `post` 모두 `null`입니다(`ON DELETE SET NULL`).
 
 ---
 
@@ -462,12 +520,22 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - [껍데기] 저장한 장소를 개인 지도에 핀으로 표시 (1차)
 - [껍데기] 내 지도는 일반 지도처럼 주변 장소를 함께 보여 주고, 저장한 곳만 초록 핀으로 구분 (`GET /api/places?bbox=서,남,동,북`). 저장하지 않은 장소를 누르면 바로 찜콩
   - 주변 장소가 많으면 숫자 원으로 묶음. 누르면 그 범위로 확대하고, 같은 건물처럼 확대해도 나뉘지 않으면 장소 목록을 보여 줌 (`GET /api/places?bbox=…&cluster=false`)
+  - 출처가 `SYSTEM`인 장소는 묶지 않고, 기본 줌(15) 이상일 때만 점으로 보여 줌 (`GET /api/places?bbox=…&cluster=false&system=true`). 묶음은 `SYSTEM`이 아닌 장소만 셈 (`system=false`)
 - [껍데기] 내 지도 검색: 기본은 일반 장소 검색(결과를 누르면 지도에서 보여 줌), ‘저장한 곳만 보기’를 켜면 검색은 저장 장소 안에서만 하고, 지도에도 주변 장소 · 묶음 없이 저장한 곳만 표시 (주변 장소 `GET /api/places`도 조회하지 않음)
   - 카카오 지도 연결 후에는 지도 자체의 장소 표시 · 키워드 검색을 쓰고, 저장 핀만 올립니다
 - [껍데기] 지역별 · 주제별 컬렉션 생성 (예: 성수동 숨겨진 카페, 제주도 노을 명소) (1차)
 - [껍데기] 지도 · 컬렉션 공개 범위 설정 (1차)
 - [껍데기] 카테고리 칩 편집: 보이기/숨기기 · 순서 바꾸기, 계정에 저장 (`GET/PUT /api/me/map-categories`). 카테고리는 장소의 종류라 이름 변경 · 새 카테고리 추가는 하지 않고, 나만의 분류는 컬렉션으로 거름
 - 카테고리별 핀 색상 · 아이콘 구분
+- [껍데기] 핀 색상 설정: 내 지도 오른쪽 위 설정 버튼 → 아래에서 올라오는 시트(커스텀 · 시스템 탭). 계정에 저장 (`GET/PUT /api/me/pin-colors`)
+  - 커스텀: 내가 저장한 장소의 핀 색을 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트에서 고름 (`saved`)
+    - 팔레트 키: `LIME` · `WHITE` · `AMBER` · `FOREST` · `ROSE` · `VIOLET` · `NAVY` · `INK`. 기본값은 `WANT_TO_GO: LIME`, `VISITED: WHITE`
+  - 시스템: 기본 제공 장소(`source_type = SYSTEM`)의 카테고리 핀 색을 카테고리별로 카테고리 핀 팔레트에서 고름 (`system`)
+    - 팔레트 키: `ORANGE` · `BROWN` · `PINK` · `PURPLE` · `MAGENTA` · `TEAL` · `GREEN` · `INDIGO` · `SLATE` · `GRAY`. 기본값은 `place_category_mapping.md` 10.6
+  - GET 응답: `{ "saved": { "WANT_TO_GO": "LIME", "VISITED": "WHITE" }, "system": { "RESTAURANT": "ORANGE", "CAFE": "BROWN", …(모든 카테고리) } }`. 저장 전에는 기본값을 돌려줌
+  - PUT 요청: 바꿀 쪽만 보냄(`{ "saved": {…} }` 또는 `{ "system": {…} }`, 둘 다도 가능). 보낸 쪽은 키를 모두 채워야 함(`saved`는 두 상태, `system`은 모든 카테고리). 응답은 GET과 같은 전체 설정
+    - 400: 둘 다 없음, 키가 빠지거나 모르는 키 · 색이 있음
+  - 프론트는 모르는 색이나 빠진 값을 받으면 그 항목의 기본 색으로 보여 줌
 - 장소별 개인 메모 · 사진
 - 지도 화면 범위 기반 조회, 핀 클러스터링
 - 컬렉션 링크 공유
