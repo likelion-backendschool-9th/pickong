@@ -2,6 +2,7 @@ package com.pickong.media.application.port.out;
 
 import com.pickong.media.domain.vo.MediaPurpose;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 
@@ -43,6 +44,13 @@ public interface ObjectStoragePort {
      * 유효 시간은 용도마다 다름 (채팅 10분, 게시물 1시간). 볼 권한은 부르는 쪽이 먼저 확인해야 됨
      */
     DownloadUrl createDownloadUrl(MediaPurpose purpose, String key);
+
+    /**
+     * signedAt 시각에 서명한 Presigned GET URL. key · signedAt이 같으면 언제 불러도 같은 주소 (브라우저 캐시용, #231)
+     * signedAt부터 그 용도의 유효 시간 동안 열림 (그래서 지난 시각으로 서명하면 남은 시간이 그만큼 짧음)
+     * 볼 권한은 부르는 쪽이 먼저 확인해야 됨
+     */
+    DownloadUrl createDownloadUrl(MediaPurpose purpose, String key, Instant signedAt);
 
     /**
      * Presigned PUT URL과, PUT 요청에 그대로 넣어야 하는 헤더
