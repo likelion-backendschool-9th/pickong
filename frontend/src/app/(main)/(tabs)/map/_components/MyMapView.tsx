@@ -45,7 +45,7 @@ import {
 } from "../../../_lib/mapSession";
 import { findBuilding, markerToHighlight, toBuildingMarker } from "../_lib/buildingMarker";
 import { buildingOf, COMPLEX_BUILDING_LABEL, groupComplexBuildings, type ComplexBuilding } from "../_lib/complexBuildings";
-import { nearbyToShow, showsSystemPlaces, type PickedPlace } from "../_lib/nearbyToShow";
+import { nearbyToShow, systemPlaceView, type PickedPlace } from "../_lib/nearbyToShow";
 import { ComplexBuildingSheet } from "./ComplexBuildingSheet";
 import { PinColorSheet } from "./PinColorSheet";
 
@@ -91,6 +91,8 @@ export function MyMapView({
   const [picked, setPicked] = useState<{ place: MapPlace; system: boolean; version: number } | null>(null);
   /** 목록으로 열어 둔 묶음 (확대해도 나뉘지 않는 묶음) */
   const [openCluster, setOpenCluster] = useState<PlaceCluster | null>(null);
+  /** 열어 둔 묶음이 SYSTEM 장소 묶음인지 (목록을 같은 출처 조건으로 다시 불러옵니다) */
+  const [openClusterSystem, setOpenClusterSystem] = useState(false);
   /** 목록으로 열어 둔 복합 건물 (같은 주소 · 좌표의 여러 장소) */
   const [openBuilding, setOpenBuilding] = useState<ComplexBuilding | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -118,8 +120,13 @@ export function MyMapView({
   const zoom = bootCamera?.zoom ?? DEFAULT_MAP_ZOOM;
   const nearbyBounds = savedOnly ? null : bounds;
   const nearbyQuery = usePlacesInBounds(nearbyBounds, category, { system: false });
-  const systemEnabled = !!nearbyBounds && showsSystemPlaces(zoom);
-  const systemQuery = usePlacesInBounds(systemEnabled ? nearbyBounds : null, category, { system: true, cluster: false });
+  // 줌별 SYSTEM 장소 모습: 11 이하 숨김 · 12~16 화면 격자 묶음 · 17 이상 전부 (#255)
+  const systemView = nearbyBounds ? systemPlaceView(zoom) : "hidden";
+  const systemEnabled = systemView !== "hidden";
+  const systemQuery = usePlacesInBounds(systemEnabled ? nearbyBounds : null, category, {
+    system: true,
+    cluster: systemView === "cluster",
+  });
   const nearbyInBounds = nearbyQuery.data;
   const systemInBounds = systemQuery.data;
   /** 장소를 가져온 쿼리의 조회 결과 버전 */
@@ -211,7 +218,14 @@ export function MyMapView({
 
   const nearby = useMemo(
     () =>
-      nearbyToShow(nearbyInBounds, systemInBounds.places, { savedOnly, savedPlaceIds, category, picked: pickedPoi, focus }),
+      nearbyToShow(nearbyInBounds, systemInBounds.places, {
+        savedOnly,
+        savedPlaceIds,
+        category,
+        picked: pickedPoi,
+        focus,
+        systemClusters: systemInBounds.clusters,
+      }),
     [nearbyInBounds, systemInBounds, savedOnly, savedPlaceIds, category, pickedPoi, focus],
   );
   const pois = nearby.places;
@@ -269,7 +283,10 @@ export function MyMapView({
     const cluster = findCluster(nearby.clusters, id);
     if (cluster) {
       clearSelection();
-      if (isStackedCluster(cluster)) setOpenCluster(cluster);
+      if (isStackedCluster(cluster)) {
+        setOpenCluster(cluster);
+        setOpenClusterSystem(systemInBounds.clusters.includes(cluster));
+      }
       else setMapFocus({ key: `cluster:${cluster.id}:${Date.now()}`, position: cluster.location, bounds: cluster.bounds });
       return;
     }
@@ -291,8 +308,8 @@ export function MyMapView({
     setOpenCluster(null);
     setOpenBuilding(null);
     setSelectedId(mine ? mine.id : POI + place.id);
-    // 묶음 목록은 SYSTEM이 아닌 장소만, 복합 건물은 지도에 그린 장소 그대로입니다.
-    const system = nearby.systemIds.has(place.id);
+    // 묶음 목록은 그 묶음의 출처(SYSTEM 묶음인지)를, 복합 건물은 지도에 그린 장소의 출처를 따릅니다.
+    const system = nearby.systemIds.has(place.id) || (!!openCluster && openClusterSystem);
     setPicked(mine ? null : { place, system, version: versionOf(system) });
     setExpanded(false);
     setMapFocus({ key: `tap:${place.id}:${Date.now()}`, position: place.location, keepZoom: true });
@@ -480,7 +497,7 @@ export function MyMapView({
       <PlaceClusterSheet
         cluster={openCluster}
         category={category}
-        system={false}
+        system={openClusterSystem}
         onClose={() => setOpenCluster(null)}
         onSelect={selectFromList}
       />
