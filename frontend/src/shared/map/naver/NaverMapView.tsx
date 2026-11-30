@@ -634,6 +634,11 @@ function createMarkerElement(
     bg = primaryDeep;
     color = "#ffffff";
   }
+  // 화면이 색을 정해 준 핀(예: 회원이 고른 저장 핀 색)은 그 색을 씁니다.
+  if (m.pinColor) {
+    bg = colorOf(m.pinColor.colorToken);
+    color = colorOf(m.pinColor.textColorToken);
+  }
   pin.style.cssText = [
     "display:flex;align-items:center;justify-content:center;",
     `width:${size}px;height:${size}px;border-radius:9999px;`,

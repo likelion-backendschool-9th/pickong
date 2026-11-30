@@ -30,4 +30,12 @@ export interface MapMarker {
   tone?: MarkerTone;
   /** tone이 place일 때의 색 · 아이콘 */
   appearance?: MarkerAppearance;
+  /** 핀(primary · muted)의 색. 없으면 tone의 기본 색 */
+  pinColor?: MarkerPinColor;
+}
+
+/** 핀 배경과 핀 위 글자의 색 토큰 (globals.css의 CSS 변수 이름) */
+export interface MarkerPinColor {
+  colorToken: string;
+  textColorToken: string;
 }
