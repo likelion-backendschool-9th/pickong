@@ -1,8 +1,12 @@
+import { Coffee, Utensils } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import type { MapMarker } from "../types";
-import { diffMarkers, MAX_PINS_WITH_TITLE, planMarkers, type MarkerPlan } from "./markerDiff";
+import { diffMarkers, MAX_PINS_WITH_TITLE, markerIconKey, planMarkers, type MarkerPlan } from "./markerDiff";
 
 const poi = (id: string, lat = 37.5): MapMarker => ({ id, position: { lat, lng: 127 }, title: id, tone: "poi" });
+const place = (id: string, colorToken = "--color-pin-cafe", icon = Coffee): MapMarker => ({
+  id, position: { lat: 37.5, lng: 127 }, title: id, tone: "place", appearance: { colorToken, icon },
+});
 const pin = (id: string): MapMarker => ({ id, position: { lat: 37.5, lng: 127 }, title: id, tone: "primary" });
 
 const drawn = (plans: MarkerPlan[]) => new Map(plans.map((p) => [p.key, { signature: p.signature }]));
@@ -39,6 +43,11 @@ describe("planMarkers", () => {
     expect(ids(plans.filter((p) => p.showTitle))).toEqual(["mine"]);
   });
 
+  it("카테고리 원은 핀 개수에 세지 않고, 선택했을 때만 이름표를 보여 준다", () => {
+    const plans = planMarkers([pin("mine"), ...Array.from({ length: 20 }, (_, i) => place(`s${i}`))], "s3");
+    expect(ids(plans.filter((p) => p.showTitle))).toEqual(["mine", "s3"]);
+  });
+
   it("이름이 없으면 선택해도 이름표를 보여 주지 않는다", () => {
     expect(planMarkers([{ id: "a", position: { lat: 37.5, lng: 127 } }], "a")[0].showTitle).toBe(false);
   });
@@ -73,6 +82,17 @@ describe("diffMarkers", () => {
       remove: ["x1", "x5"],
       add: ["x1", "x5"],
     });
+  });
+
+  it("카테고리 색이나 아이콘이 바뀐 원만 다시 그린다", () => {
+    const before = planMarkers([place("a"), place("b")], null);
+    expect(diff(before, planMarkers([place("a", "--color-pin-restaurant"), place("b")], null))).toEqual({ remove: ["a"], add: ["a"] });
+    expect(diff(before, planMarkers([place("a"), place("b", "--color-pin-cafe", Utensils)], null))).toEqual({ remove: ["b"], add: ["b"] });
+  });
+
+  it("아이콘 식별자는 아이콘 이름이고, 아이콘이 없으면 null", () => {
+    expect(markerIconKey(place("a"))).toBe("Coffee");
+    expect(markerIconKey(poi("a"))).toBeNull();
   });
 
   it("위치가 바뀐 마커를 다시 그린다", () => {
