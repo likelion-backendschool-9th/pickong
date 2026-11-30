@@ -49,7 +49,7 @@ class PlaceHoursSchemaMigrationTest {
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL",
-                String.class)).contains("1", "28", "29");
+                String.class)).contains("1", "28", "29", "30", "31");
         assertThat(jdbc.queryForObject("SELECT postgis_lib_version()", String.class)).isNotBlank();
         assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'places'", String.class))
                 .contains("uk_places_public_id", "ix_places_location_geom");
@@ -59,6 +59,11 @@ class PlaceHoursSchemaMigrationTest {
                 AND indexname LIKE 'uk_%'
                 """, String.class)).anyMatch(index -> index.contains("(place_id, day_of_week)"))
                 .anyMatch(index -> index.contains("(place_id, exception_date)"));
+        assertThat(jdbc.queryForObject("""
+                SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'
+                  AND tablename = 'places' AND indexname = 'ix_places_image_media_id'
+                """, String.class)).contains("(image_media_id)", "WHERE (image_media_id IS NOT NULL)")
+                .doesNotContain("UNIQUE");
         assertHoursTablesEmpty();
     }
 

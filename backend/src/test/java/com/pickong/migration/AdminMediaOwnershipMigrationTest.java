@@ -44,7 +44,7 @@ class AdminMediaOwnershipMigrationTest {
         flyway.migrate();
         flyway.validate();
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success", String.class))
-                .contains("1", "28", "29", "30");
+                .contains("1", "28", "29", "30", "31");
         long member = member();
         long admin = admin();
         jdbc.update("INSERT INTO media_files(user_id, storage_key) VALUES (?, 'member.jpg')", member);
@@ -69,7 +69,7 @@ class AdminMediaOwnershipMigrationTest {
 
     @Test
     void upgradeKeepsMemberPhotosAndReferencesIncludingExistingOrphans() {
-        flyway().target("29").load().migrate();
+        flyway().target("28").load().migrate();
         long member = member();
         long photo = jdbc.queryForObject("""
                 INSERT INTO media_files(user_id, status, storage_key, url, mime_type, size_bytes)
@@ -92,14 +92,14 @@ class AdminMediaOwnershipMigrationTest {
                 SELECT id, user_id, status, storage_key, url, mime_type, size_bytes, purpose, created_at, updated_at
                 FROM media_files ORDER BY id
                 """;
-        String previousHistory = "SELECT version, checksum FROM flyway_schema_history WHERE version <> '30' ORDER BY installed_rank";
+        String previousHistory = "SELECT version, checksum FROM flyway_schema_history WHERE version NOT IN ('29', '30', '31') ORDER BY installed_rank";
         var mediaBefore = jdbc.queryForList(existingColumns);
         var historyBefore = jdbc.queryForList(previousHistory);
         var placesBefore = jdbc.queryForList("SELECT id, image_media_id FROM places ORDER BY id");
         var photosBefore = jdbc.queryForList("SELECT * FROM feed_photos");
 
         var flyway = flyway().load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
         flyway.validate();
         assertThat(jdbc.queryForList(existingColumns)).isEqualTo(mediaBefore);
         assertThat(jdbc.queryForList(previousHistory)).isEqualTo(historyBefore);
