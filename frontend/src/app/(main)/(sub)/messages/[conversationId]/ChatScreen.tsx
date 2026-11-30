@@ -261,7 +261,7 @@ function PostShareCard({ author, post }: Pick<Extract<MessageAttachment, { type:
       {post ? (
         <Link href={routes.post(post.id)} className="block active:bg-fill">
           {post.imageUrl && <Thumb src={post.imageUrl} alt="" className="aspect-[4/3] w-full rounded-none" />}
-          {post.content && <span className="block truncate px-3 py-2 text-[12px] text-ink-sub">{post.content.split("\n")[0]}</span>}
+          {post.excerpt && <span className="block truncate px-3 py-2 text-[12px] text-ink-sub">{post.excerpt}</span>}
         </Link>
       ) : (
         <p className={cn("px-3 py-2.5 text-[12px] text-ink-faint", author && "border-t border-line")}>볼 수 없는 게시물이에요</p>

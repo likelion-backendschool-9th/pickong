@@ -53,7 +53,8 @@ function attachmentDto(m: MessageRow) {
   return {
     type: "POST" as const,
     author,
-    post: { id: post.id, imageUrl: post.photos[0]?.url ?? null, content: post.content },
+    // 백엔드와 같이 본문의 첫 줄 100자까지만
+    post: { id: post.id, imageUrl: post.photos[0]?.url ?? null, excerpt: post.content.split("\n")[0].slice(0, 100) },
   };
 }
 

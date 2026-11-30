@@ -36,7 +36,7 @@ function postShare(post: Post): DmShare {
     preview: {
       type: "POST",
       author: { id, username, nickname, profileImageUrl },
-      post: { id: post.id, imageUrl: post.photos[0]?.url ?? null, content: post.content },
+      post: { id: post.id, imageUrl: post.photos[0]?.url ?? null, excerpt: firstLine.slice(0, 100) },
     },
     summary: firstLine ? `${username}님의 게시물 · ${firstLine}` : `${username}님의 게시물`,
   };

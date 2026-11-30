@@ -5,7 +5,8 @@ import type { UserSummary } from "@/entities/user";
 export interface SharedPostPreview {
   id: string;
   imageUrl: string | null;
-  content: string;
+  /** 본문의 첫 줄 (서버가 100자까지 잘라 줌) */
+  excerpt: string;
 }
 
 /**
