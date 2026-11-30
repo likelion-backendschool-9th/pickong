@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   categoryLabel,
+  categoryPin,
   formatHours,
   isStackedCluster,
   usePlacesInBounds,
@@ -36,7 +37,7 @@ import {
   type MapCamera,
   type MapSessionState,
 } from "../../../_lib/mapSession";
-import { nearbyToShow, showsSystemPlaces } from "../_lib/nearbyToShow";
+import { nearbyToShow, showsSystemPlaces, type PickedPlace } from "../_lib/nearbyToShow";
 
 const POI = "poi:";
 
@@ -71,7 +72,7 @@ export function MyMapView({
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** 고른 주변 장소. 지도를 옮기거나 축소해 묶음에 들어가도 선택을 유지합니다. */
-  const [pickedPoi, setPickedPoi] = useState<Place | null>(null);
+  const [pickedPoi, setPickedPoi] = useState<PickedPlace | null>(null);
   /** 목록으로 열어 둔 묶음 (확대해도 나뉘지 않는 묶음) */
   const [openCluster, setOpenCluster] = useState<PlaceCluster | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -186,7 +187,12 @@ export function MyMapView({
   const markers = useMemo<MapMarker[]>(
     () => [
       ...nearby.clusters.map(toClusterMarker),
-      ...pois.map((p) => ({ id: POI + p.id, position: p.location, title: p.name, tone: "poi" as const })),
+      // SYSTEM 장소는 카테고리 색 · 아이콘 원, 그 밖의 주변 장소는 작은 점
+      ...pois.map((p): MapMarker =>
+        nearby.systemIds.has(p.id)
+          ? { id: POI + p.id, position: p.location, title: p.name, tone: "place", appearance: categoryPin(p.category) }
+          : { id: POI + p.id, position: p.location, title: p.name, tone: "poi" },
+      ),
       ...saved.map((s, i) => ({
         id: s.id,
         position: s.place.location,
@@ -195,7 +201,7 @@ export function MyMapView({
         tone: s.visitStatus === "VISITED" ? ("muted" as const) : ("primary" as const),
       })),
     ],
-    [nearby.clusters, pois, saved],
+    [nearby.clusters, nearby.systemIds, pois, saved],
   );
 
   const selectedSaved = saved.find((s) => s.id === selectedId) ?? null;
@@ -225,7 +231,7 @@ export function MyMapView({
     setSelectedId(id);
     setExpanded(false);
     const poi = pois.find((p) => POI + p.id === id) ?? null;
-    setPickedPoi(poi);
+    setPickedPoi(poi && { place: poi, system: nearby.systemIds.has(poi.id) });
     const place = poi ?? saved.find((s) => s.id === id)?.place;
     if (place) setMapFocus({ key: `tap:${id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
@@ -235,7 +241,8 @@ export function MyMapView({
     const mine = saved.find((s) => s.place.id === place.id);
     setOpenCluster(null);
     setSelectedId(mine ? mine.id : POI + place.id);
-    setPickedPoi(mine ? null : place);
+    // 묶음 목록은 SYSTEM이 아닌 장소만 담습니다 (system=false)
+    setPickedPoi(mine ? null : { place, system: false });
     setExpanded(false);
     setMapFocus({ key: `tap:${place.id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
@@ -282,6 +289,14 @@ export function MyMapView({
             </p>
             <p className="flex items-center gap-1.5 text-ink-sub">
               <span className="size-2 rounded-full bg-ink-faint" /> 주변 장소
+            </p>
+            <p className="flex items-center gap-1.5 text-ink-sub">
+              <span className="flex -space-x-0.5" aria-hidden>
+                <span className="size-2.5 rounded-full border border-white bg-pin-restaurant" />
+                <span className="size-2.5 rounded-full border border-white bg-pin-cafe" />
+                <span className="size-2.5 rounded-full border border-white bg-pin-shop" />
+              </span>
+              카테고리별 장소 (확대하면 보여요)
             </p>
             <p className="flex items-center gap-1.5 text-ink-sub">
               <span className="inline-flex size-4 items-center justify-center rounded-full bg-ink text-[9px] font-bold text-bg">9</span>
