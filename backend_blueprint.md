@@ -660,7 +660,8 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **보내기 순서:** 본문 · 첨부 형식 확인(domain) → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 기존 메시지로 다시 확인(사진 확인 안 함) → **사진 확인**: media `ensureAttachableToMessage`(사진 행 잠금, 소유자 · 상태 · 용도) → 다른 메시지에 쓴 사진이면 409 `MESSAGE_IMAGE_IN_USE`(UNIQUE 위반도 같은 오류) → 저장 → 커밋 후 전달.
 - **응답:** `MessageDto.attachment`는 `{ type: "IMAGE", url: "/api/v1/conversations/{id}/messages/{messageId}/image" }`. 저장소 주소를 넣지 않으므로 내역 · 이벤트 · 마지막 메시지가 만료되지 않습니다. 앞부분 `/api/v1`은 서블릿 경로입니다.
 - **사진 열기:** `GET …/messages/{messageId}/image`는 참여 확인 → 그 메시지가 내 기준으로 보이는지(내역과 같은 `visibleFrom`, 지우지 않음) → 사진 첨부가 있는지 → media `MediaDownloadUseCase.privateDownloadUrl` → 302 + `Cache-Control: private, max-age=540`. 실패는 모두 404(`CONVERSATION_NOT_FOUND` · `MESSAGE_NOT_FOUND`).
-- **남은 것:** 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF), 같은 사진을 두 요청이 동시에 보내는 경우의 테스트(사진 행 잠금 + `uk_messages_attachment_media`로 한 건만 저장되는지. #213 ④와 같이 후속).
+- **남은 것:** 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF).
+- **동시 보내기 (#239):** 같은 사진으로 보내기 두 개가 동시에 들어와도(다른 대화방 두 곳 · 같은 대화방에 다른 `clientMessageId`) 하나만 저장되고 다른 쪽은 409 `MESSAGE_IMAGE_IN_USE`인지 `SendImageConcurrencyTest`가 실제 트랜잭션 두 개로 확인합니다. 다른 대화방이면 대화방 잠금이 겹치지 않으므로 사진 행 잠금(또는 UNIQUE)이 막습니다.
 
 #### 장소 첨부 (2026-11-30, #236)
 
