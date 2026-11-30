@@ -11,11 +11,13 @@ import { useToast } from "@/shared/ui/Toast";
 import { adminPlaceKeys, useDeleteAdminPlace } from "../_api/queries";
 import { adminPlaceCategoryText, adminPlaceDetailHref, adminPlaceImageState, adminPlaceSourceText, isKnownAdminPlaceSource } from "../_lib/filterAdminPlaces";
 import { canManageAdminPlace, type AdminPlaceSummary } from "../_lib/models";
+import { adminPlaceAccessError } from "../_lib/saveError";
+import { useAdminPlaceWriteSubject } from "../_lib/writeAccess";
 import { AdminPlaceDeleteDialog } from "./AdminPlaceDeleteDialog";
 
 export function AdminPlacePhoto({ imageUrl, name, className = "size-16" }: { imageUrl: string | null; name: string; className?: string }) {
-  const [failed, setFailed] = useState(false);
-  const state = adminPlaceImageState(imageUrl, failed);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const state = adminPlaceImageState(imageUrl, imageUrl !== null && imageUrl === failedUrl);
   return (
     <div className={`relative shrink-0 overflow-hidden rounded-lg bg-fill ${className}`}>
       {state === "show" ? (
@@ -26,7 +28,7 @@ export function AdminPlacePhoto({ imageUrl, name, className = "size-16" }: { ima
           sizes="64px"
           unoptimized
           className="object-cover"
-          onError={() => setFailed(true)}
+          onError={() => setFailedUrl(imageUrl)}
         />
       ) : (
         <span className="flex size-full items-center justify-center text-ink-faint" role="img" aria-label={state === "failed" ? "사진을 불러오지 못했어요" : "사진 없음"}>
@@ -58,7 +60,7 @@ export function AdminPlaceCard({
   blocked?: boolean;
   onPending?: (id: string | null) => void;
 }) {
-  const manageable = canManageAdminPlace(place.sourceType);
+  const manageable = !!useAdminPlaceWriteSubject() && canManageAdminPlace(place.sourceType);
   const toast = useToast();
   const client = useQueryClient();
   const remove = useDeleteAdminPlace();
@@ -68,7 +70,7 @@ export function AdminPlaceCard({
   const lock = useRef(false);
 
   const confirmDelete = async () => {
-    if (lock.current || blocked) return;
+    if (lock.current || blocked || !manageable) return;
     lock.current = true;
     setPending(true);
     setDeleteError(null);
@@ -118,7 +120,7 @@ export function AdminPlaceCard({
           </>
         )}
       </div>
-      {open && (
+      {open && manageable && (
         <AdminPlaceDeleteDialog
           name={place.name}
           address={place.address}
@@ -135,6 +137,8 @@ export function AdminPlaceCard({
 }
 
 function deleteMessage(error: unknown) {
+  const accessError = adminPlaceAccessError(error);
+  if (accessError) return accessError;
   if (error instanceof ApiError && error.status === 0) return "삭제 결과를 확인하지 못했어요. 목록에서 장소가 남아 있는지 확인해 주세요.";
   if (error instanceof ApiError && error.status === 404) return "이미 삭제되었거나 찾을 수 없는 장소예요.";
   if (error instanceof ApiError && error.code === "PLACE_NOT_MANAGEABLE") return "현재 삭제할 수 없는 장소예요.";

@@ -178,6 +178,60 @@ class MessageServiceTest {
     }
 
     @Test
+    @DisplayName("장소: 공개 id → 내부 id로 바꿔 장소와 함께 저장 (글도 같이), 사진 확인은 하지 않음")
+    void sendPlace() {
+        UUID place = UUID.randomUUID();
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(queries.findShareablePlaceId(place)).thenReturn(Optional.of(300L));
+        when(messages.save(any())).thenReturn(900L);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent(900)));
+
+        service.send(SendMessageCommand.withPlace(ME, CONVERSATION, CLIENT_ID, "여기 어때?", place));
+
+        ArgumentCaptor<Message> saved = ArgumentCaptor.forClass(Message.class);
+        verify(messages).save(saved.capture());
+        assertThat(saved.getValue().getAttachmentType()).isEqualTo(AttachmentType.PLACE);
+        assertThat(saved.getValue().getAttachmentPlaceId()).isEqualTo(300L);
+        assertThat(saved.getValue().getAttachmentMediaId()).isNull();
+        assertThat(saved.getValue().getContent()).isEqualTo("여기 어때?");
+        verifyNoInteractions(media);
+    }
+
+    @Test
+    @DisplayName("장소만 보내면 본문 없이 저장")
+    void sendPlaceOnly() {
+        UUID place = UUID.randomUUID();
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(queries.findShareablePlaceId(place)).thenReturn(Optional.of(300L));
+        when(messages.save(any())).thenReturn(900L);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent(900)));
+
+        service.send(SendMessageCommand.withPlace(ME, CONVERSATION, CLIENT_ID, " ", place));
+
+        ArgumentCaptor<Message> saved = ArgumentCaptor.forClass(Message.class);
+        verify(messages).save(saved.capture());
+        assertThat(saved.getValue().getContent()).isNull();
+    }
+
+    @Test
+    @DisplayName("없거나 지워졌거나 공개가 아닌 장소는 404 PLACE_NOT_FOUND, 저장 · 전달 없음")
+    void placeNotFound() {
+        UUID place = UUID.randomUUID();
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(queries.findShareablePlaceId(place)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.send(SendMessageCommand.withPlace(ME, CONVERSATION, CLIENT_ID, "여기", place)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ConversationErrorCode.PLACE_NOT_FOUND);
+        verify(messages, never()).save(any());
+        verifyNoInteractions(push);
+    }
+
+    @Test
     @DisplayName("다른 메시지에 이미 보낸 사진은 409 MESSAGE_IMAGE_IN_USE, 저장 · 전달 없음")
     void imageAlreadyUsed() {
         direct(member(10, ME, null), member(11, PARTNER, null));

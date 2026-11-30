@@ -3,6 +3,7 @@ package com.pickong.conversation.domain.model;
 import com.pickong.common.error.BusinessException;
 import com.pickong.conversation.domain.ConversationErrorCode;
 import com.pickong.conversation.domain.vo.AttachmentType;
+import com.pickong.conversation.domain.vo.MessageAttachment;
 import com.pickong.conversation.domain.vo.MessageType;
 import com.pickong.conversation.domain.vo.SystemEvent;
 import java.time.OffsetDateTime;
@@ -14,7 +15,7 @@ import lombok.Getter;
 
 /**
  * 메시지 애그리거트. soft delete. 회원이 보낸 글(TEXT)과 그룹 안내(SYSTEM)가 있습니다.
- * 글에는 사진 1장을 붙일 수 있고(#230), 사진이 있으면 본문은 선택입니다.
+ * 글에는 첨부 1개(사진 #230 · 장소 #236)를 붙일 수 있고, 첨부가 있으면 본문은 선택입니다.
  * <p>{@code clientMessageId}는 프론트가 메시지마다 만드는 UUID로, 같은 값이 다시 오면 새로 저장하지 않습니다.
  */
 @Getter
@@ -38,31 +39,35 @@ public class Message {
     private AttachmentType attachmentType;
     /** 사진 첨부의 media_files.id (IMAGE일 때만) */
     private Long attachmentMediaId;
+    /** 장소 첨부의 places.id (PLACE일 때만. 장소가 지워지면 DB에서 null) */
+    private Long attachmentPlaceId;
     private OffsetDateTime deletedAt;
     private OffsetDateTime createdAt;
 
     /** 첨부 없는 새 메시지 */
     public static Message write(long conversationId, long senderId, UUID clientMessageId, String text, OffsetDateTime now) {
-        return write(conversationId, senderId, clientMessageId, text, null, now);
+        return write(conversationId, senderId, clientMessageId, text, (MessageAttachment) null, now);
     }
 
     /**
-     * 새 메시지. 본문은 받은 그대로 저장합니다(앞뒤 공백 · 줄바꿈 유지). 사진이 있고 본문이 비었으면 본문 없이 저장합니다.
+     * 새 메시지. 본문은 받은 그대로 저장합니다(앞뒤 공백 · 줄바꿈 유지). 첨부가 있고 본문이 비었으면 본문 없이 저장합니다.
      *
-     * @param imageMediaId 붙일 사진(media_files.id). 없으면 null. 쓸 수 있는 사진인지는 서비스가 media로 먼저 확인합니다
-     * @throws BusinessException 400 EMPTY_MESSAGE — 사진 없이 본문이 비었거나 공백뿐, 400 MESSAGE_TOO_LONG — 2,000자 초과
+     * @param attachment 붙일 사진 · 장소. 없으면 null. 쓸 수 있는지는 서비스가 먼저 확인합니다
+     * @throws BusinessException 400 EMPTY_MESSAGE — 첨부 없이 본문이 비었거나 공백뿐, 400 MESSAGE_TOO_LONG — 2,000자 초과
      */
-    public static Message write(long conversationId, long senderId, UUID clientMessageId, String text, Long imageMediaId,
-                                OffsetDateTime now) {
-        boolean hasImage = imageMediaId != null;
-        validateBody(text, hasImage);
+    public static Message write(long conversationId, long senderId, UUID clientMessageId, String text,
+                                MessageAttachment attachment, OffsetDateTime now) {
+        boolean hasAttachment = attachment != null;
+        validateBody(text, hasAttachment);
+        AttachmentType type = hasAttachment ? attachment.type() : null;
         return Message.builder()
                 .conversationId(conversationId)
                 .senderId(senderId)
                 .clientMessageId(clientMessageId)
-                .content(hasImage && (text == null || text.isBlank()) ? null : text)
-                .attachmentType(hasImage ? AttachmentType.IMAGE : null)
-                .attachmentMediaId(imageMediaId)
+                .content(hasAttachment && (text == null || text.isBlank()) ? null : text)
+                .attachmentType(type)
+                .attachmentMediaId(type == AttachmentType.IMAGE ? attachment.targetId() : null)
+                .attachmentPlaceId(type == AttachmentType.PLACE ? attachment.targetId() : null)
                 .createdAt(now)
                 .build();
     }

@@ -13,6 +13,7 @@ import com.pickong.feed.application.port.out.FeedPlaceQueryPort;
 import com.pickong.feed.application.port.out.FeedRepository;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.domain.model.Feed;
+import com.pickong.feed.domain.model.FeedPhoto;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.port.in.UserCounterUseCase;
@@ -71,8 +72,10 @@ public class FeedService implements FeedUseCase {
     @Transactional(readOnly = true)
     public FeedPage getRecommendedFeeds(Long userId, Long cursor, int limit) {
         // 추천 탭은 처음 보는 사람의 글을 발견하는 곳이라 다른 사람의 PUBLIC만 (팔로워 공개 글은 팔로잉 탭에서만 보임)
+        // 차단 사이인 회원(양방향)의 글은 뺌. 요청마다 새로 받아서 차단 · 해제가 바로 반영됨
         // limit+1개 조회해서 hasNext 판별
-        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, cursor, limit + 1);
+        List<Long> blocked = relationQueryUseCase.blockedUserIds(userId);
+        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, blocked, cursor, limit + 1);
         return toPage(feeds, limit);
     }
 
@@ -82,7 +85,11 @@ public class FeedService implements FeedUseCase {
         // 1. 팔로우 목록은 social in-port로 받음 (follows 테이블을 feed가 직접 읽지 않음, blueprint 6.1)
         // → 2. 내 글 전부 + 팔로우한 사람의 PUBLIC, FOLLOWERS를 최신순으로
         // 요청마다 새로 받아서 팔로우를 끊으면 다음 요청부터 바로 빠짐
-        List<Long> followeeIds = relationQueryUseCase.getFollowingIds(userId);
+        // 차단하면 팔로우가 끊기지만(#179), 혹시 팔로우가 남아 있어도 차단 사이인 회원은 팔로우 목록에서 빼서 글이 안 보이게 함
+        Set<Long> blocked = Set.copyOf(relationQueryUseCase.blockedUserIds(userId));
+        List<Long> followeeIds = relationQueryUseCase.getFollowingIds(userId).stream()
+                .filter(id -> !blocked.contains(id))
+                .toList();
         List<Feed> feeds = feedRepository.findFollowingFeeds(userId, followeeIds, cursor, limit + 1);
         return toPage(feeds, limit);
     }
@@ -111,7 +118,7 @@ public class FeedService implements FeedUseCase {
             throw new BusinessException(FeedErrorCode.FEED_NOT_OWNER);
         }
         // 3. 사진 확인 (본인 글인지 먼저 봐야 남의 글에 사진 오류로 응답하지 않음)
-        ensurePhotosAttachable(userId, command.getMediaFileIds(), feedId);
+        ensurePhotosAttachable(userId, command.getMediaFileIds(), feed);
         feed.update(command.getContent(), command.getVisibility(), command.getMediaFileIds(), command.getPlaceIds());
         return feedRepository.save(feed);
     }
@@ -193,15 +200,21 @@ public class FeedService implements FeedUseCase {
 
     // 게시물에 연결할 사진 확인: 1. 중복(400) → 2. 본인 · 업로드 확인 완료 사진인지(media, 사진 행 잠금) → 3. 다른 게시물에서 쓰는지(409)
     // 2번에서 잠근 사진 행은 이 트랜잭션이 끝날 때까지 잠겨서, 같은 사진으로 동시에 들어온 다른 요청은 3번에서 막힘
-    private void ensurePhotosAttachable(Long userId, List<Long> mediaFileIds, Long exceptFeedId) {
+    private void ensurePhotosAttachable(Long userId, List<Long> mediaFileIds, Feed existingFeed) {
         if (mediaFileIds == null || mediaFileIds.isEmpty()) {
             return;
         }
         if (mediaFileIds.stream().distinct().count() != mediaFileIds.size()) {
             throw new BusinessException(FeedErrorCode.FEED_PHOTO_DUPLICATED);
         }
-        mediaAttachmentUseCase.ensureAttachable(userId, mediaFileIds);
-        if (feedRepository.existsPhotoInOtherFeed(mediaFileIds, exceptFeedId)) {
+        Set<Long> retained = existingFeed == null ? Set.of() : existingFeed.getPhotos().stream()
+                .map(FeedPhoto::getMediaFileId).collect(Collectors.toSet());
+        List<Long> newPhotos = mediaFileIds.stream().filter(id -> !retained.contains(id)).toList();
+        if (newPhotos.isEmpty()) {
+            return;
+        }
+        mediaAttachmentUseCase.ensureAttachable(userId, newPhotos);
+        if (feedRepository.existsPhotoInOtherFeed(newPhotos, existingFeed == null ? null : existingFeed.getId())) {
             throw new BusinessException(FeedErrorCode.FEED_PHOTO_IN_USE);
         }
     }

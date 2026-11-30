@@ -12,7 +12,8 @@ public enum CommonErrorCode implements ErrorCode {
     /** 로그인했지만 권한이 없음 (예: 다른 사람의 게시물 수정) */
     FORBIDDEN(403, "권한이 없어요."),
     /** 상태를 바꾸는 요청에 CSRF 토큰이 없거나 맞지 않음. 프론트는 XSRF-TOKEN 쿠키를 다시 읽어 한 번 재시도합니다. */
-    INVALID_CSRF_TOKEN(403, "요청을 확인할 수 없어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.");
+    INVALID_CSRF_TOKEN(403, "요청을 확인할 수 없어요. 페이지를 새로고침한 뒤 다시 시도해 주세요."),
+    TOO_MANY_REQUESTS(429, "잠시 후 다시 시도해 주세요.");
 
     private final int status;
     private final String message;

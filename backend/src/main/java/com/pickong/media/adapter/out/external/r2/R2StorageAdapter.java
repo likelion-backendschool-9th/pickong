@@ -3,6 +3,8 @@ package com.pickong.media.adapter.out.external.r2;
 import com.pickong.media.application.port.out.ObjectStoragePort;
 import com.pickong.media.adapter.out.external.r2.R2Properties.Store;
 import com.pickong.media.domain.vo.MediaPurpose;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -65,7 +67,7 @@ public class R2StorageAdapter implements ObjectStoragePort {
     public Optional<StoredObject> findObject(MediaPurpose purpose, String key) {
         try {
             HeadObjectResponse head = client.headObject(request -> request.bucket(properties.store(purpose).bucket()).key(key));
-            return Optional.of(new StoredObject(head.contentLength(), head.contentType()));
+            return Optional.of(new StoredObject(head.contentLength(), head.contentType(), head.eTag()));
         } catch (NoSuchKeyException e) {
             return Optional.empty();
         } catch (S3Exception e) {
@@ -74,6 +76,42 @@ public class R2StorageAdapter implements ObjectStoragePort {
                 return Optional.empty();
             }
             throw e;
+        }
+    }
+
+    @Override
+    public Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length) {
+        if (offset < 0 || length < 1 || length > 64 || etag == null || etag.isBlank()) {
+            throw new IllegalArgumentException("Invalid image verification range");
+        }
+        long end = offset + length - 1;
+        String range = offset + "-" + end;
+        try (var response = client.getObject(request -> request.bucket(properties.store(purpose).bucket()).key(key)
+                .range("bytes=" + range).ifMatch(etag))) {
+            var metadata = response.response();
+            if (metadata.contentRange() == null || !metadata.contentRange().startsWith("bytes " + range + "/")
+                    || metadata.contentLength() == null || metadata.contentLength() != length
+                    || !etag.equals(metadata.eTag())) {
+                response.abort();
+                throw new IllegalStateException("Unexpected response to bounded image read");
+            }
+            try {
+                byte[] bytes = response.readNBytes(length);
+                if (bytes.length != length) {
+                    throw new IOException("Incomplete image range");
+                }
+                return Optional.of(bytes);
+            } catch (IOException exception) {
+                response.abort();
+                throw exception;
+            }
+        } catch (S3Exception exception) {
+            if (exception.statusCode() == 404) {
+                return Optional.empty();
+            }
+            throw exception;
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
         }
     }
 

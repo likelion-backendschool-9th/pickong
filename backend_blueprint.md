@@ -302,6 +302,23 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST · DELETE | `/users/{username}/block` | `RelationCommandUseCase.block / unblock` |
 | GET | `/me/blocks` | `RelationQueryUseCase.myBlocks` |
 
+> **차단 (#179, V33 `user_blocks`)**
+> - 기록은 한 방향(blocker → blocked)이지만 **효과는 양방향**입니다. 둘 중 누가 차단했든 `relationOf`가 `ViewerRelation.BLOCKED`를 돌려주고, `Visibility.allows(BLOCKED)`는 공개 범위와 상관없이 false입니다. 그래서 `relationOf` → `ensureReadable`을 거치는 게시물 상세 · 좋아요 · 북마크 · 댓글 달기 · 댓글 보기는 모두 404입니다(본인 글은 OWNER가 먼저라 그대로 보임).
+> - 차단: 201. 자기 자신 400 `CANNOT_BLOCK_SELF`, 없는 회원 404 `USER_NOT_FOUND`, 이미 차단 409 `ALREADY_BLOCKED`("이미 차단된 회원입니다"). 동시에 두 번 와도 `INSERT … ON CONFLICT DO NOTHING`으로 1행만 남고 나머지는 409입니다. 같은 트랜잭션에서 **서로의 팔로우를 모두 끊고** 끊은 관계마다 팔로워 · 팔로잉 수를 줄입니다.
+> - 해제: 204. 내 차단만 풀 수 있고(상대가 나를 차단한 것은 못 풂), 없으면 404 `BLOCK_NOT_FOUND`. 끊었던 팔로우는 되살리지 않습니다.
+> - 차단한 사이의 팔로우: 내가 차단했으면 409 `CANNOT_FOLLOW_BLOCKED`, 상대가 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`.
+> - `GET /me/blocks?limit=1~50&cursor=`: 최근 차단순 커서 페이지(`{users, nextCursor, hasNext}`, cursor = 차단 행 id). 회원 정보는 `query/BlockListQueryAdapter`가 `users`를 JOIN해 읽고(6.1), 공개 id · 아이디 · 표시 이름(없으면 아이디) · 프로필 사진 · 차단 시각만 내보냅니다. 탈퇴한 회원도 풀 수 있게 남깁니다.
+> - 다른 모듈은 공개 범위 없이 차단만 볼 때 `RelationQueryUseCase.isBlockedEitherWay`를 씁니다(DM 1:1 등).
+> - **동시 요청:** 팔로우 · 언팔로우 · 차단 · 해제는 시작할 때 두 회원 쌍 잠금(`RelationRepository.lockPair`, PostgreSQL `pg_advisory_xact_lock`)을 잡습니다. 잠금이 없으면 팔로우가 "차단 없음"을 확인한 직후 차단이 커밋되고, 그 뒤 팔로우가 저장돼 차단과 팔로우가 함께 남습니다(`BlockFollowConcurrencyIntegrationTest`로 재현 · 확인). 작은 id → 큰 id로 만든 키 하나라 (A, B)와 (B, A)가 같은 잠금이고 교착이 없습니다. `users` 행 잠금은 user 모듈 테이블이라 쓰지 않습니다.
+> - **비로그인:** 차단은 계정 기준이라 로그아웃한 상태에서 보는 전체 공개 글은 막지 못합니다(비로그인 열람을 허용하는 한 생기는 한계, 인스타그램도 같음).
+> - **목록에서 빼기 (2단계):** feed는 `user_blocks`를 직접 읽지 않고 `RelationQueryUseCase.blockedUserIds`(차단 사이인 회원 id, 양방향)를 받아 JPA 쿼리에 `작성자 NOT IN`으로 넣습니다(팔로잉 탭의 `getFollowingIds`와 같은 방식). 목록이 비면 `NOT IN ()`을 피하려고 어댑터가 없는 id(0) 하나를 넣습니다(`ExcludedIds`).
+>   - 추천 탭: 차단 사이인 회원의 글을 뺌. 추천 지도(`query/FeedPlaceQueryAdapter`)는 `user_blocks`를 `NOT EXISTS`로 직접 읽음(6.1)
+>   - 팔로잉 탭 · 팔로잉 지도: 차단하면 팔로우가 끊기지만, 혹시 팔로우가 남아도 안 보이게 팔로잉 탭은 팔로우 목록에서 차단 사이인 회원을 빼고, 팔로잉 지도 SQL은 `user_blocks` `NOT EXISTS`를 둠(이중 안전장치)
+>   - 프로필 게시물: `Visibility.allows(BLOCKED)`가 모두 false라 빈 목록
+>   - 댓글: 차단 사이인 회원의 최상위 댓글은 답글까지 통째로 빠지고(그 댓글의 답글 목록 API는 404 `COMMENT_NOT_FOUND`), 다른 사람 댓글에 단 답글은 목록 · 답글 수에서 빠짐. 남은 답글이 차단 상대 것뿐인 삭제된 댓글은 자리 표시도 남기지 않음. 관리자는 모두 봄
+>   - 게시물의 `commentCount`는 사람마다 다르게 세지 않음(#233)
+> - 아직 안 한 것: 저장 장소 출처 조건(`SourceVisibilitySql`), 프로필 응답의 차단 표시, DM 적용.
+
 ### terms
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
@@ -371,43 +388,38 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/admin/place-submissions/{id}/reject` | `PlaceSubmissionUseCase.reject` | 구현됨. 본문 `{ "reason" }`. 공백만 있으면 거절 |
 | GET | `/places?bbox=&category=&cluster=` | `PlaceQueryUseCase.findMap` / `findInBounds` | 구현됨. `places` 행만. bbox(서경,남위,동경,북위)는 필수이고, 없으면 400. 대기 · 반려 제보는 없음. 응답은 `{ places, clusters }`. 아래 '지도 장소 묶기' 참고 |
 | POST | `/places` | `PlaceCommandUseCase.createCustomPlace` | 이후 설계. 컨트롤러 없음. 제보 접수가 아님 |
-| GET | `/places/{placeId}` | `PlaceQueryUseCase.getDetail` | 이후 설계. 영업시간 포함. 클래스 없음 |
+| GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.get` | 구현됨. 로그인한 회원에게 활성 PUBLIC 장소, 사진·영업시간과 본인 저장 여부 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
 | GET | `/places/search` | `PlaceSearchUseCase.search` | 이후 설계. 클래스 없음 |
 
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy`. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
-제보 상태 전이는 대기 → 승인 또는 대기 → 반려만입니다. 승인하면 `places` 행을 만들고 `place_submissions.place_id`를 같은 트랜잭션에서 연결합니다. 반려는 사유 · 심사자 · 처리 시각만 남기고 장소는 만들지 않습니다. 이미 처리한 제보의 재심사는 409입니다. 관리자 API는 비로그인 401, 회원 403입니다. 관리자 로그인과 `admin_action_logs` 기록은 만들지 않았고, 심사자 id는 제보 행의 `reviewer_admin_id`에 남습니다. 승인된 장소에는 `visibility` · `owner_id`를 두지 않습니다. 이 두 컬럼의 일반 규칙은 8.3에 그대로 열려 있습니다.
+제보 상태 전이는 대기 → 승인 또는 대기 → 반려만입니다. 승인하면 `places` 행을 만들고 `place_submissions.place_id`를 같은 트랜잭션에서 연결합니다. 반려는 사유 · 심사자 · 처리 시각만 남기고 장소는 만들지 않습니다. 이미 처리한 제보의 재심사는 409입니다. 관리자 API는 비로그인 401, 회원 403입니다. 제보 흐름에서 `admin_action_logs` 기록은 만들지 않았고, 심사자 id는 제보 행의 `reviewer_admin_id`에 남습니다. 승인된 장소에는 `visibility` · `owner_id`를 두지 않습니다. 이 두 컬럼의 일반 규칙은 8.3에 그대로 열려 있습니다.
 
-**관리자 장소 관리 (이후 구현, 이슈 #165 · #166 · #167):** 아래는 프론트·Mock이 쓰는 경로를 백엔드에 붙일 때의 설계 후보입니다. Java 컨트롤러, DB 연동, Flyway 변경은 없습니다. 클래스 이름은 확정이 아니므로 예시입니다. 회원 `POST /places`나 제보 API와 다른 흐름이고, 관리자 등록이 `saved_places`를 만들지는 않습니다.
+**관리자 장소 관리 (#165~#167)**
 
-| 메서드 | 경로 | 상태 |
-| --- | --- | --- |
-| GET | `/admin/places` | 이후 구현. 공용 장소 목록 후보 |
-| GET | `/admin/places/{placeId}` | 이후 구현. `{placeId}`는 장소 `public_id` UUID 후보. 제보 bigint와 다름 |
-| POST | `/admin/places` | 이후 구현. SYSTEM · PUBLIC은 서버가 정하는 후보 |
-| PATCH | `/admin/places/{placeId}` | 이후 구현. 바뀐 필드만 보내는 후보 |
-| DELETE | `/admin/places/{placeId}` | 이후 구현. 삭제 방식은 미정 |
+[공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진) 기준으로 place 모듈의 `adapter.in.web.admin.AdminPlaceController`가 CRUD를 제공합니다. `AdminPlaceQueryService` → `AdminPlaceQueryPort` → `adapter.out.persistence.query.AdminPlaceQueryPersistenceAdapter`가 목록과 상세를 조회합니다. 기존 PostGIS의 longitude = X, latitude = Y입니다. 상세와 영업시간을 같은 읽기 스냅샷에서 가져옵니다. 레거시 출처는 문자열 그대로 반환합니다.
 
-배치 후보도 place 모듈의 `adapter/in/web/admin`입니다. admin 모듈이 place의 JPA 리포지토리나 엔티티를 직접 고치지 않습니다. 사진 저장은 media 모듈 경계를 유지합니다. 조회·등록·수정·삭제 UseCase, 응용 서비스, 리포지토리 포트, 영속 어댑터, 요청·응답 DTO는 그 안에 둘 후보입니다.
+`AdminPlaceCommandService`는 `AdminPlaceMutationPort`와 `AdminPlaceMutationPersistenceAdapter`, `PlaceHoursPersistencePort`와 `PlaceHoursPersistenceAdapter`를 통해 씁니다. 관리자 등록은 공개 UUID와 SYSTEM·PUBLIC을 서버에서 정하고 회원 저장 행을 만들지 않습니다. 수정·삭제는 장소 행을 잠그며 활성 PUBLIC SYSTEM만 변경합니다. 장소, 두 시간 테이블과 `AdminActionLogUseCase` 기록은 같은 트랜잭션입니다. 값이 같아 변경이 없는 PATCH는 감사 기록을 추가하지 않습니다. 삭제는 `deleted_at`만 설정하고 참조를 보존합니다.
 
-이미 있는 것: 제보 심사의 관리자 컨트롤러, `AdminPrincipal`, 테스트의 `ROLE_ADMIN`. 없는 것: 이 다섯 API, 이 API의 인가, 관리자 로그인 화면, 브라우저 E2E. 로그인 전체를 완료로 적지 않습니다. 비로그인·회원·관리자 구분과 CSRF는 기존 `/admin/**` 규칙을 재사용하는 방향만 검토합니다. `admin_action_logs` 연결도 이후입니다.
+인증 주체는 `@CurrentAdmin` 및 `AdminPrincipal`에서 받고 `AdminAccountStatusFilter`와 ROLE_ADMIN을 적용합니다. 쓰기는 `AdminPlaceWriteAccessUseCase`로 SUPER_ADMIN·OPERATOR만 허용하고 CS는 조회만 가능합니다. 기존 CSRF를 그대로 사용합니다. `AdminSessionController`와 `AdminSessionService`가 아이디·BCrypt 비밀번호, 세션 생성·로그아웃, 내 역할 조회를 처리합니다. 관리자 전용 쿠키는 15분 유휴 만료를 사용합니다. `AdminSessionAuthenticationFilter`는 관리자 경로에서만 세션을 읽고, 회원 JWT는 기존 경로를 유지합니다.
 
-프론트·Mock이 제안하는 본문(백엔드 계약 확정 전):
+사진은 `media.adapter.in.web.AdminMediaController`와 `AdminMediaUploadService`가 담당합니다. `R2StorageAdapter`가 조건부 PUT을 서명하고 확인 시 HEAD와 ETag 조건부 범위 GET으로 서버가 파일을 검사합니다. `AdminPlaceMediaAccessUseCase`로 연결 시 미디어 행을 잠급니다. 같은 사진의 다른 장소 연결을 거절하고, 삭제된 장소의 사진 참조도 보존합니다. 교체·제거 전에 외부 객체를 지우지 않습니다. 실제 R2와 자동 미참조 객체 정리는 [실행 가이드](backend/README.md#관리자-지도-검증과-배포-점검)를 참고합니다.
 
-- 목록은 `id` · `name` · `address` · `category` · `sourceType` · `imageUrl`. 상세는 `visibility` · `lat` · `lng` · `businessHours` · `hoursExceptions`를 더합니다.
-- 등록은 이름 · 주소 · 카테고리 · 좌표 · 영업시간 · 예외 · 선택 `imageUrl`. `sourceType` · `visibility`는 서버 값 후보(SYSTEM · PUBLIC).
-- 수정은 생략한 필드를 유지하고, 영업시간·예외의 빈 배열은 해당 묶음 제거, `imageUrl: null`은 대표 사진 제거 후보입니다. `sourceType` · `visibility` 변경은 제한하는 쪽을 검토합니다. 동시 수정 충돌(낙관적 잠금 포함)은 정하지 않았습니다.
-- 좌표는 PostGIS `places.location` 저장을 검토합니다. 주소 문자와 좌표를 서버가 맞춰 주지는 않습니다.
-- 오류 후보는 400 `INVALID_INPUT`, 404 `PLACE_NOT_FOUND`, 409 `PLACE_NOT_MANAGEABLE`입니다. 응답에 `status`를 포함하는 공통 형식(common 5.2)을 따릅니다. Mock의 `{ code, message }`만으로 공통 계약을 바꾸지 않습니다. 401·403은 기존 인증 규칙입니다. 이 코드들은 아직 이 API에 구현되지 않았습니다.
+**관리자 지도 ERD와 배포 순서**
 
-영업시간: `place_business_hours`, `place_hours_exceptions`는 place 모듈 소유로 적혀 있고 JPA 엔티티가 있습니다. 이 저장소의 Flyway에는 두 테이블 생성이 없습니다. 이슈 #165의 `place_outs_exception`은 저장소 이름 `place_hours_exceptions`와 다릅니다. 이름은 바꾸지 않습니다. 요일 0=일요일 … 6=토요일, 정기 휴무 `0,0,closed true`, 24시간 `0~1440`, 익일 종료는 1440 초과, 예외 휴무는 시간 null이 프론트·Mock 후보입니다. 요일당 한 구간, 날짜당 한 예외, 브레이크 없음은 화면 제한이고 DB 제약으로 확정하지 않았습니다. 등록·수정은 장소와 영업시간을 한 트랜잭션으로 다룰지를 구현 때 정합니다.
+| 테이블 | 식별자·관계·보존 규칙 |
+| --- | --- |
+| `places` | 내부 BIGINT, 공개 UUID UNIQUE, `location geography(Point,4326)`, V18의 `location::geometry` GiST. `image_media_id`는 논리 미디어 참조, `image_url`은 조회용 공개 주소. 삭제 시 행을 유지 |
+| `place_business_hours`, `place_hours_exceptions` | V22에서 생성. 각각 `places.id` FK RESTRICT, `(place_id, day_of_week)`와 `(place_id, exception_date)` UNIQUE. 요일·시간 범위, 정기 휴무의 두 0, 예외 휴무의 두 NULL을 CHECK |
+| `media_files`, `admins` | V21의 회원 FK 유지. 관리자 미디어 확장이 관리자 FK RESTRICT, 한 소유자만 허용하는 CHECK, 관리자 전용 `ADMIN_PLACE_IMAGE` CHECK를 추가 |
+| `admin_action_logs` | 관리자 FK와 선택 신고 FK를 유지. PLACE 대상 내부 BIGINT를 `target_id`에 기록하며 `places`로 연결되는 물리 FK는 없음 |
+| `saved_places`, `feed_places`, `collection_places`, `place_submissions` | 기존 장소 FK와 연결 행을 유지. 소프트 삭제는 행에 영향을 주지 않음. 회원 화면의 표시 정책은 별개로 협의 |
 
-사진: 화면은 대표 한 장입니다. 실제 업로드는 기존 media의 발급·확인·R2를 재사용할지, `places.image_url`과 `image_media_id` 중 무엇을 쓸지, 관리자 주체를 `media_files.user_id`(현재 NOT NULL)에 어떻게 둘지 팀 합의가 필요합니다. 교체·제거 뒤 쓰이지 않는 파일, 장소 저장이 실패했을 때의 업로드분, 여러 장과 순서는 정하지 않았습니다. Mock의 `/admin/places/mock-media`는 백엔드 경로가 아닙니다.
+이슈 #165의 `place_outs_exception` 요구는 `place_hours_exceptions`가 충족합니다. dev의 V1~V28 다음에 영업시간 V29, 관리자 미디어 V30, 사진 조회용 일반 부분 인덱스 V31을 적용합니다. V30은 V28의 사진 용도 컬럼을 재사용합니다. V31은 `image_media_id IS NOT NULL`인 장소를 인덱싱해 소프트 삭제 장소의 사진 점유도 보존합니다. 예전 관리자 V22·V23 적용 환경은 DBA가 전환을 검증하기 전까지 배포를 보류합니다.
 
-삭제: Mock은 `deletedAt`으로 관리자 목록·상세에서 빼며 연관 데이터를 지우지 않습니다. 이것이 소프트 삭제 결정은 아닙니다. 물리 삭제, 복구, 저장 장소·컬렉션·피드·제보와의 관계, FK, 사진 정리, 작업 로그, 삭제 후 회원 지도 노출은 검토 항목입니다. cascade를 이 문서에서 정하지 않습니다.
+회원 지도 `GET /places`는 같은 활성 PUBLIC 장소 마스터를 읽으므로 새 UUID, 기본 정보와 좌표 변경, 소프트 삭제를 다음 조회에 반영합니다. `PublicPlaceDetailService`가 같은 장소 상세 읽기를 재사용하고 `SavedPlaceQueryUseCase`를 통해 실제 저장 여부를 스냅샷에서 조회합니다. 영업 중 계산과 당일 예외가 익일 영업에 미치는 영향은 별도 계약으로 확정합니다.
 
-구현 순서 후보: (1) API 계약과 SYSTEM 밖 권한·삭제·영업시간·사진 정책 합의 (2) place 도메인과 실제 DB 검토 (3) 필요한 Flyway (4) 도메인과 포트 (5) 영속 어댑터 (6) 목록 (7) 상세 (8) 등록 (9) 영업시간·예외 저장 (10) media 연동 (11) 수정 (12) 삭제 (13) 인가와 작업 로그 (14) 프론트를 이 API에 연결 (15) 회원 지도와의 데이터 일치 (16) 통합·회귀 테스트. 이 순서는 계획입니다.
 
 ### route
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -651,12 +663,21 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 
 #### 사진 첨부 (2026-11-29, #230)
 
-- **규칙(사용자 결정):** 메시지 하나에 사진 1장, 글은 선택(사진 + 글을 한 메시지로). 사진은 비공개 버킷에 두고 참여자만 서명된 주소로 봅니다(common 5.10). 장소 · 게시물 첨부는 아직 400 `ATTACHMENT_NOT_SUPPORTED`.
+- **규칙(사용자 결정):** 메시지 하나에 사진 1장, 글은 선택(사진 + 글을 한 메시지로). 사진은 비공개 버킷에 두고 참여자만 서명된 주소로 봅니다(common 5.10). 장소 첨부는 아래 #236, 게시물 첨부는 아직 400 `ATTACHMENT_NOT_SUPPORTED`.
 - **마이그레이션 V28** (V26 · V27은 #229가 씀): `media_files.purpose`(`FEED` 기본 · `MESSAGE`), `messages.attachment_type`(`IMAGE`) · `attachment_media_id`(`media_files` FK `RESTRICT`, UNIQUE: 사진 한 장은 메시지 하나에만). 본문 CHECK는 "TEXT는 본문 1~2,000자 **또는** 첨부(본문은 없거나 1~2,000자)"로 바뀝니다. 장소 첨부는 `attachment_type`에 `PLACE`와 장소 컬럼을 더해 같은 자리에 붙입니다.
 - **보내기 순서:** 본문 · 첨부 형식 확인(domain) → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 기존 메시지로 다시 확인(사진 확인 안 함) → **사진 확인**: media `ensureAttachableToMessage`(사진 행 잠금, 소유자 · 상태 · 용도) → 다른 메시지에 쓴 사진이면 409 `MESSAGE_IMAGE_IN_USE`(UNIQUE 위반도 같은 오류) → 저장 → 커밋 후 전달.
 - **응답:** `MessageDto.attachment`는 `{ type: "IMAGE", url: "/api/v1/conversations/{id}/messages/{messageId}/image" }`. 저장소 주소를 넣지 않으므로 내역 · 이벤트 · 마지막 메시지가 만료되지 않습니다. 앞부분 `/api/v1`은 서블릿 경로입니다.
 - **사진 열기:** `GET …/messages/{messageId}/image`는 참여 확인 → 그 메시지가 내 기준으로 보이는지(내역과 같은 `visibleFrom`, 지우지 않음) → 사진 첨부가 있는지 → media `MediaDownloadUseCase.privateDownloadUrl` → 302 + `Cache-Control: private, max-age=540`. 실패는 모두 404(`CONVERSATION_NOT_FOUND` · `MESSAGE_NOT_FOUND`).
-- **남은 것:** 장소 첨부, 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF), 같은 사진을 두 요청이 동시에 보내는 경우의 테스트(사진 행 잠금 + `uk_messages_attachment_media`로 한 건만 저장되는지. #213 ④와 같이 후속).
+- **남은 것:** 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF).
+- **동시 보내기 (#239):** 같은 사진으로 보내기 두 개가 동시에 들어와도(다른 대화방 두 곳 · 같은 대화방에 다른 `clientMessageId`) 하나만 저장되고 다른 쪽은 409 `MESSAGE_IMAGE_IN_USE`인지 `SendImageConcurrencyTest`가 실제 트랜잭션 두 개로 확인합니다. 다른 대화방이면 대화방 잠금이 겹치지 않으므로 사진 행 잠금(또는 UNIQUE)이 막습니다.
+
+#### 장소 첨부 (2026-11-30, #236)
+
+- **규칙(사용자 결정):** 메시지에는 장소 id만 저장하고(장소 참조), 카드는 볼 때마다 지금 장소 정보로 보여 줍니다(common 5.12). 메시지 하나에 장소 1개, 글은 선택. 사진과 장소를 함께 보내지 않습니다(첨부 1개).
+- **마이그레이션 V34** (V29~V31 · V33은 #216 · #235 · #237이 씀): `messages.attachment_place_id`(`places` FK **`ON DELETE SET NULL`**, 부분 인덱스 `ix_messages_attachment_place`). `ck_messages_attachment`는 "사진은 사진 id만, 장소는 장소 id만(지워지면 null 허용)"으로 바뀝니다. 본문 CHECK는 그대로입니다.
+- **보내기 순서:** 사진과 같고, 첨부 확인에서 장소 공개 id → 내부 id(`ConversationQueryPort.findShareablePlaceId`, 조회 어댑터가 `places`를 읽기만 함). 지워지지 않은 공개 장소만, 아니면 404 `PLACE_NOT_FOUND`(대화 모듈 오류 코드). 장소는 잠그지 않습니다(보낸 뒤 지워져도 카드가 null이 될 뿐). 확인과 저장 사이에 장소 행이 실제로 지워지면 FK 위반을 `MessagePersistenceAdapter`가 404 `PLACE_NOT_FOUND`로 바꿉니다(지금 장소 삭제는 soft delete라 드묾).
+- **응답:** 메시지 SQL이 `places`를 LEFT JOIN해 `SharedPlace`를 싣고, `MessageAttachmentResponse`가 `{ type: "PLACE", place: PlaceDto | null }`로 바꿉니다. 메시지 목록 API와 실시간 `MESSAGE_CREATED`가 같은 형식을 씁니다(out-adapter `DmEventPayload`가 in-adapter의 이 클래스를 일부러 공유함. 클래스 주석에 기록). JOIN 조건은 `deleted_at IS NULL AND visibility = 'PUBLIC'`이고, 보는 사람에 따라 다르게 하지 않습니다(대화방 모두에게 같은 카드).
+- **남은 것:** 게시물 공유 첨부. 장소 검색(`GET /places/search`, 카카오 프록시)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
 
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -688,7 +709,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | POST | `/payments/confirm` | payment | `PaymentUseCase.confirm` |
 | GET | `/me/payments` | payment | `PaymentQueryUseCase.myPayments` |
 
-관리자 로그인 API와 세션 발급은 아직 별도 범위입니다 (8.1 #8). 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/adapter/out/persistence/AdminAccessVerifierAdapter`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽고, 테스트에서만 인증 주체를 주입합니다.
+관리자 로그인과 세션 발급은 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/application/service/AdminAccountAccessService`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽습니다. 세션의 쿠키 범위와 로그인 시도 제한은 백엔드 실행 가이드를 참고합니다.
 
 #### 사용자 제재·콘텐츠 관리 구현 현황 (2026-11-26)
 
@@ -701,7 +722,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - 게시물은 삭제되지 않은 모든 공개 범위와 숨김 상태를 관리자 목록에 포함합니다. 숨김·복구는 기존 `visibility`를 바꾸지 않고 `hidden_at`만 변경합니다. 작성자·관리자는 숨김 콘텐츠를 조회할 수 있고, 다른 사용자와 비회원에게는 404입니다. 숨긴 게시물의 신규 댓글·좋아요·북마크와 숨긴 댓글의 신규 답글·좋아요를 막고 기존 데이터는 보존합니다.
 - 업무 변경·신고 처리 결과·관리자 작업 로그는 같은 트랜잭션입니다. 직접 처리로 신고를 자동 종료하지 않으며, 신고 처리에서는 선택한 신고만 종료합니다. 멱등 숨김·복구에는 작업 로그를 중복 기록하지 않습니다. 제재·숨김 사유는 필수, 해제·복구 사유는 선택이며 각각 최대 200 Unicode 코드 포인트입니다.
 - V14는 `admins`, `admin_action_logs`, V15는 `user_sanctions`, V16은 users의 BANNED CHECK 확장을 담당합니다. 원인 신고는 신규 테이블의 nullable 참조로 보존하고, 제재의 원인 신고 UNIQUE는 해제 후에도 유지합니다. 미종료 이용 제한 UNIQUE는 `ended_at IS NULL`이며 현재 시각을 인덱스 조건으로 사용하지 않습니다. 기존 V1~V13과 신고 스냅샷·V13 부분 UNIQUE는 변경하지 않았습니다.
-- 컬렉션, 관리자 로그인 전체, 경고 알림, 사용자 상세·제재 이력 전용 화면, 페이지네이션과 기간 연장은 후속 범위입니다.
+- 컬렉션, 관리자 계정 프로비저닝과 다중 인스턴스 세션 정책, 경고 알림, 사용자 상세·제재 이력 전용 화면, 페이지네이션과 기간 연장은 후속 범위입니다.
 
 신고 목록은 `?status=PENDING|RESOLVED`이고 응답은 배열입니다. 공통 목록 규칙의 `page · size`는 이 화면에 페이지가 생기기 전까지 쓰지 않습니다. 정렬은 접수 시각 내림차순, 같으면 id 내림차순입니다. 저장 상태와 처리 액션은 분리합니다. 상태는 `PENDING · RESOLVED`, 액션은 `DISMISS · HIDE_CONTENT · SANCTION_USER`입니다. 도메인의 게시물 대상은 `FEED`이고 관리자 응답에서만 `POST`로 바꿉니다. 기각·사용자 제재·게시물 및 댓글 숨김을 저장합니다. 기각은 선택한 신고만 `SELECT … FOR UPDATE`로 잠그고, 그 행이 아직 `PENDING`일 때만 `RESOLVED`로 바꿉니다. 같은 대상의 다른 대기 신고, 이미 완료된 행, 처리 중에 새로 들어온 신고는 바꾸지 않습니다. 같은 신고를 동시에 기각하면 한쪽만 성공하고 다른 쪽은 409 `ALREADY_RESOLVED`입니다. 사용자 제재는 `SanctionUseCase`, 게시물·댓글 숨김은 `FeedModerationUseCase`를 재사용합니다. 컬렉션 숨김·제재만 501 `REPORT_ACTION_NOT_SUPPORTED`로 대기에 남습니다. mock도 어떤 액션이든 선택한 신고만 닫습니다. 대상 미리보기는 신고 id마다 따로 만듭니다. 같은 대상이라도 신고마다 저장된 `snapshot`을 유지하고, 현재 글을 읽을 때는 대상 종류별로 한 번씩 조회합니다. `target.text`는 스냅샷 첫 줄이고, 스냅샷이 없으면 현재 첫 줄, 그것도 없으면 상태별 안내입니다. `target.imageUrl`은 스냅샷에 저장된 이미지만 쓰고 현재 내용으로 채우지 않습니다. `target.link`는 `visibility`가 `LIVE`일 때만 둡니다. `target.snapshot`은 저장된 원문 `{text, imageUrl}`이고 비어 있으면 null입니다. 현재 글을 복사해 채우지 않습니다. 컬럼은 기존 `snapshot TEXT`입니다. 회원 접수가 저장하는 전체 본문 스냅샷은 `{text, imageUrl: null, reportedUserId, textScope:"FULL"}`입니다. `text`가 null이면 본문 누락이고 빈 문자열은 빈 본문입니다. 이미지는 넣지 않고 비교하지 않습니다. 저장한 스냅샷은 글이 바뀌거나 신고를 기각해도 고치지 않습니다. 응답 `reportedUser.id`는 게시물·댓글 행이 있으면 그 `user_id`이고 숨김·소프트 삭제도 같습니다. 행이 없으면 스냅샷의 `reportedUserId`를 쓰며, 대상 id를 작성자 id로 쓰지 않습니다. `textScope`는 관리자 응답과 접수 응답 어디에도 넣지 않습니다. `target.current`는 `LIVE`·`HIDDEN`일 때만 `{text, imageUrl: null}`이고, `DELETED`·`UNAVAILABLE`이면 null입니다. 게시물·댓글의 `current.text`는 현재 본문 전체이고, 회원은 `닉네임 (@username)`입니다. 값은 비교용으로 자른 문자열이 아니라 조회한 원문입니다. `target.modified`는 `true`·`false`·`null`입니다. 게시물·댓글에서 `textScope`가 정확히 `"FULL"`이면 본문 전체를 비교합니다. 평문 스냅샷, `textScope`가 없는 스냅샷, null, `"FULL"`이 아닌 값은 첫 줄만 비교합니다. 회원은 표시 이름의 첫 줄만 비교합니다. 컬렉션과 이미지는 비교하지 않아 null입니다. 스냅샷이 없거나 본문이 누락됐거나 현재 본문을 읽을 수 없거나 스냅샷을 해석할 수 없으면 null입니다. 양쪽이 빈 문자열이면 false이고, 한쪽만 빈 문자열이면 true입니다. 비교 전에 CRLF와 단독 CR을 LF로 맞추고 본문 양끝 공백만 제거합니다. 중간 공백, 빈 줄, 대소문자, HTML, Markdown은 유지합니다. `false`는 그 범위의 글이 지금과 같다는 뜻입니다. `target.visibility`는 `LIVE · HIDDEN · DELETED · UNAVAILABLE`입니다. `deleted_at`이 있으면 `DELETED`이고 현재 글은 비웁니다. `hidden_at`만 있으면 `HIDDEN`이며 현재 글은 보여 주고 링크는 없습니다. 행이 없거나 컬렉션이면 `UNAVAILABLE`이고 "삭제됨"으로 쓰지 않습니다. 알려진 삭제 안내는 게시물·댓글 "삭제된 …", 사용자 "탈퇴한 사용자"입니다. `handled_by`에는 과거 데이터 검증 없는 FK를 추가하지 않았습니다. 신고 결과·제재·숨김·관리자 작업 로그는 같은 트랜잭션으로 저장하고, 알림 발송은 구현하지 않았습니다.
 
@@ -953,11 +974,13 @@ backend/src/main/java/com/pickong/
 └── admin/
     ├── domain/model/Admin.java               # SUPER_ADMIN · OPERATOR · CS, ACTIVE · DISABLED
     ├── application/
-    │   ├── port/in/                          # AdminActionLogUseCase 구현. 관리자 로그인 포트·API는 후속 범위
-    │   └── port/out/                         # AdminActionLogPersistencePort. 계정 로그인 저장 포트는 후속 범위
+    │   ├── dto/AdminAccount.java
+    │   ├── port/in/                          # AdminActionLogUseCase · AdminSessionUseCase · AdminPlaceWriteAccessUseCase
+    │   ├── port/out/                         # AdminActionLogPersistencePort · AdminAccountPort
+    │   └── service/                          # 관리자 세션·쓰기 권한·활성 계정 확인
     └── adapter/
-        ├── out/persistence/AdminAccessVerifierAdapter.java # common 보안 SPI 구현, ACTIVE 관리자 확인
-        └── out/persistence/
+        ├── in/web/AdminSessionController.java
+        └── out/persistence/AdminAccessVerifierAdapter.java # AdminAccountPort 구현
 
 backend/src/main/resources/
 ├── application.yml · application-local.yml · application-prod.yml
@@ -1539,7 +1562,7 @@ conversation/
     │   ├── DmStompController.java          # @MessageMapping("/dm.send" · "/dm.read"). 업무 오류를 StompRequestException(+ clientMessageId)으로 바꿔 던짐
     │   └── payload/                        # SendMessagePayload, ReadPayload (문자열 ID → 내부 id, 첨부는 아직 거절)
     ├── out/persistence/                    # ConversationPersistenceAdapter(1:1은 INSERT … ON CONFLICT), MessagePersistenceAdapter
-    │   └── query/ConversationQueryAdapter.java  # 목록 · 상세 · 내역 · 안 읽은 수 SQL (users는 JOIN으로 읽기만)
+    │   └── query/ConversationQueryAdapter.java  # 목록 · 상세 · 내역 · 안 읽은 수 SQL (users · places는 JOIN으로 읽기만)
     └── out/websocket/
         ├── StompMessagePushAdapter.java    # 커밋 후(TransactionSynchronization) sendLocal(보낸 사람) + publish(참여자). 받는 사람마다 isMine
         └── payload/DmEventPayload.java     # {type, data}: MESSAGE_CREATED · READ_UPDATED
@@ -1663,6 +1686,8 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 - 다른 모듈 테이블을 JOIN하는 SQL은 `adapter/out/persistence/query/` 아래에 모아서, 테이블을 바꿀 때 `grep`으로 찾을 수 있게 합니다.
 - 공개 범위 · 차단 · soft delete 조건은 JOIN 쿼리에서도 빠뜨리지 않습니다 (통합 테스트 필수, 7.2).
 
+피드 사진은 새로 연결하는 ID에 대해 미디어의 소유자·용도·확정 상태를 검증합니다. 수정 요청에서 이미 해당 글에 연결된 ID를 유지하는 경우 기존 참조의 상태를 재검증하지 않습니다. 요청 내 중복 ID와 신규 사진의 다른 글 점유는 계속 차단합니다.
+
 ### 6.2 모듈 의존 그래프 (허용 목록)
 
 화살표는 "왼쪽이 오른쪽의 공개 API를 사용"입니다. 이벤트 구독도 의존으로 칩니다.
@@ -1679,12 +1704,15 @@ conversation ──▶ user, social, media, place, feed
 feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place
 route        ──▶ place
-place        ──▶ media
+place        ──▶ media, admin     (공개 권한·감사 UseCase)
+media        ──▶ admin           (공개 권한 UseCase)
 social       ──▶ user
 auth         ──▶ user, terms
-user · terms · media · payment · admin   (다른 모듈에 의존하지 않음)
+user · terms · payment · admin   (다른 모듈에 의존하지 않음)
 common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지 않음)
 ```
+
+회원 상세는 savedplace의 `MemberPlaceDetailService`가 place의 공개 조회와 본인 저장 행을 같은 읽기 스냅샷에서 조합합니다. place는 savedplace를 참조하지 않습니다. 관리자 권한은 admin 애플리케이션 서비스가 `AdminAccountPort`를 사용하며, 영속 어댑터는 이 out-port만 구현합니다.
 
 이 목록은 `ArchitectureTest`에 그대로 코드로 둡니다 (7.1). **새 화살표가 필요하면 이 문서와 테스트를 같은 PR에서 고치고**, 리뷰에서 순환 여부를 확인합니다.
 
@@ -1833,7 +1861,7 @@ class ArchitectureTest {
 | 5 ★ | **AI 추출 결과(후보 목록) 저장 위치 없음.** 재시도 횟수 · 다음 재시도 시각도 없음 | placeimport | (a) `import_candidates` 테이블 (b) `import_jobs.result JSONB`. 재시도는 `retry_count` 컬럼 |
 | 6 | 컬렉션 장소 수정 API(`PUT …/items/{itemId}`)가 있는데 `collection_places`에 바꿀 컬럼이 순서뿐 | collection | 장소별 크리에이터 설명이 필요하면 `note` 컬럼, 아니면 API 삭제 |
 | 7 | 저장 장소 개인 태그: 이전에는 보류였지만 ERD에 `saved_place_tags`(2026-11-20)가 추가됐고, 프론트 · mock은 `/me/places/{placeId}/tags`를 씀 | savedplace | 메모는 `PATCH /saved-places`의 `memo`. 태그는 ERD대로 구현(달거나 지울 때 `place_tags.count`, `user_tag_stats.score` 갱신). 태그 테이블(`tags` 등) 마이그레이션 필요 |
-| 8 ★ | **관리자 로그인 · 토큰 API 없음.** `refresh_tokens.user_id`는 회원만 가리킴 | admin, auth | 관리자 로그인 API + 관리자 세션 방식 결정 (별도 토큰 테이블 또는 짧은 세션) |
+| 8 ★ | **관리자와 회원 인증 분리.** `refresh_tokens.user_id`는 회원만 가리킴 | admin, auth | 관리자 전용 단일 인스턴스 세션 사용. 공유 세션과 계정 프로비저닝은 별도 협의 |
 | 9 | **비밀번호 재설정 토큰** 저장 위치 없음 | auth | 테이블(해시 · 만료 · 사용 시각) 또는 만료 있는 캐시 |
 | 10 | DM 재전송 중복 방지 키 없음 (재연결 시 같은 메시지 두 번 저장) | conversation | **결정 (2026-11-27):** `messages.client_message_id UUID NOT NULL` + UNIQUE(sender_id, client_message_id). 같은 키로 다시 오면 저장하지 않고 기존 메시지로 전송 확인 (5.4.4). V23에 추가함 |
 | 11 | DM 안 읽은 대화 수(프론트 하단바 배지, mock `GET /conversations/unread-count`)가 명세에 없음 | conversation | **구현 (#188):** `GET /conversations/unread-count` → `{ count }`. mock과 같이 안 읽은 **메시지** 수의 합 (`last_read_message_id`로 계산) |
@@ -1846,7 +1874,7 @@ class ArchitectureTest {
 
 | # | 데이터 | 확인할 것 |
 | --- | --- | --- |
-| 1 | `place_business_hours`, `place_hours_exceptions`, `places.hours_source`, `hours_verified_at` | 누가 채우나? (지도 API에 영업시간이 없으면 관리자 입력 · 크롤링 · 사용자 제보 중 무엇인지) |
+| 1 | `place_business_hours`, `place_hours_exceptions`, `places.hours_source`, `hours_verified_at` | 관리자 지도는 SYSTEM 장소의 두 영업시간 테이블을 채웁니다. 외부 출처와 검증 시각, 현재 영업 상태 계산은 별도 정책입니다. |
 | 2 | `place_external_refs.last_synced_at` | 외부 장소 정보 동기화 작업 필요 여부 |
 | 3 | `creator_grades` | 등급 관리 API 없음 → Flyway 초기 데이터로 넣을지 |
 | 4 | `creator_payout_accounts.verified_at` | 계좌 인증(1원 인증) API 없음 → 없으면 모든 정산이 HELD |
@@ -1856,7 +1884,7 @@ class ArchitectureTest {
 | 8 | `import_extraction_runs.job_id` NULL 허용 | 작업 없이 실행하는 경우(평가용 등)가 있는지 |
 | 9 | `users.name`, `phone_number` | 어느 API에서 받는지, 필요한 개인정보인지 |
 | 10 | `refresh_tokens.user_agent`, `ip_address` | 로그인 기기 목록 API를 만들지 (없으면 감사용) |
-| 11 | `admins.last_login_at` | 관리자 로그인 API와 함께 (8.1 #8) |
+| 11 | `admins.last_login_at` | 관리자 세션 발급과 분리. 운영 로그인 감사 정책 협의 |
 | 12 | `notifications.detail`, `link` | 알림 종류별 문구 · 링크 생성 규칙 |
 
 ### 8.3 도메인 책임이 불분명한 데이터
@@ -1883,7 +1911,7 @@ class ArchitectureTest {
 | 7 | `payments.status` · `refunds` 외 상태 값 목록, 결제 준비 만료 시각 없음 | 상태 값 확정 (APPROVING 포함 여부), READY 만료 처리 |
 | 8 | `collection_places` → `saved_places` FK 삭제 정책 | 앱에서 동기 이벤트로 먼저 정리 (6.4). DB는 `RESTRICT` 유지 |
 | 9 | `conversations.last_message_id` ↔ `messages.conversation_id` 상호 참조 | 메시지 저장 후 대화방 갱신 순서 고정 |
-| 10 | `follows`, `user_blocks` 자기 자신 금지가 주석에만 있음 | CHECK 제약. `follows`는 V20에서 `ck_follows_not_self`로 반영함. `user_blocks`는 테이블 마이그레이션이 아직 없음 |
+| 10 | `follows`, `user_blocks` 자기 자신 금지가 주석에만 있음 | CHECK 제약. `follows`는 V20 `ck_follows_not_self`, `user_blocks`는 V33 `ck_user_blocks_not_self`로 반영함 |
 
 ### 8.5 서로 충돌하는 규칙
 

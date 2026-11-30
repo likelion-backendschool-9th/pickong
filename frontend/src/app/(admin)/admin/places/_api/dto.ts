@@ -1,5 +1,5 @@
 /**
- * 관리자 장소 Mock·프론트 계약입니다. 백엔드에 이 경로가 구현되어 있지 않습니다.
+ * 관리자 장소 API 계약입니다.
  * {placeId}는 places.public_id UUID입니다. 제보 API의 bigint id와 다릅니다.
  * 목록은 다른 관리자 API처럼 페이지 없는 배열입니다.
  * 공개이고 삭제되지 않은 장소만 온다고 가정하며, 회원 비공개 장소는 포함하지 않습니다.
@@ -46,12 +46,12 @@ export interface AdminPlaceCreateRequestDto {
   lng: number;
   businessHours: AdminPlaceBusinessHoursDto[];
   hoursExceptions: AdminPlaceHoursExceptionDto[];
-  imageUrl?: string;
+  mediaId?: string;
 }
 
 /**
  * 수정 본문.
- * 키를 빼면 유지, 영업시간 배열이 비어 있으면 해당 묶음 전체 제거, imageUrl null은 대표 사진 삭제입니다.
+ * 키를 빼면 유지, 빈 영업시간 배열은 해당 묶음 전체 제거, mediaId null은 사진 연결 해제입니다.
  * 설명·전화·지역처럼 이 폼에 없는 컬럼은 키 자체를 보내지 않습니다.
  */
 export interface AdminPlaceUpdateRequestDto {
@@ -62,5 +62,18 @@ export interface AdminPlaceUpdateRequestDto {
   lng?: number;
   businessHours?: AdminPlaceBusinessHoursDto[];
   hoursExceptions?: AdminPlaceHoursExceptionDto[];
-  imageUrl?: string | null;
+  mediaId?: string | null;
+}
+
+export interface AdminMediaTicketDto {
+  mediaId: string;
+  uploadUrl: string;
+  uploadHeaders: Record<string, string>;
+}
+
+export interface AdminMediaConfirmationDto {
+  mediaId: string;
+  url: string;
+  contentType: string;
+  sizeBytes: number;
 }

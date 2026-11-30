@@ -6,8 +6,9 @@ import type { NextConfig } from "next";
  * - BACKEND_URL: 개발 중에만 씁니다. 정하면 BACKEND_PATHS의 경로만 이 백엔드(예: localhost:8080)로 보내고,
  *   나머지(아직 백엔드에 없는 API)는 API_BASE_URL(mock)로 보냅니다. 정하지 않으면 전부 API_BASE_URL로 갑니다.
  */
-const apiBaseUrl = process.env.API_BASE_URL ?? "http://localhost:4000";
-const backendUrl = process.env.BACKEND_URL;
+const apiBaseUrl = (process.env.API_BASE_URL ?? "http://localhost:4000").replace(/\/+$/, "");
+const backendUrl = process.env.BACKEND_URL?.replace(/\/+$/, "");
+const adminPlaceDetailPath = "/api/v1/admin/places/:placeId";
 /**
  * 업로드한 사진의 공개 도메인 (R2 버킷의 공개 주소 호스트). 개발: pub-xxxx.r2.dev, 운영: 버킷에 연결한 도메인
  * *.r2.dev처럼 넓게 열면 우리 이미지 최적화 서버가 남의 r2.dev 버킷 사진까지 변환해 주므로 정확한 호스트 하나만 허용함
@@ -31,6 +32,13 @@ const BACKEND_PATHS = [
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
   "/api/v1/admin/reports/:path*",
+  "/api/v1/admin/auth/csrf",
+  "/api/v1/admin/auth/login",
+  "/api/v1/admin/auth/me",
+  "/api/v1/admin/auth/logout",
+  "/api/v1/admin/places",
+  "/api/v1/admin/media/presigned",
+  "/api/v1/admin/media/:mediaId/confirm",
   // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 탭은 아래 피드 경로, 방문 탭(/users/:username/places)은 아직 mock입니다.
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
@@ -74,9 +82,11 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     // 위에서부터 처음 맞는 규칙이 적용됩니다.
-    const toBackend = backendUrl
-      ? BACKEND_PATHS.map((source) => ({ source, destination: `${backendUrl}${source}` }))
-      : [];
+    const toBackend = backendUrl ? [
+      ...BACKEND_PATHS.map((source) => ({ source, destination: `${backendUrl}${source}` })),
+      // The reserved Mock photo path must stay on the Mock server. Only capture on the source.
+      { source: `${adminPlaceDetailPath}((?!mock-media(?:/|$))[^/]+)`, destination: `${backendUrl}${adminPlaceDetailPath}` },
+    ] : [];
     return [...toBackend, { source: "/api/:path*", destination: `${apiBaseUrl}/api/:path*` }];
   },
 };

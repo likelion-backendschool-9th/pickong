@@ -2,15 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { adminPlaceWriteErrorMessage } from "../_lib/saveError";
+import { adminPlaceWriteErrorMessage, adminPlaceWriteProgress, type AdminPlaceWriteStage } from "../_lib/saveError";
 import { routes } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
-import { adminPlaceApi } from "../_api/adminPlaceApi";
+import { clearInvalidAdminPlaceUpload, uploadAdminPlaceImage } from "../_api/adminPlaceUpload";
 import { useCreateAdminPlace } from "../_api/queries";
 import type { AdminPlaceFormValues, AdminPlaceIssue } from "../_lib/models";
-import { adminPlaceFileKey, reusedAdminPlaceImage } from "../_lib/uploadCache";
+import type { AdminPlaceUploadEntry } from "../_lib/uploadCache";
+import { useAdminPlaceWriteSubject } from "../_lib/writeAccess";
 import { validateAdminPlaceForm, validateAdminPlacePhoto } from "../_lib/validation";
 import { AdminPlaceForm } from "./AdminPlaceForm";
 import { DismissibleDialog } from "./useDismissibleDialog";
@@ -41,12 +42,14 @@ export function AdminPlaceCreateScreen() {
   const router = useRouter();
   const toast = useToast();
   const create = useCreateAdminPlace();
+  const subject = useAdminPlaceWriteSubject();
   const [values, setValues] = useState(EMPTY);
   const [file, setFile] = useState<File | null>(null);
   const [issues, setIssues] = useState<AdminPlaceIssue[]>([]);
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const [pending, setPending] = useState(false);
-  const uploaded = useRef<{ key: string; imageUrl: string } | null>(null);
+  const [pendingStage, setPendingStage] = useState<AdminPlaceWriteStage | null>(null);
+  const pending = pendingStage !== null;
+  const uploaded = useRef<AdminPlaceUploadEntry | null>(null);
   const saved = useRef(false);
   const lock = useRef(false);
 
@@ -58,7 +61,7 @@ export function AdminPlaceCreateScreen() {
   };
 
   const submit = async () => {
-    if (lock.current) return;
+    if (lock.current || !subject) return;
     const checked = validateAdminPlaceForm(values);
     const photo = file ? validateAdminPlacePhoto(file) : { valid: true, issues: [] };
     const nextIssues = [...checked.issues, ...photo.issues];
@@ -68,46 +71,53 @@ export function AdminPlaceCreateScreen() {
       return;
     }
     lock.current = true;
-    setPending(true);
-    let stage: "upload" | "save" = "save";
+    let stage: AdminPlaceWriteStage = file ? "presign" : "save";
+    const showStage = (next: AdminPlaceWriteStage) => { stage = next; setPendingStage(next); };
+    showStage(stage);
     try {
-      let imageUrl: string | undefined;
-      if (file) {
-        stage = "upload";
-        const key = adminPlaceFileKey(file);
-        imageUrl = reusedAdminPlaceImage(uploaded.current, file) ?? (await adminPlaceApi.uploadMockImage(file));
-        uploaded.current = { key, imageUrl };
-        stage = "save";
-      }
-      await create.mutateAsync(imageUrl ? { ...values, photo: { action: "set", imageUrl } } : values);
+      const photo = file ? await uploadAdminPlaceImage(file, subject, uploaded, showStage) : null;
+      showStage("save");
+      await create.mutateAsync(photo ? { ...values, photo: { action: "set", mediaId: photo.mediaId } } : values);
       saved.current = true;
+      uploaded.current = null;
       toast({ message: "장소를 등록했어요." });
       leave();
     } catch (error) {
+      clearInvalidAdminPlaceUpload(uploaded, error);
       toast({ message: adminPlaceWriteErrorMessage("create", stage, error) });
     } finally {
       lock.current = false;
-      setPending(false);
+      setPendingStage(null);
     }
   };
+
+  if (!subject) {
+    return (
+      <Screen>
+        <TopBar title="장소 추가" onBack={leave} />
+        <p className="px-5 py-8 text-[13px] text-ink-sub">관리자 쓰기 권한을 확인할 수 없어요.</p>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
       <TopBar title="장소 추가" onBack={askLeave} />
       <AdminPlaceForm
         values={values}
-        onChange={(patch) => setValues((current) => ({ ...current, ...patch }))}
+        onChange={(patch) => { if (!lock.current) setValues((current) => ({ ...current, ...patch })); }}
         file={file}
         issues={issues}
         onFile={(next) => {
+          if (lock.current) return;
           setFile(next);
-          if (!next || reusedAdminPlaceImage(uploaded.current, next) == null) uploaded.current = null;
+          if (uploaded.current?.file !== next) uploaded.current = null;
         }}
       />
       <BottomCta>
         {pending && (
           <p aria-live="polite" className="pb-2 text-[13px] text-ink-sub">
-            {file ? "사진과 장소를 등록하고 있어요." : "장소를 등록하고 있어요."}
+            {adminPlaceWriteProgress(pendingStage)}
           </p>
         )}
         <div className="flex gap-2">

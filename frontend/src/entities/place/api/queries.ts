@@ -7,10 +7,13 @@ import { mapCategoryApi, placeApi, savedPlaceApi, type SavePlacesInput, type Upd
 
 export const placeKeys = {
   all: ["places"] as const,
-  detail: (id: string) => [...placeKeys.all, "detail", id] as const,
+  details: () => [...placeKeys.all, "detail"] as const,
+  detail: (id: string) => [...placeKeys.details(), id] as const,
   search: (q: string) => [...placeKeys.all, "search", q] as const,
-  inBounds: (key: string, category: PlaceCategory | null) => [...placeKeys.all, "bounds", key, category] as const,
-  inCluster: (id: string, category: PlaceCategory | null) => [...placeKeys.all, "cluster", id, category] as const,
+  bounds: () => [...placeKeys.all, "bounds"] as const,
+  clusters: () => [...placeKeys.all, "cluster"] as const,
+  inBounds: (key: string, category: PlaceCategory | null) => [...placeKeys.bounds(), key, category] as const,
+  inCluster: (id: string, category: PlaceCategory | null) => [...placeKeys.clusters(), id, category] as const,
   saved: () => ["saved-places"] as const,
   mapCategories: () => ["me", "map-categories"] as const,
 };
@@ -28,7 +31,7 @@ export function useSaveMapCategories() {
 }
 
 /** 내 지도·저장 목록·일정 후보가 함께 쓰는 저장 장소 데이터 (지도와 목록은 같은 데이터) */
-export const useSavedPlaces = () => useQuery({ queryKey: placeKeys.saved(), queryFn: savedPlaceApi.list });
+export const useSavedPlaces = (enabled = true) => useQuery({ queryKey: placeKeys.saved(), queryFn: savedPlaceApi.list, enabled });
 
 const NO_PLACES: PlacesInBounds = { places: [], clusters: [] };
 const categoryFilter = (category: PlaceCategory | "ALL") => (category === "ALL" ? null : category);
@@ -51,6 +54,7 @@ export function usePlacesInBounds(bounds: LatLngBounds | null, category: PlaceCa
     enabled: !!quantized,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
   // 광역·미준비 구간에서는 이전 동네 핀을 그대로 두지 않습니다.
   if (!quantized) {
@@ -67,11 +71,12 @@ export function usePlacesInCluster(cluster: PlaceCluster | null, category: Place
     queryFn: ({ signal }) => placeApi.listInBounds(cluster!.bounds, filter, signal),
     enabled: !!cluster,
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 }
 
 export const usePlaceDetail = (id: string) =>
-  useQuery({ queryKey: placeKeys.detail(id), queryFn: () => placeApi.detail(id) });
+  useQuery({ queryKey: placeKeys.detail(id), queryFn: ({ signal }) => placeApi.detail(id, signal) });
 
 export const usePlaceSearch = (q: string) =>
   useQuery({
