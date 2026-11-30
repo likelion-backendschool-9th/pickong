@@ -301,6 +301,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - 차단한 사이의 팔로우: 내가 차단했으면 409 `CANNOT_FOLLOW_BLOCKED`, 상대가 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`.
 > - `GET /me/blocks?limit=1~50&cursor=`: 최근 차단순 커서 페이지(`{users, nextCursor, hasNext}`, cursor = 차단 행 id). 회원 정보는 `query/BlockListQueryAdapter`가 `users`를 JOIN해 읽고(6.1), 공개 id · 아이디 · 표시 이름(없으면 아이디) · 프로필 사진 · 차단 시각만 내보냅니다. 탈퇴한 회원도 풀 수 있게 남깁니다.
 > - 다른 모듈은 공개 범위 없이 차단만 볼 때 `RelationQueryUseCase.isBlockedEitherWay`를 씁니다(DM 1:1 등).
+> - **동시 요청:** 팔로우 · 언팔로우 · 차단 · 해제는 시작할 때 두 회원 쌍 잠금(`RelationRepository.lockPair`, PostgreSQL `pg_advisory_xact_lock`)을 잡습니다. 잠금이 없으면 팔로우가 "차단 없음"을 확인한 직후 차단이 커밋되고, 그 뒤 팔로우가 저장돼 차단과 팔로우가 함께 남습니다(`BlockFollowConcurrencyIntegrationTest`로 재현 · 확인). 작은 id → 큰 id로 만든 키 하나라 (A, B)와 (B, A)가 같은 잠금이고 교착이 없습니다. `users` 행 잠금은 user 모듈 테이블이라 쓰지 않습니다.
+> - **비로그인:** 차단은 계정 기준이라 로그아웃한 상태에서 보는 전체 공개 글은 막지 못합니다(비로그인 열람을 허용하는 한 생기는 한계, 인스타그램도 같음).
 > - **목록에서 빼기 (2단계):** feed는 `user_blocks`를 직접 읽지 않고 `RelationQueryUseCase.blockedUserIds`(차단 사이인 회원 id, 양방향)를 받아 JPA 쿼리에 `작성자 NOT IN`으로 넣습니다(팔로잉 탭의 `getFollowingIds`와 같은 방식). 목록이 비면 `NOT IN ()`을 피하려고 어댑터가 없는 id(0) 하나를 넣습니다(`ExcludedIds`).
 >   - 추천 탭: 차단 사이인 회원의 글을 뺌. 추천 지도(`query/FeedPlaceQueryAdapter`)는 `user_blocks`를 `NOT EXISTS`로 직접 읽음(6.1)
 >   - 팔로잉 탭 · 팔로잉 지도: 차단하면 팔로우가 끊겨서 따로 조건이 없음
