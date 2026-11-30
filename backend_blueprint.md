@@ -656,12 +656,20 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 
 #### 사진 첨부 (2026-11-29, #230)
 
-- **규칙(사용자 결정):** 메시지 하나에 사진 1장, 글은 선택(사진 + 글을 한 메시지로). 사진은 비공개 버킷에 두고 참여자만 서명된 주소로 봅니다(common 5.10). 장소 · 게시물 첨부는 아직 400 `ATTACHMENT_NOT_SUPPORTED`.
+- **규칙(사용자 결정):** 메시지 하나에 사진 1장, 글은 선택(사진 + 글을 한 메시지로). 사진은 비공개 버킷에 두고 참여자만 서명된 주소로 봅니다(common 5.10). 장소 첨부는 아래 #236, 게시물 첨부는 아직 400 `ATTACHMENT_NOT_SUPPORTED`.
 - **마이그레이션 V28** (V26 · V27은 #229가 씀): `media_files.purpose`(`FEED` 기본 · `MESSAGE`), `messages.attachment_type`(`IMAGE`) · `attachment_media_id`(`media_files` FK `RESTRICT`, UNIQUE: 사진 한 장은 메시지 하나에만). 본문 CHECK는 "TEXT는 본문 1~2,000자 **또는** 첨부(본문은 없거나 1~2,000자)"로 바뀝니다. 장소 첨부는 `attachment_type`에 `PLACE`와 장소 컬럼을 더해 같은 자리에 붙입니다.
 - **보내기 순서:** 본문 · 첨부 형식 확인(domain) → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 기존 메시지로 다시 확인(사진 확인 안 함) → **사진 확인**: media `ensureAttachableToMessage`(사진 행 잠금, 소유자 · 상태 · 용도) → 다른 메시지에 쓴 사진이면 409 `MESSAGE_IMAGE_IN_USE`(UNIQUE 위반도 같은 오류) → 저장 → 커밋 후 전달.
 - **응답:** `MessageDto.attachment`는 `{ type: "IMAGE", url: "/api/v1/conversations/{id}/messages/{messageId}/image" }`. 저장소 주소를 넣지 않으므로 내역 · 이벤트 · 마지막 메시지가 만료되지 않습니다. 앞부분 `/api/v1`은 서블릿 경로입니다.
 - **사진 열기:** `GET …/messages/{messageId}/image`는 참여 확인 → 그 메시지가 내 기준으로 보이는지(내역과 같은 `visibleFrom`, 지우지 않음) → 사진 첨부가 있는지 → media `MediaDownloadUseCase.privateDownloadUrl` → 302 + `Cache-Control: private, max-age=540`. 실패는 모두 404(`CONVERSATION_NOT_FOUND` · `MESSAGE_NOT_FOUND`).
-- **남은 것:** 장소 첨부, 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF), 같은 사진을 두 요청이 동시에 보내는 경우의 테스트(사진 행 잠금 + `uk_messages_attachment_media`로 한 건만 저장되는지. #213 ④와 같이 후속).
+- **남은 것:** 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF), 같은 사진을 두 요청이 동시에 보내는 경우의 테스트(사진 행 잠금 + `uk_messages_attachment_media`로 한 건만 저장되는지. #213 ④와 같이 후속).
+
+#### 장소 첨부 (2026-11-30, #236)
+
+- **규칙(사용자 결정):** 메시지에는 장소 id만 저장하고(장소 참조), 카드는 볼 때마다 지금 장소 정보로 보여 줍니다(common 5.12). 메시지 하나에 장소 1개, 글은 선택. 사진과 장소를 함께 보내지 않습니다(첨부 1개).
+- **마이그레이션 V34** (V29~V31 · V33은 #216 · #235 · #237이 씀): `messages.attachment_place_id`(`places` FK **`ON DELETE SET NULL`**, 부분 인덱스 `ix_messages_attachment_place`). `ck_messages_attachment`는 "사진은 사진 id만, 장소는 장소 id만(지워지면 null 허용)"으로 바뀝니다. 본문 CHECK는 그대로입니다.
+- **보내기 순서:** 사진과 같고, 첨부 확인에서 장소 공개 id → 내부 id(`ConversationQueryPort.findShareablePlaceId`, 조회 어댑터가 `places`를 읽기만 함). 지워지지 않은 공개 장소만, 아니면 404 `PLACE_NOT_FOUND`(대화 모듈 오류 코드). 장소는 잠그지 않습니다(보낸 뒤 지워져도 카드가 null이 될 뿐). 확인과 저장 사이에 장소 행이 실제로 지워지면 FK 위반을 `MessagePersistenceAdapter`가 404 `PLACE_NOT_FOUND`로 바꿉니다(지금 장소 삭제는 soft delete라 드묾).
+- **응답:** 메시지 SQL이 `places`를 LEFT JOIN해 `SharedPlace`를 싣고, `MessageAttachmentResponse`가 `{ type: "PLACE", place: PlaceDto | null }`로 바꿉니다. 메시지 목록 API와 실시간 `MESSAGE_CREATED`가 같은 형식을 씁니다(out-adapter `DmEventPayload`가 in-adapter의 이 클래스를 일부러 공유함. 클래스 주석에 기록). JOIN 조건은 `deleted_at IS NULL AND visibility = 'PUBLIC'`이고, 보는 사람에 따라 다르게 하지 않습니다(대화방 모두에게 같은 카드).
+- **남은 것:** 게시물 공유 첨부. 장소 검색(`GET /places/search`, 카카오 프록시)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
 
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -1546,7 +1554,7 @@ conversation/
     │   ├── DmStompController.java          # @MessageMapping("/dm.send" · "/dm.read"). 업무 오류를 StompRequestException(+ clientMessageId)으로 바꿔 던짐
     │   └── payload/                        # SendMessagePayload, ReadPayload (문자열 ID → 내부 id, 첨부는 아직 거절)
     ├── out/persistence/                    # ConversationPersistenceAdapter(1:1은 INSERT … ON CONFLICT), MessagePersistenceAdapter
-    │   └── query/ConversationQueryAdapter.java  # 목록 · 상세 · 내역 · 안 읽은 수 SQL (users는 JOIN으로 읽기만)
+    │   └── query/ConversationQueryAdapter.java  # 목록 · 상세 · 내역 · 안 읽은 수 SQL (users · places는 JOIN으로 읽기만)
     └── out/websocket/
         ├── StompMessagePushAdapter.java    # 커밋 후(TransactionSynchronization) sendLocal(보낸 사람) + publish(참여자). 받는 사람마다 isMine
         └── payload/DmEventPayload.java     # {type, data}: MESSAGE_CREATED · READ_UPDATED

@@ -7,7 +7,9 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.conversation.domain.model.Conversation;
 import com.pickong.conversation.domain.model.ConversationMember;
 import com.pickong.conversation.domain.model.Message;
+import com.pickong.conversation.domain.vo.AttachmentType;
 import com.pickong.conversation.domain.vo.ConversationType;
+import com.pickong.conversation.domain.vo.MessageAttachment;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -32,6 +34,22 @@ class MessageRulesTest {
         assertThat(m.getSenderId()).isEqualTo(2);
         assertThat(m.getClientMessageId()).isEqualTo(CLIENT_ID);
         assertThat(m.getCreatedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    @DisplayName("첨부: 사진은 사진 id만, 장소는 장소 id만 채움. 첨부가 있으면 빈 글은 본문 없이")
+    void attachments() {
+        Message image = Message.write(1, 2, CLIENT_ID, "", MessageAttachment.image(77), NOW);
+        assertThat(image.getAttachmentType()).isEqualTo(AttachmentType.IMAGE);
+        assertThat(image.getAttachmentMediaId()).isEqualTo(77L);
+        assertThat(image.getAttachmentPlaceId()).isNull();
+        assertThat(image.getContent()).isNull();
+
+        Message place = Message.write(1, 2, CLIENT_ID, "여기 어때?", MessageAttachment.place(300), NOW);
+        assertThat(place.getAttachmentType()).isEqualTo(AttachmentType.PLACE);
+        assertThat(place.getAttachmentPlaceId()).isEqualTo(300L);
+        assertThat(place.getAttachmentMediaId()).isNull();
+        assertThat(place.getContent()).isEqualTo("여기 어때?");
     }
 
     @ParameterizedTest
