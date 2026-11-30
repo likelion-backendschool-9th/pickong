@@ -24,8 +24,20 @@ INSERT INTO place_categories (code, name, default_pin_color) VALUES
     ('STATION', '역', 'INDIGO'),
     ('ETC', '기타', 'GRAY');
 
+-- FK를 걸기 전에 기존 장소의 카테고리를 마스터에 맞춰, 목록 밖 값 때문에 이 마이그레이션이 실패하지 않게 합니다.
+-- 1) 대소문자 · 앞뒤 공백만 다른 값은 그 코드로 바로잡습니다 (예: ' cafe' → 'CAFE').
+UPDATE places p
+   SET category = c.code
+  FROM place_categories c
+ WHERE p.category <> c.code
+   AND upper(btrim(p.category)) = c.code;
+
+-- 2) 그래도 목록에 없는 값은 기타(ETC)로 바꿉니다. 장소는 지우거나 숨기지 않습니다. ETC는 V9의 기본값입니다.
+UPDATE places
+   SET category = 'ETC'
+ WHERE category NOT IN (SELECT code FROM place_categories);
+
 -- 장소의 카테고리는 마스터에 있는 값만. 기본값 'ETC'(V9)는 그대로입니다.
--- 이 FK를 걸기 전에 places.category는 모두 위 10개 코드 안에 있어야 합니다.
 ALTER TABLE places
     ADD CONSTRAINT fk_places_category FOREIGN KEY (category) REFERENCES place_categories (code);
 

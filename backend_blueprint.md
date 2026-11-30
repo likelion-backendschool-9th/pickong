@@ -389,8 +389,9 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 `SYSTEM`이 아닌 장소만 묶고, `SYSTEM` 장소는 기본 줌(15) 이상에서만 `cluster=false&system=true`로 따로 조회합니다). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy`. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
-- 테이블(V34, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
-  - `place_categories`: 카테고리 마스터. 카테고리 목록과 카테고리별 기본 핀 색(`default_pin_color`)은 **여기 한 곳에만** 둡니다. 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category` · `user_map_category_settings.category`는 아직 이 표를 FK로 가리키지 않습니다.
+- 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
+  - `place_categories`: 카테고리 마스터. 카테고리 목록과 카테고리별 기본 핀 색(`default_pin_color`)은 **여기 한 곳에만** 둡니다.
+    - `places.category` FK를 걸기 전에 V35가 기존 값을 마스터에 맞춥니다: 대소문자 · 앞뒤 공백만 다른 값은 그 코드로, 그래도 목록에 없는 값은 `ETC`로 바꿉니다(장소는 지우지 않음). 그래서 기존 데이터 때문에 FK 추가가 실패하지 않습니다(`PlaceCategoriesMigrationTest`). 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category` · `user_map_category_settings.category`는 아직 이 표를 FK로 가리키지 않습니다.
   - `user_category_pin_colors`: 회원 × 카테고리 → 색 (시스템 탭). `category`는 `place_categories.code` FK. 행이 없으면 기본 색
   - `user_saved_pin_colors`: 회원 × 방문 상태 → 색 (커스텀 탭). 행이 없으면 `WANT_TO_GO` `LIME`, `VISITED` `WHITE`(코드 규칙)
 - 항상 모든 방문 상태 · 카테고리에 색이 있습니다. 응답의 `system`은 `place_categories`의 모든 카테고리입니다.
@@ -667,12 +668,21 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 
 #### 사진 첨부 (2026-11-29, #230)
 
-- **규칙(사용자 결정):** 메시지 하나에 사진 1장, 글은 선택(사진 + 글을 한 메시지로). 사진은 비공개 버킷에 두고 참여자만 서명된 주소로 봅니다(common 5.10). 장소 · 게시물 첨부는 아직 400 `ATTACHMENT_NOT_SUPPORTED`.
+- **규칙(사용자 결정):** 메시지 하나에 사진 1장, 글은 선택(사진 + 글을 한 메시지로). 사진은 비공개 버킷에 두고 참여자만 서명된 주소로 봅니다(common 5.10). 장소 첨부는 아래 #236, 게시물 첨부는 아직 400 `ATTACHMENT_NOT_SUPPORTED`.
 - **마이그레이션 V28** (V26 · V27은 #229가 씀): `media_files.purpose`(`FEED` 기본 · `MESSAGE`), `messages.attachment_type`(`IMAGE`) · `attachment_media_id`(`media_files` FK `RESTRICT`, UNIQUE: 사진 한 장은 메시지 하나에만). 본문 CHECK는 "TEXT는 본문 1~2,000자 **또는** 첨부(본문은 없거나 1~2,000자)"로 바뀝니다. 장소 첨부는 `attachment_type`에 `PLACE`와 장소 컬럼을 더해 같은 자리에 붙입니다.
 - **보내기 순서:** 본문 · 첨부 형식 확인(domain) → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 기존 메시지로 다시 확인(사진 확인 안 함) → **사진 확인**: media `ensureAttachableToMessage`(사진 행 잠금, 소유자 · 상태 · 용도) → 다른 메시지에 쓴 사진이면 409 `MESSAGE_IMAGE_IN_USE`(UNIQUE 위반도 같은 오류) → 저장 → 커밋 후 전달.
 - **응답:** `MessageDto.attachment`는 `{ type: "IMAGE", url: "/api/v1/conversations/{id}/messages/{messageId}/image" }`. 저장소 주소를 넣지 않으므로 내역 · 이벤트 · 마지막 메시지가 만료되지 않습니다. 앞부분 `/api/v1`은 서블릿 경로입니다.
 - **사진 열기:** `GET …/messages/{messageId}/image`는 참여 확인 → 그 메시지가 내 기준으로 보이는지(내역과 같은 `visibleFrom`, 지우지 않음) → 사진 첨부가 있는지 → media `MediaDownloadUseCase.privateDownloadUrl` → 302 + `Cache-Control: private, max-age=540`. 실패는 모두 404(`CONVERSATION_NOT_FOUND` · `MESSAGE_NOT_FOUND`).
-- **남은 것:** 장소 첨부, 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF), 같은 사진을 두 요청이 동시에 보내는 경우의 테스트(사진 행 잠금 + `uk_messages_attachment_media`로 한 건만 저장되는지. #213 ④와 같이 후속).
+- **남은 것:** 사진 정리(메시지 삭제 · 대화방이 비었을 때 R2 파일, #171과 함께), 서버 측 이미지 확인(디코딩 · EXIF).
+- **동시 보내기 (#239):** 같은 사진으로 보내기 두 개가 동시에 들어와도(다른 대화방 두 곳 · 같은 대화방에 다른 `clientMessageId`) 하나만 저장되고 다른 쪽은 409 `MESSAGE_IMAGE_IN_USE`인지 `SendImageConcurrencyTest`가 실제 트랜잭션 두 개로 확인합니다. 다른 대화방이면 대화방 잠금이 겹치지 않으므로 사진 행 잠금(또는 UNIQUE)이 막습니다.
+
+#### 장소 첨부 (2026-11-30, #236)
+
+- **규칙(사용자 결정):** 메시지에는 장소 id만 저장하고(장소 참조), 카드는 볼 때마다 지금 장소 정보로 보여 줍니다(common 5.12). 메시지 하나에 장소 1개, 글은 선택. 사진과 장소를 함께 보내지 않습니다(첨부 1개).
+- **마이그레이션 V34** (V29~V31 · V33은 #216 · #235 · #237이 씀): `messages.attachment_place_id`(`places` FK **`ON DELETE SET NULL`**, 부분 인덱스 `ix_messages_attachment_place`). `ck_messages_attachment`는 "사진은 사진 id만, 장소는 장소 id만(지워지면 null 허용)"으로 바뀝니다. 본문 CHECK는 그대로입니다.
+- **보내기 순서:** 사진과 같고, 첨부 확인에서 장소 공개 id → 내부 id(`ConversationQueryPort.findShareablePlaceId`, 조회 어댑터가 `places`를 읽기만 함). 지워지지 않은 공개 장소만, 아니면 404 `PLACE_NOT_FOUND`(대화 모듈 오류 코드). 장소는 잠그지 않습니다(보낸 뒤 지워져도 카드가 null이 될 뿐). 확인과 저장 사이에 장소 행이 실제로 지워지면 FK 위반을 `MessagePersistenceAdapter`가 404 `PLACE_NOT_FOUND`로 바꿉니다(지금 장소 삭제는 soft delete라 드묾).
+- **응답:** 메시지 SQL이 `places`를 LEFT JOIN해 `SharedPlace`를 싣고, `MessageAttachmentResponse`가 `{ type: "PLACE", place: PlaceDto | null }`로 바꿉니다. 메시지 목록 API와 실시간 `MESSAGE_CREATED`가 같은 형식을 씁니다(out-adapter `DmEventPayload`가 in-adapter의 이 클래스를 일부러 공유함. 클래스 주석에 기록). JOIN 조건은 `deleted_at IS NULL AND visibility = 'PUBLIC'`이고, 보는 사람에 따라 다르게 하지 않습니다(대화방 모두에게 같은 카드).
+- **남은 것:** 게시물 공유 첨부. 장소 검색(`GET /places/search`, 카카오 프록시)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
 
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -1557,7 +1567,7 @@ conversation/
     │   ├── DmStompController.java          # @MessageMapping("/dm.send" · "/dm.read"). 업무 오류를 StompRequestException(+ clientMessageId)으로 바꿔 던짐
     │   └── payload/                        # SendMessagePayload, ReadPayload (문자열 ID → 내부 id, 첨부는 아직 거절)
     ├── out/persistence/                    # ConversationPersistenceAdapter(1:1은 INSERT … ON CONFLICT), MessagePersistenceAdapter
-    │   └── query/ConversationQueryAdapter.java  # 목록 · 상세 · 내역 · 안 읽은 수 SQL (users는 JOIN으로 읽기만)
+    │   └── query/ConversationQueryAdapter.java  # 목록 · 상세 · 내역 · 안 읽은 수 SQL (users · places는 JOIN으로 읽기만)
     └── out/websocket/
         ├── StompMessagePushAdapter.java    # 커밋 후(TransactionSynchronization) sendLocal(보낸 사람) + publish(참여자). 받는 사람마다 isMine
         └── payload/DmEventPayload.java     # {type, data}: MESSAGE_CREATED · READ_UPDATED
