@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.time.OffsetDateTime;
 
 /**
- * user_settings 테이블 JPA 엔티티 (V36). 1:1 테이블로 PK = FK (user_id).
+ * user_settings 테이블 JPA 엔티티 (V37). 1:1 테이블로 PK = FK (user_id).
  * 읽기 전용으로 쓰고, 저장은 동시 요청에도 안전한 native upsert({@code UserSettingsJpaRepository.upsertNotificationSettings})로 합니다.
  * 지도 공개 범위 컬럼은 보류(common_blueprint 7장)라 아직 두지 않습니다.
  */

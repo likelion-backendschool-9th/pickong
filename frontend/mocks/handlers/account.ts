@@ -82,7 +82,7 @@ const agreementList = () =>
     ...agreements[type],
   }));
 
-/** 푸시 알림 설정 (백엔드 V36 기본값과 같음). 마케팅 수신은 여기에 없고 약관 동의(agreements.MARKETING)가 기준입니다 */
+/** 푸시 알림 설정 (백엔드 V37 기본값과 같음). 마케팅 수신은 여기에 없고 약관 동의(agreements.MARKETING)가 기준입니다 */
 const notificationSettings = {
   pushEnabled: true,
   items: { like: true, comment: true, follow: true, message: true, planReminder: true },

@@ -14,6 +14,6 @@ public record NotificationSettings(
         boolean message,
         boolean planReminder) {
 
-    /** 한 번도 저장하지 않은 회원의 설정: 모두 켬. V36 컬럼 기본값과 같습니다 */
+    /** 한 번도 저장하지 않은 회원의 설정: 모두 켬. V37 컬럼 기본값과 같습니다 */
     public static final NotificationSettings DEFAULT = new NotificationSettings(true, true, true, true, true, true);
 }
