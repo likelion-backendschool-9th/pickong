@@ -6,6 +6,9 @@ import com.pickong.conversation.domain.vo.AttachmentType;
 
 /**
  * 프론트 MessageAttachmentDto (common 5.9). 메시지 목록 API와 실시간 MESSAGE_CREATED가 같은 형식을 씁니다.
+ * <p><b>STOMP 이벤트와 공유함:</b> out-adapter인 {@code adapter/out/websocket/payload/DmEventPayload}도 이 클래스를 씁니다.
+ * 프론트는 내역과 실시간 첨부를 같은 타입(MessageAttachmentDto)으로 읽으므로 두 형식이 갈라지면 안 됩니다.
+ * 그래서 이 클래스를 바꾸면 실시간 이벤트도 함께 바뀌는 것이 의도입니다.
  * <ul>
  *   <li>사진 {@code {type: "IMAGE", url}}: 바뀌지 않는 우리 API 주소, 열면 서명된 저장소 주소로 302 (common 5.10)</li>
  *   <li>장소 {@code {type: "PLACE", place: PlaceDto | null}}: 지워졌거나 공개가 아닌 장소는 null ('찾을 수 없는 장소')</li>
