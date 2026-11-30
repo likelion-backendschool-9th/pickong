@@ -1,6 +1,7 @@
 package com.pickong.social.adapter.out.persistence.repository;
 
 import com.pickong.social.adapter.out.persistence.entity.UserBlockJpaEntity;
+import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -30,4 +31,12 @@ public interface UserBlockJpaRepository extends JpaRepository<UserBlockJpaEntity
             WHERE (b.blockerId = :a AND b.blockedId = :b) OR (b.blockerId = :b AND b.blockedId = :a)
             """)
     boolean existsEitherWay(@Param("a") Long a, @Param("b") Long b);
+
+    /** userId가 차단했거나 userId를 차단한 회원 id (상대 쪽 id만, 중복 없이) */
+    @Query("""
+            SELECT DISTINCT CASE WHEN b.blockerId = :userId THEN b.blockedId ELSE b.blockerId END
+            FROM UserBlockJpaEntity b
+            WHERE b.blockerId = :userId OR b.blockedId = :userId
+            """)
+    List<Long> findBlockedUserIdsEitherWay(@Param("userId") Long userId);
 }

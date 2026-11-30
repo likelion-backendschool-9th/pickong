@@ -24,6 +24,13 @@ public interface RelationQueryUseCase {
      */
     boolean isBlockedEitherWay(Long userA, Long userB);
 
+    /**
+     * 나와 차단 사이인 회원 id (내가 차단했거나 나를 차단한 사람). 목록에서 그 사람들의 글 · 댓글을 뺄 때 씀
+     * 팔로잉 탭의 getFollowingIds처럼 feed가 user_blocks를 직접 읽지 않고 이 목록을 받아 조건에 넣음 (blueprint 6.1)
+     * userId가 null(비로그인)이면 빈 목록
+     */
+    List<Long> blockedUserIds(Long userId);
+
     /** 내가 차단한 회원 목록 (최근 차단순). cursor는 이전 페이지의 nextCursor */
     BlockedUserPage myBlocks(Long userId, Long cursor, int limit);
 }

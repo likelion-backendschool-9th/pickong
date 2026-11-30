@@ -81,7 +81,7 @@ class CommentServiceTest {
         given(feedRepository.findById(10L)).willReturn(sampleFeed());
         // given: 댓글 2개 반환 (hasNext = false)
         // 정렬을 정하지 않으면 오래된순 (#225)
-        given(commentRepository.findByFeedId(10L, null, 11, null, false, CommentSort.OLDEST))
+        given(commentRepository.findByFeedId(10L, null, 11, null, false, CommentSort.OLDEST, List.of()))
                 .willReturn(List.of(sampleComment(), sampleComment()));
 
         // when

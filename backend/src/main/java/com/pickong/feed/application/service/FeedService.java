@@ -72,8 +72,10 @@ public class FeedService implements FeedUseCase {
     @Transactional(readOnly = true)
     public FeedPage getRecommendedFeeds(Long userId, Long cursor, int limit) {
         // 추천 탭은 처음 보는 사람의 글을 발견하는 곳이라 다른 사람의 PUBLIC만 (팔로워 공개 글은 팔로잉 탭에서만 보임)
+        // 차단 사이인 회원(양방향)의 글은 뺌. 요청마다 새로 받아서 차단 · 해제가 바로 반영됨
         // limit+1개 조회해서 hasNext 판별
-        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, cursor, limit + 1);
+        List<Long> blocked = relationQueryUseCase.blockedUserIds(userId);
+        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, blocked, cursor, limit + 1);
         return toPage(feeds, limit);
     }
 
@@ -83,7 +85,11 @@ public class FeedService implements FeedUseCase {
         // 1. 팔로우 목록은 social in-port로 받음 (follows 테이블을 feed가 직접 읽지 않음, blueprint 6.1)
         // → 2. 내 글 전부 + 팔로우한 사람의 PUBLIC, FOLLOWERS를 최신순으로
         // 요청마다 새로 받아서 팔로우를 끊으면 다음 요청부터 바로 빠짐
-        List<Long> followeeIds = relationQueryUseCase.getFollowingIds(userId);
+        // 차단하면 팔로우가 끊기지만(#179), 혹시 팔로우가 남아 있어도 차단 사이인 회원은 팔로우 목록에서 빼서 글이 안 보이게 함
+        Set<Long> blocked = Set.copyOf(relationQueryUseCase.blockedUserIds(userId));
+        List<Long> followeeIds = relationQueryUseCase.getFollowingIds(userId).stream()
+                .filter(id -> !blocked.contains(id))
+                .toList();
         List<Feed> feeds = feedRepository.findFollowingFeeds(userId, followeeIds, cursor, limit + 1);
         return toPage(feeds, limit);
     }

@@ -71,6 +71,11 @@ public class JpaRelationAdapter implements RelationRepository {
         return userBlockJpaRepository.existsEitherWay(userA, userB);
     }
 
+    @Override
+    public List<Long> findBlockedUserIdsEitherWay(Long userId) {
+        return userBlockJpaRepository.findBlockedUserIdsEitherWay(userId);
+    }
+
     /**
      * PostgreSQL 트랜잭션 잠금(pg_advisory_xact_lock)으로 두 회원 쌍을 잠금. 커밋 · 롤백 때 자동으로 풀림
      * 1. 작은 id → 큰 id 순서로 키를 만들어 (A, B)와 (B, A)가 같은 잠금이 됨 → 잠금이 하나뿐이라 교착이 없음
