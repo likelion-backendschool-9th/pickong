@@ -100,6 +100,21 @@ class PlaceControllerTest {
     }
 
     @Test
+    @DisplayName("system으로 출처를 거르는 조건을 전달한다")
+    void system() throws Exception {
+        given(places.findInBounds(new PlaceMapQuery(126.0, 37.0, 127.0, 38.0, null, true))).willReturn(List.of(item()));
+        PlaceMapQuery withoutSystem = new PlaceMapQuery(126.0, 37.0, 127.0, 38.0, null, false);
+        given(places.findMap(withoutSystem)).willReturn(new PlaceMapResult(List.of(), List.of()));
+
+        mockMvc.perform(get("/places").param("bbox", "126,37,127,38").param("cluster", "false").param("system", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.places[0].id").value(PUBLIC_ID.toString()));
+        mockMvc.perform(get("/places").param("bbox", "126,37,127,38").param("system", "false"))
+                .andExpect(status().isOk());
+        verify(places).findMap(withoutSystem);
+    }
+
+    @Test
     @DisplayName("bbox에 NaN이나 Infinity가 있으면 400")
     void notFiniteBounds() throws Exception {
         for (String bbox : List.of("NaN,37,127,38", "126,37,Infinity,38")) {
