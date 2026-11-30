@@ -829,7 +829,7 @@ export async function getFeed(id: Id): Promise<Feed> {
   - 조합: 업로드 함수는 대화방 화면이 `useSendMessage(id, uploadImage)`로 넘깁니다. `entities/conversation`은 `entities/media`의 API 함수를 부르지 않습니다(5장 ※2).
   - 개발 연결: 피드 연동(#227)으로 `/api/v1/media/:path*`가 `BACKEND_PATHS`에 들어가, `BACKEND_URL` 모드에서는 채팅 사진도 실제 백엔드로 올립니다. 백엔드에 채팅 버킷(`R2_MESSAGE_BUCKET`)이 없으면 채팅 사진 업로드만 503입니다. mock만으로는 끝까지 동작합니다.
   - 표시: 서버가 주는 `attachment.url`은 우리 API 주소(`/api/v1/…/image`, 302로 서명된 주소)라 **Next 이미지 최적화를 끕니다**(`Photo`가 `/api/` 주소는 `unoptimized`). 최적화 서버는 쿠키 없이 가져와 401이 납니다. 확정된 말풍선은 임시 주소를 해제하고 서버 주소로 바꿉니다.
-- **장소 보내기 (#236, common 5.11):** + 버튼의 장소 고르기(검색 · 저장한 장소)에서 고른 장소를 `attachment: { type: "PLACE", placeId }`로 보냅니다. 업로드가 없어 바로 보내고, 글과 함께 보낼 수 있습니다. 카드는 서버가 주는 지금 장소 정보이고, `place: null`이면 "찾을 수 없는 장소"입니다.
+- **장소 보내기 (#236, common 5.12):** + 버튼의 장소 고르기(검색 · 저장한 장소)에서 고른 장소를 `attachment: { type: "PLACE", placeId }`로 보냅니다. 업로드가 없어 바로 보내고, 글과 함께 보낼 수 있습니다. 카드는 서버가 주는 지금 장소 정보이고, `place: null`이면 "찾을 수 없는 장소"입니다.
   - 개발 연결: 장소 고르기 화면의 **저장한 장소**(`GET /saved-places`)는 백엔드에 구현돼 있지만 아직 `BACKEND_PATHS`에 없고, **장소 검색**(`GET /places/search`, 카카오)은 백엔드에 없습니다. 그래서 `BACKEND_URL` 모드에서 고르는 장소는 mock id(`p-momo` 등)이고, 실제 백엔드는 장소 공개 id(UUID)만 받으므로 400 `INVALID_INPUT`이 납니다. 저장 장소 경로를 `BACKEND_PATHS`에 넣으면 저장한 장소로는 끝까지 동작합니다. mock만으로는 끝까지 동작합니다.
 - **mock 결정 (2026-11-28):** mock 서버에 의존성 없는 최소 WebSocket · STOMP(`mocks/realtime.ts`, `ws://localhost:4000/api/v1/ws`)를 넣어 mock과 백엔드가 같은 코드로 동작합니다. `USE_MOCK` 같은 분기는 없고 주소(`NEXT_PUBLIC_WS_URL`)만 바꿉니다(8.6). mock의 보내기 규칙 · 오류 코드 · 중복 처리도 백엔드와 같습니다.
 
