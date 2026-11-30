@@ -294,6 +294,17 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST · DELETE | `/users/{username}/block` | `RelationCommandUseCase.block / unblock` |
 | GET | `/me/blocks` | `RelationQueryUseCase.myBlocks` |
 
+> **차단 (#179, V33 `user_blocks`)**
+> - 기록은 한 방향(blocker → blocked)이지만 **효과는 양방향**입니다. 둘 중 누가 차단했든 `relationOf`가 `ViewerRelation.BLOCKED`를 돌려주고, `Visibility.allows(BLOCKED)`는 공개 범위와 상관없이 false입니다. 그래서 `relationOf` → `ensureReadable`을 거치는 게시물 상세 · 좋아요 · 북마크 · 댓글 달기 · 댓글 보기는 모두 404입니다(본인 글은 OWNER가 먼저라 그대로 보임).
+> - 차단: 201. 자기 자신 400 `CANNOT_BLOCK_SELF`, 없는 회원 404 `USER_NOT_FOUND`, 이미 차단 409 `ALREADY_BLOCKED`("이미 차단된 회원입니다"). 동시에 두 번 와도 `INSERT … ON CONFLICT DO NOTHING`으로 1행만 남고 나머지는 409입니다. 같은 트랜잭션에서 **서로의 팔로우를 모두 끊고** 끊은 관계마다 팔로워 · 팔로잉 수를 줄입니다.
+> - 해제: 204. 내 차단만 풀 수 있고(상대가 나를 차단한 것은 못 풂), 없으면 404 `BLOCK_NOT_FOUND`. 끊었던 팔로우는 되살리지 않습니다.
+> - 차단한 사이의 팔로우: 내가 차단했으면 409 `CANNOT_FOLLOW_BLOCKED`, 상대가 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`.
+> - `GET /me/blocks?limit=1~50&cursor=`: 최근 차단순 커서 페이지(`{users, nextCursor, hasNext}`, cursor = 차단 행 id). 회원 정보는 `query/BlockListQueryAdapter`가 `users`를 JOIN해 읽고(6.1), 공개 id · 아이디 · 표시 이름(없으면 아이디) · 프로필 사진 · 차단 시각만 내보냅니다. 탈퇴한 회원도 풀 수 있게 남깁니다.
+> - 다른 모듈은 공개 범위 없이 차단만 볼 때 `RelationQueryUseCase.isBlockedEitherWay`를 씁니다(DM 1:1 등).
+> - **동시 요청:** 팔로우 · 언팔로우 · 차단 · 해제는 시작할 때 두 회원 쌍 잠금(`RelationRepository.lockPair`, PostgreSQL `pg_advisory_xact_lock`)을 잡습니다. 잠금이 없으면 팔로우가 "차단 없음"을 확인한 직후 차단이 커밋되고, 그 뒤 팔로우가 저장돼 차단과 팔로우가 함께 남습니다(`BlockFollowConcurrencyIntegrationTest`로 재현 · 확인). 작은 id → 큰 id로 만든 키 하나라 (A, B)와 (B, A)가 같은 잠금이고 교착이 없습니다. `users` 행 잠금은 user 모듈 테이블이라 쓰지 않습니다.
+> - **비로그인:** 차단은 계정 기준이라 로그아웃한 상태에서 보는 전체 공개 글은 막지 못합니다(비로그인 열람을 허용하는 한 생기는 한계, 인스타그램도 같음).
+> - 아직 안 한 것: 목록(피드 두 탭 · 피드 지도 · 프로필 게시물 · 댓글 목록)에서 차단 상대 빼기, 저장 장소 출처 조건(`SourceVisibilitySql`), 프로필 응답의 차단 표시, DM 적용.
+
 ### terms
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
@@ -1875,7 +1886,7 @@ class ArchitectureTest {
 | 7 | `payments.status` · `refunds` 외 상태 값 목록, 결제 준비 만료 시각 없음 | 상태 값 확정 (APPROVING 포함 여부), READY 만료 처리 |
 | 8 | `collection_places` → `saved_places` FK 삭제 정책 | 앱에서 동기 이벤트로 먼저 정리 (6.4). DB는 `RESTRICT` 유지 |
 | 9 | `conversations.last_message_id` ↔ `messages.conversation_id` 상호 참조 | 메시지 저장 후 대화방 갱신 순서 고정 |
-| 10 | `follows`, `user_blocks` 자기 자신 금지가 주석에만 있음 | CHECK 제약. `follows`는 V20에서 `ck_follows_not_self`로 반영함. `user_blocks`는 테이블 마이그레이션이 아직 없음 |
+| 10 | `follows`, `user_blocks` 자기 자신 금지가 주석에만 있음 | CHECK 제약. `follows`는 V20 `ck_follows_not_self`, `user_blocks`는 V33 `ck_user_blocks_not_self`로 반영함 |
 
 ### 8.5 서로 충돌하는 규칙
 
