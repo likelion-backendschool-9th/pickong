@@ -853,7 +853,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
 - 진행 상태는 "사진 올리는 중 n/전체"로 보여 줍니다. 일부만 실패하면 성공한 사진의 `mediaId`를 기억해 두고, 다시 누르면 남은 사진만 올립니다(업로드 주소는 한 번만 쓸 수 있음).
 - 브라우저가 읽지 못하는 형식(예: Chrome의 HEIC)은 올리기 전에 안내합니다. HEIC 변환은 후속입니다.
-- 사진별 장소는 아직 보내지 않습니다. 백엔드 `placeIds`가 장소 공개 id를 받게 되면 연결합니다(#214).
+- 사진별 장소: 백엔드는 `photos: [{ mediaFileId, placeId }]`(장소 공개 id)를 받습니다(#214). 프론트는 장소 검색이 아직 mock이라 실제 장소 id를 보낼 수 없어서, 장소 검색 백엔드 연결 뒤 `photos`로 바꿉니다. 그전까지는 `mediaFileIds`(장소 없음)를 그대로 보냅니다.
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
 - 표시: `next/image` 허용 목록에 `*.r2.dev`(개발)와 `MEDIA_PUBLIC_HOST`(운영 커스텀 도메인)를 둡니다. 실제 R2로 올리려면 버킷 CORS에 프론트 출처 · `PUT` · `Content-Type` · `If-None-Match`를 허용해야 합니다.
 
