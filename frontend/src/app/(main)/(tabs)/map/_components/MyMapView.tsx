@@ -36,7 +36,7 @@ import {
   type MapCamera,
   type MapSessionState,
 } from "../../../_lib/mapSession";
-import { nearbyToShow } from "../_lib/nearbyToShow";
+import { nearbyToShow, showsSystemPlaces } from "../_lib/nearbyToShow";
 
 const POI = "poi:";
 
@@ -44,6 +44,7 @@ type FocusRequest = { key: string; position: LatLng; keepZoom?: boolean; bounds?
 
 /**
  * 내 지도 (지도 우선형): 주변 장소는 작은 점(많으면 숫자 원으로 묶음), 내가 저장한 곳은 초록 핀.
+ * 출처가 SYSTEM인 장소는 묶지 않고, 기본 줌(15) 이상일 때만 점으로 보여 줍니다.
  * ‘저장한 곳만 보기’를 켜면 주변 장소를 조회하지 않고 저장한 곳만 그립니다.
  * 세션 최초 진입 때만 GPS로 중심을 잡고, 이후 재진입은 마지막 카메라(중심·줌)를 복원합니다.
  * 장소를 누르면 지도가 그 핀으로 옮겨지고(카드에 가리지 않게), 아래에 작은 요약 카드가 뜹니다.
@@ -68,8 +69,6 @@ export function MyMapView({
 }) {
   const toast = useToast();
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
-  // 저장한 곳만 볼 때는 범위를 넘기지 않아 주변 장소를 조회하지 않습니다.
-  const { data: nearbyInBounds } = usePlacesInBounds(savedOnly ? null : bounds, category);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** 고른 주변 장소. 지도를 옮기거나 축소해 묶음에 들어가도 선택을 유지합니다. */
   const [pickedPoi, setPickedPoi] = useState<Place | null>(null);
@@ -92,6 +91,16 @@ export function MyMapView({
   /** 최초 GPS 실패 메시지. 있으면 지도 위에 재시도 UI를 띄웁니다. */
   const [gpsBootError, setGpsBootError] = useState<string | null>(null);
   const [gpsBootRetrying, setGpsBootRetrying] = useState(false);
+
+  // 저장한 곳만 볼 때는 범위를 넘기지 않아 주변 장소를 조회하지 않습니다.
+  // SYSTEM이 아닌 장소는 묶어서, SYSTEM 장소는 충분히 확대했을 때만 묶지 않고 따로 조회합니다.
+  const zoom = bootCamera?.zoom ?? DEFAULT_MAP_ZOOM;
+  const nearbyBounds = savedOnly ? null : bounds;
+  const { data: nearbyInBounds } = usePlacesInBounds(nearbyBounds, category, { system: false });
+  const { data: systemInBounds } = usePlacesInBounds(showsSystemPlaces(zoom) ? nearbyBounds : null, category, {
+    system: true,
+    cluster: false,
+  });
 
   const applyGpsPosition = (position: LatLng, focusKey: string) => {
     const camera: MapCamera = { center: position, zoom: DEFAULT_MAP_ZOOM };
@@ -167,8 +176,9 @@ export function MyMapView({
   }
 
   const nearby = useMemo(
-    () => nearbyToShow(nearbyInBounds, { savedOnly, savedPlaceIds, category, picked: pickedPoi, focus }),
-    [nearbyInBounds, savedOnly, savedPlaceIds, category, pickedPoi, focus],
+    () =>
+      nearbyToShow(nearbyInBounds, systemInBounds.places, { savedOnly, savedPlaceIds, category, picked: pickedPoi, focus }),
+    [nearbyInBounds, systemInBounds, savedOnly, savedPlaceIds, category, pickedPoi, focus],
   );
   const pois = nearby.places;
 
@@ -364,6 +374,7 @@ export function MyMapView({
       <PlaceClusterSheet
         cluster={openCluster}
         category={category}
+        system={false}
         onClose={() => setOpenCluster(null)}
         onSelect={selectFromCluster}
       />

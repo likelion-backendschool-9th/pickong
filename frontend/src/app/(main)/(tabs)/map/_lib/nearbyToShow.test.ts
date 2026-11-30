@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place, PlaceCluster, PlacesInBounds } from "@/entities/place";
-import { nearbyToShow, type NearbyOptions } from "./nearbyToShow";
+import { nearbyToShow, showsSystemPlaces, SYSTEM_PLACE_MIN_ZOOM, type NearbyOptions } from "./nearbyToShow";
 
 const place = (id: string, category = "CAFE"): Place => ({ id, name: id, category }) as unknown as Place;
 
@@ -21,32 +21,54 @@ const ids = (result: PlacesInBounds) => result.places.map((p) => p.id);
 
 describe("nearbyToShow", () => {
   it("저장한 곳만 보기를 켜면 주변 장소와 묶음을 모두 뺀다", () => {
-    const result = nearbyToShow(nearby, options({ savedOnly: true, picked: place("a"), focus: place("x") }));
+    const result = nearbyToShow(nearby, [], options({ savedOnly: true, picked: place("a"), focus: place("x") }));
     expect(result.places).toEqual([]);
     expect(result.clusters).toEqual([]);
   });
 
   it("끄면 저장한 장소를 뺀 주변 장소와 묶음을 보여 준다", () => {
-    const result = nearbyToShow(nearby, options());
+    const result = nearbyToShow(nearby, [], options());
     expect(ids(result)).toEqual(["a", "b"]);
     expect(result.clusters).toEqual([cluster]);
   });
 
   it("카테고리를 고르면 그 카테고리의 주변 장소만", () => {
-    expect(ids(nearbyToShow(nearby, options({ category: "SHOP" })))).toEqual(["b"]);
+    expect(ids(nearbyToShow(nearby, [], options({ category: "SHOP" })))).toEqual(["b"]);
   });
 
   it("고른 주변 장소와 검색에서 고른 장소는 조회 결과에 없어도 남긴다", () => {
-    const result = nearbyToShow(nearby, options({ picked: place("p"), focus: place("f") }));
+    const result = nearbyToShow(nearby, [], options({ picked: place("p"), focus: place("f") }));
     expect(ids(result)).toEqual(["a", "b", "p", "f"]);
   });
 
   it("고른 장소가 이미 있거나 저장한 장소면 다시 넣지 않는다", () => {
-    expect(ids(nearbyToShow(nearby, options({ picked: place("a"), focus: place("saved") })))).toEqual(["a", "b"]);
+    expect(ids(nearbyToShow(nearby, [], options({ picked: place("a"), focus: place("saved") })))).toEqual(["a", "b"]);
+  });
+
+  it("SYSTEM 장소는 묶지 않은 점으로 함께 보여 주고, 저장 · 카테고리 조건을 똑같이 적용한다", () => {
+    const system = [place("s1"), place("s2", "SHOP"), place("saved")];
+    const result = nearbyToShow(nearby, system, options());
+    expect(ids(result)).toEqual(["a", "b", "s1", "s2"]);
+    expect(result.clusters).toEqual([cluster]);
+    expect(ids(nearbyToShow(nearby, system, options({ category: "SHOP" })))).toEqual(["b", "s2"]);
+    expect(nearbyToShow(nearby, system, options({ savedOnly: true })).places).toEqual([]);
+  });
+
+  it("고른 장소가 SYSTEM 장소에 있으면 다시 넣지 않는다", () => {
+    expect(ids(nearbyToShow(nearby, [place("s1")], options({ picked: place("s1") })))).toEqual(["a", "b", "s1"]);
   });
 
   it("조회 결과를 바꾸지 않는다", () => {
-    nearbyToShow(nearby, options({ picked: place("p") }));
+    nearbyToShow(nearby, [], options({ picked: place("p") }));
     expect(ids(nearby)).toEqual(["a", "b", "saved"]);
+  });
+});
+
+describe("showsSystemPlaces", () => {
+  it(`줌 ${SYSTEM_PLACE_MIN_ZOOM} 이상에서만 SYSTEM 장소를 그린다`, () => {
+    expect(showsSystemPlaces(SYSTEM_PLACE_MIN_ZOOM - 1)).toBe(false);
+    expect(showsSystemPlaces(SYSTEM_PLACE_MIN_ZOOM - 0.5)).toBe(false);
+    expect(showsSystemPlaces(SYSTEM_PLACE_MIN_ZOOM)).toBe(true);
+    expect(showsSystemPlaces(SYSTEM_PLACE_MIN_ZOOM + 3)).toBe(true);
   });
 });

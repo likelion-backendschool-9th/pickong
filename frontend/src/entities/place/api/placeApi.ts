@@ -29,9 +29,19 @@ export interface UpdateSavedPlacesInput {
   setCollectionIds?: string[];
 }
 
-const boundsQuery = (b: LatLngBounds, category: PlaceCategory | null) => ({
+/**
+ * 지도 범위 조회 조건.
+ * system: true면 출처가 SYSTEM인 장소만, false면 SYSTEM이 아닌 장소만. 없으면 전체
+ */
+export interface PlaceBoundsFilter {
+  category: PlaceCategory | null;
+  system?: boolean;
+}
+
+const boundsQuery = (b: LatLngBounds, { category, system }: PlaceBoundsFilter) => ({
   bbox: [b.west, b.south, b.east, b.north].join(","),
   ...(category && { category }),
+  ...(system !== undefined && { system: String(system) }),
 });
 
 export const placeApi = {
@@ -39,12 +49,12 @@ export const placeApi = {
     (await http.get<PlaceDto[]>("/places/search", { query: { q }, signal })).map(toPlace),
   detail: async (id: string) => toPlaceDetail(await http.get<PlaceDetailDto>(`/places/${id}`)),
   /** 지도 범위 안의 장소 (일반 지도처럼 주변 장소를 깔아 두는 용도). 많으면 서버가 묶어서 돌려줍니다. */
-  inBounds: async (b: LatLngBounds, category: PlaceCategory | null, signal?: AbortSignal): Promise<PlacesInBounds> =>
-    toPlacesInBounds(await http.get<PlacesInBoundsDto>("/places", { query: boundsQuery(b, category), signal })),
+  inBounds: async (b: LatLngBounds, filter: PlaceBoundsFilter, signal?: AbortSignal): Promise<PlacesInBounds> =>
+    toPlacesInBounds(await http.get<PlacesInBoundsDto>("/places", { query: boundsQuery(b, filter), signal })),
   /** 지도 범위 안의 장소 목록. 묶지 않습니다 (한 묶음에 든 장소를 보여 주는 용도) */
-  listInBounds: async (b: LatLngBounds, category: PlaceCategory | null, signal?: AbortSignal): Promise<Place[]> =>
+  listInBounds: async (b: LatLngBounds, filter: PlaceBoundsFilter, signal?: AbortSignal): Promise<Place[]> =>
     toPlacesInBounds(
-      await http.get<PlacesInBoundsDto>("/places", { query: { ...boundsQuery(b, category), cluster: "false" }, signal }),
+      await http.get<PlacesInBoundsDto>("/places", { query: { ...boundsQuery(b, filter), cluster: "false" }, signal }),
     ).places,
   createCustom: async (input: CreateCustomPlaceInput) => toPlace(await http.post<PlaceDto>("/places", input)),
 };

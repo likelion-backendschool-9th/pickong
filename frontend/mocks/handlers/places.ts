@@ -69,6 +69,7 @@ export const placeRoutes: Route[] = [
      * 지도 범위 안의 장소 (일반 지도처럼 주변 장소 표시용). bbox=서,남,동,북 · category(선택)
      * 좌표가 많으면 백엔드처럼 격자로 묶어 clusters로 돌려줍니다 (mocks/lib/placeMap.ts).
      * cluster=false면 묶지 않은 목록(이름순 최대 500곳)을 places로만 돌려줍니다.
+     * system=true면 출처가 SYSTEM인 장소만, false면 SYSTEM이 아닌 장소만 (mock에서는 직접 등록하지 않은 장소를 SYSTEM으로 봅니다).
      */
     method: "GET",
     path: "/api/v1/places",
@@ -78,9 +79,11 @@ export const placeRoutes: Route[] = [
       if (south > north || west > east) throw new HttpError(400, "BAD_BBOX", "지도 범위를 확인해 주세요.");
       const bounds = { west, south, east, north };
       const category = query.get("category");
+      const system = query.get("system");
       const inView = db.places
         .filter((p) => inBounds(p, bounds))
         .filter((p) => !category || p.category === category)
+        .filter((p) => system === null || (system === "true") === !p.isCustom)
         .filter((p) => canView(p.ownerId ?? "", p.visibility));
       if (query.get("cluster") === "false") return { places: listPlaces(inView).map(placeDto), clusters: [] };
       const { places, clusters } = clusterPlaces(inView, bounds);
