@@ -98,7 +98,7 @@ class AdminMediaOwnershipMigrationTest {
         var placesBefore = jdbc.queryForList("SELECT id, image_media_id FROM places ORDER BY id");
         var photosBefore = jdbc.queryForList("SELECT * FROM feed_photos");
 
-        // 검증 대상은 관리자 미디어 마이그레이션(V29~V31)입니다. 뒤에 마이그레이션이 늘어나도 개수가 바뀌지 않도록 V31에서 멈춥니다.
+        // 이 테스트는 V29~V31(관리자 미디어 소유)의 업그레이드만 봄. 뒤에 생기는 마이그레이션 수에 흔들리지 않게 V31까지만 올림
         var flyway = flyway().target("31").load();
         assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
         flyway.validate();

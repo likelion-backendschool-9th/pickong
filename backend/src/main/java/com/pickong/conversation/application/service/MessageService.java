@@ -15,6 +15,7 @@ import com.pickong.conversation.domain.ConversationErrorCode;
 import com.pickong.conversation.domain.model.Conversation;
 import com.pickong.conversation.domain.model.ConversationMember;
 import com.pickong.conversation.domain.model.Message;
+import com.pickong.conversation.domain.vo.MessageAttachment;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -49,7 +50,7 @@ public class MessageService implements MessageUseCase {
     }
 
     /**
-     * 본문 확인(domain) → 대화방 행 잠금 → 시각 정하기 → 참여 확인 → 같은 clientMessageId 확인 → 사진 확인
+     * 본문 확인(domain) → 대화방 행 잠금 → 시각 정하기 → 참여 확인 → 같은 clientMessageId 확인 → 첨부 확인(사진 · 장소)
      * → (1:1) 나간 상대 다시 참여 → 저장 · 대화방 시각 갱신 · 보낸 사람 읽음 위치 → 커밋 후 전달.
      * <p>잠금 덕분에 같은 대화방의 메시지는 id 순서대로 커밋되고, 같은 clientMessageId 두 개가 동시에 와도 하나만 저장됩니다.
      * 시각을 잠근 뒤에 정해서 id가 큰 메시지가 시각이 더 이르지 않게 합니다. 다시 참여 · 나가기도 같은 잠금을 거치므로,
@@ -57,7 +58,7 @@ public class MessageService implements MessageUseCase {
      */
     @Override
     public void send(SendMessageCommand command) {
-        Message.validateBody(command.text(), command.imageMediaId() != null);
+        Message.validateBody(command.text(), command.hasAttachment());
 
         Conversation conversation = conversations.findByIdForUpdate(command.conversationId())
                 .orElseThrow(() -> new BusinessException(ConversationErrorCode.CONVERSATION_NOT_FOUND));
@@ -74,16 +75,14 @@ public class MessageService implements MessageUseCase {
             return;
         }
 
-        // 다시 보내기는 위에서 끝나므로, 여기 오는 사진은 처음 보내는 것 (이미 다른 메시지에 있으면 409)
-        if (command.imageMediaId() != null) {
-            ensureImageAttachable(command.senderId(), command.imageMediaId());
-        }
+        // 다시 보내기는 위에서 끝나므로, 여기 오는 첨부는 처음 보내는 것 (사진이 이미 다른 메시지에 있으면 409)
+        MessageAttachment attachment = attachment(command);
 
         for (ConversationMember left : conversation.membersToRejoinOnNewMessage()) {
             conversations.rejoin(left.getId(), now);
         }
         long id = messages.save(Message.write(command.conversationId(), command.senderId(), command.clientMessageId(),
-                command.text(), command.imageMediaId(), now));
+                command.text(), attachment, now));
         conversations.touch(conversation.getId(), now);
         conversations.advanceLastRead(sender.getId(), id);
 
@@ -116,6 +115,19 @@ public class MessageService implements MessageUseCase {
             queries.findUserPublicId(userId).ifPresent(publicId -> push.pushRead(conversation.activeMemberIds(),
                     new ReadReceipt(conversationId, publicId, readTo)));
         }
+    }
+
+    /** 첨부를 확인하고 내부 id로 바꿉니다. 없으면 null */
+    private MessageAttachment attachment(SendMessageCommand command) {
+        if (command.imageMediaId() != null) {
+            ensureImageAttachable(command.senderId(), command.imageMediaId());
+            return MessageAttachment.image(command.imageMediaId());
+        }
+        if (command.placeId() != null) {
+            return MessageAttachment.place(queries.findShareablePlaceId(command.placeId())
+                    .orElseThrow(() -> new BusinessException(ConversationErrorCode.PLACE_NOT_FOUND)));
+        }
+        return null;
     }
 
     /**

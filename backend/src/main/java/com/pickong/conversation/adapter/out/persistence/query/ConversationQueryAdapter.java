@@ -6,6 +6,7 @@ import com.pickong.conversation.application.dto.GroupMemberResult;
 import com.pickong.conversation.application.dto.MessageResult;
 import com.pickong.conversation.application.dto.ReadPosition;
 import com.pickong.conversation.application.dto.SentMessage;
+import com.pickong.conversation.application.dto.SharedPlace;
 import com.pickong.conversation.application.port.out.ConversationQueryPort;
 import com.pickong.conversation.domain.vo.AttachmentType;
 import com.pickong.conversation.domain.vo.ConversationType;
@@ -27,8 +28,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 대화 목록 · 상세 · 메시지 내역 · 안 읽은 수를 읽습니다. 상대 · 참여자 · 보낸 사람은 users를 읽기만 하고,
- * user 모듈의 저장소와 엔티티는 주입하지 않습니다 (blueprint 6.1 조회용 JOIN 예외).
+ * 대화 목록 · 상세 · 메시지 내역 · 안 읽은 수를 읽습니다. 상대 · 참여자 · 보낸 사람은 users(user), 장소 첨부 카드는
+ * places(place)를 읽기만 하고, 다른 모듈의 저장소와 엔티티는 주입하지 않습니다 (blueprint 6.1 조회용 JOIN 예외).
  * <p>
  * "볼 수 있는 메시지" = 지우지 않았고(deleted_at IS NULL), 1:1이면 내 참여 시각(joined_at) 이후(그룹은 처음부터).
  * 안 읽은 메시지 = 그중 다른 사람이 보낸 글(TEXT, 안내 메시지 제외)이고 내 마지막 읽은 메시지보다 뒤에 있는 것.
@@ -39,12 +40,26 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
     /** 1:1은 참여 시각 이후, 그룹은 처음부터 (메시지 별칭 m 기준) */
     private static final String VISIBLE = "m.deleted_at IS NULL AND (c.type = 'GROUP' OR m.created_at >= me.joined_at)";
 
+    /**
+     * 장소 첨부 카드로 보여 줄 장소: 지워지지 않은 공개 장소만 (#236). 대화방 모두에게 같은 카드가 보이도록 보는 사람에 따라
+     * 다르게 하지 않습니다(비공개로 바뀐 자기 장소도 '찾을 수 없는 장소'). 장소가 지워지면 attachment_place_id가 null(SET NULL)
+     */
+    private static final String SHAREABLE_PLACE = "%1$s.deleted_at IS NULL AND %1$s.visibility = 'PUBLIC'";
+
+    /** 장소 카드 컬럼 (별칭 p_). LEFT JOIN places 뒤에 씁니다 */
+    private static final String PLACE_COLUMNS = """
+            %1$s.public_id AS p_public_id, %1$s.name AS p_name, %1$s.address AS p_address, %1$s.region AS p_region,
+                   ST_Y(%1$s.location::geometry) AS p_lat, ST_X(%1$s.location::geometry) AS p_lng,
+                   %1$s.category AS p_category, %1$s.source_type AS p_source_type, %1$s.visibility AS p_visibility,
+                   %1$s.description AS p_description, %1$s.image_url AS p_image""";
+
     /** 참여 중인 대화방 + 마지막 메시지 + 안 읽은 수. 참여자는 따로 읽어 붙입니다. 뒤에 조건과 정렬을 붙여 씁니다. */
     private static final String SELECT_SUMMARY = """
             SELECT c.id, c.type, c.title, c.created_at AS conversation_created_at, me.joined_at, me.muted,
                    lm.id AS m_id, lm.sender_id AS m_sender_id, lm.type AS m_type, lm.content AS m_content,
                    CAST(lm.system_payload AS TEXT) AS m_system, lm.created_at AS m_created_at,
                    lm.attachment_type AS m_attachment,
+                   %s,
                    ls.public_id AS s_public_id, ls.username AS s_username, ls.display_name AS s_name,
                    ls.profile_image_url AS s_image,
                    (SELECT count(*)
@@ -57,16 +72,18 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
               FROM conversation_members me
               JOIN conversations c ON c.id = me.conversation_id
               LEFT JOIN LATERAL (
-                   SELECT m.id, m.sender_id, m.type, m.content, m.system_payload, m.created_at, m.attachment_type
+                   SELECT m.id, m.sender_id, m.type, m.content, m.system_payload, m.created_at, m.attachment_type,
+                          m.attachment_place_id
                      FROM messages m
                     WHERE m.conversation_id = c.id
                       AND %s
                     ORDER BY m.id DESC
                     LIMIT 1) lm ON TRUE
               LEFT JOIN users ls ON ls.id = lm.sender_id
+              LEFT JOIN places lp ON lp.id = lm.attachment_place_id AND %s
              WHERE me.user_id = :userId
                AND me.left_at IS NULL
-            """.formatted(VISIBLE, VISIBLE);
+            """.formatted(PLACE_COLUMNS.formatted("lp"), VISIBLE, VISIBLE, SHAREABLE_PLACE.formatted("lp"));
 
     /** 대화방들의 참여자 (나간 사람 포함, 들어온 순). 1:1 상대는 나갔어도 보여 주고, 그룹은 참여 중인 사람만 씁니다. */
     private static final String SELECT_MEMBERS = """
@@ -95,11 +112,16 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             SELECT m.id AS m_id, m.conversation_id, m.sender_id AS m_sender_id, m.type AS m_type, m.content AS m_content,
                    CAST(m.system_payload AS TEXT) AS m_system, m.created_at AS m_created_at, m.client_message_id,
                    m.attachment_type AS m_attachment,
+                   %s,
                    s.public_id AS s_public_id, s.username AS s_username, s.display_name AS s_name,
                    s.profile_image_url AS s_image
               FROM messages m
               JOIN users s ON s.id = m.sender_id
-            """;
+              LEFT JOIN places mp ON mp.id = m.attachment_place_id AND %s
+            """.formatted(PLACE_COLUMNS.formatted("mp"), SHAREABLE_PLACE.formatted("mp"));
+
+    private static final String SHAREABLE_PLACE_ID = "SELECT p.id FROM places p WHERE p.public_id = :publicId AND "
+            + SHAREABLE_PLACE.formatted("p");
 
     private final NamedParameterJdbcTemplate jdbc;
     private final JsonMapper json;
@@ -157,6 +179,12 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                 .addValue("visibleFrom", visibleFrom)
                 .addValue("messageId", messageId);
         return jdbc.queryForList(sql, params, Long.class).stream().findFirst();
+    }
+
+    @Override
+    public Optional<Long> findShareablePlaceId(UUID placePublicId) {
+        return jdbc.queryForList(SHAREABLE_PLACE_ID, new MapSqlParameterSource("publicId", placePublicId), Long.class)
+                .stream().findFirst();
     }
 
     @Override
@@ -260,7 +288,19 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                 rs.getString("m_content"),
                 system == null ? null : json.readValue(system, SystemEvent.class),
                 rs.getObject("m_created_at", OffsetDateTime.class),
-                attachment == null ? null : AttachmentType.valueOf(attachment));
+                attachment == null ? null : AttachmentType.valueOf(attachment),
+                place(rs));
+    }
+
+    /** p_ 별칭 컬럼의 장소 카드. 장소 첨부가 아니거나 보여 줄 수 없는 장소(지움 · 비공개)면 null */
+    private static SharedPlace place(ResultSet rs) throws SQLException {
+        UUID publicId = rs.getObject("p_public_id", UUID.class);
+        if (publicId == null) {
+            return null;
+        }
+        return new SharedPlace(publicId, rs.getString("p_name"), rs.getString("p_address"), rs.getString("p_region"),
+                rs.getDouble("p_lat"), rs.getDouble("p_lng"), rs.getString("p_category"), rs.getString("p_source_type"),
+                rs.getString("p_visibility"), rs.getString("p_description"), rs.getString("p_image"));
     }
 
     private record Row(long id, ConversationType type, String title, MessageResult lastMessage, long unreadCount,

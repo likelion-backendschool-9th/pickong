@@ -30,13 +30,19 @@ const userSummary = (id: string) => {
   return { id: u.id, username: u.username, nickname: u.nickname, profileImageUrl: u.profileImageUrl };
 };
 
-/** 공유 카드: 볼 수 없는 게시물(비공개 등)은 post: null */
+/** 메시지에 붙일 · 보여 줄 수 있는 장소: 공개 장소만 (백엔드는 지워지지 않은 공개 장소, 대화방 모두에게 같은 카드) */
+const shareablePlace = (id: string) => {
+  const place = findPlace(id);
+  return place && place.visibility === "PUBLIC" ? place : null;
+};
+
+/** 공유 카드: 볼 수 없는 게시물(비공개 등) · 장소(비공개 · 사라짐)는 null */
 function attachmentDto(m: MessageRow) {
   if (!m.attachment) return null;
   // 바뀌지 않는 대화방 사진 주소 (열면 참여자 확인 뒤 저장소로 302, common 5.10)
   if (m.attachment.type === "IMAGE") return { type: "IMAGE" as const, url: `/api/v1/conversations/${m.conversationId}/messages/${m.id}/image` };
   if (m.attachment.type === "PLACE") {
-    const place = findPlace(m.attachment.refId);
+    const place = shareablePlace(m.attachment.refId);
     return { type: "PLACE" as const, place: place ? placeDto(place) : null };
   }
   const refId = m.attachment.refId;
@@ -134,15 +140,26 @@ function resolveUsernames(raw: unknown): string[] {
   return ids;
 }
 
-/** 첨부: 지금은 사진 { type: "IMAGE", mediaId }만. 장소 · 게시물은 400 ATTACHMENT_NOT_SUPPORTED */
-function imageMediaId(raw: unknown): number | null {
+type SendAttachment = { type: "IMAGE"; mediaId: number } | { type: "PLACE"; placeId: string };
+
+const invalid = () => new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+
+/** 첨부: 사진 { type: "IMAGE", mediaId } · 장소 { type: "PLACE", placeId }. 게시물은 400 ATTACHMENT_NOT_SUPPORTED */
+function sendAttachment(raw: unknown): SendAttachment | null {
   if (raw == null) return null;
-  const a = raw as { type?: unknown; mediaId?: unknown };
-  if (typeof a.type !== "string" || !a.type) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
-  if (a.type !== "IMAGE") throw new HttpError(400, "ATTACHMENT_NOT_SUPPORTED", "아직 장소나 게시물은 보낼 수 없어요.");
-  const id = Number(a.mediaId);
-  if (typeof a.mediaId !== "string" || !Number.isInteger(id) || id <= 0) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
-  return id;
+  const a = raw as { type?: unknown; mediaId?: unknown; placeId?: unknown };
+  if (typeof a.type !== "string" || !a.type) throw invalid();
+  if (a.type === "IMAGE") {
+    const id = Number(a.mediaId);
+    if (typeof a.mediaId !== "string" || !Number.isInteger(id) || id <= 0) throw invalid();
+    return { type: "IMAGE", mediaId: id };
+  }
+  // 백엔드는 장소 공개 id(UUID)만 받지만 mock 장소 id는 UUID가 아니라 빈 값만 막음
+  if (a.type === "PLACE") {
+    if (typeof a.placeId !== "string" || !a.placeId) throw invalid();
+    return { type: "PLACE", placeId: a.placeId };
+  }
+  throw new HttpError(400, "ATTACHMENT_NOT_SUPPORTED", "아직 게시물은 보낼 수 없어요.");
 }
 
 /**
@@ -152,9 +169,9 @@ function imageMediaId(raw: unknown): number | null {
 export function sendMessage(body: { conversationId?: unknown; clientMessageId?: unknown; text?: unknown; attachment?: unknown }) {
   const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
   if (!/^[0-9a-f-]{36}$/i.test(clientMessageId)) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
-  const imageId = imageMediaId(body.attachment);
+  const attachment = sendAttachment(body.attachment);
   const text = typeof body.text === "string" ? body.text : "";
-  if (!text.trim() && imageId === null) throw new HttpError(400, "EMPTY_MESSAGE", "메시지를 입력해 주세요.");
+  if (!text.trim() && attachment === null) throw new HttpError(400, "EMPTY_MESSAGE", "메시지를 입력해 주세요.");
   if ([...text].length > MAX_TEXT) throw new HttpError(400, "MESSAGE_TOO_LONG", "메시지는 2,000자까지 보낼 수 있어요.");
   const c = conversationOr404(String(body.conversationId ?? ""));
 
@@ -164,20 +181,29 @@ export function sendMessage(body: { conversationId?: unknown; clientMessageId?: 
     if (m.conversationId !== c.id) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
     return { message: m, created: false };
   }
-  // 다시 보내기는 위에서 끝나므로 여기 오는 사진은 처음 보내는 것
-  if (imageId !== null) {
+  // 다시 보내기는 위에서 끝나므로 여기 오는 첨부는 처음 보내는 것
+  if (attachment?.type === "IMAGE") {
+    const imageId = attachment.mediaId;
     ensureMessagePhoto(ME_ID, imageId);
     if (db.messages.some((x) => x.attachment?.type === "IMAGE" && x.attachment.mediaId === imageId)) {
       throw new HttpError(409, "MESSAGE_IMAGE_IN_USE", "이미 보낸 사진이에요. 사진을 새로 올려 주세요.");
     }
+  }
+  if (attachment?.type === "PLACE" && !shareablePlace(attachment.placeId)) {
+    throw new HttpError(404, "PLACE_NOT_FOUND", "장소를 찾을 수 없어요.");
   }
   const now = new Date().toISOString();
   const m: MessageRow = {
     id: String(++messageSeq),
     conversationId: c.id,
     senderId: ME_ID,
-    text: imageId !== null && !text.trim() ? "" : text,
-    attachment: imageId === null ? null : { type: "IMAGE", mediaId: imageId },
+    text: attachment !== null && !text.trim() ? "" : text,
+    attachment:
+      attachment === null
+        ? null
+        : attachment.type === "IMAGE"
+          ? { type: "IMAGE", mediaId: attachment.mediaId }
+          : { type: "PLACE", refId: attachment.placeId },
     createdAt: now,
   };
   db.messages.push(m);
