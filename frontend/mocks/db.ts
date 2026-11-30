@@ -40,6 +40,8 @@ export const db = {
   mapCategories: {} as Record<string, string[]>,
   /** 사용자별 저장 핀 색 (방문 상태 → 팔레트 키). 없으면 기본값 */
   savedPinColors: {} as Record<string, Record<string, string>>,
+  /** 사용자별 시스템 핀 색 (카테고리 → 팔레트 키). 없으면 기본값 */
+  systemPinColors: {} as Record<string, Record<string, string>>,
 };
 
 export { ME_ID };
