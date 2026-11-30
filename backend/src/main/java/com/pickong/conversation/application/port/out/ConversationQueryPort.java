@@ -38,6 +38,12 @@ public interface ConversationQueryPort {
      */
     Optional<Long> findImageMediaId(long conversationId, long messageId, OffsetDateTime visibleFrom);
 
+    /**
+     * 메시지에 붙일 수 있는 장소의 공개 id → 내부 id (#236). 지워지지 않은 공개 장소만.
+     * places는 place 모듈 테이블이라 조회 어댑터의 읽기 전용 SQL입니다 (blueprint 6.1)
+     */
+    Optional<Long> findShareablePlaceId(UUID placePublicId);
+
     /** 실시간으로 보낼 메시지 (보낸 사람 공개 id 포함) */
     Optional<SentMessage> findSentMessage(long messageId);
 

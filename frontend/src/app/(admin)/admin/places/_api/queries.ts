@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { placeKeys } from "@/entities/place";
 import { adminPlaceApi } from "./adminPlaceApi";
 import type { AdminPlaceCreateInput, AdminPlaceDetail, AdminPlaceSummary, AdminPlaceUpdateInput } from "../_lib/models";
 
@@ -9,7 +10,16 @@ export const adminPlaceKeys = {
   detail: (id: string) => [...adminPlaceKeys.all, "detail", id] as const,
 };
 
-export const useAdminPlaces = () => useQuery({ queryKey: adminPlaceKeys.list(), queryFn: () => adminPlaceApi.list() });
+export const useAdminPlaces = () => useQuery({ queryKey: adminPlaceKeys.list(), queryFn: ({ signal }) => adminPlaceApi.list(signal) });
+
+function invalidatePlaceReads(client: QueryClient) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: adminPlaceKeys.list() }),
+    client.invalidateQueries({ queryKey: placeKeys.bounds() }),
+    client.invalidateQueries({ queryKey: placeKeys.clusters() }),
+    client.invalidateQueries({ queryKey: placeKeys.details() }),
+  ]);
+}
 
 export function useAdminPlace(placeId: string, enabled = true) {
   return useQuery({
@@ -23,7 +33,10 @@ export function useCreateAdminPlace() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: AdminPlaceCreateInput) => adminPlaceApi.create(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: adminPlaceKeys.list() }),
+    onSuccess: (place) => {
+      qc.setQueryData<AdminPlaceDetail>(adminPlaceKeys.detail(place.id), place);
+      return invalidatePlaceReads(qc);
+    },
   });
 }
 
@@ -31,9 +44,10 @@ export function useUpdateAdminPlace() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...input }: AdminPlaceUpdateInput & { id: string }) => adminPlaceApi.update(id, input),
-    onSuccess: (place, variables) => {
+    onSuccess: async (place, variables) => {
+      await qc.cancelQueries({ queryKey: adminPlaceKeys.detail(variables.id) });
       qc.setQueryData<AdminPlaceDetail>(adminPlaceKeys.detail(variables.id), place);
-      return qc.invalidateQueries({ queryKey: adminPlaceKeys.list() });
+      return invalidatePlaceReads(qc);
     },
   });
 }
@@ -49,7 +63,7 @@ export function useDeleteAdminPlace() {
         if (!Array.isArray(current)) return current;
         return current.filter((place) => !place || typeof place !== "object" || place.id !== id);
       });
-      return qc.invalidateQueries({ queryKey: adminPlaceKeys.list() });
+      return invalidatePlaceReads(qc);
     },
   });
 }

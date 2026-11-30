@@ -159,6 +159,41 @@ describe("사진 보내기", () => {
     expect(thread(qc).items[0].status).toBe("failed");
   });
 
+  it("장소는 업로드 없이 장소 id로 글과 함께 보내고, 확인되면 서버의 장소 카드로 바뀜", async () => {
+    const id = crypto.randomUUID();
+    const place = {
+      id: "6f1c2a9e-0000-4000-8000-000000000001",
+      name: "대화 카페",
+      address: "서울 성동구",
+      region: "성수",
+      lat: 37.5,
+      lng: 127,
+      category: "CAFE",
+      isCustom: false,
+      visibility: "PUBLIC",
+      description: "",
+      imageUrl: null,
+      businessHours: null,
+    } as const;
+
+    const sent = sendMessage(qc, ROOM, { text: "여기 어때?", attachment: { type: "PLACE", placeId: place.id }, uploadImage }, id);
+    await flush();
+
+    expect(uploadImage).not.toHaveBeenCalled();
+    expect(realtime.published[0].body).toEqual({
+      conversationId: ROOM,
+      clientMessageId: id,
+      text: "여기 어때?",
+      attachment: { type: "PLACE", placeId: place.id },
+    });
+    handleEvent(qc, { type: "MESSAGE_CREATED", data: confirmed(id, { text: "여기 어때?", attachment: { type: "PLACE", place } }) });
+    await sent;
+    expect(thread(qc).items[0]).toMatchObject({
+      text: "여기 어때?",
+      attachment: { type: "PLACE", place: { id: place.id, name: "대화 카페", location: { lat: 37.5, lng: 127 } } },
+    });
+  });
+
   it("글만 보내면 업로드 없이 attachment null", async () => {
     const id = crypto.randomUUID();
 

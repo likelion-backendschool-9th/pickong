@@ -154,7 +154,7 @@ export function useConversationRealtime() {
 
 export interface SendInput {
   text: string;
-  /** 서버로 보내는 첨부. 사진은 고른 파일(보낼 때 줄이고 올림), 장소는 id (장소는 아직 ATTACHMENT_NOT_SUPPORTED) */
+  /** 서버로 보내는 첨부. 사진은 고른 파일(보낼 때 줄이고 올림), 장소는 장소 id(공개 id) */
   attachment?: OutgoingAttachment | null;
   /** 보내는 중 말풍선에 보여 줄 첨부 (사진은 브라우저 임시 주소) */
   preview?: MessageAttachment | null;

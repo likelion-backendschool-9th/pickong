@@ -1,6 +1,6 @@
 "use client";
 
-import { PlaceListItem, usePlacesInCluster, type Place, type PlaceCategory, type PlaceCluster } from "@/entities/place";
+import { PlaceListItem, usePlacesInCluster, type MapPlace, type PlaceCategory, type PlaceCluster } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
@@ -16,7 +16,7 @@ export function PlaceClusterSheet({
   cluster: PlaceCluster | null;
   category?: PlaceCategory | "ALL";
   onClose: () => void;
-  onSelect: (place: Place) => void;
+  onSelect: (place: MapPlace) => void;
 }) {
   const { data, isPending, isError, error } = usePlacesInCluster(cluster, category);
   const rest = cluster && data ? cluster.count - data.length : 0;

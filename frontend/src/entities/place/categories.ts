@@ -19,4 +19,4 @@ export const FILTER_CATEGORIES: PlaceCategory[] = ["CAFE", "RESTAURANT", "SHOP",
 /** 칩 편집에서 고를 수 있는 전체 카테고리 (장소의 종류 자체는 사용자가 바꾸지 않습니다) */
 export const ALL_CATEGORIES = Object.keys(CATEGORY_LABEL) as PlaceCategory[];
 
-export const categoryLabel = (c: PlaceCategory) => CATEGORY_LABEL[c] ?? "기타";
+export const categoryLabel = (c: string | null) => c && Object.hasOwn(CATEGORY_LABEL, c) ? CATEGORY_LABEL[c as PlaceCategory] : "기타";

@@ -1,6 +1,7 @@
 package com.pickong.feed.adapter.out.persistence.repository;
 
 import com.pickong.feed.adapter.out.persistence.entity.FeedJpaEntity;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -32,17 +33,20 @@ public interface FeedJpaRepository extends JpaRepository<FeedJpaEntity, Long> {
 
     List<FeedJpaEntity> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
-    // 추천 탭: 다른 사람의 PUBLIC 게시물 최신순 (내 글 제외, 삭제·숨김 제외, cursor 없으면 첫 페이지)
+    // 추천 탭: 다른 사람의 PUBLIC 게시물 최신순 (내 글 제외, 차단 사이인 회원 글 제외, 삭제·숨김 제외, cursor 없으면 첫 페이지)
     // viewerId가 null이면 제외할 사람 없이 PUBLIC 전체
+    // excludedUserIds는 서비스가 social in-port로 받아 넘김 (user_blocks를 직접 읽지 않음, blueprint 6.1). 비면 어댑터가 없는 id 하나를 넣음
     @Query("SELECT f FROM FeedJpaEntity f " +
            "WHERE f.visibility = 'PUBLIC' " +
            "AND (:viewerId IS NULL OR f.userId <> :viewerId) " +
+           "AND f.userId NOT IN :excludedUserIds " +
            "AND f.deletedAt IS NULL " +
            "AND f.hiddenAt IS NULL " +
            "AND (:cursor IS NULL OR f.id < :cursor) " +
            "ORDER BY f.id DESC")
     List<FeedJpaEntity> findRecommendedFeeds(
             @Param("viewerId") Long viewerId,
+            @Param("excludedUserIds") Collection<Long> excludedUserIds,
             @Param("cursor") Long cursor,
             Pageable pageable);
 

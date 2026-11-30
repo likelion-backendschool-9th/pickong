@@ -62,6 +62,7 @@ class DmStompIntegrationTest {
 
     private WebSocketStompClient client;
     private final List<Long> users = new ArrayList<>();
+    private final List<Long> places = new ArrayList<>();
     private final List<StompSession> sessions = new ArrayList<>();
 
     private long a;
@@ -87,6 +88,8 @@ class DmStompIntegrationTest {
             }
         });
         client.stop();
+        // 장소는 주인(회원)보다 먼저 지움. 장소를 붙인 메시지는 SET NULL이라 막지 않음
+        places.forEach(id -> jdbc.update("DELETE FROM places WHERE id = ?", id));
         users.forEach(id -> {
             // 사진을 붙인 메시지가 사진 기록을 RESTRICT로 붙잡고 있어 메시지 → 사진 순서로 지웁니다
             jdbc.update("DELETE FROM messages WHERE sender_id = ?", id);
@@ -162,10 +165,15 @@ class DmStompIntegrationTest {
         me.session.send("/app/dm.send", sendBody(conversation, UUID.randomUUID().toString(), "   "));
         assertThat(me.nextError()).containsEntry("code", "EMPTY_MESSAGE");
 
-        Map<String, Object> place = sendBody(conversation, UUID.randomUUID().toString(), "장소");
-        place.put("attachment", Map.of("type", "PLACE", "placeId", "p1"));
-        me.session.send("/app/dm.send", place);
+        Map<String, Object> post = sendBody(conversation, UUID.randomUUID().toString(), "게시물");
+        post.put("attachment", Map.of("type", "POST", "postId", "1"));
+        me.session.send("/app/dm.send", post);
         assertThat(me.nextError()).containsEntry("code", "ATTACHMENT_NOT_SUPPORTED");
+
+        Map<String, Object> badPlaceId = sendBody(conversation, UUID.randomUUID().toString(), "장소");
+        badPlaceId.put("attachment", Map.of("type", "PLACE", "placeId", "p1"));
+        me.session.send("/app/dm.send", badPlaceId);
+        assertThat(me.nextError()).containsEntry("code", "INVALID_INPUT");
 
         Map<String, Object> noMediaId = sendBody(conversation, UUID.randomUUID().toString(), "사진");
         noMediaId.put("attachment", Map.of("type", "IMAGE", "url", "https://img"));
@@ -228,6 +236,47 @@ class DmStompIntegrationTest {
         me.session.send("/app/dm.send", imageBody(conversation, UUID.randomUUID().toString(), "사진", partnersPhoto));
         assertThat(me.nextError()).containsEntry("status", 404).containsEntry("code", "MEDIA_NOT_FOUND");
 
+        assertThat(countMessages()).isZero();
+    }
+
+    @Test
+    @DisplayName("장소: 글과 함께 보내면 둘 다 저장되고, 모두 장소 카드(공개 id · 이름 · 좌표)가 붙은 메시지를 받는다")
+    void sendPlace() throws Exception {
+        long placeId = insertPlace("PUBLIC", null);
+        UUID publicId = placePublicId(placeId);
+        Client me = connect(a);
+        Client partner = connect(b);
+
+        me.session.send("/app/dm.send", placeBody(conversation, UUID.randomUUID().toString(), "여기 가 보자", publicId));
+
+        Map<String, Object> data = data(partner.nextEvent());
+        assertThat(data.get("text")).isEqualTo("여기 가 보자");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> attachment = (Map<String, Object>) data.get("attachment");
+        assertThat(attachment).containsEntry("type", "PLACE");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> place = (Map<String, Object>) attachment.get("place");
+        assertThat(place).containsEntry("id", publicId.toString()).containsEntry("name", "채팅 카페")
+                .containsEntry("category", "CAFE").containsEntry("isCustom", false).containsEntry("lat", 37.5)
+                .containsEntry("lng", 127.0);
+        assertThat(data(me.nextEvent()).get("attachment")).isEqualTo(attachment);
+        String id = (String) data.get("id");
+        assertThat(jdbc.queryForObject("SELECT attachment_place_id FROM messages WHERE id = ?", Long.class, Long.parseLong(id)))
+                .isEqualTo(placeId);
+    }
+
+    @Test
+    @DisplayName("장소 확인: 없는 장소 · 지운 장소 · 비공개 장소(내 것이어도)는 404 PLACE_NOT_FOUND, 저장 없음")
+    void placeRules() throws Exception {
+        long deleted = insertPlace("PUBLIC", null);
+        jdbc.update("UPDATE places SET deleted_at = now() WHERE id = ?", deleted);
+        long mine = insertPlace("PRIVATE", a);
+        Client me = connect(a);
+
+        for (UUID place : List.of(UUID.randomUUID(), placePublicId(deleted), placePublicId(mine))) {
+            me.session.send("/app/dm.send", placeBody(conversation, UUID.randomUUID().toString(), "여기", place));
+            assertThat(me.nextError()).containsEntry("status", 404).containsEntry("code", "PLACE_NOT_FOUND");
+        }
         assertThat(countMessages()).isZero();
     }
 
@@ -367,6 +416,27 @@ class DmStompIntegrationTest {
         Map<String, Object> body = sendBody(conversationId, clientMessageId, text);
         body.put("attachment", Map.of("type", "IMAGE", "mediaId", String.valueOf(mediaId)));
         return body;
+    }
+
+    private static Map<String, Object> placeBody(long conversationId, String clientMessageId, String text, UUID placeId) {
+        Map<String, Object> body = sendBody(conversationId, clientMessageId, text);
+        body.put("attachment", Map.of("type", "PLACE", "placeId", placeId.toString()));
+        return body;
+    }
+
+    /** 장소 (주인이 있으면 직접 등록한 장소). 테스트가 끝나면 지웁니다 */
+    private long insertPlace(String visibility, Long ownerId) {
+        long id = jdbc.queryForObject("""
+                INSERT INTO places (source_type, name, location, category, visibility, owner_id)
+                VALUES (?, '채팅 카페', ST_SetSRID(ST_MakePoint(127.0, 37.5), 4326)::geography, 'CAFE', ?, ?)
+                RETURNING id
+                """, Long.class, ownerId == null ? "SYSTEM" : "CUSTOM", visibility, ownerId);
+        places.add(id);
+        return id;
+    }
+
+    private UUID placePublicId(long placeId) {
+        return jdbc.queryForObject("SELECT public_id FROM places WHERE id = ?", UUID.class, placeId);
     }
 
     /** 업로드 확인까지 끝난 사진 기록 (purpose: FEED · MESSAGE) */
