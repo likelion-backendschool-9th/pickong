@@ -20,7 +20,7 @@ public class MessagePersistenceAdapter implements MessagePersistencePort {
     private static final String ATTACHMENT_MEDIA_UNIQUE = "uk_messages_attachment_media";
     /** 붙인 장소는 places에 있어야 함 (V34) */
     private static final String ATTACHMENT_PLACE_FK = "fk_messages_attachment_place";
-    /** 붙인 게시물은 feeds에 있어야 함 (V35). 작성자가 지우면 실제 삭제라 보내는 사이에 사라질 수 있음 */
+    /** 붙인 게시물은 feeds에 있어야 함 (V36). 작성자가 지우면 실제 삭제라 보내는 사이에 사라질 수 있음 */
     private static final String ATTACHMENT_FEED_FK = "fk_messages_attachment_feed";
 
     private final MessageJpaRepository messages;
