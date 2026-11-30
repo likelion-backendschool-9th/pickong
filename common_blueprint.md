@@ -401,11 +401,15 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - [껍데기] 지도 · 컬렉션 공개 범위 설정 (1차)
 - [껍데기] 카테고리 칩 편집: 보이기/숨기기 · 순서 바꾸기, 계정에 저장 (`GET/PUT /api/me/map-categories`). 카테고리는 장소의 종류라 이름 변경 · 새 카테고리 추가는 하지 않고, 나만의 분류는 컬렉션으로 거름
 - 카테고리별 핀 색상 · 아이콘 구분
-- [껍데기] 핀 색상 설정: 내 지도 오른쪽 위 설정 버튼 → 아래에서 올라오는 시트(커스텀 · 시스템 탭)
-  - 커스텀: 내가 저장한 장소의 핀 색을 방문 상태(`WANT_TO_GO` · `VISITED`)별로 팔레트에서 골라 계정에 저장 (`GET/PUT /api/me/pin-colors`)
-    - 요청 · 응답: `{ "saved": { "WANT_TO_GO": "LIME", "VISITED": "WHITE" } }`. 값은 팔레트 키(`LIME` · `WHITE` · `AMBER` · `FOREST` · `ROSE` · `VIOLET` · `NAVY` · `INK`)이고 저장 전에는 이 기본값을 돌려줌
-    - PUT은 두 상태를 함께 바꿈. 상태가 빠지거나, 모르는 상태 · 색이 있으면 400. 프론트는 모르는 색을 받으면 기본 색으로 보여 줌
-  - 시스템: 기본 제공 카테고리 핀 색을 바꾸는 설정. 아직 없음(같은 API에 `system` 키로 붙일 예정)
+- [껍데기] 핀 색상 설정: 내 지도 오른쪽 위 설정 버튼 → 아래에서 올라오는 시트(커스텀 · 시스템 탭). 계정에 저장 (`GET/PUT /api/me/pin-colors`)
+  - 커스텀: 내가 저장한 장소의 핀 색을 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트에서 고름 (`saved`)
+    - 팔레트 키: `LIME` · `WHITE` · `AMBER` · `FOREST` · `ROSE` · `VIOLET` · `NAVY` · `INK`. 기본값은 `WANT_TO_GO: LIME`, `VISITED: WHITE`
+  - 시스템: 기본 제공 장소(`source_type = SYSTEM`)의 카테고리 핀 색을 카테고리별로 카테고리 핀 팔레트에서 고름 (`system`)
+    - 팔레트 키: `ORANGE` · `BROWN` · `PINK` · `PURPLE` · `MAGENTA` · `TEAL` · `GREEN` · `INDIGO` · `SLATE` · `GRAY`. 기본값은 `place_category_mapping.md` 10.6
+  - GET 응답: `{ "saved": { "WANT_TO_GO": "LIME", "VISITED": "WHITE" }, "system": { "RESTAURANT": "ORANGE", "CAFE": "BROWN", …(모든 카테고리) } }`. 저장 전에는 기본값을 돌려줌
+  - PUT 요청: 바꿀 쪽만 보냄(`{ "saved": {…} }` 또는 `{ "system": {…} }`, 둘 다도 가능). 보낸 쪽은 키를 모두 채워야 함(`saved`는 두 상태, `system`은 모든 카테고리). 응답은 GET과 같은 전체 설정
+    - 400: 둘 다 없음, 키가 빠지거나 모르는 키 · 색이 있음
+  - 프론트는 모르는 색이나 빠진 값을 받으면 그 항목의 기본 색으로 보여 줌
 - 장소별 개인 메모 · 사진
 - 지도 화면 범위 기반 조회, 핀 클러스터링
 - 컬렉션 링크 공유
