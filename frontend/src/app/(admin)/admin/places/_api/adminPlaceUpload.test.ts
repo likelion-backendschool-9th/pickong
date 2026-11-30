@@ -1,10 +1,23 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { issueAdminPlaceMedia, resetAdminPlaceMedia } from "../../../../../../mocks/lib/adminPlaceMedia.ts";
 import { adminPlaceApi } from "./adminPlaceApi";
 import { uploadAdminPlaceImage } from "./adminPlaceUpload";
 import type { AdminPlaceUploadCache } from "../_lib/uploadCache";
+import { adminPlaceWriteSubject } from "../_lib/writeAccess";
+import { isAdminPlaceMediaId } from "../_lib/models";
+import { adminPlaceWriteErrorMessage } from "../_lib/saveError";
 
 const mediaId = "9223372036854775807";
-const signed = "https://storage.example.invalid/photo?test-signature=fixture";
+const originSetting = "NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN";
+const signedQuery = new URLSearchParams({
+  "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+  "X-Amz-Credential": "fixture/20261130/auto/s3/aws4_request",
+  "X-Amz-Date": "20261130T000000Z",
+  "X-Amz-Expires": "300",
+  "X-Amz-SignedHeaders": "content-length;content-type;host;if-none-match",
+  "X-Amz-Signature": "0".repeat(64),
+});
+const signed = `https://${"a".repeat(32)}.r2.cloudflarestorage.com/test-bucket/admin-places/10000000-0000-4000-8000-000000000000.png?${signedQuery}`;
 const file = new File(["png"], "photo.png", { type: "image/png", lastModified: 42 });
 const ticket = { mediaId, uploadUrl: signed, uploadHeaders: { "Content-Type": "image/png", "If-None-Match": "*" } };
 const confirmed = { mediaId, url: "https://cdn.example.invalid/photo.png", contentType: "image/png", sizeBytes: 3 };
@@ -23,9 +36,110 @@ function stub(...responses: (() => Response | Promise<Response>)[]) {
   return fetchMock;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => vi.stubEnv(originSetting, new URL(signed).origin));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("관리자 사진 Mock 발급 계약", () => {
+  afterEach(resetAdminPlaceMedia);
+
+  it("관리자 쓰기 주체로 Mock 발급 응답의 PUT과 confirm을 처리합니다", async () => {
+    vi.stubEnv(originSetting, undefined);
+    const bytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC",
+      "base64",
+    );
+    const photo = new File([new Uint8Array(bytes)], "photo.png", { type: "image/png" });
+    const subject = adminPlaceWriteSubject({ role: "OPERATOR", sessionKey: "session-key" });
+    if (!subject) throw new Error("운영자의 쓰기 주체가 없습니다.");
+
+    const mockTicket = issueAdminPlaceMedia("mock-operator", photo.type, BigInt(photo.size));
+    const result = {
+      mediaId: mockTicket.mediaId, url: "/images/place.png", contentType: photo.type, sizeBytes: photo.size,
+    };
+    const fetchMock = stub(() => json(mockTicket, 201), () => new Response(null, { status: 200 }), () => json(result));
+    const stages = vi.fn();
+
+    await expect(uploadAdminPlaceImage(photo, subject, { current: null }, stages))
+      .resolves.toEqual(result);
+    expect(stages.mock.calls.flat()).toEqual(["presign", "put", "confirm"]);
+    expect(fetchMock.mock.calls.map(([path]) => path.split("?", 1)[0])).toEqual([
+      "/api/v1/admin/media/presigned",
+      `/api/v1/admin/media/${mockTicket.mediaId}/upload`,
+      `/api/v1/admin/media/${encodeURIComponent(mockTicket.mediaId)}/confirm`,
+    ]);
+    expect(fetchMock.mock.calls[1][0] === mockTicket.uploadUrl).toBe(true);
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "PUT", credentials: "omit", body: photo });
+  });
+});
+
+it("양의 Long 문자열 ID만 통과합니다", () => {
+  expect(["1", "9007199254740993", mediaId].every(isAdminPlaceMediaId)).toBe(true);
+  expect(["0", "-1", "+1", "01", "1.0", " 1", "1\n", "9223372036854775808", 1, "mock-id"].some(isAdminPlaceMediaId)).toBe(false);
+});
+
+it("발급 응답의 외부 호스트 또는 동일 출처 업로드 경로가 잘못되면 PUT을 보내지 않습니다", async () => {
+  const urls = [
+    signed.replace(".r2.cloudflarestorage.com", ".example.invalid"),
+    signed.replace("/admin-places/", "/feeds/"),
+    "//example.invalid/photo",
+    "/api/v1/admin/media/1/upload?token=" + "a".repeat(43),
+    `/api/v1/admin/media/${mediaId}/upload?token=${"a".repeat(43)}&token=${"b".repeat(43)}`,
+  ];
+  const fetchMock = stub(...urls.map((uploadUrl) => () => json({ ...ticket, uploadUrl }, 201)));
+  for (let index = 0; index < urls.length; index++) {
+    await expect(uploadAdminPlaceImage(file, "admin:session-a", { current: null }, vi.fn()))
+      .rejects.toMatchObject({ code: "MEDIA_INVALID_RESPONSE" });
+  }
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(urls.map(() => "/api/v1/admin/media/presigned"));
+});
 
 describe("관리자 사진 실제 API 계약", () => {
+  it("서명 형식이 맞아도 다른 R2 계정 origin은 PUT 전에 거부한다", async () => {
+    const uploadUrl = signed.replace("a".repeat(32), "b".repeat(32));
+    const fetchMock = stub(() => json({ ...ticket, uploadUrl }, 201));
+    await expect(uploadAdminPlaceImage(file, "admin:session-a", { current: null }, vi.fn()))
+      .rejects.toMatchObject({ code: "MEDIA_INVALID_RESPONSE" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("실제 PUT origin 설정 누락 또는 오류를 관리자에게 알리고 파일을 전송하지 않는다", async () => {
+    const expected = "사진 업로드 주소가 설정되지 않았어요. 관리자에게 문의해 주세요.";
+    for (const invalid of [undefined, "", "http://example.invalid", new URL(signed).origin + "/", signed]) {
+      vi.stubEnv(originSetting, invalid);
+      const fetchMock = stub(() => json(ticket, 201));
+      const result = uploadAdminPlaceImage(file, "admin:session-a", { current: null }, vi.fn());
+      await expect(result).rejects.toMatchObject({ code: "MEDIA_UPLOAD_ORIGIN_UNCONFIGURED", status: 503 });
+      const cause: unknown = await result.catch((error) => error);
+      expect(adminPlaceWriteErrorMessage("create", "presign", cause)).toContain(expected);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("제어 문자가 든 발급 헤더는 MEDIA_INVALID_RESPONSE로 거부한다", async () => {
+    const fetchMock = stub(() => json({
+      ...ticket, uploadHeaders: { ...ticket.uploadHeaders, "Content-Type": "image/png\ninvalid" },
+    }, 201));
+    await expect(uploadAdminPlaceImage(file, "admin:session-a", { current: null }, vi.fn()))
+      .rejects.toMatchObject({ code: "MEDIA_INVALID_RESPONSE" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("R2 서명에 필수 쿼리가 없거나 중복되면 파일을 전송하지 않는다", async () => {
+    const missing = new URL(signed);
+    missing.searchParams.delete("X-Amz-Credential");
+    const duplicate = new URL(signed);
+    duplicate.searchParams.append("X-Amz-Algorithm", "AWS4-HMAC-SHA256");
+    const fetchMock = stub(...[missing, duplicate].map((url) => () => json({ ...ticket, uploadUrl: url.href }, 201)));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(uploadAdminPlaceImage(file, "admin:session-a", { current: null }, vi.fn()))
+        .rejects.toMatchObject({ code: "MEDIA_INVALID_RESPONSE" });
+    }
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(Array(2).fill("/api/v1/admin/media/presigned"));
+  });
+
   it("발급·PUT·확인 뒤에만 문자열 ID로 장소를 저장하고 PUT에는 인증을 전달하지 않습니다", async () => {
     const fetchMock = stub(() => json(ticket, 201), () => new Response(null, { status: 200 }), () => json(confirmed),
       () => json({ id: "place", sourceType: "SYSTEM", imageUrl: confirmed.url }, 201));

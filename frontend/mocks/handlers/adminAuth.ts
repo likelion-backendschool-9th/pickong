@@ -11,16 +11,18 @@ const roles = new Map<string, Role>([
   ["mock-operator", "OPERATOR"],
   ["mock-cs", "CS"],
 ]);
-const sessions = new Map<string, { role: Role; sessionKey: string; expires: number }>();
+const sessions = new Map<string, { accountId: string; role: Role; sessionKey: string; expires: number }>();
 
-function csrf(ctx: Ctx) {
+type AdminRequest = Pick<Ctx, "cookies" | "headers">;
+
+function csrf(ctx: AdminRequest) {
   const token = ctx.cookies[CSRF];
   if (!token || token !== ctx.headers["x-xsrf-token"]) {
     throw new HttpError(403, "FORBIDDEN", "CSRF 토큰을 확인해 주세요.");
   }
 }
 
-function current(ctx: Ctx) {
+function current(ctx: AdminRequest) {
   const now = Date.now();
   for (const [id, session] of sessions) if (session.expires <= now) sessions.delete(id);
   const session = sessions.get(ctx.cookies[SESSION]);
@@ -29,14 +31,17 @@ function current(ctx: Ctx) {
   return session;
 }
 
+export function requireAdminWrite(ctx: AdminRequest) {
+  const session = current(ctx);
+  csrf(ctx);
+  if (session.role === "CS") throw new HttpError(403, "FORBIDDEN", "조회 전용 관리자입니다.");
+  return session;
+}
+
 export function requireAdmin(route: Route): Route {
   return { ...route, handler: (ctx) => {
-    const { role } = current(ctx);
-    if (route.method !== "GET") {
-      csrf(ctx);
-      if (role === "CS") throw new HttpError(403, "FORBIDDEN", "조회 전용 관리자입니다.");
-    }
-    return route.handler(ctx);
+    const session = route.method === "GET" ? current(ctx) : requireAdminWrite(ctx);
+    return route.handler({ ...ctx, adminAccountId: session.accountId });
   } };
 }
 
@@ -45,14 +50,15 @@ export const adminAuthRoutes: Route[] = [
     withCookies(undefined, [CSRF + "=" + (ctx.cookies[CSRF] ?? randomUUID()) + "; Path=/; SameSite=Lax"]) },
   { method: "POST", path: PATH + "/auth/login", handler: (ctx) => {
     csrf(ctx);
-    const role = roles.get(ctx.body?.username);
+    const accountId = ctx.body?.username;
+    const role = roles.get(accountId);
     if (!role || ctx.body?.password !== "mock-admin") {
       throw new HttpError(401, "UNAUTHORIZED", "관리자 아이디 또는 비밀번호를 확인해 주세요.");
     }
     sessions.delete(ctx.cookies[SESSION]);
     const id = randomUUID();
     const sessionKey = randomUUID();
-    sessions.set(id, { role, sessionKey, expires: Date.now() + IDLE_SECONDS * 1000 });
+    sessions.set(id, { accountId, role, sessionKey, expires: Date.now() + IDLE_SECONDS * 1000 });
     return withCookies({ role, sessionKey }, [SESSION + "=" + id + "; Path=" + PATH + "; HttpOnly; SameSite=Lax"]);
   } },
   { method: "GET", path: PATH + "/auth/me", handler: (ctx) => {

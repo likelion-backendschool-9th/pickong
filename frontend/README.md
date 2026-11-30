@@ -7,9 +7,11 @@
 ## 실행
 
 ```bash
-npm install
+npm ci
 npm run dev        # mock API(localhost:4000) + Next.js(localhost:3000)를 함께 실행
 ```
+
+Node.js 24 이상과 함께 제공되는 npm을 사용합니다. 의존성 복구가 필요하면 `npm ci`로 기존 lockfile을 기준으로 설치합니다.
 
 브라우저에서 http://localhost:3000 을 열면 홈 피드(`/feed`)로 이동합니다. 모바일 폭(390px)에 맞춘 화면이라 개발자 도구의 기기 모드로 보는 것을 권장합니다.
 
@@ -18,7 +20,7 @@ npm run dev        # mock API(localhost:4000) + Next.js(localhost:3000)를 함�
 | `npm run dev` | mock 서버 + Next 개발 서버 |
 | `npm run mock` | mock 서버만 실행 (Node 24의 TypeScript 실행 기능 사용) |
 | `npm run mock:stores` | 상가 정보 CSV로 mock 주변 장소(`mocks/fixtures/storePlaces.json`)를 다시 만듦. 실행 중인 mock은 다시 시작해야 반영됨 |
-| `npm run test` | 순수 로직 단위 테스트 (Vitest) |
+| `npm run test` | Vitest 전체 실행. 단위 테스트와 Mock HTTP 회귀 테스트 포함 |
 | `npm run lint` | ESLint + 계층 import 규칙 |
 | `npm run typecheck` | TypeScript 검사 |
 | `npm run build` | 프로덕션 빌드 |
@@ -59,8 +61,7 @@ docker compose down
 
 `compose.yml`은 프론트엔드 빌드 설정과 내부 포트만 정의하는 베이스입니다.
 로컬 포트 공개, 소스 마운트, 개발 서버 명령, mock 서비스는 `compose.override.yml`에 있습니다.
-`compose.prod.yml`은 운영 설정을 추후 작성할 **빈 파일**입니다.
-운영 구성을 작성한 뒤에는 `docker compose -f compose.yml -f compose.prod.yml up --build -d`처럼 파일을 명시해 로컬 override를 제외합니다.
+`compose.prod.yml`은 운영 프론트 빌드에 필요한 R2 PUT origin을 전달합니다. 운영용 구성 확인과 빌드에서는 두 파일을 명시해 로컬 override를 제외합니다.
 
 배포용 `runner`의 `API_BASE_URL`은 rewrites에 사용되어 **빌드 시 고정**됩니다 (기본 `http://backend:8080`).
 운영 설정 시 `build.args.API_BASE_URL`에 백엔드 서비스 주소를 지정하고 주소가 바뀌면 다시 빌드해야 합니다.
@@ -68,6 +69,27 @@ docker compose down
 Docker Desktop에서 호스트의 mock 서버에 연결하려면 빌드할 때
 `--build-arg API_BASE_URL=http://host.docker.internal:4000`을 지정합니다.
 로컬 `.env*` 파일은 이미지에 복사하지 않습니다.
+
+### 관리자 사진 R2 PUT origin
+
+기본 Mock 모드는 별도 origin 설정 없이 사진을 업로드합니다. 실제 R2를 쓰는 환경은 Spring의 `R2_ACCOUNT_ID`와 일치하는 계정 주소를 `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN`으로 공급합니다. 로컬 실제 연동에서는 이 값을 `frontend/.env.local`에 설정합니다.
+
+```dotenv
+NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN=https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com
+```
+
+`<R2_ACCOUNT_ID>`는 소문자 16진수 32자리로 바꿉니다. HTTPS origin만 설정하며 끝 슬래시, 포트, 버킷 경로, 쿼리, fragment, 사용자 정보는 허용하지 않습니다. `NEXT_PUBLIC_` 값은 브라우저에 공개되므로 자격 증명을 넣지 않습니다. 조회 URL은 Spring의 `R2_PUBLIC_BASE_URL`로 만들며, 프론트의 `MEDIA_PUBLIC_HOST`는 Next 이미지 조회에 허용할 호스트를 지정합니다.
+
+유효한 형태의 R2 PUT 주소를 받아도 설정이 누락되거나 형식이 틀리면 프론트의 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED` 오류를 표시합니다. 설정된 계정과 발급 주소가 다르면 `MEDIA_INVALID_RESPONSE`로 거부합니다. 두 경우 모두 외부 PUT을 보내기 전에 중단합니다.
+
+운영 설정 → `compose.prod.yml`의 `frontend.build.args.NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN` → `frontend/Dockerfile`의 `builder` 단계 `ARG`·`ENV` → `next build` → 브라우저 번들 순서로 전달합니다. 설정값이 없거나 비어 있으면 운영 Compose 구성 단계에서 오류를 반환합니다. 저장소 루트에서 환경값을 공급한 뒤 구성과 이미지 빌드를 확인합니다.
+
+```bash
+docker compose -f compose.yml -f compose.prod.yml config --quiet
+docker compose -f compose.yml -f compose.prod.yml build frontend
+```
+
+직접 Docker 이미지로 실제 R2에 연동할 때는 `--build-arg NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN`에도 같은 값을 전달합니다. 이미 빌드된 이미지의 runner에 런타임 환경변수를 추가해도 브라우저 번들은 바뀌지 않습니다. R2 계정이 바뀌면 프론트 이미지를 다시 빌드합니다. 같은 이미지를 여러 환경에서 재사용하는 구조로 전환하는 경우 공개 origin의 런타임 공급 방식을 별도로 검토합니다.
 
 ## Mock API → 실제 백엔드
 
@@ -78,7 +100,7 @@ Docker Desktop에서 호스트의 mock 서버에 연결하려면 빌드할 때
 - 재동의 화면(`/terms/consent`)을 mock으로 보려면 `MOCK_RECONSENT=PRIVACY,MARKETING npm run dev`처럼 실행합니다. 지정한 약관이 재동의가 필요한 다음 버전(예: 1.1 → 1.2)으로 바뀐 것으로 나옵니다. 서버의 403 차단은 mock이 흉내 내지 않으므로, 차단 · 이동까지 보려면 백엔드에 `requires_reconsent = true`인 새 버전 행을 넣고 확인합니다.
   - 백엔드 실행 방법은 [`../backend/README.md`](../backend/README.md)를 봅니다. 백엔드의 `FRONTEND_BASE_URL`은 `http://localhost:3000`(기본값)이어야 로그인 후 이 화면으로 돌아옵니다.
 - **전부 백엔드로 보내기:** `API_BASE_URL=http://localhost:8080`을 넣고 `npm run next`로 Next만 실행합니다. 백엔드에 없는 화면은 404가 납니다.
-- 쓰기 요청(POST · PUT · PATCH · DELETE)은 `http.ts`가 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 자동으로 붙입니다. mock은 CSRF를 확인하지 않습니다.
+- `http.ts`의 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 자동으로 붙입니다. 관리자 JSON 쓰기는 Spring과 Mock 모두 CSRF를 검사하며 관리자 사진의 바이너리 PUT은 발급 주소로 쿠키 없이 보냅니다.
 - mock 데이터는 `mocks/fixtures/`, 응답 규칙은 `mocks/handlers/`에 있습니다. 메모리에만 저장되므로 mock 서버를 다시 시작하면 초기 상태로 돌아갑니다.
 - 지도의 주변 장소에는 예시 장소 외에 실제 상가 정보(홍대 · 명동 · 잠실 · 강남 · 성수의 카페 · 음식점 · 소품샵류 · 갤러리 약 2만 4천 곳)가 들어 있습니다. 소상공인시장진흥공단 상가(상권)정보를 `npm run mock:stores`로 변환한 것이고, 업종 기준은 저장소 루트의 `place_category_mapping.md`를 따릅니다. 장소가 많으면 mock도 백엔드처럼 묶음(`clusters`)으로 응답합니다. 성수동 상가 장소에는 화면 확인용 예시 영업시간(24시간 표기, 자정을 넘기지 않음)이 붙어 있습니다.
 - 응답 형태가 바뀌면 `src/entities/<엔티티>/api/mapper.ts`에서 흡수합니다. 화면 코드는 도메인 모델만 사용합니다.
@@ -87,22 +109,64 @@ Docker Desktop에서 호스트의 mock 서버에 연결하려면 빌드할 때
 
 - `BACKEND_URL`을 설정한 뒤 Next 서버를 다시 시작하면 `/admin/users`, `/admin/contents`의 게시물 탭, `/admin/reports`가 실제 관리자 API를 사용합니다. `/admin/contents` 화면 경로는 그대로이며 게시물 API는 `/api/v1/admin/feeds`입니다.
 - Mock과 실제 백엔드 모두 `/admin`에서 별도 관리자 계정으로 로그인합니다. 개발 Mock 계정은 `mock-super-admin`, `mock-operator`, `mock-cs`이며 비밀번호는 `mock-admin`입니다. `GET /admin/auth/me`가 역할을 확인하며 관리자 401은 회원 Refresh Token을 사용하지 않습니다.
-- `BACKEND_URL` 없이 mock으로 화면 흐름을 확인할 수 있습니다. mock은 관리자 인증을 검증하지 않으므로 실제 관리자 로그인 검증을 대신하지 않습니다.
+- `BACKEND_URL` 없이 Mock의 관리자 로그인, 세션, 역할별 쓰기 및 CSRF 흐름을 확인할 수 있습니다.
 
-지도 관리의 `/api/v1/admin/places`와 미디어 발급·확인 API도 `BACKEND_URL`을 설정하면 Spring Boot로 전달됩니다. 활성 SUPER_ADMIN과 OPERATOR에게 쓰기 UI를 열고 CS는 조회만 제공합니다. 로컬 Mock은 `BACKEND_URL` 없이 `API_BASE_URL`을 Mock의 루프백 주소로 두고 사용합니다. 기본값과 다른 Mock 포트를 쓰면 Next와 Mock 서버에 동일한 `MOCK_PORT`를 전달합니다.
+지도 관리의 관리자 인증, `/api/v1/admin/places`와 미디어 발급·확인 API도 `BACKEND_URL`을 설정하면 Spring Boot로 전달됩니다. 실제 사진 업로드까지 사용하는 경우 [R2 PUT origin](#관리자-사진-r2-put-origin)을 설정하고 Next를 다시 시작합니다. 활성 SUPER_ADMIN과 OPERATOR에게 쓰기 UI를 열고 CS는 조회만 제공합니다. 로컬 Mock은 `BACKEND_URL` 없이 실행합니다. 기본 포트 4000을 바꾸면 Mock에는 `MOCK_PORT`, Next에는 해당 루프백 주소를 `API_BASE_URL`로 전달합니다.
 
 기본 회원 지도·검색·등록·저장은 Mock을 사용합니다. 격리 검증에서 `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 함께 설정하면 지도 GET·UUID 상세 GET과 `/saved-places`가 실제 백엔드로 전달됩니다. 중앙 `src/proxy.ts`가 메서드와 경로를 고르며 장소 POST·검색 경로는 기존 대상을 유지합니다. 격리 모드의 실제 저장에는 실제 UUID를 사용합니다. Mock 전용 장소·컬렉션 ID는 실제 저장 API에서 지원하지 않습니다. 회원 상세는 공통 응답과 한 화면을 사용하며 백엔드가 제공하지 않는 방문 기록과 개인 기능은 생략합니다.
 
 #### 관리자 지도 브라우저 검증
 
 1. Node.js 24 환경에서 `npm ci`와 `npm run dev`를 실행합니다. Mock에서는 `/admin/places`의 목록, 필터, 상세 이동, 등록·수정·삭제 폼을 검증할 수 있습니다. 지도 SDK가 없는 경우 위도와 경도를 직접 입력합니다.
-2. 실제 모드에서는 [백엔드 실행 가이드](../backend/README.md#관리자-지도-검증과-배포-점검)의 격리 DB와 승인된 테스트 관리자 계정을 사용합니다. 로컬 HTTP에서는 테스트 백엔드의 `COOKIE_SECURE=false`를 설정합니다. `BACKEND_URL`을 지정하고 Next를 다시 시작한 뒤 `/admin`에서 로그인합니다.
-3. SUPER_ADMIN 또는 OPERATOR로 장소를 등록하고 좌표를 옮겨 확정한 뒤 수정합니다. CS로 다시 접속해 등록·수정·삭제가 제한되는지 확인합니다. 오류를 재현할 때는 입력 유지와 중복 제출 방지를 확인합니다. 사진의 실제 브라우저 PUT은 승인된 테스트 R2 환경에서 실행합니다.
-4. 별도 회원 세션에서 격리 지도 플래그를 켜고 동일 UUID가 생성·이동·삭제되는지 확인합니다. 상세에서 사진, 정기·예외 영업시간과 저장 표시를 확인하며, 삭제 후 공개 지도와 상세에서 제외되는지 검사합니다. 검증 증거에는 요청 경로와 상태만 남기고 쿠키, 비밀번호와 서명 URL은 제외합니다.
+2. 실제 모드에서는 격리 DB와 승인된 테스트 관리자 계정을 사용합니다. 로컬 HTTP에서는 테스트 백엔드의 `COOKIE_SECURE=false`를 설정합니다. `BACKEND_URL`을 지정하고 Next를 다시 시작한 뒤 `/admin`에서 로그인합니다. [백엔드 실행 가이드](../backend/README.md#관리자-지도-검증과-배포-점검)
+3. SUPER_ADMIN 또는 OPERATOR로 사진 없는 장소와 사진 있는 장소를 등록한 뒤 상세에서 사진 표시를 확인합니다. 좌표 이동과 장소 정보 수정 시 사진 유지, 사진 교체·제거, 실패 후 재시도와 중복 제출 방지를 확인합니다. CS로 접속하거나 로그아웃한 뒤 쓰기가 제한되는지 확인합니다. Mock에서 사진을 올릴 때는 Next를 거치는 발급 201 → PUT 200 → 확인 200 → 장소 POST 201 → 상세·이미지 GET 200을 확인합니다.
+4. 별도 회원 세션에서 격리 지도 플래그를 켜고 동일 UUID가 생성·이동·삭제되는지 확인합니다. 상세에서 사진, 정기·예외 영업시간과 저장 표시를 확인하며, 삭제 후 공개 지도와 상세에서 제외되는지 검사합니다. 관리자 사진 PUT의 세션 쿠키 생략을 확인하고 검증 기록에는 쿼리를 제거한 경로와 상태만 남깁니다.
 5. 종료할 때는 Next와 Mock을 실행한 터미널에서 중단합니다. 직접 시작한 개발 Compose 서비스는 볼륨을 보존하는 `docker compose stop`으로 종료합니다.
 - 사용자 응답의 `isCreator: null`은 확인 불가로 표시하며, 탈퇴 상태도 그대로 표시합니다. 유효한 제재마다 `sanctionId`를 사용해 개별 해제합니다. 경고 알림은 발송하지 않습니다.
 - 게시물의 `link: null`이면 상세 링크를 만들지 않습니다. 컬렉션 탭은 연동 준비 안내를 표시하며 API를 호출하지 않습니다. 컬렉션 신고는 기각만 가능합니다.
 - 처리 성공 및 상태 충돌 시 관리자 목록·신고·게시물·댓글 캐시를 다시 조회합니다. 미구현 대시보드 요약·크리에이터·장소 제보 API 등은 부분 연동 환경에서 계속 mock을 사용합니다. 회원용 피드 API의 전환은 이번 관리자 연동 범위에 포함하지 않습니다.
+
+#### 관리자 장소 사진 검증
+
+프론트 디렉터리에서 관련 회귀 테스트와 전체 검사를 실행합니다.
+
+```bash
+npm run test -- \
+  mocks/handlers/adminPlaceMedia.test.ts mocks/handlers/adminPlaceMedia.regression.test.ts \
+  mocks/handlers/adminPlaces.test.ts mocks/handlers/adminAuth.test.ts \
+  'src/app/(admin)/admin/places/_api/adminPlaceApi.test.ts' \
+  'src/app/(admin)/admin/places/_api/adminPlaceUpload.test.ts' \
+  'src/app/(admin)/admin/places/_api/adminPlaceUpload.regression.test.ts' \
+  'src/app/(admin)/admin/places/_lib/uploadCache.test.ts' \
+  src/proxy.test.ts src/adminPlaceRouting.regression.test.ts
+npm run test
+npm run typecheck
+npm run lint
+```
+
+두 production build는 기존 `.env.local`이 없는 별도의 로컬 작업 디렉터리에서 실행해 설정과 생성 타입을 분리합니다. 기본 Mock은 `BACKEND_URL`·`API_BASE_URL`·`MEMBER_MAP_BACKEND`와 R2 origin을 설정하지 않고 `npm run build`를 실행합니다. 아래는 실제 API 라우팅용 빌드 예시입니다. 셸의 `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN`에는 격리 환경의 계정 주소 또는 오프라인 검증용 주소를 사용합니다.
+
+```bash
+BACKEND_URL=http://localhost:8080 MEMBER_MAP_BACKEND=1 \
+  NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN="$NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN" npm run build
+```
+
+**STEP 7 검증 기록 (2026-11-30)**
+
+| 검증 | 결과 |
+| --- | --- |
+| 관련 회귀 | 63/63 통과. 기능·핵심 테스트 범위 41/41, 추가 회귀 22/22. STEP 3 핵심 시나리오 2개 통과 |
+| TypeScript · 전체 ESLint | 모두 통과 |
+| 기본 Mock · 실제 백엔드 모드 production build | 모두 통과 |
+| Next rewrite HTTP · Edge | HTTP에서 업로드부터 장소·이미지 재조회까지 성공했고 원본 바이트가 일치했습니다. PUT 세션 쿠키 생략과 개발 로그 토큰 미노출을 확인했습니다. Edge의 Mock 시나리오 14/14 통과 |
+| R2 오프라인 서명 · Spring 주요 통합 테스트 | R2 어댑터의 오프라인 서명과 관리자 미디어·장소·세션 관련 주요 테스트 통과 |
+| 전체 프론트 기본 실행 | 505개 중 504 통과, 실패 1, 스킵 0, 종료 코드 1. `src/shared/lib/image.test.ts`의 기존 대용량 Blob 이미지 인코딩 테스트가 기본 5초 제한을 초과 |
+| 프론트 진단 재실행 | `npm run test -- --maxWorkers=2 --testTimeout=90000`으로 505/505 통과, 종료 코드 0. 기본 테스트 설정은 기존과 동일 |
+| 전체 Gradle 빌드 | 1,546개 중 1,544 통과, 실패 2, 스킵 0, 종료 코드 1 |
+
+Gradle에서 `AdminMediaOwnershipMigrationTest.upgradeKeepsMemberPhotosAndReferencesIncludingExistingOrphans`는 V33 추가 이후 적용 마이그레이션 수가 기대 3건, 실제 4건으로 달라 실패했습니다. `DmStompIntegrationTest.forbiddenDestinations`는 전체 실행에서 WebSocket 정리 중 실패했고 단독 재실행은 1/1 통과했습니다. [마이그레이션 이슈 #250](https://github.com/likelion-backendschool-9th/pickong/issues/250) · [PR #251](https://github.com/likelion-backendschool-9th/pickong/pull/251)
+
+STEP 7 판정은 **CONDITIONAL PASS**입니다. 브라우저 검증은 Mock 환경에서 수행했습니다. 운영 R2 계정 설정값, 실제 R2 업로드·확인 왕복, Spring·R2 연결 브라우저 E2E, 운영 배포, 구형 Mock 쓰기 API의 저장소 외부 소비자는 검증 범위 밖입니다. 실제 R2 검증은 별도로 승인된 환경에서 브라우저 origin·PUT·필수 헤더의 CORS 허용과 공개 조회 주소를 확인합니다. [공통 API와 구형 경로 계약](../common_blueprint.md#511-관리자-지도-장소와-사진)
 
 ### 확인해 볼 만한 예시 상황
 
@@ -133,5 +197,4 @@ src/
 
 - 로그인 · 회원가입 · `proxy.ts` 접근 제어 (mock은 항상 ‘서연’ 계정으로 응답)
 - 카카오 지도 SDK: 지금은 `shared/map`의 개념 지도 일러스트. 화면은 `MapView` props만 쓰므로 `shared/map` 안에서 교체합니다. 내 지도의 ‘주변 장소’는 mock의 예시 장소와 상가 정보 장소입니다.
-- 사진 업로드 API: 기기에서 고른 사진은 브라우저 임시 URL이라 새로고침하면 사라집니다.
 - 일정의 장소 사이 이동 시간은 직선거리로 어림한 참고값입니다. 영업시간은 예시 데이터입니다.
