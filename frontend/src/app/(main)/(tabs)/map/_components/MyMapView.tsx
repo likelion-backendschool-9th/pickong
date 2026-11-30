@@ -43,7 +43,10 @@ import {
   type MapCamera,
   type MapSessionState,
 } from "../../../_lib/mapSession";
+import { findBuilding, markerToHighlight, toBuildingMarker } from "../_lib/buildingMarker";
+import { buildingOf, COMPLEX_BUILDING_LABEL, groupComplexBuildings, type ComplexBuilding } from "../_lib/complexBuildings";
 import { nearbyToShow, showsSystemPlaces, type PickedPlace } from "../_lib/nearbyToShow";
+import { ComplexBuildingSheet } from "./ComplexBuildingSheet";
 import { PinColorSheet } from "./PinColorSheet";
 
 const POI = "poi:";
@@ -88,6 +91,8 @@ export function MyMapView({
   const [picked, setPicked] = useState<{ place: MapPlace; system: boolean; version: number } | null>(null);
   /** 목록으로 열어 둔 묶음 (확대해도 나뉘지 않는 묶음) */
   const [openCluster, setOpenCluster] = useState<PlaceCluster | null>(null);
+  /** 목록으로 열어 둔 복합 건물 (같은 주소 · 좌표의 여러 장소) */
+  const [openBuilding, setOpenBuilding] = useState<ComplexBuilding | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [pinColorOpen, setPinColorOpen] = useState(false);
@@ -210,17 +215,21 @@ export function MyMapView({
     [nearbyInBounds, systemInBounds, savedOnly, savedPlaceIds, category, pickedPoi, focus],
   );
   const pois = nearby.places;
+  // 주소와 좌표가 모두 같은 장소들은 복합 건물 하나로 그립니다 (확대해도 나뉘지 않으므로)
+  const complex = useMemo(() => groupComplexBuildings(pois), [pois]);
 
   // 렌더링마다 배열이 새로 생기면 지도가 매번 모든 마커를 비교하므로, 내용이 바뀔 때만 만듭니다.
   const markers = useMemo<MapMarker[]>(
     () => [
       ...nearby.clusters.map(toClusterMarker),
       // SYSTEM 장소는 카테고리 색 · 아이콘 원, 그 밖의 주변 장소는 작은 점
-      ...pois.map((p): MapMarker =>
+      ...complex.singles.map((p): MapMarker =>
         nearby.systemIds.has(p.id)
           ? { id: POI + p.id, position: p.location, title: p.name, tone: "place", appearance: categoryPin(p.category, pinColors.system) }
           : { id: POI + p.id, position: p.location, title: p.name, tone: "poi" },
       ),
+      // 복합 건물: 둥근 사각형 + 건물 아이콘, 배지는 장소 수
+      ...complex.buildings.map(toBuildingMarker),
       // 저장 핀은 회원이 방문 상태별로 고른 색 (핀 색상 설정)
       ...saved.map((s, i) => ({
         id: s.id,
@@ -231,11 +240,14 @@ export function MyMapView({
         pinColor: savedPinSwatch(pinColors.saved, s.visitStatus),
       })),
     ],
-    [nearby.clusters, nearby.systemIds, pois, saved, pinColors],
+    [nearby.clusters, nearby.systemIds, complex, saved, pinColors],
   );
 
   const selectedSaved = saved.find((s) => s.id === selectedId) ?? null;
   const selectedPoi = selectedId?.startsWith(POI) ? (pois.find((p) => POI + p.id === selectedId) ?? null) : null;
+  /** 지도에서 강조할 마커. 고른 장소가 복합 건물 안에 있으면 그 건물 마커입니다. */
+  const selectedBuilding = selectedPoi ? buildingOf(complex.buildings, selectedPoi.id) : null;
+  const markerSelectedId = markerToHighlight(selectedId, selectedBuilding);
 
   /** 지도 빈 곳을 누르면 하단 장소 카드를 닫습니다. */
   const clearSelection = () => {
@@ -247,6 +259,13 @@ export function MyMapView({
   // 핀을 누르면 선택하고, 카드에 가리지 않도록 지도를 그 핀으로 옮깁니다 (축척은 그대로). 같은 핀을 다시 누르면 선택 해제
   // 숫자 원(묶음)을 누르면 그 범위로 확대하고, 확대해도 나뉘지 않으면 목록을 엽니다.
   const select = (id: string) => {
+    // 복합 건물을 누르면 그 건물의 장소 목록을 엽니다.
+    const building = findBuilding(complex.buildings, id);
+    if (building) {
+      clearSelection();
+      setOpenBuilding(building);
+      return;
+    }
     const cluster = findCluster(nearby.clusters, id);
     if (cluster) {
       clearSelection();
@@ -266,13 +285,15 @@ export function MyMapView({
     if (place) setMapFocus({ key: `tap:${id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
 
-  /** 묶음 목록에서 장소를 고릅니다. 저장한 장소면 그 핀을 선택합니다. */
-  const selectFromCluster = (place: MapPlace) => {
+  /** 묶음 · 복합 건물 목록에서 장소를 고릅니다. 저장한 장소면 그 핀을 선택합니다. */
+  const selectFromList = (place: MapPlace) => {
     const mine = saved.find((s) => s.place.id === place.id);
     setOpenCluster(null);
+    setOpenBuilding(null);
     setSelectedId(mine ? mine.id : POI + place.id);
-    // 묶음 목록은 SYSTEM이 아닌 장소만 담습니다 (system=false)
-    setPicked(mine ? null : { place, system: false, version: versionOf(false) });
+    // 묶음 목록은 SYSTEM이 아닌 장소만, 복합 건물은 지도에 그린 장소 그대로입니다.
+    const system = nearby.systemIds.has(place.id);
+    setPicked(mine ? null : { place, system, version: versionOf(system) });
     setExpanded(false);
     setMapFocus({ key: `tap:${place.id}:${Date.now()}`, position: place.location, keepZoom: true });
   };
@@ -337,6 +358,10 @@ export function MyMapView({
               카테고리별 장소 (확대하면 보여요)
             </p>
             <p className="flex items-center gap-1.5 text-ink-sub">
+              <span className="size-2.5 rounded-[3px] border border-white bg-pin-complex" aria-hidden />
+              {COMPLEX_BUILDING_LABEL} (한 건물에 여러 장소)
+            </p>
+            <p className="flex items-center gap-1.5 text-ink-sub">
               <span className="inline-flex size-4 items-center justify-center rounded-full bg-ink text-[9px] font-bold text-bg">9</span>
               모여 있는 장소 수
             </p>
@@ -361,7 +386,7 @@ export function MyMapView({
         center={bootCamera?.center}
         zoom={bootCamera?.zoom}
         markers={markers}
-        selectedId={selectedId}
+        selectedId={markerSelectedId}
         onMarkerClick={select}
         onMapClick={clearSelection}
         onBoundsChange={setBounds}
@@ -450,12 +475,14 @@ export function MyMapView({
 
       <PinColorSheet open={pinColorOpen} onClose={() => setPinColorOpen(false)} current={pinColors} />
 
+      <ComplexBuildingSheet building={openBuilding} onClose={() => setOpenBuilding(null)} onSelect={selectFromList} />
+
       <PlaceClusterSheet
         cluster={openCluster}
         category={category}
         system={false}
         onClose={() => setOpenCluster(null)}
-        onSelect={selectFromCluster}
+        onSelect={selectFromList}
       />
 
       <BottomSheet open={addOpen} onClose={() => setAddOpen(false)} title="장소 추가하기">
