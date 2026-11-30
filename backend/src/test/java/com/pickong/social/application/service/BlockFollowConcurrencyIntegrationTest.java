@@ -74,6 +74,33 @@ class BlockFollowConcurrencyIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("같은 사람을 동시에 두 번 팔로우해도 행은 1개, 팔로워 · 팔로잉 수도 1씩만 늘어남 (#234, 옛 #161)")
+    void followTwiceAtTheSameTime() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < ROUNDS; round++) {
+                long a = insertUser();
+                long b = insertUser();
+                String bName = usernameOf(b);
+                CyclicBarrier start = new CyclicBarrier(2);
+
+                // 두 요청 중 하나는 409 ALREADY_FOLLOWING (두 회원 쌍 잠금으로 한 번에 하나씩 처리됨)
+                Future<?> first = pool.submit(() -> runQuietly(start, () -> relationCommandUseCase.follow(a, bName)));
+                Future<?> second = pool.submit(() -> runQuietly(start, () -> relationCommandUseCase.follow(a, bName)));
+                first.get(10, TimeUnit.SECONDS);
+                second.get(10, TimeUnit.SECONDS);
+
+                assertThat(count("SELECT count(*) FROM follows WHERE follower_id = ? AND followee_id = ?", a, b))
+                        .as("%d번째: 팔로우 행은 1개", round).isEqualTo(1);
+                assertThat(count("SELECT following_count FROM users WHERE id = ?", a)).as("%d번째", round).isEqualTo(1);
+                assertThat(count("SELECT follower_count FROM users WHERE id = ?", b)).as("%d번째", round).isEqualTo(1);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     // 저장된 팔로워 · 팔로잉 수가 follows 행 수와 같은지
     private void assertCountersMatch(long userId) {
         assertThat(count("SELECT follower_count FROM users WHERE id = ?", userId))
