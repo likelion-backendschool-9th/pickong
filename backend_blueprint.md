@@ -301,6 +301,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - 차단한 사이의 팔로우: 내가 차단했으면 409 `CANNOT_FOLLOW_BLOCKED`, 상대가 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`.
 > - `GET /me/blocks?limit=1~50&cursor=`: 최근 차단순 커서 페이지(`{users, nextCursor, hasNext}`, cursor = 차단 행 id). 회원 정보는 `query/BlockListQueryAdapter`가 `users`를 JOIN해 읽고(6.1), 공개 id · 아이디 · 표시 이름(없으면 아이디) · 프로필 사진 · 차단 시각만 내보냅니다. 탈퇴한 회원도 풀 수 있게 남깁니다.
 > - 다른 모듈은 공개 범위 없이 차단만 볼 때 `RelationQueryUseCase.isBlockedEitherWay`를 씁니다(DM 1:1 등).
+> - **동시 요청:** 팔로우 · 언팔로우 · 차단 · 해제는 시작할 때 두 회원 쌍 잠금(`RelationRepository.lockPair`, PostgreSQL `pg_advisory_xact_lock`)을 잡습니다. 잠금이 없으면 팔로우가 "차단 없음"을 확인한 직후 차단이 커밋되고, 그 뒤 팔로우가 저장돼 차단과 팔로우가 함께 남습니다(`BlockFollowConcurrencyIntegrationTest`로 재현 · 확인). 작은 id → 큰 id로 만든 키 하나라 (A, B)와 (B, A)가 같은 잠금이고 교착이 없습니다. `users` 행 잠금은 user 모듈 테이블이라 쓰지 않습니다.
+> - **비로그인:** 차단은 계정 기준이라 로그아웃한 상태에서 보는 전체 공개 글은 막지 못합니다(비로그인 열람을 허용하는 한 생기는 한계, 인스타그램도 같음).
 > - 아직 안 한 것: 목록(피드 두 탭 · 피드 지도 · 프로필 게시물 · 댓글 목록)에서 차단 상대 빼기, 저장 장소 출처 조건(`SourceVisibilitySql`), 프로필 응답의 차단 표시, DM 적용.
 
 ### terms
