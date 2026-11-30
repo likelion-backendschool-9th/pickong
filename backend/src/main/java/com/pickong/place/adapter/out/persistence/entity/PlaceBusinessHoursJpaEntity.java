@@ -28,11 +28,11 @@ public class PlaceBusinessHoursJpaEntity {
     @Column(name = "day_of_week", nullable = false)
     private int dayOfWeek;
 
-    /** 영업 시작 시간(분). 1440 초과 시 다음날. MinuteOfDay VO. */
+    /** 해당 요일 자정 기준 영업 시작 시간(분). 0~1439. */
     @Column(name = "open_time", nullable = false)
     private int openTime;
 
-    /** 영업 종료 시간(분). */
+    /** 영업 종료 시간(분). 시작보다 늦고 최대 1440분 뒤이며, 1440 초과는 익일입니다. 휴무는 두 시각 모두 0입니다. */
     @Column(name = "close_time", nullable = false)
     private int closeTime;
 

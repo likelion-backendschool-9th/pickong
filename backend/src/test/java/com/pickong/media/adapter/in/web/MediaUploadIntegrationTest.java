@@ -310,6 +310,11 @@ class MediaUploadIntegrationTest {
         }
 
         @Override
+        public Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length) {
+            throw new UnsupportedOperationException("Member-only fixture");
+        }
+
+        @Override
         public void deleteObject(MediaPurpose purpose, String key) {
             if (failDelete) {
                 throw new IllegalStateException("R2 연결 실패 흉내");

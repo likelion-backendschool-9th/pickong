@@ -47,8 +47,29 @@ export interface PlaceCluster {
 
 /** 지도 범위 조회 결과: 혼자 있는 장소와 묶음 */
 export interface PlacesInBounds {
-  places: Place[];
+  places: MapPlace[];
   clusters: PlaceCluster[];
+}
+
+/** 공개 지도 GET은 회원별 저장·방문이나 상세 정보를 제공하지 않습니다. */
+export interface PublicMapPlace {
+  publicSummary: true;
+  id: string;
+  name: string;
+  address: string | null;
+  location: LatLng;
+  category: string | null;
+  sourceType: string;
+}
+
+export type PlaceDetailPlace = Omit<Place, "category"> & { category: string | null };
+export type WeeklyHours = { dayOfWeek: number; openTime: number; closeTime: number; closed: boolean };
+export type HoursException = { exceptionDate: string; openTime: number | null; closeTime: number | null; closed: boolean; note: string | null };
+
+export type MapPlace = Place | PublicMapPlace;
+
+export function isPublicMapPlace(place: MapPlace): place is PublicMapPlace {
+  return "publicSummary" in place;
 }
 
 export type VisitStatus = "WANT_TO_GO" | "VISITED";
@@ -66,11 +87,14 @@ export interface SavedPlace {
 }
 
 export interface PlaceDetail {
-  place: Place;
+  place: PlaceDetailPlace;
+  weeklyHours: WeeklyHours[];
+  hoursExceptions: HoursException[];
+  hasPersonalRecords: boolean;
   saved: SavedPlace | null;
   discoveredFrom: { postId: string; authorUsername: string; quote: string; imageUrl: string | null } | null;
-  relatedPostCount: number;
-  visits: { planId: string; title: string; date: string }[];
+  relatedPostCount: number | null;
+  visits: { planId: string; title: string; date: string }[] | null;
   /** 내가 직접 등록한 장소라 수정 · 삭제할 수 있는지 */
   isOwner: boolean;
 }

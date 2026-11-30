@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { toAdminPlaceCreateRequest } from "@/app/(admin)/admin/places/_api/mapper";
 import { db } from "../db.ts";
 import { adminPlaceRoutes } from "./adminPlaces.ts";
-import { handleAdminPlaceMedia } from "./adminPlaceMedia.ts";
+import { adminPlaceMediaRoutes, handleAdminPlaceMedia } from "./adminPlaceMedia.ts";
 import { resetAdminPlaceMedia } from "../lib/adminPlaceMedia.ts";
 import { resetAdminPlaces } from "../lib/adminPlaces.ts";
 import { createRouter } from "../router.ts";
@@ -26,7 +26,7 @@ describe("관리자 장소 Mock 사진", () => {
   async function up() {
     resetAdminPlaceMedia();
     resetAdminPlaces();
-    const router = createRouter(adminPlaceRoutes);
+    const router = createRouter([...adminPlaceRoutes, ...adminPlaceMediaRoutes]);
     server = createServer(async (req, res) => {
       if (await handleAdminPlaceMedia(req, res)) return;
       return router(req, res);
@@ -91,7 +91,21 @@ describe("관리자 장소 Mock 사진", () => {
 
   it("영업시간, 예외, 사진을 한 등록 요청으로 보내고 출처는 서버가 정한다", async () => {
     await up();
-    const uploaded = await upload(jpeg, "image/jpeg");
+    const ticketResponse = await fetch(`${base}/api/v1/admin/media/presigned`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contentType: "image/jpeg", sizeBytes: jpeg.length }),
+    });
+    expect(ticketResponse.status).toBe(201);
+    const ticket = await ticketResponse.json();
+    const confirm = () => fetch(`${base}/api/v1/admin/media/${ticket.mediaId}/confirm`, { method: "POST" });
+    expect((await confirm()).status).toBe(400);
+    const put = () => fetch(`${base}${ticket.uploadUrl}`, {
+      method: "PUT", headers: ticket.uploadHeaders, body: new Uint8Array(jpeg),
+    });
+    expect((await put()).status).toBe(200);
+    expect((await put()).status).toBe(412);
+    const uploaded = await (await confirm()).json();
+    expect(uploaded.mediaId).toBe(ticket.mediaId);
     const body = toAdminPlaceCreateRequest({
       name: "  관리자 등록 테스트 카페  ",
       address: " 서울 성동구 성수동 ",
@@ -104,10 +118,11 @@ describe("관리자 장소 Mock 사진", () => {
         { dayOfWeek: 5, closed: false, openTime: 1080, closeTime: 1560 },
       ],
       hoursExceptions: [{ exceptionDate: "2026-12-25", closed: true, openTime: null, closeTime: null, note: "크리스마스 휴무" }],
-      photo: { action: "set", imageUrl: uploaded.json.imageUrl },
+      photo: { action: "set", mediaId: uploaded.mediaId },
     });
     expect(body).not.toHaveProperty("sourceType");
     expect(body).not.toHaveProperty("visibility");
+    expect(body).not.toHaveProperty("imageUrl");
     expect(JSON.stringify(body)).not.toContain("blob:");
     expect(JSON.stringify(body)).not.toContain("data:");
     const before = await (await fetch(`${base}/api/v1/admin/places`)).json();
@@ -124,10 +139,14 @@ describe("관리자 장소 Mock 사진", () => {
     expect(detail.visibility).toBe("PUBLIC");
     expect(detail.businessHours).toEqual(body.businessHours);
     expect(detail.hoursExceptions).toEqual([{ exceptionDate: "2026-12-25", closed: true, openTime: null, closeTime: null, note: "크리스마스 휴무" }]);
-    expect(detail.imageUrl).toBe(uploaded.json.imageUrl);
+    expect(detail.imageUrl).toBe(uploaded.url);
     const after = await (await fetch(`${base}/api/v1/admin/places`)).json();
     expect(after).toHaveLength(before.length + 1);
     expect(Buffer.from(await (await fetch(`${base}${detail.imageUrl}`)).arrayBuffer())).toEqual(jpeg);
+    const unlinked = await fetch(`${base}/api/v1/admin/places/${detail.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mediaId: null }),
+    });
+    expect((await unlinked.json()).imageUrl).toBeNull();
   });
 
   it("형식, 빈 파일, 용량, 없는 사진을 거부한다", async () => {

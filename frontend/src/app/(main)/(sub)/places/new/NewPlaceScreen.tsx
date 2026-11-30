@@ -3,7 +3,7 @@
 import { MapPinPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { isStackedCluster, usePlacesInBounds, type Place, type PlaceCluster } from "@/entities/place";
+import { isPublicMapPlace, isStackedCluster, usePlacesInBounds, type Place, type PlaceCluster } from "@/entities/place";
 import { CustomPlaceFlow } from "@/features/create-custom-place";
 import { PlaceSearchPanel } from "@/features/place-search";
 import { SavePlaceSheet } from "@/features/save-place";
@@ -60,7 +60,10 @@ export function NewPlaceScreen() {
   /** 묶음은 확대하고(나뉘지 않으면 목록), 장소는 바로 저장 시트를 엽니다. */
   const selectMarker = (id: string) => {
     const cluster = findCluster(nearby.clusters, id);
-    if (!cluster) setPicked(nearby.places.find((p) => p.id === id) ?? null);
+    if (!cluster) {
+      const found = nearby.places.find((p) => p.id === id);
+      setPicked(found && !isPublicMapPlace(found) ? found : null);
+    }
     else if (isStackedCluster(cluster)) setOpenCluster(cluster);
     else setMapFocus({ key: `cluster:${cluster.id}:${Date.now()}`, position: cluster.location, bounds: cluster.bounds });
   };
@@ -131,7 +134,7 @@ export function NewPlaceScreen() {
         onClose={() => setOpenCluster(null)}
         onSelect={(place) => {
           setOpenCluster(null);
-          setPicked(place);
+          if (!isPublicMapPlace(place)) setPicked(place);
         }}
       />
 

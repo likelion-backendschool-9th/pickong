@@ -2,6 +2,7 @@ package com.pickong.feed.application.port.out;
 
 import com.pickong.common.domain.Visibility;
 import com.pickong.feed.domain.model.Feed;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.time.OffsetDateTime;
@@ -12,8 +13,11 @@ public interface FeedRepository {
 
     // 아래 목록 조회는 모두 cursor 이후를 최신순으로 limit개 (서비스가 hasNext 판별용으로 limit+1을 넘김)
 
-    /** 추천 탭: 다른 사람의 PUBLIC 게시물. viewerId의 글은 빼고, null이면 PUBLIC 전체 */
-    List<Feed> findRecommendedFeeds(Long viewerId, Long cursor, int limit);
+    /**
+     * 추천 탭: 다른 사람의 PUBLIC 게시물. viewerId의 글은 빼고, null이면 PUBLIC 전체
+     * excludedUserIds(차단 사이인 회원)의 글도 뺌. 비어 있으면 빼지 않음
+     */
+    List<Feed> findRecommendedFeeds(Long viewerId, Collection<Long> excludedUserIds, Long cursor, int limit);
 
     /** 팔로잉 탭: viewerId의 글 전부 + followeeIds의 PUBLIC, FOLLOWERS 게시물 */
     List<Feed> findFollowingFeeds(Long viewerId, List<Long> followeeIds, Long cursor, int limit);

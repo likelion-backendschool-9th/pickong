@@ -3,6 +3,8 @@ package com.pickong.savedplace.application.port.out;
 import com.pickong.savedplace.application.dto.SavedPlaceResult;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
+import java.util.Optional;
 
 /** 저장 장소 화면 조회. */
 public interface SavedPlaceQueryPort {
@@ -12,4 +14,6 @@ public interface SavedPlaceQueryPort {
 
     /** findByUserId 중 ids에 해당하는 것만. 같은 순서입니다. */
     List<SavedPlaceResult> findByUserIdAndIds(long userId, Collection<Long> ids);
+
+    Optional<SavedPlaceResult> findByUserIdAndPlace(long userId, UUID placeId);
 }

@@ -105,8 +105,11 @@ export function validateAdminPlaceUpdate(input: AdminPlaceUpdateInput): AdminPla
     const category = categoryIssue(input.category);
     if (category) issues.push(category);
   }
-  if (input.location !== undefined) {
-    issues.push(...coordinateIssues(input.location?.lat ?? null, input.location?.lng ?? null));
+  if (input.location === null) {
+    issues.push(...coordinateIssues(null, null));
+  } else if (input.location) {
+    if (input.location.lat !== undefined) issues.push(...coordinateIssues(input.location.lat, 0));
+    if (input.location.lng !== undefined) issues.push(...coordinateIssues(0, input.location.lng));
   }
   issues.push(...hourInputs(input.businessHours), ...exceptionInputs(input.hoursExceptions));
   return result(issues);

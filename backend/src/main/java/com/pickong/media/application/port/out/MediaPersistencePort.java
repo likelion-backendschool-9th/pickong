@@ -19,4 +19,8 @@ public interface MediaPersistencePort {
 
     /** 게시물에 연결할 사진들을 잠그고 읽음. 같은 사진으로 동시에 두 게시물을 만들면 뒤 요청이 앞 요청이 끝날 때까지 기다림 */
     List<MediaFile> findAllByIdsForUpdate(Collection<Long> mediaIds);
+
+    Optional<MediaFile> findAdminPlaceImage(long mediaId, long adminId);
+
+    Optional<MediaFile> findAdminPlaceImageForUpdate(long mediaId, long adminId);
 }

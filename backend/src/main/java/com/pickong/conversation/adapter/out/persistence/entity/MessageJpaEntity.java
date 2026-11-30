@@ -18,7 +18,7 @@ import lombok.NoArgsConstructor;
 /**
  * messages 테이블 JPA 엔티티.
  * 대화방 메시지를 저장한다. TEXT는 content(사진이 있으면 선택), SYSTEM(그룹 안내)은 system_payload(JSON)를 쓴다.
- * 첨부는 attachment_type + 사진 attachment_media_id (V28) · 장소 attachment_place_id (V31) · 게시물 attachment_feed_id (V32).
+ * 첨부는 attachment_type + 사진 attachment_media_id (V28) · 장소 attachment_place_id (V34) · 게시물 attachment_feed_id (V35).
  */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

@@ -304,6 +304,17 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("장소 실제 삭제 경합 마지막 방어: 확인 뒤 장소 행이 사라져 FK 위반이 나도 500이 아니라 404 PLACE_NOT_FOUND")
+    void placeForeignKeyTranslated() throws Exception {
+        long conversation = Long.parseLong(openId(me, jiminName, 201));
+        Message gone = Message.write(conversation, jimin, UUID.randomUUID(), "", MessageAttachment.place(Long.MAX_VALUE),
+                OffsetDateTime.now());
+
+        assertThatThrownBy(() -> messagePersistence.save(gone))
+                .extracting("errorCode").isEqualTo(ConversationErrorCode.PLACE_NOT_FOUND);
+    }
+
+    @Test
     @DisplayName("사진 메시지: 내역 · 마지막 메시지에 고정 주소 첨부, 주소를 열면 302로 서명된 비공개 저장소 주소(9분 캐시, private)")
     void imageMessage() throws Exception {
         String id = openId(me, jiminName, 201);
