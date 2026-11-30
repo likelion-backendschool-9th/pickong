@@ -14,8 +14,11 @@ export interface MarkerPlan {
   showTitle: boolean;
 }
 
-/** 강조 핀인지 (일반 장소 점과 묶음은 핀 개수에 세지 않습니다) */
-const isPin = (m: MapMarker) => m.tone !== "poi" && m.tone !== "cluster";
+/** 강조 핀인지 (일반 장소 점 · 종류별 원 · 묶음은 핀 개수에 세지 않습니다) */
+const isPin = (m: MapMarker) => m.tone !== "poi" && m.tone !== "cluster" && m.tone !== "place";
+
+/** 아이콘 식별자. 모습 비교와 아이콘 원본 찾기에 씁니다. */
+export const markerIconKey = (m: MapMarker): string | null => m.appearance?.icon.displayName ?? null;
 
 /** 마커 목록과 선택 상태로 각 마커의 최종 모습을 계산합니다. */
 export function planMarkers(markers: readonly MapMarker[], selectedId: string | null | undefined): MarkerPlan[] {
@@ -40,6 +43,8 @@ export function planMarkers(markers: readonly MapMarker[], selectedId: string | 
         marker.tone ?? null,
         marker.label ?? null,
         marker.title ?? null,
+        marker.appearance?.colorToken ?? null,
+        markerIconKey(marker),
         selected,
         showTitle,
       ]),
