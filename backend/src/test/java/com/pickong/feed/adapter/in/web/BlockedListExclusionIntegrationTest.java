@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.common.security.AdminPrincipal;
 import com.pickong.common.security.LoginUser;
 import java.util.List;
 import java.util.UUID;
@@ -131,6 +132,40 @@ class BlockedListExclusionIntegrationTest {
     }
 
     @Test
+    @DisplayName("팔로잉 탭 · 팔로잉 지도: 팔로우와 차단이 함께 남아 있어도(동시 요청 등) 차단 상대 글은 빠짐 (#237 리뷰)")
+    void followingExcludesBlockedEvenIfFollowRemains() throws Exception {
+        long theirs = insertFeed(blocked);
+        long thirds = insertFeed(third);
+        // 차단 API를 거치지 않고 두 행을 직접 넣어 "팔로우가 끊기지 않은" 상태를 만듦
+        jdbc.update("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?), (?, ?)", me, blocked, me, third);
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", blocked, me);
+
+        assertThat(followingIds(me)).contains(thirds).doesNotContain(theirs);
+        String body = body(as(me, get("/api/v1/feeds/places").param("tab", "following")));
+        String placePublicId = jdbc.queryForObject("SELECT CAST(public_id AS TEXT) FROM places WHERE id = ?", String.class, place);
+        List<List<String>> groups = JsonPath.read(body, "$[?(@.place.id == '" + placePublicId + "')].postIds");
+        List<Long> mapIds = groups.stream().flatMap(List::stream).map(Long::valueOf).toList();
+        assertThat(mapIds).contains(thirds).doesNotContain(theirs);
+    }
+
+    @Test
+    @DisplayName("관리자는 차단 관계와 상관없이 댓글 · 답글을 모두 봄 (#237 리뷰)")
+    void adminSeesAllComments() throws Exception {
+        long feed = insertFeed(third);
+        String blockedTop = comment(blocked, feed, "차단 상대 댓글", null);
+        comment(me, feed, "내가 단 답글", blockedTop);
+        String myTop = comment(me, feed, "내 댓글", null);
+        comment(blocked, feed, "차단 상대가 단 답글", myTop);
+        block(me, blocked);
+
+        String all = body(asAdmin(get("/api/v1/feeds/" + feed + "/comments").param("limit", "10")));
+        assertThat(JsonPath.<List<String>>read(all, "$.comments[*].id")).containsExactly(blockedTop, myTop);
+        assertThat(JsonPath.<List<Integer>>read(all, "$.comments[*].replyCount")).containsExactly(1, 1);
+        String replies = body(asAdmin(get("/api/v1/feeds/" + feed + "/comments/" + blockedTop + "/replies").param("limit", "10")));
+        assertThat(JsonPath.<List<String>>read(replies, "$.comments[*].content")).containsExactly("내가 단 답글");
+    }
+
+    @Test
     @DisplayName("댓글: 제3자 글에서 차단 사이인 회원의 댓글은 답글까지 통째로, 답글은 답글 수에서도 빠짐 (양방향)")
     void commentsOnThirdPartyFeed() throws Exception {
         long feed = insertFeed(third);
@@ -236,6 +271,15 @@ class BlockedListExclusionIntegrationTest {
 
     private String usernameOf(long userId) {
         return jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, userId);
+    }
+
+    private MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder request) {
+        long adminId = jdbc.queryForObject("""
+                INSERT INTO admins(username, password_hash, role, status)
+                VALUES (?, 'test-only', 'OPERATOR', 'ACTIVE') RETURNING id
+                """, Long.class, "a" + UUID.randomUUID().toString().substring(0, 8));
+        return request.servletPath("/api/v1").with(authentication(UsernamePasswordAuthenticationToken.authenticated(
+                new AdminPrincipal(adminId), null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN")))));
     }
 
     private static MockHttpServletRequestBuilder as(long userId, MockHttpServletRequestBuilder request) {
