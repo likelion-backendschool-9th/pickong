@@ -6,7 +6,7 @@ spring:
     import: optional:file:.env[.properties]
   autoconfigure:
     exclude:
-      # 아이디 · 비밀번호 로그인을 쓰지 않으므로, Spring Boot가 만드는 임시 계정(로그에 비밀번호 출력)을 끕니다.
+      # 회원 소셜 로그인과 별도 관리자 계정을 사용하므로 Spring Boot 기본 계정을 끕니다.
       - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
       # Redis는 선택이라 자동 설정을 끄고, REDIS_HOST가 있을 때만 common/websocket의 UserPushRelayConfig가 연결을 만듭니다.
       # (자동 설정을 켜 두면 Redis가 없을 때 /actuator/health가 DOWN이 됩니다)
@@ -115,6 +115,17 @@ pickong:
 
 server:
   port: 8080
+  servlet:
+    # 관리자만 서블릿 세션을 사용합니다. 회원 JWT 체인은 STATELESS입니다.
+    session:
+      timeout: 15m
+      tracking-modes: cookie
+      cookie:
+        name: pickong_admin_sid
+        path: /api/v1/admin
+        http-only: true
+        secure: ${pickong.auth.cookie.secure}
+        same-site: lax
 
 # 상태 확인: GET /api/v1/actuator/health (servlet path가 /api/v1)
 management:

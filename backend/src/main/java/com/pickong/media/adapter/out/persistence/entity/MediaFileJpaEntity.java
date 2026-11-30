@@ -12,7 +12,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
 /**
- * media_files 테이블 JPA 엔티티 (V21)
+ * media_files 테이블 JPA 엔티티
  * 업로드한 사진 한 장의 기록을 저장함
  */
 @Getter
@@ -25,14 +25,17 @@ public class MediaFileJpaEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "user_id")
     private Long userId;
+
+    @Column(name = "admin_id")
+    private Long adminId;
 
     /** 파일 처리 상태. 값 목록: PENDING, UPLOADED, PROCESSED, FAILED */
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 
-    /** 사진 용도 (V28). 값 목록: FEED, MESSAGE */
+    /** 사진 용도: FEED, MESSAGE, ADMIN_PLACE_IMAGE */
     @Column(name = "purpose", nullable = false, length = 20)
     private String purpose;
 
@@ -71,6 +74,7 @@ public class MediaFileJpaEntity {
         MediaFileJpaEntity entity = new MediaFileJpaEntity();
         entity.id = media.getId();
         entity.userId = media.getUserId();
+        entity.adminId = media.getAdminId();
         entity.status = media.getStatus().name();
         entity.purpose = media.getPurpose().name();
         entity.storageKey = media.getStorageKey();
@@ -90,6 +94,7 @@ public class MediaFileJpaEntity {
         return MediaFile.builder()
                 .id(id)
                 .userId(userId)
+                .adminId(adminId)
                 .status(MediaStatus.valueOf(status))
                 .purpose(MediaPurpose.valueOf(purpose))
                 .storageKey(storageKey)

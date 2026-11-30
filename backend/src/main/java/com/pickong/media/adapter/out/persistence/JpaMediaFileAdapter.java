@@ -4,6 +4,7 @@ import com.pickong.media.adapter.out.persistence.entity.MediaFileJpaEntity;
 import com.pickong.media.adapter.out.persistence.repository.MediaFileJpaRepository;
 import com.pickong.media.application.port.out.MediaPersistencePort;
 import com.pickong.media.domain.model.MediaFile;
+import com.pickong.media.domain.vo.MediaPurpose;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -41,5 +42,18 @@ public class JpaMediaFileAdapter implements MediaPersistencePort {
     @Transactional(propagation = Propagation.MANDATORY)
     public List<MediaFile> findAllByIdsForUpdate(Collection<Long> mediaIds) {
         return mediaFileJpaRepository.findAllByIdInForUpdate(mediaIds).stream().map(MediaFileJpaEntity::toDomain).toList();
+    }
+
+    @Override
+    public Optional<MediaFile> findAdminPlaceImage(long mediaId, long adminId) {
+        return mediaFileJpaRepository.findByIdAndAdminIdAndPurpose(mediaId, adminId, MediaPurpose.ADMIN_PLACE_IMAGE.name())
+                .map(MediaFileJpaEntity::toDomain);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<MediaFile> findAdminPlaceImageForUpdate(long mediaId, long adminId) {
+        return mediaFileJpaRepository.findAdminByIdForUpdate(mediaId, adminId, MediaPurpose.ADMIN_PLACE_IMAGE.name())
+                .map(MediaFileJpaEntity::toDomain);
     }
 }

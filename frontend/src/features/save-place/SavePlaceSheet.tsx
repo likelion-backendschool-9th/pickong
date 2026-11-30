@@ -14,16 +14,18 @@ import { useToast } from "@/shared/ui/Toast";
 import { CollectionPicker } from "./CollectionPicker";
 import { describeSaveResult } from "./model";
 
+type SaveCandidate = Pick<Place, "id" | "name" | "region">;
+
 interface SavePlaceSheetProps {
   open: boolean;
   onClose: () => void;
   /** 저장 후보 장소 (중복 제거된 목록) */
-  places: Place[];
+  places: SaveCandidate[];
   /**
    * 게시물에서 열 때: 지금 보고 있는 사진의 장소 (없으면 null).
    * 지정하면 "현재 장소 / 전체 장소" 선택 단계부터 시작합니다.
    */
-  currentPlace?: Place | null;
+  currentPlace?: SaveCandidate | null;
   source?: SavePlacesInput["source"];
 }
 
@@ -82,7 +84,7 @@ function SaveFlow(props: SavePlaceSheetProps) {
     );
   }
 
-  const targets = step.mode === "current" ? [currentPlace ?? places[0]].filter((p): p is Place => !!p) : places;
+  const targets = step.mode === "current" ? [currentPlace ?? places[0]].filter((p): p is SaveCandidate => !!p) : places;
   return (
     <CollectionStep
       key={step.mode}
@@ -104,7 +106,7 @@ function CollectionStep({
   onBack,
   source,
 }: {
-  targets: Place[];
+  targets: SaveCandidate[];
   mode: "current" | "all";
   savedByPlace: Map<string, { collectionIds: string[] }>;
   onClose: () => void;

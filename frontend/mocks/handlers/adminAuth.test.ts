@@ -1,0 +1,37 @@
+import { expect, it } from "vitest";
+import { HttpError, RawResponse, type Ctx, type Route } from "../router.ts";
+import { adminAuthRoutes, requireAdmin } from "./adminAuth.ts";
+
+const path = "/api/v1/admin";
+const ctx: Ctx = { params: {}, query: new URLSearchParams(), body: undefined, headers: {}, cookies: {} };
+const route = (suffix: string) => adminAuthRoutes.find(({ path: p }) => p === path + "/auth/" + suffix)!;
+const handler = (method: "GET" | "POST") => requireAdmin({ method, path: path + "/places", handler: () => "allowed" } satisfies Route);
+function cookie(response: RawResponse) {
+  const header = response.headers["Set-Cookie"];
+  return (typeof header === "string" ? header : header[0]).split(";")[0].split("=")[1];
+}
+function login(username: string, existing: Record<string, string> = {}) {
+  const xsrf = cookie(route("csrf").handler(ctx) as RawResponse);
+  const auth: Ctx = { ...ctx, cookies: { "XSRF-TOKEN": xsrf, ...existing }, headers: { "x-xsrf-token": xsrf },
+    body: { username, password: "mock-admin" } };
+  const signedIn = route("login").handler(auth) as RawResponse;
+  return { ...auth, cookies: { ...auth.cookies, pickong_admin_sid: cookie(signedIn) } };
+}
+it("관리자 Mock은 로그인 없이 조회를 막고 CS는 조회만 허용합니다", () => {
+  expect(() => handler("GET").handler(ctx)).toThrowError(HttpError);
+  const admin = login("mock-cs");
+  expect(route("me").handler(admin)).toMatchObject({ role: "CS" });
+  expect(handler("GET").handler(admin)).toBe("allowed");
+  expect(() => handler("POST").handler(admin)).toThrowError("조회 전용 관리자");
+});
+it("쓰기에는 CSRF가 필요하고 로그인 재발급·로그아웃은 이전 세션을 무효화합니다", () => {
+  const first = login("mock-operator");
+  expect(handler("POST").handler(first)).toBe("allowed");
+  expect(() => handler("POST").handler({ ...first, headers: {} })).toThrowError("CSRF");
+  const next = login("mock-super-admin", { pickong_admin_sid: first.cookies.pickong_admin_sid });
+  expect(() => route("me").handler(first)).toThrowError(HttpError);
+  expect(route("me").handler(next)).toMatchObject({ role: "SUPER_ADMIN" });
+  const logout = route("logout").handler(next) as RawResponse;
+  expect(logout.status).toBe(204);
+  expect(() => route("me").handler(next)).toThrowError(HttpError);
+});

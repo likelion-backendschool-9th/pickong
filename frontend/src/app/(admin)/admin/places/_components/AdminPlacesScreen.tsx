@@ -19,6 +19,8 @@ import {
   type AdminPlaceSourceFilter,
 } from "../_lib/filterAdminPlaces";
 import { AdminPlaceCard } from "./AdminPlaceCard";
+import { adminPlaceAccessError } from "../_lib/saveError";
+import { useAdminPlaceWriteSubject } from "../_lib/writeAccess";
 
 /** 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 관리자 메인으로 갑니다. */
 export function leaveAdminPlaces(push: (path: string) => void) {
@@ -40,7 +42,8 @@ export function AdminPlacesScreen() {
   const [name, setName] = useState(parsed.q);
   const written = useRef(parsed.q);
   const timer = useRef<number | undefined>(undefined);
-  const { data, isPending, isError, refetch } = useAdminPlaces();
+  const { data, isPending, isError, error, refetch } = useAdminPlaces();
+  const canWrite = !!useAdminPlaceWriteSubject();
 
   useEffect(() => {
     if (parsed.q === written.current) return;
@@ -81,9 +84,9 @@ export function AdminPlacesScreen() {
       <TopBar title="지도 관리" onBack={() => leaveAdminPlaces(router.push)} />
       <div className="flex items-start justify-between gap-3 px-5 pt-1">
         <p className="min-w-0 text-[13px] leading-relaxed text-ink-sub">공개 지도에 제공되는 장소를 조회하고 관리할 수 있어요.</p>
-        <ButtonLink href={routes.adminNewPlace()} size="md" className="shrink-0">
+        {canWrite && <ButtonLink href={routes.adminNewPlace()} size="md" className="shrink-0">
           장소 추가
-        </ButtonLink>
+        </ButtonLink>}
       </div>
 
       <div className="space-y-2 px-5 pt-4">
@@ -147,7 +150,7 @@ export function AdminPlacesScreen() {
       {isPending ? (
         <Skeleton className="m-5 h-48" />
       ) : isError && !data ? (
-        <ErrorState message="장소 목록을 불러오지 못했어요." onRetry={() => refetch()} />
+        <ErrorState message={adminPlaceAccessError(error) ?? "장소 목록을 불러오지 못했어요."} onRetry={() => refetch()} />
       ) : data && data.length === 0 ? (
         <EmptyState icon={<Map size={24} />} title="등록된 장소가 없어요." description="관리자가 장소를 등록하면 이곳에 표시됩니다." />
       ) : filtered.length === 0 ? (

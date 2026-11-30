@@ -64,9 +64,11 @@ class MediaFileTest {
     }
 
     @Test
-    @DisplayName("모르는 용도는 400 INVALID_INPUT")
-    void parseUnknownPurpose() {
+    @DisplayName("회원 업로드에서 지원하지 않는 용도는 400 INVALID_INPUT")
+    void parseUnsupportedPurpose() {
         assertThatThrownBy(() -> MediaPurpose.parse("PROFILE"))
+                .extracting("errorCode").isEqualTo(CommonErrorCode.INVALID_INPUT);
+        assertThatThrownBy(() -> MediaPurpose.parse("ADMIN_PLACE_IMAGE"))
                 .extracting("errorCode").isEqualTo(CommonErrorCode.INVALID_INPUT);
     }
 
@@ -78,6 +80,43 @@ class MediaFileTest {
 
         assertThat(first).isNotEqualTo(second);
         assertThat(first).doesNotContain("/" + USER_ID + "/");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"image/jpeg, jpg, 1", "image/png, png, 1024", "image/webp, webp, 10485760"})
+    void issuesAdminImagesWithSeparateOwnershipAndUniqueKeys(String mimeType, String extension, long size) {
+        MediaFile image = MediaFile.issueAdminPlaceImage(USER_ID, mimeType, size);
+
+        assertThat(image.getStatus()).isEqualTo(MediaStatus.PENDING);
+        assertThat(image.getUserId()).isNull();
+        assertThat(image.getAdminId()).isEqualTo(USER_ID);
+        assertThat(image.getPurpose()).isEqualTo(MediaPurpose.ADMIN_PLACE_IMAGE);
+        assertThat(image.getMimeType()).isEqualTo(mimeType);
+        assertThat(image.getSizeBytes()).isEqualTo(size);
+        assertThat(image.getStorageKey()).matches("admin-places/[0-9a-f-]{36}\\." + extension)
+                .isNotEqualTo(MediaFile.issueAdminPlaceImage(USER_ID, mimeType, size).getStorageKey());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"image/jpeg, 0, MEDIA_TOO_LARGE", "image/png, -1, MEDIA_TOO_LARGE",
+            "image/webp, 10485761, MEDIA_TOO_LARGE", "image/gif, 1, MEDIA_TYPE_NOT_ALLOWED"})
+    void rejectsInvalidAdminImageAttributes(String mimeType, long size, MediaErrorCode expected) {
+        assertThatThrownBy(() -> MediaFile.issueAdminPlaceImage(USER_ID, mimeType, size))
+                .extracting("errorCode").isEqualTo(expected);
+    }
+
+    @Test
+    void confirmationOwnershipRequiresAnAdminAndThePlaceImagePurpose() {
+        MediaFile image = MediaFile.issueAdminPlaceImage(USER_ID, "image/jpeg", 1024);
+        image.ensureAdminPlaceImageOwnedBy(USER_ID);
+
+        assertThatThrownBy(() -> image.ensureAdminPlaceImageOwnedBy(USER_ID + 1))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+        assertThatThrownBy(() -> image.ensureOwnedBy(USER_ID))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+        MediaFile unrelated = MediaFile.builder().adminId(USER_ID).purpose(MediaPurpose.MESSAGE).build();
+        assertThatThrownBy(() -> unrelated.ensureAdminPlaceImageOwnedBy(USER_ID))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
     }
 
     @ParameterizedTest

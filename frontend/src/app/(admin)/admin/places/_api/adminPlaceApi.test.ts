@@ -57,7 +57,7 @@ describe("관리자 장소 API", () => {
     await adminPlaceApi.update(detail.id, { photo: { action: "delete" } });
     expect(fetchMock).toHaveBeenCalledWith(`/api/v1/admin/places/${detail.id}`, expect.objectContaining({
       method: "PATCH",
-      body: JSON.stringify({ imageUrl: null }),
+      body: JSON.stringify({ mediaId: null }),
     }));
     mockResponse(204);
     await expect(adminPlaceApi.remove(detail.id)).resolves.toBeUndefined();

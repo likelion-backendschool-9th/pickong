@@ -1,11 +1,20 @@
-export type UploadedAdminPlaceImage = { key: string; imageUrl: string };
-
-export function adminPlaceFileKey(file: { name: string; size: number; lastModified: number }) {
-  return `${file.name}:${file.size}:${file.lastModified}`;
+export interface ConfirmedAdminPlaceImage {
+  mediaId: string;
+  url: string;
+  contentType: string;
+  sizeBytes: number;
 }
 
-/** 같은 파일 서명이면 이미 받은 주소를 다시 쓰고, 파일이 다르면 null입니다. */
-export function reusedAdminPlaceImage(cache: UploadedAdminPlaceImage | null, file: { name: string; size: number; lastModified: number }) {
-  const key = adminPlaceFileKey(file);
-  return cache?.key === key ? cache.imageUrl : null;
+export interface AdminPlaceUploadEntry {
+  file: File;
+  subject: string;
+  mediaId: string;
+  confirmed?: ConfirmedAdminPlaceImage;
+}
+
+export type AdminPlaceUploadCache = { current: AdminPlaceUploadEntry | null };
+
+export function findAdminPlaceUpload(cache: AdminPlaceUploadCache, file: File, subject: string) {
+  const entry = cache.current;
+  return entry?.file === file && entry.subject === subject ? entry : null;
 }
