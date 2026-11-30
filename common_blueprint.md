@@ -285,7 +285,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 ### 5.11 관리자 지도 장소와 사진
 
-모든 경로에 `/api/v1`이 붙습니다. 성공 응답은 래퍼 없이 반환합니다. 조회는 활성 `ROLE_ADMIN`, 쓰기와 사진 발급·확인은 `SUPER_ADMIN` 또는 `OPERATOR`가 필요합니다. CS 관리자는 조회만 가능하며 쓰기에는 기존 CSRF가 필요합니다.
+`/admin`으로 시작하는 아래 API 경로에는 `/api/v1`이 붙습니다. JSON 성공 응답은 래퍼 없이 반환합니다. JSON 조회는 활성 관리자 세션이 필요합니다. 장소 쓰기와 미디어 발급·확인은 `SUPER_ADMIN` 또는 `OPERATOR`의 세션과 CSRF 토큰이 필요합니다. `CS` 관리자는 조회만 가능합니다.
 
 | Method · 경로 | 요청 | 성공 |
 | --- | --- | --- |
@@ -294,18 +294,53 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | `POST /admin/places` | `{name,address,category,lat,lng,businessHours?,hoursExceptions?,mediaId?}` | 201 `PlaceDetail` |
 | `PATCH /admin/places/{placeId}` | 수정할 필드만 | 200 `PlaceDetail` |
 | `DELETE /admin/places/{placeId}` | 본문 없음 | 204 |
-| `POST /admin/media/presigned` | `{contentType,sizeBytes}` | 201 `{mediaId,uploadUrl,uploadHeaders}` |
+| `POST /admin/media/presigned` | `{contentType,sizeBytes}`. MIME 문자열과 Java `Long` 범위의 JSON 정수만 받고 추가 필드는 거부 | 201 `{mediaId,uploadUrl,uploadHeaders}` |
+| `PUT {uploadUrl}` | 원본 이미지 바이트와 발급 헤더 | 200, 본문 없음 |
 | `POST /admin/media/{mediaId}/confirm` | 본문 없음 | 200 `{mediaId,url,contentType,sizeBytes}` |
 
 `PlaceSummary`는 `{id,name,address,category,sourceType,imageUrl}`입니다. ID는 UUID 문자열, 주소·카테고리·대표 사진 URL은 기존 데이터에서 null일 수 있습니다. 상세는 `visibility`, `lat`, `lng`, `businessHours`, `hoursExceptions`를 추가합니다. 빈 영업시간 배열은 `[]`입니다. 출처는 저장값 그대로 반환하며 알려지지 않은 출처도 조회합니다.
 
-등록은 이름·주소·허용 카테고리·위도·경도를 요구하고 서버가 SYSTEM·PUBLIC을 정합니다. 수정은 활성 PUBLIC SYSTEM만 가능하며 생략한 값은 유지됩니다. 시간 배열의 `[]`는 전체 제거, `null`은 400입니다. 명시적 `mediaId: null`은 사진 연결을 제거합니다. `mediaId`는 양의 BIGINT를 나타내는 문자열이고, 쓰기 본문의 `imageUrl`은 허용하지 않습니다. 삭제는 장소와 관련 행을 보존하고 활성 조회에서 제외합니다.
+등록은 이름·주소·허용 카테고리·위도·경도를 요구하고 서버가 SYSTEM·PUBLIC을 정합니다. 수정은 활성 PUBLIC SYSTEM만 가능하며 생략한 값은 유지됩니다. 시간 배열의 `[]`는 전체 제거, `null`은 400입니다. 삭제는 장소와 관련 행을 보존하고 활성 조회에서 제외합니다.
 
 정기 영업시간 원소는 `{dayOfWeek,openTime,closeTime,closed}`이며 일요일은 0입니다. 시간은 자정부터의 분이며 시작은 0~1439, 종료는 시작보다 크고 길이는 최대 1440분입니다. 정기 휴무는 `0,0,true`입니다. 날짜 예외는 `{exceptionDate,closed,openTime,closeTime,note}`이며 ISO 날짜를 사용합니다. 예외 휴무의 두 시간은 null입니다. 요일별·날짜별 각 한 행을 허용합니다.
 
-사진은 JPEG·PNG·WebP의 원본 바이트를 PUT합니다. 1바이트~10 MiB 범위의 크기로 발급받습니다. 발급이 반환한 `Content-Type`, `If-None-Match: *`를 PUT에 그대로 보냅니다. 헤더와 객체를 확인한 뒤 발급한 관리자만 새 연결에 사용할 수 있습니다. 한 사진을 둘 이상의 장소에 연결할 수 없습니다.
+**미디어 발급·업로드·확인**
 
-공통 오류는 `{status,code,message}`입니다. 잘못된 입력·UUID는 400, 비인증은 401, 권한 또는 CSRF 실패는 403, 조회 범위 밖은 404 `PLACE_NOT_FOUND`, 비-SYSTEM 변경은 409 `PLACE_NOT_MANAGEABLE`, 이미 연결된 사진은 409 `PLACE_IMAGE_ALREADY_LINKED`입니다. 사진 미등록·형식 불일치는 400, 소유 경계 밖 사진은 404, 실패 상태 재확인은 409, 저장소 통신 실패는 503입니다.
+`mediaId`는 `1`~`9223372036854775807` 범위의 양의 Java `Long`을 나타내는 십진 문자열입니다. 선행 0·부호·공백이 있는 문자열과 JSON 숫자는 거부합니다. JavaScript에서는 `Number`로 변환하지 않습니다. Mock은 `bigint` 카운터로 ID를 순서대로 할당해 문자열로 반환합니다. 장소의 공개 UUID 및 Mock 이미지 GET에 쓰이는 UUID는 각각 별도 식별자입니다.
+
+발급은 JPEG·PNG·WebP의 MIME을 정규화하며 크기는 1바이트~10 MiB입니다. Spring은 기본 5분의 R2 서명 URL을, Mock은 5분의 동일 출처 토큰 URL을 발급합니다. PUT은 관리자 세션 쿠키를 생략하고 발급 응답의 `Content-Type`과 `If-None-Match: *`로 원본 바이트를 보냅니다. R2는 서명에 `Content-Length`도 포함하며 브라우저가 전송 길이를 처리합니다. 조건부 저장으로 이미 저장된 객체의 덮어쓰기를 막고 중복 PUT에 412를 반환합니다. PUT 유효기간 안에 저장된 파일은 기간이 지난 뒤에도 확인할 수 있습니다.
+
+발급 상태는 `PENDING`입니다. 확인 시 객체가 없으면 `PENDING`을 유지합니다. 저장된 객체가 크기·MIME·컨테이너 검사에 통과하면 `UPLOADED`로 확정하고, 일치하지 않으면 `FAILED`로 전환합니다. 성공한 확인을 반복하면 같은 미디어 정보를 반환합니다. Spring은 R2 객체 메타데이터와 필요한 범위의 바이트를 읽고, Mock은 저장된 버퍼를 검사합니다. 검증 범위는 파일의 메타데이터와 필요한 컨테이너 구조까지입니다.
+
+**장소 사진 연결**
+
+| 요청 | `mediaId` 생략 | `mediaId: null` | 유효한 문자열 `mediaId` |
+| --- | --- | --- | --- |
+| `POST /admin/places` | 사진 없이 등록 | 400 `INVALID_INPUT` | 확정된 사진 연결 |
+| `PATCH /admin/places/{placeId}` | 기존 사진 유지 | 연결 제거 | 다른 ID는 교체, 같은 ID는 검증 후 유지 |
+
+미디어 소유권은 발급 관리자 계정에 남으므로 같은 계정에서 재로그인한 뒤에도 유지됩니다. 본인 소유의 확정 미디어만 명시적으로 연결할 수 있으며, 미존재와 타 계정 ID는 같은 404를 반환합니다. 다른 장소에 이미 연결된 미디어는 재사용할 수 없고, 소프트 삭제된 장소도 사진 점유를 유지합니다. 사진을 제거하거나 교체해 연결이 해제되면 소유자가 이전 미디어를 다시 사용할 수 있습니다. 상세 GET은 사진 조회 주소 `imageUrl`을 반환하며 사진이 없으면 null입니다.
+
+Spring은 장소 쓰기 본문에서 `imageUrl`을 거부합니다. Mock은 구형 호출과의 호환을 위해 `POST /admin/places/mock-media`와 장소 POST·PATCH의 제한된 `imageUrl` 쓰기를 지원합니다. 구형 직접 업로드는 동일한 관리자 쓰기 권한과 CSRF를 적용하고 201 `{imageUrl}`을 반환합니다. 직접 연결에는 허용된 로컬 정적 이미지 경로 또는 본인이 구형 API로 올린 정확한 URL만 사용할 수 있습니다. 외부 URL, 다른 계정의 이미지, 신규 미디어의 조회 URL, 경로·인코딩 변형은 거부합니다. 기존 `GET /admin/places/mock-media/{imageId}`와 fixture 이미지 조회는 유지하며, 프론트 장소 쓰기는 `mediaId`를 사용합니다.
+
+**오류 응답**
+
+| HTTP | 코드 | 조건 |
+| --- | --- | --- |
+| 400 | `INVALID_INPUT` | 요청 JSON, 필드·타입, 미디어 ID 또는 장소 UUID가 잘못됨 |
+| 400 | `MEDIA_TYPE_NOT_ALLOWED` | 발급할 MIME을 지원하지 않음 |
+| 400 | `MEDIA_TOO_LARGE` | 발급 크기가 1바이트~10 MiB 범위를 벗어남 |
+| 404 | `MEDIA_NOT_FOUND` | 미디어가 없거나 타 관리자 소유 |
+| 400 | `MEDIA_NOT_UPLOADED` | 객체 없이 확인을 요청하거나 확인 전 미디어를 연결함 |
+| 400 | `MEDIA_FILE_MISMATCH` | 확인 시 저장된 객체가 발급 조건 또는 이미지 구조와 불일치. Mock PUT의 크기 불일치에서도 반환 |
+| 409 | `MEDIA_UPLOAD_FAILED` | `FAILED` 상태의 미디어를 다시 확인하거나 연결함 |
+| 409 | `PLACE_IMAGE_ALREADY_LINKED` | 이미 다른 장소가 사진을 점유함 |
+| 404 · 409 | `PLACE_NOT_FOUND` · `PLACE_NOT_MANAGEABLE` | 각각 조회 범위 밖의 장소, 관리할 수 없는 비-SYSTEM 장소 |
+| 503 | `MEDIA_STORAGE_UNAVAILABLE` | Spring의 저장소 장애 또는 Mock의 ID 할당 한도 초과 |
+
+Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입니다. PUT 오류는 목적지별로 다릅니다. Mock PUT은 토큰·만료·헤더 조건 위반에 403, 중복 저장에 412를 반환하며 두 경우 모두 `MEDIA_PUT_FAILED`를 사용합니다. R2 PUT 오류는 R2가 반환합니다.
+
+프론트가 응답을 거부할 때는 `MEDIA_INVALID_RESPONSE`(내부 `ApiError.status` 502)를 생성합니다. 외부 업로드 주소의 형식은 유효하지만 R2 origin 설정이 없거나 형식이 틀리면 프론트에서 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED`(내부 503)를 생성합니다.
 
 **관리자 세션**
 
@@ -316,7 +351,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | `GET /admin/auth/me` | 유효한 관리자 세션 | 200 `{role,sessionKey}` |
 | `POST /admin/auth/logout` | 유효한 관리자 세션과 CSRF | 204, 서버 세션 무효화 |
 
-관리자 세션은 요청 경로가 `/api/v1/admin`인 HttpOnly 쿠키를 사용합니다. `sessionKey`는 클라이언트 캐시 구분값입니다. 익명 조회와 잘못된 로그인은 401, 회원의 관리자 조회와 CSRF 불일치는 403, 로그인 시도 제한은 429입니다.
+관리자 세션은 경로가 `/api/v1/admin`인 HttpOnly 쿠키를 사용합니다. `sessionKey`는 클라이언트 캐시 구분값입니다. 익명 조회와 잘못된 로그인은 401이며, 조회 전용 관리자의 쓰기는 403 `FORBIDDEN`입니다. Spring은 회원의 관리자 조회에 403, CSRF 불일치에 403 `INVALID_CSRF_TOKEN`을 반환하며 로그인 시도 제한은 429입니다. Mock은 관리자 세션이 없는 회원 조회에 401 `UNAUTHORIZED`, 세션이 있는 관리자의 CSRF 불일치에 403 `FORBIDDEN`을 반환합니다.
 
 **회원 공개 상세**
 
