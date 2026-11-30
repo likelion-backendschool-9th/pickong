@@ -1,14 +1,17 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Info, Link2, LocateFixed, MapPinPlus } from "lucide-react";
+import { ChevronDown, ChevronUp, Info, Link2, LocateFixed, MapPinPlus, Settings } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   categoryLabel,
   categoryPin,
+  DEFAULT_SAVED_PIN_COLORS,
   formatHours,
   isStackedCluster,
+  savedPinSwatch,
   usePlacesInBounds,
+  useSavedPinColors,
   type Place,
   type PlaceCategory,
   type PlaceCluster,
@@ -38,6 +41,7 @@ import {
   type MapSessionState,
 } from "../../../_lib/mapSession";
 import { nearbyToShow, showsSystemPlaces, type PickedPlace } from "../_lib/nearbyToShow";
+import { PinColorSheet } from "./PinColorSheet";
 
 const POI = "poi:";
 
@@ -77,6 +81,8 @@ export function MyMapView({
   const [openCluster, setOpenCluster] = useState<PlaceCluster | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [pinColorOpen, setPinColorOpen] = useState(false);
+  const { data: pinColors = DEFAULT_SAVED_PIN_COLORS } = useSavedPinColors();
   const [addOpen, setAddOpen] = useState(false);
   const [mapFocus, setMapFocus] = useState<FocusRequest>(null);
   const [locating, setLocating] = useState(false);
@@ -193,15 +199,17 @@ export function MyMapView({
           ? { id: POI + p.id, position: p.location, title: p.name, tone: "place", appearance: categoryPin(p.category) }
           : { id: POI + p.id, position: p.location, title: p.name, tone: "poi" },
       ),
+      // 저장 핀은 회원이 방문 상태별로 고른 색 (핀 색상 설정)
       ...saved.map((s, i) => ({
         id: s.id,
         position: s.place.location,
         label: String(i + 1),
         title: s.place.name,
         tone: s.visitStatus === "VISITED" ? ("muted" as const) : ("primary" as const),
+        pinColor: savedPinSwatch(pinColors, s.visitStatus),
       })),
     ],
-    [nearby.clusters, nearby.systemIds, pois, saved],
+    [nearby.clusters, nearby.systemIds, pois, saved, pinColors],
   );
 
   const selectedSaved = saved.find((s) => s.id === selectedId) ?? null;
@@ -285,7 +293,11 @@ export function MyMapView({
         {legendOpen && (
           <div className="mt-1.5 space-y-1 rounded-lg bg-white/95 px-3 py-2 text-[11px] text-ink shadow-sm">
             <p className="flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full border border-white bg-primary" /> 내가 저장한 곳
+              <span
+                className="size-2.5 rounded-full border border-line"
+                style={{ backgroundColor: `var(${savedPinSwatch(pinColors, "WANT_TO_GO").colorToken})` }}
+              />{" "}
+              내가 저장한 곳
             </p>
             <p className="flex items-center gap-1.5 text-ink-sub">
               <span className="size-2 rounded-full bg-ink-faint" /> 주변 장소
@@ -308,6 +320,16 @@ export function MyMapView({
           </div>
         )}
       </div>
+      {/* 핀 색상 설정: 범례 버튼과 같은 모양으로 오른쪽 위에 */}
+      <button
+        type="button"
+        onClick={() => setPinColorOpen(true)}
+        aria-label="핀 색상 설정"
+        aria-haspopup="dialog"
+        className="absolute top-3 right-3 z-10 inline-flex size-8 items-center justify-center rounded-full bg-white/95 text-ink-sub shadow-sm"
+      >
+        <Settings size={16} />
+      </button>
       <MapView
         className="h-[calc(100dvh-250px)] min-h-[360px]"
         center={bootCamera?.center}
@@ -385,6 +407,8 @@ export function MyMapView({
           </Link>
         </PlaceCard>
       )}
+
+      <PinColorSheet open={pinColorOpen} onClose={() => setPinColorOpen(false)} current={pinColors} />
 
       <PlaceClusterSheet
         cluster={openCluster}
