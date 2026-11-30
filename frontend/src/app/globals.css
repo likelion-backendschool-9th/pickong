@@ -9,7 +9,7 @@
  */
 
 /*
- * 카테고리 핀 (SYSTEM 장소). 기준과 대비 계산은 place_category_mapping.md 10장.
+ * 지도 핀 색. 카테고리 핀(SYSTEM 장소)과 저장 핀 팔레트. 기준과 대비 계산은 place_category_mapping.md 10장.
  * 지도 마커가 실행 중에 CSS 변수로 읽으므로(getComputedStyle), 쓰는 클래스가 없어도 항상 내보내도록 static으로 둡니다.
  * 일반 @theme은 소스에서 쓰인 토큰만 내보내서, 개발 서버가 사용처를 늦게 반영하면 변수가 빠져 핀이 회색이 됩니다.
  */
@@ -24,6 +24,19 @@
   --color-pin-station: #364fc7;
   --color-pin-street: #5f6f81;
   --color-pin-etc: #737b85;
+
+  /* 저장 핀 팔레트: 회원이 방문 상태별로 고르는 색 (place_category_mapping.md 10.5) */
+  --color-saved-pin-lime: #86cb16;
+  --color-saved-pin-white: #ffffff;
+  --color-saved-pin-amber: #f59f00;
+  --color-saved-pin-forest: #517c26;
+  --color-saved-pin-rose: #c2255c;
+  --color-saved-pin-violet: #5f3dc4;
+  --color-saved-pin-navy: #1c3d8c;
+  --color-saved-pin-ink: #20251f;
+  /* 저장 핀 위 번호 글자: 밝은 핀은 진한 글자, 진한 핀은 흰 글자 */
+  --color-saved-pin-text-dark: #1a2e05;
+  --color-saved-pin-text-light: #ffffff;
 }
 
 @theme {

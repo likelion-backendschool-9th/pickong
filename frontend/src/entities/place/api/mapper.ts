@@ -1,5 +1,6 @@
 import type { Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace } from "../model";
-import type { PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
+import { normalizeSavedPinColors, type SavedPinColors } from "../pinColors";
+import type { PinColorsDto, PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
 
 export const toPlace = (dto: PlaceDto): Place => ({
   id: dto.id,
@@ -45,3 +46,6 @@ export const toPlaceDetail = (dto: PlaceDetailDto): PlaceDetail => ({
   visits: dto.visits,
   isOwner: dto.isOwner ?? false,
 });
+
+/** 저장 핀 색. 모르는 색은 기본 색으로 바꿉니다. */
+export const toSavedPinColors = (dto: PinColorsDto): SavedPinColors => normalizeSavedPinColors(dto.saved);

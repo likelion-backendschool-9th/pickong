@@ -46,3 +46,8 @@ export interface PlaceDetailDto {
   visits: { planId: string; title: string; date: string }[];
   isOwner?: boolean;
 }
+
+/** GET/PUT /me/pin-colors. 키는 방문 상태, 값은 팔레트 키입니다. 시스템 핀 설정은 나중에 system 키로 붙습니다. */
+export interface PinColorsDto {
+  saved: Partial<Record<VisitStatus, string>>;
+}

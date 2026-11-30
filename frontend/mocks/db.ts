@@ -38,6 +38,8 @@ export const db = {
   purchases: [] as PurchaseRow[],
   /** 사용자별 내 지도 카테고리 칩 설정 (보이는 것만, 순서대로). 없으면 기본값 */
   mapCategories: {} as Record<string, string[]>,
+  /** 사용자별 저장 핀 색 (방문 상태 → 팔레트 키). 없으면 기본값 */
+  savedPinColors: {} as Record<string, Record<string, string>>,
 };
 
 export { ME_ID };
