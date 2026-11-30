@@ -129,6 +129,22 @@ class BlockIntegrationTest {
     }
 
     @Test
+    @DisplayName("탈퇴(익명화)한 회원도 차단 목록에 남고, 바뀐 아이디로 해제할 수 있음")
+    void unblockWithdrawnUser() throws Exception {
+        block(me, otherName).andExpect(status().isCreated());
+        String anonymized = "withdrawn_" + other;
+        jdbc.update("UPDATE users SET username = ?, display_name = NULL, status = 'WITHDRAWN', deleted_at = now() WHERE id = ?",
+                anonymized, other);
+
+        String list = body(as(me, get("/api/v1/me/blocks").param("limit", "10")));
+        assertThat(JsonPath.<List<String>>read(list, "$.users[*].username")).containsExactly(anonymized);
+
+        unblock(me, anonymized).andExpect(status().isNoContent());
+        flush();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_blocks WHERE blocker_id = ?", Long.class, me)).isZero();
+    }
+
+    @Test
     @DisplayName("상대가 나를 차단한 걸 내가 해제할 수는 없음 (내 차단만 풂)")
     void cannotUnblockOthersBlock() throws Exception {
         block(other, meName).andExpect(status().isCreated());
