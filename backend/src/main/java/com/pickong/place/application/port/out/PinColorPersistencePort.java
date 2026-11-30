@@ -20,4 +20,7 @@ public interface PinColorPersistencePort {
 
     /** 시스템 핀 색(카테고리 코드 → 색, 모든 카테고리)을 덮어씁니다. */
     void saveSystem(long userId, Map<String, SystemPinColor> colors);
+
+    /** 이 회원의 저장 핀 · 시스템 핀 색 행을 모두 지웁니다. 없으면 아무것도 하지 않습니다. */
+    void deleteByUserId(long userId);
 }
