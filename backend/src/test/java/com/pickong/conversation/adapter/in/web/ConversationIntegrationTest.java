@@ -402,7 +402,7 @@ class ConversationIntegrationTest {
                 .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
                 .andExpect(jsonPath("$.items[0].attachment.author.nickname").value("작성자"))
                 .andExpect(jsonPath("$.items[0].attachment.post.id").value(String.valueOf(feed)))
-                .andExpect(jsonPath("$.items[0].attachment.post.content").value("팔로워에게만 보이는 글"))
+                .andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("팔로워에게만 보이는 글"))
                 .andExpect(jsonPath("$.items[0].attachment.post.imageUrl").value(nullValue()));
         messages(me, id, "")
                 .andExpect(jsonPath("$.items[0].attachment.type").value("POST"))
@@ -424,6 +424,53 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("게시물 카드 차단: 작성자가 받는 사람을 차단했거나 받는 사람이 작성자를 차단했으면 작성자 · 게시물 모두 null")
+    void postBlockedEitherWay() throws Exception {
+        String id = openId(me, jiminName, 201);
+        String authorName = randomUsername();
+        long author = insertUser(authorName, "작성자");
+        long feed = insertFeed(author, "PUBLIC", "전체 공개 글");
+        insertPostMessage(Long.parseLong(id), jimin, null, feed);
+
+        // 작성자가 나를 차단
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", author, me);
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.type").value("POST"))
+                .andExpect(jsonPath("$.items[0].attachment.author").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()));
+        list(me).andExpect(jsonPath("$[0].lastMessage.attachment.author").value(nullValue()))
+                .andExpect(jsonPath("$[0].lastMessage.attachment.post").value(nullValue()));
+        // 차단 사이가 아닌 상대는 그대로 봄
+        messages(jimin, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
+                .andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("전체 공개 글"));
+
+        // 반대로 내가 작성자를 차단
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", author);
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, author);
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.author").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()));
+
+        // 차단을 풀면 다시 보임 (볼 때마다 판단)
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", me);
+        messages(me, id, "")
+                .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
+                .andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("전체 공개 글"));
+    }
+
+    @Test
+    @DisplayName("게시물 카드의 excerpt는 본문 첫 줄을 100자까지만 (본문 전체를 싣지 않음)")
+    void postExcerpt() throws Exception {
+        String id = openId(me, jiminName, 201);
+        String firstLine = "가".repeat(150);
+        long feed = insertFeed(jimin, "PUBLIC", firstLine + "\n둘째 줄");
+        insertPostMessage(Long.parseLong(id), jimin, null, feed);
+
+        messages(me, id, "").andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("가".repeat(100)));
+    }
+
+    @Test
     @DisplayName("게시물 카드: 작성자는 숨김 · 나만 보기 글도 보고, 다른 사람은 숨긴 전체 공개 글을 못 봄")
     void postHiddenAndPrivate() throws Exception {
         String id = openId(me, jiminName, 201);
@@ -434,8 +481,8 @@ class ConversationIntegrationTest {
         insertPostMessage(Long.parseLong(id), me, null, hiddenFeed);
 
         messages(me, id, "")
-                .andExpect(jsonPath("$.items[0].attachment.post.content").value("나만 보기"))
-                .andExpect(jsonPath("$.items[1].attachment.post.content").value("숨긴 글"));
+                .andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("나만 보기"))
+                .andExpect(jsonPath("$.items[1].attachment.post.excerpt").value("숨긴 글"));
         messages(jimin, id, "")
                 .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()))
                 .andExpect(jsonPath("$.items[1].attachment.post").value(nullValue()))

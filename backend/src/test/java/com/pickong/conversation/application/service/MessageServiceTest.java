@@ -17,6 +17,7 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import com.pickong.conversation.application.dto.ConversationPartner;
 import com.pickong.conversation.application.dto.MessageResult;
+import com.pickong.conversation.application.dto.PostViewers;
 import com.pickong.conversation.application.dto.ReadReceipt;
 import com.pickong.conversation.application.dto.SendMessageCommand;
 import com.pickong.conversation.application.dto.SentMessage;
@@ -244,7 +245,7 @@ class MessageServiceTest {
         when(messages.save(any())).thenReturn(900L);
         SentMessage sent = sentPost(900, 77);
         when(queries.findSentMessage(900)).thenReturn(Optional.of(sent));
-        when(queries.findPostViewers(eq(77L), any())).thenReturn(Set.of(ME));
+        when(queries.findPostViewers(eq(77L), any())).thenReturn(new PostViewers(Set.of(ME), Set.of()));
 
         service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "이거 봐", 77));
 
@@ -261,6 +262,30 @@ class MessageServiceTest {
         assertThat(pushed.getValue().messageFor(PARTNER).post().preview()).isNull();
         assertThat(pushed.getValue().messageFor(PARTNER).post().author()).isNotNull();
         verifyNoInteractions(media);
+    }
+
+    @Test
+    @DisplayName("게시물: 작성자와 차단 사이인 받는 사람에게는 작성자도 없는 카드, 차단 사이가 아닌 볼 수 없는 사람은 작성자만")
+    void sendPostToBlocked() {
+        long other = 12;
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(Conversation.builder()
+                .id(CONVERSATION).type(ConversationType.GROUP)
+                .members(List.of(member(10, ME, null), member(11, PARTNER, null), member(12, other, null))).build()));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(feeds.isReadableBy(77L, ME)).thenReturn(true);
+        when(messages.save(any())).thenReturn(900L);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sentPost(900, 77)));
+        when(queries.findPostViewers(eq(77L), any())).thenReturn(new PostViewers(Set.of(ME), Set.of(PARTNER)));
+
+        service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", 77));
+
+        ArgumentCaptor<SentMessage> pushed = ArgumentCaptor.forClass(SentMessage.class);
+        verify(push).pushMessage(any(), pushed.capture());
+        assertThat(pushed.getValue().messageFor(ME).post().author()).isNotNull();
+        assertThat(pushed.getValue().messageFor(PARTNER).post().author()).isNull();
+        assertThat(pushed.getValue().messageFor(PARTNER).post().preview()).isNull();
+        assertThat(pushed.getValue().messageFor(other).post().author()).isNotNull();
+        assertThat(pushed.getValue().messageFor(other).post().preview()).isNull();
     }
 
     @Test
@@ -284,7 +309,7 @@ class MessageServiceTest {
         direct(member(10, ME, null), member(11, PARTNER, null));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.of(new StoredMessage(900, CONVERSATION)));
         when(queries.findSentMessage(900)).thenReturn(Optional.of(sentPost(900, 77)));
-        when(queries.findPostViewers(eq(77L), any())).thenReturn(Set.of());
+        when(queries.findPostViewers(eq(77L), any())).thenReturn(PostViewers.NONE);
 
         service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", 77));
 

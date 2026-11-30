@@ -39,9 +39,17 @@ public record MessageResult(long id, long conversationId, ConversationPartner se
 
     /** 게시물을 볼 수 없는 사람에게 보낼 메시지: 게시물 카드에서 사진 · 본문을 빼고 작성자만 남김 */
     public MessageResult withPostHidden() {
-        return post == null ? this
-                : new MessageResult(id, conversationId, sender, mine, type, text, system, createdAt, attachment, place,
-                        post.hidden());
+        return post == null ? this : withPost(post.hidden());
+    }
+
+    /** 게시물 작성자와 차단 사이인 사람이 받을 메시지 (게시물 카드에 작성자도 없음) */
+    public MessageResult withPostBlocked() {
+        return post == null ? this : withPost(SharedPost.blocked(post.feedId()));
+    }
+
+    private MessageResult withPost(SharedPost changed) {
+        return new MessageResult(id, conversationId, sender, mine, type, text, system, createdAt, attachment, place,
+                changed);
     }
 
     /**

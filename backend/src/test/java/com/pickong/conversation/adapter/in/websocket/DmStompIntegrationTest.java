@@ -313,9 +313,32 @@ class DmStompIntegrationTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> post = (Map<String, Object>) mine.get("post");
         assertThat(post).containsEntry("id", String.valueOf(feed)).containsEntry("imageUrl", photoUrl)
-                .containsEntry("content", "팔로워에게만\n둘째 줄");
+                .containsEntry("excerpt", "팔로워에게만");
         assertThat(jdbc.queryForObject("SELECT attachment_feed_id FROM messages WHERE id = ?", Long.class,
                 Long.parseLong((String) data.get("id")))).isEqualTo(feed);
+    }
+
+    @Test
+    @DisplayName("게시물 차단: 작성자와 차단 사이인 상대는 작성자 · 게시물 모두 null로 받고, 보낸 나는 카드를 받는다 (양방향)")
+    void sendPostBlocked() throws Exception {
+        String authorName = randomUsername();
+        long author = insertUser(authorName);
+        long feed = insertFeed(author, "PUBLIC", "전체 공개");
+        Client me = connect(a);
+        Client partner = connect(b);
+
+        // 작성자가 상대를 차단
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", author, b);
+        me.session.send("/app/dm.send", postBody(conversation, UUID.randomUUID().toString(), "", feed));
+        assertThat(attachment(data(partner.nextEvent()))).containsEntry("author", null).containsEntry("post", null);
+        assertThat(author(attachment(data(me.nextEvent())))).containsEntry("username", authorName);
+
+        // 상대가 작성자를 차단
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", author);
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", b, author);
+        me.session.send("/app/dm.send", postBody(conversation, UUID.randomUUID().toString(), "", feed));
+        assertThat(attachment(data(partner.nextEvent()))).containsEntry("author", null).containsEntry("post", null);
+        assertThat(author(attachment(data(me.nextEvent())))).containsEntry("username", authorName);
     }
 
     @Test
