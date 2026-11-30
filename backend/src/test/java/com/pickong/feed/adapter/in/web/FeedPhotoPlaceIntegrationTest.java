@@ -118,16 +118,36 @@ class FeedPhotoPlaceIntegrationTest {
     }
 
     @Test
-    @DisplayName("요청 검증: 장소 id 형식 오류 · 사진 id 없음 · photos와 mediaFileIds를 함께 보내면 400")
+    @DisplayName("요청 검증: 장소 id 형식 오류 · 사진 id 없음이면 400")
     void invalidRequests() throws Exception {
         long photo = media(me);
         send(me, post("/api/v1/feeds"), body(List.of("{\"mediaFileId\":" + photo + ",\"placeId\":\"not-a-uuid\"}")))
                 .andExpect(status().isBadRequest());
         send(me, post("/api/v1/feeds"), body(List.of("{\"mediaFileId\":null,\"placeId\":null}")))
                 .andExpect(status().isBadRequest());
-        send(me, post("/api/v1/feeds"), "{\"content\":\"본문\",\"visibility\":\"PUBLIC\",\"photos\":[{\"mediaFileId\":" + photo
-                + "}],\"mediaFileIds\":[" + photo + "]}")
-                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("photos와 mediaFileIds를 함께 보내면 작성 · 수정 모두 400 INVALID_INPUT, 수정은 기존 사진 장소가 그대로 남음")
+    void photosAndLegacyIdsTogether() throws Exception {
+        long cafe = insertPlace("PUBLIC", null, false);
+        long photo = media(me);
+        // 두 형식을 같이 보내면 photos만 쓰고 mediaFileIds를 조용히 버리지 않게 요청 단계에서 막아야 함
+        String both = "{\"content\":\"본문\",\"visibility\":\"PUBLIC\",\"photos\":[" + photo(photo, null)
+                + "],\"mediaFileIds\":[" + photo + "]}";
+
+        send(me, post("/api/v1/feeds"), both)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+
+        long feed = Long.parseLong(JsonPath.read(create(me, photo(photo, cafe)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.id"));
+        flush();
+
+        send(me, put("/api/v1/feeds/" + feed), both)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        flush();
+        // 막힌 수정은 아무것도 바꾸지 않아야 함
+        assertThat(jdbc.queryForList("SELECT place_id FROM feed_photos WHERE feed_id = ?", Long.class, feed)).containsExactly(cafe);
     }
 
     @Test
