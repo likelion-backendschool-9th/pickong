@@ -18,7 +18,7 @@ vi.mock("../_api/queries", () => ({
 describe("관리자 장소 등록 화면", () => {
   it("빈 폼으로 시작하고 지도 중심을 장소 좌표로 확정하지 않는다", () => {
     const html = renderToStaticMarkup(createElement(ToastProvider, null, createElement(AdminPlaceAccessProvider, {
-      access: { kind: "mock" },
+      access: { role: "OPERATOR", sessionKey: "fixture" },
     }, createElement(AdminPlaceCreateScreen))));
     expect(html).toContain("장소 추가");
     expect(html).toContain("시스템 제공 장소로 등록돼요.");

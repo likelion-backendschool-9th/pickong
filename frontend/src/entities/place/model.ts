@@ -62,13 +62,9 @@ export interface PublicMapPlace {
   sourceType: string;
 }
 
-export interface PublicPlaceDetail extends Omit<PublicMapPlace, "publicSummary"> {
-  imageUrl: string | null;
-  visibility: "PUBLIC";
-  saved: boolean;
-  businessHours: { dayOfWeek: number; openTime: number; closeTime: number; closed: boolean }[];
-  hoursExceptions: { exceptionDate: string; openTime: number | null; closeTime: number | null; closed: boolean; note: string | null }[];
-}
+export type PlaceDetailPlace = Omit<Place, "category"> & { category: string | null };
+export type WeeklyHours = { dayOfWeek: number; openTime: number; closeTime: number; closed: boolean };
+export type HoursException = { exceptionDate: string; openTime: number | null; closeTime: number | null; closed: boolean; note: string | null };
 
 export type MapPlace = Place | PublicMapPlace;
 
@@ -91,11 +87,14 @@ export interface SavedPlace {
 }
 
 export interface PlaceDetail {
-  place: Place;
+  place: PlaceDetailPlace;
+  weeklyHours: WeeklyHours[];
+  hoursExceptions: HoursException[];
+  hasPersonalRecords: boolean;
   saved: SavedPlace | null;
   discoveredFrom: { postId: string; authorUsername: string; quote: string; imageUrl: string | null } | null;
-  relatedPostCount: number;
-  visits: { planId: string; title: string; date: string }[];
+  relatedPostCount: number | null;
+  visits: { planId: string; title: string; date: string }[] | null;
   /** 내가 직접 등록한 장소라 수정 · 삭제할 수 있는지 */
   isOwner: boolean;
 }

@@ -50,7 +50,7 @@ function detail(patch: Partial<AdminPlaceDetail> & Pick<AdminPlaceDetail, "id" |
 function render(placeId = "a", role = "OPERATOR") {
   const client = new QueryClient();
   const screen = createElement(AdminPlaceAccessProvider, {
-    access: { kind: "admin", role, sessionKey: "test-session" },
+    access: { role, sessionKey: "test-session" },
   }, createElement(AdminPlaceDetailScreen, { placeId }));
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(ToastProvider, null, screen)));
 }

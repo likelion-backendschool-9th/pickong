@@ -15,7 +15,7 @@ import {
   type PlaceCluster,
   type SavedPlace,
 } from "@/entities/place";
-import { SavePlaceButton } from "@/features/save-place";
+import { PlaceSaveToggle, SavePlaceButton } from "@/features/save-place";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { getCurrentPosition, type LatLng, type LatLngBounds } from "@/shared/lib/geo";
@@ -71,7 +71,7 @@ export function MyMapView({
   const toast = useToast();
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
   // 저장한 곳만 볼 때는 범위를 넘기지 않아 주변 장소를 조회하지 않습니다.
-  const nearbyQuery = usePlacesInBounds(savedOnly ? null : bounds, category, true);
+  const nearbyQuery = usePlacesInBounds(savedOnly ? null : bounds, category);
   const { data: nearbyInBounds, dataUpdatedAt } = nearbyQuery;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** 고른 주변 장소. 지도를 옮기거나 축소해 묶음에 들어가도 선택을 유지합니다. */
@@ -340,6 +340,7 @@ export function MyMapView({
           place={selectedSaved.place}
           expanded={expanded}
           onToggle={() => setExpanded((v) => !v)}
+          action={<PlaceSaveToggle place={selectedSaved.place} savedId={selectedSaved.id} />}
           badge={selectedSaved.visitStatus === "VISITED" ? <Badge tone="neutral">방문 완료</Badge> : null}
         >
           <p className="truncate text-[12px] text-ink-faint">{selectedSaved.source.label}</p>
@@ -362,10 +363,10 @@ export function MyMapView({
           place={selectedPoi}
           expanded={expanded}
           onToggle={() => setExpanded((v) => !v)}
-          action={!isPublicMapPlace(selectedPoi) && <SavePlaceButton place={selectedPoi} source={{ type: "SEARCH", refId: null, label: "내 지도에서 발견" }} />}
+          action={isPublicMapPlace(selectedPoi) ? <PlaceSaveToggle place={selectedPoi} /> : <SavePlaceButton place={selectedPoi} source={{ type: "SEARCH", refId: null, label: "내 지도에서 발견" }} />}
         >
           {isPublicMapPlace(selectedPoi) ? (
-            <Link href={`${routes.place(selectedPoi.id)}?_map=member`} className="mt-2 block py-1 text-center text-[13px] font-bold text-primary-deep">장소 상세 보기 →</Link>
+            <Link href={routes.place(selectedPoi.id)} className="mt-2 block py-1 text-center text-[13px] font-bold text-primary-deep">장소 상세 보기 →</Link>
           ) : (
             <>
               <p className="text-[12px] text-ink-sub">영업 {formatHours(selectedPoi.businessHours)}</p>
@@ -378,7 +379,6 @@ export function MyMapView({
       <PlaceClusterSheet
         cluster={openCluster}
         category={category}
-        memberMap
         onClose={() => setOpenCluster(null)}
         onSelect={selectFromCluster}
       />

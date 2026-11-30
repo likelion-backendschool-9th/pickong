@@ -47,8 +47,8 @@ beforeEach(() => {
   captured.client.setQueryData(adminPlaceKeys.detail(id), { id, name: "이전" });
   captured.client.setQueryData(["admin", "reports", "PENDING"], ["신고"]);
   captured.client.setQueryData(["places"], ["회원 장소"]);
-  captured.client.setQueryData(placeKeys.inBounds("bbox", null, true), { places: [] });
-  captured.client.setQueryData(placeKeys.inCluster("cluster", null, true), []);
+  captured.client.setQueryData(placeKeys.inBounds("bbox", null), { places: [] });
+  captured.client.setQueryData(placeKeys.inCluster("cluster", null), []);
   captured.client.setQueryData(placeKeys.saved(), []);
   vi.stubGlobal("document", { cookie: "XSRF-TOKEN=valid-csrf" });
 });
@@ -74,8 +74,8 @@ describe.each(cases)("%s", (name, component, input, status, result) => {
     expect(captured.client?.getQueryState(adminPlaceKeys.list())?.isInvalidated).toBe(true);
     expect(captured.client?.getQueryState(["admin", "reports", "PENDING"])?.isInvalidated).toBe(false);
     expect(captured.client?.getQueryState(["places"])?.isInvalidated).toBe(false);
-    expect(captured.client?.getQueryState(placeKeys.inBounds("bbox", null, true))?.isInvalidated).toBe(true);
-    expect(captured.client?.getQueryState(placeKeys.inCluster("cluster", null, true))?.isInvalidated).toBe(true);
+    expect(captured.client?.getQueryState(placeKeys.inBounds("bbox", null))?.isInvalidated).toBe(true);
+    expect(captured.client?.getQueryState(placeKeys.inCluster("cluster", null))?.isInvalidated).toBe(true);
     expect(captured.client?.getQueryState(placeKeys.saved())?.isInvalidated).toBe(false);
     if (name === "수정") expect(captured.client?.getQueryData(adminPlaceKeys.detail(id))).toMatchObject({ name: "성심당" });
     if (name === "삭제") expect(captured.client?.getQueryData(adminPlaceKeys.detail(id))).toBeUndefined();

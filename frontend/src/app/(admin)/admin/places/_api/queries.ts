@@ -17,7 +17,7 @@ function invalidatePlaceReads(client: QueryClient) {
     client.invalidateQueries({ queryKey: adminPlaceKeys.list() }),
     client.invalidateQueries({ queryKey: placeKeys.bounds() }),
     client.invalidateQueries({ queryKey: placeKeys.clusters() }),
-    client.invalidateQueries({ queryKey: placeKeys.publicDetails() }),
+    client.invalidateQueries({ queryKey: placeKeys.details() }),
   ]);
 }
 

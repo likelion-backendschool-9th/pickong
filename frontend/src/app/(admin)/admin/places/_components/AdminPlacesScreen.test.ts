@@ -48,7 +48,7 @@ const places = [
 function render(role = "OPERATOR") {
   const client = new QueryClient();
   const screen = createElement(AdminPlaceAccessProvider, {
-    access: { kind: "admin", role, sessionKey: "test-session" },
+    access: { role, sessionKey: "test-session" },
   }, createElement(AdminPlacesScreen));
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(ToastProvider, null, screen)));
 }

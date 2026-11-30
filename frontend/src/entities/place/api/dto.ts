@@ -1,5 +1,5 @@
 import type { Visibility } from "@/shared/config/visibility";
-import type { PlaceCategory, SavedPlaceSourceType, VisitStatus } from "../model";
+import type { HoursException, PlaceCategory, SavedPlaceSourceType, VisitStatus, WeeklyHours } from "../model";
 
 export interface PlaceDto {
   id: string;
@@ -44,13 +44,14 @@ export interface SavedPlaceDto {
 }
 
 export interface PlaceDetailDto {
-  place: PlaceDto;
+  place: Omit<PlaceDto, "category" | "region" | "description" | "businessHours"> &
+    Partial<Pick<PlaceDto, "region" | "description" | "businessHours">> & { category: string | null };
+  weeklyHours: WeeklyHours[];
+  hoursExceptions: HoursException[];
+  hasPersonalRecords?: boolean;
   saved: SavedPlaceDto | null;
-  discoveredFrom: { postId: string; authorUsername: string; quote: string; imageUrl: string | null } | null;
-  relatedPostCount: number;
-  visits: { planId: string; title: string; date: string }[];
+  discoveredFrom?: { postId: string; authorUsername: string; quote: string; imageUrl: string | null } | null;
+  relatedPostCount?: number;
+  visits?: { planId: string; title: string; date: string }[];
   isOwner?: boolean;
 }
-import type { PublicPlaceDetail } from "../model";
-
-export type PublicPlaceDetailDto = Omit<PublicPlaceDetail, "location"> & { lat: number; lng: number };

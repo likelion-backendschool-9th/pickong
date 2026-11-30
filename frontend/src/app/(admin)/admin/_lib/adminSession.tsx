@@ -7,8 +7,7 @@ import { http } from "@/shared/api/http";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
 
 type Session = { role: "SUPER_ADMIN" | "OPERATOR" | "CS"; sessionKey: string };
-type Access = { kind: "mock" } | ({ kind: "admin" } & Session);
-const SessionContext = createContext<Access | null>(null);
+const SessionContext = createContext<Session | null>(null);
 const sessionKey = ["adminSession"] as const;
 
 export const useAdminSession = () => useContext(SessionContext);
@@ -34,12 +33,7 @@ export function useAdminLogout() {
   });
 }
 
-export function AdminSessionGate({ mock, children }: { mock: boolean; children?: ReactNode }) {
-  if (mock) return <SessionContext.Provider value={{ kind: "mock" }}>{children}</SessionContext.Provider>;
-  return <RealAdminSessionGate>{children}</RealAdminSessionGate>;
-}
-
-function RealAdminSessionGate({ children }: { children: ReactNode }) {
+export function AdminSessionGate({ children }: { children?: ReactNode }) {
   const client = useQueryClient();
   const session = useQuery({ queryKey: sessionKey, queryFn: currentAdmin, retry: false, staleTime: 0 });
   const [pending, setPending] = useState(false);
@@ -49,7 +43,7 @@ function RealAdminSessionGate({ children }: { children: ReactNode }) {
   if (session.isPending) return <Skeleton className="h-52" />;
   if (session.isError) return <ErrorState message={errorMessage(session.error)} onRetry={() => void session.refetch()} />;
   if (session.data) {
-    return <SessionContext.Provider value={{ kind: "admin", ...session.data }}>{children}</SessionContext.Provider>;
+    return <SessionContext.Provider value={session.data}>{children}</SessionContext.Provider>;
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {

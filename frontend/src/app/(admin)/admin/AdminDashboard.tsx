@@ -1,29 +1,22 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
 import { BadgeCheck, ChevronRight, EyeOff, Flag, Landmark, LogOut, Map, MapPinPlus, ReceiptText, UserX } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { usePlaceSubmissions } from "@/entities/place-submission";
-import { authApi } from "@/shared/auth/authApi";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { Skeleton } from "@/shared/ui/display";
 import { PageHeader } from "@/shared/ui/layout";
 import { useAdminSummary } from "./_api/adminApi";
-import { useAdminLogout, useAdminSession } from "./_lib/adminSession";
+import { useAdminLogout } from "./_lib/adminSession";
 
 /** 관리자 홈: 처리할 일 개수와 각 관리 화면으로 가는 메뉴 */
 export function AdminDashboard() {
-  const router = useRouter();
   const { data } = useAdminSummary();
   const { data: submissions } = usePlaceSubmissions();
   const pendingSubmissions = submissions?.filter((item) => item.status === "PENDING").length;
-  const logout = useMutation({ mutationFn: authApi.logout, onSuccess: () => router.replace(routes.start()) });
-  const admin = useAdminSession();
-  const adminLogout = useAdminLogout();
-  const signOut = admin?.kind === "admin" ? adminLogout : logout;
+  const signOut = useAdminLogout();
 
   const todo = data ? data.pendingReports + data.pendingCreatorApplications + data.pendingRefunds + data.scheduledSettlements : null;
 

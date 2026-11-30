@@ -44,10 +44,20 @@ export const toSavedPlace = (dto: SavedPlaceDto): SavedPlace => ({
 });
 
 export const toPlaceDetail = (dto: PlaceDetailDto): PlaceDetail => ({
-  place: toPlace(dto.place),
+  place: {
+    ...dto.place,
+    address: dto.place.address ?? "",
+    region: dto.place.region ?? "",
+    description: dto.place.description ?? "",
+    businessHours: dto.place.businessHours ?? null,
+    location: { lat: dto.place.lat, lng: dto.place.lng },
+  },
+  weeklyHours: dto.weeklyHours,
+  hoursExceptions: dto.hoursExceptions,
+  hasPersonalRecords: dto.hasPersonalRecords ?? false,
   saved: dto.saved ? toSavedPlace(dto.saved) : null,
-  discoveredFrom: dto.discoveredFrom,
-  relatedPostCount: dto.relatedPostCount,
-  visits: dto.visits,
+  discoveredFrom: dto.discoveredFrom ?? null,
+  relatedPostCount: dto.relatedPostCount ?? null,
+  visits: dto.visits ?? null,
   isOwner: dto.isOwner ?? false,
 });
