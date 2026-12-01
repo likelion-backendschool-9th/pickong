@@ -11,7 +11,7 @@ import {
   userDto,
   usernameChangeableAt,
 } from "../db.ts";
-import { HttpError, notFound, type Route } from "../router.ts";
+import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
 import { isUsernameTaken, USERNAME_PATTERN } from "./auth.ts";
 
 const userOr404 = (username: string) => findUserByName(username) ?? notFound("사용자");
@@ -227,10 +227,11 @@ export const userRoutes: Route[] = [
     path: "/api/v1/users/:username/follow",
     handler: ({ params }) => {
       const user = userOr404(params.username);
-      if (user.id !== ME_ID && !isFollowing(ME_ID, user.id)) {
-        db.follows.push([ME_ID, user.id]);
-      }
-      return userDto(user);
+      // 백엔드와 같은 계약: 자기 자신 400, 이미 팔로우 409, 성공 201 본문 없음
+      if (user.id === ME_ID) throw new HttpError(400, "CANNOT_FOLLOW_SELF", "자기 자신은 팔로우할 수 없습니다");
+      if (isFollowing(ME_ID, user.id)) throw new HttpError(409, "ALREADY_FOLLOWING", "이미 팔로우한 사용자입니다");
+      db.follows.push([ME_ID, user.id]);
+      return new RawResponse(201, {});
     },
   },
   {
@@ -238,10 +239,10 @@ export const userRoutes: Route[] = [
     path: "/api/v1/users/:username/follow",
     handler: ({ params }) => {
       const user = userOr404(params.username);
-      if (isFollowing(ME_ID, user.id)) {
-        db.follows = db.follows.filter(([a, b]) => !(a === ME_ID && b === user.id));
-      }
-      return userDto(user);
+      // 백엔드와 같은 계약: 팔로우하지 않았으면 404, 성공 204 본문 없음
+      if (!isFollowing(ME_ID, user.id)) throw new HttpError(404, "FOLLOW_NOT_FOUND", "팔로우 관계를 찾을 수 없습니다");
+      db.follows = db.follows.filter(([a, b]) => !(a === ME_ID && b === user.id));
+      return undefined;
     },
   },
 ];

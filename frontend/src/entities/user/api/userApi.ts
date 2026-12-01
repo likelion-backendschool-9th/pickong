@@ -13,8 +13,9 @@ export const userApi = {
   get: async (username: string) => toUser(await http.get<UserDto>(`/users/${username}`)),
   followers: async (username: string) => (await http.get<UserDto[]>(`/users/${username}/followers`)).map(toUser),
   following: async (username: string) => (await http.get<UserDto[]>(`/users/${username}/following`)).map(toUser),
-  follow: async (username: string) => toUser(await http.post<UserDto>(`/users/${username}/follow`)),
-  unfollow: async (username: string) => toUser(await http.delete<UserDto>(`/users/${username}/follow`)),
+  // 팔로우 201 · 취소 204: 응답 본문 없음 (백엔드 SocialController). 화면은 FollowButton이 먼저 바꾸고 다시 불러옴
+  follow: async (username: string) => http.post<void>(`/users/${username}/follow`),
+  unfollow: async (username: string) => http.delete<void>(`/users/${username}/follow`),
   /** 사용자 검색 (아이디 · 이름 · 지역 · 소개) */
   search: async (q: string, signal?: AbortSignal) =>
     (await http.get<{ items: UserDto[] }>("/search", { query: { q, type: "user" }, signal })).items.map(toUser),
