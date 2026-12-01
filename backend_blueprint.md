@@ -635,7 +635,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PUT | `/conversations/{conversationId}/image` | `ConversationCommandUseCase.changeImage` (그룹 대표 사진 바꾸기, common 5.15) |
 | DELETE | `/conversations/{conversationId}/image` | `ConversationCommandUseCase.changeImage(…, null)` (그룹 대표 사진 빼기) |
 | GET | `/conversations/{conversationId}/image` | `ConversationQueryUseCase.groupImageUrl` → 302 서명된 저장소 주소 |
-| GET | `/conversations/{conversationId}/messages` | `ConversationQueryUseCase.messages` (`cursor`: 이전 내역, `after`: 끊긴 동안 빠진 메시지 보충, 5.4.6) |
+| GET | `/conversations/{conversationId}/messages` | `ConversationQueryUseCase.messages` (`cursor`: 이전 내역, `after`: 끊긴 동안 빠진 메시지 보충, 5.4.6, `attachment=IMAGE\|PLACE`: 공유한 이미지 · 장소만 → `ConversationQueryPort.findAttachmentMessagesBefore`, 장소는 `SHAREABLE` 조건으로 붙은 것만) |
 | GET | `/conversations/{conversationId}/messages/{messageId}/image` | `ConversationQueryUseCase.imageUrl` → 302 서명된 저장소 주소 (common 5.10) |
 | PATCH | `/conversations/{conversationId}/read` | `MessageUseCase.markRead` (HTTP 대체 수단) |
 | DELETE | `/conversations/{conversationId}/members/me` | `ConversationCommandUseCase.leave` |
