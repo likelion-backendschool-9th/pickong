@@ -10,7 +10,7 @@ import com.pickong.user.application.dto.UserProfile;
  * @param nickname    화면에 보여 줄 이름 = 이름 ?? 아이디. 서버가 계산해서 보냅니다
  * @param name        사용자가 정한 이름. 없으면 null
  * @param postCount   게시물 수 (users.feed_count)
- * @param isFollowing 팔로우 테이블(follows)이 생기기 전까지 false
+ * @param isFollowing 보는 사람이 이 회원을 팔로우하는지 (본인 프로필이면 false, #234)
  * @param isMe        보는 사람 자신의 프로필인지
  * @param isCreator   크리에이터 기능이 생기기 전까지 false
  */
@@ -33,6 +33,6 @@ public record UserProfileResponse(
         return new UserProfileResponse(profile.publicId().toString(), profile.username(),
                 profile.name() != null ? profile.name() : profile.username(), profile.name(), profile.profileImageUrl(),
                 profile.bio(), profile.region(), profile.feedCount(), profile.followerCount(), profile.followingCount(),
-                false, profile.me(), false);
+                profile.following(), profile.me(), false);
     }
 }

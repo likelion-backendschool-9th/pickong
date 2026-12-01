@@ -9,6 +9,7 @@ import java.util.UUID;
  * @param name      사용자가 정한 이름. 없으면 null
  * @param feedCount 게시물 수 (users.feed_count, 피드 기능이 갱신)
  * @param me        보는 사람 자신의 프로필인지
+ * @param following 보는 사람이 이 회원을 팔로우하는지 (본인 프로필이면 false)
  */
 public record UserProfile(
         UUID publicId,
@@ -20,5 +21,6 @@ public record UserProfile(
         long feedCount,
         long followerCount,
         long followingCount,
-        boolean me) {
+        boolean me,
+        boolean following) {
 }
