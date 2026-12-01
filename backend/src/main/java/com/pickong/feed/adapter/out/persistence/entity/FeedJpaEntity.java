@@ -9,6 +9,7 @@ import com.pickong.common.domain.Visibility;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.feed.domain.model.FeedPhoto;
 import com.pickong.feed.domain.model.FeedPlace;
+import com.pickong.feed.domain.model.FeedSection;
 import java.util.List;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -52,6 +53,10 @@ public class FeedJpaEntity {
     @Column(name = "is_sponsored", nullable = false)
     private boolean isSponsored;
 
+    /** 본문 나누기 (V44, #308) */
+    @Column(name = "split_content", nullable = false)
+    private boolean splitContent;
+
     @Column(name = "sponsor_name", length = 100)
     private String sponsorName;
 
@@ -81,6 +86,7 @@ public class FeedJpaEntity {
         entity.bookmarkCount = feed.getBookmarkCount();
         entity.isSponsored = feed.isSponsored();
         entity.sponsorName = feed.getSponsorName();
+        entity.splitContent = feed.isSplitContent();
         entity.hiddenAt = feed.getHiddenAt();
         entity.deletedAt = feed.getDeletedAt();
         entity.createdAt = feed.getCreatedAt() != null ? feed.getCreatedAt() : now;
@@ -88,7 +94,7 @@ public class FeedJpaEntity {
         return entity;
     }
 
-    public Feed toDomain(List<FeedPhoto> photos, List<FeedPlace> places) {
+    public Feed toDomain(List<FeedPhoto> photos, List<FeedPlace> places, List<FeedSection> sections) {
         return Feed.builder()
                 .id(id)
                 .publicId(publicId)
@@ -106,6 +112,8 @@ public class FeedJpaEntity {
                 .updatedAt(updatedAt)
                 .photos(photos)
                 .places(places)
+                .splitContent(splitContent)
+                .sections(sections)
                 .build();
     }
 }

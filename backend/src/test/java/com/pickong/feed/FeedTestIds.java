@@ -20,4 +20,13 @@ public final class FeedTestIds {
     public static long internalId(JdbcTemplate jdbc, String publicId) {
         return jdbc.queryForObject("SELECT id FROM feeds WHERE public_id = CAST(? AS uuid)", Long.class, publicId);
     }
+
+    /**
+     * 게시물의 첫 장소 카드 id (#308). 없으면 장소 없는 카드를 만듦
+     * 사진은 반드시 카드에 속해서(feed_photos.section_id NOT NULL), SQL로 사진을 넣는 테스트가 씀
+     */
+    public static long sectionOf(JdbcTemplate jdbc, long feedId) {
+        jdbc.update("INSERT INTO feed_sections (feed_id, sort_order) VALUES (?, 0) ON CONFLICT (feed_id, sort_order) DO NOTHING", feedId);
+        return jdbc.queryForObject("SELECT id FROM feed_sections WHERE feed_id = ? AND sort_order = 0", Long.class, feedId);
+    }
 }

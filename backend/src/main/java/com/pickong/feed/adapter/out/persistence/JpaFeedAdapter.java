@@ -8,13 +8,16 @@ import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.adapter.out.persistence.entity.FeedJpaEntity;
 import com.pickong.feed.adapter.out.persistence.entity.FeedPhotoJpaEntity;
 import com.pickong.feed.adapter.out.persistence.entity.FeedPlaceJpaEntity;
+import com.pickong.feed.adapter.out.persistence.entity.FeedSectionJpaEntity;
 import com.pickong.feed.adapter.out.persistence.repository.FeedJpaRepository;
 import com.pickong.feed.adapter.out.persistence.repository.FeedPhotoJpaRepository;
 import com.pickong.feed.adapter.out.persistence.repository.FeedPlaceJpaRepository;
+import com.pickong.feed.adapter.out.persistence.repository.FeedSectionJpaRepository;
 import com.pickong.feed.application.port.out.FeedRepository;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.feed.domain.model.FeedPhoto;
 import com.pickong.feed.domain.model.FeedPlace;
+import com.pickong.feed.domain.model.FeedSection;
 import com.pickong.common.domain.Visibility;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -43,13 +46,17 @@ public class JpaFeedAdapter implements FeedRepository {
     private final FeedJpaRepository feedJpaRepository;
     private final FeedPhotoJpaRepository feedPhotoJpaRepository;
     private final FeedPlaceJpaRepository feedPlaceJpaRepository;
+    // 장소 카드 (#308)
+    private final FeedSectionJpaRepository feedSectionJpaRepository;
 
     public JpaFeedAdapter(FeedJpaRepository feedJpaRepository,
             FeedPhotoJpaRepository feedPhotoJpaRepository,
-            FeedPlaceJpaRepository feedPlaceJpaRepository) {
+            FeedPlaceJpaRepository feedPlaceJpaRepository,
+            FeedSectionJpaRepository feedSectionJpaRepository) {
         this.feedJpaRepository = feedJpaRepository;
         this.feedPhotoJpaRepository = feedPhotoJpaRepository;
         this.feedPlaceJpaRepository = feedPlaceJpaRepository;
+        this.feedSectionJpaRepository = feedSectionJpaRepository;
     }
 
     @Override
@@ -58,20 +65,28 @@ public class JpaFeedAdapter implements FeedRepository {
         FeedJpaEntity saved = feedJpaRepository.save(FeedJpaEntity.from(feed));
         Long feedId = saved.getId();
 
+        // 1. 기존 사진 · 장소 · 카드를 지움 (사진이 카드를 가리켜서 사진부터)
         feedPhotoJpaRepository.deleteAllByFeedId(feedId);
         feedPlaceJpaRepository.deleteAllByFeedId(feedId);
-        // IDENTITY 삽입보다 기존 관계 삭제를 먼저 반영해 같은 장소 재등록의 UNIQUE 충돌을 막습니다.
+        feedSectionJpaRepository.deleteAllByFeedId(feedId);
+        // IDENTITY 삽입보다 기존 관계 삭제를 먼저 반영해 같은 장소 재등록 · 카드 순서의 UNIQUE 충돌을 막습니다.
         feedJpaRepository.flush();
+        // 2. 카드를 먼저 넣어 id를 받고 → 3. 사진은 자기 카드 순서(sectionOrder)로 카드 id를 찾아 넣음 (#308)
+        List<FeedSectionJpaEntity> savedSections = feedSectionJpaRepository.saveAll(feed.getSections().stream()
+                .map(section -> FeedSectionJpaEntity.of(feedId, section))
+                .toList());
+        Map<Integer, Long> sectionIdByOrder = savedSections.stream()
+                .collect(Collectors.toMap(FeedSectionJpaEntity::getSortOrder, FeedSectionJpaEntity::getId));
         List<FeedPhoto> photos = feedPhotoJpaRepository.saveAll(feed.getPhotos().stream()
-                .map(photo -> FeedPhotoJpaEntity.of(feedId, photo))
+                .map(photo -> FeedPhotoJpaEntity.of(feedId, photo, sectionIdByOrder.get(photo.getSectionOrder())))
                 .toList())
-                .stream().map(FeedPhotoJpaEntity::toDomain).toList();
+                .stream().map(photo -> photo.toDomain(orderOf(photo, savedSections))).toList();
         List<FeedPlace> places = feedPlaceJpaRepository.saveAll(feed.getPlaces().stream()
                 .map(place -> FeedPlaceJpaEntity.of(feedId, place))
                 .toList())
                 .stream().map(FeedPlaceJpaEntity::toDomain).toList();
 
-        return saved.toDomain(photos, places);
+        return saved.toDomain(photos, places, savedSections.stream().map(FeedSectionJpaEntity::toDomain).toList());
     }
 
     @Override
@@ -189,22 +204,36 @@ public class JpaFeedAdapter implements FeedRepository {
         return visibilities.stream().map(Visibility::name).toList();
     }
 
-    /** 사진 · 태그 장소를 게시물 id 묶음으로 한 번에 읽어 N+1 조회를 피합니다. */
+    /** 사진 · 태그 장소 · 카드를 게시물 id 묶음으로 한 번에 읽어 N+1 조회를 피합니다. */
     private List<Feed> toDomain(List<FeedJpaEntity> feeds) {
         if (feeds.isEmpty()) {
             return List.of();
         }
         List<Long> feedIds = feeds.stream().map(FeedJpaEntity::getId).toList();
+        List<FeedSectionJpaEntity> sectionRows = feedSectionJpaRepository.findAllByFeedIdInOrderBySortOrder(feedIds);
+        Map<Long, List<FeedSection>> sections = sectionRows.stream()
+                .collect(Collectors.groupingBy(FeedSectionJpaEntity::getFeedId,
+                        Collectors.mapping(FeedSectionJpaEntity::toDomain, Collectors.toList())));
         Map<Long, List<FeedPhoto>> photos = feedPhotoJpaRepository.findAllByFeedIdInOrderBySortOrder(feedIds).stream()
                 .collect(Collectors.groupingBy(FeedPhotoJpaEntity::getFeedId,
-                        Collectors.mapping(FeedPhotoJpaEntity::toDomain, Collectors.toList())));
+                        Collectors.mapping(photo -> photo.toDomain(orderOf(photo, sectionRows)), Collectors.toList())));
         Map<Long, List<FeedPlace>> places = feedPlaceJpaRepository.findAllByFeedIdIn(feedIds).stream()
                 .collect(Collectors.groupingBy(FeedPlaceJpaEntity::getFeedId,
                         Collectors.mapping(FeedPlaceJpaEntity::toDomain, Collectors.toList())));
         return feeds.stream()
                 .map(feed -> feed.toDomain(
                         photos.getOrDefault(feed.getId(), List.of()),
-                        places.getOrDefault(feed.getId(), List.of())))
+                        places.getOrDefault(feed.getId(), List.of()),
+                        sections.getOrDefault(feed.getId(), List.of())))
                 .toList();
+    }
+
+    /** 사진이 속한 카드의 순서. 사진은 카드 id를, 도메인은 카드 순서를 씀 */
+    private static int orderOf(FeedPhotoJpaEntity photo, List<FeedSectionJpaEntity> sections) {
+        return sections.stream()
+                .filter(section -> section.getId().equals(photo.getSectionId()))
+                .findFirst()
+                .map(FeedSectionJpaEntity::getSortOrder)
+                .orElse(0);
     }
 }

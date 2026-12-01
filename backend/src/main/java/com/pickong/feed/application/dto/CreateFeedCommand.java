@@ -10,18 +10,34 @@ import lombok.Getter;
 public class CreateFeedCommand {
 
     private final Long userId;
+    // 본문 나누기를 껐을 때의 게시물 본문 (켰으면 카드 본문을 이어 붙여 씀, #308)
     private final String content;
     private final Visibility visibility;
-    private final List<Long> mediaFileIds;
-    // 사진마다 붙인 장소 공개 id. mediaFileIds와 같은 순서, 장소 없는 사진은 null (#214)
-    private final List<UUID> photoPlaceIds;
+    // 본문 나누기 (#308)
+    private final boolean splitContent;
+    // 장소 카드 1~10개 (#308)
+    private final List<FeedSectionCommand> sections;
 
     public CreateFeedCommand(Long userId, String content, Visibility visibility,
-                             List<Long> mediaFileIds, List<UUID> photoPlaceIds) {
+                             boolean splitContent, List<FeedSectionCommand> sections) {
         this.userId = userId;
         this.content = content;
         this.visibility = visibility;
-        this.mediaFileIds = mediaFileIds;
-        this.photoPlaceIds = photoPlaceIds;
+        this.splitContent = splitContent;
+        this.sections = sections == null ? List.of() : List.copyOf(sections);
+    }
+
+    /**
+     * 예전 입력(사진 + 사진별 장소, #214). 앞 사진과 장소가 다르면 새 카드로 나눔 (FeedSectionCommand.fromPhotos)
+     * photoPlaceIds: mediaFileIds와 같은 순서, 장소 없는 사진은 null
+     */
+    public CreateFeedCommand(Long userId, String content, Visibility visibility,
+                             List<Long> mediaFileIds, List<UUID> photoPlaceIds) {
+        this(userId, content, visibility, false, FeedSectionCommand.fromPhotos(mediaFileIds, photoPlaceIds));
+    }
+
+    /** 모든 카드의 사진 (올린 순서) */
+    public List<Long> getMediaFileIds() {
+        return FeedSectionCommand.allMediaFileIds(sections);
     }
 }

@@ -77,7 +77,8 @@ class ModerationSchemaMigrationTest {
         assertThat(flyway(null).migrate().migrationsExecuted).isEqualTo(pending);
         flyway(null).validate();
 
-        before.forEach((table, data) -> assertThat(rows(table)).as(table + " 전체 컬럼 보존").isEqualTo(data));
+        // 이전부터 있던 컬럼의 값이 그대로인지 봄. 뒤 마이그레이션이 컬럼을 더하는 것(예: V44 feeds.split_content)은 이 테스트의 관심이 아님
+        before.forEach((table, data) -> assertThat(columnsOf(data, rows(table))).as(table + " 전체 컬럼 보존").isEqualTo(data));
         assertThat(index("ux_reports_pending_reporter_target")).isEqualTo(pendingIndex);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM admins", Long.class)).isZero();
         jdbc.update("UPDATE users SET status='BANNED',suspended_until=NULL WHERE id=?", user);
@@ -184,6 +185,17 @@ class ModerationSchemaMigrationTest {
     }
 
     private List<Map<String, Object>> rows(String table) { return jdbc.queryForList("SELECT * FROM " + table + " ORDER BY id"); }
+    // after의 각 행에서 before 행에 있던 컬럼만 남김 (행 수가 다르면 그대로 돌려줘 비교가 실패하게 함)
+    private static List<Map<String, Object>> columnsOf(List<Map<String, Object>> before, List<Map<String, Object>> after) {
+        if (before.size() != after.size()) return after;
+        List<Map<String, Object>> projected = new java.util.ArrayList<>();
+        for (int i = 0; i < after.size(); i++) {
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            for (String column : before.get(i).keySet()) row.put(column, after.get(i).get(column));
+            projected.add(row);
+        }
+        return projected;
+    }
     private String index(String name) { return jdbc.queryForObject("SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname=?", String.class, name); }
     private Flyway flyway(String target) {
         var configuration = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()).locations("classpath:db/migration");

@@ -94,7 +94,7 @@ class FeedModerationIntegrationTest {
         jdbc.update("INSERT INTO feed_bookmarks(feed_id,user_id) VALUES (?,?)", feed, owner);
         jdbc.update("INSERT INTO comment_likes(comment_id,user_id) VALUES (?,?)", comment, owner);
         media = jdbc.queryForObject("INSERT INTO media_files(user_id,status,url) VALUES (?,'UPLOADED','https://cdn.example/m.jpg') RETURNING id", Long.class, owner);
-        jdbc.update("INSERT INTO feed_photos(feed_id,media_file_id,sort_order) VALUES (?,?,0)", feed, media);
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, section_id) VALUES (?, ?, 0, ?)", feed, media, FeedTestIds.sectionOf(jdbc, feed));
         long place = jdbc.queryForObject("INSERT INTO places(source_type,name,location,visibility) VALUES ('SYSTEM','숨김 확인용 장소',"
                 + "ST_SetSRID(ST_MakePoint(127.0,37.5),4326)::geography,'PUBLIC') RETURNING id", Long.class);
         placePublicId = jdbc.queryForObject("SELECT public_id FROM places WHERE id=?", UUID.class, place);

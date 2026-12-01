@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
 import jakarta.persistence.EntityManager;
@@ -71,7 +72,7 @@ class MediaDeleteIntegrationTest {
         long photo = media(me);
         long feed = jdbc.queryForObject("INSERT INTO feeds (user_id, content, visibility) VALUES (?, '본문', 'PUBLIC') RETURNING id",
                 Long.class, me);
-        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feed, photo);
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, section_id) VALUES (?, ?, 0, ?)", feed, photo, FeedTestIds.sectionOf(jdbc, feed));
 
         delete(me, photo).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MEDIA_IN_USE"));
 

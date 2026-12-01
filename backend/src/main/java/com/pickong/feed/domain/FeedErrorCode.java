@@ -16,6 +16,11 @@ public enum FeedErrorCode implements ErrorCode {
     INVALID_COMMENT_SORT(400, "sort는 oldest 또는 newest만 허용됩니다"),
     // 같은 사진 id를 한 게시물에 두 번 보냄
     FEED_PHOTO_DUPLICATED(400, "같은 사진을 두 번 올릴 수 없어요."),
+    FEED_PHOTO_LIMIT_EXCEEDED(400, "사진은 게시물 전체에서 10장까지 올릴 수 있어요."),
+    FEED_SECTION_COUNT_INVALID(400, "장소 카드는 1개 이상 10개까지 만들 수 있어요."),
+    FEED_CONTENT_REQUIRED(400, "내용은 필수입니다."),
+    FEED_SECTION_CONTENT_REQUIRED(400, "본문 나누기를 켜면 카드마다 본문을 써야 해요."),
+    FEED_SECTION_CONTENT_NOT_ALLOWED(400, "본문 나누기를 끈 게시물은 카드 본문을 쓸 수 없어요."),
     // 사진 한 장은 게시물 하나에만 연결함 (한 게시물을 지우면 다른 게시물의 사진이 깨지지 않게)
     FEED_PHOTO_IN_USE(409, "이미 다른 게시물에 올린 사진이에요. 사진을 새로 올려 주세요."),
     COMMENT_NOT_FOUND(404, "댓글을 찾을 수 없습니다"),

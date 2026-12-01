@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.AdminPrincipal;
 import com.pickong.common.security.LoginUser;
@@ -125,8 +126,8 @@ class AdminFeedIntegrationTest {
         // feed_photos.media_file_id는 media_files FK(V25)라 실제 사진 행 2개를 만들어 연결함
         jdbc.update("""
                 WITH m AS (INSERT INTO media_files(user_id,status) VALUES (?,'UPLOADED'),(?,'UPLOADED') RETURNING id)
-                INSERT INTO feed_photos(feed_id,media_file_id,sort_order) SELECT ?, id, row_number() OVER (ORDER BY id) - 1 FROM m
-                """, authorId, authorId, id);
+                INSERT INTO feed_photos(feed_id,media_file_id,sort_order,section_id) SELECT ?, id, row_number() OVER (ORDER BY id) - 1, ? FROM m
+                """, authorId, authorId, id, FeedTestIds.sectionOf(jdbc, id));
         jdbc.update("INSERT INTO comments(feed_id,user_id,content) VALUES (?,?,'댓글1'),(?,?,'댓글2')", id, authorId, id, reporterId);
         List<JsonNode> rows = list(prefix);
         assertThat(rows).hasSize(1);

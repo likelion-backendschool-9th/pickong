@@ -133,10 +133,14 @@ class FeedPhotoAttachIntegrationTest {
     @DisplayName("DB도 한 사진을 두 게시물에 연결하지 못하게 막음 (UNIQUE, 앱 확인을 동시 요청이 지나쳤을 때 대비)")
     void uniqueMediaPerFeed() {
         long photo = media(me, "UPLOADED", "https://cdn.example/db.jpg");
-        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", insertFeed(me), photo);
+        long feedA = insertFeed(me);
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, section_id) VALUES (?, ?, 0, ?)",
+                feedA, photo, FeedTestIds.sectionOf(jdbc, feedA));
         long feedB = insertFeed(me);
+        long sectionB = FeedTestIds.sectionOf(jdbc, feedB);
 
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feedB, photo))
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, section_id) VALUES (?, ?, 0, ?)",
+                feedB, photo, sectionB))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -144,8 +148,10 @@ class FeedPhotoAttachIntegrationTest {
     @DisplayName("DB가 없는 사진 id 연결을 막음 (media_files FK)")
     void mediaForeignKey() {
         long feed = insertFeed(me);
+        long section = FeedTestIds.sectionOf(jdbc, feed);
 
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feed, Long.MAX_VALUE))
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, section_id) VALUES (?, ?, 0, ?)",
+                feed, Long.MAX_VALUE, section))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 

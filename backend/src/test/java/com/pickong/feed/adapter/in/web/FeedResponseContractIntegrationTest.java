@@ -229,8 +229,8 @@ class FeedResponseContractIntegrationTest {
     }
 
     private void insertPhoto(long feedId, long mediaId, int sortOrder, Long placeId) {
-        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, place_id) VALUES (?, ?, ?, ?)",
-                feedId, mediaId, sortOrder, placeId);
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, place_id, section_id) VALUES (?, ?, ?, ?, ?)",
+                feedId, mediaId, sortOrder, placeId, FeedTestIds.sectionOf(jdbc, feedId));
     }
 
     private String publicIdOf(long placeId) {
