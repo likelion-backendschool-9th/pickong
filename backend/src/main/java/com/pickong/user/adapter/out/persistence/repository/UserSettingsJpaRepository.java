@@ -1,0 +1,39 @@
+package com.pickong.user.adapter.out.persistence.repository;
+
+import com.pickong.user.adapter.out.persistence.entity.UserSettingsJpaEntity;
+import java.time.OffsetDateTime;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface UserSettingsJpaRepository extends JpaRepository<UserSettingsJpaEntity, Long> {
+
+    /**
+     * 알림 설정을 저장합니다. 행이 없으면 만들고, 있으면 알림 컬럼만 바꿉니다.
+     * '찾고 없으면 넣기'로 하면 처음 저장하는 요청 두 개가 동시에 와서 둘 다 넣으려다 한쪽이 PK 오류가 나므로,
+     * 한 문장(ON CONFLICT)으로 처리합니다. 나중 요청의 값이 남습니다. (ON CONFLICT는 JPQL에 없어 native)
+     */
+    @Modifying(clearAutomatically = true)
+    @Query(value = """
+            INSERT INTO user_settings (user_id, push_enabled, notification_feed_like, notification_comment, notification_follow,
+                                       notification_message, notification_plan_reminder, updated_at)
+            VALUES (:userId, :pushEnabled, :like, :comment, :follow, :message, :planReminder, :updatedAt)
+            ON CONFLICT (user_id) DO UPDATE SET
+                push_enabled = EXCLUDED.push_enabled,
+                notification_feed_like = EXCLUDED.notification_feed_like,
+                notification_comment = EXCLUDED.notification_comment,
+                notification_follow = EXCLUDED.notification_follow,
+                notification_message = EXCLUDED.notification_message,
+                notification_plan_reminder = EXCLUDED.notification_plan_reminder,
+                updated_at = EXCLUDED.updated_at
+            """, nativeQuery = true)
+    void upsertNotificationSettings(@Param("userId") Long userId,
+                                    @Param("pushEnabled") boolean pushEnabled,
+                                    @Param("like") boolean like,
+                                    @Param("comment") boolean comment,
+                                    @Param("follow") boolean follow,
+                                    @Param("message") boolean message,
+                                    @Param("planReminder") boolean planReminder,
+                                    @Param("updatedAt") OffsetDateTime updatedAt);
+}

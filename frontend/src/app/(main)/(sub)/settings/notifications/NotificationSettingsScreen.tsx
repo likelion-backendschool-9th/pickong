@@ -1,6 +1,6 @@
 "use client";
 
-import { BellOff, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -8,7 +8,15 @@ import { cn } from "@/shared/lib/cn";
 import { Switch } from "@/shared/ui/controls";
 import { ErrorState, Notice, SectionTitle, Skeleton } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
-import { useNotificationSettings, useSaveNotificationSettings, type NotificationItem, type NotificationSettings } from "../_api/accountApi";
+import { useToast } from "@/shared/ui/Toast";
+import {
+  useAgreements,
+  useNotificationSettings,
+  useSaveNotificationSettings,
+  useUpdateAgreement,
+  type NotificationItem,
+  type NotificationSettings,
+} from "../_api/accountApi";
 
 const GROUPS: { title: string; items: { key: NotificationItem; label: string; desc: string }[] }[] = [
   {
@@ -21,12 +29,16 @@ const GROUPS: { title: string; items: { key: NotificationItem; label: string; de
     ],
   },
   { title: "일정", items: [{ key: "planReminder", label: "일정 알림", desc: "방문 전날 저녁, 계획한 일정을 알려 드려요" }] },
-  { title: "혜택", items: [{ key: "marketing", label: "이벤트 · 혜택", desc: "마케팅 정보 수신 동의와 같은 설정이에요" }] },
 ];
 
 export function NotificationSettingsScreen() {
   const { data, isPending, isError, error, refetch } = useNotificationSettings();
   const save = useSaveNotificationSettings();
+  // 이벤트 · 혜택은 마케팅 정보 수신 동의 그 자체라 약관 동의 기록을 읽고 바꿉니다 (알림 설정 API에는 없음)
+  const agreements = useAgreements();
+  const updateAgreement = useUpdateAgreement();
+  const toast = useToast();
+  const marketing = agreements.data?.find((a) => a.type === "MARKETING");
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />;
@@ -68,40 +80,35 @@ export function NotificationSettingsScreen() {
           </section>
         ))}
 
-        <section className={cn("mt-6", off && "opacity-50")}>
-          <SectionTitle className="mb-1">방해 금지 시간</SectionTitle>
-          <div className="flex min-h-14 items-center gap-3 py-2.5">
-            <BellOff size={18} className="shrink-0 text-ink-sub" aria-hidden />
-            <p className="min-w-0 flex-1 text-[14px]">정해 둔 시간에는 알림을 조용히 보관해요</p>
-            <Switch
-              label="방해 금지 시간"
-              hideLabel
-              checked={data.quietHours.enabled}
-              onChange={(enabled) => set({ quietHours: { ...data.quietHours, enabled } })}
-            />
-          </div>
-          {data.quietHours.enabled && (
-            <div className="flex items-center gap-2 rounded-card bg-fill px-4 py-3 text-[14px]">
-              <label className="sr-only" htmlFor="quiet-start">시작 시각</label>
-              <input
-                id="quiet-start"
-                type="time"
-                value={data.quietHours.start}
-                onChange={(e) => e.target.value && set({ quietHours: { ...data.quietHours, start: e.target.value } })}
-                className="rounded-md bg-bg px-2 py-1 tabular-nums"
-              />
-              <span className="text-ink-sub">부터</span>
-              <label className="sr-only" htmlFor="quiet-end">끝 시각</label>
-              <input
-                id="quiet-end"
-                type="time"
-                value={data.quietHours.end}
-                onChange={(e) => e.target.value && set({ quietHours: { ...data.quietHours, end: e.target.value } })}
-                className="rounded-md bg-bg px-2 py-1 tabular-nums"
-              />
-              <span className="text-ink-sub">까지</span>
+        <section className="mt-6">
+          <SectionTitle className="mb-1">혜택</SectionTitle>
+          <div className={cn("flex min-h-14 items-center gap-3 py-2.5", off && "opacity-50")}>
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-bold">이벤트 · 혜택</p>
+              <p className="text-[12px] text-ink-sub">마케팅 정보 수신 동의와 같은 설정이에요</p>
             </div>
-          )}
+            {marketing ? (
+              <Switch
+                label="이벤트 · 혜택"
+                hideLabel
+                checked={marketing.agreed}
+                disabled={updateAgreement.isPending} // 요청 중에는 막아 동의 · 철회 요청이 겹치지 않게
+                onChange={(agreed) =>
+                  updateAgreement.mutate(
+                    { type: "MARKETING", agreed },
+                    { onSuccess: () => toast({ message: agreed ? "마케팅 정보 수신에 동의했어요" : "마케팅 정보 수신 동의를 철회했어요" }) },
+                  )
+                }
+              />
+            ) : agreements.isPending ? (
+              <Skeleton className="h-7 w-12 rounded-full" />
+            ) : (
+              <Link href={routes.agreements()} className="text-[13px] font-bold text-ink-sub">
+                동의 관리에서 바꾸기
+              </Link>
+            )}
+          </div>
+          {updateAgreement.isError && <Notice tone="danger" className="mt-2">{errorMessage(updateAgreement.error)}</Notice>}
         </section>
 
         {save.isError && <Notice tone="danger" className="mt-4">{errorMessage(save.error)}</Notice>}

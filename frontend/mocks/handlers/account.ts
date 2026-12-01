@@ -82,10 +82,10 @@ const agreementList = () =>
     ...agreements[type],
   }));
 
+/** 푸시 알림 설정 (백엔드 V37 기본값과 같음). 마케팅 수신은 여기에 없고 약관 동의(agreements.MARKETING)가 기준입니다 */
 const notificationSettings = {
   pushEnabled: true,
-  items: { like: true, comment: true, follow: true, message: true, planReminder: true, marketing: false },
-  quietHours: { enabled: false, start: "23:00", end: "08:00" },
+  items: { like: true, comment: true, follow: true, message: true, planReminder: true },
 };
 
 let devices = [
@@ -93,8 +93,6 @@ let devices = [
   { id: "d-2", name: "Galaxy Tab S9", platform: "ANDROID", appVersion: "1.0.0", lastActiveAt: ago(3), isCurrent: false, pushEnabled: true },
   { id: "d-3", name: "Chrome · macOS", platform: "WEB", appVersion: "web", lastActiveAt: ago(12), isCurrent: false, pushEnabled: false },
 ];
-
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const accountRoutes: Route[] = [
   {
@@ -133,7 +131,6 @@ export const accountRoutes: Route[] = [
       for (const type of pendingTerms) {
         if (!agreed.has(type)) agreements[type] = { agreed: false, agreedAt: null };
       }
-      notificationSettings.items.marketing = agreements.MARKETING.agreed;
       pendingTerms = [];
       return agreementList();
     },
@@ -153,7 +150,6 @@ export const accountRoutes: Route[] = [
       if (agreements[type].agreed !== agreed) {
         agreements[type] = { agreed, agreedAt: agreed ? new Date().toISOString() : null };
       }
-      notificationSettings.items.marketing = agreed;
       return agreementList();
     },
   },
@@ -170,12 +166,6 @@ export const accountRoutes: Route[] = [
         for (const key of Object.keys(notificationSettings.items) as (keyof typeof notificationSettings.items)[]) {
           if (typeof body.items[key] === "boolean") notificationSettings.items[key] = body.items[key];
         }
-        agreements.MARKETING = { agreed: notificationSettings.items.marketing, agreedAt: notificationSettings.items.marketing ? new Date().toISOString() : null };
-      }
-      if (body?.quietHours) {
-        const { enabled, start, end } = body.quietHours;
-        if (!HHMM.test(start) || !HHMM.test(end)) throw new HttpError(400, "INVALID_INPUT", "방해 금지 시간을 확인해 주세요.");
-        notificationSettings.quietHours = { enabled: !!enabled, start, end };
       }
       return notificationSettings;
     },
