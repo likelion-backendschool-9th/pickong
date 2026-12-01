@@ -40,6 +40,12 @@ public class UpdateFeedRequest {
         return isSplit() || (content != null && !content.isBlank());
     }
 
+    // 본문 나누기를 켜면 게시물 본문은 카드 본문을 이어 붙여 만들어서 따로 받지 않음. 보내면 말없이 버리지 않고 거절함 (#314 리뷰)
+    @AssertTrue(message = "본문 나누기를 켜면 content는 보내지 않아요. 카드마다 본문을 써 주세요.")
+    private boolean isContentAbsentWhenSplit() {
+        return !isSplit() || content == null;
+    }
+
     private boolean isSplit() {
         return Boolean.TRUE.equals(splitContent);
     }

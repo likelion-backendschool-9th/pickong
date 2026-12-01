@@ -108,7 +108,8 @@ public class FeedService implements FeedUseCase {
     @Transactional
     public Feed createFeed(CreateFeedCommand command) {
         // userId는 Controller에서 @CurrentUser로 꺼내 command에 담아 넘어옴
-        // 1. 사진 확인 → 2. 카드별 장소 확인(공개 id → 내부 id) → 3. 카드 규칙 확인(Feed) → 4. 저장 (#308)
+        // 0. 사진 수 → 1. 사진 확인 → 2. 카드별 장소 확인(공개 id → 내부 id) → 3. 카드 규칙 확인(Feed) → 4. 저장 (#308)
+        ensurePhotoCount(command.getMediaFileIds());
         ensurePhotosAttachable(command.getUserId(), command.getMediaFileIds(), null);
         List<FeedSectionDraft> sections = toDrafts(command.getUserId(), command.getSections());
         Feed feed = Feed.create(command.getUserId(), command.getContent(), command.getVisibility(),
@@ -130,7 +131,8 @@ public class FeedService implements FeedUseCase {
         if (!feed.getUserId().equals(userId)) {
             throw new BusinessException(FeedErrorCode.FEED_NOT_OWNER);
         }
-        // 3. 사진 확인 (본인 글인지 먼저 봐야 남의 글에 사진 오류로 응답하지 않음)
+        // 3. 사진 확인 (본인 글인지 먼저 봐야 남의 글에 사진 오류로 응답하지 않음). 개수부터 봐서 많으면 잠그지 않음
+        ensurePhotoCount(command.getMediaFileIds());
         ensurePhotosAttachable(userId, command.getMediaFileIds(), feed);
         // 4. 카드별 장소 확인. 수정은 카드를 통째로 다시 보내므로, 이미 붙어 있던 장소도 지금 연결할 수 있어야 됨
         //    (그새 삭제되거나 남의 비공개가 된 장소는 빼고 다시 보내야 저장됨)
@@ -224,6 +226,17 @@ public class FeedService implements FeedUseCase {
         // 다음 페이지는 이번 페이지 마지막 글 다음부터 (작성 시각 + 공개 id, 숫자 id를 밖에 내지 않음, #200)
         FeedCursor nextCursor = hasNext ? FeedCursor.after(result.get(result.size() - 1)) : null;
         return new FeedPage(result, nextCursor, hasNext);
+    }
+
+    /**
+     * 사진 수 상한(게시물 전체 10장)을 사진 확인보다 먼저 봄 (#314 리뷰)
+     * 카드마다 10장까지 받을 수 있어 최대 100장이 올 수 있는데, 확인(사진 행 잠금)부터 하면 다 잠근 뒤에야 거절해서
+     * 같은 규칙을 도메인 Feed도 다시 확인함
+     */
+    private static void ensurePhotoCount(List<Long> mediaFileIds) {
+        if (mediaFileIds.size() > Feed.MAX_PHOTOS) {
+            throw new BusinessException(FeedErrorCode.FEED_PHOTO_LIMIT_EXCEEDED);
+        }
     }
 
     // 게시물에 연결할 사진 확인: 1. 중복(400) → 2. 본인 · 업로드 확인 완료 사진인지(media, 사진 행 잠금) → 3. 다른 게시물에서 쓰는지(409)

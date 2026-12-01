@@ -204,17 +204,62 @@ class FeedSectionIntegrationTest {
     }
 
     @Test
-    @DisplayName("카드 장소도 사진 장소와 같은 규칙: 남의 비공개 장소면 404, 응답에서는 볼 수 없는 장소를 null로")
-    void cardPlaceRules() throws Exception {
+    @DisplayName("카드 장소 연결은 사진 장소와 같은 규칙: 남의 비공개 장소면 404")
+    void cardPlaceLinkRule() throws Exception {
         long other = insertUser();
-        long privatePlace = jdbc.queryForObject("""
-                INSERT INTO places (name, location, source_type, visibility, owner_id)
-                VALUES ('남의 비공개', ST_SetSRID(ST_MakePoint(126.97, 37.56), 4326)::geography, 'CUSTOM', 'PRIVATE', ?) RETURNING id
-                """, Long.class, other);
+        long othersPrivate = insertPlace("남의 비공개", "PRIVATE", other);
 
         create("""
                 {"content":"글","visibility":"PUBLIC","sections":[{"placeId":"%s"}]}
-                """.formatted(publicIdOf(privatePlace))).andExpect(status().isNotFound());
+                """.formatted(publicIdOf(othersPrivate))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("응답의 카드 장소: 내 비공개 장소는 나에게만 보이고 남에게는 null, 삭제된 장소는 모두에게 null (#314 리뷰)")
+    void cardPlaceVisibility() throws Exception {
+        long viewer = insertUser();
+        long myPrivate = insertPlace("내 비공개", "PRIVATE", me);
+        long willBeDeleted = insertPlace("지울 장소", "PUBLIC", null);
+        long open = insertPlace("공개", "PUBLIC", null);
+        String created = create("""
+                {"content":"글","visibility":"PUBLIC","sections":[{"placeId":"%s"},{"placeId":"%s"},{"placeId":"%s"}]}
+                """.formatted(publicIdOf(myPrivate), publicIdOf(willBeDeleted), publicIdOf(open)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$.id");
+        flush();
+        jdbc.update("UPDATE places SET deleted_at = now() WHERE id = ?", willBeDeleted);
+
+        String mine = mvc.perform(as(me, get("/api/v1/feeds/" + id))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String others = mvc.perform(as(viewer, get("/api/v1/feeds/" + id))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(JsonPath.<List<String>>read(mine, "$.sections[*].placeId"))
+                .containsExactly(publicIdOf(myPrivate), null, publicIdOf(open));
+        assertThat(JsonPath.<List<String>>read(others, "$.sections[*].placeId"))
+                .containsExactly(null, null, publicIdOf(open));
+        // 카드 자체(순서 · 개수)는 그대로 남고 장소만 가려짐
+        assertThat(JsonPath.<List<Object>>read(others, "$.sections")).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("사진 수는 사진 확인보다 먼저 봄: 없는 사진 id 11장이어도 사진 오류가 아니라 FEED_PHOTO_LIMIT_EXCEEDED (#314 리뷰)")
+    void photoCountCheckedFirst() throws Exception {
+        String six = IntStream.range(0, 6).mapToObj(i -> String.valueOf(900_000_000L + i)).collect(Collectors.joining(","));
+        String five = IntStream.range(6, 11).mapToObj(i -> String.valueOf(900_000_000L + i)).collect(Collectors.joining(","));
+
+        create("{\"content\":\"글\",\"visibility\":\"PUBLIC\",\"sections\":[{\"mediaFileIds\":[" + six + "]},{\"mediaFileIds\":[" + five + "]}]}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("FEED_PHOTO_LIMIT_EXCEEDED"));
+    }
+
+    @Test
+    @DisplayName("본문 나누기를 켜고 게시물 content도 보내면 말없이 버리지 않고 400 (#314 리뷰)")
+    void splitRejectsPostContent() throws Exception {
+        create("""
+                {"splitContent":true,"content":"따로 쓴 본문","visibility":"PUBLIC","sections":[{"content":"카드 글"}]}
+                """).andExpect(status().isBadRequest());
+        flush();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM feeds WHERE user_id = ?", Long.class, me)).isZero();
     }
 
     private ResultActions create(String json) throws Exception {
@@ -237,6 +282,15 @@ class FeedSectionIntegrationTest {
                 VALUES (?, ST_SetSRID(ST_MakePoint(126.97, 37.56), 4326)::geography, 'SYSTEM', 'PUBLIC')
                 RETURNING id
                 """, Long.class, name);
+    }
+
+    // 공개 범위 · 주인을 정한 장소 (직접 등록한 장소처럼 CUSTOM)
+    private long insertPlace(String name, String visibility, Long ownerId) {
+        return jdbc.queryForObject("""
+                INSERT INTO places (name, location, source_type, visibility, owner_id)
+                VALUES (?, ST_SetSRID(ST_MakePoint(126.97, 37.56), 4326)::geography, 'CUSTOM', ?, ?)
+                RETURNING id
+                """, Long.class, name, visibility, ownerId);
     }
 
     private String publicIdOf(long placeId) {

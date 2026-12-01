@@ -228,12 +228,16 @@ public class JpaFeedAdapter implements FeedRepository {
                 .toList();
     }
 
-    /** 사진이 속한 카드의 순서. 사진은 카드 id를, 도메인은 카드 순서를 씀 */
+    /**
+     * 사진이 속한 카드의 순서. 사진은 카드 id를, 도메인은 카드 순서를 씀
+     * section_id는 NOT NULL + FK라 못 찾을 수 없음. 그래도 생기면 엉뚱한 카드에 붙이지 않고 바로 드러나게 예외 (#314 리뷰)
+     */
     private static int orderOf(FeedPhotoJpaEntity photo, List<FeedSectionJpaEntity> sections) {
         return sections.stream()
                 .filter(section -> section.getId().equals(photo.getSectionId()))
                 .findFirst()
                 .map(FeedSectionJpaEntity::getSortOrder)
-                .orElse(0);
+                .orElseThrow(() -> new IllegalStateException(
+                        "사진 " + photo.getId() + "의 카드(" + photo.getSectionId() + ")를 찾을 수 없음"));
     }
 }
