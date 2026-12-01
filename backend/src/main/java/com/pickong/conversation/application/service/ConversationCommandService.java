@@ -127,7 +127,8 @@ public class ConversationCommandService implements ConversationCommandUseCase {
         ChatBlocks.ensureReachable(relations, userId, incoming);
 
         OffsetDateTime now = OffsetDateTime.now(clock);
-        Long latest = messages.findLatestVisibleId(conversationId, null).orElse(null);
+        // 그룹에는 보낸 사람에게만 보이는 메시지가 없으므로 초대하는 나를 기준으로 읽어도 같음
+        Long latest = messages.findLatestVisibleId(conversationId, null, userId).orElse(null);
         for (ConversationMember member : plan.rejoining()) {
             conversations.rejoin(member.getId(), now);
             if (latest != null) {

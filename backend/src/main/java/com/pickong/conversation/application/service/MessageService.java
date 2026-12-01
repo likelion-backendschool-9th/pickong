@@ -31,8 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 메시지 보내기 · 읽음 (blueprint 5.4.4). 실시간 전달은 MessagePushPort가 커밋 후에 합니다.
- * <p>1:1은 차단 사이면 보내지 못합니다(#256, {@link ChatBlocks}). 그룹은 보내기는 막지 않고, 보낸 사람과 차단 사이인 참여자에게는
- * 전달하지 않습니다(내역에서도 차단한 뒤의 글은 서로 보이지 않음).
+ * <p>차단(#256, {@link ChatBlocks}): 1:1에서 내가 차단했으면 보내지 못합니다(409). 그 밖에는 보내기를 막지 않고, 보낸 사람과
+ * 차단 사이(누가 차단했든)인 참여자에게는 그 메시지를 숨깁니다(전달하지 않고 내역에도 없음, 1:1 · 그룹 같음). 숨긴 것은 메시지에
+ * 남기므로 차단을 풀어도 계속 보이지 않습니다. 보낸 사람에게는 평소처럼 보이고 상대의 '안 읽음'도 그대로 남습니다.
  */
 @Service
 @Transactional
@@ -89,20 +90,28 @@ public class MessageService implements MessageUseCase {
 
         // 이미 저장된 메시지를 다시 보내 주는 것은 위에서 끝나므로, 차단은 새로 저장할 메시지에만 적용됨
         conversation.directPartnerOf(command.senderId())
-                .ifPresent(partner -> ChatBlocks.ensureCanSend(relations, command.senderId(), partner));
+                .ifPresent(partner -> ChatBlocks.ensureNotBlockedByMe(relations, command.senderId(), partner));
+        Set<Long> hiddenFrom = blockedMembers(conversation, command.senderId());
 
         // 다시 보내기는 위에서 끝나므로, 여기 오는 첨부는 처음 보내는 것 (사진이 이미 다른 메시지에 있으면 409)
         MessageAttachment attachment = attachment(command);
 
+        // 숨기는 상대는 1:1에서 나갔어도 다시 참여시키지 않음 (상대에게 대화방이 다시 나타나지 않게)
         for (ConversationMember left : conversation.membersToRejoinOnNewMessage()) {
-            conversations.rejoin(left.getId(), now);
+            if (!hiddenFrom.contains(left.getUserId())) {
+                conversations.rejoin(left.getId(), now);
+            }
         }
         long id = messages.save(Message.write(command.conversationId(), command.senderId(), command.clientMessageId(),
                 command.text(), attachment, now));
+        if (!hiddenFrom.isEmpty()) {
+            messages.hideFrom(id, hiddenFrom);
+        }
         conversations.touch(conversation.getId(), now);
         conversations.advanceLastRead(sender.getId(), id);
 
-        Collection<Long> recipients = withoutBlocked(conversation, command.senderId(), conversation.recipientsOfNewMessage());
+        Collection<Long> recipients = conversation.recipientsOfNewMessage().stream()
+                .filter(userId -> !hiddenFrom.contains(userId)).toList();
         push.pushMessage(recipients, withPostViewers(loadSent(id), recipients));
     }
 
@@ -119,11 +128,11 @@ public class MessageService implements MessageUseCase {
 
         Long target = lastReadMessageId;
         if (target == null) {
-            target = messages.findLatestVisibleId(conversationId, visibleFrom).orElse(null);
+            target = messages.findLatestVisibleId(conversationId, visibleFrom, userId).orElse(null);
             if (target == null) {
                 return;
             }
-        } else if (!messages.existsVisible(conversationId, target, visibleFrom)) {
+        } else if (!messages.existsVisible(conversationId, target, visibleFrom, userId)) {
             throw new BusinessException(ConversationErrorCode.MESSAGE_NOT_FOUND);
         }
 
@@ -134,13 +143,22 @@ public class MessageService implements MessageUseCase {
         }
     }
 
-    /** 그룹: 보낸 사람과 차단 사이(양방향)인 참여자는 받지 않습니다(#256). 1:1은 위에서 이미 막았으므로 그대로 */
-    private Collection<Long> withoutBlocked(Conversation conversation, long senderId, List<Long> recipients) {
-        if (conversation.isDirect()) {
-            return recipients;
-        }
+    /**
+     * 이 메시지를 숨길 참여자: 보낸 사람과 차단 사이(양방향)인 참여자 (#256). 나간 참여자도 넣어서, 그룹에 다시 들어오거나 1:1에
+     * 다시 참여해도 보이지 않게 합니다. 1:1에서 내가 차단한 경우는 위에서 막았으므로 여기서는 상대가 나를 차단한 경우만 남습니다.
+     */
+    private Set<Long> blockedMembers(Conversation conversation, long senderId) {
         Set<Long> blocked = new HashSet<>(relations.blockedUserIds(senderId));
-        return blocked.isEmpty() ? recipients : recipients.stream().filter(id -> !blocked.contains(id)).toList();
+        if (blocked.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> members = new HashSet<>();
+        for (ConversationMember member : conversation.getMembers()) {
+            if (member.getUserId() != senderId && blocked.contains(member.getUserId())) {
+                members.add(member.getUserId());
+            }
+        }
+        return members;
     }
 
     /** 첨부를 확인하고 내부 id로 바꿉니다. 없으면 null */

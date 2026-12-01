@@ -215,7 +215,7 @@ class ConversationCommandServiceTest {
     void invite() {
         when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(group(
                 member(10, ME, null), member(11, 2, null), member(12, 3, null), member(13, 4, NOW.minusDays(1)))));
-        when(messages.findLatestVisibleId(CONVERSATION, null)).thenReturn(Optional.of(500L));
+        when(messages.findLatestVisibleId(CONVERSATION, null, ME)).thenReturn(Optional.of(500L));
 
         service.invite(ME, CONVERSATION, List.of("user2", "user4", "user5"));
 
@@ -253,7 +253,7 @@ class ConversationCommandServiceTest {
                 member(10, ME, null), member(11, 2, null), member(12, 3, null))));
         when(relations.hasBlocked(ME, 2L)).thenReturn(true);   // 이미 참여 중인 user2는 건너뛰므로 상관없음
         when(relations.hasBlocked(3L, 5L)).thenReturn(true);   // 다른 참여자와 들어오는 사람 사이
-        when(messages.findLatestVisibleId(CONVERSATION, null)).thenReturn(Optional.empty());
+        when(messages.findLatestVisibleId(CONVERSATION, null, ME)).thenReturn(Optional.empty());
 
         service.invite(ME, CONVERSATION, List.of("user2", "user5"));
 

@@ -154,7 +154,7 @@ export function ChatScreen({ id }: { id: string }) {
 
 /**
  * 내가 차단한 상대와의 1:1: 내역은 그대로 보이고, 입력창 대신 차단 해제 안내 (#256).
- * 상대가 나를 차단한 경우는 알리지 않으므로 입력창이 그대로이고, 보내면 '메시지를 보낼 수 없어요'가 뜹니다.
+ * 상대가 나를 차단한 경우는 알리지 않으므로 입력창이 그대로이고, 보낸 메시지도 평소처럼 보입니다(서버가 상대에게 전달하지 않음).
  */
 function BlockedNotice({ username }: { username: string }) {
   return (

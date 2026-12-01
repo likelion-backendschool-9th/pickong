@@ -167,6 +167,36 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("나에게 숨긴 메시지(나를 차단한 상대가 보낸 1:1): 내역 · 마지막 메시지 · 안 읽은 수 · 읽음에서 못 보고, 차단을 풀어도 그대로")
+    void hiddenMessages() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long conversation = Long.parseLong(id);
+        long before = insertMessage(conversation, jimin, "차단 전");
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)", me, jimin,
+                OffsetDateTime.now().plusSeconds(messageSeq + 1));
+        messageSeq++;
+        long hidden = insertMessage(conversation, jimin, "차단 중");
+        jdbc.update("INSERT INTO message_hidden_users (message_id, user_id) VALUES (?, ?)", hidden, me);
+
+        // 차단을 풀어도 받는 사람(나)에게는 보이지 않음
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", me);
+        messages(me, id, "").andExpect(jsonPath("$.items[*].text", contains("차단 전")));
+        detail(me, id).andExpect(jsonPath("$.lastMessage.text").value("차단 전"))
+                .andExpect(jsonPath("$.unreadCount").value(1));
+        unread(me).andExpect(jsonPath("$.count").value(1));
+        // '마지막까지 읽음'은 숨긴 메시지까지 가지 않고, 숨긴 메시지를 직접 읽음으로 보내면 404
+        read(me, id, null).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT last_read_message_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Long.class, conversation, me)).isEqualTo(before);
+        read(me, id, String.valueOf(hidden)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MESSAGE_NOT_FOUND"));
+
+        // 보낸 사람은 평소처럼 봄
+        messages(jimin, id, "").andExpect(jsonPath("$.items[*].text", contains("차단 전", "차단 중")));
+        detail(jimin, id).andExpect(jsonPath("$.lastMessage.text").value("차단 중"));
+    }
+
+    @Test
     @DisplayName("목록: 메시지가 있는 내 대화방만, 마지막 메시지가 최근인 순서, 프론트 ConversationDto 모양")
     void listShape() throws Exception {
         long withJimin = Long.parseLong(openId(me, jiminName, 201));

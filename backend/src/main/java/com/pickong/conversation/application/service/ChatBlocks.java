@@ -10,10 +10,11 @@ import java.util.Optional;
  * 채팅의 차단 확인 (#256). 차단 효과는 양방향이지만, 알리는 방식은 누가 차단했는지에 따라 다릅니다(팔로우와 같은 규칙).
  * <ul>
  *   <li>내가 차단함: 409 CANNOT_CHAT_BLOCKED (차단 해제 안내)</li>
- *   <li>상대가 나를 차단함: 새 1:1 · 초대는 없는 회원처럼 404 USER_NOT_FOUND, 이미 있는 1:1에서 보내기는 이유를 밝히지 않는
- *       403 MESSAGE_NOT_ALLOWED (내역이 보이는 대화방이라 404는 어색함)</li>
+ *   <li>상대가 나를 차단함: 새 1:1 · 초대는 없는 회원처럼 404 USER_NOT_FOUND. 이미 있는 1:1에서 보내기는 평소처럼 되지만
+ *       상대에게는 숨김</li>
  * </ul>
- * 그룹 안에서 보내기 · 받기는 막지 않습니다. 그룹은 초대하는 사람과 초대받는 사람 사이만 봅니다.
+ * 보낸 메시지는 보낸 사람과 차단 사이(양방향)인 참여자에게 숨깁니다(1:1 · 그룹 같음, MessageService). 보낼 때 남기므로 차단을
+ * 풀어도 그대로입니다. 그룹 만들기 · 초대는 초대하는 사람과 초대받는 사람 사이만 봅니다.
  */
 final class ChatBlocks {
 
@@ -41,13 +42,10 @@ final class ChatBlocks {
         }
     }
 
-    /** 이미 있는 1:1에서 보내기 */
-    static void ensureCanSend(RelationQueryUseCase relations, long me, long partner) {
+    /** 이미 있는 1:1에서 보내기: 내가 차단했으면 409. 상대가 나를 차단한 경우는 막지 않음(보낸 메시지를 상대에게 숨김) */
+    static void ensureNotBlockedByMe(RelationQueryUseCase relations, long me, long partner) {
         if (relations.hasBlocked(me, partner)) {
             throw new BusinessException(ConversationErrorCode.CANNOT_CHAT_BLOCKED);
-        }
-        if (relations.hasBlocked(partner, me)) {
-            throw new BusinessException(ConversationErrorCode.MESSAGE_NOT_ALLOWED);
         }
     }
 }

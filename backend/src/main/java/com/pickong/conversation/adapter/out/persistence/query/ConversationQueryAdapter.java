@@ -43,20 +43,13 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class ConversationQueryAdapter implements ConversationQueryPort {
 
-    /**
-     * 보는 사람(%1$s)과 차단 사이인 사람이 차단한 뒤에 보낸 글은 보이지 않음 (#256, 그룹 안에서 서로). 차단을 풀면 다시 보이고
-     * (볼 때마다 판단), 차단 전에 보낸 글과 안내 메시지(SYSTEM)는 그대로 보임. 1:1은 차단 사이면 보내기를 막으므로 해당하는 글이 없음
-     */
-    private static final String NOT_HIDDEN_BY_BLOCK = """
-            NOT (m.type = 'TEXT' AND m.sender_id <> %1$s AND EXISTS (
-                 SELECT 1 FROM user_blocks ub
-                  WHERE ((ub.blocker_id = %1$s AND ub.blocked_id = m.sender_id)
-                      OR (ub.blocker_id = m.sender_id AND ub.blocked_id = %1$s))
-                    AND ub.created_at <= m.created_at))""";
+    /** 보는 사람(%1$s)에게 숨긴 메시지(V40, 보낼 때 차단 사이였음 · 1:1과 그룹, #256)는 뺌. 보낼 때 남기므로 차단을 풀어도 그대로 */
+    private static final String NOT_HIDDEN_FOR =
+            "NOT EXISTS (SELECT 1 FROM message_hidden_users h WHERE h.message_id = m.id AND h.user_id = %1$s)";
 
-    /** 1:1은 참여 시각 이후, 그룹은 처음부터, 차단한 뒤의 차단 상대 글은 빼고 (메시지 별칭 m, 보는 사람 me 기준) */
+    /** 1:1은 참여 시각 이후, 그룹은 처음부터, 나에게 숨긴 메시지는 빼고 (메시지 별칭 m, 보는 사람 me 기준) */
     private static final String VISIBLE = "m.deleted_at IS NULL AND (c.type = 'GROUP' OR m.created_at >= me.joined_at) AND "
-            + NOT_HIDDEN_BY_BLOCK.formatted("me.user_id");
+            + NOT_HIDDEN_FOR.formatted("me.user_id");
 
     /**
      * 장소 첨부 카드로 보여 줄 장소: 지워지지 않은 공개 장소만 (#236). 대화방 모두에게 같은 카드가 보이도록 보는 사람에 따라
@@ -331,11 +324,11 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
 
     // ---- 조립 ----
 
-    /** 내역 · 사진 열기: 지우지 않았고, 1:1은 참여 시각 이후, 차단한 뒤의 차단 상대 글은 빼고 (:viewerId 기준) */
+    /** 내역 · 사진 열기: 지우지 않았고, 1:1은 참여 시각 이후, 나에게 숨긴 메시지는 빼고 (:viewerId 기준) */
     private static String messageFilter(OffsetDateTime visibleFrom) {
         return " WHERE m.conversation_id = :conversationId AND m.deleted_at IS NULL"
                 + (visibleFrom == null ? "" : " AND m.created_at >= :visibleFrom")
-                + " AND " + NOT_HIDDEN_BY_BLOCK.formatted("CAST(:viewerId AS BIGINT)");
+                + " AND " + NOT_HIDDEN_FOR.formatted("CAST(:viewerId AS BIGINT)");
     }
 
     private static MapSqlParameterSource messageParams(long conversationId, OffsetDateTime visibleFrom, int limit) {

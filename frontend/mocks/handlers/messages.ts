@@ -198,11 +198,11 @@ export function sendMessage(body: { conversationId?: unknown; clientMessageId?: 
     if (m.conversationId !== c.id) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
     return { message: m, created: false };
   }
-  // 1:1은 차단 사이면 보내지 못함: 내가 차단 409, 상대가 나를 차단 403 (그룹은 막지 않음, #256)
+  // 1:1에서 내가 차단했으면 보내지 못함 409 (#256). 상대가 나를 차단한 경우(보낸 사람에게만 보이게 저장)는
+  // mock에 나를 차단하는 상대가 없어 흉내 내지 않음. 그룹은 막지 않음
   if (c.type === "DIRECT") {
     const partnerId = c.memberIds.find((id) => id !== ME_ID)!;
     if (hasBlocked(ME_ID, partnerId)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
-    if (hasBlocked(partnerId, ME_ID)) throw new HttpError(403, "MESSAGE_NOT_ALLOWED", "메시지를 보낼 수 없어요.");
   }
   // 다시 보내기는 위에서 끝나므로 여기 오는 첨부는 처음 보내는 것
   if (attachment?.type === "IMAGE") {
