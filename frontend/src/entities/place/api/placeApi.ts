@@ -1,19 +1,20 @@
 import { http } from "@/shared/api/http";
-import type { Visibility } from "@/shared/config/visibility";
 import type { LatLngBounds } from "@/shared/lib/geo";
 import type { MapPlace, PlaceCategory, PlacesInBounds, SavedPlace, SavedPlacePhoto, SavedPlaceSourceType, SaveResult, VisitStatus } from "../model";
 import type { PinColors } from "../pinColors";
 import type { PinColorsDto, PinColorsUpdateDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto, SavedPlacePhotoDto } from "./dto";
 import { toPlace, toPlaceDetail, toPinColors, toPlacesInBounds, toSavedPlace, toSavedPlacePhoto } from "./mapper";
 
+/**
+ * POST /places 내 장소 만들기 (#312). 내 장소는 항상 비공개라 공개 범위를 보내지 않고,
+ * 사진은 만든 뒤 저장 장소 사진(POST /saved-places/{id}/photos)으로 올립니다.
+ */
 export interface CreateCustomPlaceInput {
   name: string;
   lat: number;
   lng: number;
   description: string;
   category: PlaceCategory;
-  visibility: Visibility;
-  imageUrl: string | null;
 }
 
 export interface SavePlacesInput {
@@ -58,7 +59,8 @@ export const placeApi = {
     toPlacesInBounds(
       await http.get<PlacesInBoundsDto>("/places", { query: { ...boundsQuery(b, filter), cluster: "false" }, signal }),
     ).places,
-  createCustom: async (input: CreateCustomPlaceInput) => toPlace(await http.post<PlaceDto>("/places", input)),
+  /** 내 장소를 만들고 내 지도에 저장합니다. 응답의 savedPlaceId는 저장 목록에서도 찾을 수 있어 쓰지 않습니다. */
+  createCustom: async (input: CreateCustomPlaceInput) => toPlace(await http.post<PlaceDto & { savedPlaceId?: string }>("/places", input)),
 };
 
 /** 내 지도 카테고리 칩 설정: 보이는 카테고리를 순서대로 (계정에 저장) */

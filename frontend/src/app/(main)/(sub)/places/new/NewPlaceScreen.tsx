@@ -15,6 +15,7 @@ import { MapView, type LatLng } from "@/shared/map";
 import { Button } from "@/shared/ui/Button";
 import { Skeleton } from "@/shared/ui/display";
 import { Screen, TopBar } from "@/shared/ui/layout";
+import { useToast } from "@/shared/ui/Toast";
 import { PlaceClusterSheet } from "../../../_components/PlaceClusterSheet";
 import { findCluster, toClusterMarker } from "../../../_lib/clusterMarker";
 import { readMapCamera } from "../../../_lib/mapSession";
@@ -23,17 +24,18 @@ import { readMapCamera } from "../../../_lib/mapSession";
 const DEFAULT_CENTER: LatLng = { lat: 37.5446, lng: 127.0525 };
 
 /**
- * 장소 직접 추가: 위에서 검색해 저장하거나, 아래 지도를 움직여 가운데 핀이 가리키는 곳을 제보합니다.
- * 제보는 관리자 승인 후에만 공개 지도에 표시됩니다. 검색으로 고른 기존 장소는 바로 저장하고,
- * 저장한 뒤에는 내 사진을 올리는 단계(건너뛰기 가능)가 이어집니다 (#301). 제보는 저장 장소가 아니라 사진 단계가 없습니다.
+ * 장소 직접 추가: 위에서 검색해 저장하거나, 아래 지도를 움직여 가운데 핀이 가리키는 곳에 내 장소를 만듭니다 (#312).
+ * 내 장소는 바로 내 지도에 저장되고 나만 봅니다(공개 지도에 올리는 길은 저장 장소 관리 쪽의 제보, #311).
+ * 검색으로 고른 기존 장소를 저장하거나 내 장소를 만든 뒤에는 내 사진을 올리는 단계(건너뛰기 가능)가 이어집니다 (#301).
  * 지도는 열 때마다 지도 탭에서 마지막으로 보던 위치 · 줌에서 시작합니다.
  * 검색 결과는 상위 4개 높이까지만 보이고 나머지는 스크롤되어, 아래 지도가 계속 보입니다.
  */
 export function NewPlaceScreen() {
   const router = useRouter();
   const [picked, setPicked] = useState<Place | null>(null);
-  /** 방금 저장한 장소 id. 있으면 사진 단계를 엽니다 */
-  const [photoFor, setPhotoFor] = useState<string | null>(null);
+  /** 방금 저장한 장소 id. 있으면 사진 단계를 엽니다. created면 내 장소를 만든 경우라 사진 단계를 마치면 내 지도로 갑니다 */
+  const [photoFor, setPhotoFor] = useState<{ placeId: string; created: boolean } | null>(null);
+  const toast = useToast();
   /** 가운데 핀 위치와 처음 줌. null이면 아직 세션을 읽기 전이라 지도를 만들지 않습니다. */
   const [camera, setCamera] = useState<{ center: LatLng; zoom?: number } | null>(null);
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
@@ -43,7 +45,7 @@ export function NewPlaceScreen() {
   const [mapFocus, setMapFocus] = useState<{ key: string; position: LatLng; bounds: LatLngBounds } | null>(null);
   /** 지도에서 고른 위치 → 이름 · 설명 입력 단계 */
   const [custom, setCustom] = useState<LatLng | null>(null);
-  /** 제보를 마쳤으면 화면이 숨겨질 때 입력 단계를 닫아, 다시 열 때 지도부터 시작합니다. (작성 중이면 유지) */
+  /** 내 장소를 만들었으면 화면이 숨겨질 때 입력 단계를 닫아, 다시 열 때 지도부터 시작합니다. (작성 중이면 유지) */
   const submittedRef = useRef(false);
 
   /**
@@ -73,19 +75,31 @@ export function NewPlaceScreen() {
     else setMapFocus({ key: `cluster:${cluster.id}:${Date.now()}`, position: cluster.location, bounds: cluster.bounds });
   };
 
-  const submitReport = () => {
-    sessionStorage.setItem("pickong:place-reported", "1");
+  /** 사진 단계를 마치거나 건너뛰면: 내 장소를 만든 경우는 내 지도로, 검색해서 저장한 경우는 이 화면에 남습니다 */
+  const finishPhotoStep = () => {
+    const created = photoFor?.created;
+    setPhotoFor(null);
+    if (!created) return;
     submittedRef.current = true;
+    toast({ message: "내 장소를 만들었어요", detail: "내 지도에 저장됐어요. 나만 볼 수 있어요." });
     router.replace(routes.map());
   };
 
   if (custom) {
     return (
       <Screen>
-        <TopBar title="장소 제보" onBack={() => setCustom(null)} />
+        <TopBar title="내 장소 만들기" onBack={() => setCustom(null)} />
         <div className="px-5 pt-2 pb-8">
-          <CustomPlaceFlow location={custom} onRepick={() => setCustom(null)} mode="report" onSubmitted={submitReport} />
+          <CustomPlaceFlow
+            location={custom}
+            onRepick={() => setCustom(null)}
+            submitLabel="내 장소 만들기"
+            onCreated={(place) => setPhotoFor({ placeId: place.id, created: true })}
+          />
         </div>
+        <BottomSheet open={!!photoFor} onClose={finishPhotoStep} title="사진 추가 (선택)">
+          {photoFor && <SavedPlacePhotoStep placeId={photoFor.placeId} onDone={finishPhotoStep} />}
+        </BottomSheet>
       </Screen>
     );
   }
@@ -99,7 +113,7 @@ export function NewPlaceScreen() {
 
       <div className="mt-3 flex flex-1 flex-col">
         <p className="px-5 pb-2 text-[12px] text-ink-sub">
-          지도를 움직여 가운데 핀을 원하는 곳에 맞추고 제보해요. 점으로 보이는 장소는 눌러서 바로 저장할 수 있어요.
+          지도를 움직여 가운데 핀을 원하는 곳에 맞추면 그 위치에 내 장소를 만들어요. 점으로 보이는 장소는 눌러서 바로 저장할 수 있어요.
         </p>
         {camera ? (
           <MapView
@@ -118,7 +132,7 @@ export function NewPlaceScreen() {
               ...nearby.places.map((p) => ({ id: p.id, position: p.location, title: p.name, tone: "poi" as const })),
             ]}
             onMarkerClick={selectMarker}
-            caption="가운데 핀 위치로 제보"
+            caption="가운데 핀 위치에 내 장소 만들기"
           />
         ) : (
           <Skeleton className="min-h-[300px] flex-1 rounded-none" />
@@ -130,7 +144,7 @@ export function NewPlaceScreen() {
           {camera ? `${camera.center.lat.toFixed(5)}, ${camera.center.lng.toFixed(5)}` : "\u00a0"}
         </p>
         <Button block icon={<MapPinPlus size={18} />} disabled={!camera} onClick={() => camera && setCustom(camera.center)}>
-          이 위치로 장소 제보
+          이 위치에 내 장소 만들기
         </Button>
       </div>
 
@@ -148,11 +162,11 @@ export function NewPlaceScreen() {
         onClose={() => setPicked(null)}
         places={picked ? [picked] : []}
         source={{ type: "SEARCH", refId: null, label: "직접 검색해서 저장" }}
-        onSaved={() => setPhotoFor(picked?.id ?? null)}
+        onSaved={() => picked && setPhotoFor({ placeId: picked.id, created: false })}
       />
 
-      <BottomSheet open={!!photoFor} onClose={() => setPhotoFor(null)} title="사진 추가 (선택)">
-        {photoFor && <SavedPlacePhotoStep placeId={photoFor} onDone={() => setPhotoFor(null)} />}
+      <BottomSheet open={!!photoFor} onClose={finishPhotoStep} title="사진 추가 (선택)">
+        {photoFor && <SavedPlacePhotoStep placeId={photoFor.placeId} onDone={finishPhotoStep} />}
       </BottomSheet>
     </Screen>
   );
