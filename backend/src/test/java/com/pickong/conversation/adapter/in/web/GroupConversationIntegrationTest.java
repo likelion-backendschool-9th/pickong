@@ -2,7 +2,9 @@ package com.pickong.conversation.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -114,6 +116,62 @@ class GroupConversationIntegrationTest {
                 .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
         createGroup(me, "열 명", names.subList(1, 10).toArray(String[]::new)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.memberCount").value(10));
+    }
+
+    @Test
+    @DisplayName("차단: 만들기 · 초대에서 나와 차단 사이면 409(내가 차단) · 404(나를 차단). 다른 참여자와의 차단은 보지 않음")
+    void blocked() throws Exception {
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, others.get(2));
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", others.get(3), me);
+        createGroup(me, "모임", name(1), name(3)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CANNOT_CHAT_BLOCKED"));
+        createGroup(me, "모임", name(1), name(4)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+
+        String id = groupId(createGroup(me, "모임", name(1), name(2)));
+        invite(me, id, name(3)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CANNOT_CHAT_BLOCKED"));
+        invite(me, id, name(4)).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+        Integer members = jdbc.queryForObject("SELECT count(*) FROM conversation_members WHERE conversation_id = ?",
+                Integer.class, Long.parseLong(id));
+        assertThat(members).isEqualTo(3);
+
+        // 초대받는 사람(5)과 이미 있는 참여자(1)가 차단 사이여도, 초대하는 나와는 아니므로 들어옴. 그룹 응답의 blockedByMe는 false
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", others.get(0), others.get(4));
+        invite(me, id, name(5)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.memberCount").value(4))
+                .andExpect(jsonPath("$.blockedByMe").value(false));
+    }
+
+    @Test
+    @DisplayName("그룹에서 나에게 숨긴 글(보낼 때 차단 사이였음)은 내역 · 마지막 메시지 · 안 읽은 수에서 빠지고, 차단을 풀어도 그대로. 다른 사람과 새로 초대된 사람은 모두 봄")
+    void hiddenMessages() throws Exception {
+        long blocked = others.get(0);
+        long third = others.get(1);
+        String id = groupId(createGroup(me, "모임", name(1), name(2)));
+        long conversation = Long.parseLong(id);
+        insertMessage(conversation, blocked, "차단 전");
+        long mine = insertMessage(conversation, me, "내 글");
+        insertMessage(conversation, third, "다른 사람");
+        long theirs = insertMessage(conversation, blocked, "차단 중");
+        // 보낼 때 차단 사이였던 글 (MessageService가 남김): 상대 글은 나에게, 내 글은 상대에게 숨김
+        jdbc.update("INSERT INTO message_hidden_users (message_id, user_id) VALUES (?, ?), (?, ?)", theirs, me, mine, blocked);
+
+        messages(me, id).andExpect(jsonPath("$.items[*].text", hasItem("차단 전")))
+                .andExpect(jsonPath("$.items[*].text", hasItem("다른 사람")))
+                .andExpect(jsonPath("$.items[*].text", not(hasItem("차단 중"))));
+        detail(me, id).andExpect(jsonPath("$.lastMessage.text").value("다른 사람"))
+                .andExpect(jsonPath("$.unreadCount").value(2));
+        unread(me).andExpect(jsonPath("$.count").value(2));
+        messages(blocked, id).andExpect(jsonPath("$.items[*].text", hasItem("차단 중")))
+                .andExpect(jsonPath("$.items[*].text", not(hasItem("내 글"))));
+        messages(third, id).andExpect(jsonPath("$.items[*].text", hasItem("내 글")))
+                .andExpect(jsonPath("$.items[*].text", hasItem("차단 중")));
+
+        // 내가 초대한 사람은 들어오기 전 메시지를 모두 읽은 것으로: 나에게 숨긴 마지막 글('차단 중')도 안 읽은 수에 세지 않음
+        long newcomer = others.get(2);
+        invite(me, id, name(3)).andExpect(status().isOk());
+        detail(newcomer, id).andExpect(jsonPath("$.unreadCount").value(0));
+        messages(newcomer, id).andExpect(jsonPath("$.items[*].text", hasItem("차단 중")));
     }
 
     @Test
@@ -297,12 +355,11 @@ class GroupConversationIntegrationTest {
         return id;
     }
 
-    private void insertMessage(long conversationId, long senderId, String content) {
-        jdbc.update("""
+    private long insertMessage(long conversationId, long senderId, String content) {
+        return jdbc.queryForObject("""
                 INSERT INTO messages (conversation_id, sender_id, client_message_id, content, created_at)
-                VALUES (?, ?, gen_random_uuid(), ?, ?)
-                """, conversationId, senderId, content, OffsetDateTime.now().plusSeconds(++messageSeq));
-        assertThat(messageSeq).isPositive();
+                VALUES (?, ?, gen_random_uuid(), ?, ?) RETURNING id
+                """, Long.class, conversationId, senderId, content, OffsetDateTime.now().plusSeconds(++messageSeq));
     }
 
     private static UsernamePasswordAuthenticationToken member(long userId) {

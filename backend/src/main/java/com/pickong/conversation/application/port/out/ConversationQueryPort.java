@@ -36,9 +36,10 @@ public interface ConversationQueryPort {
     /**
      * 볼 수 있는 메시지에 붙은 사진(media_files.id). 볼 수 없는 메시지이거나 사진이 없으면 빈 값
      *
+     * @param viewerId    보는 사람 (차단한 뒤의 차단 상대 사진은 볼 수 없음, #256)
      * @param visibleFrom 1:1은 참여 시각, 그룹은 null(처음부터) — 내역과 같은 기준
      */
-    Optional<Long> findImageMediaId(long conversationId, long messageId, OffsetDateTime visibleFrom);
+    Optional<Long> findImageMediaId(long viewerId, long conversationId, long messageId, OffsetDateTime visibleFrom);
 
     /**
      * 메시지에 붙일 수 있는 장소의 공개 id → 내부 id (#236). 지워지지 않은 공개 장소만.
