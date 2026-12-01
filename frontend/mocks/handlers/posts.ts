@@ -1,5 +1,5 @@
 import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, userDto } from "../db.ts";
-import { HttpError, notFound, type Route } from "../router.ts";
+import { HttpError, notFound, redirect, type Route } from "../router.ts";
 import { attachablePhotoUrls } from "./media.ts";
 
 const postOr404 = (id: string) => {
@@ -113,6 +113,15 @@ export const postRoutes: Route[] = [
     },
   },
   { method: "GET", path: "/api/v1/feeds/:id", handler: ({ params }) => postDto(postOr404(params.id)) },
+  {
+    // 게시물 대표 사진: 첫 사진으로 302 (백엔드는 서명된 주소로 보냄). 알림 · 채팅 게시물 카드가 씀
+    method: "GET",
+    path: "/api/v1/feeds/:id/cover",
+    handler: ({ params }) => {
+      const url = postOr404(params.id).photos[0]?.url;
+      return url ? redirect(url) : notFound("사진");
+    },
+  },
   {
     method: "POST",
     path: "/api/v1/feeds",

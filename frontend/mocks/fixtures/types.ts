@@ -154,13 +154,15 @@ export interface PlanRow {
   items: PlanItemRow[];
 }
 
+/** 앱 안 알림 (common_blueprint 5.16). id는 숫자 문자열(커서 비교), 받는 사람은 mock의 내 계정 */
 export interface NotificationRow {
   id: string;
-  type: "FOLLOW" | "COMMENT" | "LIKE" | "COLLECTION_SAVE" | "PLAN_REMINDER";
-  actorId: string | null;
-  message: string;
-  detail: string;
-  link: string;
+  type: "FOLLOW" | "FEED_LIKE" | "COMMENT" | "COMMENT_REPLY" | "COMMENT_LIKE";
+  actorId: string;
+  postId: string | null;
+  commentId: string | null;
+  /** 댓글 본문 (화면에는 첫 줄 100자까지) */
+  commentText: string | null;
   createdAt: string;
   read: boolean;
 }

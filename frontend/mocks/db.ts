@@ -4,8 +4,9 @@
  */
 import { collections, savedPlaces } from "./fixtures/collections.ts";
 import { conversations, messages } from "./fixtures/messages.ts";
+import { notifications } from "./fixtures/notifications.ts";
 import { places } from "./fixtures/places.ts";
-import { notifications, plans } from "./fixtures/plans.ts";
+import { plans } from "./fixtures/plans.ts";
 import { comments, posts } from "./fixtures/posts.ts";
 import { storePlaces } from "./fixtures/storePlaces.ts";
 import type {
