@@ -371,7 +371,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 공개 방식은 8.7 #5 참고
 
 **비공개 사진 (#230, common 5.10):** 채팅 사진처럼 볼 수 있는 사람이 정해진 사진은 공개 주소가 없는 버킷에 둡니다.
-- **용도 `purpose`:** 발급 요청의 `purpose`는 `FEED`(기본) · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, V41). `media_files.purpose`(V28)에 저장합니다. 용도마다 공개 여부와 파일 이름 앞부분이 정해지고(`MediaPurpose`), 버킷 · 공개 주소 · 서명 시간은 용도마다 설정합니다(`pickong.media.r2.feed` · `.message`).
+- **용도 `purpose`:** 발급 요청의 `purpose`는 `FEED`(기본) · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, V42). `media_files.purpose`(V28)에 저장합니다. 용도마다 공개 여부와 파일 이름 앞부분이 정해지고(`MediaPurpose`), 버킷 · 공개 주소 · 서명 시간은 용도마다 설정합니다(`pickong.media.r2.feed` · `.message`).
   | 용도 | 공개 여부 | 버킷 (환경변수) | 파일 이름 | 서명 주소 유효 시간 |
   | --- | --- | --- | --- | --- |
   | `FEED` | 공개 | `R2_BUCKET` (+ `R2_PUBLIC_BASE_URL`) | `feeds/…` | 1시간 (비공개로 바꿀 때 씀) |
@@ -674,7 +674,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **안내 메시지(SYSTEM):** 만들기(`CREATED`) · 초대(`INVITED`) · 나가기(`LEFT`) · 이름 변경(`RENAMED`) · 사진 변경(`IMAGE_CHANGED`) · 사진 삭제(`IMAGE_REMOVED`). `system_payload`는 `{ event, actor{id, username}, targets[], title }`이고 사람은 그때의 아이디로 남깁니다. 안 읽은 수에 세지 않고, 마지막 메시지 미리보기에는 나옵니다. 보낸 사람(`sender_id`)은 그 일을 한 사람이고 `client_message_id`는 서버가 만듭니다.
 - **초대:** 이미 참여 중인 사람은 건너뛰고(모두 참여 중이면 안내 메시지 없이 그대로), 초대 후 10명을 넘으면 409 `GROUP_FULL`. 1:1에는 400 `NOT_A_GROUP`. 없거나 ACTIVE가 아닌 아이디는 404 `USER_NOT_FOUND`.
 - **이름 변경 · 알림 끄기:** `PATCH /conversations/{id}` `{ title?, muted? }`. 이름은 그룹만(1:1은 `NOT_A_GROUP`), 실제로 바뀔 때만 안내 메시지. 알림 끄기는 1:1 · 그룹 모두 내 설정만 바뀝니다.
-- **대표 사진 (선택, V41, common 5.15):** `conversations.image_media_id`(`media_files` FK `ON DELETE SET NULL`, CHECK로 그룹만). 만들기 요청의 `imageMediaId`(선택)와 `PUT · DELETE /conversations/{id}/image`(멤버 누구나)로 넣고 바꾸고 뺍니다. 사진은 media의 `ensureAttachableToGroupImage`(내가 올린 `GROUP_IMAGE`, 잠금은 이 트랜잭션 끝까지)로 확인합니다. 바꾸기 · 빼기는 대화방 행을 잠근 뒤 실제로 바뀔 때만 저장 · 안내 메시지를 남기고, 만들 때 넣은 사진은 `CREATED`만 남깁니다. 보기(`GET …/image`)는 참여 중인 사람에게만 `MediaDownloadUseCase.privateDownloadUrl`로 302입니다. 응답 `imageUrl`은 사진 id를 붙인 고정 주소(`?v=`)라 바뀌면 주소도 바뀝니다. 바꾸기 전 사진 파일은 지우지 않습니다(사진 정리 작업이 생기면 함께 정리).
+- **대표 사진 (선택, V42 — V41은 #299가 씀, common 5.15):** `conversations.image_media_id`(`media_files` FK `ON DELETE SET NULL`, CHECK로 그룹만). 만들기 요청의 `imageMediaId`(선택)와 `PUT · DELETE /conversations/{id}/image`(멤버 누구나)로 넣고 바꾸고 뺍니다. 사진은 media의 `ensureAttachableToGroupImage`(내가 올린 `GROUP_IMAGE`, 잠금은 이 트랜잭션 끝까지)로 확인합니다. 바꾸기 · 빼기는 대화방 행을 잠근 뒤 실제로 바뀔 때만 저장 · 안내 메시지를 남기고, 만들 때 넣은 사진은 `CREATED`만 남깁니다. 보기(`GET …/image`)는 참여 중인 사람에게만 `MediaDownloadUseCase.privateDownloadUrl`로 302입니다. 응답 `imageUrl`은 사진 id를 붙인 고정 주소(`?v=`)라 바뀌면 주소도 바뀝니다. 바꾸기 전 사진 파일은 지우지 않습니다(사진 정리 작업이 생기면 함께 정리).
 - **나가기:** 그룹이면 남은 사람에게 `LEFT` 안내 메시지, 나간 사람(의 다른 탭)에게는 `CONVERSATION_UPDATED`. 마지막 사람이 나가도 대화방 행은 남습니다(아무에게도 보이지 않음).
 - **동시성:** 초대 · 이름 변경 · 나가기 모두 메시지 보내기와 같은 대화방 행 `FOR UPDATE`를 거친 뒤 시각을 정합니다(5.4.4).
 - **응답:** `ConversationDto`에 `type` · `title` · `members`(그룹, 나 포함, `isMe`) · `memberCount` · `muted` · `createdAt`이 추가되고 `partner`는 1:1에만 있습니다. `MessageDto`에 `type` · `sender{id, username, nickname, profileImageUrl}` · `system`이 추가됐습니다. 목록은 1:1과 그룹이 마지막 메시지 최근 순으로 섞여 나옵니다.
