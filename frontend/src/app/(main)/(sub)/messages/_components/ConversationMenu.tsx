@@ -9,23 +9,26 @@ import {
   GROUP_MAX_MEMBERS,
   useInviteMembers,
   useLeaveConversation,
+  useSharedAttachments,
   useUpdateConversation,
   type Conversation,
+  type SharedAttachmentType,
 } from "@/entities/conversation";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { Switch } from "@/shared/ui/controls";
-import { Notice } from "@/shared/ui/display";
+import { Notice, Skeleton } from "@/shared/ui/display";
 import { SideSheet } from "@/shared/ui/SideSheet";
 import { useToast } from "@/shared/ui/Toast";
 import { remainingSeats, type PickedUser } from "../_lib/group";
+import { SharedTiles } from "./SharedTiles";
 import { UsernamePicker } from "./UsernamePicker";
 
 /**
  * 대화방 오른쪽 위 ≡ 메뉴. 내 프로필의 메뉴처럼 오른쪽에서 밀려 나오는 패널입니다.
- * 1:1: 채팅방 알림(스위치) · 채팅방 나가기. 그룹: 채팅방 알림 · 채팅방 편집(설정 화면) · 친구 초대하기 · 채팅방 나가기.
+ * 1:1: 채팅방 알림(스위치) · 공유한 장소 · 사진(최근 6개) · 채팅방 나가기. 그룹은 여기에 채팅방 편집(설정 화면) · 친구 초대하기.
  * 초대 · 나가기는 패널을 닫고 아래에서 올라오는 창을 띄웁니다.
  */
 export function ConversationMenu({ conversation: c }: { conversation: Conversation }) {
@@ -73,8 +76,11 @@ export function ConversationMenu({ conversation: c }: { conversation: Conversati
             </div>
           </div>
 
+          <SharedPreview id={c.id} type="PLACE" onNavigate={() => setMenuOpen(false)} />
+          <SharedPreview id={c.id} type="IMAGE" onNavigate={() => setMenuOpen(false)} />
+
           {isGroup && (
-            <ul className="mt-2 divide-y divide-line px-5">
+            <ul className="mt-4 divide-y divide-line border-t border-line px-5">
               <li>
                 <Link href={routes.groupChat(c.id)} onClick={() => setMenuOpen(false)} className="flex min-h-16 items-center gap-3 py-3">
                   <span className="min-w-0 flex-1">
@@ -127,6 +133,38 @@ export function ConversationMenu({ conversation: c }: { conversation: Conversati
         onLeft={() => router.replace(routes.messages())}
       />
     </>
+  );
+}
+
+const SHARED_LABEL: Record<SharedAttachmentType, { title: string; empty: string; tab: "images" | "places" }> = {
+  PLACE: { title: "공유한 장소", empty: "아직 공유한 장소가 없어요", tab: "places" },
+  IMAGE: { title: "공유한 이미지", empty: "아직 공유한 이미지가 없어요", tab: "images" },
+};
+
+/** 대화방 메뉴의 공유한 장소 · 이미지: 최근 6개(3×2), 제목의 >를 누르면 모아 보기 화면 */
+function SharedPreview({ id, type, onNavigate }: { id: string; type: SharedAttachmentType; onNavigate: () => void }) {
+  const { data, isPending, isError } = useSharedAttachments(id, type);
+  const label = SHARED_LABEL[type];
+  return (
+    <section className="mt-5 px-5">
+      <Link
+        href={routes.conversationShared(id, label.tab)}
+        onClick={onNavigate}
+        className="mb-2 flex items-center justify-between text-[15px] font-bold"
+      >
+        {label.title}
+        <ChevronRight size={18} className="text-ink-faint" />
+      </Link>
+      {isPending ? (
+        <Skeleton className="aspect-[3/2] w-full" />
+      ) : isError ? (
+        <p className="py-4 text-center text-[13px] text-ink-faint">불러오지 못했어요</p>
+      ) : data.length === 0 ? (
+        <p className="rounded-card bg-soft py-6 text-center text-[13px] text-ink-faint">{label.empty}</p>
+      ) : (
+        <SharedTiles messages={data.slice(0, 6)} onNavigate={onNavigate} />
+      )}
+    </section>
   );
 }
 

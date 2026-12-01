@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { latestServerMessage, mergeMessages } from "../messageList";
 import type { Conversation, Message, MessageAttachment, MessageThread, OutgoingAttachment } from "../model";
-import { conversationApi } from "./conversationApi";
+import { conversationApi, type SharedAttachmentType } from "./conversationApi";
 import { conversationKeys } from "./keys";
 import { photoGone, photoToRetry, sendMessage, type SendInput, type UploadImage } from "./realtime";
 
@@ -125,6 +125,19 @@ function useConversationMutation<T>(fn: (input: T) => Promise<Conversation>) {
     },
   });
 }
+
+/**
+ * 이 대화방에서 공유한 사진 · 장소 (대화방 메뉴 · 모아 보기 화면). 최신이 앞에 오도록 펼쳐서 돌려줍니다.
+ * 서버 페이지는 한 페이지 안에서 오래된 순이라 페이지마다 뒤집습니다.
+ */
+export const useSharedAttachments = (id: string, type: SharedAttachmentType) =>
+  useInfiniteQuery({
+    queryKey: conversationKeys.shared(id, type),
+    queryFn: ({ pageParam }) => conversationApi.shared(id, type, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    select: (data) => data.pages.flatMap((page) => [...page.items].reverse()),
+  });
 
 /** 그룹 만들기 (나 포함 3~10명) */
 export const useCreateGroup = () => useConversationMutation(conversationApi.createGroup);

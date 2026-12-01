@@ -6,6 +6,12 @@ import { toConversation, toMessage } from "./mapper";
 /** 한 번에 불러오는 메시지 수 (서버 최대 100) */
 export const MESSAGE_PAGE_SIZE = 50;
 
+/** 공유한 사진 · 장소를 한 번에 불러오는 수 */
+export const SHARED_PAGE_SIZE = 30;
+
+/** 대화방 메뉴의 '공유한 사진 · 장소' */
+export type SharedAttachmentType = "IMAGE" | "PLACE";
+
 export interface MessagePage {
   items: Message[];
   nextCursor: string | null;
@@ -28,6 +34,13 @@ export const conversationApi = {
   /** after보다 새 메시지 (끊긴 동안 빠진 메시지 보충). nextCursor가 있으면 그 값을 다시 after로 */
   messagesAfter: async (id: string, after: string) =>
     toPage(await http.get<MessagePageDto>(`/conversations/${id}/messages`, { query: { after, size: MESSAGE_PAGE_SIZE } })),
+  /** 공유한 사진(IMAGE) · 장소(PLACE)가 붙은 메시지만, 최신 쪽부터 (cursor가 있으면 그보다 오래된 것). 장소는 지금 볼 수 있는 것만 */
+  shared: async (id: string, type: SharedAttachmentType, cursor?: string | null) =>
+    toPage(
+      await http.get<MessagePageDto>(`/conversations/${id}/messages`, {
+        query: { attachment: type, cursor, size: SHARED_PAGE_SIZE },
+      }),
+    ),
   /** 여기까지 읽음. 뒤로 가지 않습니다. */
   markRead: (id: string, lastReadMessageId: string) => http.patch<void>(`/conversations/${id}/read`, { lastReadMessageId }),
   /** 그룹 만들기: 나 포함 3~10명, 초대는 아이디로. 대표 사진(GROUP_IMAGE로 올린 사진 id)은 선택 */

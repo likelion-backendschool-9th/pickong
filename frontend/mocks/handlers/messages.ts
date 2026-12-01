@@ -266,9 +266,17 @@ const notFoundMessage = (): never => {
 function messagePage(conversationId: string, query: URLSearchParams) {
   const cursor = query.get("cursor");
   const after = query.get("after");
-  if (cursor && after) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+  // 공유한 사진 · 장소 모아 보기: 그 첨부가 붙은 메시지만 (장소는 지금 보여 줄 수 있는 것만). after와 함께 쓰지 않음
+  const attachment = query.get("attachment")?.toUpperCase() ?? null;
+  if (attachment && attachment !== "IMAGE" && attachment !== "PLACE") throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+  if (after && (cursor || attachment)) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
   const size = Math.min(Math.max(Number(query.get("size") ?? 30) || 30, 1), 100);
-  const list = messagesOf(conversationId);
+  const list = messagesOf(conversationId).filter((m) => {
+    if (!attachment) return true;
+    if (m.attachment?.type !== attachment) return false;
+    const dto = messageDto(m);
+    return attachment !== "PLACE" || (dto.attachment?.type === "PLACE" && dto.attachment.place !== null);
+  });
   if (after) {
     const newer = list.filter((m) => Number(m.id) > Number(after));
     const items = newer.slice(0, size);
