@@ -27,6 +27,11 @@ public class JpaMediaFileAdapter implements MediaPersistencePort {
     }
 
     @Override
+    public void delete(MediaFile media) {
+        mediaFileJpaRepository.deleteById(media.getId());
+    }
+
+    @Override
     public Optional<MediaFile> findById(Long mediaId) {
         return mediaFileJpaRepository.findById(mediaId).map(MediaFileJpaEntity::toDomain);
     }

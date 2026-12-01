@@ -219,6 +219,11 @@ class MediaUploadServiceTest {
         }
 
         @Override
+        public void delete(MediaFile media) {
+            rows.remove(media.getId());
+        }
+
+        @Override
         public Optional<MediaFile> findById(Long mediaId) {
             return Optional.ofNullable(rows.get(mediaId)).map(this::copy);
         }
