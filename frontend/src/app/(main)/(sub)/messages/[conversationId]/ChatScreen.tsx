@@ -184,7 +184,16 @@ function MessageItem({
 }) {
   return (
     <li className={cn("flex items-end gap-1.5", m.isMine ? "flex-row-reverse" : "flex-row", m.status === "sending" && "opacity-60")}>
-      {!m.isMine && <span className="w-7 shrink-0">{avatar && <Avatar src={avatar.profileImageUrl} name={avatar.username} size={28} />}</span>}
+      {!m.isMine && (
+        <span className="w-7 shrink-0">
+          {/* 상대 사진을 누르면 그 회원의 프로필로 */}
+          {avatar && (
+            <Link href={routes.user(avatar.username)} aria-label={`${avatar.username} 프로필`} className="block rounded-full">
+              <Avatar src={avatar.profileImageUrl} name={avatar.username} size={28} />
+            </Link>
+          )}
+        </span>
+      )}
       <div className={cn("flex max-w-[75%] flex-col gap-1", m.isMine ? "items-end" : "items-start")}>
         {senderName && <span className="px-1 text-[12px] text-ink-sub">{senderName}</span>}
         {m.attachment && <AttachmentCard attachment={m.attachment} />}
