@@ -393,8 +393,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/me/pin-colors` | `PinColorUseCase.get` | 구현됨. 로그인한 회원의 핀 색 설정 전체 `{ saved, system }`. 저장하지 않은 항목은 기본 색. 아래 '핀 색 설정' 참고 |
 | PUT | `/me/pin-colors` | `PinColorUseCase.update` | 구현됨. 보낸 쪽(`saved` · `system`)만 바꾸고 전체 설정을 돌려줌. 잘못된 값은 400 `INVALID_PIN_COLORS` |
 | GET | `/places?bbox=&category=&cluster=` | `PlaceQueryUseCase.findMap` / `findInBounds` | 구현됨. `places` 행만. bbox(서경,남위,동경,북위)는 필수이고, 없으면 400. 대기 · 반려 제보는 없음. 응답은 `{ places, clusters }`. 아래 '지도 장소 묶기' 참고 |
-| POST | `/places` | `PlaceCommandUseCase.createCustomPlace` | 이후 설계. 컨트롤러 없음. 제보 접수가 아님 |
-| GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.get` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 PUBLIC 장소의 사진 · 영업시간만 제공 |
+| POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
+| GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
 | GET | `/places/search` | `PlaceSearchUseCase.search` | 이후 설계. 클래스 없음 |
 
@@ -450,7 +450,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 메서드 | 경로 | 입력 포트 · 메서드 | 상태 |
 | --- | --- | --- | --- |
 | GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨 |
-| GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`. 비인증 401, 잘못된 UUID 400, 미존재 · PRIVATE · 소프트 삭제 404(`MemberPlaceDetailControllerIntegrationTest`, #149) |
+| GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`. 비인증 401, 잘못된 UUID 400, 미존재 · 남의 PRIVATE · 소프트 삭제 404. 내가 만든 PRIVATE 장소는 200(#312) (`MemberPlaceDetailControllerIntegrationTest`, #149) |
+| POST | `/places` | `MyPlaceUseCase.create` | 구현됨 (#312). 내 장소 만들기: place의 `CustomPlaceUseCase`로 CUSTOM · 비공개 장소를 만들고 같은 트랜잭션에서 내 지도에 저장(`source_type` CUSTOM). 본문 `{ name, lat, lng, category, description }`(visibility · imageUrl은 받지 않음) → 201 `PlaceDto` + `savedPlaceId`. 400 `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY`(place_categories) · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`. 장소 직접 추가 · 게시물 작성의 장소 연결 · 링크 가져오기의 위치 바로잡기가 함께 씀 (`MyPlaceIntegrationTest`) |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
 | POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현됨 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
 | PATCH | `/saved-places` | `SavedPlaceCommandUseCase.update` | 구현됨 (#145). 방문 상태 · 메모 |
@@ -1915,7 +1916,7 @@ class ArchitectureTest {
 | --- | --- | --- | --- |
 | 1 ★ | **일정 공개 범위:** `PUT /plans/{planId}`(공개범위), `GET /users/{username}/plans`(공개 일정), 상세 "공개 일정 포함"이 있는데 `plans`에 `visibility`가 없음. 프론트는 "일정은 본인만"으로 구현됨 (8.5 #1) | plan | (a) `plans.visibility` 추가 (b) 일정 공개 API를 보류로 변경 |
 | 2 ★ | **일정 체류 시간:** 일정 장소 수정 API에 "체류시간", 충돌 검증에 체류 시간이 필요한데 `plan_items`에 컬럼 없음 | plan | (a) `plan_items.stay_minutes` 추가 (b) 카테고리별 기본값(설정) (c) 체류 시간 없이 이동 시간만 검증. 지금 설계는 (c) + `STAY_TIME_UNKNOWN` 경고 |
-| 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | (a) 보류 해제 + `user_settings.map_visibility` 추가 (b) 공개 컬렉션에 담긴 장소만 공개 (c) 이 API도 보류 |
+| 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | **폐기 (#147 · #299 닫음).** 내 저장 장소를 다른 회원의 지도에 보여 주는 기능은 하지 않는다. 회원 지도의 표시 범위는 세 가지로 정함(아직 구현 전, ERD `user_settings.map_scope`): ① 내가 본 게시물의 장소 + SYSTEM 장소 + 내 저장 장소 ② SYSTEM 장소 + 내 저장 장소 ③ 내 저장 장소만. 공개 지도에 장소를 올리는 길은 제보뿐 |
 | 4 | **저장 장소 개인 사진:** 프론트 · mock은 `/me/places/{placeId}/photos`를 씀. ERD에 `saved_place_photos`(2026-11-20)가 추가됐지만 마이그레이션은 없음 | savedplace | **해결 (#292).** V43에서 ERD대로 `saved_place_photos(saved_place_id, media_id, position)`. UNIQUE(saved_place_id, position), UNIQUE(media_id). 경로는 `/saved-places/{savedPlaceId}/photos`. 프론트 · mock도 #301에서 이 경로로 바꾸고 예전 `/me/places/{placeId}/photos`를 없앰 |
 | 5 ★ | **AI 추출 결과(후보 목록) 저장 위치 없음.** 재시도 횟수 · 다음 재시도 시각도 없음 | placeimport | (a) `import_candidates` 테이블 (b) `import_jobs.result JSONB`. 재시도는 `retry_count` 컬럼 |
 | 6 | 컬렉션 장소 수정 API(`PUT …/items/{itemId}`)가 있는데 `collection_places`에 바꿀 컬럼이 순서뿐 | collection | 장소별 크리에이터 설명이 필요하면 `note` 컬럼, 아니면 API 삭제 |
@@ -1955,7 +1956,7 @@ class ArchitectureTest {
 | 3 | `/users/{username}/visits`의 기준 | feed (게시물에 연결한 장소, 프론트 부록 A.1 기준) | `saved_places`의 VISITED 기준이면 savedplace로 이동 |
 | 4 | `payments.collection_id` | payment 소유, 값은 SPI가 채움 | 결제 목적이 늘면 목적별 컬럼이 늘어남 → 범용 `target_id` 검토 |
 | 5 | `reports.target_type/target_id`, `notifications.target_*` | 다형 참조 (FK 없음) | 대상 삭제 시 처리 (신고는 스냅샷이 있어 유지) |
-| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | CUSTOM 장소를 누가 볼 수 있는지 규칙 |
+| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 만든 사람만 보고 항상 `PRIVATE`로 만든다. 회원 지도에 보이는 장소는 게시물 장소 · SYSTEM 장소 · 내 저장 장소뿐이고, 공개 지도에 올리는 길은 제보(승인되면 SYSTEM 장소로 편입)뿐이라 **내 장소의 공개 · 비공개 구분은 쓰이지 않는다.** `places.visibility` 컬럼과 `PUBLIC` 값은 영향 범위(지도 · 검색 · 상세 · 연결 조회 조건)가 커서 아직 남겨 두었고, 정리할 때 함께 지운다 |
 
 ### 8.4 트랜잭션 · 제약 조건 누락
 
