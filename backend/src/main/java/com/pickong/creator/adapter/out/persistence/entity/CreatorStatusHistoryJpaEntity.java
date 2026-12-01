@@ -1,39 +1,60 @@
 package com.pickong.creator.adapter.out.persistence.entity;
 
-import jakarta.persistence.*;
+import com.pickong.creator.domain.model.CreatorStatusHistory;
+import com.pickong.creator.domain.vo.CreatorStatus;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.OffsetDateTime;
 import lombok.AccessLevel;
-import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-import java.time.OffsetDateTime;
-
-/**
- * creator_status_histories 테이블 JPA 엔티티.
- * 크리에이터 상태 변경 이력을 저장한다.
- */
-@Getter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "creator_status_histories")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CreatorStatusHistoryJpaEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "creator_id", nullable = false)
+    @Column(nullable = false, updatable = false)
     private Long creatorId;
 
-    @Column(name = "status", nullable = false, length = 20)
-    private String status;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20, updatable = false)
+    private CreatorStatus status;
 
-    @Column(name = "reason", columnDefinition = "TEXT")
-    private String reason;
-
-    /** 상태를 변경한 관리자 id. FK 여부 팀 확인. */
-    @Column(name = "changed_by", nullable = false)
+    @Column(nullable = false, updatable = false)
     private Long changedBy;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
-    private OffsetDateTime createdAt;
+    @Column(updatable = false)
+    private Long applicationId;
+
+    @Column(nullable = false, updatable = false)
+    private OffsetDateTime changedAt;
+
+    @Column(columnDefinition = "text", updatable = false)
+    private String reason;
+
+    public static CreatorStatusHistoryJpaEntity from(CreatorStatusHistory history) {
+        CreatorStatusHistoryJpaEntity entity = new CreatorStatusHistoryJpaEntity();
+        entity.id = history.getId();
+        entity.creatorId = history.getCreatorId();
+        entity.status = history.getStatus();
+        entity.changedBy = history.getChangedBy();
+        entity.applicationId = history.getApplicationId();
+        entity.changedAt = history.getChangedAt();
+        entity.reason = history.getReason();
+        return entity;
+    }
+
+    public CreatorStatusHistory toDomain() {
+        return CreatorStatusHistory.restore(id, creatorId, status, changedBy, applicationId, changedAt, reason);
+    }
 }
