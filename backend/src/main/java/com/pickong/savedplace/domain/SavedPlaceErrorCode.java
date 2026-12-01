@@ -26,7 +26,9 @@ public enum SavedPlaceErrorCode implements ErrorCode {
     /** 저장 장소 하나에 붙일 수 있는 사진 수를 넘음 (SavedPlacePhotoService.MAX_PHOTOS_PER_SAVED_PLACE, 지금은 1장) */
     SAVED_PLACE_PHOTO_LIMIT(409, "사진은 한 장만 올릴 수 있어요. 기존 사진을 지운 뒤 다시 올려 주세요."),
     /** 이미 어느 저장 장소에 붙은 사진 (사진 한 장은 저장 장소 하나에만) */
-    PHOTO_ALREADY_ATTACHED(409, "이미 등록된 사진이에요.");
+    PHOTO_ALREADY_ATTACHED(409, "이미 등록된 사진이에요."),
+    /** 없거나 이 저장 장소의 사진이 아님 (#293) */
+    SAVED_PLACE_PHOTO_NOT_FOUND(404, "사진을 찾을 수 없어요.");
 
     private final int status;
     private final String message;

@@ -116,6 +116,30 @@ public class SavedPlaceController {
         return SavedPlacePhotoResponse.from(photos.addPhoto(user.userId(), savedPlaceId(savedPlaceId), request.mediaId()));
     }
 
+    /**
+     * DELETE /api/v1/saved-places/{savedPlaceId}/photos/{photoId} — 내 저장 장소의 사진을 지우고 204 (#293).
+     * 연결과 함께 사진 기록 · 저장소 파일까지 지웁니다. 사진을 바꾸려면 지운 뒤 다시 올립니다.
+     * <ul>
+     *   <li>404 SAVED_PLACE_NOT_FOUND — 없거나 남의 저장 장소</li>
+     *   <li>404 SAVED_PLACE_PHOTO_NOT_FOUND — 없거나 이 저장 장소의 사진이 아님</li>
+     * </ul>
+     */
+    @DeleteMapping("/{savedPlaceId}/photos/{photoId}")
+    public ResponseEntity<Void> removePhoto(@CurrentUser LoginUser user, @PathVariable String savedPlaceId,
+                                            @PathVariable String photoId) {
+        photos.removePhoto(user.userId(), savedPlaceId(savedPlaceId), photoId(photoId));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 사진 id. 숫자가 아니면 그런 사진은 없으므로 404입니다. */
+    private static long photoId(String value) {
+        String id = value == null ? "" : value.strip();
+        if (!id.matches("\\d{1,18}")) {
+            throw new BusinessException(SavedPlaceErrorCode.SAVED_PLACE_PHOTO_NOT_FOUND);
+        }
+        return Long.parseLong(id);
+    }
+
     /** 저장 장소 id. 숫자가 아니면 본인 것이 될 수 없으므로 없는 저장 장소와 같은 404입니다. */
     private static long savedPlaceId(String value) {
         String id = value == null ? "" : value.strip();

@@ -1,6 +1,7 @@
 package com.pickong.savedplace.application.port.out;
 
 import java.time.OffsetDateTime;
+import java.util.Optional;
 
 /** 저장 장소 사진 연결 저장소 (saved_place_photos, V43). 사진 파일은 media 모듈이 관리합니다. */
 public interface SavedPlacePhotoPort {
@@ -21,4 +22,13 @@ public interface SavedPlacePhotoPort {
 
     /** @return 새 연결 행의 id */
     long insert(long savedPlaceId, long mediaId, int position, OffsetDateTime createdAt);
+
+    /** @return 이 저장 장소의 사진이면 그 사진 파일 id(media_id). 없거나 다른 저장 장소의 사진이면 빈 값 */
+    Optional<Long> findMediaId(long savedPlaceId, long photoId);
+
+    /**
+     * 연결 행을 바로 지웁니다 (#293). 같은 트랜잭션에서 media가 SQL로 '사용 중'인지 확인하므로
+     * JPA 쓰기 지연 없이 즉시 DB에 반영해야 합니다.
+     */
+    void delete(long photoId);
 }

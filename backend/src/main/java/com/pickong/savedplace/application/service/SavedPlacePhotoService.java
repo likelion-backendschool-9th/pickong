@@ -2,6 +2,7 @@ package com.pickong.savedplace.application.service;
 
 import com.pickong.common.error.BusinessException;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
+import com.pickong.media.application.port.in.MediaDeleteUseCase;
 import com.pickong.media.application.port.in.MediaDownloadUseCase;
 import com.pickong.savedplace.application.dto.SavedPlacePhotoResult;
 import com.pickong.savedplace.application.port.in.SavedPlacePhotoUseCase;
@@ -13,7 +14,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 저장 장소 개인 사진 등록 (#292). 사진 파일은 media 모듈이 관리하고, 여기서는 저장 장소와 연결만 합니다. */
+/** 저장 장소 개인 사진 등록 (#292) · 삭제 (#293). 사진 파일은 media 모듈이 관리하고, 여기서는 저장 장소와 연결을 다룹니다. */
 @Service
 public class SavedPlacePhotoService implements SavedPlacePhotoUseCase {
 
@@ -27,13 +28,15 @@ public class SavedPlacePhotoService implements SavedPlacePhotoUseCase {
     private final SavedPlacePhotoPort photos;
     private final MediaAttachmentUseCase mediaAttachment;
     private final MediaDownloadUseCase mediaDownload;
+    private final MediaDeleteUseCase mediaDelete;
     private final Clock clock;
 
     public SavedPlacePhotoService(SavedPlacePhotoPort photos, MediaAttachmentUseCase mediaAttachment,
-                                  MediaDownloadUseCase mediaDownload, Clock clock) {
+                                  MediaDownloadUseCase mediaDownload, MediaDeleteUseCase mediaDelete, Clock clock) {
         this.photos = photos;
         this.mediaAttachment = mediaAttachment;
         this.mediaDownload = mediaDownload;
+        this.mediaDelete = mediaDelete;
         this.clock = clock;
     }
 
@@ -60,5 +63,21 @@ public class SavedPlacePhotoService implements SavedPlacePhotoUseCase {
         long id = photos.insert(savedPlaceId, mediaId, count, now);
         String url = mediaDownload.savedPlacePhotoUrls(List.of(storageKey)).get(storageKey);
         return new SavedPlacePhotoResult(id, storageKey, url, now);
+    }
+
+    /**
+     * 1. 내 저장 장소 잠그기(404) → 2. 이 장소의 사진인지(404) → 3. 연결 삭제 → 4. 사진 기록 삭제 · 커밋 뒤 파일 삭제(media)
+     * 연결이 media_files를 FK RESTRICT로 가리켜 연결을 먼저 지웁니다. 4가 실패하면 3도 함께 되돌아갑니다.
+     */
+    @Override
+    @Transactional
+    public void removePhoto(long userId, long savedPlaceId, long photoId) {
+        if (!photos.lockMine(userId, savedPlaceId)) {
+            throw new BusinessException(SavedPlaceErrorCode.SAVED_PLACE_NOT_FOUND);
+        }
+        long mediaId = photos.findMediaId(savedPlaceId, photoId)
+                .orElseThrow(() -> new BusinessException(SavedPlaceErrorCode.SAVED_PLACE_PHOTO_NOT_FOUND));
+        photos.delete(photoId);
+        mediaDelete.deleteSavedPlacePhoto(userId, mediaId);
     }
 }
