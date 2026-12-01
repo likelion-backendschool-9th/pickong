@@ -27,6 +27,14 @@ public class TestFeedAccess implements FeedAccessQueryUseCase {
     }
 
     @Override
+    public java.util.Optional<Long> findIdOf(String publicId) {
+        if (publicId == null || !publicId.startsWith(PREFIX)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(Long.parseLong(publicId.substring(PREFIX.length())));
+    }
+
+    @Override
     public boolean isReadableBy(Long feedId, Long viewerId) {
         throw new UnsupportedOperationException("컨트롤러 테스트에서는 쓰지 않음");
     }

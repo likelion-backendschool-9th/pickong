@@ -243,7 +243,7 @@ class MessageServiceTest {
     void sendPost() {
         direct(member(10, ME, null), member(11, PARTNER, null));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
-        when(feeds.idOf(POST_77.toString())).thenReturn(77L);
+        when(feeds.findIdOf(POST_77.toString())).thenReturn(Optional.of(77L));
         when(feeds.isReadableBy(77L, ME)).thenReturn(true);
         when(messages.save(any())).thenReturn(900L);
         SentMessage sent = sentPost(900, 77);
@@ -275,7 +275,7 @@ class MessageServiceTest {
                 .id(CONVERSATION).type(ConversationType.GROUP)
                 .members(List.of(member(10, ME, null), member(11, PARTNER, null), member(12, other, null))).build()));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
-        when(feeds.idOf(POST_77.toString())).thenReturn(77L);
+        when(feeds.findIdOf(POST_77.toString())).thenReturn(Optional.of(77L));
         when(feeds.isReadableBy(77L, ME)).thenReturn(true);
         when(messages.save(any())).thenReturn(900L);
         when(queries.findSentMessage(900)).thenReturn(Optional.of(sentPost(900, 77)));
@@ -297,7 +297,7 @@ class MessageServiceTest {
     void postNotReadable() {
         direct(member(10, ME, null), member(11, PARTNER, null));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
-        when(feeds.idOf(POST_77.toString())).thenReturn(77L);
+        when(feeds.findIdOf(POST_77.toString())).thenReturn(Optional.of(77L));
         when(feeds.isReadableBy(77L, ME)).thenReturn(false);
 
         assertThatThrownBy(() -> service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", POST_77)))

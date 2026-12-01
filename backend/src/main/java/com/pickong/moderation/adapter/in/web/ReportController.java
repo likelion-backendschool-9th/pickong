@@ -60,11 +60,9 @@ public class ReportController {
      */
     private long targetId(ReportTargetType type, String raw) {
         if (type == ReportTargetType.FEED) {
-            try {
-                return feedAccess.idOf(raw);
-            } catch (BusinessException e) {
-                throw new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND);
-            }
+            // 없는 게시물만 빈 값이라 그 밖의 오류는 REPORT_TARGET_NOT_FOUND로 가려지지 않음 (#302 리뷰)
+            return feedAccess.findIdOf(raw)
+                    .orElseThrow(() -> new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND));
         }
         try {
             long id = Long.parseLong(raw);

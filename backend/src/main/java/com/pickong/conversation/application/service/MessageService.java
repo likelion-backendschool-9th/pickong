@@ -178,12 +178,12 @@ public class MessageService implements MessageUseCase {
                 .orElseThrow(() -> new IllegalStateException("방금 저장한 메시지를 읽지 못했습니다: " + messageId));
     }
 
-    /** 게시물 공개 id → 내부 id. 없으면 feed의 FEED_NOT_FOUND 대신 채팅의 POST_NOT_FOUND로 답함 (#200) */
+    /**
+     * 게시물 공개 id → 내부 id. 없으면 채팅의 POST_NOT_FOUND (#200)
+     * findIdOf는 "없는 게시물"만 빈 값으로 주고 그 밖의 오류는 그대로 던져서, 다른 오류가 POST_NOT_FOUND로 가려지지 않음 (#302 리뷰)
+     */
     private long postIdOf(java.util.UUID publicId) {
-        try {
-            return feeds.idOf(publicId.toString());
-        } catch (BusinessException e) {
-            throw new BusinessException(ConversationErrorCode.POST_NOT_FOUND);
-        }
+        return feeds.findIdOf(publicId.toString())
+                .orElseThrow(() -> new BusinessException(ConversationErrorCode.POST_NOT_FOUND));
     }
 }

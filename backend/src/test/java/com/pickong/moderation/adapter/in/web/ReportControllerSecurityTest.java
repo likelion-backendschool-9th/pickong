@@ -81,8 +81,8 @@ class ReportControllerSecurityTest {
     void activeTestPrincipals() {
         org.mockito.BDDMockito.given(accounts.canLogin(org.mockito.ArgumentMatchers.anyLong())).willReturn(true);
         org.mockito.BDDMockito.given(admins.isActive(org.mockito.ArgumentMatchers.anyLong())).willReturn(true);
-        org.mockito.BDDMockito.given(feedAccess.idOf(org.mockito.ArgumentMatchers.anyString()))
-                .willAnswer(invocation -> new TestFeedAccess().idOf(invocation.getArgument(0)));
+        org.mockito.BDDMockito.given(feedAccess.findIdOf(org.mockito.ArgumentMatchers.anyString()))
+                .willAnswer(invocation -> new TestFeedAccess().findIdOf(invocation.getArgument(0)));
     }
 
     @MockitoBean
