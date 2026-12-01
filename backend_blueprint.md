@@ -119,7 +119,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음 | `notifications` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
-| `creator` | 크리에이터 신청·승인·박탈, 등급·수수료율, 정산 계좌 | `creators`, `creator_grades`, `creator_status_histories`, `creator_payout_accounts` | 정산 계산 (`settlement`) |
+| `creator` | 신청·심사·자격은 구현. 박탈 API·등급 운영·정산 계좌는 미구현 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories` (V44). `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
 | `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
@@ -744,19 +744,82 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | DELETE | `/admin/users/{userId}/sanctions/{sanctionId}` | moderation | `SanctionUseCase.revoke`, 204 |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
-| POST | `/creators/apply` | creator | `CreatorUseCase.apply` |
-| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` |
-| GET · PUT | `/me/creator/payout-account` | creator | `PayoutAccountUseCase.get / register` |
-| GET | `/admin/creators/apply` | creator | `CreatorReviewUseCase.pendingApplications` |
-| PATCH | `/admin/creators/apply/{userId}` | creator | `CreatorReviewUseCase.review` (승인 · 거절) |
-| PATCH | `/admin/creator/deprive/{userId}` | creator | `CreatorReviewUseCase.suspend` |
-| GET | `/me/creator/settlements`, `/{settlementId}` | settlement | `SettlementQueryUseCase.mySettlements / getDetail` |
-| POST | `/admin/settlements/{settlementId}/confirm` | settlement | `SettlementAdminUseCase.confirm` |
+| POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
+| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (현재 구현. `account`는 null) |
+| GET | `/admin/creators/apply` | creator | `CreatorReviewUseCase.applications` (현재 구현. `status=PENDING\|REVIEWED`) |
+| GET | `/admin/creators/apply/count` | creator | `CreatorReviewUseCase.pendingCount` (현재 구현) |
+| PATCH | `/admin/creators/apply/{applicationId}` | creator | `CreatorReviewUseCase.reviewWithApplicant` (현재 구현. 신청 공개 UUID) |
+| GET · PUT | `/me/creator/payout-account` | creator | 미구현. 계좌 API 없음 |
+| PATCH | `/admin/creator/deprive/{userId}` | creator | 미구현. 자격 정지 API 없음 |
+| GET | `/me/creator/settlements`, `/{settlementId}` | settlement | 미구현. 정산 조회는 계획 |
+| POST | `/admin/settlements/{settlementId}/confirm` | settlement | 미구현. 정산 확정은 계획 |
 | POST | `/payments/prepare` | payment | `PaymentUseCase.prepare` |
 | POST | `/payments/confirm` | payment | `PaymentUseCase.confirm` |
 | GET | `/me/payments` | payment | `PaymentQueryUseCase.myPayments` |
 
 관리자 로그인과 세션 발급은 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/application/service/AdminAccountAccessService`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽습니다. 세션의 쿠키 범위와 로그인 시도 제한은 백엔드 실행 가이드를 참고합니다.
+
+#### 크리에이터 신청·심사 구현 현황
+
+공통 정책은 [common_blueprint.md 5.15](common_blueprint.md#515-크리에이터-신청과-심사-현재-구현)입니다. 아래는 코드와 V44, STEP 10 테스트, STEP 13 격리 DB 검증의 기록입니다. 팀 명세 승인으로 읽지 않습니다. 서블릿 컨텍스트가 `/api/v1`이므로 아래 경로 앞에 그 prefix가 붙습니다. 예시 UUID와 개인정보는 넣지 않습니다.
+
+컨트롤러는 `creator/adapter/in/web/CreatorController`, `creator/adapter/in/web/admin/AdminCreatorApplicationController`입니다. 신청·심사는 `CreatorApplicationService`가 `CreatorUseCase`와 `CreatorReviewUseCase`를 구현합니다. 조회는 `AdminCreatorApplicationQueryAdapter`, 저장은 `CreatorApplicationPersistenceAdapter`와 `CreatorQualificationPersistenceAdapter`입니다. 탈퇴 완료 이벤트는 `CreatorWithdrawalListener`가 받습니다.
+
+| 기능 | 메서드 | 경로 | 정상 |
+| --- | --- | --- | --- |
+| 관리자 목록 | GET | `/admin/creators/apply` | 200 배열 |
+| 대기 건수 | GET | `/admin/creators/apply/count` | 200 |
+| 심사 | PATCH | `/admin/creators/apply/{applicationId}` | 200 |
+| 회원 신청 | POST | `/creators/apply` | 201 |
+| 본인 조회 | GET | `/me/creator` | 200 |
+
+`applicationId`는 신청 회차의 공개 UUID입니다. 회원 ID나 내부 BIGINT가 아닙니다. 형식이 잘못된 UUID는 400 `INVALID_INPUT`, 형식은 맞지만 없는 UUID는 404 `CREATOR_APPLICATION_NOT_FOUND`입니다. 목록·count·본인 조회는 CSRF를 붙이지 않습니다. 신청과 심사는 쿠키 `XSRF-TOKEN`과 헤더 `X-XSRF-TOKEN`이 같아야 합니다. 비인증은 401 `UNAUTHORIZED`, CSRF 실패는 403 `INVALID_CSRF_TOKEN`, 역할 실패는 403 `FORBIDDEN`입니다. 회원 쓰기·조회는 재동의 필요 시 403 `TERMS_RECONSENT_REQUIRED`입니다. 인증이 CSRF보다 앞입니다. 다른 로그인에서 온 일치하는 쿠키·헤더 쌍의 세션 바인딩은 검증하지 않았습니다.
+
+오류 본문은 `{ "status", "code", "message" }`입니다. 크리에이터 코드는 `CreatorErrorCode`입니다.
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | `INVALID_INPUT` | 목록 status 생략이 아닌 빈 값·중복·허용 외 값, JSON boolean이 아닌 `approve`, 승인인데 `rejectReason`이 null이 아님, 도메인 입력 오류 |
+| 401 | `UNAUTHORIZED` | 회원 또는 관리자 인증 없음 |
+| 403 | `FORBIDDEN` | 비활성 관리자, CS의 심사, 심사 권한이 없는 관리자 |
+| 403 | `INVALID_CSRF_TOKEN` | 쓰기에서 CSRF 누락 또는 불일치 |
+| 403 | `TERMS_RECONSENT_REQUIRED` | 회원 필수 약관 재동의 필요 |
+| 404 | `CREATOR_APPLICATION_NOT_FOUND` | 없는 공개 UUID |
+| 409 | `ALREADY_REVIEWED` | PENDING이 아닌 신청을 다시 심사 |
+| 409 | `CREATOR_APPLICATION_NOT_REVIEWABLE` | 제재 회원, 이미 자격 있음, 비식별화, 조건부 갱신 실패 후의 심사 불가 |
+| 409 | `ALREADY_PENDING` | 그 회원의 PENDING이 있음 |
+| 409 | `ALREADY_CREATOR` | 자격이 있는데 신청 |
+| 409 | `CREATOR_APPLICATION_NOT_ALLOWED` | ACTIVE가 아닌 계정의 신청 |
+
+DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구로 응답하고, 로그에는 예외 클래스 이름만 남깁니다. SQL과 토큰, 신청 원문은 응답에 넣지 않습니다.
+
+**목록.** `status`를 생략하면 PENDING입니다. `REVIEWED`는 APPROVED와 REJECTED입니다. 정렬은 `submitted_at DESC, id DESC`입니다. 검색과 페이지는 없습니다. 항목은 공개 UUID `id`, `applicant`(`username`, `nickname`, `profileImageUrl`. 신청자 id는 없음), `category`, `channelUrl`, `intro`, `plan`, `status`, `reviewable`, `submittedAt`, `reviewedAt`, `rejectReason`입니다. `channelUrl`, `profileImageUrl`, `reviewedAt`, `rejectReason`은 없을 수 있습니다. 보이는 조건은 `redacted_at IS NULL`, `users.deleted_at IS NULL`, 회원 상태가 ACTIVE · SUSPENDED · BANNED입니다. `reviewable`은 PENDING이고 회원이 ACTIVE이며 `creators` 행이 없을 때입니다. 제재 회원의 PENDING은 목록과 count에 들어가고 `reviewable`은 false입니다. 탈퇴 유예·완료는 둘 다에서 빠집니다. count는 `{ "pendingCreatorApplications": N }`이고, 심사 가능 건수와 같지 않을 수 있습니다.
+
+**심사.** 승인은 `{ "approve": true }`입니다. `rejectReason`은 빼거나 null입니다. 빈 문자열은 거절합니다. 반려는 `{ "approve": false, "rejectReason": "..." }`입니다. `approve`는 JSON boolean만 받습니다. 사유는 양끝 공백(Java `isWhitespace` · `isSpaceChar` · U+0085)을 빼고, 비어 있으면 안 되며, 200 Unicode 코드 포인트를 넘기면 자르지 않고 400입니다. 활성 SUPER_ADMIN과 OPERATOR만 심사합니다. 같은 트랜잭션에서 회원 행을 잠그고 관리자 심사 잠금을 잡은 뒤, PENDING이고 비식별화가 아닌 행만 조건부 UPDATE합니다. 승인이면 자격과 APPROVED 이력 1건을 넣습니다. 반려는 신청만 REJECTED로 바꿉니다. 감사 로그는 `APPROVE_CREATOR_APPLICATION` 또는 `REJECT_CREATOR_APPLICATION`, `target_type=CREATOR_APPLICATION`, `target_id`는 내부 BIGINT입니다. `reason`과 `detail`은 null이라 반려 사유 원문을 복제하지 않습니다. 로그 기록이나 응답용 재조회가 실패하면 트랜잭션이 함께 롤백됩니다. 동시에 두 심사가 오면 한 건은 200, 다른 건은 409이고 자격·이력·감사 로그는 성공한 심사만 남습니다. 화면의 `claimSubmit`은 이 잠금과 별개로, 같은 클릭에서 두 번째 요청을 보내지 않게 합니다.
+
+**회원 신청.** 본인 인증만 사용하고 `userId`는 본문에 없습니다. `category`는 `CAFE` · `FOOD` · `TRAVEL` · `CULTURE` · `ETC`입니다. `intro`는 같은 양끝 공백을 뺀 뒤 Java `String.length()` 10 이상입니다. `plan`은 필수입니다. `channelUrl`은 비우면 null이고, 있으면 http 또는 https 절대 주소입니다. 그 주소로 접속하거나 외부 검증 요청을 보내지 않습니다. 회원당 PENDING은 부분 UNIQUE입니다. 응답은 201과 신청 DTO입니다.
+
+**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 항상 null입니다. 다른 회원을 조회하는 API는 없습니다.
+
+**테이블 (V44 `V44__create_creator_application_tables.sql`).** 파일 SHA-256은 `DE90F8E43FBE6C755B05C831DA396CFD12EE42ECE3C9DDB59AEB9B06EEB85FAB`입니다. 이 버전 번호는 2026-12-02 기준 다른 PR의 V44와 이름이 겹칩니다. 번호 조정은 통합 단계에서 하고, 여기서 SQL을 바꾸지 않습니다.
+
+- `creator_applications`: 내부 BIGINT, 공개 UUID `public_id`, `user_id`, 분야·소개·계획·`channel_url`, 상태, `submitted_at`, `reviewer_admin_id`, `reviewed_at`, `rejection_reason`, `redacted_at`. PENDING은 심사자와 심사 시각이 없고, 그 외는 둘 다 있습니다. 반려 사유는 REJECTED이고 아직 비식별화가 아닐 때만 있습니다. 회원당 PENDING UNIQUE, 이력 인덱스 `(user_id, submitted_at DESC, id DESC)`.
+- `creators`: 회원당 1건. `approved_application_id`와 `user_id`가 그 회원의 신청을 함께 가리킵니다. FK는 신청이 APPROVED인 것까지 보장하지 않고, 승인과 자격 생성은 한 트랜잭션의 애플리케이션 검증입니다. `grade_id`는 null 허용이고 V44는 등급 seed가 없습니다. 상태 CHECK는 APPROVED · SUSPENDED입니다.
+- `creator_grades`: 이름 UNIQUE, `fee_rate`는 0 이상 1 이하 `NUMERIC(5,2)`. 기본 등급과 수수료 정책은 없습니다. Mock 수수료율을 서비스 정책으로 쓰지 않습니다.
+- `creator_status_histories`: 자격 변경 이력. `changed_by`는 관리자, `application_id`는 신청 회차입니다. 최초 승인만 현재 만들고, 반려는 만들지 않습니다. 삭제는 RESTRICT입니다.
+- `admin_action_logs`: 기존 테이블. 행동과 대상 타입은 위와 같습니다.
+
+정산 계좌 테이블과 정산 테이블은 이 마이그레이션에 없습니다.
+
+**탈퇴.** 완료 이벤트의 같은 트랜잭션(`Propagation.MANDATORY`)에서 그 회원의 아직 비식별화가 아닌 신청을 고칩니다. `category`, `intro`, `plan`, `channel_url`, `rejection_reason`을 비우고 `redacted_at`을 신청·심사 시각보다 이른 값으로 두지 않습니다. 공개 UUID, 상태, 신청·심사 시각, 심사자, 자격, 감사 로그는 남습니다. `redacted_at IS NULL` 조건이라 다시 실행해도 이미 지운 행을 다시 쓰지 않습니다. 보존 기간은 정하지 않았습니다.
+
+**인증.** 회원은 카카오·Google OAuth입니다. 이메일·비밀번호 회원 로그인은 없습니다. 로컬 콜백 예는 `http://localhost:3000/api/v1/auth/oauth2/callback/kakao`이고, 카카오 콘솔의 Redirect와 맞아야 합니다. 관리자 세션 쿠키와 회원 토큰 쿠키는 다릅니다.
+
+**검증과 재현.** STEP 10에서 백엔드 전체 1,849건, 크리에이터 집중 161건, 마이그레이션 11건이 통과했습니다. 집중 건수를 전체 건수에 더하지 않습니다. STEP 13에서는 이 전체 테스트를 다시 실행하지 않았습니다. 격리 DB `127.0.0.1:5433`의 `pickong_e2e`(PostGIS 16.9, 이름 있는 볼륨 없음)에 V44를 적용하고 Spring Boot 8081로 실제 OAuth 회원 흐름을 확인했습니다. 개발 DB `127.0.0.1:5432`는 쓰지 않았습니다. 신청 전 공개 대기 1건은 DB였고, 이후 count API는 2 → 1 → 2 → 1이었습니다. 회원 A는 신청 2건(반려 1, 승인 1, 대기 0), 자격 1건(APPROVED, `grade_id` null, 원본은 승인 회차), 이력 1건, 이번 심사 감사 로그 2건이었습니다. 반려 직후 자격과 이력은 0건이었습니다. 전체는 신청 7→9, APPROVED 자격 2→3, SUSPENDED 1 유지, 이력 3→4, 감사 로그 3→5였습니다. fixture는 남았습니다. 개인정보와 실제 UUID는 여기에 적지 않습니다. 격리 DB에 OAuth 회원 행이 남아 있으며, 지우기는 확인 후에만 그 DB에서 합니다. 버전을 나중에 바꾸면 이 DB를 그대로 기동하지 않고 새 격리 DB로 Flyway를 확인합니다. repair, clean, out-of-order는 쓰지 않습니다. 공유 DB에 이 V44가 적용됐는지는 확인하지 않았습니다.
+
+2026-12-02 fetch 기준 `origin/dev`는 `d7580d1f`이고 최고 Flyway는 V42입니다. PR #306은 V45와 `frontend/next.config.ts`, PR #310은 V43과 `next.config.ts` · `proxy.ts` · `proxy.test.ts`, PR #314는 `V44__create_feed_sections.sql`과 이 문서·공통 문서를 가집니다. Issue #279는 OPEN입니다. 이 상태는 통합 인수인계이며 아키텍처 결정이 아닙니다. V45를 크리에이터 번호로 쓰지 않습니다.
+
+**재현 순서.** Docker로 격리 DB를 띄우고, JDBC를 그 DB로 둔 Spring Boot를 실행해 V44가 적용된 뒤 validate만 통과하는지 봅니다. Real 모드 Next.js(`API_BASE_URL`이 그 Boot, `BACKEND_URL` 없음)를 `localhost:3000`에서 띄웁니다. 회원이 카카오 로그인을 직접 마친 뒤 신청하고, 격리 DB의 테스트 관리자로 반려·승인합니다. 본인 조회와 count, 읽기 전용 SQL로 위 건수를 확인한 다음 Boot와 Next를 끄고 프론트 품질 검사를 실행합니다. Client Secret, 비밀번호, 토큰, 쿠키 값은 문서와 로그에 남기지 않습니다.
 
 #### 사용자 제재·콘텐츠 관리 구현 현황 (2026-11-26)
 
