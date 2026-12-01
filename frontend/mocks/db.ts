@@ -24,6 +24,8 @@ const clone = <T>(value: T): T => structuredClone(value);
 export const db = {
   users: clone(users),
   follows: clone(follows),
+  // 차단 [차단한 사람, 차단당한 사람] (#179). 예시 데이터는 없고 화면에서 차단하면 쌓임
+  blocks: [] as [string, string][],
   // 게시물 · 저장 장소가 참조하는 예시 장소 뒤에 실제 상가 정보를 붙입니다.
   places: [...clone(places), ...storePlaces],
   posts: clone(posts),
@@ -55,6 +57,9 @@ export const findPlace = (id: string) => db.places.find((p) => p.id === id);
 
 export const isFollowing = (follower: string, following: string) =>
   db.follows.some(([a, b]) => a === follower && b === following);
+
+export const isBlocking = (blocker: string, blocked: string) =>
+  db.blocks.some(([a, b]) => a === blocker && b === blocked);
 
 /** 보는 사람 기준으로 볼 수 있는지 (공개 / 팔로워 공개 / 비공개) */
 export function canView(ownerId: string, visibility: string, viewerId = ME_ID) {
@@ -88,6 +93,7 @@ export function userDto(u: UserRow) {
     followerCount: db.follows.filter(([, b]) => b === u.id).length,
     followingCount: db.follows.filter(([a]) => a === u.id).length,
     isFollowing: isFollowing(ME_ID, u.id),
+    isBlocked: isBlocking(ME_ID, u.id),
     isCreator: !!u.isCreator,
     isMe: u.id === ME_ID,
     // 내 정보(GET · PATCH /me)에만 내려갑니다.

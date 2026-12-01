@@ -13,6 +13,8 @@ export interface User {
   followerCount: number;
   followingCount: number;
   isFollowing: boolean;
+  /** 내가 이 회원을 차단했는지 (#179). 상대만 나를 차단했으면 프로필이 404라 여기까지 오지 않음 */
+  isBlocked: boolean;
   isMe: boolean;
   /** 유료 컬렉션을 판매할 수 있는 크리에이터 */
   isCreator: boolean;

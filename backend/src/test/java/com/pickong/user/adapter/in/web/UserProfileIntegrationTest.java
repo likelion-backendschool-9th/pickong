@@ -77,7 +77,55 @@ class UserProfileIntegrationTest {
                 .andExpect(jsonPath("$.isMe").value(true))
                 .andExpect(jsonPath("$.isFollowing").value(false))
                 .andExpect(jsonPath("$.isCreator").value(false))
+                .andExpect(jsonPath("$.isBlocked").value(false))
                 .andExpect(jsonPath("$.usernameChangeableAt").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("내가 차단한 회원: 프로필은 보이고 isBlocked=true, 팔로우는 false (#179)")
+    void blockedByMe() throws Exception {
+        block(me, other);
+
+        getProfile("minjun")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isBlocked").value(true))
+                .andExpect(jsonPath("$.isFollowing").value(false));
+    }
+
+    @Test
+    @DisplayName("나를 차단한 회원: 없는 회원처럼 404 USER_NOT_FOUND (#179)")
+    void blockedMe() throws Exception {
+        block(other, me);
+
+        getProfile("minjun")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("서로 차단: 내 차단을 프로필에서 풀 수 있도록 404 대신 isBlocked=true (#179)")
+    void blockedBothWays() throws Exception {
+        block(me, other);
+        block(other, me);
+
+        getProfile("minjun")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isBlocked").value(true));
+    }
+
+    @Test
+    @DisplayName("차단과 상관없는 회원 프로필은 isBlocked=false (#179)")
+    void notBlocked() throws Exception {
+        long third = jdbc.queryForObject("INSERT INTO users (username) VALUES ('jiho') RETURNING id", Long.class);
+        block(other, third);
+
+        getProfile("minjun")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isBlocked").value(false));
+    }
+
+    private void block(long blocker, long blocked) {
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", blocker, blocked);
     }
 
     @Test

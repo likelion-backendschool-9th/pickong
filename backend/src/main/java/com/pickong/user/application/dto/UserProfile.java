@@ -10,6 +10,7 @@ import java.util.UUID;
  * @param feedCount 게시물 수 (users.feed_count, 피드 기능이 갱신)
  * @param me        보는 사람 자신의 프로필인지
  * @param following 보는 사람이 이 회원을 팔로우하는지 (본인 프로필이면 false)
+ * @param blocked   보는 사람이 이 회원을 차단했는지 (#179). 상대만 나를 차단했으면 프로필 자체가 404
  */
 public record UserProfile(
         UUID publicId,
@@ -22,5 +23,6 @@ public record UserProfile(
         long followerCount,
         long followingCount,
         boolean me,
-        boolean following) {
+        boolean following,
+        boolean blocked) {
 }
