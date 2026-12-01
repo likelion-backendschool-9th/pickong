@@ -379,7 +379,9 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | `DELETE /saved-places/{savedPlaceId}/photos/{photoId}` | 없음 | 204. 사진 파일까지 지움. 사진을 바꾸려면 지운 뒤 다시 올림 |
 | 저장 장소 응답(`GET` · `PATCH /saved-places`, `GET /places/{placeId}`의 `saved`) | — | `photo: { id, url, createdAt } \| null` |
 
-`url`은 서명된 주소라 응답마다 새로 받습니다. 오류는 404 `SAVED_PLACE_NOT_FOUND`(없거나 남의 저장 장소), 사진 확인 오류(404 `MEDIA_NOT_FOUND` · 400 `MEDIA_NOT_UPLOADED` · 400 `MEDIA_PURPOSE_MISMATCH` · 409 `MEDIA_UPLOAD_FAILED`), 409 `SAVED_PLACE_PHOTO_LIMIT`(이미 사진이 있음), 409 `PHOTO_ALREADY_ATTACHED`, 삭제할 사진이 없거나 그 저장 장소의 사진이 아니면 404 `SAVED_PLACE_PHOTO_NOT_FOUND`입니다(#293). 화면 연결은 #301입니다.
+`url`은 서명된 주소라 응답마다 새로 받습니다. 오류는 404 `SAVED_PLACE_NOT_FOUND`(없거나 남의 저장 장소), 사진 확인 오류(404 `MEDIA_NOT_FOUND` · 400 `MEDIA_NOT_UPLOADED` · 400 `MEDIA_PURPOSE_MISMATCH` · 409 `MEDIA_UPLOAD_FAILED`), 409 `SAVED_PLACE_PHOTO_LIMIT`(이미 사진이 있음), 409 `PHOTO_ALREADY_ATTACHED`, 삭제할 사진이 없거나 그 저장 장소의 사진이 아니면 404 `SAVED_PLACE_PHOTO_NOT_FOUND`입니다(#293).
+
+화면(#301): 내 지도 > 선택 관리에서 한 곳을 골라 사진 올리기 · 바꾸기 · 삭제, 장소 직접 추가에서 검색한 장소를 저장한 뒤 사진 추가(건너뛰기 가능). 화면은 내 사진을 먼저, 없으면 장소 기본 사진을 보여 줍니다. 사진 바꾸기는 업로드 → 기존 사진 삭제 → 새 사진 등록 순서입니다(장소당 1장).
 
 ### 5.12 채팅 장소 (장소 참조, #236)
 
