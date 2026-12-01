@@ -449,7 +449,6 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 | --- | --- | --- |
 | 태그 (검색·인기·태그별 게시물/장소·내 태그 통계) | `/api/v1/tags/**`, `GET /api/v1/me/tag-stats` | `tags`, `feed_tags`, `place_tags`, `user_tag_stats` |
 | 디바이스 등록·삭제 (푸시 토큰) | `POST /api/v1/me/devices`, `DELETE /api/v1/me/devices/{deviceId}` | `user_devices` |
-| 지도 공개 범위 | `GET·PATCH /api/v1/me/map-settings` | (전용 컬럼 없음) |
 | 알림 전체 읽음 | `POST /api/v1/notifications/read-all` | `notifications` |
 | AI 일정 추천 | `POST /api/v1/plans/recommendations` | — |
 | 일정 자동 점검 | — | 부록 A.7 |
@@ -491,6 +490,9 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - API: `GET /me/notification-settings` → `{ pushEnabled, items: { like, comment, follow, message, planReminder } }`(저장한 적이 없으면 기본값: 모두 켬) · `PUT /me/notification-settings` 같은 모양 전체 → 저장한 값. 항목이 빠지거나 true · false가 아니면 400 `INVALID_INPUT`
   - 방해 금지 시간은 넣지 않음. 껍데기 화면에만 있던 항목이고 요구사항에 없어, 푸시 발송을 만들 때 필요하면 그때 정함
   - **이벤트 · 혜택(마케팅 수신)은 이 API에 없음.** 마케팅 정보 수신 동의 그 자체라 동의 · 철회 일시를 남기는 약관 동의 기록이 하나뿐인 기준이고, 화면의 스위치는 `PATCH /me/agreements { type: "MARKETING" }`를 부름 (#100)
+- 지도 공개 범위(`/settings/map`, #147): 내 저장 장소 · 게시물에 첨부한 장소를 다른 회원의 지도에 보여 줄지. 전체 공개(`PUBLIC`, 기본) · 나만 보기(`PRIVATE`) 둘 중 하나
+  - API: `GET /me/map-settings` → `{ mapVisibility: "PUBLIC" | "PRIVATE" }`(저장한 적이 없으면 `PUBLIC`) · `PATCH /me/map-settings` `{ mapVisibility }` → 저장한 값. 값이 빠졌거나 정확히 `PUBLIC` · `PRIVATE`가 아니면(소문자 포함) 400 `INVALID_INPUT`
+  - ERD의 `user_settings.map_scope`(내 지도에 어떤 장소를 볼지)와는 다른 설정. 다른 회원의 장소를 지도에 그리는 조회(`GET /users/{username}/saved-places` 등)는 아직 없어, 그 조회를 만들 때 이 값을 읽음
 - [껍데기] 회원 탈퇴(`/settings/withdraw`) · 탈퇴 취소(`/account/restore`): 백엔드(user · auth) 구현, 화면 연동 · feed 처리는 남음 (자세한 내용 `backend_blueprint.md` '회원 탈퇴 결정' · '회원 탈퇴 구현')
   - 탈퇴하면 바로 로그아웃되고 30일 유예. 유예 기간에 같은 소셜 계정으로 로그인하면 탈퇴를 취소할 수 있음. 30일 뒤 이름 · 이메일 · 사진 · 소셜 연결을 지워 익명화하고, 아이디는 다른 사람이 다시 쓸 수 있게 풂
   - 게시물은 유예 기간에 숨기고(작성자 상태로 조회에서 제외) 익명화할 때 삭제. 댓글은 남기고 작성자를 "탈퇴한 사용자"로 표시

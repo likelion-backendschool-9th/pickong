@@ -284,15 +284,22 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
 | GET | `/users/search` | `UserQueryUseCase.search` | 차단 관계 제외 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
+| GET · PATCH | `/me/map-settings` | `UserSettingsUseCase.getMapSettings / updateMapSettings` | 지도 공개 범위 (#147). 컨트롤러는 `MeController`. 아래 '지도 공개 범위 구현' 참고 |
 | GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
 
 > **푸시 알림 설정 구현 (#100):**
-> - **경로:** 예전 `/me/settings`(사용자 설정 전체)를 프론트 · mock이 쓰던 `/me/notification-settings`로 바꿨습니다. 지도 공개 범위는 `/me/map-settings`(보류)로 경로가 따로 있어 `/me/settings`에는 알림만 남기 때문입니다.
+> - **경로:** 예전 `/me/settings`(사용자 설정 전체)를 프론트 · mock이 쓰던 `/me/notification-settings`로 바꿨습니다. 지도 공개 범위는 `/me/map-settings`로 경로가 따로 있어 `/me/settings`에는 알림만 남기 때문입니다.
 > - **저장:** `user_settings`(V37, 회원마다 한 줄, PK = FK `users(id)` ON DELETE CASCADE). 2단계 테이블이라 domain 모델 없이 `NotificationSettings` dto로 주고받습니다. 저장한 적이 없으면 GET은 기본값(모두 켬)을 주고 행을 만들지 않습니다. PUT은 `INSERT … ON CONFLICT (user_id) DO UPDATE` 한 문장이라 처음 저장하는 요청이 동시에 와도 PK 오류 없이 행은 하나입니다.
 > - **검증:** PUT은 설정 전체를 받습니다. 켜고 끄는 값은 JSON true · false만(빠짐 · 숫자 · 문자열이면 400 `INVALID_INPUT`, 약관 PATCH와 같은 방식).
 > - **방해 금지 시간은 두지 않았습니다.** 껍데기 화면에만 있던 항목이고 요구사항에 없으며, 푸시 발송이 보류라 저장해도 쓰는 곳이 없습니다. 푸시 발송을 만들 때 필요하면 그때 정합니다.
 > - **마케팅 수신은 terms가 기준입니다.** 화면의 '이벤트 · 혜택'은 마케팅 정보 수신 동의 그 자체라, 동의 · 철회 일시를 남기는 `user_terms_agreements`가 하나뿐인 기준입니다. 알림 설정에 따로 두면 두 값을 맞추는 작업이 필요하고, 설정 API가 terms를 부르면 user → terms 의존이 생깁니다(user는 다른 모듈에 의존하지 않음). 그래서 화면이 약관 API(`PATCH /me/agreements`)를 직접 부릅니다. 나중에 마케팅 푸시를 보내는 쪽이 terms의 동의 상태를 확인합니다.
 > - 푸시 발송(디바이스 등록)은 보류라 지금은 값만 저장합니다. 알림 · 푸시 기능을 만들 때 이 설정을 `UserSettingsUseCase`로 읽습니다.
+
+> **지도 공개 범위 구현 (#147, 8.1 #3 (a)):**
+> - **의미:** 내 저장 장소 · 게시물에 첨부한 장소를 다른 회원의 지도에 보여 줄지. `PUBLIC`(기본) · `PRIVATE` 둘뿐이라 공통 `Visibility`(FOLLOWERS 포함) 대신 `application/dto/MapVisibility`를 둡니다. ERD의 `map_scope`(내 지도에 어떤 장소를 볼지)와는 다른 설정이고, `map_scope`는 아직 컬럼을 만들지 않았습니다.
+> - **저장:** V41에서 `user_settings.map_visibility VARCHAR(10) NOT NULL DEFAULT 'PUBLIC'` + CHECK(`PUBLIC` · `PRIVATE`). 알림 설정과 같은 행이지만 `upsertMapSettings`는 `map_visibility` · `updated_at`만, `upsertNotificationSettings`는 알림 컬럼만 바꿔 서로 덮어쓰지 않습니다. 저장한 적이 없거나 알림 설정만 저장한 회원은 `PUBLIC`입니다.
+> - **API:** `MeController`의 `GET · PATCH /me/map-settings`, 본문 · 응답 `{ "mapVisibility": "PUBLIC" | "PRIVATE" }`. 값은 JsonNode로 받아 정확히 `PUBLIC` · `PRIVATE`인지 확인합니다(빠짐 · null · 소문자 · 숫자면 400 `INVALID_INPUT`). `MapSettingsIntegrationTest`에서 확인합니다.
+> - **아직 읽는 곳이 없습니다.** 다른 회원의 장소를 지도에 그리는 조회(`GET /users/{username}/saved-places` 등)를 만들 때 `UserSettingsUseCase.getMapSettings`로 읽습니다.
 
 ### social
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -1882,7 +1889,7 @@ class ArchitectureTest {
 | --- | --- | --- | --- |
 | 1 ★ | **일정 공개 범위:** `PUT /plans/{planId}`(공개범위), `GET /users/{username}/plans`(공개 일정), 상세 "공개 일정 포함"이 있는데 `plans`에 `visibility`가 없음. 프론트는 "일정은 본인만"으로 구현됨 (8.5 #1) | plan | (a) `plans.visibility` 추가 (b) 일정 공개 API를 보류로 변경 |
 | 2 ★ | **일정 체류 시간:** 일정 장소 수정 API에 "체류시간", 충돌 검증에 체류 시간이 필요한데 `plan_items`에 컬럼 없음 | plan | (a) `plan_items.stay_minutes` 추가 (b) 카테고리별 기본값(설정) (c) 체류 시간 없이 이동 시간만 검증. 지금 설계는 (c) + `STAY_TIME_UNKNOWN` 경고 |
-| 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | (a) 보류 해제 + `user_settings.map_visibility` 추가 (b) 공개 컬렉션에 담긴 장소만 공개 (c) 이 API도 보류 |
+| 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | **결정: (a) (#147).** 보류를 풀고 V41에서 `user_settings.map_visibility`(PUBLIC · PRIVATE, 기본 PUBLIC)를 추가, `GET · PATCH /me/map-settings` 구현. 다른 회원의 지도를 그리는 조회는 만들 때 `UserSettingsUseCase.getMapSettings`로 이 값을 읽음 |
 | 4 | **저장 장소 개인 사진:** 프론트 · mock은 `/me/places/{placeId}/photos`를 씀. ERD에 `saved_place_photos`(2026-11-20)가 추가됐지만 마이그레이션은 없음 | savedplace | ERD대로 `saved_place_photos(saved_place_id, media_id, position)`. UNIQUE(saved_place_id, position), UNIQUE(media_id). 파일 업로드(media) 구현 후 |
 | 5 ★ | **AI 추출 결과(후보 목록) 저장 위치 없음.** 재시도 횟수 · 다음 재시도 시각도 없음 | placeimport | (a) `import_candidates` 테이블 (b) `import_jobs.result JSONB`. 재시도는 `retry_count` 컬럼 |
 | 6 | 컬렉션 장소 수정 API(`PUT …/items/{itemId}`)가 있는데 `collection_places`에 바꿀 컬럼이 순서뿐 | collection | 장소별 크리에이터 설명이 필요하면 `note` 컬럼, 아니면 API 삭제 |
@@ -2052,7 +2059,7 @@ class ArchitectureTest {
 | --- | --- | --- |
 | 태그 (`tags`, `feed_tags`, `place_tags`, `user_tag_stats`) | 새 모듈 `tag`. 게시물 작성·수정 시 `feed`가 `TagUseCase`를 호출해 태그 연결과 통계(`place_tags.count`, `user_tag_stats.score`) 갱신을 같은 트랜잭션에서 요청 | `feed → tag` 한 방향. `tag`가 `feed` 이벤트를 구독하면 순환이 생기므로 이벤트는 쓰지 않음 |
 | 디바이스 · 푸시 (`user_devices`) | `notification`에 `DevicePersistencePort` + `PushSenderPort` (`adapter/out/external/fcm/`) | 변화 없음 (notification은 최상위) |
-| 지도 공개 범위 | `user`의 사용자 설정 (컬럼 추가 필요, 8.1 #3) | `savedplace`가 `UserSettingsUseCase` 조회 |
+| 지도 공개 범위 | `user`의 사용자 설정 (`user_settings.map_visibility`, V41, 8.1 #3) | `savedplace`가 `UserSettingsUseCase` 조회 |
 | 알림 전체 읽음 | `NotificationUseCase.markAllRead` | 변화 없음 |
 | AI 일정 추천 | `plan`에 `PlanRecommendationUseCase` + `PlanRecommenderPort` (`adapter/out/external/llm/`) | `plan → savedplace, place` (기존) |
 | 일정 자동 점검 (영업시간) | `plan/domain/policy/ScheduleConflictChecker`에 영업시간 경고 추가, 값은 `PlaceQueryUseCase`가 `OpeningHoursPolicy`로 제공 | 기존 |
