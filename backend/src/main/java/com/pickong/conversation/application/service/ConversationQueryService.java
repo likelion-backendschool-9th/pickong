@@ -90,7 +90,7 @@ public class ConversationQueryService implements ConversationQueryUseCase {
         Conversation conversation = conversations.findById(conversationId)
                 .orElseThrow(() -> new BusinessException(ConversationErrorCode.CONVERSATION_NOT_FOUND));
         OffsetDateTime visibleFrom = conversation.visibleFrom(conversation.ensureActiveMember(userId));
-        long mediaId = queries.findImageMediaId(conversationId, messageId, visibleFrom)
+        long mediaId = queries.findImageMediaId(userId, conversationId, messageId, visibleFrom)
                 .orElseThrow(() -> new BusinessException(ConversationErrorCode.MESSAGE_NOT_FOUND));
         PrivateMediaLink link = media.privateDownloadUrl(mediaId);
         return new MessageImageLink(link.url(), link.validFor());

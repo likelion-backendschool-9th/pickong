@@ -308,7 +308,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - 해제: 204. 내 차단만 풀 수 있고(상대가 나를 차단한 것은 못 풂), 없으면 404 `BLOCK_NOT_FOUND`. 끊었던 팔로우는 되살리지 않습니다.
 > - 차단한 사이의 팔로우: 내가 차단했으면 409 `CANNOT_FOLLOW_BLOCKED`, 상대가 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`.
 > - `GET /me/blocks?limit=1~50&cursor=`: 최근 차단순 커서 페이지(`{users, nextCursor, hasNext}`, cursor = 차단 행 id). 회원 정보는 `query/BlockListQueryAdapter`가 `users`를 JOIN해 읽고(6.1), 공개 id · 아이디 · 표시 이름(없으면 아이디) · 프로필 사진 · 차단 시각만 내보냅니다. 탈퇴한 회원도 풀 수 있게 남깁니다.
-> - 다른 모듈은 공개 범위 없이 차단만 볼 때 `RelationQueryUseCase.isBlockedEitherWay`를 씁니다(DM 1:1 등).
+> - 다른 모듈은 공개 범위 없이 차단만 볼 때 `RelationQueryUseCase.isBlockedEitherWay`를 씁니다. 누가 차단했는지에 따라 알리는 방식이 다르면(내가 차단: 해제 안내, 상대가 차단: 드러내지 않음) 한 방향만 보는 `hasBlocked(blocker, blocked)`를 씁니다(DM #256).
 > - **동시 요청:** 팔로우 · 언팔로우 · 차단 · 해제는 시작할 때 두 회원 쌍 잠금(`RelationRepository.lockPair`, PostgreSQL `pg_advisory_xact_lock`)을 잡습니다. 잠금이 없으면 팔로우가 "차단 없음"을 확인한 직후 차단이 커밋되고, 그 뒤 팔로우가 저장돼 차단과 팔로우가 함께 남습니다(`BlockFollowConcurrencyIntegrationTest`로 재현 · 확인). 작은 id → 큰 id로 만든 키 하나라 (A, B)와 (B, A)가 같은 잠금이고 교착이 없습니다. `users` 행 잠금은 user 모듈 테이블이라 쓰지 않습니다.
 > - **비로그인:** 차단은 계정 기준이라 로그아웃한 상태에서 보는 전체 공개 글은 막지 못합니다(비로그인 열람을 허용하는 한 생기는 한계, 인스타그램도 같음).
 > - **목록에서 빼기 (2단계):** feed는 `user_blocks`를 직접 읽지 않고 `RelationQueryUseCase.blockedUserIds`(차단 사이인 회원 id, 양방향)를 받아 JPA 쿼리에 `작성자 NOT IN`으로 넣습니다(팔로잉 탭의 `getFollowingIds`와 같은 방식). 목록이 비면 `NOT IN ()`을 피하려고 어댑터가 없는 id(0) 하나를 넣습니다(`ExcludedIds`).
@@ -318,7 +318,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - 댓글: 차단 사이인 회원의 최상위 댓글은 답글까지 통째로 빠지고(그 댓글의 답글 목록 API는 404 `COMMENT_NOT_FOUND`), 다른 사람 댓글에 단 답글은 목록 · 답글 수에서 빠짐. 남은 답글이 차단 상대 것뿐인 삭제된 댓글은 자리 표시도 남기지 않음. 관리자는 모두 봄
 >   - 게시물의 `commentCount`는 사람마다 다르게 세지 않음(#233)
 > - 저장 장소 출처(`SourceVisibilitySql`): 차단 사이인 회원의 게시물 · 컬렉션은 출처로 연결하지 않고 refId도 내보내지 않음.
-> - 프로필 차단 표시 · 컬렉션 탭 차단은 #278에서 적용(프로필은 `GET /users/{username}` 행, 컬렉션은 `relationOf`로 차단 사이 빈 목록). 차단 목록 화면은 프론트 `/settings/blocks`. 아직 안 한 것: DM 1:1 차단 확인(#256).
+> - 프로필 차단 표시 · 컬렉션 탭 차단은 #278에서 적용(프로필은 `GET /users/{username}` 행, 컬렉션은 `relationOf`로 차단 사이 빈 목록). 차단 목록 화면은 프론트 `/settings/blocks`.
+> - DM: 1:1 열기 · 보내기, 그룹 만들기 · 초대, 차단 중 메시지 숨김에 적용했습니다(#256, conversation "차단 확인" 절).
 
 ### terms
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -651,7 +652,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - `DELETE /conversations/{id}/members/me`: 204. 나간 뒤에는 목록에서 빠지고 상세 · 내역 · 읽음 · 나가기가 404 `CONVERSATION_NOT_FOUND`입니다. 참여하지 않은 대화방도 같은 404입니다(있다는 것을 알리지 않음).
 - `GET /conversations/unread-count`: `{ count }`. 참여 중인 모든 대화방의 안 읽은 메시지 수 합.
 - 응답 필드는 프론트 DTO에 맞췄습니다. `ConversationDto { id, partner { id, username, nickname, profileImageUrl }, lastMessage, unreadCount, updatedAt }`, `MessageDto { id, conversationId, senderId, isMine, text, attachment, createdAt }`. `partner.id` · `senderId`는 회원 공개 id(`users.public_id`), `nickname`은 이름이 없으면 아이디, `attachment`는 첨부를 만들 때까지 항상 null, 대화방 · 메시지 id는 문자열입니다.
-- 남은 것: 차단 관계 확인(`user_blocks`, #179 이후), 첨부, 그룹. 프론트는 아직 mock 계약(`POST /conversations`, 배열 내역, 조회 시 읽음)을 쓰므로 `BACKEND_PATHS`에 넣지 않았습니다. 프론트 연동 이슈에서 이 계약으로 바꿉니다.
+- 남은 것: ~~차단 관계 확인~~(#256에서 함), 첨부, 그룹. 프론트는 아직 mock 계약(`POST /conversations`, 배열 내역, 조회 시 읽음)을 쓰므로 `BACKEND_PATHS`에 넣지 않았습니다. 프론트 연동 이슈에서 이 계약으로 바꿉니다.
 
 #### 메시지 보내기 · 실시간 전달 구현 현황 (2026-11-28, #190)
 
@@ -659,7 +660,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **보내기 순서:** 본문 확인 → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 저장 없이 보낸 사람에게만 다시 확인(다른 대화방에서 쓴 값이면 400 `INVALID_INPUT`) → 1:1에서 나간 상대 다시 참여 → 저장 · `conversations.updated_at` · 보낸 사람 읽음 위치 → 커밋 후 전달.
 - **읽음:** `PATCH /read`와 `/app/dm.read` 모두 읽음 위치가 실제로 앞으로 갔을 때만 참여 중인 회원(내 다른 탭 포함)에게 `READ_UPDATED`를 보냅니다.
 - **Redis:** `REDIS_HOST`가 있을 때만 켜집니다(5.4.5). 로컬 compose에는 `--profile redis`로 띄우는 선택 서비스로 넣었습니다. `compose.prod.yml`은 아직 비어 있어 운영 Redis는 배포 설정에서 띄우고 `REDIS_HOST`를 넣어야 합니다.
-- **남은 것:** 첨부(400 `ATTACHMENT_NOT_SUPPORTED`로 거절 중), 차단 확인(#179 이후), 입력 중 표시 같은 추가 이벤트, 그룹 채팅, 프론트 연동.
+- **남은 것:** 첨부(400 `ATTACHMENT_NOT_SUPPORTED`로 거절 중), ~~차단 확인~~(#256에서 함), 입력 중 표시 같은 추가 이벤트, 그룹 채팅, 프론트 연동.
 
 #### 그룹 채팅 구현 현황 (2026-11-28, #201)
 
@@ -704,7 +705,25 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **보내기:** 첨부 확인에서 feed in-port `FeedAccessQueryUseCase.isReadableBy(postId, 보내는 사람)`. 볼 수 없으면 404 `POST_NOT_FOUND`(대화 모듈 오류 코드). 작성자가 지우면 실제 삭제라, 확인과 저장 사이에 지워지면 FK 위반을 `MessagePersistenceAdapter`가 404 `POST_NOT_FOUND`로 바꿉니다. 게시물 id는 게시물 API와 같은 내부 id입니다(게시물 API는 아직 공개 UUID가 아니라 내부 id를 씀, common 5.1 참고).
 - **카드(내역 · 마지막 메시지):** 조회 어댑터가 `feeds` · `users`(작성자)를 LEFT JOIN하고, 첫 사진(`feed_photos` · `media_files`)과 첫 줄(`excerpt`, 본문의 첫 줄 100자까지)은 보는 사람이 볼 수 있을 때만 읽습니다. 볼 수 있는지는 SQL `POST_READABLE`이 `Feed.ensureReadable` · `Visibility.allows`와 같은 조건으로 판단합니다(`follows` · `user_blocks`를 읽기만 함). 차단 사이(`POST_BLOCKED`, 양방향)면 볼 수 없고 작성자도 빼며, 작성자 본인은 차단과 관계없이 봅니다. 두 판단은 `LEFT JOIN LATERAL`(`postAccess`)로 한 행에 한 번만 계산합니다. 내역에서 메시지마다 in-port를 부르면 N+1이라 SQL로 맞췄으므로, **게시물 공개 규칙이 바뀌면 이 SQL도 함께 고칩니다.**
 - **실시간:** `MESSAGE_CREATED`는 받는 사람마다 볼 수 있는지가 달라서, 보낸 뒤 `findPostViewers(게시물, 받는 사람들)`로 볼 수 있는 사람과 작성자와 차단 사이인 사람을 정하고(`PostViewers`, `SentMessage.postViewers`), 전달 어댑터가 받을 카드(전체 · 작성자만 · 둘 다 없음)마다 나눠 publish합니다. 같은 `clientMessageId`로 다시 보내면 보낸 사람 기준으로 다시 정합니다.
-- **남은 것:** 대화방 열기 · 보내기의 차단 확인은 #256. 피드 사진 버킷을 비공개로 바꾸면(#231) 카드 사진(`media_files.url`)도 함께 바꿉니다.
+- **남은 것:** 피드 사진 버킷을 비공개로 바꾸면(#231) 카드 사진(`media_files.url`)도 함께 바꿉니다.
+
+#### 차단 확인 (2026-12-01, #256)
+
+- **규칙(사용자 결정):** 이미 있는 1:1은 목록 · 내역을 그대로 두고, 차단한 쪽은 보내지 못하며 차단당한 쪽이 보낸 메시지는 차단한 쪽에게 숨깁니다. 그룹은 보내기를 막지 않되 **차단 사이인 두 사람이 서로 보낸 글을 숨깁니다.** 1:1 · 그룹 모두 **차단을 풀어도 차단 중에 보낸 글은 계속 숨깁니다.** 그룹 만들기 · 초대에서 초대하는 사람과 초대받는 사람 사이만 봅니다. 나를 차단한 회원의 프로필은 404입니다. 알리는 방식은 팔로우와 같습니다(내가 차단: 409 해제 안내, 상대가 차단: 드러내지 않음). 표는 common 5.14.
+- **판단:** `application/service/ChatBlocks`가 social `RelationQueryUseCase.hasBlocked`를 두 방향으로 부릅니다. 새 1:1 열기 · 초대는 내가 차단 409 `CANNOT_CHAT_BLOCKED` · 상대가 차단 404 `USER_NOT_FOUND`(user 모듈과 같은 코드 · 문구를 `ConversationErrorCode`에 둠. 다른 모듈의 domain 오류 코드는 쓰지 않음, 6.1), 이미 있는 1:1에서 보내기는 내가 차단했으면 409 `CANNOT_CHAT_BLOCKED`이고, 상대가 나를 차단했으면 막지 않고 상대에게 숨깁니다(아래).
+- **숨긴 메시지 (V40 `message_hidden_users(message_id, user_id)`):** 보낼 때 `MessageService`가 대화방 참여자(나간 사람 포함) 중 보낸 사람과 차단 사이(`RelationQueryUseCase.blockedUserIds`, 양방향)인 사람을 골라 이 테이블에 남깁니다. 1:1(나를 차단한 상대에게 보낸 메시지)과 그룹이 같은 방식입니다.
+  - 숨긴 사람에게는 실시간으로 전달하지 않고, 1:1에서 나갔어도 다시 참여시키지 않습니다. 보낸 사람에게는 평소처럼 확인(`MESSAGE_CREATED`)이 가고 "안 읽음"이 그대로 남습니다.
+  - 조회 어댑터의 `NOT_HIDDEN_FOR`(내역 · 끊김 보충 · 마지막 메시지 · 안 읽은 수 · 전체 안 읽은 수 · 사진 열기)와 `MessageJpaRepository.NOT_HIDDEN`(읽음: 마지막 메시지 · 읽을 메시지 확인, native SQL)이 보는 사람에게 숨긴 메시지를 뺍니다. 그래서 숨긴 메시지는 읽음 처리도 되지 않습니다.
+  - 차단 시각으로 판단하지 않고 메시지에 남기므로 **차단을 풀어도 계속 보이지 않습니다.** 차단 전 메시지 · 차단을 푼 뒤의 메시지 · 안내 메시지(SYSTEM)는 숨기지 않습니다.
+  - 숨긴 상대가 나중에 그룹에 다시 초대돼도(그룹은 처음부터 보임) 그 메시지는 보이지 않습니다. 보낼 때 참여자가 아니었던 사람은 남기지 않습니다.
+  - V39는 #270이 씁니다.
+- **1:1 열기:** 차단 사이면 `saveDirectIfAbsent`를 부르지 않고 `ConversationPersistencePort.findDirectId(directKey)`로 이미 있는 대화방만 엽니다(내가 나갔으면 다시 참여). 없으면 위 오류입니다. 나 자신 확인(400)이 먼저입니다.
+- **보내기:** 같은 `clientMessageId` 확인 뒤, 첨부 확인 전에 1:1이면 확인합니다(`Conversation.directPartnerOf`). 그래서 차단 전에 저장된 메시지를 다시 보내 주는 것은 막지 않고, 막힌 보내기는 나간 상대를 다시 참여시키지 않습니다.
+- **초대:** `planInvite`로 새로 오거나 다시 오는 사람만 확인합니다(이미 참여 중인 사람은 건너뛰므로 보지 않음). 들어오는 사람의 읽음 위치는 초대하는 사람 기준이 아니라 대화방의 마지막 메시지(`MessagePersistencePort.findLatestId`, 숨김과 관계없음)입니다. 초대하는 사람에게 숨긴 메시지도 들어오는 사람에게는 보이므로, 내 기준으로 두면 그 메시지가 안 읽은 메시지로 남습니다.
+- **프로필:** #278(user `GET /users/{username}` 행)을 따릅니다. 상대만 나를 차단했으면 404 `USER_NOT_FOUND`, 내가 차단했으면(서로 차단 포함) 200에 `isBlocked: true`입니다. 채팅은 이 응답을 쓰지 않고 위 `ChatBlocks`로 따로 판단합니다.
+- **응답 `blockedByMe`:** 참여자 조회(`SELECT_MEMBERS`)가 `user_blocks`에서 "보는 사람 → 참여자" 방향만 읽어(`blocked_by_viewer`) 1:1 상대의 값을 `ConversationSummaryResult.blockedByMe`로 싣습니다. 목록 · 상세 · 열기 · 만들기 · 바꾸기 응답 모두 같습니다. 반대 방향은 싣지 않습니다.
+- **동시성:** 차단과 보내기가 동시에 오면 차단 커밋 직전에 확인을 지난 메시지 하나는 저장될 수 있습니다(대화방 잠금과 차단의 쌍 잠금이 다름). 차단 직전에 보낸 메시지와 같은 결과라 막지 않습니다.
+- **테스트:** 서비스(`ConversationCommandServiceTest` · `MessageServiceTest`), HTTP(`ConversationIntegrationTest.hiddenMessages` · `GroupConversationIntegrationTest.blocked` · `hiddenMessages`), STOMP(`DmStompIntegrationTest.sendBlocked` · `groupBlocked`), 프로필(`UserProfileIntegrationTest.blocked`).
 
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |

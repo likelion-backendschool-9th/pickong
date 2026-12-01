@@ -138,4 +138,20 @@ class RelationCommandServiceTest {
 
         assertThat(relationCommandService.relationOf(1L, 2L)).isEqualTo(ViewerRelation.OTHER);
     }
+
+    @Test
+    void hasBlocked_한쪽방향만_확인() {
+        given(relationRepository.existsBlock(1L, 2L)).willReturn(true);
+        given(relationRepository.existsBlock(2L, 1L)).willReturn(false);
+
+        assertThat(relationCommandService.hasBlocked(1L, 2L)).isTrue();
+        assertThat(relationCommandService.hasBlocked(2L, 1L)).isFalse();
+    }
+
+    @Test
+    void hasBlocked_null이면_false_조회안함() {
+        assertThat(relationCommandService.hasBlocked(null, 2L)).isFalse();
+        assertThat(relationCommandService.hasBlocked(1L, null)).isFalse();
+        verifyNoInteractions(relationRepository);
+    }
 }
