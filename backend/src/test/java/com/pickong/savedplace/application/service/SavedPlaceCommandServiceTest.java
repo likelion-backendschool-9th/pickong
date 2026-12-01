@@ -6,12 +6,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.ErrorCode;
+import com.pickong.media.application.port.in.MediaDownloadUseCase;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesCommand;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesResult;
 import com.pickong.savedplace.application.dto.UpdateSavedPlacesCommand;
@@ -68,7 +70,8 @@ class SavedPlaceCommandServiceTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-11-26T00:00:00Z"), ZoneOffset.UTC);
-        service = new SavedPlaceCommandService(savedPlaces, query, targets, events, clock);
+        service = new SavedPlaceCommandService(savedPlaces, query, targets, events, clock,
+                new SavedPlacePhotoUrls(mock(MediaDownloadUseCase.class)));
     }
 
     @Test
