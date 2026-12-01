@@ -12,15 +12,22 @@ import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useCreatorApplications, useReviewCreator, type CreatorApplicationReview } from "../_api/adminApi";
 import { ReasonSheet } from "../_components/ReasonSheet";
+import { useAdminSession } from "../_lib/adminSession";
+import { canShowCreatorReviewActions, canSubmitCreatorReview } from "./creatorReview";
 
 const CATEGORY: Record<string, string> = { CAFE: "카페", FOOD: "맛집", TRAVEL: "여행 · 나들이", CULTURE: "전시 · 문화", ETC: "기타" };
 
 export function CreatorReviewScreen() {
+  const session = useAdminSession();
+  const role = session?.role;
   const [status, setStatus] = useState<"PENDING" | "REVIEWED">("PENDING");
   const { data, isPending, isError, error, refetch } = useCreatorApplications(status);
   const review = useReviewCreator();
   const toast = useToast();
   const [rejecting, setRejecting] = useState<CreatorApplicationReview | null>(null);
+
+  const reviewingId = review.isPending ? review.variables?.id : undefined;
+  const showActions = (application: CreatorApplicationReview) => canShowCreatorReviewActions(role, application);
 
   return (
     <div className="pb-10">
@@ -52,7 +59,7 @@ export function CreatorReviewScreen() {
                     {a.applicant?.nickname} <span className="font-normal text-ink-sub">@{a.applicant?.username}</span>
                   </p>
                   <p className="text-[12px] text-ink-sub">
-                    {CATEGORY[a.category] ?? a.category} · {formatDotDate(a.submittedAt)} 신청
+                    {(a.category && CATEGORY[a.category]) ?? a.category ?? "분야 없음"} · {formatDotDate(a.submittedAt)} 신청
                   </p>
                 </div>
                 {a.status !== "PENDING" && <Badge tone={a.status === "APPROVED" ? "lime" : "danger"}>{a.status === "APPROVED" ? "승인" : "반려"}</Badge>}
@@ -77,24 +84,28 @@ export function CreatorReviewScreen() {
                   </div>
                 )}
               </dl>
-              {a.status === "PENDING" ? (
+              {a.status === "PENDING" && showActions(a) ? (
                 <div className="mt-4 grid grid-cols-2 gap-2">
-                  <Button size="md" variant="outline" onClick={() => setRejecting(a)}>
+                  <Button size="md" variant="outline" disabled={review.isPending} onClick={() => { if (canSubmitCreatorReview(role, a, review.isPending)) setRejecting(a); }}>
                     반려
                   </Button>
                   <Button
                     size="md"
-                    loading={review.isPending && review.variables?.id === a.id}
-                    onClick={() =>
+                    loading={reviewingId === a.id}
+                    disabled={review.isPending}
+                    onClick={() => {
+                      if (!canSubmitCreatorReview(role, a, review.isPending)) return;
                       review.mutate(
-                        { id: a.id, approve: true, rejectReason: "" },
-                        { onSuccess: () => toast({ message: `${a.applicant?.nickname}님을 크리에이터로 승인했어요` }) },
-                      )
-                    }
+                        { id: a.id, approve: true },
+                        { onSuccess: () => toast({ message: `${a.applicant?.nickname ?? "회원"}님을 크리에이터로 승인했어요` }) },
+                      );
+                    }}
                   >
                     승인
                   </Button>
                 </div>
+              ) : a.status === "PENDING" ? (
+                <p className="mt-4 text-[12px] text-ink-sub">{role && (role === "SUPER_ADMIN" || role === "OPERATOR") ? "이 신청은 지금 심사할 수 없어요." : "조회만 할 수 있어요."}</p>
               ) : (
                 a.rejectReason && <p className="mt-3 text-[12px] text-danger">반려 사유: {a.rejectReason}</p>
               )}
@@ -117,8 +128,8 @@ export function CreatorReviewScreen() {
           setRejecting(null);
           review.reset();
         }}
-        onConfirm={(reason) =>
-          rejecting &&
+        onConfirm={(reason) => {
+          if (!rejecting || !canSubmitCreatorReview(role, rejecting, review.isPending)) return;
           review.mutate(
             { id: rejecting.id, approve: false, rejectReason: reason },
             {
@@ -127,8 +138,8 @@ export function CreatorReviewScreen() {
                 setRejecting(null);
               },
             },
-          )
-        }
+          );
+        }}
       />
     </div>
   );

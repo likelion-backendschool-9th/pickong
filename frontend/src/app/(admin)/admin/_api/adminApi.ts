@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
 import type { AdminContent, AdminUserFilter, AdminUserSummary, SanctionType } from "../_lib/models";
@@ -35,14 +35,21 @@ export interface Report {
   resolution: { action: ReportAction; memo: string; resolvedAt: string } | null;
 }
 
+export interface CreatorApplicant {
+  username: string;
+  nickname: string;
+  profileImageUrl: string | null;
+}
+
 export interface CreatorApplicationReview {
   id: string;
-  applicant: AdminUserSummary | null;
-  category: string;
-  channelUrl: string;
-  intro: string;
-  plan: string;
+  applicant: CreatorApplicant | null;
+  category: string | null;
+  channelUrl: string | null;
+  intro: string | null;
+  plan: string | null;
   status: "PENDING" | "APPROVED" | "REJECTED";
+  reviewable: boolean;
   submittedAt: string;
   reviewedAt: string | null;
   rejectReason: string | null;
@@ -95,7 +102,11 @@ function useAdminMutation<T, R>(fn: (input: T) => Promise<R>, moderation = false
   });
 }
 
-export const useAdminSummary = () => useQuery({ queryKey: [...adminKey, "summary"], queryFn: () => http.get<AdminSummary>("/admin/summary") });
+export const useAdminSummary = (enabled = true) => useQuery({
+  queryKey: [...adminKey, "summary"],
+  queryFn: () => http.get<AdminSummary>("/admin/summary"),
+  enabled,
+});
 
 export const useReports = (status: Report["status"]) =>
   useQuery({ queryKey: [...adminKey, "reports", status], queryFn: () => http.get<Report[]>("/admin/reports", { query: { status } }) });
@@ -136,16 +147,60 @@ export const useAdminContents = (type: AdminContent["type"], q: string) =>
 export const useSetContentHidden = () =>
   useAdminMutation(moderationApi.setHidden, true);
 
-export const useCreatorApplications = (status: "PENDING" | "REVIEWED") =>
-  useQuery({
-    queryKey: [...adminKey, "creator-applications", status],
-    queryFn: () => http.get<CreatorApplicationReview[]>("/admin/creator-applications", { query: { status } }),
-  });
+export const creatorReviewKey = {
+  all: [...adminKey, "creator-applications"] as const,
+  list: (status: "PENDING" | "REVIEWED") => [...adminKey, "creator-applications", status] as const,
+  count: [...adminKey, "creator-applications", "count"] as const,
+};
 
-export const useReviewCreator = () =>
-  useAdminMutation(({ id, ...body }: { id: string; approve: boolean; rejectReason: string }) =>
-    http.post<CreatorApplicationReview>(`/admin/creator-applications/${id}/review`, body),
-  );
+/** 다른 관리자의 심사와 새 신청이 보이도록 이 조회만 포커스에 다시 받습니다. 공통 설정은 그대로입니다. */
+const liveReview = { staleTime: 0, refetchOnWindowFocus: true } as const;
+
+function refreshCreatorReview(client: QueryClient) {
+  return client.invalidateQueries({ queryKey: creatorReviewKey.all });
+}
+
+export type CreatorReviewInput =
+  | { id: string; approve: true; rejectReason?: never }
+  | { id: string; approve: false; rejectReason: string };
+
+export function creatorApplicationsQuery(status: "PENDING" | "REVIEWED") {
+  return {
+    queryKey: creatorReviewKey.list(status),
+    queryFn: () => http.get<CreatorApplicationReview[]>("/admin/creators/apply", { query: { status } }),
+    ...liveReview,
+  };
+}
+
+export function creatorApplicationCountQuery() {
+  return {
+    queryKey: creatorReviewKey.count,
+    queryFn: () => http.get<{ pendingCreatorApplications: number }>("/admin/creators/apply/count"),
+    ...liveReview,
+  };
+}
+
+export function reviewCreatorMutation(client: QueryClient) {
+  return {
+    mutationFn: ({ id, approve, rejectReason }: CreatorReviewInput) =>
+      http.patch<CreatorApplicationReview>(`/admin/creators/apply/${id}`, approve ? { approve: true } : { approve: false, rejectReason }),
+    onSuccess: () => refreshCreatorReview(client),
+    onError: (error: unknown) => {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return refreshCreatorReview(client);
+    },
+  };
+}
+
+export const useCreatorApplications = (status: "PENDING" | "REVIEWED") =>
+  useQuery(creatorApplicationsQuery(status));
+
+export const usePendingCreatorApplicationCount = () =>
+  useQuery(creatorApplicationCountQuery());
+
+export function useReviewCreator() {
+  const client = useQueryClient();
+  return useMutation(reviewCreatorMutation(client));
+}
 
 export const useRefundRequests = (status: "PENDING" | "DONE") =>
   useQuery({ queryKey: [...adminKey, "refunds", status], queryFn: () => http.get<RefundRequest[]>("/admin/refunds", { query: { status } }) });
