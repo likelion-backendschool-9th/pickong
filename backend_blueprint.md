@@ -455,7 +455,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PATCH | `/saved-places` | `SavedPlaceCommandUseCase.update` | 구현됨 (#145). 방문 상태 · 메모 |
 | DELETE | `/saved-places` | `SavedPlaceCommandUseCase.delete` | 구현됨 (#145) |
 | POST | `/saved-places/{savedPlaceId}/photos` | `SavedPlacePhotoUseCase.addPhoto` | 구현됨 (#292). 본문 `{ mediaId }` → 201 `{ id, url, createdAt }`. 아래 '저장 장소 사진' 참고 |
-| DELETE | `/saved-places/{savedPlaceId}/photos/{photoId}` | `SavedPlacePhotoUseCase.removePhoto` | 이후 구현 (#293) |
+| DELETE | `/saved-places/{savedPlaceId}/photos/{photoId}` | `SavedPlacePhotoUseCase.removePhoto` | 구현됨 (#293). 204. 연결 · 사진 기록 · R2 파일까지 지움 |
 | (조회) | `GET /saved-places` · `PATCH /saved-places` · `GET /places/{placeId}`의 `saved` | `SavedPlaceQueryUseCase` 등 | 구현됨 (#292). 저장 장소 응답의 `photo`로 내려줌 (별도 목록 API 없음) |
 | GET · PUT | `/me/places/{placeId}/tags` | `SavedPlaceTagUseCase.tagsOf / replaceTags` | 이후 구현. ERD `saved_place_tags` (8.1 #7) |
 | GET | `/users/{username}/saved-places` | `SavedPlaceQueryUseCase.publicMapOf` | 공개 기준 미정 (8.1 #3) |
@@ -549,7 +549,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 등록은 저장 장소 행(`FOR UPDATE`)과 사진 행(media의 `ensureAttachableToSavedPlace`)을 잠근 채 확인하고 연결합니다. 오류: 404 `SAVED_PLACE_NOT_FOUND`(없거나 남의 것), media 확인 오류(404 · 400 · 409), 409 `SAVED_PLACE_PHOTO_LIMIT`, 409 `PHOTO_ALREADY_ATTACHED`.
 - **주소:** 사진은 게시물 버킷에 있지만, 장소를 비공개로 하면 숨겨야 해서 응답마다 게시물 사진과 같은 서명 주소(30분 단위 서명, 1시간 유효)를 만듭니다(`SavedPlacePhotoUrls` → `MediaDownloadUseCase.savedPlacePhotoUrls`). 게시물 버킷을 비공개로 바꿀 때(#174) `SAVED_PLACE`도 함께 바꿉니다.
 - 조회: `SavedPlaceQueryAdapter`가 `saved_place_photos` · `media_files`(업로드 확인된 사진만)를 읽습니다(6.1 조회 예외). 다른 회원의 지도에 내 사진을 보여 주는 조회는 그 조회를 만들 때 `map_visibility`(#147)를 지켜 붙입니다.
-- 저장 장소를 지우면 연결 행은 `ON DELETE CASCADE`로 지워지고, 사진 기록 · R2 파일 정리는 사진 삭제(#293)와 함께 정합니다.
+- **삭제 (#293):** 내 저장 장소 잠금(404 `SAVED_PLACE_NOT_FOUND`) → 그 장소의 사진인지(404 `SAVED_PLACE_PHOTO_NOT_FOUND`) → 연결 삭제 → media의 `MediaDeleteUseCase.deleteSavedPlacePhoto`(잠금 · 소유자 · 용도 · 사용 중 확인 → 기록 삭제 → 커밋 뒤 R2 파일 삭제, 게시물 사진 삭제와 같은 순서). 연결이 `media_files`를 FK RESTRICT로 가리켜 연결을 먼저 지우고, media의 사용 중 확인이 SQL이라 연결은 JPA 쓰기 지연 없이 SQL로 바로 지웁니다. 사진을 바꾸려면 지운 뒤 다시 올립니다(1장 제한).
+- **연결 없이 남는 사진은 정리 스케줄러(#307)가 지웁니다.** ① 저장 장소를 지우면 연결 행만 `ON DELETE CASCADE`로 지워지고 사진 기록 · R2 파일은 남음 ② 업로드 · 확인까지 하고 등록하지 않은 `SAVED_PLACE` 사진은 `DELETE /media/{id}`(게시물 사진만)로 지울 수 없음. 게시물 사진 정리(#171)와 함께 설계합니다.
 - 본문이 있는 DELETE를 쓰는 이유는 여러 개를 고른 삭제를 한 번에 처리하기 위해서입니다. Spring은 `@RequestBody`로 받습니다.
 
 ### feed
