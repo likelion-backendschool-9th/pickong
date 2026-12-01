@@ -37,7 +37,7 @@ public class ConversationJpaEntity {
     @Column(name = "title", length = 50)
     private String title;
 
-    /** 그룹 대표 사진 (media_files.id, 용도 GROUP_IMAGE). 없으면 NULL, DIRECT는 항상 NULL (V42) */
+    /** 그룹 대표 사진 (media_files.id, 용도 GROUP_IMAGE). 없으면 NULL, DIRECT는 항상 NULL (V45) */
     @Column(name = "image_media_id")
     private Long imageMediaId;
 
