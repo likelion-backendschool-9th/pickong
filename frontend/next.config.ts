@@ -29,6 +29,8 @@ const BACKEND_PATHS = [
   "/api/v1/me/withdrawal",
   // 푸시 알림 설정. 화면의 '이벤트 · 혜택'은 위의 약관 동의(/me/agreements)로 바꿉니다
   "/api/v1/me/notification-settings",
+  // 지도 공개 범위 (#147)
+  "/api/v1/me/map-settings",
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
   "/api/v1/admin/reports/:path*",
