@@ -35,6 +35,11 @@ public enum ConversationErrorCode implements ErrorCode {
     NOT_A_GROUP(400, "그룹 채팅에서만 할 수 있어요."),
     /** 그룹 대표 사진이 없음 (사진 열기) */
     GROUP_IMAGE_NOT_FOUND(404, "채팅방 사진이 없어요."),
+    /**
+     * 나를 차단한 회원과 새 1:1을 열거나 그룹에 초대함 (#256). 없는 회원처럼 알리려고 user 모듈의 USER_NOT_FOUND와 같은
+     * 코드 · 상태 · 문구를 씀 (다른 모듈의 domain 오류 코드는 쓰지 않음, backend 6.1)
+     */
+    USER_NOT_FOUND(404, "사용자를 찾을 수 없습니다"),
     /** 내가 차단한 회원과 새 1:1을 열거나, 1:1에서 보내거나, 그룹에 초대함 (#256). 상대가 나를 차단했으면 이 코드를 쓰지 않음 */
     CANNOT_CHAT_BLOCKED(409, "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
 

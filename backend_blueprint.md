@@ -318,9 +318,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - 댓글: 차단 사이인 회원의 최상위 댓글은 답글까지 통째로 빠지고(그 댓글의 답글 목록 API는 404 `COMMENT_NOT_FOUND`), 다른 사람 댓글에 단 답글은 목록 · 답글 수에서 빠짐. 남은 답글이 차단 상대 것뿐인 삭제된 댓글은 자리 표시도 남기지 않음. 관리자는 모두 봄
 >   - 게시물의 `commentCount`는 사람마다 다르게 세지 않음(#233)
 > - 저장 장소 출처(`SourceVisibilitySql`): 차단 사이인 회원의 게시물 · 컬렉션은 출처로 연결하지 않고 refId도 내보내지 않음.
-> - 프로필 차단 표시 · 컬렉션 탭 차단은 #278에서 적용(프로필은 `GET /users/{username}` 행, 컬렉션은 `relationOf`로 차단 사이 빈 목록).
+> - 프로필 차단 표시 · 컬렉션 탭 차단은 #278에서 적용(프로필은 `GET /users/{username}` 행, 컬렉션은 `relationOf`로 차단 사이 빈 목록). 차단 목록 화면은 프론트 `/settings/blocks`.
 > - DM: 1:1 열기 · 보내기, 그룹 만들기 · 초대, 차단 중 메시지 숨김에 적용했습니다(#256, conversation "차단 확인" 절).
-> - 아직 안 한 것: 차단 목록 화면(`GET /me/blocks`).
 
 ### terms
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -396,7 +395,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PUT | `/me/pin-colors` | `PinColorUseCase.update` | 구현됨. 보낸 쪽(`saved` · `system`)만 바꾸고 전체 설정을 돌려줌. 잘못된 값은 400 `INVALID_PIN_COLORS` |
 | GET | `/places?bbox=&category=&cluster=` | `PlaceQueryUseCase.findMap` / `findInBounds` | 구현됨. `places` 행만. bbox(서경,남위,동경,북위)는 필수이고, 없으면 400. 대기 · 반려 제보는 없음. 응답은 `{ places, clusters }`. 아래 '지도 장소 묶기' 참고 |
 | POST | `/places` | `PlaceCommandUseCase.createCustomPlace` | 이후 설계. 컨트롤러 없음. 제보 접수가 아님 |
-| GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.get` | 구현됨. 로그인한 회원에게 활성 PUBLIC 장소, 사진·영업시간과 본인 저장 여부 제공 |
+| GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.get` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 PUBLIC 장소의 사진 · 영업시간만 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
 | GET | `/places/search` | `PlaceSearchUseCase.search` | 이후 설계. 클래스 없음 |
 
@@ -438,7 +437,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 이슈 #165의 `place_outs_exception` 요구는 `place_hours_exceptions`가 충족합니다. dev의 V1~V28 다음에 영업시간 V29, 관리자 미디어 V30, 사진 조회용 일반 부분 인덱스 V31을 적용합니다. V30은 V28의 사진 용도 컬럼을 재사용합니다. V31은 `image_media_id IS NOT NULL`인 장소를 인덱싱해 소프트 삭제 장소의 사진 점유도 보존합니다. 예전 관리자 V22·V23 적용 환경은 DBA가 전환을 검증하기 전까지 배포를 보류합니다.
 
-회원 지도 `GET /places`는 같은 활성 PUBLIC 장소 마스터를 읽으므로 새 UUID, 기본 정보와 좌표 변경, 소프트 삭제를 다음 조회에 반영합니다. `PublicPlaceDetailService`가 같은 장소 상세 읽기를 재사용하고 `SavedPlaceQueryUseCase`를 통해 실제 저장 여부를 스냅샷에서 조회합니다. 영업 중 계산과 당일 예외가 익일 영업에 미치는 영향은 별도 계약으로 확정합니다.
+회원 지도 `GET /places`는 같은 활성 PUBLIC 장소 마스터를 읽으므로 새 UUID, 기본 정보와 좌표 변경, 소프트 삭제를 다음 조회에 반영합니다. 회원 상세 `GET /places/{placeId}`는 savedplace의 `MemberPlaceDetailService`가 place의 `PublicPlaceDetailUseCase`(같은 장소 상세 읽기 재사용)와 본인 저장 조회(`SavedPlaceQueryPort`)를 한 스냅샷에서 묶습니다(savedplace → place, 6.2). 영업 중 계산과 당일 예외가 익일 영업에 미치는 영향은 별도 계약으로 확정합니다.
 
 
 ### route
@@ -452,6 +451,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 메서드 | 경로 | 입력 포트 · 메서드 | 상태 |
 | --- | --- | --- | --- |
 | GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨 |
+| GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`. 비인증 401, 잘못된 UUID 400, 미존재 · PRIVATE · 소프트 삭제 404(`MemberPlaceDetailControllerIntegrationTest`, #149) |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
 | POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현됨 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
 | PATCH | `/saved-places` | `SavedPlaceCommandUseCase.update` | 구현됨 (#145). 방문 상태 · 메모 |
@@ -715,7 +715,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 #### 차단 확인 (2026-12-01, #256)
 
 - **규칙(사용자 결정):** 이미 있는 1:1은 목록 · 내역을 그대로 두고, 차단한 쪽은 보내지 못하며 차단당한 쪽이 보낸 메시지는 차단한 쪽에게 숨깁니다. 그룹은 보내기를 막지 않되 **차단 사이인 두 사람이 서로 보낸 글을 숨깁니다.** 1:1 · 그룹 모두 **차단을 풀어도 차단 중에 보낸 글은 계속 숨깁니다.** 그룹 만들기 · 초대에서 초대하는 사람과 초대받는 사람 사이만 봅니다. 나를 차단한 회원의 프로필은 404입니다. 알리는 방식은 팔로우와 같습니다(내가 차단: 409 해제 안내, 상대가 차단: 드러내지 않음). 표는 common 5.14.
-- **판단:** `application/service/ChatBlocks`가 social `RelationQueryUseCase.hasBlocked`를 두 방향으로 부릅니다. 새 1:1 열기 · 초대는 내가 차단 409 `CANNOT_CHAT_BLOCKED` · 상대가 차단 404 `USER_NOT_FOUND`, 이미 있는 1:1에서 보내기는 내가 차단했으면 409 `CANNOT_CHAT_BLOCKED`이고, 상대가 나를 차단했으면 막지 않고 상대에게 숨깁니다(아래).
+- **판단:** `application/service/ChatBlocks`가 social `RelationQueryUseCase.hasBlocked`를 두 방향으로 부릅니다. 새 1:1 열기 · 초대는 내가 차단 409 `CANNOT_CHAT_BLOCKED` · 상대가 차단 404 `USER_NOT_FOUND`(user 모듈과 같은 코드 · 문구를 `ConversationErrorCode`에 둠. 다른 모듈의 domain 오류 코드는 쓰지 않음, 6.1), 이미 있는 1:1에서 보내기는 내가 차단했으면 409 `CANNOT_CHAT_BLOCKED`이고, 상대가 나를 차단했으면 막지 않고 상대에게 숨깁니다(아래).
 - **숨긴 메시지 (V40 `message_hidden_users(message_id, user_id)`):** 보낼 때 `MessageService`가 대화방 참여자(나간 사람 포함) 중 보낸 사람과 차단 사이(`RelationQueryUseCase.blockedUserIds`, 양방향)인 사람을 골라 이 테이블에 남깁니다. 1:1(나를 차단한 상대에게 보낸 메시지)과 그룹이 같은 방식입니다.
   - 숨긴 사람에게는 실시간으로 전달하지 않고, 1:1에서 나갔어도 다시 참여시키지 않습니다. 보낸 사람에게는 평소처럼 확인(`MESSAGE_CREATED`)이 가고 "안 읽음"이 그대로 남습니다.
   - 조회 어댑터의 `NOT_HIDDEN_FOR`(내역 · 끊김 보충 · 마지막 메시지 · 안 읽은 수 · 전체 안 읽은 수 · 사진 열기)와 `MessageJpaRepository.NOT_HIDDEN`(읽음: 마지막 메시지 · 읽을 메시지 확인, native SQL)이 보는 사람에게 숨긴 메시지를 뺍니다. 그래서 숨긴 메시지는 읽음 처리도 되지 않습니다.
@@ -724,7 +724,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
   - V39는 #270이 씁니다.
 - **1:1 열기:** 차단 사이면 `saveDirectIfAbsent`를 부르지 않고 `ConversationPersistencePort.findDirectId(directKey)`로 이미 있는 대화방만 엽니다(내가 나갔으면 다시 참여). 없으면 위 오류입니다. 나 자신 확인(400)이 먼저입니다.
 - **보내기:** 같은 `clientMessageId` 확인 뒤, 첨부 확인 전에 1:1이면 확인합니다(`Conversation.directPartnerOf`). 그래서 차단 전에 저장된 메시지를 다시 보내 주는 것은 막지 않고, 막힌 보내기는 나간 상대를 다시 참여시키지 않습니다.
-- **초대:** `planInvite`로 새로 오거나 다시 오는 사람만 확인합니다(이미 참여 중인 사람은 건너뛰므로 보지 않음).
+- **초대:** `planInvite`로 새로 오거나 다시 오는 사람만 확인합니다(이미 참여 중인 사람은 건너뛰므로 보지 않음). 들어오는 사람의 읽음 위치는 초대하는 사람 기준이 아니라 대화방의 마지막 메시지(`MessagePersistencePort.findLatestId`, 숨김과 관계없음)입니다. 초대하는 사람에게 숨긴 메시지도 들어오는 사람에게는 보이므로, 내 기준으로 두면 그 메시지가 안 읽은 메시지로 남습니다.
 - **프로필:** #278(user `GET /users/{username}` 행)을 따릅니다. 상대만 나를 차단했으면 404 `USER_NOT_FOUND`, 내가 차단했으면(서로 차단 포함) 200에 `isBlocked: true`입니다. 채팅은 이 응답을 쓰지 않고 위 `ChatBlocks`로 따로 판단합니다.
 - **응답 `blockedByMe`:** 참여자 조회(`SELECT_MEMBERS`)가 `user_blocks`에서 "보는 사람 → 참여자" 방향만 읽어(`blocked_by_viewer`) 1:1 상대의 값을 `ConversationSummaryResult.blockedByMe`로 싣습니다. 목록 · 상세 · 열기 · 만들기 · 바꾸기 응답 모두 같습니다. 반대 방향은 싣지 않습니다.
 - **동시성:** 차단과 보내기가 동시에 오면 차단 커밋 직전에 확인을 지난 메시지 하나는 저장될 수 있습니다(대화방 잠금과 차단의 쌍 잠금이 다름). 차단 직전에 보낸 메시지와 같은 결과라 막지 않습니다.

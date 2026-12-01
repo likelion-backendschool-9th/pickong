@@ -3,7 +3,6 @@ package com.pickong.conversation.application.service;
 import com.pickong.common.error.BusinessException;
 import com.pickong.conversation.domain.ConversationErrorCode;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
-import com.pickong.user.domain.UserErrorCode;
 import java.util.Optional;
 
 /**
@@ -27,7 +26,7 @@ final class ChatBlocks {
             return Optional.of(new BusinessException(ConversationErrorCode.CANNOT_CHAT_BLOCKED));
         }
         if (relations.hasBlocked(other, me)) {
-            return Optional.of(new BusinessException(UserErrorCode.USER_NOT_FOUND));
+            return Optional.of(new BusinessException(ConversationErrorCode.USER_NOT_FOUND));
         }
         return Optional.empty();
     }

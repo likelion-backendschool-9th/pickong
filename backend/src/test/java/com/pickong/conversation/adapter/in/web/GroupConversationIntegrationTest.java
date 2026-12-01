@@ -146,7 +146,7 @@ class GroupConversationIntegrationTest {
     }
 
     @Test
-    @DisplayName("그룹에서 나에게 숨긴 글(보낼 때 차단 사이였음)은 내역 · 마지막 메시지 · 안 읽은 수에서 빠지고, 차단을 풀어도 그대로. 다른 사람은 모두 봄")
+    @DisplayName("그룹에서 나에게 숨긴 글(보낼 때 차단 사이였음)은 내역 · 마지막 메시지 · 안 읽은 수에서 빠지고, 차단을 풀어도 그대로. 다른 사람과 새로 초대된 사람은 모두 봄")
     void hiddenMessages() throws Exception {
         long blocked = others.get(0);
         long third = others.get(1);
@@ -169,6 +169,12 @@ class GroupConversationIntegrationTest {
                 .andExpect(jsonPath("$.items[*].text", not(hasItem("내 글"))));
         messages(third, id).andExpect(jsonPath("$.items[*].text", hasItem("내 글")))
                 .andExpect(jsonPath("$.items[*].text", hasItem("차단 중")));
+
+        // 내가 초대한 사람은 들어오기 전 메시지를 모두 읽은 것으로: 나에게 숨긴 마지막 글('차단 중')도 안 읽은 수에 세지 않음
+        long newcomer = others.get(2);
+        invite(me, id, name(3)).andExpect(status().isOk());
+        detail(newcomer, id).andExpect(jsonPath("$.unreadCount").value(0));
+        messages(newcomer, id).andExpect(jsonPath("$.items[*].text", hasItem("차단 중")));
     }
 
     @Test

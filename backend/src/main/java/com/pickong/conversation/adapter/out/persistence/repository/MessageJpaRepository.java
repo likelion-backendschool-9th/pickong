@@ -34,6 +34,11 @@ public interface MessageJpaRepository extends JpaRepository<MessageJpaEntity, Lo
     boolean existsFromStart(@Param("conversationId") long conversationId, @Param("id") long id,
                             @Param("viewerId") long viewerId);
 
+    /** 대화방의 마지막 메시지 id (숨김과 관계없이, 지운 메시지 제외). 그룹에 들어오는 사람의 읽음 위치용 */
+    @Query(nativeQuery = true, value = "SELECT max(m.id) FROM messages m WHERE m.conversation_id = :conversationId "
+            + "AND m.deleted_at IS NULL")
+    Optional<Long> findLatestId(@Param("conversationId") long conversationId);
+
     /** 이 메시지를 이 회원에게 숨김 (#256). 같은 행이 이미 있으면 그대로 */
     @Modifying
     @Query(nativeQuery = true, value = "INSERT INTO message_hidden_users (message_id, user_id) VALUES (:messageId, :userId) "
