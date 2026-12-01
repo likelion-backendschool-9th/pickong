@@ -1,10 +1,12 @@
 "use client";
 
-import { Bell, BellOff, LogOut, Pencil, UserPlus } from "lucide-react";
+import { ChevronRight, LogOut, Menu, UserPlus } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   conversationName,
+  GROUP_MAX_MEMBERS,
   useInviteMembers,
   useLeaveConversation,
   useUpdateConversation,
@@ -12,56 +14,100 @@ import {
 } from "@/entities/conversation";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
-import { ActionMenu, type ActionMenuItem } from "@/shared/ui/ActionMenu";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
+import { Switch } from "@/shared/ui/controls";
 import { Notice } from "@/shared/ui/display";
+import { SideSheet } from "@/shared/ui/SideSheet";
 import { useToast } from "@/shared/ui/Toast";
 import { remainingSeats, type PickedUser } from "../_lib/group";
 import { UsernamePicker } from "./UsernamePicker";
 
 /**
- * 대화방 오른쪽 위 ⋯ 메뉴.
- * 1:1: 알림 끄기 · 켜기, 채팅방 나가기. 그룹: 채팅방 편집(설정 화면), 친구 초대하기, 알림 끄기 · 켜기, 채팅방 나가기.
- * 나가기 · 초대는 창을 거칩니다.
+ * 대화방 오른쪽 위 ≡ 메뉴. 내 프로필의 메뉴처럼 오른쪽에서 밀려 나오는 패널입니다.
+ * 1:1: 채팅방 알림(스위치) · 채팅방 나가기. 그룹: 채팅방 알림 · 채팅방 편집(설정 화면) · 친구 초대하기 · 채팅방 나가기.
+ * 초대 · 나가기는 패널을 닫고 아래에서 올라오는 창을 띄웁니다.
  */
 export function ConversationMenu({ conversation: c }: { conversation: Conversation }) {
   const router = useRouter();
   const toast = useToast();
   const update = useUpdateConversation(c.id);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [sheet, setSheet] = useState<"invite" | "leave" | null>(null);
   const isGroup = c.type === "GROUP";
   const seats = remainingSeats(c.memberCount);
 
-  const toggleMute = () =>
-    update.mutate(
-      { muted: !c.muted },
-      {
-        onSuccess: (next) => toast({ message: next.muted ? "이 채팅방 알림을 껐어요" : "이 채팅방 알림을 켰어요" }),
-        onError: (error) => toast({ message: errorMessage(error) }),
-      },
-    );
-
-  const items: ActionMenuItem[] = [
-    ...(isGroup
-      ? [
-          { label: "채팅방 편집", icon: <Pencil size={16} />, onSelect: () => router.push(routes.groupChat(c.id)) },
-          {
-            label: "친구 초대하기",
-            icon: <UserPlus size={16} />,
-            onSelect: () => (seats === 0 ? toast({ message: "인원이 가득 찼어요" }) : setSheet("invite")),
-          },
-        ]
-      : []),
-    c.muted
-      ? { label: "알림 켜기", icon: <Bell size={16} />, onSelect: toggleMute }
-      : { label: "알림 끄기", icon: <BellOff size={16} />, onSelect: toggleMute },
-    { label: "채팅방 나가기", icon: <LogOut size={16} />, danger: true, onSelect: () => setSheet("leave") },
-  ];
+  const openSheet = (next: "invite" | "leave") => {
+    setMenuOpen(false);
+    setSheet(next);
+  };
 
   return (
     <>
-      <ActionMenu label="채팅방 메뉴" className="mr-1" items={items} />
+      <button
+        type="button"
+        onClick={() => setMenuOpen(true)}
+        aria-label="채팅방 메뉴"
+        aria-haspopup="dialog"
+        aria-expanded={menuOpen}
+        className="mr-1 inline-flex size-10 items-center justify-center rounded-full text-ink active:bg-fill"
+      >
+        <Menu size={23} strokeWidth={1.7} />
+      </button>
+
+      <SideSheet open={menuOpen} onClose={() => setMenuOpen(false)} title={conversationName(c)}>
+        <div className="px-5 pt-3">
+          <div className="flex items-center gap-3 rounded-card bg-soft px-4 py-3.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-bold">채팅방 알림</p>
+              <p className="text-[12px] text-ink-sub">{c.muted ? "이 채팅방의 새 메시지 알림을 받지 않아요" : "새 메시지가 오면 알려 드려요"}</p>
+            </div>
+            <Switch
+              label="채팅방 알림"
+              hideLabel
+              checked={!c.muted}
+              onChange={(on) => update.mutate({ muted: !on }, { onError: (error) => toast({ message: errorMessage(error) }) })}
+            />
+          </div>
+        </div>
+
+        {isGroup && (
+          <ul className="mt-2 divide-y divide-line px-5">
+            <li>
+              <Link href={routes.groupChat(c.id)} onClick={() => setMenuOpen(false)} className="flex min-h-16 items-center gap-3 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-bold">채팅방 편집</span>
+                  <span className="block text-[12px] text-ink-sub">사진 · 이름 · 참여자</span>
+                </span>
+                <ChevronRight size={18} className="text-ink-faint" />
+              </Link>
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => openSheet("invite")}
+                disabled={seats === 0}
+                className="flex min-h-16 w-full items-center gap-3 py-3 text-left disabled:text-ink-faint"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-bold">친구 초대하기</span>
+                  <span className="block text-[12px] text-ink-sub">
+                    {seats === 0 ? "인원이 가득 찼어요" : `지금 ${c.memberCount}명 · 최대 ${GROUP_MAX_MEMBERS}명`}
+                  </span>
+                </span>
+                <UserPlus size={18} className="text-ink-faint" />
+              </button>
+            </li>
+          </ul>
+        )}
+
+        <div className="mt-4 border-t border-line px-5 pt-4 pb-6">
+          <button type="button" onClick={() => openSheet("leave")} className="inline-flex items-center gap-1.5 text-[14px] font-medium text-danger">
+            <LogOut size={16} /> 채팅방 나가기
+          </button>
+        </div>
+      </SideSheet>
+
       {isGroup && (
         <BottomSheet open={sheet === "invite"} onClose={() => setSheet(null)} title="친구 초대">
           {sheet === "invite" && <InviteForm g={c} seats={seats} onClose={() => setSheet(null)} />}
