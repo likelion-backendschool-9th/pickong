@@ -355,7 +355,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/media/{mediaId}/confirm` | `MediaUploadUseCase.confirmUpload` |
 | DELETE | `/media/{mediaId}` | `MediaDeleteUseCase.delete` |
 
-**사진 업로드 구현 현황:** 발급(`presigned`) · 확인(`confirm`) · 삭제(`DELETE`, #172)는 구현됨. 이미지 처리(`PROCESSED`), 정리 스케줄러(#171)는 아직 없음.
+**사진 업로드 구현 현황:** 발급(`presigned`) · 확인(`confirm`) · 삭제(`DELETE`, #172)는 구현됨. 저장 장소 사진 정리 스케줄러(#307)는 구현됨(아래). 이미지 처리(`PROCESSED`), 게시물 · 채팅 사진 정리 스케줄러(#171)는 아직 없음.
+
+**저장 장소 사진 정리 (#307, `SavedPlacePhotoCleanupScheduler`):**
+- **대상:** `purpose = SAVED_PLACE`이고 어느 `saved_place_photos`에도 붙지 않았으며 만든 지 유예 시간(24시간)이 지난 사진. 업로드 상태는 따지지 않음(확인됨 · 업로드 중 · 실패). 저장 장소 삭제로 연결이 CASCADE된 사진, 올리고 등록하지 않은 사진, 업로드를 멈췄거나 실패한 사진이 여기에 해당. 게시물 · 채팅 사진은 다루지 않음(#171).
+- **시각 · 양:** 매일 04:00(한국 시간, 만료 토큰 정리와 같은 시각이지만 예약 작업 스레드에서 차례로 돔). 100장씩 id 순으로 골라 한 번에 최대 1000장, 남은 사진은 다음 날 이어서. 설정 `pickong.media.cleanup.saved-place.{cron, grace, batch-size, max-per-run}`.
+- **삭제 순서:** 사진마다 트랜잭션 하나(`OrphanSavedPlacePhotoDeleter`). 행을 잠그고 여전히 저장 장소 사진이고 연결이 없는지 다시 확인 → **R2 파일 삭제 → 기록 삭제**. 사진 삭제 API와 달리 파일을 먼저 지워, 파일 삭제가 실패하면 롤백으로 기록이 남아 다음 실행에서 다시 시도함. 연결이 없는 사진이라 먼저 지워도 깨지는 화면이 없고, 같은 행을 잠그는 사진 등록(#292)과 겹치면 등록이 기다렸다가 404가 됨. 한 장이 실패해도 나머지는 계속하고, 실패한 사진은 같은 실행에서 다시 고르지 않음(id 순으로 이어서 고름).
+- 대상 조회는 out-port `OrphanMediaQueryPort`(`MediaUsageQueryAdapter`가 `saved_place_photos`를 읽는 SQL, 6.1 조회 예외). 서버가 한 대라 분산 잠금은 없음(`SchedulingConfig`). (`SavedPlacePhotoCleanupIntegrationTest`, `SavedPlacePhotoCleanupServiceTest`)
 - 삭제(#172): 204. 행을 잠그고 읽은 뒤(게시물 연결과 같은 잠금이라 동시에 붙이지 못함) 없는 사진 · 남의 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진(`FEED`)이 아니면 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있으면 409 `MEDIA_IN_USE`(`query/MediaUsageQueryAdapter`가 `feed_photos`를 읽음, 6.1). 업로드 중 · 실패한 사진도 지울 수 있음. 기록을 지우고 **커밋된 뒤에** 저장소 파일을 지움(파일을 먼저 지우면 롤백 때 기록만 남음). 파일 삭제가 실패해도 응답은 204이고 남은 파일은 정리 스케줄러가 지움
 - 흐름: 발급 → 브라우저가 R2에 직접 PUT → 확인. 로그인 필수(비로그인 401). 서버는 파일 내용을 받지 않음
 - 발급: 요청 `{contentType, sizeBytes}`, 응답 201 `{mediaId, uploadUrl, uploadHeaders}`. R2 설정값이 하나라도 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`이고 기록을 만들지 않음. `image/jpeg` · `image/png` · `image/webp`만, 10MB 이하(`MediaFile.issue`). 그 외 400 `MEDIA_TYPE_NOT_ALLOWED` · `MEDIA_TOO_LARGE`. `media_files`(V21)에 PENDING 저장. 파일 이름은 `feeds/{랜덤 UUID}.{확장자}`이고 회원 id를 넣지 않음
@@ -551,7 +557,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - **주소:** 사진은 게시물 버킷에 있지만, 장소를 비공개로 하면 숨겨야 해서 응답마다 게시물 사진과 같은 서명 주소(30분 단위 서명, 1시간 유효)를 만듭니다(`SavedPlacePhotoUrls` → `MediaDownloadUseCase.savedPlacePhotoUrls`). 게시물 버킷을 비공개로 바꿀 때(#174) `SAVED_PLACE`도 함께 바꿉니다.
 - 조회: `SavedPlaceQueryAdapter`가 `saved_place_photos` · `media_files`(업로드 확인된 사진만)를 읽습니다(6.1 조회 예외). 다른 회원의 지도에 내 사진을 보여 주는 조회는 그 조회를 만들 때 `map_visibility`(#147)를 지켜 붙입니다.
 - **삭제 (#293):** 내 저장 장소 잠금(404 `SAVED_PLACE_NOT_FOUND`) → 그 장소의 사진인지(404 `SAVED_PLACE_PHOTO_NOT_FOUND`) → 연결 삭제 → media의 `MediaDeleteUseCase.deleteSavedPlacePhoto`(잠금 · 소유자 · 용도 · 사용 중 확인 → 기록 삭제 → 커밋 뒤 R2 파일 삭제, 게시물 사진 삭제와 같은 순서). 연결이 `media_files`를 FK RESTRICT로 가리켜 연결을 먼저 지우고, media의 사용 중 확인이 SQL이라 연결은 JPA 쓰기 지연 없이 SQL로 바로 지웁니다. 사진을 바꾸려면 지운 뒤 다시 올립니다(1장 제한).
-- **연결 없이 남는 사진은 정리 스케줄러(#307)가 지웁니다.** ① 저장 장소를 지우면 연결 행만 `ON DELETE CASCADE`로 지워지고 사진 기록 · R2 파일은 남음 ② 업로드 · 확인까지 하고 등록하지 않은 `SAVED_PLACE` 사진은 `DELETE /media/{id}`(게시물 사진만)로 지울 수 없음. 게시물 사진 정리(#171)와 함께 설계합니다.
+- **연결 없이 남는 사진은 정리 스케줄러(#307)가 지웁니다.** ① 저장 장소를 지우면 연결 행만 `ON DELETE CASCADE`로 지워지고 사진 기록 · R2 파일은 남음 ② 업로드 · 확인까지 하고 등록하지 않은 `SAVED_PLACE` 사진은 `DELETE /media/{id}`(게시물 사진만)로 지울 수 없음. 둘 다 만든 지 24시간이 지나면 매일 04:00 정리에서 기록과 파일이 지워집니다(media '저장 장소 사진 정리'). 게시물 · 채팅 사진 정리는 #171입니다.
 - 본문이 있는 DELETE를 쓰는 이유는 여러 개를 고른 삭제를 한 번에 처리하기 위해서입니다. Spring은 `@RequestBody`로 받습니다.
 
 ### feed
