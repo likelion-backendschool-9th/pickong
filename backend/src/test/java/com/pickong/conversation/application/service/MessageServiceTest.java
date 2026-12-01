@@ -178,20 +178,23 @@ class MessageServiceTest {
     }
 
     @Test
-    @DisplayName("그룹 안에서는 차단 사이여도 보낼 수 있다 (차단 확인을 하지 않음)")
-    void groupIgnoresBlocks() {
+    @DisplayName("그룹: 차단 사이여도 보낼 수 있고, 보낸 사람과 차단 사이인 참여자에게만 전달하지 않는다")
+    void groupSkipsBlockedRecipients() {
         Conversation group = Conversation.builder().id(CONVERSATION).type(ConversationType.GROUP).title("그룹")
                 .members(List.of(member(10, ME, null), member(11, PARTNER, null), member(12, 3, null))).build();
         when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(group));
         when(relations.hasBlocked(anyLong(), anyLong())).thenReturn(true);
+        when(relations.blockedUserIds(ME)).thenReturn(List.of(PARTNER, 99L));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
         when(messages.save(any())).thenReturn(900L);
-        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent(900)));
+        SentMessage sent = sent(900);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent));
 
         service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "안녕"));
 
         verify(messages).save(any());
-        verifyNoInteractions(relations);
+        verify(push).pushMessage(List.of(ME, 3L), sent);
+        verify(relations, never()).hasBlocked(anyLong(), anyLong());
     }
 
     @Test

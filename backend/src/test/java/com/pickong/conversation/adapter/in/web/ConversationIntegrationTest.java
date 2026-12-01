@@ -149,7 +149,9 @@ class ConversationIntegrationTest {
         insertMessage(Long.parseLong(id), jimin, "안녕");
         open(me, jiminName).andExpect(jsonPath("$.blockedByMe").value(false));
 
-        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, jimin);
+        // 차단은 그 메시지 뒤에 (메시지 시각이 지금 + n초라 차단 시각도 그 뒤로 맞춤)
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)", me, jimin,
+                OffsetDateTime.now().plusSeconds(messageSeq + 1));
         open(me, jiminName)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))

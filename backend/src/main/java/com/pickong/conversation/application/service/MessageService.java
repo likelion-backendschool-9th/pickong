@@ -31,7 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 메시지 보내기 · 읽음 (blueprint 5.4.4). 실시간 전달은 MessagePushPort가 커밋 후에 합니다.
- * <p>1:1은 차단 사이면 보내지 못합니다(#256, {@link ChatBlocks}). 그룹 안에서는 막지 않습니다.
+ * <p>1:1은 차단 사이면 보내지 못합니다(#256, {@link ChatBlocks}). 그룹은 보내기는 막지 않고, 보낸 사람과 차단 사이인 참여자에게는
+ * 전달하지 않습니다(내역에서도 차단한 뒤의 글은 서로 보이지 않음).
  */
 @Service
 @Transactional
@@ -101,7 +102,7 @@ public class MessageService implements MessageUseCase {
         conversations.touch(conversation.getId(), now);
         conversations.advanceLastRead(sender.getId(), id);
 
-        Collection<Long> recipients = conversation.recipientsOfNewMessage();
+        Collection<Long> recipients = withoutBlocked(conversation, command.senderId(), conversation.recipientsOfNewMessage());
         push.pushMessage(recipients, withPostViewers(loadSent(id), recipients));
     }
 
@@ -131,6 +132,15 @@ public class MessageService implements MessageUseCase {
             queries.findUserPublicId(userId).ifPresent(publicId -> push.pushRead(conversation.activeMemberIds(),
                     new ReadReceipt(conversationId, publicId, readTo)));
         }
+    }
+
+    /** 그룹: 보낸 사람과 차단 사이(양방향)인 참여자는 받지 않습니다(#256). 1:1은 위에서 이미 막았으므로 그대로 */
+    private Collection<Long> withoutBlocked(Conversation conversation, long senderId, List<Long> recipients) {
+        if (conversation.isDirect()) {
+            return recipients;
+        }
+        Set<Long> blocked = new HashSet<>(relations.blockedUserIds(senderId));
+        return blocked.isEmpty() ? recipients : recipients.stream().filter(id -> !blocked.contains(id)).toList();
     }
 
     /** 첨부를 확인하고 내부 id로 바꿉니다. 없으면 null */

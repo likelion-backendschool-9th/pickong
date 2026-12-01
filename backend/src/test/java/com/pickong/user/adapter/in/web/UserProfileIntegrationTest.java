@@ -108,6 +108,22 @@ class UserProfileIntegrationTest {
                 .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
     }
 
+    @Test
+    @DisplayName("나를 차단한 회원의 프로필은 없는 회원처럼 404, 내가 차단한 회원의 프로필은 그대로 보인다 (#256)")
+    void blocked() throws Exception {
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", other, me);
+        getProfile("minjun")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", other);
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, other);
+        getProfile("minjun")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("minjun"));
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", me);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"WITHDRAWN_PENDING", "WITHDRAWN", "SUSPENDED", "BANNED"})
     @DisplayName("탈퇴 중 · 탈퇴 · 정지 · 영구 정지 회원의 프로필은 숨긴다 (404 USER_NOT_FOUND)")
