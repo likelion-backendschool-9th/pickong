@@ -127,8 +127,9 @@ public class ConversationCommandService implements ConversationCommandUseCase {
         ChatBlocks.ensureReachable(relations, userId, incoming);
 
         OffsetDateTime now = OffsetDateTime.now(clock);
-        // 그룹에는 보낸 사람에게만 보이는 메시지가 없으므로 초대하는 나를 기준으로 읽어도 같음
-        Long latest = messages.findLatestVisibleId(conversationId, null, userId).orElse(null);
+        // 들어올 때까지의 메시지는 모두 읽은 것으로. 초대하는 나에게 숨긴 메시지(차단 사이, #256)도 들어오는 사람에게는
+        // 보이므로 내 기준이 아니라 대화방의 마지막 메시지로 둠 (들어오는 사람은 그 전 메시지의 숨김 대상이 아님)
+        Long latest = messages.findLatestId(conversationId).orElse(null);
         for (ConversationMember member : plan.rejoining()) {
             conversations.rejoin(member.getId(), now);
             if (latest != null) {

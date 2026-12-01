@@ -16,6 +16,12 @@ public interface MessagePersistencePort {
 
     boolean existsVisible(long conversationId, long messageId, OffsetDateTime visibleFrom, long viewerId);
 
+    /**
+     * 대화방의 마지막 메시지 id. 누구에게 숨긴 메시지든 셉니다(지운 메시지는 뺌).
+     * 그룹에 새로 들어오는 사람은 그 전에 보낸 메시지의 숨김 대상이 아니므로, 들어올 때까지를 읽은 것으로 둘 때 씁니다.
+     */
+    Optional<Long> findLatestId(long conversationId);
+
     /** 이 메시지를 이 회원들에게 숨깁니다 (보낼 때 보낸 사람과 차단 사이, #256). 차단을 풀어도 그대로입니다. */
     void hideFrom(long messageId, Collection<Long> userIds);
 

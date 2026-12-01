@@ -41,6 +41,11 @@ public class MessagePersistenceAdapter implements MessagePersistencePort {
     }
 
     @Override
+    public Optional<Long> findLatestId(long conversationId) {
+        return messages.findLatestId(conversationId);
+    }
+
+    @Override
     public boolean existsVisible(long conversationId, long messageId, OffsetDateTime visibleFrom, long viewerId) {
         return visibleFrom == null
                 ? messages.existsFromStart(conversationId, messageId, viewerId)
