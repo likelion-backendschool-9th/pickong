@@ -310,6 +310,26 @@ class SavedPlaceCommandIntegrationTest {
         }
 
         @Test
+        @DisplayName("저장 뒤 출처 컬렉션 주인과 차단 사이가 되면 refId를 내보내지 않고, 해제하면 다시 내보낸다 (#179, #273)")
+        void collectionRefIdHiddenWhileBlocked() throws Exception {
+            long me = insertUser();
+            long owner = insertUser();
+            Place place = insertPlace("차단 전에 컬렉션에서 저장한 장소", "PUBLIC", null);
+            Ref collection = insertCollection(owner);
+            addToCollection(collection.id(), saveRow(owner, place.id()), place.id());
+            saveVia(me, place, "{\"type\":\"COLLECTION\",\"refId\":\"%s\"}".formatted(collection.publicId()));
+
+            jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, owner);
+            mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(me))))
+                    .andExpect(jsonPath("$[0].source.type").value("COLLECTION"))
+                    .andExpect(jsonPath("$[0].source.refId").value(nullValue()));
+
+            jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", me, owner);
+            mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(me))))
+                    .andExpect(jsonPath("$[0].source.refId").value(collection.publicId().toString()));
+        }
+
+        @Test
         @DisplayName("출처 게시물에 없는 장소에는 게시물을 연결하지 않는다")
         void placeMustBelongToFeed() throws Exception {
             long me = insertUser();
