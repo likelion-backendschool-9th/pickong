@@ -118,17 +118,42 @@ export const postRoutes: Route[] = [
     path: "/api/v1/feeds",
     delay: 600,
     handler: ({ body }) => {
-      // 백엔드 CreateFeedRequest와 같음: 업로드 · 확인을 마친 사진 id(mediaFileIds, 최대 10장)
-      // 확인 순서도 백엔드와 같음: 개수 · null(400) → 중복(400) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
-      // 본문은 백엔드처럼 필수 (@NotBlank → 400 INVALID_INPUT)
-      if (!String(body?.content ?? "").trim()) throw new HttpError(400, "INVALID_INPUT", "내용은 필수입니다.");
-      const ids: unknown[] = Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : [];
+      // 백엔드 CreateFeedRequest와 같음 (#308): sections[{ placeId, content, mediaFileIds }](장소 10곳, 사진 합쳐 10장)
+      // 예전 mediaFileIds(장소 없음)도 받음. 확인 순서: 개수 · null(400) → 중복(400) → 장소(404) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
+      type SectionInput = { placeId?: string | null; content?: string | null; mediaFileIds?: unknown[] };
+      const sections: SectionInput[] | null = Array.isArray(body?.sections) ? body.sections : null;
+      // 본문: 백엔드처럼 나누기를 끄면 게시물 본문 필수 · 장소 본문 거절, 켜면 게시물 본문 거절 · 장소 본문 모두 필수 (400)
+      const split = body?.splitContent === true;
+      if (split) {
+        if (body?.content != null) throw new HttpError(400, "INVALID_INPUT", "본문 나누기를 켜면 content는 보내지 않아요. 카드마다 본문을 써 주세요.");
+        if (!sections?.every((sec) => String(sec.content ?? "").trim())) {
+          throw new HttpError(400, "FEED_SECTION_CONTENT_REQUIRED", "본문 나누기를 켜면 카드마다 본문을 써 주세요.");
+        }
+      } else {
+        if (!String(body?.content ?? "").trim()) throw new HttpError(400, "INVALID_INPUT", "내용은 필수입니다.");
+        if (sections?.some((sec) => sec.content != null)) {
+          throw new HttpError(400, "FEED_SECTION_CONTENT_NOT_ALLOWED", "본문 나누기를 끄면 카드 본문은 보내지 않아요.");
+        }
+      }
+      if (sections && (sections.length < 1 || sections.length > 10)) {
+        throw new HttpError(400, "INVALID_INPUT", "장소 카드는 1개 이상 10개까지 만들 수 있어요.");
+      }
+      const ids: unknown[] = sections
+        ? sections.flatMap((sec) => (Array.isArray(sec.mediaFileIds) ? sec.mediaFileIds : []))
+        : Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : [];
       if (ids.length > 10 || ids.some((id) => typeof id !== "number")) {
-        throw new HttpError(400, "INVALID_INPUT", "사진은 10장까지 올릴 수 있어요.");
+        throw new HttpError(400, "FEED_PHOTO_LIMIT_EXCEEDED", "사진은 게시물 전체에서 10장까지 올릴 수 있어요.");
       }
       const mediaFileIds = ids as number[];
       if (new Set(mediaFileIds).size !== mediaFileIds.length) {
         throw new HttpError(400, "FEED_PHOTO_DUPLICATED", "같은 사진을 두 번 올릴 수 없어요.");
+      }
+      // 장소: 없는 장소면 백엔드처럼 404 (사진마다 그 사진이 속한 장소를 붙임)
+      const photoPlaceIds: (string | null)[] = sections
+        ? sections.flatMap((sec) => (Array.isArray(sec.mediaFileIds) ? sec.mediaFileIds : []).map(() => sec.placeId ?? null))
+        : mediaFileIds.map(() => null);
+      for (const placeId of sections?.map((sec) => sec.placeId ?? null) ?? []) {
+        if (placeId && !findPlace(placeId)) throw new HttpError(404, "PLACE_NOT_FOUND", "장소를 찾을 수 없습니다");
       }
       const urls = attachablePhotoUrls(ME_ID, mediaFileIds);
       if (db.posts.some((p) => p.photos.some((ph) => urls.includes(ph.url)))) {
@@ -137,9 +162,10 @@ export const postRoutes: Route[] = [
       const post = {
         id: nextId("post"),
         authorId: ME_ID,
-        // 사진별 장소는 백엔드가 아직 받지 않아 비워 둠 (#214)
-        photos: urls.map((url) => ({ url, placeId: null })),
-        content: String(body.content ?? ""),
+        // 사진마다 그 사진이 속한 장소 (#308). 사진 없는 장소 · 장소별 한마디는 mock에 아직 저장하지 않음 (보여 주기 PR에서)
+        photos: urls.map((url, i) => ({ url, placeId: photoPlaceIds[i] ?? null })),
+        // 나누기를 켜면 백엔드처럼 장소 본문을 빈 줄로 이어 게시물 본문으로
+        content: split ? (sections ?? []).map((sec) => String(sec.content).trim()).join("\n\n") : String(body.content ?? ""),
         visibility: body.visibility ?? "PUBLIC",
         likeCount: 0,
         likedByMe: false,

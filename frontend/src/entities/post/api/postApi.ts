@@ -9,11 +9,17 @@ export type FeedTab = "following" | "recommended";
 /** 최상위 댓글 정렬 (백엔드 #225). 답글은 항상 오래된순 */
 export type CommentSort = "oldest" | "newest";
 
-/** 게시물 작성 요청. 백엔드 CreateFeedRequest 계약 (사진은 업로드 · 확인을 마친 mediaId, 최대 10장) */
+/**
+ * 게시물 작성 요청. 백엔드 CreateFeedRequest 계약
+ * sections: 게시물의 장소 순서대로 장소 · 사진(업로드 · 확인을 마친 mediaId) · 장소 본문 (#308).
+ * 장소 최대 10곳, 사진은 합쳐 10장. 사진도 장소도 없으면 보내지 않음(본문만)
+ * splitContent(장소마다 본문 다르게): 켜면 content는 보내지 않고(null) 장소마다 본문 필수. 끄면 content 필수, 장소 본문은 null
+ */
 export interface CreatePostInput {
-  content: string;
+  content: string | null;
   visibility: Visibility;
-  mediaFileIds: number[];
+  splitContent?: boolean;
+  sections?: { placeId: string | null; content: string | null; mediaFileIds: number[] }[];
 }
 
 
