@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db, ME_ID } from "../db.ts";
 import type { PostRow } from "../fixtures/types.ts";
 import { createRouter } from "../router.ts";
+import { myPlaceRoutes } from "./myPlaces.ts";
 import { placeRoutes } from "./places.ts";
 
 /** 내 장소 만들기 mock (#312)이 백엔드 POST /places와 같은 계약 · 오류 코드인지 확인합니다. */
@@ -12,7 +13,7 @@ describe("내 장소 만들기 mock", () => {
   let base: string;
 
   beforeAll(async () => {
-    const router = createRouter(placeRoutes);
+    const router = createRouter([...placeRoutes, ...myPlaceRoutes]);
     server = createServer((req, res) => router(req, res));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -48,6 +49,15 @@ describe("내 장소 만들기 mock", () => {
     const created = await call("POST", "/api/v1/places", { ...valid, visibility: "PUBLIC", imageUrl: "blob:http://x/1" });
 
     expect(created.json).toMatchObject({ visibility: "PRIVATE", imageUrl: null });
+  });
+
+  it("수정에 공개 범위를 보내도 바꾸지 않고 비공개 그대로 (#312)", async () => {
+    const created = await call("POST", "/api/v1/places", valid);
+
+    const updated = await call("PATCH", `/api/v1/places/${created.json.id}`, { name: "새 이름", visibility: "PUBLIC" });
+
+    expect(updated.status).toBe(200);
+    expect(updated.json).toMatchObject({ name: "새 이름", visibility: "PRIVATE" });
   });
 
   it("만든 사람은 비공개 장소 상세를 연다", async () => {
