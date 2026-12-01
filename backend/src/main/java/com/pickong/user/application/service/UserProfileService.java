@@ -2,6 +2,7 @@ package com.pickong.user.application.service;
 
 import com.pickong.common.error.BusinessException;
 import com.pickong.user.application.dto.MyProfile;
+import com.pickong.user.application.dto.ProfileBlock;
 import com.pickong.user.application.dto.UpdateProfileCommand;
 import com.pickong.user.application.dto.UserProfile;
 import com.pickong.user.application.dto.UserSummary;
@@ -52,12 +53,23 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
     @Override
     public UserProfile getProfile(Long viewerId, String username) {
         User user = loadActive(username);
-        // 팔로우 여부: 본인이거나 비로그인이면 false, 아니면 follows를 매번 새로 읽어 팔로우 · 언팔로우가 바로 반영됨 (#234)
         boolean me = user.getId().equals(viewerId);
-        boolean following = viewerId != null && !me && userRelationQueryPort.isFollowing(viewerId, user.getId());
+        // 차단 (#179): 1. 내가 차단했으면 상단만 보여 주고 프론트가 [차단 해제] 버튼을 띄움
+        //   → 2. 상대만 나를 차단했으면 없는 회원처럼 404 (게시물 상세와 같은 기준, 차단당한 사실이 드러나지 않게)
+        //   서로 차단한 경우는 1번: 404로 막으면 내 쪽 차단을 프로필에서 풀 수 없어서
+        boolean blocked = false;
+        if (viewerId != null && !me) {
+            ProfileBlock block = userRelationQueryPort.blockBetween(viewerId, user.getId());
+            if (!block.blocking() && block.blockedBy()) {
+                throw new BusinessException(UserErrorCode.USER_NOT_FOUND);
+            }
+            blocked = block.blocking();
+        }
+        // 팔로우 여부: 본인 · 비로그인 · 차단이면 false(차단하면 팔로우가 끊김), 아니면 follows를 매번 새로 읽음 (#234)
+        boolean following = viewerId != null && !me && !blocked && userRelationQueryPort.isFollowing(viewerId, user.getId());
         return new UserProfile(user.getPublicId(), user.getUsername(), user.getDisplayName(), user.getProfileImageUrl(),
                 user.getBio(), user.getRegion(), user.getFeedCount(), user.getFollowerCount(), user.getFollowingCount(),
-                me, following);
+                me, following, blocked);
     }
 
     /** 프로필 조회(getProfile)와 같은 기준으로 정상(ACTIVE) 회원만 돌려줍니다. */
