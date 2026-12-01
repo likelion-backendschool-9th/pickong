@@ -583,6 +583,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `FeedCard` (조합) | feed, users/[username], places/[placeId], explore | `widgets/feed-card` |
 | `SavePlaceButton` | FeedCard, 장소 상세, 컬렉션 상세, 지도, 탐색 | `features/save-place` |
 | `FollowButton` | 프로필, 팔로워 목록, 탐색 크리에이터, 게시물 상세 | `features/follow-user` |
+| `requestBlockChange` · `withBlocked` · `isAlreadyBlockState` (차단 · 해제) | 프로필 ⋯ 메뉴, 설정 차단 목록 | `features/block-user` |
 | `LikeButton` | FeedCard, 게시물 상세 | `features/like-feed` |
 | 장소 검색 | 게시물 작성(장소 태그), 지도, 링크 추출 후보 수정 | `features/place-search` |
 | 영업시간 판정 | 장소 상세, 일정 점검 | `entities/place/businessHours.ts` |
@@ -856,6 +857,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 - 압축: 긴 변 1440px(피드 최대 폭 480px × 고해상도 3배), WebP 0.8. 브라우저가 WebP를 못 만들면(일부 Safari는 PNG를 돌려줌) JPEG 0.82. 1MB를 넘으면 품질을 0.7 → 0.6으로 낮추고, 그래도 넘으면 긴 변을 0.8배씩 줄여 다시 시도합니다(최대 3번). 끝까지 10MB(서버 제한)를 넘으면 올리지 않습니다. 재시도 순서는 `encodeWithinTarget`(저장 함수를 받는 순수 로직)로 테스트합니다.
 - 위치: 채팅 사진(#230)이 두 번째 사용처라 승격했습니다(6장). 발급 · 저장소 PUT · 확인은 `entities/media`(`uploadPhoto(file, purpose)`, 용도 `FEED` · `MESSAGE`), 다시 그리기 · 압축은 도메인이 없는 `shared/lib/image.ts`(크기 계산은 순수 함수)입니다. 여러 장을 순서대로 올리는 `_lib/uploadPhotos.ts`는 게시물 작성에만 있어 페이지 범위에 남깁니다.
+- 보여 주기(#231): 게시물 사진 주소는 백엔드가 만든 1시간 서명 주소(`계정ID.r2.cloudflarestorage.com`, 30분 단위로 같은 주소)입니다. `Photo`는 최적화를 건너뛰어 `next/image`의 호스트 검사를 거치지 않으므로 `next.config.ts`의 `remotePatterns`에는 넣지 않습니다(넣으면 최적화 서버가 아무 R2 계정의 주소든 받아 변환함, #276 리뷰). 최적화를 건너뛰는 기준은 `shared/lib/imageSource.ts`의 `skipsImageOptimization`입니다(기기 사진 · 권한 확인 API(`/api/…`) · 저장소 서명 주소). 업로드 때 이미 줄여서 다시 줄일 필요가 없고, 주소가 바뀔 때마다 Next 서버가 다시 처리하지 않게 하려는 것입니다. 피드는 `staleTime` 30초라 화면에 다시 들어오면 새 주소를 받습니다.
 - 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
 - 진행 상태는 "사진 올리는 중 n/전체"로 보여 줍니다. 일부만 실패하면 성공한 사진의 `mediaId`를 기억해 두고, 다시 누르면 남은 사진만 올립니다(업로드 주소는 한 번만 쓸 수 있음).
 - 브라우저가 읽지 못하는 형식(예: Chrome의 HEIC)은 올리기 전에 안내합니다. HEIC 변환은 후속입니다.
@@ -1145,7 +1147,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | B — 지도·장소·컬렉션 | `map/`, `places/`, `collections/`, `features/save-place`, `features/place-search`, `entities/place`, `entities/collection`, `shared/map` |
 | C — AI 링크 가져오기 | `import/` |
 | D — 일정 | `plans/`, `entities/plan` |
-| E — 공통·인증·프로필 | `(auth)/`, `(main)/_components`, `users/`, `settings/`, `explore/`, `features/follow-user`, `entities/user`, `shared/` |
+| E — 공통·인증·프로필 | `(auth)/`, `(main)/_components`, `users/`, `settings/`, `explore/`, `features/follow-user`, `features/block-user`, `entities/user`, `shared/` |
 
 - 여러 사람이 함께 쓰는 `entities/`, `widgets/`, `features/`, `shared/`는 `CODEOWNERS`로 담당자 리뷰를 필수로 합니다.
 - 계층 간 이동(승격·강등)은 기능 변경과 분리된 PR로 올립니다.
@@ -1190,6 +1192,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages/[conversationId]` | DM 대화방 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (첨부 보내기 미지원) |
 | `/notifications` | 알림 | 로그인 | Server | 3차 |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
+| `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |
 | `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정 · 디바이스 관리 · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
 | `/terms/[type]` | 약관 전문 (`service` · `privacy` · `marketing`) | 공개 | Client | 껍데기 |
@@ -1236,6 +1239,7 @@ interface User {
   followerCount: number;
   followingCount: number;
   isFollowing?: boolean;
+  isBlocked?: boolean;            // 내가 이 회원을 차단했는지 (#179). 상대만 나를 차단했으면 프로필이 404
 }
 
 // entities/place/model.ts

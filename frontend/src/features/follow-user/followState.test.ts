@@ -15,6 +15,7 @@ const user = (over: Partial<User> = {}): User => ({
   followerCount: 3,
   followingCount: 0,
   isFollowing: false,
+  isBlocked: false,
   isMe: false,
   isCreator: false,
   usernameChangeableAt: null,

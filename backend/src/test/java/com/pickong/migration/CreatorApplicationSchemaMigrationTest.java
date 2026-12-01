@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -28,8 +29,8 @@ class CreatorApplicationSchemaMigrationTest {
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
             DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
 
-    private static final String BASE_VERSION = "38";
-    private static final String CREATOR_VERSION = "39";
+    private static final String BASE_VERSION = "39";
+    private static final String CREATOR_VERSION = "44";
     private static final long MISSING_ID = Long.MAX_VALUE;
     private static final OffsetDateTime SUBMITTED_AT = OffsetDateTime.parse("2026-12-01T00:00:00Z");
     private static final OffsetDateTime REVIEWED_AT = SUBMITTED_AT.plusHours(1);
@@ -55,6 +56,12 @@ class CreatorApplicationSchemaMigrationTest {
 
         flyway.validate();
         assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo(CREATOR_VERSION);
+        assertThat(jdbc.queryForList("""
+                SELECT script FROM flyway_schema_history WHERE version IN (?, ?) AND success ORDER BY installed_rank
+                """, String.class, BASE_VERSION, CREATOR_VERSION)).containsExactly(
+                        "V39__recount_feed_count_without_private.sql",
+                        "V44__create_creator_application_tables.sql");
+        assertThat(jdbc.queryForList("SELECT extname FROM pg_extension", String.class)).contains("postgis");
         assertThat(jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = 'public' AND table_name LIKE 'creator%'
@@ -91,24 +98,49 @@ class CreatorApplicationSchemaMigrationTest {
     }
 
     @Test
-    void upgradesV38AndPreservesExistingDataReferencesAndChecksumsWhenRepeated() {
-        flyway().target(BASE_VERSION).load().migrate();
+    void upgradesDevV39AndPreservesExistingDataReferencesAndChecksumsWhenRepeated() {
+        var base = flyway().target(BASE_VERSION).load();
+        base.migrate();
+        base.validate();
+        assertThat(base.info().current().getVersion().getVersion()).isEqualTo(BASE_VERSION);
+        assertThat(jdbc.queryForObject("SELECT to_regclass('public.creator_applications') IS NULL", Boolean.class)).isTrue();
         long user = user("upgrade_member");
+        long bannedUser = insertId("INSERT INTO users (username, status) VALUES ('upgrade_banned', 'BANNED') RETURNING id");
         long admin = admin();
         long audit = insertId("""
                 INSERT INTO admin_action_logs (admin_id, action_type, target_type, target_id, reason)
                 VALUES (?, 'SANCTION_USER', 'USER', ?, 'existing audit') RETURNING id
                 """, admin, user);
+        long sanction = insertId("""
+                INSERT INTO user_sanctions (user_id, type, reason, admin_id)
+                VALUES (?, 'BAN', 'existing sanction', ?) RETURNING id
+                """, bannedUser, admin);
+        long publicFeed = insertId("INSERT INTO feeds (user_id, visibility) VALUES (?, 'PUBLIC') RETURNING id", user);
+        long privateFeed = insertId("INSERT INTO feeds (user_id, visibility) VALUES (?, 'PRIVATE') RETURNING id", user);
+        jdbc.update("UPDATE users SET feed_count = 1 WHERE id = ?", user);
+        long place = insertId("""
+                INSERT INTO places (name, address, category, source_type, location)
+                VALUES ('Existing place', 'Fixture address', 'CAFE', 'SYSTEM',
+                        ST_SetSRID(ST_MakePoint(126.978, 37.5665), 4326)::geography)
+                RETURNING id
+                """);
+        long savedPlace = insertId("""
+                INSERT INTO saved_places (user_id, place_id, source_type, source_feed_id)
+                VALUES (?, ?, 'FEED', ?) RETURNING id
+                """, user, place, publicFeed);
         var beforeUser = row("users", user);
+        var beforeBannedUser = row("users", bannedUser);
         var beforeAdmin = row("admins", admin);
         var beforeAudit = row("admin_action_logs", audit);
+        var beforeSanction = row("user_sanctions", sanction);
+        var beforePublicFeed = row("feeds", publicFeed);
+        var beforePrivateFeed = row("feeds", privateFeed);
+        var beforePlace = row("places", place);
+        var beforeSavedPlace = row("saved_places", savedPlace);
         var beforeChecksums = jdbc.queryForList("""
                 SELECT version, checksum FROM flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank
                 """);
-        var beforeAuditConstraints = jdbc.queryForList("""
-                SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint
-                WHERE conrelid = 'admin_action_logs'::regclass ORDER BY conname
-                """);
+        var beforeConstraints = existingConstraints();
 
         var flyway = flyway().load();
         assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
@@ -117,16 +149,29 @@ class CreatorApplicationSchemaMigrationTest {
         flyway.validate();
         assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo(CREATOR_VERSION);
         assertThat(row("users", user)).isEqualTo(beforeUser);
+        assertThat(row("users", bannedUser)).isEqualTo(beforeBannedUser);
         assertThat(row("admins", admin)).isEqualTo(beforeAdmin);
         assertThat(row("admin_action_logs", audit)).isEqualTo(beforeAudit);
+        assertThat(row("user_sanctions", sanction)).isEqualTo(beforeSanction);
+        assertThat(row("feeds", publicFeed)).isEqualTo(beforePublicFeed);
+        assertThat(row("feeds", privateFeed)).isEqualTo(beforePrivateFeed);
+        assertThat(row("places", place)).isEqualTo(beforePlace);
+        assertThat(row("saved_places", savedPlace)).isEqualTo(beforeSavedPlace);
         assertThat(jdbc.queryForList("""
                 SELECT version, checksum FROM flyway_schema_history
                 WHERE version IS NOT NULL AND version <> ? ORDER BY installed_rank
                 """, CREATOR_VERSION)).isEqualTo(beforeChecksums);
-        assertThat(jdbc.queryForList("""
-                SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint
-                WHERE conrelid = 'admin_action_logs'::regclass ORDER BY conname
-                """)).isEqualTo(beforeAuditConstraints);
+        assertThat(existingConstraints()).isEqualTo(beforeConstraints);
+    }
+
+    private List<Map<String, Object>> existingConstraints() {
+        return jdbc.queryForList("""
+                SELECT conrelid::regclass::text AS table_name, conname, pg_get_constraintdef(oid) AS definition
+                FROM pg_constraint
+                WHERE conrelid IN ('users'::regclass, 'admins'::regclass, 'admin_action_logs'::regclass,
+                                 'user_sanctions'::regclass, 'feeds'::regclass, 'places'::regclass, 'saved_places'::regclass)
+                ORDER BY table_name, conname
+                """);
     }
 
     @Test

@@ -27,6 +27,7 @@ import {
   type VisibilityFilterValue,
 } from "./VisibilityFilter";
 import { pagedFilterView } from "../_lib/pagedFilter";
+import { BlockMenu, UnblockButton } from "./BlockUser";
 import { PlansTab } from "./PlansTab";
 import { VisitMap } from "./VisitMap";
 
@@ -98,7 +99,8 @@ export function ProfileScreen({ username }: { username: string }) {
           />
         </header>
       ) : (
-        <TopBar title={user.username} />
+        // 다른 회원: 오른쪽 ⋯ 메뉴에서 차단하기 · 차단 해제 (#179)
+        <TopBar title={user.username} right={<BlockMenu user={user} />} />
       )}
       <section className="px-5 pt-2">
         <div className="flex items-center gap-4">
@@ -134,6 +136,9 @@ export function ProfileScreen({ username }: { username: string }) {
                 계정 설정
               </Button>
             </div>
+          ) : user.isBlocked ? (
+            // 내가 차단한 회원: 팔로우 · 메시지 대신 [차단 해제]만 (#179)
+            <UnblockButton user={user} />
           ) : (
             <div className="grid grid-cols-2 gap-2">
               <FollowButton user={user} size="md" block />
@@ -152,30 +157,41 @@ export function ProfileScreen({ username }: { username: string }) {
         </div>
       </section>
 
-      <div className="mt-5 flex items-center gap-2 border-b border-line px-5">
-        <Tabs
-          items={tabs}
-          value={tab}
-          onChange={(t) => router.replace(`${pathname}?tab=${t}`, { scroll: false })}
-          className="min-w-0 flex-1"
+      {user.isBlocked ? (
+        // 차단한 회원은 게시물 · 컬렉션 · 방문을 불러오지 않음 (서버도 빈 목록을 줌, #179)
+        <EmptyState
+          className="mt-5 border-t border-line"
+          title="차단한 계정이에요"
+          description="차단을 해제하면 게시물과 컬렉션을 다시 볼 수 있어요."
         />
-        {showFilter && <VisibilityFilter value={vis} onChange={setVis} />}
-        {tab === "visits" && (
-          <Chip
-            className="shrink-0"
-            selected={visitView === "map"}
-            onClick={() => setVisitView(visitView === "map" ? "list" : "map")}
-            icon={visitView === "map" ? <List size={14} /> : <MapIcon size={14} />}
-          >
-            {visitView === "map" ? "기록" : "지도"}
-          </Chip>
-        )}
-      </div>
+      ) : (
+        <>
+          <div className="mt-5 flex items-center gap-2 border-b border-line px-5">
+            <Tabs
+              items={tabs}
+              value={tab}
+              onChange={(t) => router.replace(`${pathname}?tab=${t}`, { scroll: false })}
+              className="min-w-0 flex-1"
+            />
+            {showFilter && <VisibilityFilter value={vis} onChange={setVis} />}
+            {tab === "visits" && (
+              <Chip
+                className="shrink-0"
+                selected={visitView === "map"}
+                onClick={() => setVisitView(visitView === "map" ? "list" : "map")}
+                icon={visitView === "map" ? <List size={14} /> : <MapIcon size={14} />}
+              >
+                {visitView === "map" ? "기록" : "지도"}
+              </Chip>
+            )}
+          </div>
 
-      {tab === "posts" && <PostsTab username={username} isMe={user.isMe} vis={vis} />}
-      {tab === "collections" && <CollectionsTab username={username} isMe={user.isMe} vis={vis} />}
-      {tab === "visits" && (visitView === "map" ? <VisitMap user={user} /> : <VisitList user={user} />)}
-      {tab === "plans" && user.isMe && <PlansTab />}
+          {tab === "posts" && <PostsTab username={username} isMe={user.isMe} vis={vis} />}
+          {tab === "collections" && <CollectionsTab username={username} isMe={user.isMe} vis={vis} />}
+          {tab === "visits" && (visitView === "map" ? <VisitMap user={user} /> : <VisitList user={user} />)}
+          {tab === "plans" && user.isMe && <PlansTab />}
+        </>
+      )}
 
       {user.isMe && (
         <SideSheet open={menuOpen} onClose={() => setMenuOpen(false)} title={`${user.username}님의 계정`}>

@@ -281,7 +281,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/auth/username-availability` | `UserQueryUseCase.isUsernameAvailable` | 경로는 auth지만 데이터는 user. 대소문자 무시, 예약어는 사용 중 |
 | GET | `/me` | `UserQueryUseCase.getMe` | 프론트 UserDto 모양 + `usernameChangeableAt` |
 | PATCH | `/me` | `UserCommandUseCase.updateProfile` | 보낸 항목만 변경 (아이디 · 이름 · 소개 · 활동 지역) |
-| GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserRelationQueryAdapter`가 `follows`를 읽음(6.1, #234). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
+| GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
 | GET | `/users/search` | `UserQueryUseCase.search` | 차단 관계 제외 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
 | GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
@@ -318,7 +318,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - 댓글: 차단 사이인 회원의 최상위 댓글은 답글까지 통째로 빠지고(그 댓글의 답글 목록 API는 404 `COMMENT_NOT_FOUND`), 다른 사람 댓글에 단 답글은 목록 · 답글 수에서 빠짐. 남은 답글이 차단 상대 것뿐인 삭제된 댓글은 자리 표시도 남기지 않음. 관리자는 모두 봄
 >   - 게시물의 `commentCount`는 사람마다 다르게 세지 않음(#233)
 > - 저장 장소 출처(`SourceVisibilitySql`): 차단 사이인 회원의 게시물 · 컬렉션은 출처로 연결하지 않고 refId도 내보내지 않음.
-> - 아직 안 한 것: 프로필 응답의 차단 표시, DM 적용.
+> - 프로필 차단 표시 · 컬렉션 탭 차단은 #278에서 적용(프로필은 `GET /users/{username}` 행, 컬렉션은 `relationOf`로 차단 사이 빈 목록). 차단 목록 화면은 프론트 `/settings/blocks`. 아직 안 한 것: DM 1:1 차단 확인(#256).
 
 ### terms
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -379,7 +379,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 확인(`confirm`)은 그 용도의 버킷에 HEAD로 확인합니다. 비공개 사진은 `url`을 채우지 않습니다(응답 `url: null`). `R2_MESSAGE_BUCKET`이 없으면 `MESSAGE` 발급만 503 `MEDIA_STORAGE_UNAVAILABLE`
 - **연결 확인:** `MediaAttachmentUseCase`의 게시물용 `ensureAttachable`은 `FEED`, 메시지용 `ensureAttachableToMessage`는 `MESSAGE`만 받고 다르면 400 `MEDIA_PURPOSE_MISMATCH`(공개 게시물에 비공개 사진이 붙어 깨지거나, 채팅에 공개 사진이 붙어 주소로 열리는 것을 막음). 소유자 · 상태 확인 순서는 위와 같음
 - **보기:** `MediaDownloadUseCase.privateDownloadUrl(mediaId)`가 그 사진 용도의 버킷 · 유효 시간으로 Presigned GET 주소를 만듭니다(채팅 10분, `pickong.media.r2.message.download-url-ttl`). R2를 부르지 않고 서명만 계산합니다. **볼 권한은 부르는 모듈이 먼저 확인합니다**(채팅은 conversation이 참여자 · 메시지 볼 수 있는지 확인 후). media는 권한을 모릅니다
-- 피드 사진을 비공개로 옮길 때(#231): `FEED`의 공개 여부를 비공개로 바꾸고, 게시물 버킷의 공개 주소를 끄고, 게시물을 볼 수 있는지 확인하는 사진 열기 API를 feed에 더합니다. 버킷과 서명 시간(1시간)은 이미 용도별이라 저장소 코드는 바꾸지 않습니다. 이미 올라간 사진의 공개 주소(`url`)를 어떻게 할지는 따로 정합니다
+- 피드 사진 서명 주소(#231): 게시물 응답(`FeedViewService`)은 `storage_key`를 읽어 `MediaDownloadUseCase.feedPhotoUrls`로 한 번에 서명합니다(서명 시각을 30분 단위로 맞춰 같은 30분 안에는 같은 주소 → 브라우저 캐시, 1시간 유효. S3Presigner는 항상 지금 시각이라 서명기에 시각을 넘기는 `ObjectStoragePort.createDownloadUrl(용도, key, 서명 시각)`을 씀). 서명 주소는 공개 버킷에서도 열려 지금 바로 씁니다. **게시물 버킷의 공개 주소를 끄기 전에 남은 일:** ① `FEED`의 공개 여부를 비공개로(새 사진은 공개 주소를 저장하지 않음) ② 채팅 게시물 카드 사진(`ConversationQueryAdapter`의 `mf.url`)도 서명 ③ 같은 버킷의 관리자 장소 사진(`admin-places/`, 공개 주소 저장)을 다른 공개 버킷으로 옮김. 세 가지와 버킷 끄기는 배포(#174) 때 함께 합니다
 
 ### place
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
@@ -393,11 +393,11 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PUT | `/me/pin-colors` | `PinColorUseCase.update` | 구현됨. 보낸 쪽(`saved` · `system`)만 바꾸고 전체 설정을 돌려줌. 잘못된 값은 400 `INVALID_PIN_COLORS` |
 | GET | `/places?bbox=&category=&cluster=` | `PlaceQueryUseCase.findMap` / `findInBounds` | 구현됨. `places` 행만. bbox(서경,남위,동경,북위)는 필수이고, 없으면 400. 대기 · 반려 제보는 없음. 응답은 `{ places, clusters }`. 아래 '지도 장소 묶기' 참고 |
 | POST | `/places` | `PlaceCommandUseCase.createCustomPlace` | 이후 설계. 컨트롤러 없음. 제보 접수가 아님 |
-| GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.get` | 구현됨. 로그인한 회원에게 활성 PUBLIC 장소, 사진·영업시간과 본인 저장 여부 제공 |
+| GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.get` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 PUBLIC 장소의 사진 · 영업시간만 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
 | GET | `/places/search` | `PlaceSearchUseCase.search` | 이후 설계. 클래스 없음 |
 
-**지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 `SYSTEM`이 아닌 장소만 묶고, `SYSTEM` 장소는 기본 줌(15) 이상에서만 `cluster=false&system=true`로 따로 조회합니다). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy`. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
+**지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 단, `system=true`(SYSTEM 장소)는 개수와 관계없이 **항상 격자로** 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고, 한 칸에 한 곳뿐이면 장소로 돌려줍니다(#255). 내 지도는 이 묶음을 GL 줌 12~16에서 쓰고, 17 이상에서는 묶지 않은 목록(`cluster=false`)을 씁니다. 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 `SYSTEM`이 아닌 장소만 묶고, `SYSTEM` 장소는 기본 줌(15) 이상에서만 `cluster=false&system=true`로 따로 조회합니다). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy`. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
@@ -409,6 +409,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - PUT에서 보낸 쪽은 키를 모두 채워야 합니다. 둘 다 없거나, 키가 빠지거나, 모르는 키 · 색이 있으면 400 `INVALID_PIN_COLORS`입니다. 두 카테고리가 같은 색이어도 됩니다. 두 쪽을 모두 검증한 뒤 **보낸 쪽 테이블만** 저장합니다(저장 핀만 바꿔도 카테고리 기본 색이 회원 행으로 굳지 않음).
 - 저장은 항목마다 upsert하므로 같은 회원의 동시 요청도 기본 키 충돌이 없습니다. 팔레트 값은 코드(`SavedPinColor` · `SystemPinColor`)와 DB `CHECK`가 함께 막습니다. DB에 남은 모르는 색은 오류로 보지 않고 기본 색으로 읽습니다.
 - 방문 상태는 savedplace의 개념이지만, place 도메인이 다른 모듈의 domain을 쓰지 않도록 핀 색 설정의 키(`SavedPinTarget`)로 따로 둡니다(6.1).
+- 회원이 탈퇴해 익명화되면 `PinColorWithdrawalListener`가 `UserWithdrawnEvent`(user)를 같은 트랜잭션에서 받아 그 회원의 핀 색 설정 두 테이블을 지웁니다(#260). 실패하면 익명화도 되돌아가고, 이미 지웠으면 아무것도 하지 않습니다.
 
 제보 상태 전이는 대기 → 승인 또는 대기 → 반려만입니다. 승인하면 `places` 행을 만들고 `place_submissions.place_id`를 같은 트랜잭션에서 연결합니다. 반려는 사유 · 심사자 · 처리 시각만 남기고 장소는 만들지 않습니다. 이미 처리한 제보의 재심사는 409입니다. 관리자 API는 비로그인 401, 회원 403입니다. 제보 흐름에서 `admin_action_logs` 기록은 만들지 않았고, 심사자 id는 제보 행의 `reviewer_admin_id`에 남습니다. 승인된 장소에는 `visibility` · `owner_id`를 두지 않습니다. 이 두 컬럼의 일반 규칙은 8.3에 그대로 열려 있습니다.
 
@@ -434,7 +435,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 이슈 #165의 `place_outs_exception` 요구는 `place_hours_exceptions`가 충족합니다. dev의 V1~V28 다음에 영업시간 V29, 관리자 미디어 V30, 사진 조회용 일반 부분 인덱스 V31을 적용합니다. V30은 V28의 사진 용도 컬럼을 재사용합니다. V31은 `image_media_id IS NOT NULL`인 장소를 인덱싱해 소프트 삭제 장소의 사진 점유도 보존합니다. 예전 관리자 V22·V23 적용 환경은 DBA가 전환을 검증하기 전까지 배포를 보류합니다.
 
-회원 지도 `GET /places`는 같은 활성 PUBLIC 장소 마스터를 읽으므로 새 UUID, 기본 정보와 좌표 변경, 소프트 삭제를 다음 조회에 반영합니다. `PublicPlaceDetailService`가 같은 장소 상세 읽기를 재사용하고 `SavedPlaceQueryUseCase`를 통해 실제 저장 여부를 스냅샷에서 조회합니다. 영업 중 계산과 당일 예외가 익일 영업에 미치는 영향은 별도 계약으로 확정합니다.
+회원 지도 `GET /places`는 같은 활성 PUBLIC 장소 마스터를 읽으므로 새 UUID, 기본 정보와 좌표 변경, 소프트 삭제를 다음 조회에 반영합니다. 회원 상세 `GET /places/{placeId}`는 savedplace의 `MemberPlaceDetailService`가 place의 `PublicPlaceDetailUseCase`(같은 장소 상세 읽기 재사용)와 본인 저장 조회(`SavedPlaceQueryPort`)를 한 스냅샷에서 묶습니다(savedplace → place, 6.2). 영업 중 계산과 당일 예외가 익일 영업에 미치는 영향은 별도 계약으로 확정합니다.
 
 
 ### route
@@ -448,6 +449,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 메서드 | 경로 | 입력 포트 · 메서드 | 상태 |
 | --- | --- | --- | --- |
 | GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨 |
+| GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`. 비인증 401, 잘못된 UUID 400, 미존재 · PRIVATE · 소프트 삭제 404(`MemberPlaceDetailControllerIntegrationTest`, #149) |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
 | POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현됨 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
 | PATCH | `/saved-places` | `SavedPlaceCommandUseCase.update` | 구현됨 (#145). 방문 상태 · 메모 |
@@ -579,7 +581,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 게시물 `id`는 경로가 아직 숫자 id를 받아서 숫자 id의 문자열입니다. `public_id`로 바꾸는 작업은 #200입니다.
 - 댓글 응답은 프론트 `CommentDto` 모양입니다(#207). 목록 · 대댓글 · 작성 · 수정 응답에 `author`(게시물 응답과 같은 작성자 요약)와 `postId`를 담고, 내부 순번 `userId`는 내보내지 않습니다. 작성자는 `CommentViewUseCase`가 `FeedViewQueryPort.findAuthors`로 한 번에 조회합니다.
 - 최상위 댓글 목록은 `sort`로 정렬을 고릅니다(#225): `oldest`(기본, `id ASC`, 다음 페이지 = `id > cursor`) · `newest`(`id DESC`, `id < cursor`). 그 밖의 값은 400 `INVALID_COMMENT_SORT`. 답글은 항상 오래된순입니다. 정렬만 다르고 조건이 같아 비용 차이가 없습니다.
-- 화면 숫자(#184): 프로필 "게시물 N"(`users.feed_count`)은 user 모듈 숫자라 feed가 게시물 작성 · 본인 삭제 때 `UserCounterUseCase`로 +1 · -1을 요청합니다(feed → user, 6.2). 삭제되지 않은 게시물을 공개 범위 · 숨김과 상관없이 셉니다. V26이 그동안 틀어진 값을 한 번 맞췄습니다. 피드 카드 "댓글 N개"(`commentCount`)는 게시물과 같은 feed 모듈이라 `FeedViewQueryAdapter`가 보여 줄 때 셉니다(삭제 · 숨김 제외, 답글 포함, 페이지마다 `GROUP BY` 한 번). `feeds.comment_count` 컬럼은 쓰지 않습니다. `comments`에는 V27에서 `(feed_id, id)` · `(parent_id, id)` 인덱스를 추가했습니다.
+- 화면 숫자(#184): 프로필 "게시물 N"(`users.feed_count`)은 user 모듈 숫자라 feed가 게시물 작성 · 본인 삭제 · 공개 범위 변경 때 `UserCounterUseCase`로 +1 · -1을 요청합니다(feed → user, 6.2). 삭제되지 않은 게시물 중 **나만 보기(PRIVATE)를 뺀 것**을 셉니다(#233, 다른 사람에게 비공개 글 수가 드러나지 않게). 셀지는 `Feed.countsInProfile()`이 정하고, 공개 범위를 나만 보기 ↔ 그 밖으로 바꾸면 수정 때 -1 · +1 합니다. 관리자 숨김은 지금처럼 셉니다(추후 논의). V26 · V39가 그동안 틀어진 값을 한 번 맞췄습니다. 피드 카드 "댓글 N개"(`commentCount`)는 게시물과 같은 feed 모듈이라 `FeedViewQueryAdapter`가 보여 줄 때 셉니다(삭제 · 숨김 제외, 답글 포함, 페이지마다 `GROUP BY` 한 번). `feeds.comment_count` 컬럼은 쓰지 않습니다. `comments`에는 V27에서 `(feed_id, id)` · `(parent_id, id)` 인덱스를 추가했습니다.
 
 ### collection
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
@@ -591,7 +593,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PUT · DELETE | `/collections/{collectionId}/items/{itemId}` | `CollectionCommandUseCase.updateItem / removeItem` | 수정할 컬럼 없음 (8.1 #6) |
 | PUT | `/collections/{collectionId}/items/reorder` | `CollectionCommandUseCase.reorderItems` | |
 | GET | `/collections/{collectionId}/versions`, `/{versionNo}` | `CollectionQueryUseCase.versions / version` | 소유자 전용(제안) |
-| GET | `/users/{username}/collections` | `CollectionQueryUseCase.collectionsOf` | 구현됨. 프론트 `CollectionDto` 배열, 최신순. 본인은 모든 공개 범위, 다른 회원은 `Visibility.allows`가 허용하는 것만(`follows` 마이그레이션 전까지 PUBLIC만). 삭제 · 관리자 숨김은 본인에게도 숨김. 표지가 없으면 보는 사람이 볼 수 있는 첫 장소 사진. 소유자는 프로필과 같은 기준(ACTIVE만, 그 외 404 `USER_NOT_FOUND`), 로그인 필요(이유는 `/users/{username}`과 같음). `isPurchased`는 구매 테이블 전까지 false, `isLocked` = 유료 · 남의 것 · 미구매 |
+| GET | `/users/{username}/collections` | `CollectionQueryUseCase.collectionsOf` | 구현됨. 프론트 `CollectionDto` 배열, 최신순. 본인은 모든 공개 범위, 다른 회원은 `RelationQueryUseCase.relationOf`로 구한 관계에서 `Visibility.allows`가 허용하는 것만(팔로워는 PUBLIC · FOLLOWERS, 그 외 PUBLIC). 차단 사이(양방향)면 `BLOCKED`라 오류 없이 빈 목록(프로필 게시물 탭과 같음, #179). 삭제 · 관리자 숨김은 본인에게도 숨김. 표지가 없으면 보는 사람이 볼 수 있는 첫 장소 사진. 소유자는 프로필과 같은 기준(ACTIVE만, 그 외 404 `USER_NOT_FOUND`), 로그인 필요(이유는 `/users/{username}`과 같음). `isPurchased`는 구매 테이블 전까지 false, `isLocked` = 유료 · 남의 것 · 미구매 |
 | GET | `/me/purchases`, `/me/purchases/{purchaseId}` | `PurchaseQueryUseCase.myPurchases / getPurchase` | |
 | GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.openSnapshot` | 첫 열람 기록 (5.2.5) |
 | POST | `/purchases/{purchaseId}/refunds` | `PurchaseRefundUseCase.requestRefund` | 판정 후 payment 호출 |
@@ -1729,7 +1731,7 @@ conversation ──▶ user, social, media, place, feed
 feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place
 route        ──▶ place
-place        ──▶ media, admin     (공개 권한·감사 UseCase)
+place        ──▶ media, admin, user   (공개 권한·감사 UseCase, 탈퇴 이벤트 구독: 핀 색 설정 정리)
 media        ──▶ admin           (공개 권한 UseCase)
 social       ──▶ user
 auth         ──▶ user, terms

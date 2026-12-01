@@ -15,6 +15,7 @@ const BASE_AUTHOR: User = {
   followerCount: 0,
   followingCount: 0,
   isFollowing: false,
+  isBlocked: false,
   isMe: false,
   isCreator: false,
   usernameChangeableAt: null,

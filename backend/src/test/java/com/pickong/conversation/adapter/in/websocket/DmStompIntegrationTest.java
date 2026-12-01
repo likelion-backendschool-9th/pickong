@@ -26,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
@@ -85,7 +86,15 @@ class DmStompIntegrationTest {
     void tearDown() {
         sessions.forEach(s -> {
             if (s.isConnected()) {
-                s.disconnect();
+                try {
+                    s.disconnect();
+                } catch (MessageDeliveryException ex) {
+                    // The server can close the socket between isConnected() and the DISCONNECT send.
+                    if (!(ex.getCause() instanceof IllegalStateException closed)
+                            || !isClosedSocket(closed.getMessage())) {
+                        throw ex;
+                    }
+                }
             }
         });
         client.stop();
@@ -100,6 +109,12 @@ class DmStompIntegrationTest {
             jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         });
+    }
+
+    private static boolean isClosedSocket(String message) {
+        return message != null && (message.equals("Message will not be sent because the WebSocket session has been closed")
+                || (message.startsWith("The WebSocket session [")
+                && message.endsWith("has been closed and no method (apart from close()) may be called on a closed session")));
     }
 
     @Test

@@ -595,9 +595,10 @@ function createMarkerElement(
     const d = placeDiameter(selected);
     // 지도 SDK 스타일에 덮이지 않도록 배경을 인라인으로 칠합니다. 토큰이 없으면 흐린 회색
     const bg = m.appearance ? colorOf(m.appearance.colorToken) : inkFaint;
+    const radius = m.appearance?.shape === "square" ? "7px" : "9999px";
     circle.style.cssText = [
-      "display:flex;align-items:center;justify-content:center;",
-      `width:${d}px;height:${d}px;border-radius:9999px;border:2px solid #fff;`,
+      "position:relative;display:flex;align-items:center;justify-content:center;",
+      `width:${d}px;height:${d}px;border-radius:${radius};border:2px solid #fff;`,
       `background:${bg};color:#fff;`,
       `box-shadow:${selected ? "0 2px 8px rgba(0,0,0,0.35)" : "0 1px 3px rgba(0,0,0,0.3)"};`,
     ].join("");
@@ -608,6 +609,13 @@ function createMarkerElement(
       icon.setAttribute("width", iconSize);
       icon.setAttribute("height", iconSize);
       circle.appendChild(icon);
+    }
+    // 오른쪽 위 작은 배지 (예: 건물 안 장소 수)
+    if (m.label) {
+      const badge = document.createElement("span");
+      badge.textContent = m.label;
+      badge.style.cssText = `position:absolute;top:-7px;right:-9px;min-width:16px;height:16px;padding:0 4px;border-radius:9999px;border:1.5px solid ${bg};background:#fff;color:${ink};font-size:10px;font-weight:700;line-height:13px;text-align:center;box-sizing:border-box;`;
+      circle.appendChild(badge);
     }
     wrap.appendChild(circle);
     if (m.title && showTitle) wrap.appendChild(titleEl(m.title, ink));

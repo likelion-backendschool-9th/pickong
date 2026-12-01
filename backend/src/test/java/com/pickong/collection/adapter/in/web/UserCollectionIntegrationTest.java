@@ -86,7 +86,7 @@ class UserCollectionIntegrationTest {
     }
 
     @Test
-    @DisplayName("다른 회원: 전체 공개만 (팔로우 테이블이 없어 팔로워 공개도 숨김), isMine=false, 이름이 없으면 nickname은 아이디")
+    @DisplayName("다른 회원: 팔로우하지 않으면 전체 공개만, isMine=false, 이름이 없으면 nickname은 아이디")
     void othersSeePublicOnly() throws Exception {
         insertCollection(other, "공개", "PUBLIC", "2026-11-01T00:00:00Z");
         insertCollection(other, "팔로워", "FOLLOWERS", "2026-11-02T00:00:00Z");
@@ -97,6 +97,35 @@ class UserCollectionIntegrationTest {
                 .andExpect(jsonPath("$[*].title", contains("공개")))
                 .andExpect(jsonPath("$[0].isMine").value(false))
                 .andExpect(jsonPath("$[0].owner.nickname").value(otherName));
+    }
+
+    @Test
+    @DisplayName("팔로워: 전체 공개 · 팔로워 공개까지 보이고 비공개는 숨김 (#179)")
+    void followerSeesFollowersCollections() throws Exception {
+        insertCollection(other, "공개", "PUBLIC", "2026-11-01T00:00:00Z");
+        insertCollection(other, "팔로워", "FOLLOWERS", "2026-11-02T00:00:00Z");
+        insertCollection(other, "비공개", "PRIVATE", "2026-11-03T00:00:00Z");
+        jdbc.update("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", me, other);
+
+        list(me, otherName)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].title", contains("팔로워", "공개")));
+    }
+
+    @Test
+    @DisplayName("차단 사이: 누가 차단했든 오류 없이 빈 목록 (프로필 게시물 탭과 같음), 해제하면 다시 보임 (#179)")
+    void blockedSeesNothing() throws Exception {
+        insertCollection(other, "공개", "PUBLIC", "2026-11-01T00:00:00Z");
+        insertCollection(me, "내 공개", "PUBLIC", "2026-11-01T00:00:00Z");
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, other);
+
+        list(me, otherName).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+        list(other, myName).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+        // 본인 것은 차단과 상관없이 보임
+        list(me, myName).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(1)));
+
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", me, other);
+        list(me, otherName).andExpect(status().isOk()).andExpect(jsonPath("$[*].title", contains("공개")));
     }
 
     @Test

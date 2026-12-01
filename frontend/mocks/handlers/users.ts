@@ -4,6 +4,7 @@ import {
   db,
   findPlace,
   findUserByName,
+  isBlocking,
   isFollowing,
   ME_ID,
   placeDto,
@@ -242,6 +243,56 @@ export const userRoutes: Route[] = [
       // 백엔드와 같은 계약: 팔로우하지 않았으면 404, 성공 204 본문 없음
       if (!isFollowing(ME_ID, user.id)) throw new HttpError(404, "FOLLOW_NOT_FOUND", "팔로우 관계를 찾을 수 없습니다");
       db.follows = db.follows.filter(([a, b]) => !(a === ME_ID && b === user.id));
+      return undefined;
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/me/blocks",
+    handler: ({ query }) => {
+      // 백엔드와 같은 계약 (#179): 최근 차단순 커서 페이지 { users, nextCursor, hasNext }, limit 1~50 필수
+      const limit = Number(query.get("limit"));
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        throw new HttpError(400, "INVALID_INPUT", "limit은 1 이상 50 이하여야 합니다");
+      }
+      // cursor는 차단 기록의 위치(1부터, 오래된 순). 최근 차단이 앞에 오도록 뒤에서부터 읽음
+      const mine = db.blocks.map((b, i) => ({ blocked: b[1], cursor: i + 1 })).filter((_, i) => db.blocks[i][0] === ME_ID).reverse();
+      const before = query.get("cursor") ? Number(query.get("cursor")) : Infinity;
+      const rows = mine.filter((r) => r.cursor < before);
+      const page = rows.slice(0, limit);
+      const hasNext = rows.length > limit;
+      return {
+        users: page.map((r) => {
+          const u = db.users.find((x) => x.id === r.blocked)!;
+          // mock은 차단 시각을 저장하지 않아 지금 시각으로 보냄
+          return { id: u.id, username: u.username, nickname: u.nickname, profileImageUrl: u.profileImageUrl, blockedAt: new Date().toISOString() };
+        }),
+        nextCursor: hasNext ? page[page.length - 1].cursor : null,
+        hasNext,
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/users/:username/block",
+    handler: ({ params }) => {
+      const user = userOr404(params.username);
+      // 백엔드와 같은 계약 (#179): 자기 자신 400, 이미 차단 409, 성공 201 본문 없음. 서로의 팔로우를 끊음
+      if (user.id === ME_ID) throw new HttpError(400, "CANNOT_BLOCK_SELF", "자기 자신은 차단할 수 없습니다");
+      if (isBlocking(ME_ID, user.id)) throw new HttpError(409, "ALREADY_BLOCKED", "이미 차단된 회원입니다");
+      db.blocks.push([ME_ID, user.id]);
+      db.follows = db.follows.filter(([a, b]) => !((a === ME_ID && b === user.id) || (a === user.id && b === ME_ID)));
+      return new RawResponse(201, {});
+    },
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/users/:username/block",
+    handler: ({ params }) => {
+      const user = userOr404(params.username);
+      // 백엔드와 같은 계약: 내가 차단하지 않았으면 404, 성공 204 본문 없음. 끊긴 팔로우는 되살리지 않음
+      if (!isBlocking(ME_ID, user.id)) throw new HttpError(404, "BLOCK_NOT_FOUND", "차단 관계를 찾을 수 없습니다");
+      db.blocks = db.blocks.filter(([a, b]) => !(a === ME_ID && b === user.id));
       return undefined;
     },
   },

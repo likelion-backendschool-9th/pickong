@@ -96,6 +96,13 @@ describe("diffMarkers", () => {
     expect(diff(before, planMarkers([colored("a", "--rose"), colored("b", "--lime")], null))).toEqual({ remove: ["a"], add: ["a"] });
   });
 
+  it("모양(원 · 사각형)이나 배지가 바뀐 마커를 다시 그린다", () => {
+    const square = (id: string, label?: string): MapMarker => ({ ...place(id), label, appearance: { colorToken: "--c", icon: Coffee, shape: "square" } });
+    const before = planMarkers([place("a"), square("b", "3")], null);
+    expect(diff(before, planMarkers([square("a"), square("b", "3")], null))).toEqual({ remove: ["a"], add: ["a"] });
+    expect(diff(before, planMarkers([place("a"), square("b", "4")], null))).toEqual({ remove: ["b"], add: ["b"] });
+  });
+
   it("아이콘 식별자는 아이콘 이름이고, 아이콘이 없으면 null", () => {
     expect(markerIconKey(place("a"))).toBe("Coffee");
     expect(markerIconKey(poi("a"))).toBeNull();
