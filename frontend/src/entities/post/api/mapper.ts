@@ -31,6 +31,7 @@ export const toComment = (dto: CommentDto): PostComment => ({
   author: toPostAuthor(dto.author),
   content: dto.content,
   deleted: dto.deleted,
+  replyCount: dto.replyCount ?? 0,
   createdAt: dto.createdAt,
 });
 

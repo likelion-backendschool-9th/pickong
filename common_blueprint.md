@@ -55,7 +55,7 @@ pickong/
 | 프론트엔드 | Next.js 16 (App Router) · React · TypeScript strict · Tailwind CSS · TanStack Query | [frontend_blueprint.md](frontend_blueprint.md) 0장 |
 | 백엔드 | Spring Boot (버전 확정 필요) · Java 21 · Gradle 9.8 · 모듈러 모놀리스 + 헥사고날 | [backend_blueprint.md](backend_blueprint.md) 0장 · 8.7 |
 | DB | PostgreSQL + PostGIS (`GEOGRAPHY(Point, 4326)`, GiST 인덱스) | |
-| 파일 저장소 | Cloudflare R2 (S3 호환, Presigned URL 업로드) | |
+| 파일 저장소 | Supabase Storage (S3 호환 API, Presigned URL 업로드 · 서명 GET) | 나중에 AWS S3로 이전(설정값만 바꿈). 버킷: `public-images`(공개) · `feed-images` · `dm-images`(비공개) |
 | 실시간 | WebSocket + STOMP, 서버 간 전달은 Redis Pub/Sub | DM · 그룹 채팅. 계약은 5.9, 서버 구조는 [backend_blueprint.md](backend_blueprint.md) 5.4 |
 | 지도 · 장소 | Kakao Maps JS SDK (프론트), Kakao 로컬 API (백엔드 프록시) | REST 키는 백엔드에만 둠 |
 | 소셜 로그인 | 카카오 · Google OAuth2 (Spring Security) | 이메일 · 아이디 + 비밀번호 로그인과 일반 회원가입은 지원하지 않음 |
@@ -193,7 +193,7 @@ pickong/
 - `AdminUser`는 `{id, username, nickname, profileImageUrl, isCreator, reportCount, postCount, status, sanction, sanctions}`입니다. `isCreator`는 기반 조회 구현 전까지 null(확인 불가)이며 신고 수·게시물 수는 실제 조회값입니다. 탈퇴 상태를 숨기거나 ACTIVE로 바꾸지 않습니다.
 - `Sanction`은 `{id, type, reason, startedAt, until}`입니다. `type`은 `WARNING · SUSPEND_7 · SUSPEND_30 · BAN`, 기간 정지 외 `until`은 null입니다. `sanctions`는 현재 유효한 모든 제재, `sanction`은 이용 제한 우선·없으면 최신 경고입니다. REPORTED는 처리 상태와 무관한 신고 이력, SANCTIONED는 경고를 포함한 유효한 제재 기준입니다.
 - `AdminContent`는 `{id, type:"POST", title, author, imageUrl, visibility, price, hidden, reportCount, createdAt, link}`입니다. `author`는 `AdminUserSummary` 또는 null입니다. 현재 `imageUrl`, `price`, `link`는 null이며 미구현 상세 경로를 만들지 않습니다. 삭제 게시물은 제외하고 숨김·모든 공개 범위를 포함하며, 생성 시각·동률 시 내부 ID 내림차순입니다. 검색은 제목 첫 줄·작성자 닉네임 기준입니다.
-- 내부 사용자·제재·신고 ID는 JSON 문자열이고 경로에서는 양의 BIGINT입니다. 관리자 게시물 ID는 `feeds.public_id`의 UUID 문자열입니다. 기존 회원용 게시물 Long API와의 통합은 후속 협의 사항입니다.
+- 내부 사용자·제재·신고 ID는 JSON 문자열이고 경로에서는 양의 BIGINT입니다. **게시물 ID는 회원용 · 관리자 모두 `feeds.public_id`의 UUID 문자열입니다(#200).** 게시물 경로(`/feeds/{id}` 및 하위 좋아요 · 북마크 · 댓글), 게시물 응답 `id`, 피드 지도 `postIds`, 댓글 응답 `postId`, DM 게시물 첨부 `postId` · 카드 `id`, 신고 `targetId`(게시물)가 모두 이 값입니다. 형식이 틀리거나 없는 게시물은 404 `FEED_NOT_FOUND`(DM은 `POST_NOT_FOUND`, 신고는 `REPORT_TARGET_NOT_FOUND`)입니다. 게시물 목록(추천 · 팔로잉 · 프로필)의 `nextCursor`는 알아보기 어려운 문자열(작성 시각 + 공개 id)이라 다음 요청의 `cursor`로 그대로 보내고, 형식이 틀리면 400 `INVALID_CURSOR`입니다. 댓글 ID는 숫자 문자열로 둡니다. 댓글 경로는 항상 게시물 공개 id 아래(`/feeds/{id}/comments/{commentId}`)이고 소속 · 열람 권한을 확인해서, 번호를 바꿔 넣어도 다른 댓글을 볼 수 없기 때문입니다(#303에서 결정).
 - 제재·숨김 사유는 공백 불가, 해제·복구 사유는 선택입니다. 모두 최대 200 Unicode 코드 포인트이며 원래 제재 사유는 해제 시 변경하지 않습니다. 추가 기간 정지·이미 끝난 제재 재해제·이미 처리한 신고 재처리는 409입니다. 삭제된 콘텐츠의 숨김·복구는 404입니다. 이미 같은 숨김 상태이면 멱등 처리하고 실제 상태 변경만 로그에 남깁니다.
 - 주요 오류는 기존 `{status, code, message}`를 유지합니다. `ACTIVE_SANCTION_EXISTS`, `SANCTION_ALREADY_ENDED`, `SANCTION_ALREADY_EXPIRED`, `DUPLICATE_SANCTION_SOURCE`, `ALREADY_RESOLVED`는 409, `SANCTION_NOT_FOUND`, `FEED_NOT_FOUND`, `REPORT_NOT_FOUND`는 404입니다. 상세 코드는 각 모듈의 `ErrorCode`를 기준으로 합니다.
 - `/admin/**`는 ACTIVE 관리자와 `ROLE_ADMIN`이 필요합니다. 인증 없는 조회는 401, 일반 회원은 403입니다. 쓰기는 기존 CSRF가 먼저 검사되므로 CSRF가 없거나 틀리면 403 `INVALID_CSRF_TOKEN`입니다. 관리자 ID·원인 신고 ID는 클라이언트가 지정하지 않습니다.
@@ -262,7 +262,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 ### 5.10 채팅 사진 (비공개 사진 · 서명된 주소, #230)
 
-채팅 사진은 대화방 참여자만 봐야 해서 **공개 주소가 없는 저장소**에 두고, 볼 때마다 몇 분짜리 서명된 주소(Presigned GET)로 엽니다. 피드 사진은 지금처럼 공개 저장소입니다.
+채팅 사진은 대화방 참여자만 봐야 해서 **공개 주소가 없는 저장소**에 두고, 볼 때마다 몇 분짜리 서명된 주소(Presigned GET)로 엽니다. 게시물 사진도 비공개 저장소이고(#231), 게시물 응답의 `photos[].url`은 1시간 서명 주소(30분 단위로 같은 주소)입니다. 공개 저장소에는 관리자 장소 사진만 둡니다.
 
 **올리기:** 피드와 같은 흐름에 용도만 더합니다.
 
@@ -270,7 +270,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | --- | --- | --- |
 | 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
-| 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`MESSAGE`는 `url`이 null**(공개 주소 없음) |
+| 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`FEED` · `MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
 | 삭제 (게시물 사진만, #172) | `DELETE /media/{mediaId}` | 204. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진이 아님 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있음 409 `MEDIA_IN_USE` |
 
@@ -312,9 +312,9 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 `mediaId`는 `1`~`9223372036854775807` 범위의 양의 Java `Long`을 나타내는 십진 문자열입니다. 선행 0·부호·공백이 있는 문자열과 JSON 숫자는 거부합니다. JavaScript에서는 `Number`로 변환하지 않습니다. Mock은 `bigint` 카운터로 ID를 순서대로 할당해 문자열로 반환합니다. 장소의 공개 UUID 및 Mock 이미지 GET에 쓰이는 UUID는 각각 별도 식별자입니다.
 
-발급은 JPEG·PNG·WebP의 MIME을 정규화하며 크기는 1바이트~10 MiB입니다. Spring은 기본 5분의 R2 서명 URL을, Mock은 5분의 동일 출처 토큰 URL을 발급합니다. PUT은 관리자 세션 쿠키를 생략하고 발급 응답의 `Content-Type`과 `If-None-Match: *`로 원본 바이트를 보냅니다. R2는 서명에 `Content-Length`도 포함하며 브라우저가 전송 길이를 처리합니다. 조건부 저장으로 이미 저장된 객체의 덮어쓰기를 막고 중복 PUT에 412를 반환합니다. PUT 유효기간 안에 저장된 파일은 기간이 지난 뒤에도 확인할 수 있습니다.
+발급은 JPEG·PNG·WebP의 MIME을 정규화하며 크기는 1바이트~10 MiB입니다. Spring은 기본 5분의 저장소(Supabase Storage S3 API) 서명 URL을, Mock은 5분의 동일 출처 토큰 URL을 발급합니다. PUT은 관리자 세션 쿠키를 생략하고 발급 응답의 `Content-Type`과 `If-None-Match: *`로 발급 때 알린 바이트를 보냅니다. 프론트는 원본을 압축(긴 변 1440px, WebP 또는 JPEG, 1MB 목표)한 뒤 그 형식·크기로 발급받습니다(저장소 버킷 최대 1MB). Spring 서명에는 `Content-Length`도 포함하며 브라우저가 전송 길이를 처리합니다. 조건부 저장으로 이미 저장된 객체의 덮어쓰기를 막고 중복 PUT에 412를 반환합니다(AWS S3 · Mock). Supabase Storage는 이 조건을 무시해 서명 유효 시간 안의 같은 크기 · 종류 PUT을 덮어씁니다. 버킷 최대 크기를 넘는 PUT은 413입니다. PUT 유효기간 안에 저장된 파일은 기간이 지난 뒤에도 확인할 수 있습니다.
 
-발급 상태는 `PENDING`입니다. 확인 시 객체가 없으면 `PENDING`을 유지합니다. 저장된 객체가 크기·MIME·컨테이너 검사에 통과하면 `UPLOADED`로 확정하고, 일치하지 않으면 `FAILED`로 전환합니다. 성공한 확인을 반복하면 같은 미디어 정보를 반환합니다. Spring은 R2 객체 메타데이터와 필요한 범위의 바이트를 읽고, Mock은 저장된 버퍼를 검사합니다. 검증 범위는 파일의 메타데이터와 필요한 컨테이너 구조까지입니다.
+발급 상태는 `PENDING`입니다. 확인 시 객체가 없으면 `PENDING`을 유지합니다. 저장된 객체가 크기·MIME·컨테이너 검사에 통과하면 `UPLOADED`로 확정하고, 일치하지 않으면 `FAILED`로 전환합니다. 성공한 확인을 반복하면 같은 미디어 정보를 반환합니다. Spring은 저장소 객체 메타데이터와 필요한 범위의 바이트를 읽고, Mock은 저장된 버퍼를 검사합니다. 검증 범위는 파일의 메타데이터와 필요한 컨테이너 구조까지입니다.
 
 **장소 사진 연결**
 
@@ -342,9 +342,9 @@ Spring은 장소 쓰기 본문에서 `imageUrl`을 거부합니다. Mock은 구�
 | 404 · 409 | `PLACE_NOT_FOUND` · `PLACE_NOT_MANAGEABLE` | 각각 조회 범위 밖의 장소, 관리할 수 없는 비-SYSTEM 장소 |
 | 503 | `MEDIA_STORAGE_UNAVAILABLE` | Spring의 저장소 장애 또는 Mock의 ID 할당 한도 초과 |
 
-Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입니다. PUT 오류는 목적지별로 다릅니다. Mock PUT은 토큰·만료·헤더 조건 위반에 403, 중복 저장에 412를 반환하며 두 경우 모두 `MEDIA_PUT_FAILED`를 사용합니다. R2 PUT 오류는 R2가 반환합니다.
+Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입니다. PUT 오류는 목적지별로 다릅니다. Mock PUT은 토큰·만료·헤더 조건 위반에 403, 중복 저장에 412를 반환하며 두 경우 모두 `MEDIA_PUT_FAILED`를 사용합니다. 실제 저장소 PUT 오류는 저장소가 반환합니다.
 
-프론트가 응답을 거부할 때는 `MEDIA_INVALID_RESPONSE`(내부 `ApiError.status` 502)를 생성합니다. 외부 업로드 주소의 형식은 유효하지만 R2 origin 설정이 없거나 형식이 틀리면 프론트에서 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED`(내부 503)를 생성합니다.
+프론트가 응답을 거부할 때는 `MEDIA_INVALID_RESPONSE`(내부 `ApiError.status` 502)를 생성합니다. 외부 업로드 주소의 형식은 유효하지만 저장소 주소 설정(`NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT`)이 없거나 형식이 틀리면 프론트에서 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED`(내부 503)를 생성합니다.
 
 **관리자 세션**
 
@@ -402,8 +402,10 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 ```json
 { "type": "POST",
   "author": { "id": "작성자 공개 id", "username": "…", "nickname": "…", "profileImageUrl": null },
-  "post": { "id": "77", "imageUrl": "첫 사진 주소 | null", "excerpt": "본문의 첫 줄" } }
+  "post": { "id": "77", "imageUrl": "/api/v1/feeds/77/cover | null", "excerpt": "본문의 첫 줄" } }
 ```
+
+- `imageUrl`은 **바뀌지 않는 게시물 대표 사진 주소**입니다(사진이 없으면 null). `GET /feeds/{feedId}/cover`는 게시물 상세와 같은 기준으로 볼 수 있으면 첫 사진의 서명된 저장소 주소(1시간 유효)로 **302**하고 `Cache-Control: private, max-age=1500`을 붙입니다. 볼 수 없으면 상세와 같은 오류, 확인이 끝난 사진이 없으면 404 `FEED_PHOTO_NOT_FOUND`입니다. 비로그인도 전체 공개 글이면 열립니다(링크 미리보기에도 쓸 수 있음).
 
 - **볼 수 있는지는 게시물 상세와 같은 기준**입니다. 지우지 않았고, 작성자 본인이거나, 작성자와 차단 사이가 아니고 숨김이 아니면서 전체 공개이거나 팔로워 공개이고 작성자를 팔로우하는 경우입니다.
 - `excerpt`는 본문의 **첫 줄을 100자까지** 자른 값입니다. 카드는 한 줄만 보여 주므로 본문 전체를 메시지마다 싣지 않습니다. 본문이 없으면 빈 문자열입니다.

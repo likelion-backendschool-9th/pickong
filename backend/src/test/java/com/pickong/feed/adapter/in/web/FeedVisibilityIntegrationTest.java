@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.AdminPrincipal;
 import com.pickong.common.security.LoginUser;
@@ -63,8 +64,8 @@ class FeedVisibilityIntegrationTest {
     void publicDetail() throws Exception {
         long feed = insertFeed("PUBLIC");
 
-        mvc.perform(api(get("/api/v1/feeds/" + feed))).andExpect(status().isOk());
-        mvc.perform(as(stranger, get("/api/v1/feeds/" + feed))).andExpect(status().isOk());
+        mvc.perform(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk());
+        mvc.perform(as(stranger, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk());
     }
 
     @Test
@@ -72,10 +73,10 @@ class FeedVisibilityIntegrationTest {
     void followersDetail() throws Exception {
         long feed = insertFeed("FOLLOWERS");
 
-        mvc.perform(as(author, get("/api/v1/feeds/" + feed))).andExpect(status().isOk());
-        mvc.perform(as(follower, get("/api/v1/feeds/" + feed))).andExpect(status().isOk());
-        expectNotFound(api(get("/api/v1/feeds/" + feed)));
-        expectNotFound(as(stranger, get("/api/v1/feeds/" + feed)));
+        mvc.perform(as(author, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk());
+        mvc.perform(as(follower, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk());
+        expectNotFound(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
+        expectNotFound(as(stranger, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
     }
 
     @Test
@@ -83,20 +84,20 @@ class FeedVisibilityIntegrationTest {
     void privateDetail() throws Exception {
         long feed = insertFeed("PRIVATE");
 
-        mvc.perform(as(author, get("/api/v1/feeds/" + feed))).andExpect(status().isOk());
-        expectNotFound(as(follower, get("/api/v1/feeds/" + feed)));
-        expectNotFound(api(get("/api/v1/feeds/" + feed)));
+        mvc.perform(as(author, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk());
+        expectNotFound(as(follower, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
+        expectNotFound(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
     }
 
     @Test
     @DisplayName("팔로우를 끊으면 바로 FOLLOWERS 게시물이 404")
     void unfollowHidesImmediately() throws Exception {
         long feed = insertFeed("FOLLOWERS");
-        mvc.perform(as(follower, get("/api/v1/feeds/" + feed))).andExpect(status().isOk());
+        mvc.perform(as(follower, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk());
 
         jdbc.update("DELETE FROM follows WHERE follower_id = ? AND followee_id = ?", follower, author);
 
-        expectNotFound(as(follower, get("/api/v1/feeds/" + feed)));
+        expectNotFound(as(follower, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
     }
 
     @Test
@@ -108,7 +109,7 @@ class FeedVisibilityIntegrationTest {
                 VALUES (?, 'test-only', 'OPERATOR', 'ACTIVE') RETURNING id
                 """, Long.class, "v" + UUID.randomUUID().toString().substring(0, 8));
 
-        mvc.perform(api(get("/api/v1/feeds/" + feed)).with(authentication(UsernamePasswordAuthenticationToken.authenticated(
+        mvc.perform(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))).with(authentication(UsernamePasswordAuthenticationToken.authenticated(
                         new AdminPrincipal(adminId), null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))))))
                 .andExpect(status().isOk());
     }
@@ -118,9 +119,9 @@ class FeedVisibilityIntegrationTest {
     void comments() throws Exception {
         long feed = insertFeed("FOLLOWERS");
 
-        mvc.perform(as(follower, get("/api/v1/feeds/" + feed + "/comments").param("limit", "10")))
+        mvc.perform(as(follower, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "10")))
                 .andExpect(status().isOk());
-        expectNotFound(as(stranger, get("/api/v1/feeds/" + feed + "/comments").param("limit", "10")));
+        expectNotFound(as(stranger, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "10")));
     }
 
     @Test
@@ -128,8 +129,8 @@ class FeedVisibilityIntegrationTest {
     void like() throws Exception {
         long feed = insertFeed("FOLLOWERS");
 
-        mvc.perform(as(follower, post("/api/v1/feeds/" + feed + "/likes"))).andExpect(status().isCreated());
-        expectNotFound(as(stranger, post("/api/v1/feeds/" + feed + "/likes")));
+        mvc.perform(as(follower, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/likes"))).andExpect(status().isCreated());
+        expectNotFound(as(stranger, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/likes")));
 
         assertThat(jdbc.queryForList("SELECT user_id FROM feed_likes WHERE feed_id = ?", Long.class, feed))
                 .containsExactly(follower);
@@ -141,18 +142,18 @@ class FeedVisibilityIntegrationTest {
         long feed = insertFeed("PRIVATE");
 
         // 좋아요를 누른 적이 없는 회원이어도 LIKE_NOT_FOUND가 나가면 게시물이 있다는 게 드러남
-        expectNotFound(as(stranger, delete("/api/v1/feeds/" + feed + "/likes")));
+        expectNotFound(as(stranger, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/likes")));
     }
 
     @Test
     @DisplayName("PUBLIC → PRIVATE로 바뀌면 전에 누른 좋아요는 남고, 누른 사람도 취소할 수 없음 (정책)")
     void likeStaysAfterPrivate() throws Exception {
         long feed = insertFeed("PUBLIC");
-        mvc.perform(as(stranger, post("/api/v1/feeds/" + feed + "/likes"))).andExpect(status().isCreated());
+        mvc.perform(as(stranger, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/likes"))).andExpect(status().isCreated());
 
         jdbc.update("UPDATE feeds SET visibility = 'PRIVATE' WHERE id = ?", feed);
 
-        expectNotFound(as(stranger, delete("/api/v1/feeds/" + feed + "/likes")));
+        expectNotFound(as(stranger, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/likes")));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feed_likes WHERE feed_id = ?", Integer.class, feed)).isEqualTo(1);
     }
 
@@ -161,7 +162,7 @@ class FeedVisibilityIntegrationTest {
     void updateOthersPrivateFeed() throws Exception {
         long feed = insertFeed("PRIVATE");
 
-        expectNotFound(as(stranger, put("/api/v1/feeds/" + feed)
+        expectNotFound(as(stranger, put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\": \"바꿈\", \"visibility\": \"PUBLIC\"}")));
     }
@@ -171,7 +172,7 @@ class FeedVisibilityIntegrationTest {
     void commentOnPrivate() throws Exception {
         long feed = insertFeed("PRIVATE");
 
-        expectNotFound(as(follower, post("/api/v1/feeds/" + feed + "/comments")
+        expectNotFound(as(follower, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\": \"댓글\"}")));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comments WHERE feed_id = ?", Integer.class, feed)).isZero();
@@ -184,10 +185,10 @@ class FeedVisibilityIntegrationTest {
     void adminCannotBeForgedByMember() throws Exception {
         long feed = insertFeed("PRIVATE");
 
-        expectNotFound(api(get("/api/v1/feeds/" + feed)).param("admin", "true")
+        expectNotFound(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))).param("admin", "true")
                 .with(authentication(UsernamePasswordAuthenticationToken.authenticated(new LoginUser(stranger), null,
                         List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("ROLE_ADMIN"))))));
-        expectNotFound(as(stranger, get("/api/v1/feeds/" + feed + "/comments").param("limit", "10").param("admin", "true")));
+        expectNotFound(as(stranger, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "10").param("admin", "true")));
     }
 
     // ── PR #176 리뷰 6번: 나머지 단건 접근 API ──────────────────────────────
@@ -198,7 +199,7 @@ class FeedVisibilityIntegrationTest {
         long feed = insertFeed("PRIVATE");
         long comment = insertComment(feed, author);
 
-        expectNotFound(as(stranger, get("/api/v1/feeds/" + feed + "/comments/" + comment + "/replies").param("limit", "10")));
+        expectNotFound(as(stranger, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + comment + "/replies").param("limit", "10")));
     }
 
     @Test
@@ -207,8 +208,8 @@ class FeedVisibilityIntegrationTest {
         long feed = insertFeed("FOLLOWERS");
         jdbc.update("INSERT INTO feed_bookmarks (feed_id, user_id) VALUES (?, ?)", feed, follower);
 
-        expectNotFound(as(stranger, post("/api/v1/feeds/" + feed + "/bookmarks")));
-        expectNotFound(as(stranger, delete("/api/v1/feeds/" + feed + "/bookmarks")));
+        expectNotFound(as(stranger, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/bookmarks")));
+        expectNotFound(as(stranger, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/bookmarks")));
 
         assertThat(jdbc.queryForList("SELECT user_id FROM feed_bookmarks WHERE feed_id = ?", Long.class, feed))
                 .containsExactly(follower);
@@ -219,12 +220,12 @@ class FeedVisibilityIntegrationTest {
     void commentLikeOnInvisibleFeed() throws Exception {
         long feed = insertFeed("PUBLIC");
         long comment = insertComment(feed, author);
-        mvc.perform(as(stranger, post("/api/v1/feeds/" + feed + "/comments/" + comment + "/likes")))
+        mvc.perform(as(stranger, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + comment + "/likes")))
                 .andExpect(status().isCreated());
         jdbc.update("UPDATE feeds SET visibility = 'PRIVATE' WHERE id = ?", feed);
 
-        expectNotFound(as(follower, post("/api/v1/feeds/" + feed + "/comments/" + comment + "/likes")));
-        expectNotFound(as(stranger, delete("/api/v1/feeds/" + feed + "/comments/" + comment + "/likes")));
+        expectNotFound(as(follower, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + comment + "/likes")));
+        expectNotFound(as(stranger, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + comment + "/likes")));
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?", Integer.class, comment))
                 .isEqualTo(1);
@@ -237,10 +238,10 @@ class FeedVisibilityIntegrationTest {
         long comment = insertComment(feed, stranger);
         jdbc.update("UPDATE feeds SET visibility = 'PRIVATE' WHERE id = ?", feed);
 
-        expectNotFound(as(stranger, put("/api/v1/feeds/" + feed + "/comments/" + comment)
+        expectNotFound(as(stranger, put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + comment)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\": \"바꿈\"}")));
-        expectNotFound(as(stranger, delete("/api/v1/feeds/" + feed + "/comments/" + comment)));
+        expectNotFound(as(stranger, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + comment)));
 
         assertThat(jdbc.queryForMap("SELECT content, deleted_at FROM comments WHERE id = ?", comment))
                 .containsEntry("content", "댓글").containsEntry("deleted_at", null);
@@ -251,7 +252,7 @@ class FeedVisibilityIntegrationTest {
     void deleteOthersPrivateFeed() throws Exception {
         long feed = insertFeed("PRIVATE");
 
-        expectNotFound(as(stranger, delete("/api/v1/feeds/" + feed)));
+        expectNotFound(as(stranger, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feeds WHERE id = ?", Integer.class, feed)).isEqualTo(1);
     }
@@ -262,11 +263,11 @@ class FeedVisibilityIntegrationTest {
         long feed = insertFeed("PUBLIC");
         jdbc.update("UPDATE feeds SET hidden_at = now() WHERE id = ?", feed);
 
-        mvc.perform(as(author, get("/api/v1/feeds/" + feed))).andExpect(status().isOk());
-        mvc.perform(asAdmin(get("/api/v1/feeds/" + feed))).andExpect(status().isOk());
-        expectNotFound(as(follower, get("/api/v1/feeds/" + feed)));
-        expectNotFound(api(get("/api/v1/feeds/" + feed)));
-        expectNotFound(as(author, post("/api/v1/feeds/" + feed + "/likes")));
+        mvc.perform(as(author, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk());
+        mvc.perform(asAdmin(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk());
+        expectNotFound(as(follower, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
+        expectNotFound(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
+        expectNotFound(as(author, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/likes")));
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feed_likes WHERE feed_id = ?", Integer.class, feed)).isZero();
     }

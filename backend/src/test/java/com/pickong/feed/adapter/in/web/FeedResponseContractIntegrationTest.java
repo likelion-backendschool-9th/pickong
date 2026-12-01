@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
@@ -58,9 +61,10 @@ class FeedResponseContractIntegrationTest {
     void author() throws Exception {
         long feed = insertFeed();
 
-        String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
+        String body = getBody(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
 
-        assertThat((String) JsonPath.read(body, "$.id")).isEqualTo(String.valueOf(feed));
+        // 응답 id는 내부 숫자 id가 아니라 공개 id (#200)
+        assertThat((String) JsonPath.read(body, "$.id")).isEqualTo(FeedTestIds.publicId(jdbc, feed));
         Map<String, Object> responseAuthor = JsonPath.read(body, "$.author");
         assertThat(responseAuthor)
                 .containsEntry("id", authorPublicId)
@@ -79,7 +83,7 @@ class FeedResponseContractIntegrationTest {
                 Long.class, nameless);
         String username = jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, nameless);
 
-        String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
+        String body = getBody(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
 
         assertThat((String) JsonPath.read(body, "$.author.nickname")).isEqualTo(username);
     }
@@ -93,7 +97,7 @@ class FeedResponseContractIntegrationTest {
         insertPhoto(feed, insertMedia("PENDING", null), 2);
         insertPhoto(feed, insertMedia("FAILED", null), 3);
 
-        String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
+        String body = getBody(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
 
         // 사진 주소는 저장된 파일 이름(storage_key)으로 만든 서명 주소 (#231). 순서는 sort_order
         List<String> paths = JsonPath.<List<String>>read(body, "$.photos[*].url").stream()
@@ -109,8 +113,8 @@ class FeedResponseContractIntegrationTest {
         long feed = insertFeed();
         insertPhoto(feed, insertMedia("UPLOADED", "https://pub-old.example/signed.jpg"), 0);
 
-        String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
-        String again = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
+        String body = getBody(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
+        String again = getBody(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
 
         String url = JsonPath.read(body, "$.photos[0].url");
         assertThat(java.net.URI.create(url).getQuery()).contains("X-Amz-Expires=3600").contains("X-Amz-Signature=");
@@ -121,6 +125,43 @@ class FeedResponseContractIntegrationTest {
         if (signedAt(second).equals(signedAt(url))) {
             assertThat(second).isEqualTo(url);
         }
+    }
+
+    @Test
+    @DisplayName("대표 사진: 첫 사진(sort_order)의 1시간 서명 주소로 302, 브라우저는 25분만 캐시(private), 비로그인도 전체 공개 글이면 열림")
+    void coverRedirectsToFirstPhoto() throws Exception {
+        long feed = insertFeed();
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/second.jpg"), 1);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/first.jpg"), 0);
+        String cover = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/cover";
+
+        for (MockHttpServletRequestBuilder request : List.of(as(viewer, get(cover)), api(get(cover)))) {
+            String location = mvc.perform(request)
+                    .andExpect(status().isFound())
+                    .andExpect(header().string("Cache-Control", "max-age=1500, private"))
+                    .andReturn().getResponse().getHeader("Location");
+            assertThat(java.net.URI.create(location).getPath()).endsWith("-first.jpg");
+            assertThat(java.net.URI.create(location).getQuery()).contains("X-Amz-Expires=3600").contains("X-Amz-Signature=");
+        }
+    }
+
+    @Test
+    @DisplayName("대표 사진: 볼 수 없는 글(팔로워 공개를 팔로우하지 않은 사람)은 상세와 같이 막히고, 사진이 없으면 404 FEED_PHOTO_NOT_FOUND")
+    void coverFollowsReadableRules() throws Exception {
+        long followersOnly = jdbc.queryForObject(
+                "INSERT INTO feeds (user_id, content, visibility) VALUES (?, '본문', 'FOLLOWERS') RETURNING id", Long.class, author);
+        insertPhoto(followersOnly, insertMedia("UPLOADED", "https://cdn.example/secret.jpg"), 0);
+        String hidden = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, followersOnly);
+        int detailStatus = mvc.perform(as(viewer, get(hidden))).andReturn().getResponse().getStatus();
+        assertThat(detailStatus).isGreaterThanOrEqualTo(400);
+        mvc.perform(as(viewer, get(hidden + "/cover")))
+                .andExpect(status().is(detailStatus))
+                .andExpect(header().doesNotExist("Location"));
+
+        long noPhoto = insertFeed();
+        mvc.perform(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, noPhoto) + "/cover")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("FEED_PHOTO_NOT_FOUND"));
     }
 
     // 서명 주소의 서명 시각 (X-Amz-Date 값)
@@ -145,7 +186,7 @@ class FeedResponseContractIntegrationTest {
         }
         String publicPlaceId = publicIdOf(publicPlace);
 
-        String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
+        String body = getBody(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
 
         List<String> names = JsonPath.read(body, "$.places[*].name");
         assertThat(names).containsExactly("공개 카페");
@@ -154,7 +195,7 @@ class FeedResponseContractIntegrationTest {
         assertThat(JsonPath.<List<String>>read(body, "$.photos[*].placeId")).containsExactly(publicPlaceId, null, null);
 
         // 비공개 장소의 주인이 보면 그 장소도 보임
-        String ownerBody = getBody(as(author, get("/api/v1/feeds/" + feed)));
+        String ownerBody = getBody(as(author, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
         assertThat(JsonPath.<List<String>>read(ownerBody, "$.places[*].name")).containsExactlyInAnyOrder("공개 카페", "남의 비공개");
         assertThat(JsonPath.<List<String>>read(ownerBody, "$.photos[*].placeId"))
                 .containsExactly(publicPlaceId, null, publicIdOf(othersPrivate));
@@ -172,7 +213,7 @@ class FeedResponseContractIntegrationTest {
         insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/a2.jpg"), 3, a);
         jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?), (?, ?)", feed, a, feed, b);
 
-        String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
+        String body = getBody(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
 
         assertThat((List<?>) JsonPath.read(body, "$.places")).hasSize(2);
         assertThat(JsonPath.<List<String>>read(body, "$.photos[*].placeId"))
@@ -195,13 +236,13 @@ class FeedResponseContractIntegrationTest {
         assertThat(flag(page, bookmarked, "isLiked")).isFalse();
         assertThat(flag(page, bookmarked, "isBookmarked")).isTrue();
 
-        String anonymous = getBody(api(get("/api/v1/feeds/" + liked)));
+        String anonymous = getBody(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, liked))));
         assertThat((Boolean) JsonPath.read(anonymous, "$.isLiked")).isFalse();
         assertThat((Boolean) JsonPath.read(anonymous, "$.isBookmarked")).isFalse();
     }
 
     private boolean flag(String pageBody, long feedId, String field) {
-        List<Boolean> values = JsonPath.read(pageBody, "$.feeds[?(@.id == '" + feedId + "')]." + field);
+        List<Boolean> values = JsonPath.read(pageBody, "$.feeds[?(@.id == '" + FeedTestIds.publicId(jdbc, feedId) + "')]." + field);
         assertThat(values).hasSize(1);
         return values.get(0);
     }

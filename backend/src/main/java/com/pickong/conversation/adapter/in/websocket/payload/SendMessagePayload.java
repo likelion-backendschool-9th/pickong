@@ -10,7 +10,7 @@ import java.util.UUID;
  * SEND /app/dm.send 본문 (common 5.9):
  * {@code {"conversationId":"42","clientMessageId":"UUID","text":"안녕","attachment":null}}.
  * 사진은 {@code "attachment":{"type":"IMAGE","mediaId":"123"}}, 장소는 {@code {"type":"PLACE","placeId":"UUID"}},
- * 게시물은 {@code {"type":"POST","postId":"77"}}이고
+ * 게시물은 {@code {"type":"POST","postId":"게시물 공개 id(UUID)"}}이고
  * 첨부가 있으면 글은 선택입니다. ID는 문자열입니다.
  */
 public record SendMessagePayload(String conversationId, String clientMessageId, String text, AttachmentPayload attachment) {
@@ -29,8 +29,7 @@ public record SendMessagePayload(String conversationId, String clientMessageId, 
             case "IMAGE" -> new SendMessageCommand(senderId, conversation, clientId, text,
                     PayloadIds.positiveLong(attachment.mediaId()));
             case "PLACE" -> SendMessageCommand.withPlace(senderId, conversation, clientId, text, uuid(attachment.placeId()));
-            case "POST" -> SendMessageCommand.withPost(senderId, conversation, clientId, text,
-                    PayloadIds.positiveLong(attachment.postId()));
+            case "POST" -> SendMessageCommand.withPost(senderId, conversation, clientId, text, uuid(attachment.postId()));
             default -> throw new BusinessException(ConversationErrorCode.ATTACHMENT_NOT_SUPPORTED);
         };
     }
@@ -51,7 +50,7 @@ public record SendMessagePayload(String conversationId, String clientMessageId, 
      *
      * @param mediaId 사진: 업로드 확인까지 끝난 채팅용(MESSAGE) 사진 id (문자열)
      * @param placeId 장소: 장소의 공개 id (UUID 문자열)
-     * @param postId  게시물: 게시물 id (문자열, 게시물 API의 id)
+     * @param postId  게시물: 게시물의 공개 id (UUID 문자열, 게시물 API의 id, #200)
      */
     public record AttachmentPayload(String type, String mediaId, String placeId, String postId) {
 

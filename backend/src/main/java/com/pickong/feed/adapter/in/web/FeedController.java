@@ -1,8 +1,12 @@
 package com.pickong.feed.adapter.in.web;
 
+import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
+import com.pickong.feed.application.port.in.FeedCoverUseCase;
 import com.pickong.feed.application.port.in.FeedUseCase;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
 
+import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -10,7 +14,9 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,6 +39,7 @@ import com.pickong.feed.adapter.in.web.request.UpdateFeedRequest;
 import com.pickong.feed.adapter.in.web.response.FeedPageResponse;
 import com.pickong.feed.adapter.in.web.response.FeedPlaceResponse;
 import com.pickong.feed.adapter.in.web.response.FeedResponse;
+import com.pickong.feed.application.dto.FeedCursor;
 import com.pickong.feed.application.dto.FeedPage;
 import com.pickong.feed.domain.FeedErrorCode;
 
@@ -45,32 +52,65 @@ public class FeedController {
     // 응답 직전에 작성자, 사진 주소, 장소, 좋아요 · 북마크 여부를 붙임 (공개 범위 검사는 feedUseCase가 먼저 끝냄)
     private final FeedViewUseCase feedViewUseCase;
 
-    public FeedController(FeedUseCase feedUseCase, FeedViewUseCase feedViewUseCase) {
+    // 경로의 게시물 공개 id(UUID) → 내부 id. 형식이 틀리거나 없으면 404 (#200)
+    private final FeedAccessQueryUseCase feedAccessQueryUseCase;
+
+    // 대표 사진(첫 사진)의 서명 주소 (GET /feeds/{id}/cover)
+    private final FeedCoverUseCase feedCoverUseCase;
+
+    public FeedController(FeedUseCase feedUseCase, FeedViewUseCase feedViewUseCase, FeedAccessQueryUseCase feedAccessQueryUseCase,
+            FeedCoverUseCase feedCoverUseCase) {
+        this.feedAccessQueryUseCase = feedAccessQueryUseCase;
         this.feedUseCase = feedUseCase;
         this.feedViewUseCase = feedViewUseCase;
+        this.feedCoverUseCase = feedCoverUseCase;
     }
 
     // ----목록 조회는 임의로 최대 50까지 허용(필요 시 @Max()에서 수정 해주세요----
 
     // 단건 상세조회
     @GetMapping("/{feedId}")
-    public FeedResponse getFeed(@PathVariable @Positive Long feedId,
+    public FeedResponse getFeed(@PathVariable String feedId,
             @CurrentUser(required = false) LoginUser viewer, Authentication authentication) {
         boolean admin = authentication != null && authentication.isAuthenticated()
                 && authentication.getPrincipal() instanceof AdminPrincipal principal && principal.adminId() != null && principal.adminId() > 0
                 && authentication.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_ADMIN"));
         Long viewerId = viewer == null ? null : viewer.userId();
-        return FeedResponse.from(feedViewUseCase.viewOf(feedUseCase.getFeed(feedId, viewerId, admin), viewerId));
+        return FeedResponse.from(feedViewUseCase.viewOf(feedUseCase.getFeed(feedAccessQueryUseCase.idOf(feedId), viewerId, admin), viewerId));
+    }
+
+    /**
+     * 대표 사진 주소가 302로 보내는 서명 주소를 브라우저가 다시 묻지 않고 쓰는 시간.
+     * 서명 주소는 30분 단위로 맞춘 시각부터 1시간 유효라 받는 순간 최소 30분 남음 → 그보다 짧게
+     */
+    private static final Duration COVER_CACHE = Duration.ofMinutes(25);
+
+    /**
+     * GET /api/v1/feeds/{feedId}/cover — 게시물 대표 사진(첫 사진) 열기.
+     * 상세 조회와 같은 공개 범위 검사(비로그인은 전체 공개만) → 볼 수 있으면 302로 1시간 서명 주소.
+     * 바뀌지 않는 주소라 채팅의 게시물 카드 · 링크 미리보기처럼 오래 남는 곳에 씀 (게시물 응답의 photos[].url은 1시간 뒤 만료)
+     * 볼 수 없으면 404 FEED_NOT_FOUND, 사진이 없으면 404 FEED_PHOTO_NOT_FOUND
+     */
+    @GetMapping("/{feedId}/cover")
+    public ResponseEntity<Void> getCover(@PathVariable String feedId, @CurrentUser(required = false) LoginUser viewer) {
+        Long viewerId = viewer == null ? null : viewer.userId();
+        var feed = feedUseCase.getFeed(feedAccessQueryUseCase.idOf(feedId), viewerId, false);
+        String url = feedCoverUseCase.coverPhotoUrl(feed)
+                .orElseThrow(() -> new BusinessException(FeedErrorCode.FEED_PHOTO_NOT_FOUND));
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(url))
+                .cacheControl(CacheControl.maxAge(COVER_CACHE).cachePrivate())
+                .build();
     }
 
     // 피드 목록 조회. tab=recommended(추천) | tab=following(팔로잉). limit은 1~50 사이만 허용
-    // cursor: 이전 응답의 nextCursor 값 (첫 요청 시 생략)
+    // cursor: 이전 응답의 nextCursor 값 그대로 (첫 요청 시 생략). 형식이 틀리면 400 INVALID_CURSOR (#200)
     // 로그인 필수 — 비로그인 요청 시 401 반환
     @GetMapping
     public FeedPageResponse getFeeds(
             @RequestParam @NotNull String tab,
             @CurrentUser LoginUser user,
-            @RequestParam(required = false) Long cursor,
+            @RequestParam(required = false) String cursor,
             @RequestParam @Min(value = 1, message = "limit은 1 이상이어야 합니다") @Max(value = 50, message = "limit은 50 이하이어야 합니다") int limit) {
         // recommended, following 외 tab 값은 400 반환
         if (!tab.equals("recommended") && !tab.equals("following")) {
@@ -78,8 +118,8 @@ public class FeedController {
         }
         Long userId = user.userId();
         FeedPage page = tab.equals("following")
-                ? feedUseCase.getFollowingFeeds(userId, cursor, limit)
-                : feedUseCase.getRecommendedFeeds(userId, cursor, limit);
+                ? feedUseCase.getFollowingFeeds(userId, FeedCursor.decode(cursor), limit)
+                : feedUseCase.getRecommendedFeeds(userId, FeedCursor.decode(cursor), limit);
         return FeedPageResponse.of(
                 feedViewUseCase.viewsOf(page.getFeeds(), userId).stream().map(FeedResponse::from).toList(),
                 page.getNextCursor(),
@@ -108,19 +148,19 @@ public class FeedController {
     // 피드 수정 — 로그인 필수, 본인 피드만 가능
     @PutMapping("/{feedId}")
     public FeedResponse updateFeed(
-            @PathVariable @Positive Long feedId,
+            @PathVariable String feedId,
             @CurrentUser LoginUser user,
             @Valid @RequestBody UpdateFeedRequest request) {
-        return FeedResponse.from(feedViewUseCase.viewOf(feedUseCase.updateFeed(feedId, user.userId(), request.toCommand()), user.userId()));
+        return FeedResponse.from(feedViewUseCase.viewOf(feedUseCase.updateFeed(feedAccessQueryUseCase.idOf(feedId), user.userId(), request.toCommand()), user.userId()));
     }
 
     // 피드 삭제 — 로그인 필수, 본인 피드만 가능, 204 No Content (댓글 삭제와 같게). 하드 삭제라 댓글, 반응도 같이 지워짐
     @DeleteMapping("/{feedId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteFeed(
-            @PathVariable @Positive Long feedId,
+            @PathVariable String feedId,
             @CurrentUser LoginUser user) {
-        feedUseCase.deleteFeed(feedId, user.userId());
+        feedUseCase.deleteFeed(feedAccessQueryUseCase.idOf(feedId), user.userId());
     }
 
 

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.AdminPrincipal;
 import com.pickong.common.security.LoginUser;
@@ -139,6 +140,11 @@ class ReportIntakeFlowIntegrationTest {
         assertThat(secondDeleted.get("target").get("modified").isNull()).isTrue();
     }
 
+    // 게시물은 공개 id로, 댓글은 숫자 id로 보냄 (#200)
+    private static boolean isPost(String targetType) {
+        return "POST".equals(targetType) || "FEED".equals(targetType);
+    }
+
     private long file(long reporterId, String targetType, long targetId, String reason, String detail) throws Exception {
         String detailJson = detail == null ? "" : ",\"detail\":" + JSON.writeValueAsString(detail);
         var response = mvc.perform(api(post("/api/v1/reports"))
@@ -146,8 +152,8 @@ class ReportIntakeFlowIntegrationTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"targetType":"%s","targetId":%d,"reason":"%s"%s,"text":"조작된 본문"}
-                                """.formatted(targetType, targetId, reason, detailJson)))
+                                {"targetType":"%s","targetId":"%s","reason":"%s"%s,"text":"조작된 본문"}
+                                """.formatted(targetType, isPost(targetType) ? FeedTestIds.publicId(jdbc, targetId) : String.valueOf(targetId), reason, detailJson)))
                 .andExpect(status().isCreated())
                 .andReturn();
         assertThat(response.getResponse().getContentAsString()).doesNotContain("조작된 본문").doesNotContain("textScope");

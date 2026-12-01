@@ -36,7 +36,10 @@ export function adminPlaceWriteErrorMessage(mode: "create" | "update", stage: Ad
   const accessError = adminPlaceAccessError(cause);
   if (accessError) return accessError;
   if (stage !== "save") {
-    const detail = cause instanceof ApiError ? mediaErrors[cause.code] : undefined;
+    // 사진 압축 실패(ImagePrepareError)는 그 안내 문구를 그대로 씀 (형식을 읽지 못함 · 너무 큼)
+    const detail = cause instanceof ApiError
+      ? mediaErrors[cause.code] ?? (cause.code === "IMAGE_PREPARE_FAILED" ? cause.message : undefined)
+      : undefined;
     const message = detail ?? { presign: "사진 업로드를 시작하지 못했어요.", put: "사진을 전송하지 못했어요.",
       confirm: "업로드한 사진을 확인하지 못했어요." }[stage];
     return `${message} 장소는 ${mode === "create" ? "등록" : "수정"}하지 않았어요.`;

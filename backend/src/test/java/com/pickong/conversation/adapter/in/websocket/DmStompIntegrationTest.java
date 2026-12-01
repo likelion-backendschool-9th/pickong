@@ -3,6 +3,7 @@ package com.pickong.conversation.adapter.in.websocket;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.auth.adapter.in.security.AuthCookies;
 import com.pickong.auth.application.port.out.TokenIssuerPort;
@@ -294,8 +295,7 @@ class DmStompIntegrationTest {
         String authorName = randomUsername();
         long author = insertUser(authorName);
         long feed = insertFeed(author, "FOLLOWERS", "팔로워에게만\n둘째 줄");
-        String photoUrl = "https://pub.example/feeds/" + UUID.randomUUID() + ".jpg";
-        insertFeedPhoto(feed, author, photoUrl);
+        insertFeedPhoto(feed, author);
         jdbc.update("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", a, author);
         Client me = connect(a);
         Client partner = connect(b);
@@ -312,7 +312,9 @@ class DmStompIntegrationTest {
         assertThat(author(mine)).containsEntry("username", authorName);
         @SuppressWarnings("unchecked")
         Map<String, Object> post = (Map<String, Object>) mine.get("post");
-        assertThat(post).containsEntry("id", String.valueOf(feed)).containsEntry("imageUrl", photoUrl)
+        // 카드 id는 게시물 공개 id (#200). 사진은 비공개 저장소라 대표 사진 주소(302 → 서명 주소, #231)
+        String publicId = FeedTestIds.publicId(jdbc, feed);
+        assertThat(post).containsEntry("id", publicId).containsEntry("imageUrl", "/api/v1/feeds/" + publicId + "/cover")
                 .containsEntry("excerpt", "팔로워에게만");
         assertThat(jdbc.queryForObject("SELECT attachment_feed_id FROM messages WHERE id = ?", Long.class,
                 Long.parseLong((String) data.get("id")))).isEqualTo(feed);
@@ -411,8 +413,11 @@ class DmStompIntegrationTest {
         jdbc.update("UPDATE feeds SET deleted_at = now() WHERE id = ?", deletedFeed);
         Client me = connect(a);
 
-        for (long feed : List.of(999_999_999L, privateFeed, followersFeed, deletedFeed)) {
-            me.session.send("/app/dm.send", postBody(conversation, UUID.randomUUID().toString(), "봐", feed));
+        // 없는 게시물은 아무 공개 id(UUID), 나머지는 실제 게시물의 공개 id (#200)
+        List<String> postIds = List.of(UUID.randomUUID().toString(), FeedTestIds.publicId(jdbc, privateFeed),
+                FeedTestIds.publicId(jdbc, followersFeed), FeedTestIds.publicId(jdbc, deletedFeed));
+        for (String postId : postIds) {
+            me.session.send("/app/dm.send", postBodyWithId(conversation, UUID.randomUUID().toString(), "봐", postId));
             assertThat(me.nextError()).containsEntry("status", 404).containsEntry("code", "POST_NOT_FOUND");
         }
         assertThat(countMessages()).isZero();
@@ -566,9 +571,14 @@ class DmStompIntegrationTest {
         return body;
     }
 
-    private static Map<String, Object> postBody(long conversationId, String clientMessageId, String text, long feedId) {
+    // 게시물은 공개 id로 보냄 (#200). jdbc로 공개 id를 읽어서 static이 아님
+    private Map<String, Object> postBody(long conversationId, String clientMessageId, String text, long feedId) {
+        return postBodyWithId(conversationId, clientMessageId, text, FeedTestIds.publicId(jdbc, feedId));
+    }
+
+    private static Map<String, Object> postBodyWithId(long conversationId, String clientMessageId, String text, String postId) {
         Map<String, Object> body = sendBody(conversationId, clientMessageId, text);
-        body.put("attachment", Map.of("type", "POST", "postId", String.valueOf(feedId)));
+        body.put("attachment", Map.of("type", "POST", "postId", postId));
         return body;
     }
 
@@ -591,11 +601,11 @@ class DmStompIntegrationTest {
     }
 
     /** 게시물 사진 (확인이 끝난 공개 사진) */
-    private void insertFeedPhoto(long feedId, long authorId, String url) {
+    private void insertFeedPhoto(long feedId, long authorId) {
         long media = jdbc.queryForObject("""
-                INSERT INTO media_files (user_id, status, purpose, storage_key, url, mime_type, size_bytes)
-                VALUES (?, 'UPLOADED', 'FEED', ?, ?, 'image/jpeg', 1024) RETURNING id
-                """, Long.class, authorId, "feeds/" + UUID.randomUUID() + ".jpg", url);
+                INSERT INTO media_files (user_id, status, purpose, storage_key, mime_type, size_bytes)
+                VALUES (?, 'UPLOADED', 'FEED', ?, 'image/jpeg', 1024) RETURNING id
+                """, Long.class, authorId, "feeds/" + UUID.randomUUID() + ".jpg");
         jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feedId, media);
     }
 

@@ -20,7 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 진짜 DB와 R2 대신 메모리에서 동작하는 가짜 포트로 서비스 흐름만 확인함 (blueprint: 서비스 테스트는 Fake Port) */
+/** 진짜 DB와 저장소 대신 메모리에서 동작하는 가짜 포트로 서비스 흐름만 확인함 (blueprint: 서비스 테스트는 Fake Port) */
 class MediaUploadServiceTest {
 
     private static final long ME = 1L;
@@ -50,7 +50,7 @@ class MediaUploadServiceTest {
     }
 
     @Test
-    @DisplayName("발급: R2 설정이 없으면 503 MEDIA_STORAGE_UNAVAILABLE, PENDING 기록을 만들지 않음")
+    @DisplayName("발급: 저장소 설정이 없으면 503 MEDIA_STORAGE_UNAVAILABLE, PENDING 기록을 만들지 않음")
     void issueWithoutStorageConfig() {
         storage.configured = false;
 
@@ -96,7 +96,7 @@ class MediaUploadServiceTest {
     }
 
     @Test
-    @DisplayName("확인 성공: R2에 같은 크기와 종류로 있으면 UPLOADED + 공개 주소")
+    @DisplayName("확인 성공: 저장소에 같은 크기와 종류로 있으면 UPLOADED. 게시물 사진은 비공개라 공개 주소 없음 (#231)")
     void confirmSuccess() {
         UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
         String key = persistence.get(ticket.mediaId()).getStorageKey();
@@ -104,12 +104,12 @@ class MediaUploadServiceTest {
 
         UploadedMedia media = service.confirmUpload(ME, ticket.mediaId());
 
-        assertThat(media.url()).isEqualTo("https://pub.example/" + key);
+        assertThat(media.url()).isNull();
         assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.UPLOADED);
     }
 
     @Test
-    @DisplayName("확인을 두 번 해도 같은 결과 (R2에 다시 묻지 않음)")
+    @DisplayName("확인을 두 번 해도 같은 결과 (저장소에 다시 묻지 않음)")
     void confirmIsIdempotent() {
         UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
         storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 2048, "image/png");
@@ -141,7 +141,7 @@ class MediaUploadServiceTest {
     }
 
     @Test
-    @DisplayName("R2에 파일이 아직 없으면 400 MEDIA_NOT_UPLOADED, PENDING 유지 (다시 올리고 확인 가능)")
+    @DisplayName("저장소에 파일이 아직 없으면 400 MEDIA_NOT_UPLOADED, PENDING 유지 (다시 올리고 확인 가능)")
     void confirmBeforeUpload() {
         UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
 
@@ -151,7 +151,7 @@ class MediaUploadServiceTest {
     }
 
     @Test
-    @DisplayName("크기가 다르면 400 MEDIA_FILE_MISMATCH, FAILED 저장 + R2 파일 삭제")
+    @DisplayName("크기가 다르면 400 MEDIA_FILE_MISMATCH, FAILED 저장 + 저장소 파일 삭제")
     void confirmSizeMismatch() {
         UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
         String key = persistence.get(ticket.mediaId()).getStorageKey();
@@ -164,7 +164,7 @@ class MediaUploadServiceTest {
     }
 
     @Test
-    @DisplayName("종류가 다르면 400 MEDIA_FILE_MISMATCH, FAILED 저장 + R2 파일 삭제")
+    @DisplayName("종류가 다르면 400 MEDIA_FILE_MISMATCH, FAILED 저장 + 저장소 파일 삭제")
     void confirmTypeMismatch() {
         UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
         String key = persistence.get(ticket.mediaId()).getStorageKey();
@@ -177,7 +177,7 @@ class MediaUploadServiceTest {
     }
 
     @Test
-    @DisplayName("R2 파일 삭제가 실패해도 FAILED는 그대로 저장되고 MEDIA_FILE_MISMATCH만 나감 (R2 오류가 밖으로 나가면 롤백됨)")
+    @DisplayName("저장소 파일 삭제가 실패해도 FAILED는 그대로 저장되고 MEDIA_FILE_MISMATCH만 나감 (저장소 오류가 밖으로 나가면 롤백됨)")
     void confirmMismatchWhenDeleteFails() {
         UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
         storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 9999, "image/png");
@@ -266,7 +266,7 @@ class MediaUploadServiceTest {
         }
     }
 
-    /** R2 대신 메모리 Map. Presigned URL은 넘겨받은 값을 이어 붙인 문자열로 대신함 */
+    /** 저장소 대신 메모리 Map. Presigned URL은 넘겨받은 값을 이어 붙인 문자열로 대신함 */
     static class FakeObjectStorage implements ObjectStoragePort {
         private final Map<String, StoredObject> objects = new HashMap<>();
         final List<String> deletedKeys = new ArrayList<>();
@@ -309,7 +309,7 @@ class MediaUploadServiceTest {
         public void deleteObject(MediaPurpose purpose, String key) {
             purposes.add(purpose);
             if (failDelete) {
-                throw new IllegalStateException("R2 연결 실패 흉내");
+                throw new IllegalStateException("저장소 연결 실패 흉내");
             }
             objects.remove(key);
             deletedKeys.add(key);

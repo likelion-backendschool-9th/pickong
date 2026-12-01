@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
 import jakarta.persistence.EntityManager;
@@ -70,7 +71,7 @@ class FeedDeleteIntegrationTest {
         long media = jdbc.queryForObject("INSERT INTO media_files (user_id, status) VALUES (?, 'UPLOADED') RETURNING id", Long.class, author);
         jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feed, media);
 
-        mvc.perform(as(author, delete("/api/v1/feeds/" + feed))).andExpect(status().isNoContent());
+        mvc.perform(as(author, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isNoContent());
         flush();
 
         for (String table : List.of("comments", "feed_likes", "feed_bookmarks", "feed_photos")) {
@@ -86,10 +87,10 @@ class FeedDeleteIntegrationTest {
         long feed = insertFeed(author);
         mvc.perform(as(other, post("/api/v1/reports"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"targetType\": \"POST\", \"targetId\": " + feed + ", \"reason\": \"SPAM\"}"))
+                        .content("{\"targetType\": \"POST\", \"targetId\": \"" + FeedTestIds.publicId(jdbc, feed) + "\", \"reason\": \"SPAM\"}"))
                 .andExpect(status().isCreated());
 
-        mvc.perform(as(author, delete("/api/v1/feeds/" + feed))).andExpect(status().isNoContent());
+        mvc.perform(as(author, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isNoContent());
         flush();
 
         assertThat(jdbc.queryForObject("SELECT snapshot FROM reports WHERE target_id = ? AND reporter_id = ?",
@@ -100,9 +101,9 @@ class FeedDeleteIntegrationTest {
     @DisplayName("삭제한 게시물은 상세 404이고 프로필 피드 목록에서도 빠짐")
     void deletedFeedIsGone() throws Exception {
         long feed = insertFeed(author);
-        mvc.perform(as(author, delete("/api/v1/feeds/" + feed))).andExpect(status().isNoContent());
+        mvc.perform(as(author, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isNoContent());
 
-        mvc.perform(as(author, get("/api/v1/feeds/" + feed)))
+        mvc.perform(as(author, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("FEED_NOT_FOUND"));
         String username = jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, author);
@@ -115,12 +116,14 @@ class FeedDeleteIntegrationTest {
     @DisplayName("이미 삭제한 게시물을 다시 삭제하거나 수정하면 404")
     void deleteOrUpdateAfterDeletion() throws Exception {
         long feed = insertFeed(author);
-        mvc.perform(as(author, delete("/api/v1/feeds/" + feed))).andExpect(status().isNoContent());
+        // 하드 삭제라 지운 뒤에는 DB에서 공개 id를 찾을 수 없어서 먼저 받아 둠
+        String path = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed);
+        mvc.perform(as(author, delete(path))).andExpect(status().isNoContent());
 
-        mvc.perform(as(author, delete("/api/v1/feeds/" + feed)))
+        mvc.perform(as(author, delete(path)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("FEED_NOT_FOUND"));
-        mvc.perform(as(author, put("/api/v1/feeds/" + feed)
+        mvc.perform(as(author, put(path)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\": \"되살리기\", \"visibility\": \"PUBLIC\"}")))
                 .andExpect(status().isNotFound());
@@ -131,7 +134,7 @@ class FeedDeleteIntegrationTest {
     void othersFeed() throws Exception {
         long feed = insertFeed(author);
 
-        mvc.perform(as(other, delete("/api/v1/feeds/" + feed)))
+        mvc.perform(as(other, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FEED_NOT_OWNER"));
 
@@ -144,7 +147,7 @@ class FeedDeleteIntegrationTest {
         long feed = insertFeed(author);
         jdbc.update("UPDATE feeds SET hidden_at = now() WHERE id = ?", feed);
 
-        mvc.perform(as(author, delete("/api/v1/feeds/" + feed))).andExpect(status().isNoContent());
+        mvc.perform(as(author, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isNoContent());
         flush();
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feeds WHERE id = ?", Integer.class, feed)).isZero();
@@ -156,7 +159,7 @@ class FeedDeleteIntegrationTest {
         long feed = insertFeed(author);
         jdbc.update("UPDATE feeds SET deleted_at = now() WHERE id = ?", feed);
 
-        mvc.perform(as(author, delete("/api/v1/feeds/" + feed))).andExpect(status().isNotFound());
+        mvc.perform(as(author, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isNotFound());
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feeds WHERE id = ?", Integer.class, feed)).isEqualTo(1);
     }

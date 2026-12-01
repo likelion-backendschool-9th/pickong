@@ -5,6 +5,7 @@ import com.pickong.feed.application.dto.FeedPhotoRef;
 import com.pickong.feed.application.dto.FeedView;
 import com.pickong.feed.application.dto.FeedViewPhoto;
 import com.pickong.feed.application.dto.FeedViewPlace;
+import com.pickong.feed.application.port.in.FeedCoverUseCase;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
 import com.pickong.feed.application.port.out.FeedViewQueryPort;
 import com.pickong.feed.domain.model.Feed;
@@ -12,12 +13,13 @@ import com.pickong.media.application.port.in.MediaDownloadUseCase;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class FeedViewService implements FeedViewUseCase {
+public class FeedViewService implements FeedViewUseCase, FeedCoverUseCase {
 
     private final FeedViewQueryPort feedViewQueryPort;
     // 게시물 사진을 1시간 서명 주소로 바꿈 (feed → media, blueprint 6.2, #231)
@@ -55,6 +57,19 @@ public class FeedViewService implements FeedViewUseCase {
                         liked.contains(feed.getId()),
                         bookmarked.contains(feed.getId())))
                 .toList();
+    }
+
+    /** 1. 확인이 끝난 사진을 순서대로 읽음(게시물 응답과 같은 쿼리) → 2. 첫 사진만 서명 */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> coverPhotoUrl(Feed feed) {
+        List<FeedPhotoRef> photos = feedViewQueryPort.findPhotos(List.of(feed.getId()), null)
+                .getOrDefault(feed.getId(), List.of());
+        if (photos.isEmpty()) {
+            return Optional.empty();
+        }
+        String key = photos.getFirst().storageKey();
+        return Optional.ofNullable(mediaDownloadUseCase.feedPhotoUrls(List.of(key)).get(key));
     }
 
     /**
