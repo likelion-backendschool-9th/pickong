@@ -369,6 +369,17 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·PRIVATE·소프트 삭제 404를 반환합니다. 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
 
+**저장 장소 사진 (#292)**
+
+내가 저장한 장소(SYSTEM 장소 포함)에 기본 사진과 별개로 내 사진을 둡니다. 지금은 장소당 1장입니다.
+
+| 요청 | 본문 | 응답 |
+| --- | --- | --- |
+| `POST /saved-places/{savedPlaceId}/photos` | `{ mediaId }` (`POST /media/presigned`에 `purpose: "SAVED_PLACE"`로 올리고 확인을 마친 사진) | 201 `{ id, url, createdAt }` |
+| 저장 장소 응답(`GET` · `PATCH /saved-places`, `GET /places/{placeId}`의 `saved`) | — | `photo: { id, url, createdAt } \| null` |
+
+`url`은 서명된 주소라 응답마다 새로 받습니다. 오류는 404 `SAVED_PLACE_NOT_FOUND`(없거나 남의 저장 장소), 사진 확인 오류(404 `MEDIA_NOT_FOUND` · 400 `MEDIA_NOT_UPLOADED` · 400 `MEDIA_PURPOSE_MISMATCH` · 409 `MEDIA_UPLOAD_FAILED`), 409 `SAVED_PLACE_PHOTO_LIMIT`(이미 사진이 있음), 409 `PHOTO_ALREADY_ATTACHED`입니다. 삭제는 #293, 화면 연결은 #301입니다.
+
 ### 5.12 채팅 장소 (장소 참조, #236)
 
 채팅에 장소를 보내면 메시지에는 **장소 id만** 저장하고, 카드는 볼 때마다 **지금 장소 정보**로 보여 줍니다. 게시물이 장소를 연결하는 방식과 같아서 카드에서 장소 상세 · 내 지도 저장으로 바로 이어집니다.

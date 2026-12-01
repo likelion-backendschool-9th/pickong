@@ -13,7 +13,14 @@ public enum MediaPurpose {
     /** 채팅 사진: 비공개 버킷 messages/… (대화방 참여자만 서명된 주소로 봄) */
     MESSAGE("messages/", MediaAccess.PRIVATE),
     /** 관리자 장소 대표 사진: 공개 버킷 admin-places/… */
-    ADMIN_PLACE_IMAGE("admin-places/", MediaAccess.PUBLIC);
+    ADMIN_PLACE_IMAGE("admin-places/", MediaAccess.PUBLIC),
+    /**
+     * 저장 장소 사진(#292): 게시물 사진과 같은 버킷 saved-places/…
+     * 회원이 장소를 비공개로 하면 숨겨야 해서, 응답에는 공개 주소 대신 게시물 사진처럼 서명된 주소를 씀
+     * ({@link com.pickong.media.application.port.in.MediaDownloadUseCase#savedPlacePhotoUrls}).
+     * 게시물 버킷을 비공개로 바꿀 때(#174) FEED와 함께 공개 여부를 바꿈
+     */
+    SAVED_PLACE("saved-places/", MediaAccess.PUBLIC);
 
     private final String keyPrefix;
     private final MediaAccess access;

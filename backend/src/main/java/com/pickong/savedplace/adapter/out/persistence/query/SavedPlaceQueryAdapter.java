@@ -1,6 +1,7 @@
 package com.pickong.savedplace.adapter.out.persistence.query;
 
 import com.pickong.savedplace.application.dto.SavedPlaceInfo;
+import com.pickong.savedplace.application.dto.SavedPlacePhotoResult;
 import com.pickong.savedplace.application.dto.SavedPlaceResult;
 import com.pickong.savedplace.application.port.out.SavedPlaceQueryPort;
 import java.sql.ResultSet;
@@ -15,7 +16,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 내 저장 장소와 장소 표시 정보를 한 번에 읽습니다. places · feeds는 읽기만 합니다 (backend_blueprint.md 6.1 조회 예외).
+ * 내 저장 장소와 장소 표시 정보를 한 번에 읽습니다. places · feeds · collections · media_files는 읽기만 합니다 (backend_blueprint.md 6.1 조회 예외).
  * place · feed 모듈의 저장소와 엔티티는 주입하지 않습니다.
  */
 @Component
@@ -32,9 +33,18 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
                    s.created_at, f.public_id::text AS feed_public_id, c.public_id::text AS collection_public_id,
                    p.public_id, p.name, p.address, p.region,
                    ST_Y(p.location::geometry) AS lat, ST_X(p.location::geometry) AS lng,
-                   p.category, p.source_type AS place_source, p.visibility, p.description, p.image_url
+                   p.category, p.source_type AS place_source, p.visibility, p.description, p.image_url,
+                   ph.id AS photo_id, ph.storage_key AS photo_storage_key, ph.created_at AS photo_created_at
               FROM saved_places s
               JOIN places p ON p.id = s.place_id
+              LEFT JOIN LATERAL (
+                  SELECT sp.id, mf.storage_key, sp.created_at
+                    FROM saved_place_photos sp
+                    JOIN media_files mf ON mf.id = sp.media_id AND mf.status IN ('UPLOADED', 'PROCESSED')
+                   WHERE sp.saved_place_id = s.id
+                   ORDER BY sp.position
+                   LIMIT 1
+              ) ph ON true
               LEFT JOIN feeds f ON f.id = s.source_feed_id AND f.deleted_at IS NULL
                    AND (f.hidden_at IS NULL OR f.user_id = s.user_id) AND %1$s
               LEFT JOIN collections c ON c.id = s.source_collection_id AND c.deleted_at IS NULL
@@ -95,7 +105,18 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
                 source,
                 refId(source, rs.getString("feed_public_id"), rs.getString("collection_public_id"), rs.getString("source_url")),
                 rs.getString("source_label"),
-                rs.getObject("created_at", OffsetDateTime.class));
+                rs.getObject("created_at", OffsetDateTime.class),
+                photo(rs));
+    }
+
+    /** 내가 올린 사진 (#292). 주소는 서비스가 서명해 채웁니다. 지금은 장소당 1장이라 순서가 가장 앞인 한 장만 읽습니다 */
+    private static SavedPlacePhotoResult photo(ResultSet rs) throws SQLException {
+        long id = rs.getLong("photo_id");
+        if (rs.wasNull()) {
+            return null;
+        }
+        return new SavedPlacePhotoResult(id, rs.getString("photo_storage_key"), null,
+                rs.getObject("photo_created_at", OffsetDateTime.class));
     }
 
     /** 게시물 출처는 게시물 공개 id, 컬렉션 출처는 컬렉션 공개 id, 링크 가져오기는 원문 URL입니다. */
