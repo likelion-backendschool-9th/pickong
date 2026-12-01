@@ -3,6 +3,7 @@ package com.pickong.media.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.media.application.port.out.MediaUsageQueryPort;
 import com.pickong.media.domain.MediaErrorCode;
 import com.pickong.media.domain.model.MediaFile;
 import com.pickong.media.domain.vo.MediaPurpose;
@@ -21,7 +22,17 @@ class MediaDeleteServiceTest {
     private final MediaUploadServiceTest.FakeMediaPersistence persistence = new MediaUploadServiceTest.FakeMediaPersistence();
     private final MediaUploadServiceTest.FakeObjectStorage storage = new MediaUploadServiceTest.FakeObjectStorage();
     private final Set<Long> attached = new HashSet<>();
-    private final MediaDeleteService service = new MediaDeleteService(persistence, attached::contains, storage);
+    private final MediaDeleteService service = new MediaDeleteService(persistence, new MediaUsageQueryPort() {
+        @Override
+        public boolean isAttachedToFeed(long mediaId) {
+            return attached.contains(mediaId);
+        }
+
+        @Override
+        public boolean isAttachedToSavedPlace(long mediaId) {
+            return attached.contains(mediaId);
+        }
+    }, storage);
 
     private long media(long owner, MediaStatus status, MediaPurpose purpose) {
         return persistence.save(MediaFile.builder().userId(owner).status(status).purpose(purpose)
