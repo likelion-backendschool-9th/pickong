@@ -26,7 +26,8 @@ public class MemberPlaceDetailService implements MemberPlaceDetailUseCase {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Detail get(long memberId, UUID placeId) {
-        AdminPlaceDetail place = places.get(placeId);
+        // 공개 장소 또는 내가 만든 비공개 장소(#312). 남의 비공개 장소는 404
+        AdminPlaceDetail place = places.getVisibleTo(memberId, placeId);
         return new Detail(place, photoUrls.sign(savedPlaces.findByUserIdAndPlace(memberId, placeId)).orElse(null));
     }
 }
