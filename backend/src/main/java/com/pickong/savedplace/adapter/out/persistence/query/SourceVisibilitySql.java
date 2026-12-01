@@ -8,8 +8,9 @@ package com.pickong.savedplace.adapter.out.persistence.query;
  * savedplace는 feed · collection 모듈에 의존할 수 없어(6.2) 해당 규칙을 조회 SQL로 옮겨 둡니다.
  * 규칙이 바뀌면 이 파일도 함께 고칩니다.
  * <p>
- * TODO(#179): 회원 차단이 생기면 Feed와 같은 차단 조건을 여기에 더하고, 출처 연결 · 기존 저장 장소의 refId ·
- * 출처 컬렉션 세 경우를 SavedPlaceCommandIntegrationTest에서 함께 검증합니다.
+ * 차단(#179): 둘 중 누구든 상대를 차단했으면(user_blocks 양방향) 본인 것이 아닌 한 공개 범위와 상관없이 볼 수 없음.
+ * Visibility.allows(BLOCKED)와 같은 규칙. 출처 연결 · 기존 저장 장소의 refId · 출처 컬렉션 세 경우를
+ * SavedPlaceCommandIntegrationTest에서 함께 검증함
  */
 final class SourceVisibilitySql {
 
@@ -23,11 +24,15 @@ final class SourceVisibilitySql {
      * @param viewer 보는 회원 id의 SQL 식 (예: {@code :userId}, {@code s.user_id})
      */
     static String readableBy(String alias, String viewer) {
+        // 1. 본인 것 → 2. 차단 사이가 아니고 공개 범위가 맞으면 (PUBLIC, 팔로워인 FOLLOWERS)
         return """
                 (%1$s.user_id = %2$s
-                 OR %1$s.visibility = 'PUBLIC'
-                 OR (%1$s.visibility = 'FOLLOWERS'
-                     AND EXISTS (SELECT 1 FROM follows fw WHERE fw.follower_id = %2$s AND fw.followee_id = %1$s.user_id)))"""
+                 OR (NOT EXISTS (SELECT 1 FROM user_blocks ub
+                                 WHERE (ub.blocker_id = %2$s AND ub.blocked_id = %1$s.user_id)
+                                    OR (ub.blocker_id = %1$s.user_id AND ub.blocked_id = %2$s))
+                     AND (%1$s.visibility = 'PUBLIC'
+                          OR (%1$s.visibility = 'FOLLOWERS'
+                              AND EXISTS (SELECT 1 FROM follows fw WHERE fw.follower_id = %2$s AND fw.followee_id = %1$s.user_id)))))"""
                 .formatted(alias, viewer);
     }
 

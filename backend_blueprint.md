@@ -317,7 +317,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - 프로필 게시물: `Visibility.allows(BLOCKED)`가 모두 false라 빈 목록
 >   - 댓글: 차단 사이인 회원의 최상위 댓글은 답글까지 통째로 빠지고(그 댓글의 답글 목록 API는 404 `COMMENT_NOT_FOUND`), 다른 사람 댓글에 단 답글은 목록 · 답글 수에서 빠짐. 남은 답글이 차단 상대 것뿐인 삭제된 댓글은 자리 표시도 남기지 않음. 관리자는 모두 봄
 >   - 게시물의 `commentCount`는 사람마다 다르게 세지 않음(#233)
-> - 아직 안 한 것: 저장 장소 출처 조건(`SourceVisibilitySql`), 프로필 응답의 차단 표시, DM 적용.
+> - 저장 장소 출처(`SourceVisibilitySql`): 차단 사이인 회원의 게시물 · 컬렉션은 출처로 연결하지 않고 refId도 내보내지 않음.
+> - 아직 안 한 것: 프로필 응답의 차단 표시, DM 적용.
 
 ### terms
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -492,7 +493,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 저장하는 회원이 공개 범위상 볼 수 있을 것: `PUBLIC`은 모두, `FOLLOWERS`는 본인과 팔로워(`follows`), `PRIVATE`는 본인 (`Visibility.allows`와 같은 기준)
   - 유료 컬렉션(`price`)은 구매 기록(`collection_purchases`)이 생기기 전까지 본인 것만
   - 저장하는 장소가 그 출처에 실제로 들어 있을 것 (`feed_places` · `collection_places`). 여러 장소를 한 번에 저장하면 들어 있는 장소에만 연결합니다
-  - savedplace는 feed · collection 모듈에 의존할 수 없어(6.2) 위 규칙을 `query/SourceVisibilitySql`의 SQL 조건(`readableBy` · `collectionUnlockedFor`)으로 옮겨 둡니다. 원래 규칙이 바뀌면 함께 고칩니다. **#179(회원 차단)** 때 차단 조건을 여기에 더하고, 출처 연결 · 기존 저장 장소의 `refId` · 출처 컬렉션 세 경우를 함께 검증합니다(#195 리뷰).
+  - savedplace는 feed · collection 모듈에 의존할 수 없어(6.2) 위 규칙을 `query/SourceVisibilitySql`의 SQL 조건(`readableBy` · `collectionUnlockedFor`)으로 옮겨 둡니다. 원래 규칙이 바뀌면 함께 고칩니다. 차단(#179): 둘 중 누구든 상대를 차단했으면 본인 것이 아닌 한 볼 수 없음(`user_blocks` 양방향, `Visibility.allows(BLOCKED)`와 같은 규칙). 출처 연결 · 기존 저장 장소의 refId · 출처 컬렉션을 `SavedPlaceCommandIntegrationTest`에서 확인함.
 - 응답의 `source.refId`는 게시물 · 컬렉션의 공개 id, 링크 가져오기는 원문 URL입니다. 게시물 · 컬렉션은 **지금 이 회원이 열 수 있을 때만** 내보냅니다. 저장 뒤 삭제 · 숨김(작성자 제외)되거나 공개 범위가 바뀌거나 팔로우를 끊거나, 남의 컬렉션이 유료로 바뀌면 `refId`는 `null`이고, 출처 종류 · 문구와 저장 기록은 그대로입니다(다시 볼 수 있게 되면 다시 나옴). `source.label`은 저장한 `source_label`이고, 없으면 종류별 기본 문구("게시물에서 저장" 등)입니다.
 - **원문 URL 검증:** `SavedPlaceOrigin`이 URI로 파싱해 scheme이 `http` · `https`이고 host가 있으며 사용자 정보(`user@host`)가 없는 2,048자 이하 절대 주소만 `source_url`에 남깁니다(앞뒤 공백 제거). 맞지 않으면 저장은 하되 URL은 비웁니다. 서버가 이 주소에 직접 접속하게 되면 SSRF 검증(사설 · 루프백 주소 차단)을 그쪽에 따로 둡니다.
 - **링크 가져오기의 `refId`:** 지금 프론트 · mock은 추출 작업 id를 보내지만, ERD에는 작업 id를 담을 칸이 없고 `source_url`(원문 주소)만 있습니다. 프론트가 원문 URL을 보내도록 바꿉니다(프론트 작업).
