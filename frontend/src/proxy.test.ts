@@ -22,7 +22,7 @@ it("선택적 회원 지도 모드는 URL 힌트 없이 지도 GET만 백엔드�
   for (const method of ["GET", "POST", "PATCH", "DELETE"]) {
     expect(rewrite(saved, method)).toBeNull();
   }
-  expect(rewrite("/api/v1/places", "POST")).toBeNull();
+  expect(rewrite("/api/v1/places", "POST")).toBe(backend + "/api/v1/places");
   expect(rewrite("/api/v1/places/search?q=test")).toBeNull();
   expect(rewrite("/api/v1/places/p42")).toBeNull();
   expect(rewrite(detail, "POST")).toBeNull();
@@ -34,6 +34,17 @@ it("기본 설정은 기존 회원 지도·상세·저장 라우팅을 유지합
   expect(rewrite(list)).toBeNull();
   expect(rewrite(detail)).toBeNull();
   expect(rewrite(saved, "POST")).toBeNull();
+});
+
+it("내 장소 만들기(POST /places)는 BACKEND_URL만 정하면 백엔드로 가고, 같은 경로의 GET은 그대로입니다 (#312)", () => {
+  vi.stubEnv("MEMBER_MAP_BACKEND", "");
+  vi.stubEnv("BACKEND_URL", backend);
+  expect(rewrite("/api/v1/places", "POST")).toBe(backend + "/api/v1/places");
+  expect(rewrite(list)).toBeNull();
+  expect(rewrite(detail, "POST")).toBeNull();
+
+  vi.stubEnv("BACKEND_URL", "");
+  expect(rewrite("/api/v1/places", "POST")).toBeNull();
 });
 
 it("BACKEND_URL만 정하면 저장 장소와 저장 장소 사진 경로가 백엔드로 갑니다 (MEMBER_MAP_BACKEND와 관계없음, #301)", async () => {
