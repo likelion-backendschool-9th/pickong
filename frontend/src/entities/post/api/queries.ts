@@ -1,6 +1,13 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { Post, PostComment } from "../model";
-import { removeComment } from "../commentUtils";
+import {
+  appendComment,
+  changeReplyCount,
+  deleteFromPages,
+  mapComments,
+  prependComment,
+  type CommentPage,
+} from "../commentUtils";
 import { postApi, type CommentSort, type FeedTab } from "./postApi";
 
 export const postKeys = {
@@ -10,10 +17,17 @@ export const postKeys = {
   detail: (id: string) => [...postKeys.all, "detail", id] as const,
   byUser: (username: string) => [...postKeys.all, "user", username] as const,
   placesByUser: (username: string) => [...postKeys.all, "user-places", username] as const,
-  /** 정렬을 빼면 그 게시물의 모든 정렬 캐시를 가리킴 (작성 · 수정 · 삭제 후 함께 고칠 때) */
+  /** 정렬을 빼면 그 게시물의 모든 댓글 캐시(정렬별 최상위 댓글 + 답글)를 가리킴 (작성 · 수정 · 삭제 후 함께 고칠 때) */
   comments: (id: string, sort?: CommentSort) =>
     sort ? ([...postKeys.all, "comments", id, sort] as const) : ([...postKeys.all, "comments", id] as const),
+  /** 한 댓글의 답글 (#233). comments(id) 아래라 게시물 댓글 캐시와 함께 고쳐짐 */
+  replies: (id: string, commentId: string) => [...postKeys.all, "comments", id, "replies", commentId] as const,
+  /** 방금 쓴 답글 (#304 리뷰). 서버 답글 목록과 따로 두고 화면에서 맨 뒤에 붙임. 서버에서 불러오지 않는 캐시 */
+  recentReplies: (id: string, commentId: string) => [...postKeys.replies(id, commentId), "recent"] as const,
 };
+
+/** 캐시 키가 답글 목록이면 그 부모 댓글 id, 최상위 댓글 목록이면 null */
+const replyParentOf = (key: readonly unknown[]): string | null => (key[3] === "replies" ? (key[4] as string) : null);
 
 export const useFeed = (tab: FeedTab, region?: string) =>
   useInfiniteQuery({
@@ -39,14 +53,50 @@ export const useUserPosts = (username: string) =>
 /** 방문 지도: 이 사용자의 게시물에 연결된 장소 (게시물을 올리면 postKeys.all 무효화로 함께 갱신) */
 export const useUserPlaces = (username: string) =>
   useQuery({ queryKey: postKeys.placesByUser(username), queryFn: () => postApi.placesByUser(username) });
+/** 최상위 댓글 (정렬별, 20개씩 무한 스크롤, #233). 답글은 useReplies로 따로 */
 export const useComments = (id: string, enabled = true, sort: CommentSort = "oldest") =>
-  useQuery({ queryKey: postKeys.comments(id, sort), queryFn: () => postApi.comments(id, sort), enabled });
+  useInfiniteQuery({
+    queryKey: postKeys.comments(id, sort),
+    queryFn: ({ pageParam }) => postApi.commentPage(id, sort, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled,
+  });
 
-/** 이 게시물의 정렬별 댓글 캐시를 모두 고침. 정렬은 캐시 키의 마지막 값 */
-function updateCommentCaches(qc: QueryClient, postId: string, update: (prev: PostComment[], sort: CommentSort) => PostComment[]) {
-  for (const [key, data] of qc.getQueriesData<PostComment[]>({ queryKey: postKeys.comments(postId) })) {
+/** 한 댓글의 답글 ("답글 N개 보기"를 눌렀을 때만 불러옴, 20개씩 "답글 더 보기") */
+export const useReplies = (id: string, commentId: string, enabled = true) =>
+  useInfiniteQuery({
+    queryKey: postKeys.replies(id, commentId),
+    queryFn: ({ pageParam }) => postApi.replyPage(id, commentId, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled,
+  });
+
+/**
+ * 방금 쓴 답글 (#304 리뷰). 답글을 쓸 때 useAddComment가 넣고, 수정 · 삭제는 다른 댓글 캐시와 같이 고쳐짐
+ * 서버에서 불러오지 않아서(enabled: false) 다시 불러오기에도 지워지지 않음
+ */
+export const useRecentReplies = (id: string, commentId: string) =>
+  useQuery({
+    queryKey: postKeys.recentReplies(id, commentId),
+    queryFn: async (): Promise<InfiniteData<CommentPage>> => ({ pages: [], pageParams: [] }),
+    enabled: false,
+    staleTime: Infinity,
+  });
+
+/**
+ * 이 게시물의 댓글 캐시(정렬별 최상위 댓글 · 답글)를 모두 고침
+ * update는 페이지 목록과 "답글 목록이면 부모 id, 최상위 목록이면 null"을 받음
+ */
+function updateCommentCaches(
+  qc: QueryClient,
+  postId: string,
+  update: (pages: CommentPage[], replyParent: string | null) => CommentPage[],
+) {
+  for (const [key, data] of qc.getQueriesData<InfiniteData<CommentPage>>({ queryKey: postKeys.comments(postId) })) {
     if (!data) continue;
-    qc.setQueryData(key, update(data, key[key.length - 1] as CommentSort));
+    qc.setQueryData<InfiniteData<CommentPage>>(key, { ...data, pages: update(data.pages, replyParentOf(key)) });
   }
 }
 
@@ -100,10 +150,20 @@ export function useAddComment(postId: string) {
   return useMutation({
     mutationFn: (input: { content: string; parentId: string | null }) => postApi.addComment(postId, input),
     onSuccess: (comment) => {
-      // 최신순 캐시의 새 최상위 댓글은 맨 앞, 그 밖(오래된순 · 답글)은 맨 뒤. 화면은 답글을 부모 밑에 다시 모음
-      updateCommentCaches(qc, postId, (prev, sort) =>
-        sort === "newest" && !comment.parentId ? [comment, ...prev] : [...prev, comment],
-      );
+      // 최상위 댓글: 정렬과 상관없이 최상위 목록 맨 위 (#233, 아직 안 불러온 페이지가 있어도 바로 보이게)
+      // 답글: 최상위 목록의 부모 답글 수 +1, 답글 자체는 서버 답글 목록에 끼우지 않고 "방금 쓴 답글"에 (#304 리뷰)
+      //       서버 목록 끝에 끼우면 아직 안 불러온 더 오래된 답글보다 앞에 보여 순서가 섞이고,
+      //       답글을 펼치기 전이면 첫 페이지에 들어 있지 않아 안 보일 수 있었음
+      updateCommentCaches(qc, postId, (pages, replyParent) => {
+        if (replyParent) return pages;
+        return comment.parentId ? changeReplyCount(pages, comment.parentId, 1) : prependComment(pages, comment);
+      });
+      if (comment.parentId) {
+        qc.setQueryData<InfiniteData<CommentPage>>(postKeys.recentReplies(postId, comment.parentId), (old) => ({
+          pages: appendComment(old?.pages ?? [], comment),
+          pageParams: old?.pageParams ?? [undefined],
+        }));
+      }
       patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: p.commentCount + 1 }));
     },
   });
@@ -115,7 +175,10 @@ export function useUpdateComment(postId: string) {
     mutationFn: ({ commentId, content }: { commentId: string; content: string }) =>
       postApi.updateComment(postId, commentId, content),
     onSuccess: (updated) => {
-      updateCommentCaches(qc, postId, (prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      // 답글 수는 수정 응답에 없을 수 있어서 원래 값을 지킴
+      updateCommentCaches(qc, postId, (pages) =>
+        mapComments(pages, (c) => (c.id === updated.id ? { ...updated, replyCount: c.replyCount } : c)),
+      );
     },
   });
 }
@@ -123,17 +186,16 @@ export function useUpdateComment(postId: string) {
 export function useDeleteComment(postId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (commentId: string) => postApi.deleteComment(postId, commentId),
-    onSuccess: (_, commentId) => {
-      // 화면에서 바로 지운 뒤(정렬별 캐시 모두) 서버 기준으로 다시 불러옴
+    mutationFn: (comment: Pick<PostComment, "id" | "parentId">) => postApi.deleteComment(postId, comment.id),
+    onSuccess: (_, comment) => {
+      // 화면에서 바로 지운 뒤(정렬별 최상위 · 답글 캐시 모두) 서버 기준으로 다시 불러옴
       // 다시 불러와야 '삭제된 원댓글'의 마지막 답글을 지웠을 때 원댓글도 사라짐 (PR #224 리뷰)
-      let removedCount = 0;
-      updateCommentCaches(qc, postId, (prev) => {
-        const result = removeComment(prev, commentId);
-        removedCount = Math.max(removedCount, result.removedCount);
-        return result.next;
+      updateCommentCaches(qc, postId, (pages, replyParent) => {
+        const next = deleteFromPages(pages, comment.id);
+        return comment.parentId && !replyParent ? changeReplyCount(next, comment.parentId, -1) : next;
       });
-      patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: Math.max(0, p.commentCount - removedCount) }));
+      // 백엔드는 대상 댓글 하나만 삭제해서 게시물 댓글 수는 항상 1 줄어듦
+      patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: Math.max(0, p.commentCount - 1) }));
       qc.invalidateQueries({ queryKey: postKeys.comments(postId) });
     },
   });

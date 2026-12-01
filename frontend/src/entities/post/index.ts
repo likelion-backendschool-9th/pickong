@@ -6,6 +6,8 @@ export {
   postKeys,
   useAddComment,
   useComments,
+  useRecentReplies,
+  useReplies,
   useCreatePost,
   useDeleteComment,
   useFeed,
@@ -17,3 +19,4 @@ export {
 } from "./api/queries";
 export { PostGrid } from "./ui/PostGrid";
 export { PostPlaceRow } from "./ui/PostPlaceRow";
+export { flattenComments, withRecentReplies } from "./commentUtils";
