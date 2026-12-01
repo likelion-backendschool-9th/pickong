@@ -8,9 +8,13 @@ import type { AdminMediaConfirmationDto, AdminMediaTicketDto } from "./dto";
 export type AdminPlaceUploadStage = "presign" | "put" | "confirm";
 
 const ADMIN_UPLOAD_PATH = /^\/api\/v1\/admin\/media\/([1-9][0-9]{0,18})\/upload\?token=[A-Za-z0-9_-]{43}$/;
-const R2_UPLOAD_HOST = /^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/;
-const R2_UPLOAD_ORIGIN = /^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/;
-const R2_UPLOAD_PATH = /^\/[a-z0-9][a-z0-9.-]*\/admin-places\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(?:jpg|png|webp)$/;
+/**
+ * S3 호환 저장소 API 주소(Supabase: https://프로젝트ID.storage.supabase.co/storage/v1/s3, AWS S3: https://s3.지역.amazonaws.com).
+ * https, 포트 · 계정 정보 · 쿼리 없이 끝의 / 없이. 백엔드 STORAGE_ENDPOINT와 같은 값
+ */
+const UPLOAD_ENDPOINT = /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(\/[A-Za-z0-9._~-]+)*$/;
+/** 엔드포인트 경로 뒤: /버킷/admin-places/UUID.확장자 */
+const UPLOAD_OBJECT_PATH = /^\/[a-z0-9][a-z0-9.-]*\/admin-places\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(?:jpg|png|webp)$/;
 
 function invalidTicket() {
   return new ApiError(502, "MEDIA_INVALID_RESPONSE", "사진 업로드 응답을 확인하지 못했어요.");
@@ -25,17 +29,20 @@ function isUploadUrl(value: string, mediaId: string) {
   } catch {
     return false;
   }
-  if (url.protocol !== "https:" || !R2_UPLOAD_HOST.test(url.hostname) || url.port || url.username || url.password
-      || !R2_UPLOAD_PATH.test(url.pathname) || !value.startsWith(`${url.origin}${url.pathname}?`)
-      || !hasValidR2Signature(url.searchParams)) return false;
-  const origin = process.env.NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN;
-  if (!origin || !R2_UPLOAD_ORIGIN.test(origin)) {
+  if (url.protocol !== "https:" || url.port || url.username || url.password
+      || !value.startsWith(`${url.origin}${url.pathname}?`) || !hasValidS3Signature(url.searchParams)) return false;
+  const endpoint = process.env.NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT;
+  if (!endpoint || !UPLOAD_ENDPOINT.test(endpoint)) {
     throw new ApiError(503, "MEDIA_UPLOAD_ORIGIN_UNCONFIGURED", "사진 업로드 주소가 설정되지 않았어요. 관리자에게 문의해 주세요.");
   }
-  return url.origin === origin;
+  const base = new URL(endpoint);
+  const basePath = base.pathname === "/" ? "" : base.pathname;
+  return url.origin === base.origin && url.pathname.startsWith(`${basePath}/`)
+    && UPLOAD_OBJECT_PATH.test(url.pathname.slice(basePath.length));
 }
 
-function hasValidR2Signature(query: URLSearchParams) {
+/** S3 서명(SigV4) 쿼리 모양. 지역은 저장소마다 달라서(Supabase는 프로젝트 지역) 형식만 봄 */
+function hasValidS3Signature(query: URLSearchParams) {
   const required = ["Algorithm", "Credential", "Date", "Expires", "SignedHeaders", "Signature"];
   if (required.some((field) => query.getAll(`X-Amz-${field}`).length !== 1)) return false;
   const date = query.get("X-Amz-Date") ?? "";
@@ -46,7 +53,7 @@ function hasValidR2Signature(query: URLSearchParams) {
     && /^\d{8}T\d{6}Z$/.test(date)
     && /^[1-9]\d{0,5}$/.test(query.get("X-Amz-Expires") ?? "")
     && credential.length === 5 && !!credential[0] && credential[1] === date.slice(0, 8)
-    && credential[2] === "auto" && credential[3] === "s3" && credential[4] === "aws4_request"
+    && /^[a-z0-9-]+$/.test(credential[2]) && credential[3] === "s3" && credential[4] === "aws4_request"
     && ["host", "content-length", "content-type", "if-none-match"].every((name) => signedHeaders.includes(name));
 }
 

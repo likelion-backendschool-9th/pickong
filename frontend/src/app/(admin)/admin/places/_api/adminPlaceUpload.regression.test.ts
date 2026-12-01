@@ -8,16 +8,17 @@ const photo = new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/
 const mediaId = "9007199254740993";
 const token = "a".repeat(43);
 const relativePath = `/api/v1/admin/media/${mediaId}/upload`;
-const host = `${"a".repeat(32)}.r2.cloudflarestorage.com`;
+const host = "project-ref.storage.supabase.co";
+const endpoint = `https://${host}/storage/v1/s3`;
 const query = new URLSearchParams({
   "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
-  "X-Amz-Credential": "fixture/20261130/auto/s3/aws4_request",
+  "X-Amz-Credential": "fixture/20261130/ap-northeast-2/s3/aws4_request",
   "X-Amz-Date": "20261130T000000Z",
   "X-Amz-Expires": "300",
   "X-Amz-SignedHeaders": "content-length;content-type;host;if-none-match",
   "X-Amz-Signature": "0".repeat(64),
 });
-const signedUrl = `https://${host}/bucket/admin-places/10000000-0000-4000-8000-000000000000.png?${query}`;
+const signedUrl = `${endpoint}/bucket/admin-places/10000000-0000-4000-8000-000000000000.png?${query}`;
 const ticket = { mediaId, uploadUrl: signedUrl, uploadHeaders: { "Content-Type": "image/png", "If-None-Match": "*" } };
 const image = { mediaId, url: "/images/photos/cafe.jpg", contentType: photo.type, sizeBytes: photo.size };
 const subject = "admin:session-a";
@@ -38,7 +39,7 @@ function transport(...responses: (() => Response)[]) {
 const upload = (cache: AdminPlaceUploadCache = { current: null }, session = subject) =>
   uploadAdminPlaceImage(photo, session, cache, vi.fn());
 
-beforeEach(() => vi.stubEnv("NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN", `https://${host}`));
+beforeEach(() => vi.stubEnv("NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT", endpoint));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -79,7 +80,8 @@ it("동일 출처 경로와 외부 서명 URL의 잘못된 형식을 PUT 전에 
     signedUrl.replace(host, `${host}.example.invalid`), signedUrl.replace(host, `${host}:8443`),
     signedUrl + "#fragment", signedUrl.replace("/admin-places/", "/other/"), signedUrl.replace("/bucket/", "/x/../bucket/"),
     signedUrl.replace("X-Amz-Signature=", "signature="),
-    signedUrl.replace("%2Fauto%2F", "%2Fother%2F"), signedUrl.replace("X-Amz-Expires=300", "X-Amz-Expires=0"),
+    signedUrl.replace("%2Fap-northeast-2%2F", "%2FAP_NE%2F"), signedUrl.replace("X-Amz-Expires=300", "X-Amz-Expires=0"),
+    signedUrl.replace("/storage/v1/s3/", "/"),
     signedUrl.replace("content-length%3B", ""), relativePath, relativePath + "?token=",
     relativePath + `?token=${token}&extra=1`, relativePath + `?token=${token}&token=${token}`,
     relativePath.replace(mediaId, "1") + `?token=${token}`, relativePath.replace("/upload", "/%75pload") + `?token=${token}`,
@@ -90,7 +92,7 @@ it("동일 출처 경로와 외부 서명 URL의 잘못된 형식을 PUT 전에 
   }
 });
 
-it("R2 쿼리와 동일 출처 주소 원문, 파일 객체, 두 헤더만 PUT에 전달한다", async () => {
+it("S3 서명 주소와 동일 출처 주소 원문, 파일 객체, 두 헤더만 PUT에 전달한다", async () => {
   for (const uploadUrl of [signedUrl, relativePath + `?token=${token}`]) {
     const fetchMock = transport(() => ok({ ...ticket, uploadUrl }, 201), () => ok(null), () => ok(image));
     await expect(upload()).resolves.toEqual(image);

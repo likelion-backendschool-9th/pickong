@@ -8,16 +8,17 @@ import { isAdminPlaceMediaId } from "../_lib/models";
 import { adminPlaceWriteErrorMessage } from "../_lib/saveError";
 
 const mediaId = "9223372036854775807";
-const originSetting = "NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN";
+const endpointSetting = "NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT";
+const endpoint = "https://project-ref.storage.supabase.co/storage/v1/s3";
 const signedQuery = new URLSearchParams({
   "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
-  "X-Amz-Credential": "fixture/20261130/auto/s3/aws4_request",
+  "X-Amz-Credential": "fixture/20261130/ap-northeast-2/s3/aws4_request",
   "X-Amz-Date": "20261130T000000Z",
   "X-Amz-Expires": "300",
   "X-Amz-SignedHeaders": "content-length;content-type;host;if-none-match",
   "X-Amz-Signature": "0".repeat(64),
 });
-const signed = `https://${"a".repeat(32)}.r2.cloudflarestorage.com/test-bucket/admin-places/10000000-0000-4000-8000-000000000000.png?${signedQuery}`;
+const signed = `${endpoint}/public-images/admin-places/10000000-0000-4000-8000-000000000000.png?${signedQuery}`;
 const file = new File(["png"], "photo.png", { type: "image/png", lastModified: 42 });
 const ticket = { mediaId, uploadUrl: signed, uploadHeaders: { "Content-Type": "image/png", "If-None-Match": "*" } };
 const confirmed = { mediaId, url: "https://cdn.example.invalid/photo.png", contentType: "image/png", sizeBytes: 3 };
@@ -36,7 +37,7 @@ function stub(...responses: (() => Response | Promise<Response>)[]) {
   return fetchMock;
 }
 
-beforeEach(() => vi.stubEnv(originSetting, new URL(signed).origin));
+beforeEach(() => vi.stubEnv(endpointSetting, endpoint));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -46,7 +47,7 @@ describe("관리자 사진 Mock 발급 계약", () => {
   afterEach(resetAdminPlaceMedia);
 
   it("관리자 쓰기 주체로 Mock 발급 응답의 PUT과 confirm을 처리합니다", async () => {
-    vi.stubEnv(originSetting, undefined);
+    vi.stubEnv(endpointSetting, undefined);
     const bytes = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC",
       "base64",
@@ -82,7 +83,8 @@ it("양의 Long 문자열 ID만 통과합니다", () => {
 
 it("발급 응답의 외부 호스트 또는 동일 출처 업로드 경로가 잘못되면 PUT을 보내지 않습니다", async () => {
   const urls = [
-    signed.replace(".r2.cloudflarestorage.com", ".example.invalid"),
+    signed.replace(".storage.supabase.co", ".example.invalid"),
+    signed.replace("/storage/v1/s3/", "/storage/v1/other/"),
     signed.replace("/admin-places/", "/feeds/"),
     "//example.invalid/photo",
     "/api/v1/admin/media/1/upload?token=" + "a".repeat(43),
@@ -97,8 +99,8 @@ it("발급 응답의 외부 호스트 또는 동일 출처 업로드 경로가 �
 });
 
 describe("관리자 사진 실제 API 계약", () => {
-  it("서명 형식이 맞아도 다른 R2 계정 origin은 PUT 전에 거부한다", async () => {
-    const uploadUrl = signed.replace("a".repeat(32), "b".repeat(32));
+  it("서명 형식이 맞아도 다른 프로젝트(저장소 주소)는 PUT 전에 거부한다", async () => {
+    const uploadUrl = signed.replace("project-ref", "other-project");
     const fetchMock = stub(() => json({ ...ticket, uploadUrl }, 201));
     await expect(uploadAdminPlaceImage(file, "admin:session-a", { current: null }, vi.fn()))
       .rejects.toMatchObject({ code: "MEDIA_INVALID_RESPONSE" });
@@ -107,8 +109,8 @@ describe("관리자 사진 실제 API 계약", () => {
 
   it("실제 PUT origin 설정 누락 또는 오류를 관리자에게 알리고 파일을 전송하지 않는다", async () => {
     const expected = "사진 업로드 주소가 설정되지 않았어요. 관리자에게 문의해 주세요.";
-    for (const invalid of [undefined, "", "http://example.invalid", new URL(signed).origin + "/", signed]) {
-      vi.stubEnv(originSetting, invalid);
+    for (const invalid of [undefined, "", "http://example.invalid", endpoint + "/", `${endpoint}?x=1`, signed]) {
+      vi.stubEnv(endpointSetting, invalid);
       const fetchMock = stub(() => json(ticket, 201));
       const result = uploadAdminPlaceImage(file, "admin:session-a", { current: null }, vi.fn());
       await expect(result).rejects.toMatchObject({ code: "MEDIA_UPLOAD_ORIGIN_UNCONFIGURED", status: 503 });
@@ -127,7 +129,7 @@ describe("관리자 사진 실제 API 계약", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("R2 서명에 필수 쿼리가 없거나 중복되면 파일을 전송하지 않는다", async () => {
+  it("S3 서명에 필수 쿼리가 없거나 중복되면 파일을 전송하지 않는다", async () => {
     const missing = new URL(signed);
     missing.searchParams.delete("X-Amz-Credential");
     const duplicate = new URL(signed);
