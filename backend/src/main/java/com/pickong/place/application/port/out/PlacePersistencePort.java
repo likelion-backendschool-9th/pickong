@@ -15,6 +15,9 @@ public interface PlacePersistencePort {
     /** 내부 id에 해당하는 공개 id. 없는 id는 맵에 없습니다. */
     Map<Long, UUID> findPublicIdsByIds(Collection<Long> placeIds);
 
+    /** 공개 id 중 userId가 연결할 수 있는 장소(삭제 안 됨 + 공개이거나 본인 것)만 공개 id → 내부 id로 */
+    Map<UUID, Long> findLinkableIds(Long userId, Collection<UUID> publicIds);
+
     /** 공개 장소 전체. 비공개 · 삭제된 장소는 제외합니다. 대기 · 반려 제보는 이 테이블에 없습니다. */
     List<Place> findAll();
 }

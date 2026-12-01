@@ -271,6 +271,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
 | 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
+| 삭제 (게시물 사진만, #172) | `DELETE /media/{mediaId}` | 204. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진이 아님 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있음 409 `MEDIA_IN_USE` |
 
 - 사진 한 장은 메시지 하나에만 보낼 수 있습니다. 다시 보내려면 새로 올립니다.
 
@@ -486,6 +487,10 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 선택 약관(마케팅): 예전에 동의했던 회원에게만 다시 묻고, 거절해도 서비스는 그대로. 거절하면 예전 동의를 철회해 다시 묻지 않음
   - 로그인 직후 동의 받을 약관이 있으면 `/feed` 대신 `/terms/consent`로 이동
   - API: `GET /me/agreements/pending` → `[{ type, title, required, version }]`(지금 시행 중인 버전, 없으면 빈 배열) · `POST /me/agreements` `{ agreedTerms: ["SERVICE", "PRIVACY"] }` → 바뀐 동의 목록(`GET /me/agreements`와 같은 모양). 동의 받을 필수 약관이 빠지면 400 `REQUIRED_TERMS_NOT_AGREED`, 모르는 종류 400 `UNKNOWN_TERMS`
+- 푸시 알림 설정(`/settings/notifications`): 푸시 전체 켜기, 좋아요 · 댓글 · 새 팔로워 · 메시지 · 일정 알림. 푸시 발송(디바이스 등록)은 보류라 지금은 값만 저장하고, 나중에 알림 · 푸시 기능이 읽음
+  - API: `GET /me/notification-settings` → `{ pushEnabled, items: { like, comment, follow, message, planReminder } }`(저장한 적이 없으면 기본값: 모두 켬) · `PUT /me/notification-settings` 같은 모양 전체 → 저장한 값. 항목이 빠지거나 true · false가 아니면 400 `INVALID_INPUT`
+  - 방해 금지 시간은 넣지 않음. 껍데기 화면에만 있던 항목이고 요구사항에 없어, 푸시 발송을 만들 때 필요하면 그때 정함
+  - **이벤트 · 혜택(마케팅 수신)은 이 API에 없음.** 마케팅 정보 수신 동의 그 자체라 동의 · 철회 일시를 남기는 약관 동의 기록이 하나뿐인 기준이고, 화면의 스위치는 `PATCH /me/agreements { type: "MARKETING" }`를 부름 (#100)
 - [껍데기] 회원 탈퇴(`/settings/withdraw`) · 탈퇴 취소(`/account/restore`): 백엔드(user · auth) 구현, 화면 연동 · feed 처리는 남음 (자세한 내용 `backend_blueprint.md` '회원 탈퇴 결정' · '회원 탈퇴 구현')
   - 탈퇴하면 바로 로그아웃되고 30일 유예. 유예 기간에 같은 소셜 계정으로 로그인하면 탈퇴를 취소할 수 있음. 30일 뒤 이름 · 이메일 · 사진 · 소셜 연결을 지워 익명화하고, 아이디는 다른 사람이 다시 쓸 수 있게 풂
   - 게시물은 유예 기간에 숨기고(작성자 상태로 조회에서 제외) 익명화할 때 삭제. 댓글은 남기고 작성자를 "탈퇴한 사용자"로 표시

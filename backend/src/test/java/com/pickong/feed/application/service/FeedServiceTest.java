@@ -25,6 +25,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.time.OffsetDateTime;
+import com.pickong.feed.domain.model.FeedPhoto;
+import com.pickong.feed.domain.model.FeedPlace;
+import com.pickong.place.application.port.in.PlaceLinkUseCase;
+import com.pickong.place.domain.PlaceErrorCode;
+import java.util.Map;
+import java.util.UUID;
 import java.util.Set;
 
 import org.mockito.ArgumentCaptor;
@@ -42,6 +48,8 @@ import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class FeedServiceTest {
+
+    private static final UUID PLACE = UUID.fromString("11111111-2222-3333-4444-555555555555");
 
     @Mock
     private FeedRepository feedRepository;
@@ -64,6 +72,10 @@ class FeedServiceTest {
     @Mock
     private UserCounterUseCase userCounterUseCase;
 
+    // 사진별 장소 확인 (#214)
+    @Mock
+    private PlaceLinkUseCase placeLinkUseCase;
+
     @InjectMocks
     private FeedService feedService;
 
@@ -80,7 +92,8 @@ class FeedServiceTest {
     @Test
     void createFeed_성공() {
         // given
-        CreateFeedCommand command = new CreateFeedCommand(1L, "테스트 게시물", Visibility.PUBLIC, List.of(1L), List.of(10L));
+        CreateFeedCommand command = new CreateFeedCommand(1L, "테스트 게시물", Visibility.PUBLIC, List.of(1L), List.of(PLACE));
+        given(placeLinkUseCase.resolveLinkable(1L, List.of(PLACE))).willReturn(Map.of(PLACE, 10L));
         given(feedRepository.save(any(Feed.class))).willReturn(sampleFeed());
 
         // when
@@ -94,7 +107,8 @@ class FeedServiceTest {
     @Test
     void createFeed_저장되는_피드_내용이_커맨드와_일치() {
         // given
-        CreateFeedCommand command = new CreateFeedCommand(1L, "테스트 게시물", Visibility.PUBLIC, List.of(1L), List.of(10L));
+        CreateFeedCommand command = new CreateFeedCommand(1L, "테스트 게시물", Visibility.PUBLIC, List.of(1L), List.of(PLACE));
+        given(placeLinkUseCase.resolveLinkable(1L, List.of(PLACE))).willReturn(Map.of(PLACE, 10L));
         ArgumentCaptor<Feed> captor = ArgumentCaptor.forClass(Feed.class);
         given(feedRepository.save(captor.capture())).willReturn(sampleFeed());
 
@@ -106,6 +120,21 @@ class FeedServiceTest {
         assertThat(saved.getUserId()).isEqualTo(1L);
         assertThat(saved.getContent()).isEqualTo("테스트 게시물");
         assertThat(saved.getVisibility()).isEqualTo(Visibility.PUBLIC);
+        // 사진에 붙인 장소가 내부 id로 바뀌어 사진과 게시물 장소에 들어감 (#214)
+        assertThat(saved.getPhotos()).extracting(FeedPhoto::getPlaceId).containsExactly(10L);
+        assertThat(saved.getPlaces()).extracting(FeedPlace::getPlaceId).containsExactly(10L);
+    }
+
+    @Test
+    void createFeed_연결할_수_없는_장소면_저장하지_않음() {
+        CreateFeedCommand command = new CreateFeedCommand(1L, "남의 비공개 장소", Visibility.PUBLIC, List.of(1L), List.of(PLACE));
+        given(placeLinkUseCase.resolveLinkable(1L, List.of(PLACE)))
+                .willThrow(new BusinessException(PlaceErrorCode.PLACE_NOT_FOUND));
+
+        assertThatThrownBy(() -> feedService.createFeed(command))
+                .extracting("errorCode").isEqualTo(PlaceErrorCode.PLACE_NOT_FOUND);
+        verify(feedRepository, never()).save(any());
+        verify(userCounterUseCase, never()).incrementFeedCount(anyLong());
     }
 
     @Test

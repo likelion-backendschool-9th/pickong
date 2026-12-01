@@ -25,7 +25,7 @@ const sections: { title: string; rows: Row[] }[] = [
   {
     title: "알림",
     rows: [
-      { label: "푸시 알림 설정", desc: "소셜 · 일정 · 혜택 알림, 방해 금지 시간", href: routes.notificationSettings() },
+      { label: "푸시 알림 설정", desc: "소셜 · 일정 · 혜택 알림", href: routes.notificationSettings() },
       { label: "디바이스 관리", desc: "로그인한 기기 · 기기별 푸시", href: routes.devices() },
     ],
   },

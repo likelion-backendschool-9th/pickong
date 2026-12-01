@@ -100,42 +100,52 @@ class FeedResponseContractIntegrationTest {
     }
 
     @Test
-    @DisplayName("장소: 삭제된 장소와 남의 비공개 장소는 빼고, 장소가 1개면 모든 사진에 그 장소를 붙임")
+    @DisplayName("장소: 삭제된 장소와 남의 비공개 장소는 게시물 장소 · 사진 장소 모두에서 빠지고, 장소 주인에게는 보임")
     void places() throws Exception {
         long feed = insertFeed();
-        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/p.jpg"), 0);
         long publicPlace = insertPlace("공개 카페", "PUBLIC", null, false);
         long deletedPlace = insertPlace("삭제된 곳", "PUBLIC", null, true);
         long othersPrivate = insertPlace("남의 비공개", "PRIVATE", author, false);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/p0.jpg"), 0, publicPlace);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/p1.jpg"), 1, deletedPlace);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/p2.jpg"), 2, othersPrivate);
         for (long place : List.of(publicPlace, deletedPlace, othersPrivate)) {
             jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?)", feed, place);
         }
-        String publicPlaceId = jdbc.queryForObject("SELECT public_id::text FROM places WHERE id = ?", String.class, publicPlace);
+        String publicPlaceId = publicIdOf(publicPlace);
 
         String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
 
         List<String> names = JsonPath.read(body, "$.places[*].name");
         assertThat(names).containsExactly("공개 카페");
         assertThat((String) JsonPath.read(body, "$.places[0].id")).isEqualTo(publicPlaceId);
-        assertThat((String) JsonPath.read(body, "$.photos[0].placeId")).isEqualTo(publicPlaceId);
+        // 사진 장소도 같은 기준: 볼 수 없는 장소를 붙인 사진은 placeId가 null
+        assertThat(JsonPath.<List<String>>read(body, "$.photos[*].placeId")).containsExactly(publicPlaceId, null, null);
 
         // 비공개 장소의 주인이 보면 그 장소도 보임
-        List<String> ownerSees = JsonPath.read(getBody(as(author, get("/api/v1/feeds/" + feed))), "$.places[*].name");
-        assertThat(ownerSees).containsExactlyInAnyOrder("공개 카페", "남의 비공개");
+        String ownerBody = getBody(as(author, get("/api/v1/feeds/" + feed)));
+        assertThat(JsonPath.<List<String>>read(ownerBody, "$.places[*].name")).containsExactlyInAnyOrder("공개 카페", "남의 비공개");
+        assertThat(JsonPath.<List<String>>read(ownerBody, "$.photos[*].placeId"))
+                .containsExactly(publicPlaceId, null, publicIdOf(othersPrivate));
     }
 
     @Test
-    @DisplayName("장소가 여러 개면 사진별 장소를 알 수 없어서 photos[].placeId는 null")
-    void multiplePlacesLeavePhotoPlaceEmpty() throws Exception {
+    @DisplayName("사진별 장소: 장소가 여러 개여도 사진마다 붙인 장소가 그대로, 장소를 안 붙인 사진은 null (#214)")
+    void photoPlacesPerPhoto() throws Exception {
         long feed = insertFeed();
-        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/m.jpg"), 0);
-        jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?)", feed, insertPlace("A", "PUBLIC", null, false));
-        jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?)", feed, insertPlace("B", "PUBLIC", null, false));
+        long a = insertPlace("A", "PUBLIC", null, false);
+        long b = insertPlace("B", "PUBLIC", null, false);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/a.jpg"), 0, a);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/none.jpg"), 1, null);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/b.jpg"), 2, b);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/a2.jpg"), 3, a);
+        jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?), (?, ?)", feed, a, feed, b);
 
         String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
 
         assertThat((List<?>) JsonPath.read(body, "$.places")).hasSize(2);
-        assertThat((Object) JsonPath.read(body, "$.photos[0].placeId")).isNull();
+        assertThat(JsonPath.<List<String>>read(body, "$.photos[*].placeId"))
+                .containsExactly(publicIdOf(a), null, publicIdOf(b), publicIdOf(a));
     }
 
     @Test
@@ -180,7 +190,16 @@ class FeedResponseContractIntegrationTest {
     }
 
     private void insertPhoto(long feedId, long mediaId, int sortOrder) {
-        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, ?)", feedId, mediaId, sortOrder);
+        insertPhoto(feedId, mediaId, sortOrder, null);
+    }
+
+    private void insertPhoto(long feedId, long mediaId, int sortOrder, Long placeId) {
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, place_id) VALUES (?, ?, ?, ?)",
+                feedId, mediaId, sortOrder, placeId);
+    }
+
+    private String publicIdOf(long placeId) {
+        return jdbc.queryForObject("SELECT public_id::text FROM places WHERE id = ?", String.class, placeId);
     }
 
     private long insertPlace(String name, String visibility, Long ownerId, boolean deleted) {

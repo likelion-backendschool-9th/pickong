@@ -56,6 +56,27 @@ public class PlacePersistenceAdapter implements PlacePersistencePort {
         return place.toBuilder().id(id).build();
     }
 
+    // 게시물에 연결할 수 있는 장소: 회원 지도 목록 · 상세와 같은 기준 (삭제 제외, 공개이거나 본인 장소)
+    @Override
+    public Map<UUID, Long> findLinkableIds(Long userId, Collection<UUID> publicIds) {
+        if (publicIds == null || publicIds.isEmpty()) {
+            return Map.of();
+        }
+        String sql = "SELECT id, public_id FROM places WHERE public_id IN (" + JdbcIn.placeholders(publicIds.size()) + ")"
+                + " AND deleted_at IS NULL AND (visibility = 'PUBLIC' OR owner_id = ?)";
+        Object[] args = new Object[publicIds.size() + 1];
+        int i = 0;
+        for (UUID publicId : publicIds) {
+            args[i++] = publicId;
+        }
+        args[i] = userId;
+        Map<UUID, Long> found = new HashMap<>();
+        jdbc.query(sql, (ResultSet rs) -> {
+            found.put(JdbcIn.uuid(rs, "public_id"), rs.getLong("id"));
+        }, args);
+        return found;
+    }
+
     @Override
     public Map<Long, UUID> findPublicIdsByIds(Collection<Long> placeIds) {
         if (placeIds == null || placeIds.isEmpty()) {

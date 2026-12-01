@@ -1,6 +1,7 @@
 package com.pickong.feed.adapter.out.persistence.query;
 
 import com.pickong.feed.application.dto.FeedAuthor;
+import com.pickong.feed.application.dto.FeedViewPhoto;
 import com.pickong.feed.application.dto.FeedViewPlace;
 import com.pickong.feed.application.port.out.FeedViewQueryPort;
 import java.util.ArrayList;
@@ -30,10 +31,15 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
             """;
 
     // 확인(confirm)이 끝나 공개 주소가 저장된 사진만 (UPLOADED, 서버 처리 후 PROCESSED). 업로드 중(PENDING) · 실패(FAILED) 사진은 깨진 이미지로 보이므로 뺌
+    // 사진별 장소(#214)는 게시물 장소와 같은 기준으로 보여 줌: 삭제된 장소는 빼고, 비공개 장소는 그 장소의 주인에게만 (아니면 null)
+    // 비로그인(null)이면 공개 장소만 (null은 타입을 알 수 없어 BIGINT로 지정)
     private static final String PHOTOS_SQL = """
-            SELECT fp.feed_id, mf.url
+            SELECT fp.feed_id, mf.url, p.public_id::text AS place_public_id
             FROM feed_photos fp
             JOIN media_files mf ON mf.id = fp.media_file_id
+            LEFT JOIN places p ON p.id = fp.place_id
+                 AND p.deleted_at IS NULL
+                 AND (p.visibility = 'PUBLIC' OR p.owner_id = CAST(:viewerId AS BIGINT))
             WHERE fp.feed_id IN (:ids)
               AND mf.status IN ('UPLOADED', 'PROCESSED')
               AND mf.url IS NOT NULL
@@ -94,14 +100,16 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
     }
 
     @Override
-    public Map<Long, List<String>> findPhotoUrls(Collection<Long> feedIds) {
+    public Map<Long, List<FeedViewPhoto>> findPhotos(Collection<Long> feedIds, Long viewerId) {
         if (feedIds.isEmpty()) {
             return Map.of();
         }
         // ORDER BY로 정렬된 순서를 그대로 지키려고 게시물별 목록에 차례로 담음
-        Map<Long, List<String>> photos = new LinkedHashMap<>();
-        jdbc.query(PHOTOS_SQL, new MapSqlParameterSource("ids", feedIds), rs -> {
-            photos.computeIfAbsent(rs.getLong("feed_id"), id -> new ArrayList<>()).add(rs.getString("url"));
+        Map<Long, List<FeedViewPhoto>> photos = new LinkedHashMap<>();
+        MapSqlParameterSource params = new MapSqlParameterSource("ids", feedIds).addValue("viewerId", viewerId);
+        jdbc.query(PHOTOS_SQL, params, rs -> {
+            photos.computeIfAbsent(rs.getLong("feed_id"), id -> new ArrayList<>())
+                    .add(new FeedViewPhoto(rs.getString("url"), rs.getString("place_public_id")));
         });
         return photos;
     }

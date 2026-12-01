@@ -281,10 +281,18 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/auth/username-availability` | `UserQueryUseCase.isUsernameAvailable` | 경로는 auth지만 데이터는 user. 대소문자 무시, 예약어는 사용 중 |
 | GET | `/me` | `UserQueryUseCase.getMe` | 프론트 UserDto 모양 + `usernameChangeableAt` |
 | PATCH | `/me` | `UserCommandUseCase.updateProfile` | 보낸 항목만 변경 (아이디 · 이름 · 소개 · 활동 지역) |
-| GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 `follows` 마이그레이션 전까지 false. 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
+| GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserRelationQueryAdapter`가 `follows`를 읽음(6.1, #234). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
 | GET | `/users/search` | `UserQueryUseCase.search` | 차단 관계 제외 |
-| GET · PUT | `/me/settings` | `UserSettingsUseCase.get / update` | |
-| GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 |
+| GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
+| GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
+
+> **푸시 알림 설정 구현 (#100):**
+> - **경로:** 예전 `/me/settings`(사용자 설정 전체)를 프론트 · mock이 쓰던 `/me/notification-settings`로 바꿨습니다. 지도 공개 범위는 `/me/map-settings`(보류)로 경로가 따로 있어 `/me/settings`에는 알림만 남기 때문입니다.
+> - **저장:** `user_settings`(V37, 회원마다 한 줄, PK = FK `users(id)` ON DELETE CASCADE). 2단계 테이블이라 domain 모델 없이 `NotificationSettings` dto로 주고받습니다. 저장한 적이 없으면 GET은 기본값(모두 켬)을 주고 행을 만들지 않습니다. PUT은 `INSERT … ON CONFLICT (user_id) DO UPDATE` 한 문장이라 처음 저장하는 요청이 동시에 와도 PK 오류 없이 행은 하나입니다.
+> - **검증:** PUT은 설정 전체를 받습니다. 켜고 끄는 값은 JSON true · false만(빠짐 · 숫자 · 문자열이면 400 `INVALID_INPUT`, 약관 PATCH와 같은 방식).
+> - **방해 금지 시간은 두지 않았습니다.** 껍데기 화면에만 있던 항목이고 요구사항에 없으며, 푸시 발송이 보류라 저장해도 쓰는 곳이 없습니다. 푸시 발송을 만들 때 필요하면 그때 정합니다.
+> - **마케팅 수신은 terms가 기준입니다.** 화면의 '이벤트 · 혜택'은 마케팅 정보 수신 동의 그 자체라, 동의 · 철회 일시를 남기는 `user_terms_agreements`가 하나뿐인 기준입니다. 알림 설정에 따로 두면 두 값을 맞추는 작업이 필요하고, 설정 API가 terms를 부르면 user → terms 의존이 생깁니다(user는 다른 모듈에 의존하지 않음). 그래서 화면이 약관 API(`PATCH /me/agreements`)를 직접 부릅니다. 나중에 마케팅 푸시를 보내는 쪽이 terms의 동의 상태를 확인합니다.
+> - 푸시 발송(디바이스 등록)은 보류라 지금은 값만 저장합니다. 알림 · 푸시 기능을 만들 때 이 설정을 `UserSettingsUseCase`로 읽습니다.
 
 ### social
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -309,7 +317,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - 프로필 게시물: `Visibility.allows(BLOCKED)`가 모두 false라 빈 목록
 >   - 댓글: 차단 사이인 회원의 최상위 댓글은 답글까지 통째로 빠지고(그 댓글의 답글 목록 API는 404 `COMMENT_NOT_FOUND`), 다른 사람 댓글에 단 답글은 목록 · 답글 수에서 빠짐. 남은 답글이 차단 상대 것뿐인 삭제된 댓글은 자리 표시도 남기지 않음. 관리자는 모두 봄
 >   - 게시물의 `commentCount`는 사람마다 다르게 세지 않음(#233)
-> - 아직 안 한 것: 저장 장소 출처 조건(`SourceVisibilitySql`), 프로필 응답의 차단 표시, DM 적용.
+> - 저장 장소 출처(`SourceVisibilitySql`): 차단 사이인 회원의 게시물 · 컬렉션은 출처로 연결하지 않고 refId도 내보내지 않음.
+> - 아직 안 한 것: 프로필 응답의 차단 표시, DM 적용.
 
 ### terms
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -343,14 +352,16 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | --- | --- | --- |
 | POST | `/media/presigned` | `MediaUploadUseCase.issueUploadUrl` |
 | POST | `/media/{mediaId}/confirm` | `MediaUploadUseCase.confirmUpload` |
-| DELETE | `/media/{mediaId}` | `MediaUploadUseCase.delete` |
+| DELETE | `/media/{mediaId}` | `MediaDeleteUseCase.delete` |
 
-**사진 업로드 구현 현황:** 발급(`presigned`) · 확인(`confirm`)은 구현됨. `DELETE`, 이미지 처리(`PROCESSED`), 정리 스케줄러는 아직 없음.
+**사진 업로드 구현 현황:** 발급(`presigned`) · 확인(`confirm`) · 삭제(`DELETE`, #172)는 구현됨. 이미지 처리(`PROCESSED`), 정리 스케줄러(#171)는 아직 없음.
+- 삭제(#172): 204. 행을 잠그고 읽은 뒤(게시물 연결과 같은 잠금이라 동시에 붙이지 못함) 없는 사진 · 남의 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진(`FEED`)이 아니면 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있으면 409 `MEDIA_IN_USE`(`query/MediaUsageQueryAdapter`가 `feed_photos`를 읽음, 6.1). 업로드 중 · 실패한 사진도 지울 수 있음. 기록을 지우고 **커밋된 뒤에** 저장소 파일을 지움(파일을 먼저 지우면 롤백 때 기록만 남음). 파일 삭제가 실패해도 응답은 204이고 남은 파일은 정리 스케줄러가 지움
 - 흐름: 발급 → 브라우저가 R2에 직접 PUT → 확인. 로그인 필수(비로그인 401). 서버는 파일 내용을 받지 않음
 - 발급: 요청 `{contentType, sizeBytes}`, 응답 201 `{mediaId, uploadUrl, uploadHeaders}`. R2 설정값이 하나라도 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`이고 기록을 만들지 않음. `image/jpeg` · `image/png` · `image/webp`만, 10MB 이하(`MediaFile.issue`). 그 외 400 `MEDIA_TYPE_NOT_ALLOWED` · `MEDIA_TOO_LARGE`. `media_files`(V21)에 PENDING 저장. 파일 이름은 `feeds/{랜덤 UUID}.{확장자}`이고 회원 id를 넣지 않음
 - Presigned PUT URL: 5분(`pickong.media.r2.upload-url-ttl`) 유효하고 `Content-Type` · `Content-Length` · `If-None-Match: *`가 서명에 들어감. 브라우저는 `uploadHeaders`(`Content-Type`, `If-None-Match`)를 그대로 넣어 PUT해야 하고, 빠지거나 다르면 403. Presigned URL은 일회용이 아니어서 `If-None-Match: *`(key에 객체가 없을 때만 저장)로 같은 URL의 두 번째 PUT을 412로 막음. 그래서 업로드 확인이 끝난 사진은 바꿔치기할 수 없음(실제 R2로 확인)
 - 확인: 응답 200 `{mediaId, url, contentType, sizeBytes}`. 행을 잠그고 읽은 뒤 R2에 HEAD로 실제 크기 · 종류를 비교함. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 이미 확인된 사진은 같은 결과(멱등), R2에 파일 없음 400 `MEDIA_NOT_UPLOADED`(PENDING 유지), 종류 · 크기가 다르면 FAILED로 커밋하고 R2 파일을 지운 뒤 400 `MEDIA_FILE_MISMATCH`, 이미 실패한 사진 409 `MEDIA_UPLOAD_FAILED`. R2 삭제가 실패해도 FAILED는 커밋하고 경고 로그만 남김(남은 파일은 정리 스케줄러 대상)
-- 게시물 연결(#212): `POST /feeds` · `PUT /feeds/{feedId}`의 `mediaFileIds`(최대 10장, null 항목 불가). 순서: 중복 400 `FEED_PHOTO_DUPLICATED` → media의 `MediaAttachmentUseCase.ensureAttachable`(사진 행을 id 순서로 잠그고, 없는 사진 · 남의 사진 404 `MEDIA_NOT_FOUND`, 실패 409 `MEDIA_UPLOAD_FAILED`, 확인 전 400 `MEDIA_NOT_UPLOADED`) → 다른 게시물에서 쓰는 사진 409 `FEED_PHOTO_IN_USE`(수정 중인 게시물의 사진은 허용). 수정은 본인 글 확인(403) 뒤에 사진을 확인함
+- 게시물 연결(#212): `POST /feeds` · `PUT /feeds/{feedId}`의 `photos[].mediaFileId`(최대 10장, null 항목 불가. 예전 `mediaFileIds`도 받음). 순서: 중복 400 `FEED_PHOTO_DUPLICATED` → media의 `MediaAttachmentUseCase.ensureAttachable`(사진 행을 id 순서로 잠그고, 없는 사진 · 남의 사진 404 `MEDIA_NOT_FOUND`, 실패 409 `MEDIA_UPLOAD_FAILED`, 확인 전 400 `MEDIA_NOT_UPLOADED`) → 다른 게시물에서 쓰는 사진 409 `FEED_PHOTO_IN_USE`(수정 중인 게시물의 사진은 허용). 수정은 본인 글 확인(403) 뒤에 사진을 확인함
+- 사진별 장소(#214): `photos[].placeId`(장소 공개 id, 없으면 null). 사진 확인 뒤 place의 `PlaceLinkUseCase.resolveLinkable`로 공개 id → 내부 id(삭제 안 됨 + 공개이거나 본인 장소, 하나라도 아니면 404 `PLACE_NOT_FOUND`). `feed_photos.place_id`에 사진마다 저장하고, `feed_places`에는 그 장소들을 중복 없이 같이 저장해 지도 · 장소 저장 · 응답의 게시물 장소가 그대로 읽음(V38에서 두 컬럼 모두 `places` FK). 응답 `photos[].placeId`는 게시물 장소와 같은 기준으로 볼 수 없는 장소면 null
   - 사진 한 장은 게시물 하나에만 연결함. 같은 파일을 두 게시물이 쓰면 한쪽을 지울 때 다른 쪽 사진이 깨지기 때문. V25가 `feed_photos.media_file_id`에 `media_files` FK(`RESTRICT`)와 UNIQUE를 걸어 동시 요청도 DB가 막음
   - V25는 제약을 걸기 전에 예전 코드(검사 없음)로 들어갈 수 있었던 연결을 정리함: 없는 사진 → 게시물 작성자와 사진 주인이 다른 연결 → 확인 전 · 실패 사진 → 남은 중복은 먼저 연결한 것만. 중복 정리를 맨 뒤에 둬야 잘못된 '먼저 연결' 때문에 정상 연결이 지워지지 않음. 연결 행만 지우고 사진 기록은 남김 (`FeedPhotosMediaFkMigrationTest`)
   - 잠금은 게시물 저장까지 유지해야 해서 `ensureAttachable`은 부르는 쪽 트랜잭션이 필수(`MANDATORY`)
@@ -482,7 +493,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 저장하는 회원이 공개 범위상 볼 수 있을 것: `PUBLIC`은 모두, `FOLLOWERS`는 본인과 팔로워(`follows`), `PRIVATE`는 본인 (`Visibility.allows`와 같은 기준)
   - 유료 컬렉션(`price`)은 구매 기록(`collection_purchases`)이 생기기 전까지 본인 것만
   - 저장하는 장소가 그 출처에 실제로 들어 있을 것 (`feed_places` · `collection_places`). 여러 장소를 한 번에 저장하면 들어 있는 장소에만 연결합니다
-  - savedplace는 feed · collection 모듈에 의존할 수 없어(6.2) 위 규칙을 `query/SourceVisibilitySql`의 SQL 조건(`readableBy` · `collectionUnlockedFor`)으로 옮겨 둡니다. 원래 규칙이 바뀌면 함께 고칩니다. **#179(회원 차단)** 때 차단 조건을 여기에 더하고, 출처 연결 · 기존 저장 장소의 `refId` · 출처 컬렉션 세 경우를 함께 검증합니다(#195 리뷰).
+  - savedplace는 feed · collection 모듈에 의존할 수 없어(6.2) 위 규칙을 `query/SourceVisibilitySql`의 SQL 조건(`readableBy` · `collectionUnlockedFor`)으로 옮겨 둡니다. 원래 규칙이 바뀌면 함께 고칩니다. 차단(#179): 둘 중 누구든 상대를 차단했으면 본인 것이 아닌 한 볼 수 없음(`user_blocks` 양방향, `Visibility.allows(BLOCKED)`와 같은 규칙). 출처 연결 · 기존 저장 장소의 refId · 출처 컬렉션을 `SavedPlaceCommandIntegrationTest`에서 확인함.
 - 응답의 `source.refId`는 게시물 · 컬렉션의 공개 id, 링크 가져오기는 원문 URL입니다. 게시물 · 컬렉션은 **지금 이 회원이 열 수 있을 때만** 내보냅니다. 저장 뒤 삭제 · 숨김(작성자 제외)되거나 공개 범위가 바뀌거나 팔로우를 끊거나, 남의 컬렉션이 유료로 바뀌면 `refId`는 `null`이고, 출처 종류 · 문구와 저장 기록은 그대로입니다(다시 볼 수 있게 되면 다시 나옴). `source.label`은 저장한 `source_label`이고, 없으면 종류별 기본 문구("게시물에서 저장" 등)입니다.
 - **원문 URL 검증:** `SavedPlaceOrigin`이 URI로 파싱해 scheme이 `http` · `https`이고 host가 있으며 사용자 정보(`user@host`)가 없는 2,048자 이하 절대 주소만 `source_url`에 남깁니다(앞뒤 공백 제거). 맞지 않으면 저장은 하되 URL은 비웁니다. 서버가 이 주소에 직접 접속하게 되면 SSRF 검증(사설 · 루프백 주소 차단)을 그쪽에 따로 둡니다.
 - **링크 가져오기의 `refId`:** 지금 프론트 · mock은 추출 작업 id를 보내지만, ERD에는 작업 id를 담을 칸이 없고 `source_url`(원문 주소)만 있습니다. 프론트가 원문 URL을 보내도록 바꿉니다(프론트 작업).

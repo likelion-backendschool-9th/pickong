@@ -265,6 +265,51 @@ class SavedPlaceCommandIntegrationTest {
         }
 
         @Test
+        @DisplayName("차단 사이(양방향)인 회원의 공개 게시물 · 컬렉션은 출처로 연결하지 않는다 (#179)")
+        void blockedSourcesAreNotLinked() throws Exception {
+            long me = insertUser();
+            long blockedByMe = insertUser();
+            long blockedMe = insertUser();
+            jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?), (?, ?)", me, blockedByMe, blockedMe, me);
+            Place feedPlace = insertPlace("내가 차단한 회원의 게시물", "PUBLIC", null);
+            Place reverseFeedPlace = insertPlace("나를 차단한 회원의 게시물", "PUBLIC", null);
+            Place collectionPlace = insertPlace("내가 차단한 회원의 컬렉션", "PUBLIC", null);
+            Feed feed = insertFeed(blockedByMe, "PUBLIC", feedPlace);
+            Feed reverseFeed = insertFeed(blockedMe, "PUBLIC", reverseFeedPlace);
+            Ref collection = insertCollection(blockedByMe);
+            addToCollection(collection.id(), saveRow(blockedByMe, collectionPlace.id()), collectionPlace.id());
+
+            saveVia(me, feedPlace, feedSource(feed));
+            saveVia(me, reverseFeedPlace, feedSource(reverseFeed));
+            saveVia(me, collectionPlace, "{\"type\":\"COLLECTION\",\"refId\":\"%s\"}".formatted(collection.publicId()));
+
+            // 장소는 저장되고 출처 연결만 빠짐 (볼 수 없는 출처와 같은 처리)
+            assertThat(sourceFeedIdOf(me, feedPlace)).isNull();
+            assertThat(sourceFeedIdOf(me, reverseFeedPlace)).isNull();
+            assertThat(jdbc.queryForObject("SELECT source_collection_id FROM saved_places WHERE user_id = ? AND place_id = ?",
+                    Long.class, me, collectionPlace.id())).isNull();
+        }
+
+        @Test
+        @DisplayName("저장 뒤 출처 게시물 작성자와 차단 사이가 되면 refId를 내보내지 않고, 해제하면 다시 내보낸다 (#179)")
+        void refIdHiddenWhileBlocked() throws Exception {
+            long me = insertUser();
+            long author = insertUser();
+            Place place = insertPlace("차단 전에 저장한 장소", "PUBLIC", null);
+            Feed feed = insertFeed(author, "PUBLIC", place);
+            saveVia(me, place, feedSource(feed));
+
+            jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", author, me);
+            mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(me))))
+                    .andExpect(jsonPath("$[0].source.type").value("POST"))
+                    .andExpect(jsonPath("$[0].source.refId").value(nullValue()));
+
+            jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", author, me);
+            mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(me))))
+                    .andExpect(jsonPath("$[0].source.refId").value(feed.publicId().toString()));
+        }
+
+        @Test
         @DisplayName("출처 게시물에 없는 장소에는 게시물을 연결하지 않는다")
         void placeMustBelongToFeed() throws Exception {
             long me = insertUser();

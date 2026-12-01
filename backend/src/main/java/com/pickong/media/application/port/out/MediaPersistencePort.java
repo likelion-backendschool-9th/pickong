@@ -14,6 +14,9 @@ public interface MediaPersistencePort {
     /** 잠그지 않고 읽음 (비공개 사진의 서명된 주소를 만들 때) */
     Optional<MediaFile> findById(Long mediaId);
 
+    /** 사진 기록을 지움. 게시물이 이 사진을 쓰고 있으면 FK(V25)가 막음 */
+    void delete(MediaFile media);
+
     /** 확인(confirm) 중에 같은 사진의 확인 요청이 동시에 와도 한 번씩만 처리되게 행을 잠그고 읽음 */
     Optional<MediaFile> findByIdForUpdate(Long mediaId);
 
