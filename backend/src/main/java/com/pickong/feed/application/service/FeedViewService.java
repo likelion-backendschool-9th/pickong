@@ -5,6 +5,7 @@ import com.pickong.feed.application.dto.FeedPhotoRef;
 import com.pickong.feed.application.dto.FeedView;
 import com.pickong.feed.application.dto.FeedViewPhoto;
 import com.pickong.feed.application.dto.FeedViewPlace;
+import com.pickong.feed.application.dto.FeedViewSection;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
 import com.pickong.feed.application.port.out.FeedViewQueryPort;
 import com.pickong.feed.domain.model.Feed;
@@ -39,6 +40,7 @@ public class FeedViewService implements FeedViewUseCase {
         List<Long> authorIds = feeds.stream().map(Feed::getUserId).distinct().toList();
         Map<Long, FeedAuthor> authors = feedViewQueryPort.findAuthors(authorIds);
         Map<Long, List<FeedViewPhoto>> photos = signPhotos(feedViewQueryPort.findPhotos(feedIds, viewerId));
+        Map<Long, String> sectionPlaces = feedViewQueryPort.findSectionPlaces(feedIds, viewerId);
         Map<Long, List<FeedViewPlace>> places = feedViewQueryPort.findPlaces(feedIds, viewerId);
         Map<Long, Long> commentCounts = feedViewQueryPort.findCommentCounts(feedIds);
         // 비로그인이면 좋아요 · 북마크 조회 없이 전부 false
@@ -53,7 +55,21 @@ public class FeedViewService implements FeedViewUseCase {
                         places.getOrDefault(feed.getId(), List.of()),
                         commentCounts.getOrDefault(feed.getId(), 0L),
                         liked.contains(feed.getId()),
-                        bookmarked.contains(feed.getId())))
+                        bookmarked.contains(feed.getId()),
+                        sectionsOf(feed, photos.getOrDefault(feed.getId(), List.of()), sectionPlaces)))
+                .toList();
+    }
+
+    /**
+     * 게시물의 장소 카드 (#308): 카드 순서 · 본문은 게시물에서, 사진은 사진이 속한 카드로 나눠서, 장소는 볼 수 있을 때만
+     * 사진이 없는 카드도 그대로 둠 (화면이 본문을 포스트잇으로 그림)
+     */
+    private static List<FeedViewSection> sectionsOf(Feed feed, List<FeedViewPhoto> photos, Map<Long, String> sectionPlaces) {
+        return feed.getSections().stream()
+                .map(section -> new FeedViewSection(
+                        sectionPlaces.get(section.getId()),
+                        section.getContent(),
+                        photos.stream().filter(photo -> section.getId().equals(photo.sectionId())).toList()))
                 .toList();
     }
 
@@ -68,7 +84,7 @@ public class FeedViewService implements FeedViewUseCase {
         Map<String, String> urls = mediaDownloadUseCase.feedPhotoUrls(keys);
         Map<Long, List<FeedViewPhoto>> photos = new LinkedHashMap<>();
         refs.forEach((feedId, list) -> photos.put(feedId, list.stream()
-                .map(ref -> new FeedViewPhoto(urls.get(ref.storageKey()), ref.placePublicId()))
+                .map(ref -> new FeedViewPhoto(urls.get(ref.storageKey()), ref.placePublicId(), ref.sectionId()))
                 .toList()));
         return photos;
     }

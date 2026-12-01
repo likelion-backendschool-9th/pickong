@@ -46,7 +46,7 @@ class FeedControllerTest {
     // 화면용 정보는 조회 SQL 없이 빈 값으로 붙임 (작성자 SQL은 FeedViewQueryAdapterIntegrationTest에서 확인)
     private final FeedViewUseCase feedViewUseCase = (feeds, viewerId) -> feeds.stream()
             .map(feed -> new FeedView(feed, new FeedAuthor("author-public-id", "writer", null, null, "서울"),
-                    List.of(new FeedViewPhoto("https://cdn.example/a.jpg", null)), List.of(), 3L, false, false))
+                    List.of(new FeedViewPhoto("https://cdn.example/a.jpg", null, 1L)), List.of(), 3L, false, false, List.of()))
             .toList();
 
     private MockMvc mockMvc;

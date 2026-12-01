@@ -33,8 +33,18 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
     // 확인(confirm)이 끝나 공개 주소가 저장된 사진만 (UPLOADED, 서버 처리 후 PROCESSED). 업로드 중(PENDING) · 실패(FAILED) 사진은 깨진 이미지로 보이므로 뺌
     // 사진별 장소(#214)는 게시물 장소와 같은 기준으로 보여 줌: 삭제된 장소는 빼고, 비공개 장소는 그 장소의 주인에게만 (아니면 null)
     // 비로그인(null)이면 공개 장소만 (null은 타입을 알 수 없어 BIGINT로 지정)
+    // 장소 카드의 장소 공개 id (#308). 장소 조건은 사진의 장소와 같음(삭제 · 남의 비공개면 null)
+    private static final String SECTION_PLACES_SQL = """
+            SELECT fs.feed_id, fs.id AS section_id, p.public_id::text AS place_public_id
+            FROM feed_sections fs
+            LEFT JOIN places p ON p.id = fs.place_id
+                 AND p.deleted_at IS NULL
+                 AND (p.visibility = 'PUBLIC' OR p.owner_id = CAST(:viewerId AS BIGINT))
+            WHERE fs.feed_id IN (:ids)
+            """;
+
     private static final String PHOTOS_SQL = """
-            SELECT fp.feed_id, mf.storage_key, p.public_id::text AS place_public_id
+            SELECT fp.feed_id, fp.section_id, mf.storage_key, p.public_id::text AS place_public_id
             FROM feed_photos fp
             JOIN media_files mf ON mf.id = fp.media_file_id
             LEFT JOIN places p ON p.id = fp.place_id
@@ -100,6 +110,23 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
     }
 
     @Override
+    public Map<Long, String> findSectionPlaces(Collection<Long> feedIds, Long viewerId) {
+        if (feedIds.isEmpty()) {
+            return Map.of();
+        }
+        // 카드 id → 장소 공개 id (볼 수 없거나 장소가 없으면 값이 없음)
+        Map<Long, String> places = new java.util.HashMap<>();
+        MapSqlParameterSource params = new MapSqlParameterSource("ids", feedIds).addValue("viewerId", viewerId);
+        jdbc.query(SECTION_PLACES_SQL, params, rs -> {
+            String placePublicId = rs.getString("place_public_id");
+            if (placePublicId != null) {
+                places.put(rs.getLong("section_id"), placePublicId);
+            }
+        });
+        return places;
+    }
+
+    @Override
     public Map<Long, List<FeedPhotoRef>> findPhotos(Collection<Long> feedIds, Long viewerId) {
         if (feedIds.isEmpty()) {
             return Map.of();
@@ -109,7 +136,7 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
         MapSqlParameterSource params = new MapSqlParameterSource("ids", feedIds).addValue("viewerId", viewerId);
         jdbc.query(PHOTOS_SQL, params, rs -> {
             photos.computeIfAbsent(rs.getLong("feed_id"), id -> new ArrayList<>())
-                    .add(new FeedPhotoRef(rs.getString("storage_key"), rs.getString("place_public_id")));
+                    .add(new FeedPhotoRef(rs.getString("storage_key"), rs.getString("place_public_id"), rs.getLong("section_id")));
         });
         return photos;
     }
