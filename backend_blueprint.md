@@ -710,7 +710,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 #### 차단 확인 (2026-12-01, #256)
 
 - **규칙(사용자 결정):** 이미 있는 1:1은 목록 · 내역을 그대로 두고, 차단한 쪽은 보내지 못하며 차단당한 쪽이 보낸 메시지는 차단한 쪽에게 숨깁니다. 그룹은 보내기를 막지 않되 **차단 사이인 두 사람이 서로 보낸 글을 숨깁니다.** 1:1 · 그룹 모두 **차단을 풀어도 차단 중에 보낸 글은 계속 숨깁니다.** 그룹 만들기 · 초대에서 초대하는 사람과 초대받는 사람 사이만 봅니다. 나를 차단한 회원의 프로필은 404입니다. 알리는 방식은 팔로우와 같습니다(내가 차단: 409 해제 안내, 상대가 차단: 드러내지 않음). 표는 common 5.14.
-- **판단:** `application/service/ChatBlocks`가 social `RelationQueryUseCase.hasBlocked`를 두 방향으로 부릅니다. 새 1:1 열기 · 초대는 내가 차단 409 `CANNOT_CHAT_BLOCKED` · 상대가 차단 404 `USER_NOT_FOUND`, 이미 있는 1:1에서 보내기는 내가 차단했으면 409 `CANNOT_CHAT_BLOCKED`이고, 상대가 나를 차단했으면 막지 않고 상대에게 숨깁니다(아래).
+- **판단:** `application/service/ChatBlocks`가 social `RelationQueryUseCase.hasBlocked`를 두 방향으로 부릅니다. 새 1:1 열기 · 초대는 내가 차단 409 `CANNOT_CHAT_BLOCKED` · 상대가 차단 404 `USER_NOT_FOUND`(user 모듈과 같은 코드 · 문구를 `ConversationErrorCode`에 둠. 다른 모듈의 domain 오류 코드는 쓰지 않음, 6.1), 이미 있는 1:1에서 보내기는 내가 차단했으면 409 `CANNOT_CHAT_BLOCKED`이고, 상대가 나를 차단했으면 막지 않고 상대에게 숨깁니다(아래).
 - **숨긴 메시지 (V40 `message_hidden_users(message_id, user_id)`):** 보낼 때 `MessageService`가 대화방 참여자(나간 사람 포함) 중 보낸 사람과 차단 사이(`RelationQueryUseCase.blockedUserIds`, 양방향)인 사람을 골라 이 테이블에 남깁니다. 1:1(나를 차단한 상대에게 보낸 메시지)과 그룹이 같은 방식입니다.
   - 숨긴 사람에게는 실시간으로 전달하지 않고, 1:1에서 나갔어도 다시 참여시키지 않습니다. 보낸 사람에게는 평소처럼 확인(`MESSAGE_CREATED`)이 가고 "안 읽음"이 그대로 남습니다.
   - 조회 어댑터의 `NOT_HIDDEN_FOR`(내역 · 끊김 보충 · 마지막 메시지 · 안 읽은 수 · 전체 안 읽은 수 · 사진 열기)와 `MessageJpaRepository.NOT_HIDDEN`(읽음: 마지막 메시지 · 읽을 메시지 확인, native SQL)이 보는 사람에게 숨긴 메시지를 뺍니다. 그래서 숨긴 메시지는 읽음 처리도 되지 않습니다.
@@ -719,7 +719,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
   - V39는 #270이 씁니다.
 - **1:1 열기:** 차단 사이면 `saveDirectIfAbsent`를 부르지 않고 `ConversationPersistencePort.findDirectId(directKey)`로 이미 있는 대화방만 엽니다(내가 나갔으면 다시 참여). 없으면 위 오류입니다. 나 자신 확인(400)이 먼저입니다.
 - **보내기:** 같은 `clientMessageId` 확인 뒤, 첨부 확인 전에 1:1이면 확인합니다(`Conversation.directPartnerOf`). 그래서 차단 전에 저장된 메시지를 다시 보내 주는 것은 막지 않고, 막힌 보내기는 나간 상대를 다시 참여시키지 않습니다.
-- **초대:** `planInvite`로 새로 오거나 다시 오는 사람만 확인합니다(이미 참여 중인 사람은 건너뛰므로 보지 않음).
+- **초대:** `planInvite`로 새로 오거나 다시 오는 사람만 확인합니다(이미 참여 중인 사람은 건너뛰므로 보지 않음). 들어오는 사람의 읽음 위치는 초대하는 사람 기준이 아니라 대화방의 마지막 메시지(`MessagePersistencePort.findLatestId`, 숨김과 관계없음)입니다. 초대하는 사람에게 숨긴 메시지도 들어오는 사람에게는 보이므로, 내 기준으로 두면 그 메시지가 안 읽은 메시지로 남습니다.
 - **프로필:** #278(user `GET /users/{username}` 행)을 따릅니다. 상대만 나를 차단했으면 404 `USER_NOT_FOUND`, 내가 차단했으면(서로 차단 포함) 200에 `isBlocked: true`입니다. 채팅은 이 응답을 쓰지 않고 위 `ChatBlocks`로 따로 판단합니다.
 - **응답 `blockedByMe`:** 참여자 조회(`SELECT_MEMBERS`)가 `user_blocks`에서 "보는 사람 → 참여자" 방향만 읽어(`blocked_by_viewer`) 1:1 상대의 값을 `ConversationSummaryResult.blockedByMe`로 싣습니다. 목록 · 상세 · 열기 · 만들기 · 바꾸기 응답 모두 같습니다. 반대 방향은 싣지 않습니다.
 - **동시성:** 차단과 보내기가 동시에 오면 차단 커밋 직전에 확인을 지난 메시지 하나는 저장될 수 있습니다(대화방 잠금과 차단의 쌍 잠금이 다름). 차단 직전에 보낸 메시지와 같은 결과라 막지 않습니다.
