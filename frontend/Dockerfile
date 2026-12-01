@@ -10,7 +10,9 @@ RUN npm ci
 COPY . .
 # Next.js rewrites are fixed at build time. Use the Compose service address.
 ARG API_BASE_URL=http://backend:8080
+ARG NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN
 ENV API_BASE_URL=${API_BASE_URL}
+ENV NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN=${NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN}
 RUN npm run test && npm run build
 
 FROM node:24-bookworm-slim AS runner

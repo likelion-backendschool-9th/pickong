@@ -311,7 +311,10 @@ describe("관리자 장소 Mock API", () => {
   });
 
   it("adminPlaceApi가 같은 Mock 핸들러를 사용한다", async () => {
-    await up();
+    const accountId = "mock-operator";
+    await up(adminPlaceRoutes.map((route) => ({
+      ...route, handler: (ctx) => route.handler({ ...ctx, adminAccountId: accountId }),
+    })));
     resetAdminPlaceMedia();
     const native = globalThis.fetch.bind(globalThis);
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
@@ -330,10 +333,14 @@ describe("관리자 장소 Mock API", () => {
     });
     expect(created.sourceType).toBe("SYSTEM");
     expect(created.name).toBe("API 카페");
-    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
-    const { mediaId } = issueAdminPlaceMedia("image/jpeg", bytes.length);
-    putAdminPlaceMedia(mediaId, bytes, "image/jpeg", "*");
-    const photo = confirmAdminPlaceMedia(mediaId);
+    const bytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC",
+      "base64",
+    );
+    const { mediaId, uploadUrl } = issueAdminPlaceMedia(accountId, "image/png", BigInt(bytes.length));
+    const token = new URL(uploadUrl, base).searchParams.get("token") ?? "";
+    putAdminPlaceMedia({ mediaId, token, contentType: "image/png", ifNoneMatch: "*" }, bytes);
+    const photo = confirmAdminPlaceMedia(accountId, mediaId);
     const updated = await adminPlaceApi.update(created.id, { photo: { action: "set", mediaId } });
     expect(updated.imageUrl).toBe(photo.url);
     expect(updated.businessHours).toHaveLength(1);

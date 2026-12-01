@@ -105,11 +105,12 @@ export function useSendMessage(id: string, uploadImage?: UploadImage) {
   };
 }
 
-/** 다시 보낼 때 말풍선의 첨부를 보낼 형식으로 되돌립니다. 사진은 보내던 파일(이미 올렸으면 그 사진). 게시물 공유는 입력창에서 만들지 않으므로 없음 */
+/** 다시 보낼 때 말풍선의 첨부를 보낼 형식으로 되돌립니다. 사진은 보내던 파일(이미 올렸으면 그 사진) */
 function toOutgoing(message: Message): OutgoingAttachment | null {
   const attachment: MessageAttachment | null = message.attachment;
   if (attachment?.type === "IMAGE") return photoToRetry(message.clientMessageId);
   if (attachment?.type === "PLACE" && attachment.place) return { type: "PLACE", placeId: attachment.place.id };
+  if (attachment?.type === "POST" && attachment.post) return { type: "POST", postId: attachment.post.id };
   return null;
 }
 

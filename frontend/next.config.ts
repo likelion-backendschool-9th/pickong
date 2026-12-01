@@ -59,6 +59,11 @@ const BACKEND_PATHS = [
 ];
 
 const nextConfig: NextConfig = {
+  logging: {
+    incomingRequests: {
+      ignore: [/^\/api\/v1\/admin\/media\/[^/?]+\/upload(?:\?|$)/],
+    },
+  },
   output: "standalone",
   cacheComponents: true,
   devIndicators: false,

@@ -55,3 +55,18 @@ export interface PlaceDetailDto {
   visits?: { planId: string; title: string; date: string }[];
   isOwner?: boolean;
 }
+
+/**
+ * GET/PUT /me/pin-colors.
+ * saved: 방문 상태 → 저장 핀 팔레트 키, system: 카테고리 → 카테고리 핀 팔레트 키.
+ * PUT은 보낸 쪽(saved · system)만 바꾸고, 응답은 늘 둘 다 돌려줍니다.
+ */
+export interface PinColorsDto {
+  saved: Partial<Record<VisitStatus, string>>;
+  system?: Partial<Record<string, string>>;
+}
+
+export type PinColorsUpdateDto = Partial<{
+  saved: Record<VisitStatus, string>;
+  system: Record<PlaceCategory, string>;
+}>;

@@ -19,13 +19,11 @@ export const ADMIN_PLACE_PHOTO_MIME_TYPES = ["image/jpeg", "image/png", "image/w
 
 export type AdminPlacePhotoMimeType = (typeof ADMIN_PLACE_PHOTO_MIME_TYPES)[number];
 
-export function isMockAdminPlaceMediaId(value: string) {
-  return /^mock-[0-9a-f-]{36}$/.test(value);
-}
+export const ADMIN_PLACE_MEDIA_ID_MAX = "9223372036854775807";
 
-export function isAdminPlaceMediaId(value: string) {
-  return (/^[1-9][0-9]{0,18}$/.test(value) && (value.length < 19 || value <= "9223372036854775807"))
-    || isMockAdminPlaceMediaId(value);
+export function isAdminPlaceMediaId(value: unknown): value is string {
+  return typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value)
+    && (value.length < 19 || value <= ADMIN_PLACE_MEDIA_ID_MAX);
 }
 
 /** 요일별 영업 한 구간. 휴무가 아니면 시작·종료가 있고, 휴무면 시간은 영업으로 해석하지 않습니다. */
