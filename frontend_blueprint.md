@@ -791,7 +791,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 | `API_BASE_URL` | 브라우저의 `/api/*`를 전달할 기본 주소. 개발은 mock, 배포는 백엔드 |
 | `BACKEND_URL` | 개발 전용. 정하면 `BACKEND_PATHS`의 경로만 이 백엔드로 보냄 |
 | `API_INTERNAL_URL` | 서버 → 백엔드(또는 mock) 주소. 서버 전용 |
-| `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN` | 실제 관리자 사진 PUT에 허용하는 단일 R2 계정 HTTPS origin. 빌드 시 공급. 기본 Mock에는 필요 없음 |
+| `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT` | 실제 관리자 사진 PUT에 허용하는 저장소 S3 API 주소(Supabase: `https://프로젝트ID.storage.supabase.co/storage/v1/s3`, 백엔드 `STORAGE_ENDPOINT`와 같은 값). 빌드 시 공급. 기본 Mock에는 필요 없음 |
 | `NEXT_PUBLIC_WS_URL` | 채팅 STOMP 주소. mock `ws://localhost:4000/api/v1/ws`, 백엔드 `ws://localhost:8080/api/v1/ws`. 비우면 같은 도메인의 `/api/v1/ws`(운영, 리버스 프록시). Next rewrites를 거치지 않음 (8.8) |
 | `NEXT_PUBLIC_NAVER_MAP_CLIENT_ID` | 네이버 지도 Client ID (`ncpKeyId`, Web 서비스 URL·Dynamic Map 설정) |
 | `NEXT_PUBLIC_NAVER_MAP_STYLE_ID` | (선택) Map Style Editor My Style ID. 설정 시 GL + 커스텀 스타일 |
@@ -831,7 +831,7 @@ export async function getFeed(id: Id): Promise<Feed> {
   - 순서: 고른 사진을 `prepareImage`(8.9와 같은 압축 · EXIF 제거)로 준비 → 보내는 중 말풍선(브라우저 임시 주소로 미리보기) → 화면이 넘긴 업로드 함수(`uploadPhoto(file, "MESSAGE")`: 발급 · 저장소 PUT · 확인) → `/app/dm.send`에 `attachment: { type: "IMAGE", mediaId }`. 업로드 실패도 말풍선을 '실패'로 바꾸고, 다시 보낼 때 이미 올린 사진이면 `mediaId`를 그대로 씁니다(같은 `clientMessageId`).
   - 제한 시간: 사진 준비 · 업로드는 60초(`UPLOAD_TIMEOUT`), 서버 확인은 보낸 뒤부터 10초입니다. 업로드가 응답 없이 멈춰도 '다시 보내기'로 넘어갑니다.
   - 조합: 업로드 함수는 대화방 화면이 `useSendMessage(id, uploadImage)`로 넘깁니다. `entities/conversation`은 `entities/media`의 API 함수를 부르지 않습니다(5장 ※2).
-  - 개발 연결: 피드 연동(#227)으로 `/api/v1/media/:path*`가 `BACKEND_PATHS`에 들어가, `BACKEND_URL` 모드에서는 채팅 사진도 실제 백엔드로 올립니다. 백엔드에 채팅 버킷(`R2_MESSAGE_BUCKET`)이 없으면 채팅 사진 업로드만 503입니다. mock만으로는 끝까지 동작합니다.
+  - 개발 연결: 피드 연동(#227)으로 `/api/v1/media/:path*`가 `BACKEND_PATHS`에 들어가, `BACKEND_URL` 모드에서는 채팅 사진도 실제 백엔드로 올립니다. 백엔드에 채팅 버킷(`dm-images`) 설정이 없으면 채팅 사진 업로드만 503입니다. mock만으로는 끝까지 동작합니다.
   - 표시: 서버가 주는 `attachment.url`은 우리 API 주소(`/api/v1/…/image`, 302로 서명된 주소)라 **Next 이미지 최적화를 끕니다**(`Photo`가 `/api/` 주소는 `unoptimized`). 최적화 서버는 쿠키 없이 가져와 401이 납니다. 확정된 말풍선은 임시 주소를 해제하고 서버 주소로 바꿉니다.
 - **장소 보내기 (#236, common 5.12):** + 버튼의 장소 고르기(검색 · 저장한 장소)에서 고른 장소를 `attachment: { type: "PLACE", placeId }`로 보냅니다. 업로드가 없어 바로 보내고, 글과 함께 보낼 수 있습니다. 카드는 서버가 주는 지금 장소 정보이고, `place: null`이면 "찾을 수 없는 장소"입니다.
   - 개발 연결: 장소 고르기 화면의 **저장한 장소**(`GET /saved-places`)는 백엔드에 구현돼 있지만 아직 `BACKEND_PATHS`에 없고, **장소 검색**(`GET /places/search`, 카카오)은 백엔드에 없습니다. 그래서 `BACKEND_URL` 모드에서 고르는 장소는 mock id(`p-momo` 등)이고, 실제 백엔드는 장소 공개 id(UUID)만 받으므로 400 `INVALID_INPUT`이 납니다. 저장 장소 경로를 `BACKEND_PATHS`에 넣으면 저장한 장소로는 끝까지 동작합니다. mock만으로는 끝까지 동작합니다.
@@ -858,13 +858,15 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 - 압축: 긴 변 1440px(피드 최대 폭 480px × 고해상도 3배), WebP 0.8. 브라우저가 WebP를 못 만들면(일부 Safari는 PNG를 돌려줌) JPEG 0.82. 1MB를 넘으면 품질을 0.7 → 0.6으로 낮추고, 그래도 넘으면 긴 변을 0.8배씩 줄여 다시 시도합니다(최대 3번). 끝까지 10MB(서버 제한)를 넘으면 올리지 않습니다. 재시도 순서는 `encodeWithinTarget`(저장 함수를 받는 순수 로직)로 테스트합니다.
 - 위치: 채팅 사진(#230)이 두 번째 사용처라 승격했습니다(6장). 발급 · 저장소 PUT · 확인은 `entities/media`(`uploadPhoto(file, purpose)`, 용도 `FEED` · `MESSAGE`), 다시 그리기 · 압축은 도메인이 없는 `shared/lib/image.ts`(크기 계산은 순수 함수)입니다. 여러 장을 순서대로 올리는 `_lib/uploadPhotos.ts`는 게시물 작성에만 있어 페이지 범위에 남깁니다.
-- 보여 주기(#231): 게시물 사진 주소는 백엔드가 만든 1시간 서명 주소(`계정ID.r2.cloudflarestorage.com`, 30분 단위로 같은 주소)입니다. `Photo`는 최적화를 건너뛰어 `next/image`의 호스트 검사를 거치지 않으므로 `next.config.ts`의 `remotePatterns`에는 넣지 않습니다(넣으면 최적화 서버가 아무 R2 계정의 주소든 받아 변환함, #276 리뷰). 최적화를 건너뛰는 기준은 `shared/lib/imageSource.ts`의 `skipsImageOptimization`입니다(기기 사진 · 권한 확인 API(`/api/…`) · 저장소 서명 주소). 업로드 때 이미 줄여서 다시 줄일 필요가 없고, 주소가 바뀔 때마다 Next 서버가 다시 처리하지 않게 하려는 것입니다. 피드는 `staleTime` 30초라 화면에 다시 들어오면 새 주소를 받습니다.
+- 보여 주기(#231): 게시물 사진 주소는 백엔드가 만든 1시간 서명 주소(비공개 버킷 `feed-images`, 30분 단위로 같은 주소)입니다. `Photo`는 최적화를 건너뛰어 `next/image`의 호스트 검사를 거치지 않으므로 `next.config.ts`의 `remotePatterns`에는 넣지 않습니다(넣으면 최적화 서버가 아무 저장소의 서명 주소든 받아 변환함, #276 리뷰). 최적화를 건너뛰는 기준은 `shared/lib/imageSource.ts`의 `skipsImageOptimization`입니다(기기 사진 · 권한 확인 API(`/api/…`, 채팅 사진 · 게시물 대표 사진) · S3 서명 쿼리 `X-Amz-Signature`가 붙은 저장소 서명 주소). 저장소 종류(Supabase → AWS S3)가 바뀌어도 서명 방식이 같아서 호스트 대신 서명 쿼리로 판단합니다.
+- 채팅의 게시물 카드 사진은 바뀌지 않는 대표 사진 주소(`/api/v1/feeds/{id}/cover`, 302 → 서명 주소, common 5.13)라 대화방을 오래 열어 둬도 만료되지 않습니다. `next.config.ts`의 `BACKEND_PATHS`에 이 경로가 있습니다. 업로드 때 이미 줄여서 다시 줄일 필요가 없고, 주소가 바뀔 때마다 Next 서버가 다시 처리하지 않게 하려는 것입니다. 피드는 `staleTime` 30초라 화면에 다시 들어오면 새 주소를 받습니다.
 - 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
 - 진행 상태는 "사진 올리는 중 n/전체"로 보여 줍니다. 일부만 실패하면 성공한 사진의 `mediaId`를 기억해 두고, 다시 누르면 남은 사진만 올립니다(업로드 주소는 한 번만 쓸 수 있음).
 - 브라우저가 읽지 못하는 형식(예: Chrome의 HEIC)은 올리기 전에 안내합니다. HEIC 변환은 후속입니다.
 - 사진별 장소: 백엔드는 `photos: [{ mediaFileId, placeId }]`(장소 공개 id)를 받습니다(#214). 프론트는 장소 검색이 아직 mock이라 실제 장소 id를 보낼 수 없어서, 장소 검색 백엔드 연결 뒤 `photos`로 바꿉니다. 그전까지는 `mediaFileIds`(장소 없음)를 그대로 보냅니다.
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
-- 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 해당 환경의 이미지 공개 호스트를 지정해 `next/image` 허용 목록에 추가합니다. 실제 R2로 올리려면 버킷 CORS에 프론트 출처 · `PUT` · `Content-Type` · `If-None-Match`를 허용해야 합니다.
+- 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 공개 버킷 호스트(Supabase: `프로젝트ID.supabase.co`, 공개 사진 경로 `/storage/v1/object/public/**`만 허용)를 지정해 `next/image` 허용 목록에 추가합니다(관리자 장소 사진). Supabase는 CORS를 모든 출처에 열어 두어 따로 설정하지 않습니다.
+- 크기: 저장소 버킷에 최대 크기가 있고(Supabase 버킷 설정, 넘으면 PUT 413), 지금 압축 목표(1MB)보다 작게 시작했습니다. 버킷 크기를 늘릴 때 압축 목표(`TARGET_BYTES`)와 맞춰 봅니다.
 
 ## 9. 실제 파일 배치 예시
 
@@ -1058,7 +1060,7 @@ PR #216 후속 수정 전에는 Mock 발급의 `mock-UUID`와 실제 관리자 �
 | PUT 목적지 | 검증 |
 | --- | --- |
 | 동일 출처 | `/api/v1/admin/media/{mediaId}/upload`의 루트 상대 경로와 발급 ID가 정확히 일치해야 합니다. 단일 `token` 값은 base64url 43자이며, 추가 파라미터·경로 변형·인코딩을 거부합니다. Mock 서버는 토큰과 ID의 대응 및 5분 만료를 검사합니다. |
-| R2 | 설정과 정확히 일치하는 계정 HTTPS origin, `/<bucket>/admin-places/<UUID>.<jpg·png·webp>` 경로, SigV4 필수 쿼리의 구조를 검사합니다. 서명 대상 헤더에는 `host`, `content-length`, `content-type`, `if-none-match`가 포함되어야 합니다. 포트·사용자 정보·fragment, 다른 계정 및 임의 외부 호스트를 거부합니다. 암호학적 서명 검증은 R2가 수행합니다. |
+| 저장소 (S3 호환) | 설정(`NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT`)과 정확히 일치하는 HTTPS origin, 그 주소의 경로 뒤 `/<bucket>/admin-places/<UUID>.<jpg·png·webp>` 경로, SigV4 필수 쿼리의 구조(지역은 형식만)를 검사합니다. 서명 대상 헤더에는 `host`, `content-length`, `content-type`, `if-none-match`가 포함되어야 합니다. 포트·사용자 정보·fragment, 다른 프로젝트 및 임의 외부 호스트를 거부합니다. 암호학적 서명 검증은 저장소가 수행합니다. |
 
 PUT에는 검증한 주소 원문, 원본 `File`, 파일 MIME과 일치하는 `Content-Type` 및 `If-None-Match: *`만 전달합니다. 예상 외 헤더와 유효하지 않은 헤더 문자를 거부합니다. `credentials: "omit"`, `redirect: "error"`, `referrerPolicy: "no-referrer"`를 사용하며 토큰·서명 URL 원문은 로그나 검증 기록에 남기지 않습니다. 확인 응답의 ID, MIME, 크기 및 URL도 검사합니다.
 
@@ -1094,7 +1096,7 @@ PUT 응답 유실·412·5xx는 먼저 확인을 호출해 수신 여부를 확�
 
 **검증**
 
-Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합니다. 격리된 Next → Spring Boot → PostGIS에서는 등록, 같은 UUID로 좌표·카테고리 이동, 소프트 삭제 후 공개 지도 제거와 저장 참조 보존을 검증했습니다. 실제 관리자 세션과 회원 상세는 격리 HTTP에서 검증합니다. 사진 등록·교체·제거는 Next rewrite를 거치는 Mock과 Edge에서 검증했습니다. 명령, 실행 결과와 실제 R2 검증 범위는 [프론트 실행 가이드](frontend/README.md#관리자-장소-사진-검증)를 참고합니다.
+Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합니다. 격리된 Next → Spring Boot → PostGIS에서는 등록, 같은 UUID로 좌표·카테고리 이동, 소프트 삭제 후 공개 지도 제거와 저장 참조 보존을 검증했습니다. 실제 관리자 세션과 회원 상세는 격리 HTTP에서 검증합니다. 사진 등록·교체·제거는 Next rewrite를 거치는 Mock과 Edge에서 검증했습니다. 명령, 실행 결과와 실제 저장소 검증 범위는 [프론트 실행 가이드](frontend/README.md#관리자-장소-사진-검증)를 참고합니다.
 
 ---
 
