@@ -44,6 +44,19 @@ type MockComment = (typeof db.comments)[number];
 /** 살아 있는(삭제되지 않은) 답글 */
 const liveReplies = (commentId: string) => db.comments.filter((c) => c.parentId === commentId && !c.deleted);
 
+/**
+ * 댓글 · 답글 커서 페이지 (#233). 백엔드처럼 limit 필수 1~50, nextCursor는 숫자
+ * mock의 cursor는 다음 페이지가 시작할 위치(0부터)
+ */
+function commentPage(list: MockComment[], query: URLSearchParams) {
+  const limit = Number(query.get("limit"));
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HttpError(400, "INVALID_INPUT", "limit은 1 이상 50 이하여야 합니다");
+  const start = query.get("cursor") ? Number(query.get("cursor")) : 0;
+  const page = list.slice(start, start + limit);
+  const hasNext = start + limit < list.length;
+  return { comments: page.map(commentDto), nextCursor: hasNext ? start + limit : null, hasNext };
+}
+
 /** 백엔드 CommentResponse 모양 (작성자 요약 · 답글 수 · 삭제면 본문 없음) */
 const commentDto = (c: MockComment) => ({
   ...c,
@@ -175,7 +188,7 @@ export const postRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/feeds/:id/comments",
-    // 백엔드와 같음: 최상위 댓글만 커서 페이지로. 삭제된 댓글은 살아 있는 답글이 있을 때만 남음. mock은 한 번에 다 줌
+    // 백엔드와 같음: 최상위 댓글만 커서 페이지로(limit 1~50). 삭제된 댓글은 살아 있는 답글이 있을 때만 남음
     handler: ({ params, query }) => {
       postOr404(params.id);
       // 백엔드 #225와 같음: sort=oldest(기본) | newest, 그 밖은 400
@@ -185,19 +198,19 @@ export const postRoutes: Route[] = [
         .filter((c) => c.postId === params.id && !c.parentId)
         .filter((c) => !c.deleted || liveReplies(c.id).length > 0)
         .sort((a, b) => (sort === "newest" ? b.createdAt.localeCompare(a.createdAt) : a.createdAt.localeCompare(b.createdAt)));
-      return { comments: roots.map(commentDto), nextCursor: null, hasNext: false };
+      return commentPage(roots, query);
     },
   },
   {
     method: "GET",
     path: "/api/v1/feeds/:id/comments/:commentId/replies",
-    // 답글 페이지. 삭제된 답글은 빠짐
-    handler: ({ params }) => {
+    // 답글 페이지(오래된순, limit 1~50). 삭제된 답글은 빠짐
+    handler: ({ params, query }) => {
       postOr404(params.id);
       const parent = db.comments.find((c) => c.id === params.commentId && c.postId === params.id);
       if (!parent) throw new HttpError(404, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다");
       const replies = liveReplies(parent.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      return { comments: replies.map(commentDto), nextCursor: null, hasNext: false };
+      return commentPage(replies, query);
     },
   },
   {
