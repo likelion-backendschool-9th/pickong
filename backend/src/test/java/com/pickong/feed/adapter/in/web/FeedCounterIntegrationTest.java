@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
@@ -68,10 +69,10 @@ class FeedCounterIntegrationTest {
         long privateFeed = createFeed("PRIVATE");
         assertThat(profilePostCount()).isEqualTo(2);
 
-        mvc.perform(as(delete("/api/v1/feeds/" + first))).andExpect(status().isNoContent());
+        mvc.perform(as(delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, first)))).andExpect(status().isNoContent());
         assertThat(profilePostCount()).isEqualTo(1);
         // 나만 보기 글은 처음부터 세지 않아서 지워도 그대로
-        mvc.perform(as(delete("/api/v1/feeds/" + privateFeed))).andExpect(status().isNoContent());
+        mvc.perform(as(delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, privateFeed)))).andExpect(status().isNoContent());
         assertThat(profilePostCount()).isEqualTo(1);
     }
 
@@ -114,11 +115,11 @@ class FeedCounterIntegrationTest {
         // 다른 게시물의 댓글은 섞이지 않아야 됨
         insertComment(createFeed("PUBLIC"), null);
 
-        String detail = body(as(get("/api/v1/feeds/" + feed)));
+        String detail = body(as(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
         assertThat(((Number) JsonPath.read(detail, "$.commentCount")).longValue()).isEqualTo(2);
 
         String page = body(as(get("/api/v1/users/" + myUsername + "/feeds").param("limit", "10")));
-        List<Number> counts = JsonPath.read(page, "$.feeds[?(@.id == '" + feed + "')].commentCount");
+        List<Number> counts = JsonPath.read(page, "$.feeds[?(@.id == '" + FeedTestIds.publicId(jdbc, feed) + "')].commentCount");
         assertThat(counts).extracting(Number::longValue).containsExactly(2L);
     }
 
@@ -132,7 +133,7 @@ class FeedCounterIntegrationTest {
     }
 
     private void updateVisibility(long feedId, String visibility) throws Exception {
-        mvc.perform(as(put("/api/v1/feeds/" + feedId)).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(as(put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feedId))).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"본문\",\"visibility\":\"" + visibility + "\"}"))
                 .andExpect(status().isOk());
     }
@@ -142,7 +143,7 @@ class FeedCounterIntegrationTest {
                         .content("{\"content\":\"본문\",\"visibility\":\"" + visibility + "\"}"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return Long.parseLong(JsonPath.read(body, "$.id"));
+        return FeedTestIds.internalId(jdbc, JsonPath.read(body, "$.id"));
     }
 
     private long insertComment(long feedId, Long parentId) {

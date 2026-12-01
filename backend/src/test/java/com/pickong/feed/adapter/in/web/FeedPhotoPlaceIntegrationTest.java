@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
@@ -73,7 +74,7 @@ class FeedPhotoPlaceIntegrationTest {
 
         String body = create(me, photo(p0, cafe), photo(p1, null), photo(p2, park), photo(p3, cafe))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        long feed = Long.parseLong(JsonPath.read(body, "$.id"));
+        long feed = FeedTestIds.internalId(jdbc, JsonPath.read(body, "$.id"));
         flush();
 
         assertThat(jdbc.queryForList("SELECT place_id FROM feed_photos WHERE feed_id = ? ORDER BY sort_order", Long.class, feed))
@@ -139,11 +140,11 @@ class FeedPhotoPlaceIntegrationTest {
         send(me, post("/api/v1/feeds"), both)
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
 
-        long feed = Long.parseLong(JsonPath.read(create(me, photo(photo, cafe)).andExpect(status().isOk())
+        long feed = FeedTestIds.internalId(jdbc, JsonPath.read(create(me, photo(photo, cafe)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(), "$.id"));
         flush();
 
-        send(me, put("/api/v1/feeds/" + feed), both)
+        send(me, put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)), both)
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
         flush();
         // 막힌 수정은 아무것도 바꾸지 않아야 함
@@ -167,19 +168,19 @@ class FeedPhotoPlaceIntegrationTest {
         long cafe = insertPlace("PUBLIC", null, false);
         long park = insertPlace("PUBLIC", null, false);
         long photo = media(me);
-        long feed = Long.parseLong(JsonPath.read(create(me, photo(photo, cafe)).andExpect(status().isOk())
+        long feed = FeedTestIds.internalId(jdbc, JsonPath.read(create(me, photo(photo, cafe)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(), "$.id"));
         flush();
 
-        send(me, put("/api/v1/feeds/" + feed), body(List.of(photo(photo, park)))).andExpect(status().isOk());
+        send(me, put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)), body(List.of(photo(photo, park)))).andExpect(status().isOk());
         flush();
         assertThat(jdbc.queryForList("SELECT place_id FROM feed_photos WHERE feed_id = ?", Long.class, feed)).containsExactly(park);
         assertThat(jdbc.queryForList("SELECT place_id FROM feed_places WHERE feed_id = ?", Long.class, feed)).containsExactly(park);
 
         jdbc.update("UPDATE places SET deleted_at = now() WHERE id = ?", park);
-        send(me, put("/api/v1/feeds/" + feed), body(List.of(photo(photo, park))))
+        send(me, put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)), body(List.of(photo(photo, park))))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PLACE_NOT_FOUND"));
-        send(me, put("/api/v1/feeds/" + feed), body(List.of(photo(photo, null)))).andExpect(status().isOk());
+        send(me, put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)), body(List.of(photo(photo, null)))).andExpect(status().isOk());
         flush();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM feed_places WHERE feed_id = ?", Long.class, feed)).isZero();
     }

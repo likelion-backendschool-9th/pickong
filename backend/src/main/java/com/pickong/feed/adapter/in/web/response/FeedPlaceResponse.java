@@ -7,7 +7,7 @@ import java.util.List;
  * 피드 지도 장소 응답. 프론트 {@code entities/post/api/dto.ts}의 FeedPlaceDto 모양
  * 장소 정보 + 그 장소에 연결된 게시물 id 목록
  *
- * @param postIds   게시물 id. 게시물 응답의 id와 같이 숫자 id의 문자열 (public_id 전환은 #200)
+ * @param postIds   게시물 공개 id. 게시물 응답의 id와 같은 값 (#200)
  * @param postCount postIds 개수
  */
 public record FeedPlaceResponse(
@@ -52,7 +52,7 @@ public record FeedPlaceResponse(
                 null,
                 null
         );
-        List<String> postIds = group.getFeedIds().stream().map(String::valueOf).toList();
+        List<String> postIds = group.getFeedIds();
         return new FeedPlaceResponse(place, postIds, postIds.size());
     }
 }

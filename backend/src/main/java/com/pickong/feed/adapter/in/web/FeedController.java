@@ -1,5 +1,6 @@
 package com.pickong.feed.adapter.in.web;
 
+import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.feed.application.port.in.FeedUseCase;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
 
@@ -46,7 +47,11 @@ public class FeedController {
     // 응답 직전에 작성자, 사진 주소, 장소, 좋아요 · 북마크 여부를 붙임 (공개 범위 검사는 feedUseCase가 먼저 끝냄)
     private final FeedViewUseCase feedViewUseCase;
 
-    public FeedController(FeedUseCase feedUseCase, FeedViewUseCase feedViewUseCase) {
+    // 경로의 게시물 공개 id(UUID) → 내부 id. 형식이 틀리거나 없으면 404 (#200)
+    private final FeedAccessQueryUseCase feedAccessQueryUseCase;
+
+    public FeedController(FeedUseCase feedUseCase, FeedViewUseCase feedViewUseCase, FeedAccessQueryUseCase feedAccessQueryUseCase) {
+        this.feedAccessQueryUseCase = feedAccessQueryUseCase;
         this.feedUseCase = feedUseCase;
         this.feedViewUseCase = feedViewUseCase;
     }
@@ -55,13 +60,13 @@ public class FeedController {
 
     // 단건 상세조회
     @GetMapping("/{feedId}")
-    public FeedResponse getFeed(@PathVariable @Positive Long feedId,
+    public FeedResponse getFeed(@PathVariable String feedId,
             @CurrentUser(required = false) LoginUser viewer, Authentication authentication) {
         boolean admin = authentication != null && authentication.isAuthenticated()
                 && authentication.getPrincipal() instanceof AdminPrincipal principal && principal.adminId() != null && principal.adminId() > 0
                 && authentication.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_ADMIN"));
         Long viewerId = viewer == null ? null : viewer.userId();
-        return FeedResponse.from(feedViewUseCase.viewOf(feedUseCase.getFeed(feedId, viewerId, admin), viewerId));
+        return FeedResponse.from(feedViewUseCase.viewOf(feedUseCase.getFeed(feedAccessQueryUseCase.idOf(feedId), viewerId, admin), viewerId));
     }
 
     // 피드 목록 조회. tab=recommended(추천) | tab=following(팔로잉). limit은 1~50 사이만 허용
@@ -109,19 +114,19 @@ public class FeedController {
     // 피드 수정 — 로그인 필수, 본인 피드만 가능
     @PutMapping("/{feedId}")
     public FeedResponse updateFeed(
-            @PathVariable @Positive Long feedId,
+            @PathVariable String feedId,
             @CurrentUser LoginUser user,
             @Valid @RequestBody UpdateFeedRequest request) {
-        return FeedResponse.from(feedViewUseCase.viewOf(feedUseCase.updateFeed(feedId, user.userId(), request.toCommand()), user.userId()));
+        return FeedResponse.from(feedViewUseCase.viewOf(feedUseCase.updateFeed(feedAccessQueryUseCase.idOf(feedId), user.userId(), request.toCommand()), user.userId()));
     }
 
     // 피드 삭제 — 로그인 필수, 본인 피드만 가능, 204 No Content (댓글 삭제와 같게). 하드 삭제라 댓글, 반응도 같이 지워짐
     @DeleteMapping("/{feedId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteFeed(
-            @PathVariable @Positive Long feedId,
+            @PathVariable String feedId,
             @CurrentUser LoginUser user) {
-        feedUseCase.deleteFeed(feedId, user.userId());
+        feedUseCase.deleteFeed(feedAccessQueryUseCase.idOf(feedId), user.userId());
     }
 
 

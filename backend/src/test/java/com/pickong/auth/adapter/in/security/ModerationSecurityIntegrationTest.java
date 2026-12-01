@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.auth.application.dto.IssuedTokens;
 import com.pickong.auth.application.dto.SocialLoginResult;
@@ -136,8 +137,8 @@ class ModerationSecurityIntegrationTest {
         mvc.perform(api(post("/api/v1/feeds")).cookie(access).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
         // 비회원 공개 조회는 허용하지만, 숨김 콘텐츠 작성자 권한은 더 이상 얻지 못합니다.
-        mvc.perform(api(get("/api/v1/feeds/" + publicFeed)).cookie(access)).andExpect(status().isOk());
-        mvc.perform(api(get("/api/v1/feeds/" + hiddenFeed)).cookie(access)).andExpect(status().isNotFound());
+        mvc.perform(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, publicFeed))).cookie(access)).andExpect(status().isOk());
+        mvc.perform(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, hiddenFeed))).cookie(access)).andExpect(status().isNotFound());
         assertThat(login.loginWithSocial(social)).isInstanceOf(SocialLoginResult.Unavailable.class);
         assertCode(() -> tokens.issue(userId), "ACCOUNT_UNAVAILABLE");
         assertCode(() -> tokens.refresh(session.refreshToken()), "REFRESH_TOKEN_REUSED");
@@ -216,7 +217,7 @@ class ModerationSecurityIntegrationTest {
         Cookie missing = new Cookie(AuthCookies.ACCESS_TOKEN, signer.issueAccessToken(Long.MAX_VALUE));
         mvc.perform(api(get("/api/v1/me")).cookie(missing)).andExpect(status().isUnauthorized());
         mvc.perform(api(get("/api/v1/admin/users")).cookie(missing)).andExpect(status().isUnauthorized());
-        mvc.perform(api(get("/api/v1/feeds/" + publicFeed)).cookie(missing)).andExpect(status().isOk());
+        mvc.perform(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, publicFeed))).cookie(missing)).andExpect(status().isOk());
         assertThat(logCount()).isZero();
     }
 
@@ -237,7 +238,7 @@ class ModerationSecurityIntegrationTest {
         for (String path : List.of("users", "feeds", "reports", "place-submissions")) {
             mvc.perform(asAdmin(get("/api/v1/admin/" + path)).param("status", "PENDING")).andExpect(status().isOk());
         }
-        mvc.perform(asAdmin(get("/api/v1/feeds/" + hiddenFeed))).andExpect(status().isOk());
+        mvc.perform(asAdmin(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, hiddenFeed)))).andExpect(status().isOk());
         assertThat(logCount()).isZero();
     }
 
@@ -250,7 +251,7 @@ class ModerationSecurityIntegrationTest {
         mvc.perform(asAdmin(post("/api/v1/admin/users/" + userId + "/sanctions")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"BAN\",\"reason\":\"차단\"}"))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(asAdmin(get("/api/v1/feeds/" + hiddenFeed))).andExpect(status().isNotFound());
+        mvc.perform(asAdmin(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, hiddenFeed)))).andExpect(status().isNotFound());
         jdbc.update("DELETE FROM admins WHERE id=?", adminId);
         mvc.perform(asAdmin(get("/api/v1/admin/users"))).andExpect(status().isUnauthorized());
         assertThat(logCount()).isZero();

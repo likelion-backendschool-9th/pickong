@@ -12,4 +12,12 @@ public interface FeedAccessQueryUseCase {
      * viewerId가 null이면 비로그인으로 판단함
      */
     boolean isReadableBy(Long feedId, Long viewerId);
+
+    /**
+     * 경로 · 요청으로 받은 게시물 공개 id(UUID 문자열) → 내부 id (#200)
+     * 밖으로는 공개 id만 오가고, 안에서는 지금처럼 내부 id로 처리함
+     * 형식이 틀리거나 없는 게시물이면 404 FEED_NOT_FOUND (형식 오류를 400으로 따로 알리면 "있는지"를 떠볼 수 있어서 같게 답함)
+     * 볼 수 있는지는 여기서 보지 않음. 이어지는 처리가 지금처럼 Feed.ensureReadable로 판단함
+     */
+    Long idOf(String publicId);
 }

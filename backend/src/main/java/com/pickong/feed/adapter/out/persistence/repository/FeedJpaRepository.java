@@ -23,6 +23,10 @@ public interface FeedJpaRepository extends JpaRepository<FeedJpaEntity, Long> {
     @Query("select f from FeedJpaEntity f where f.publicId = :publicId")
     Optional<FeedJpaEntity> findByPublicIdForUpdate(@Param("publicId") UUID publicId);
 
+    // 공개 id → 내부 id만 (uk_feeds_public_id 인덱스, 행 전체를 읽지 않음, 잠그지 않음, #200)
+    @Query("select f.id from FeedJpaEntity f where f.publicId = :publicId")
+    Optional<Long> findIdByPublicId(@Param("publicId") UUID publicId);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
             UPDATE feeds SET hidden_at=:hiddenAt, updated_at=:now

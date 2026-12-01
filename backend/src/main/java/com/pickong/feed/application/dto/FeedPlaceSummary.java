@@ -19,5 +19,6 @@ public class FeedPlaceSummary {
     private double lng;
     private String category;
     private String sourceType;
-    private Long feedId;
+    // 게시물 공개 id (UUID 문자열). 내부 숫자 id는 밖에 내지 않음 (#200)
+    private String feedPublicId;
 }

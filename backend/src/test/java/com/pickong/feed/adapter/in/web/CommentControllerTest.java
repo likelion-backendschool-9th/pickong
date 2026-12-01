@@ -1,5 +1,6 @@
 package com.pickong.feed.adapter.in.web;
 
+import com.pickong.feed.TestFeedAccess;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.GlobalExceptionHandler;
@@ -58,7 +59,7 @@ class CommentControllerTest {
                 new UsernamePasswordAuthenticationToken(new LoginUser(1L), null, List.of()));
 
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new CommentController(commentUseCase, commentViewUseCase))
+                .standaloneSetup(new CommentController(commentUseCase, commentViewUseCase, new TestFeedAccess()))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new CurrentUserArgumentResolver())
                 .build();
@@ -86,7 +87,7 @@ class CommentControllerTest {
                 org.mockito.ArgumentMatchers.eq(CommentSort.OLDEST)))
                 .willReturn(new CommentPage(List.of(sampleComment()), null, false));
 
-        mockMvc.perform(get("/feeds/10/comments").param("limit", "10"))
+        mockMvc.perform(get("/feeds/00000000-0000-0000-0000-000000000010/comments").param("limit", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.comments").isArray())
                 .andExpect(jsonPath("$.hasNext").value(false));
@@ -98,14 +99,14 @@ class CommentControllerTest {
                 org.mockito.ArgumentMatchers.eq(CommentSort.NEWEST)))
                 .willReturn(new CommentPage(List.of(sampleComment()), null, false));
 
-        mockMvc.perform(get("/feeds/10/comments").param("limit", "10").param("sort", "newest"))
+        mockMvc.perform(get("/feeds/00000000-0000-0000-0000-000000000010/comments").param("limit", "10").param("sort", "newest"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.comments").isArray());
     }
 
     @Test
     void getComments_허용되지_않은_sort는_400() throws Exception {
-        mockMvc.perform(get("/feeds/10/comments").param("limit", "10").param("sort", "popular"))
+        mockMvc.perform(get("/feeds/00000000-0000-0000-0000-000000000010/comments").param("limit", "10").param("sort", "popular"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_COMMENT_SORT"));
     }
@@ -115,7 +116,7 @@ class CommentControllerTest {
         given(commentUseCase.getReplies(anyLong(), anyLong(), isNull(), anyInt(), anyLong(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .willReturn(new CommentPage(List.of(sampleComment()), null, false));
 
-        mockMvc.perform(get("/feeds/10/comments/1/replies").param("limit", "10"))
+        mockMvc.perform(get("/feeds/00000000-0000-0000-0000-000000000010/comments/1/replies").param("limit", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.comments").isArray());
     }
@@ -126,7 +127,7 @@ class CommentControllerTest {
         // userId는 JWT(@CurrentUser)에서 꺼내므로 요청 본문에 없음
         Map<String, Object> body = Map.of("content", "테스트 댓글");
 
-        mockMvc.perform(post("/feeds/10/comments")
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000010/comments")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isCreated())
@@ -145,7 +146,7 @@ class CommentControllerTest {
         // content 없이 요청 → @NotBlank 위반
         Map<String, Object> body = Map.of();
 
-        mockMvc.perform(post("/feeds/10/comments")
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000010/comments")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest());
@@ -156,7 +157,7 @@ class CommentControllerTest {
         given(commentUseCase.updateComment(anyLong(), anyLong(), anyLong(), any())).willReturn(sampleComment());
         Map<String, Object> body = Map.of("content", "수정된 댓글");
 
-        mockMvc.perform(put("/feeds/10/comments/1")
+        mockMvc.perform(put("/feeds/00000000-0000-0000-0000-000000000010/comments/1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isOk());
@@ -167,7 +168,7 @@ class CommentControllerTest {
         // content 없이 수정 요청 → @NotBlank 위반
         Map<String, Object> body = Map.of();
 
-        mockMvc.perform(put("/feeds/10/comments/1")
+        mockMvc.perform(put("/feeds/00000000-0000-0000-0000-000000000010/comments/1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest());
@@ -179,7 +180,7 @@ class CommentControllerTest {
                 .willThrow(new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND));
         Map<String, Object> body = Map.of("content", "수정된 댓글");
 
-        mockMvc.perform(put("/feeds/10/comments/999")
+        mockMvc.perform(put("/feeds/00000000-0000-0000-0000-000000000010/comments/999")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isNotFound())
@@ -192,7 +193,7 @@ class CommentControllerTest {
                 .willThrow(new BusinessException(FeedErrorCode.COMMENT_NOT_OWNER));
         Map<String, Object> body = Map.of("content", "수정된 댓글");
 
-        mockMvc.perform(put("/feeds/10/comments/2")
+        mockMvc.perform(put("/feeds/00000000-0000-0000-0000-000000000010/comments/2")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isForbidden())
@@ -201,7 +202,7 @@ class CommentControllerTest {
 
     @Test
     void deleteComment_성공_204반환() throws Exception {
-        mockMvc.perform(delete("/feeds/10/comments/1"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000010/comments/1"))
                 .andExpect(status().isNoContent());
     }
 
@@ -210,7 +211,7 @@ class CommentControllerTest {
         willThrow(new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND))
                 .given(commentUseCase).deleteComment(anyLong(), anyLong(), anyLong());
 
-        mockMvc.perform(delete("/feeds/10/comments/999"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000010/comments/999"))
                 .andExpect(status().isNotFound());
     }
 
@@ -219,7 +220,7 @@ class CommentControllerTest {
         willThrow(new BusinessException(FeedErrorCode.COMMENT_NOT_OWNER))
                 .given(commentUseCase).deleteComment(anyLong(), anyLong(), anyLong());
 
-        mockMvc.perform(delete("/feeds/10/comments/2"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000010/comments/2"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
     }

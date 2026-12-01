@@ -1,5 +1,6 @@
 package com.pickong.feed.adapter.out.persistence;
 
+import java.util.Optional;
 import com.pickong.common.error.BusinessException;
 import java.time.ZoneOffset;
 import com.pickong.feed.application.dto.FeedCursor;
@@ -107,6 +108,11 @@ public class JpaFeedAdapter implements FeedRepository {
     public Feed findByIdForUpdate(Long feedId) {
         return locked(feedJpaRepository.findByIdForUpdate(feedId)
                 .orElseThrow(() -> new BusinessException(FeedErrorCode.FEED_NOT_FOUND)));
+    }
+
+    @Override
+    public Optional<Long> findIdByPublicId(UUID publicId) {
+        return feedJpaRepository.findIdByPublicId(publicId);
     }
 
     @Override

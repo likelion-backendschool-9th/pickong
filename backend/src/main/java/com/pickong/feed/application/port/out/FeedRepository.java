@@ -1,5 +1,6 @@
 package com.pickong.feed.application.port.out;
 
+import java.util.Optional;
 import com.pickong.common.domain.Visibility;
 import com.pickong.feed.application.dto.FeedCursor;
 import com.pickong.feed.domain.model.Feed;
@@ -28,6 +29,9 @@ public interface FeedRepository {
     Feed findByIdForUpdate(Long feedId);
 
     Feed findByPublicIdForUpdate(UUID publicId);
+
+    // 공개 id → 내부 id. 없으면 빈 값 (삭제 · 숨김 여부와 상관없이 행이 있으면 돌려줌, #200)
+    Optional<Long> findIdByPublicId(UUID publicId);
 
     boolean updateHiddenAt(long feedId, OffsetDateTime previous, OffsetDateTime hiddenAt, OffsetDateTime now);
 

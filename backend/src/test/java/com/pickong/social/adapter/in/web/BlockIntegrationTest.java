@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
@@ -170,16 +171,16 @@ class BlockIntegrationTest {
         long otherFeed = insertFeed(other);
         block(me, otherName).andExpect(status().isCreated());
 
-        mvc.perform(as(me, get("/api/v1/feeds/" + otherFeed))).andExpect(status().isNotFound());
-        mvc.perform(as(other, get("/api/v1/feeds/" + myFeed))).andExpect(status().isNotFound());
-        mvc.perform(as(other, post("/api/v1/feeds/" + myFeed + "/likes"))).andExpect(status().isNotFound());
-        mvc.perform(as(other, post("/api/v1/feeds/" + myFeed + "/comments").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(as(me, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, otherFeed)))).andExpect(status().isNotFound());
+        mvc.perform(as(other, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, myFeed)))).andExpect(status().isNotFound());
+        mvc.perform(as(other, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, myFeed) + "/likes"))).andExpect(status().isNotFound());
+        mvc.perform(as(other, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, myFeed) + "/comments").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\":\"차단된 댓글\",\"parentId\":null}"))).andExpect(status().isNotFound());
         // 내 글은 나에게 그대로 보임 (OWNER는 차단 판정보다 먼저)
-        mvc.perform(as(me, get("/api/v1/feeds/" + myFeed))).andExpect(status().isOk());
+        mvc.perform(as(me, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, myFeed)))).andExpect(status().isOk());
 
         unblock(me, otherName).andExpect(status().isNoContent());
-        mvc.perform(as(other, get("/api/v1/feeds/" + myFeed))).andExpect(status().isOk());
+        mvc.perform(as(other, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, myFeed)))).andExpect(status().isOk());
     }
 
     @Test

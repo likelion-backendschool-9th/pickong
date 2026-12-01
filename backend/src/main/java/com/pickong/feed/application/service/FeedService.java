@@ -190,8 +190,8 @@ public class FeedService implements FeedUseCase {
         return grouped.entrySet().stream()
                 .map(entry -> {
                     List<FeedPlaceSummary> group = entry.getValue();
-                    List<Long> feedIds = group.stream()
-                            .map(FeedPlaceSummary::getFeedId)
+                    List<String> feedIds = group.stream()
+                            .map(FeedPlaceSummary::getFeedPublicId)
                             .distinct()
                             .toList();
                     return new FeedPlaceGroup(group.getFirst(), feedIds);

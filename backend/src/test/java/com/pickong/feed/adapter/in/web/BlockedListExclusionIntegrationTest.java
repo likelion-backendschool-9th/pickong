@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.AdminPrincipal;
@@ -90,8 +91,8 @@ class BlockedListExclusionIntegrationTest {
         String second = body(as(me, get("/api/v1/feeds").param("tab", "recommended").param("limit", "1")
                 .param("cursor", cursor)));
 
-        assertThat(JsonPath.<String>read(first, "$.feeds[0].id")).isEqualTo(String.valueOf(newer));
-        assertThat(JsonPath.<String>read(second, "$.feeds[0].id")).isEqualTo(String.valueOf(older));
+        assertThat(JsonPath.<String>read(first, "$.feeds[0].id")).isEqualTo(FeedTestIds.publicId(jdbc, newer));
+        assertThat(JsonPath.<String>read(second, "$.feeds[0].id")).isEqualTo(FeedTestIds.publicId(jdbc, older));
     }
 
     @Test
@@ -144,7 +145,7 @@ class BlockedListExclusionIntegrationTest {
         String body = body(as(me, get("/api/v1/feeds/places").param("tab", "following")));
         String placePublicId = jdbc.queryForObject("SELECT CAST(public_id AS TEXT) FROM places WHERE id = ?", String.class, place);
         List<List<String>> groups = JsonPath.read(body, "$[?(@.place.id == '" + placePublicId + "')].postIds");
-        List<Long> mapIds = groups.stream().flatMap(List::stream).map(Long::valueOf).toList();
+        List<Long> mapIds = groups.stream().flatMap(List::stream).map(id -> FeedTestIds.internalId(jdbc, id)).toList();
         assertThat(mapIds).contains(thirds).doesNotContain(theirs);
     }
 
@@ -158,10 +159,10 @@ class BlockedListExclusionIntegrationTest {
         comment(blocked, feed, "차단 상대가 단 답글", myTop);
         block(me, blocked);
 
-        String all = body(asAdmin(get("/api/v1/feeds/" + feed + "/comments").param("limit", "10")));
+        String all = body(asAdmin(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "10")));
         assertThat(JsonPath.<List<String>>read(all, "$.comments[*].id")).containsExactly(blockedTop, myTop);
         assertThat(JsonPath.<List<Integer>>read(all, "$.comments[*].replyCount")).containsExactly(1, 1);
-        String replies = body(asAdmin(get("/api/v1/feeds/" + feed + "/comments/" + blockedTop + "/replies").param("limit", "10")));
+        String replies = body(asAdmin(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + blockedTop + "/replies").param("limit", "10")));
         assertThat(JsonPath.<List<String>>read(replies, "$.comments[*].content")).containsExactly("내가 단 답글");
     }
 
@@ -177,20 +178,20 @@ class BlockedListExclusionIntegrationTest {
         String myTop = comment(me, feed, "내 댓글", null);
         block(me, blocked);
 
-        String mine = body(as(me, get("/api/v1/feeds/" + feed + "/comments").param("limit", "10")));
+        String mine = body(as(me, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "10")));
         assertThat(JsonPath.<List<String>>read(mine, "$.comments[*].id")).containsExactly(thirdTop, myTop);
         assertThat(JsonPath.<Integer>read(mine, "$.comments[0].replyCount")).isEqualTo(1);
 
-        String replies = body(as(me, get("/api/v1/feeds/" + feed + "/comments/" + thirdTop + "/replies").param("limit", "10")));
+        String replies = body(as(me, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + thirdTop + "/replies").param("limit", "10")));
         assertThat(JsonPath.<List<String>>read(replies, "$.comments[*].content")).containsExactly("내가 단 답글");
         // 차단 상대의 댓글 아래 답글 목록은 없는 댓글처럼 404
-        mvc.perform(as(me, get("/api/v1/feeds/" + feed + "/comments/" + blockedTop + "/replies").param("limit", "10")))
+        mvc.perform(as(me, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + blockedTop + "/replies").param("limit", "10")))
                 .andExpect(status().isNotFound());
 
         // 차단당한 쪽에서도 내 댓글 · 답글이 안 보임
-        String theirs = body(as(blocked, get("/api/v1/feeds/" + feed + "/comments").param("limit", "10")));
+        String theirs = body(as(blocked, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "10")));
         assertThat(JsonPath.<List<String>>read(theirs, "$.comments[*].id")).containsExactly(blockedTop, thirdTop);
-        String theirReplies = body(as(blocked, get("/api/v1/feeds/" + feed + "/comments/" + thirdTop + "/replies").param("limit", "10")));
+        String theirReplies = body(as(blocked, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + thirdTop + "/replies").param("limit", "10")));
         assertThat(JsonPath.<List<String>>read(theirReplies, "$.comments[*].content")).containsExactly("차단 상대가 단 답글");
     }
 
@@ -200,13 +201,13 @@ class BlockedListExclusionIntegrationTest {
         long feed = insertFeed(third);
         String top = comment(third, feed, "곧 지울 댓글", null);
         comment(blocked, feed, "차단 상대 답글", top);
-        mvc.perform(as(third, delete("/api/v1/feeds/" + feed + "/comments/" + top))).andExpect(status().isNoContent());
+        mvc.perform(as(third, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + top))).andExpect(status().isNoContent());
         block(me, blocked);
 
-        String mine = body(as(me, get("/api/v1/feeds/" + feed + "/comments").param("limit", "10")));
+        String mine = body(as(me, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "10")));
         assertThat(JsonPath.<List<String>>read(mine, "$.comments[*].id")).isEmpty();
         // 상관없는 회원에게는 "삭제된 댓글" 자리가 그대로
-        String thirds = body(as(third, get("/api/v1/feeds/" + feed + "/comments").param("limit", "10")));
+        String thirds = body(as(third, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "10")));
         assertThat(JsonPath.<List<String>>read(thirds, "$.comments[*].id")).containsExactly(top);
     }
 
@@ -216,7 +217,7 @@ class BlockedListExclusionIntegrationTest {
 
     private String comment(long userId, long feedId, String content, String parentId) throws Exception {
         String json = "{\"content\":\"" + content + "\",\"parentId\":" + (parentId == null ? "null" : "\"" + parentId + "\"") + "}";
-        String body = mvc.perform(as(userId, post("/api/v1/feeds/" + feedId + "/comments")
+        String body = mvc.perform(as(userId, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feedId) + "/comments")
                         .contentType(MediaType.APPLICATION_JSON).content(json)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return JsonPath.read(body, "$.id");
@@ -234,8 +235,8 @@ class BlockedListExclusionIntegrationTest {
         return ids(body(as(viewer, get("/api/v1/users/" + username + "/feeds").param("limit", "50"))));
     }
 
-    private static List<Long> ids(String page) {
-        return JsonPath.<List<String>>read(page, "$.feeds[*].id").stream().map(Long::valueOf).toList();
+    private List<Long> ids(String page) {
+        return JsonPath.<List<String>>read(page, "$.feeds[*].id").stream().map(id -> FeedTestIds.internalId(jdbc, id)).toList();
     }
 
     // 이 테스트가 만든 장소에 묶인 게시물 id만 (다른 테스트 데이터와 섞이지 않게)
@@ -243,7 +244,7 @@ class BlockedListExclusionIntegrationTest {
         String body = body(as(viewer, get("/api/v1/feeds/places").param("tab", "recommended")));
         String placePublicId = jdbc.queryForObject("SELECT CAST(public_id AS TEXT) FROM places WHERE id = ?", String.class, place);
         List<List<String>> groups = JsonPath.read(body, "$[?(@.place.id == '" + placePublicId + "')].postIds");
-        return groups.stream().flatMap(List::stream).map(Long::valueOf).toList();
+        return groups.stream().flatMap(List::stream).map(id -> FeedTestIds.internalId(jdbc, id)).toList();
     }
 
     private String body(MockHttpServletRequestBuilder request) throws Exception {

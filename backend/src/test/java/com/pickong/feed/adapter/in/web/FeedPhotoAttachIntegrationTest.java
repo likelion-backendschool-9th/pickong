@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
 import java.util.List;
@@ -153,7 +154,7 @@ class FeedPhotoAttachIntegrationTest {
     }
 
     private ResultActions update(long userId, long feedId, List<Long> mediaIds) throws Exception {
-        return mvc.perform(as(userId, put("/api/v1/feeds/" + feedId)).contentType(MediaType.APPLICATION_JSON).content(body(mediaIds)));
+        return mvc.perform(as(userId, put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feedId))).contentType(MediaType.APPLICATION_JSON).content(body(mediaIds)));
     }
 
     private static String body(List<Long> mediaIds) {
@@ -165,8 +166,8 @@ class FeedPhotoAttachIntegrationTest {
         result.andExpect(status().is(status)).andExpect(jsonPath("$.code").value(code));
     }
 
-    private static long feedIdOf(ResultActions result) throws Exception {
-        return Long.parseLong(com.jayway.jsonpath.JsonPath.read(result.andReturn().getResponse().getContentAsString(), "$.id").toString());
+    private long feedIdOf(ResultActions result) throws Exception {
+        return FeedTestIds.internalId(jdbc, com.jayway.jsonpath.JsonPath.read(result.andReturn().getResponse().getContentAsString(), "$.id").toString());
     }
 
     // 막힌 요청은 게시물도 사진 연결도 남기지 않아야 됨

@@ -226,6 +226,11 @@ class ReportServiceTest {
             askedViewerId = viewerId;
             return readable;
         }
+
+        @Override
+        public Long idOf(String publicId) {
+            throw new UnsupportedOperationException("신고 서비스 테스트에서는 쓰지 않음");
+        }
     }
 
     private static final class FakeWriter implements ReportSnapshotWriter {
