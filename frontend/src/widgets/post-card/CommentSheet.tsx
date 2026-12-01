@@ -2,20 +2,46 @@
 
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useAddComment, useComments, useDeleteComment, useUpdateComment, type CommentSort, type PostComment } from "@/entities/post";
+import {
+  flattenComments,
+  useAddComment,
+  useComments,
+  useDeleteComment,
+  useReplies,
+  useUpdateComment,
+  type CommentSort,
+  type PostComment,
+} from "@/entities/post";
 import { useMe } from "@/entities/user";
 import { ApiError, errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatRelative } from "@/shared/lib/date";
+import { useLoadMore } from "@/shared/lib/useLoadMore";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Chip } from "@/shared/ui/controls";
-import { Avatar, Skeleton } from "@/shared/ui/display";
+import { Avatar, Skeleton, Spinner } from "@/shared/ui/display";
 
-/** 댓글 시트: 댓글 · 답글 보기와 작성 */
-export function CommentSheet({ postId, open, onClose }: { postId: string; open: boolean; onClose: () => void }) {
+/**
+ * 댓글 시트: 댓글 · 답글 보기와 작성
+ * 최상위 댓글은 20개씩 무한 스크롤, 답글은 접어 두고 "답글 N개 보기"를 누르면 불러옴 (#233)
+ * count: 게시물의 댓글 수 (제목에 씀. 불러온 개수가 아니라 전체 수)
+ */
+export function CommentSheet({ postId, count, open, onClose }: { postId: string; count?: number; open: boolean; onClose: () => void }) {
   // 기본은 오래된순 (입력창이 아래라 대화처럼 위 → 아래). 최신순은 칩으로 고름
   const [sort, setSort] = useState<CommentSort>("oldest");
-  const { data: comments, isPending } = useComments(postId, open, sort);
+  const query = useComments(postId, open, sort);
+  const isPending = query.isPending;
+  // 맨 아래가 보이면 다음 20개를 부름
+  const loadMoreRef = useLoadMore(query);
+  // 답글을 펼친 댓글 id. 답글을 쓰면 그 댓글을 펼쳐 방금 쓴 답글이 보이게 함
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const setOpenReplies = (commentId: string, show: boolean) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (show) next.add(commentId);
+      else next.delete(commentId);
+      return next;
+    });
   const { data: me } = useMe();
   const add = useAddComment(postId);
   const [text, setText] = useState("");
@@ -34,8 +60,8 @@ export function CommentSheet({ postId, open, onClose }: { postId: string; open: 
     if (replyTo) requestAnimationFrame(() => inputRef.current?.focus());
   }, [replyTo]);
 
-  const roots = comments?.filter((c) => !c.parentId) ?? [];
-  const repliesOf = (id: string) => comments?.filter((c) => c.parentId === id) ?? [];
+  // 불러온 페이지를 펼치고 같은 id는 한 번만 (방금 쓴 댓글을 맨 위에 넣어 둬서 원래 자리 페이지에서 또 올 수 있음)
+  const roots = flattenComments(query.data?.pages);
 
   /** 답글 달기 클릭: @username 삽입 + 답글 대상 세팅 */
   const handleReply = (comment: PostComment) => {
@@ -60,9 +86,16 @@ export function CommentSheet({ postId, open, onClose }: { postId: string; open: 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
+    const parentId = replyTo?.parentId ?? replyTo?.id ?? null;
     add.mutate(
-      { content: text.trim(), parentId: replyTo?.parentId ?? replyTo?.id ?? null },
-      { onSuccess: () => { setText(""); setReplyTo(null); } },
+      { content: text.trim(), parentId },
+      {
+        onSuccess: () => {
+          setText("");
+          setReplyTo(null);
+          if (parentId) setOpenReplies(parentId, true);
+        },
+      },
     );
   };
 
@@ -70,7 +103,7 @@ export function CommentSheet({ postId, open, onClose }: { postId: string; open: 
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={`댓글 ${comments?.length ?? ""}`}
+      title={count != null ? `댓글 ${count}` : "댓글"}
       className="h-[80dvh]"
       footer={
         <form onSubmit={submit} className="space-y-2">
@@ -129,27 +162,99 @@ export function CommentSheet({ postId, open, onClose }: { postId: string; open: 
                 onReply={() => handleReply(c)}
                 onDelete={() => { if (replyTo?.id === c.id) setReplyTo(null); }}
               />
-              {repliesOf(c.id).length > 0 && (
-                <ul className="mt-3 space-y-3 pl-11">
-                  {repliesOf(c.id).map((r) => (
-                    <li key={r.id}>
-                      <CommentItem
-                        postId={postId}
-                        comment={r}
-                        isMine={me?.id === r.author.id}
-                        onReply={() => handleReply(r)}
-                        onDelete={() => { if (replyTo?.id === r.id) setReplyTo(null); }}
-                        small
-                      />
-                    </li>
-                  ))}
-                </ul>
+              {c.replyCount > 0 && (
+                <Replies
+                  postId={postId}
+                  parent={c}
+                  open={expanded.has(c.id)}
+                  onToggle={(show) => setOpenReplies(c.id, show)}
+                  meId={me?.id}
+                  onReply={handleReply}
+                  onDelete={(r) => { if (replyTo?.id === r.id) setReplyTo(null); }}
+                />
               )}
             </li>
           ))}
         </ul>
       )}
+      {/* 맨 아래가 보이면 다음 페이지를 부름 */}
+      {query.hasNextPage && (
+        <div ref={loadMoreRef} className="flex justify-center py-6">
+          {query.isFetchingNextPage && <Spinner />}
+        </div>
+      )}
     </BottomSheet>
+  );
+}
+
+/**
+ * 한 댓글의 답글 (#233)
+ * 접혀 있으면 "답글 N개 보기", 펼치면 그때 불러옴. 20개씩이라 더 있으면 "답글 더 보기"
+ */
+function Replies({
+  postId,
+  parent,
+  open,
+  onToggle,
+  meId,
+  onReply,
+  onDelete,
+}: {
+  postId: string;
+  parent: PostComment;
+  open: boolean;
+  onToggle: (show: boolean) => void;
+  meId?: string;
+  onReply: (comment: PostComment) => void;
+  onDelete: (comment: PostComment) => void;
+}) {
+  // 펼쳤을 때만 요청함 (댓글마다 답글 요청이 나가지 않게)
+  const query = useReplies(postId, parent.id, open);
+  const replies = flattenComments(query.data?.pages);
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => onToggle(true)} className="mt-2 pl-11 text-[12px] font-bold text-ink-sub">
+        ── 답글 {parent.replyCount}개 보기
+      </button>
+    );
+  }
+
+  return (
+    <div className="mt-3 pl-11">
+      {query.isPending ? (
+        <Spinner />
+      ) : query.isError ? (
+        <button type="button" onClick={() => query.refetch()} className="text-[12px] font-bold text-danger">
+          답글을 불러오지 못했어요 · 다시 시도
+        </button>
+      ) : (
+        <ul className="space-y-3">
+          {replies.map((r) => (
+            <li key={r.id}>
+              <CommentItem
+                postId={postId}
+                comment={r}
+                isMine={meId === r.author.id}
+                onReply={() => onReply(r)}
+                onDelete={() => onDelete(r)}
+                small
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-2 flex gap-3 text-[12px] font-bold text-ink-sub">
+        {query.hasNextPage && (
+          <button type="button" disabled={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>
+            {query.isFetchingNextPage ? "불러오는 중" : "답글 더 보기"}
+          </button>
+        )}
+        <button type="button" onClick={() => onToggle(false)}>
+          답글 숨기기
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -230,7 +335,7 @@ function CommentItem({
       confirmTimerRef.current = setTimeout(() => setConfirmDelete(false), 2000);
       return;
     }
-    remove.mutate(comment.id, { onSuccess: onDelete });
+    remove.mutate(comment, { onSuccess: onDelete });
   };
 
   return (

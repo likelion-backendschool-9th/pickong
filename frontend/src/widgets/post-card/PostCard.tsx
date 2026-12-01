@@ -161,7 +161,7 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
         currentPlace={sheet?.type === "save" && sheet.single ? undefined : currentPlace}
         source={{ type: "POST", refId: post.id, label: `${post.author.username}님의 게시물에서 발견` }}
       />
-      <CommentSheet postId={post.id} open={sheet?.type === "comments"} onClose={close} />
+      <CommentSheet postId={post.id} count={post.commentCount} open={sheet?.type === "comments"} onClose={close} />
       <BottomSheet open={sheet?.type === "share"} onClose={close} title="공유">
         <div className="grid gap-1 pb-2">
           <button
