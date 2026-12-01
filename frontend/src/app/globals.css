@@ -25,6 +25,8 @@
   --color-pin-indigo: #364fc7;
   --color-pin-slate: #5f6f81;
   --color-pin-gray: #737b85;
+  /* 복합 건물: 같은 주소 · 좌표에 장소가 여러 곳 (팔레트와 겹치지 않는 차콜, 사각형 핀) */
+  --color-pin-complex: #343a40;
 
   /* 저장 핀 팔레트: 회원이 방문 상태별로 고르는 색 (place_category_mapping.md 10.5) */
   --color-saved-pin-lime: #86cb16;
