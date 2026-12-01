@@ -18,6 +18,8 @@ import java.util.UUID;
  * @param memberCount 참여 중인 사람 수 (1:1은 2)
  * @param readPositions 참여 중인 사람(나 포함)의 읽음 위치. 메시지별 "안 읽은 사람 수"를 프론트가 계산합니다
  * @param muted       내 알림 끄기 (값만 저장)
+ * @param blockedByMe 1:1 상대를 내가 차단했는지. true면 프론트가 입력창 대신 차단 해제 안내를 보여 줍니다 (#256).
+ *                    그룹과, 상대가 나를 차단한 경우는 false (차단당한 사실은 알리지 않음)
  */
 public record ConversationResponse(
         String id,
@@ -30,6 +32,7 @@ public record ConversationResponse(
         long unreadCount,
         List<Read> readPositions,
         boolean muted,
+        boolean blockedByMe,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt) {
 
@@ -65,7 +68,7 @@ public record ConversationResponse(
                 c.partner() == null ? null : Partner.from(c.partner()),
                 c.members().stream().map(Member::from).toList(), c.memberCount(),
                 c.lastMessage() == null ? null : MessageResponse.from(c.lastMessage()), c.unreadCount(),
-                c.readPositions().stream().map(Read::from).toList(), c.muted(),
+                c.readPositions().stream().map(Read::from).toList(), c.muted(), c.blockedByMe(),
                 c.createdAt(), c.updatedAt());
     }
 }

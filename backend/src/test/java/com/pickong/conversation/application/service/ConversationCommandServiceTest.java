@@ -29,6 +29,8 @@ import com.pickong.conversation.domain.model.Message;
 import com.pickong.conversation.domain.vo.ConversationType;
 import com.pickong.conversation.domain.vo.MessageType;
 import com.pickong.conversation.domain.vo.SystemEvent;
+import com.pickong.social.application.port.in.RelationQueryUseCase;
+import com.pickong.user.domain.UserErrorCode;
 import com.pickong.user.application.dto.UserSummary;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.time.Clock;
@@ -59,8 +61,9 @@ class ConversationCommandServiceTest {
     private final ConversationQueryPort queries = mock(ConversationQueryPort.class);
     private final MessagePushPort push = mock(MessagePushPort.class);
     private final UserQueryUseCase users = mock(UserQueryUseCase.class);
+    private final RelationQueryUseCase relations = mock(RelationQueryUseCase.class);
     private final ConversationCommandService service = new ConversationCommandService(conversations, messages, queries,
-            push, users, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+            push, users, relations, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
 
     @BeforeEach
     void setUp() {
@@ -89,6 +92,44 @@ class ConversationCommandServiceTest {
         verify(conversations).findByIdForUpdate(CONVERSATION);
         verify(conversations, never()).findById(anyLong());
         verify(conversations).rejoin(10, NOW);
+    }
+
+    @Test
+    @DisplayName("차단 사이: 1:1이 없으면 만들지 않고, 내가 차단했으면 409 · 상대가 나를 차단했으면 404 USER_NOT_FOUND")
+    void openDirectBlockedWithoutRoom() {
+        when(users.getActiveByUsername("jimin")).thenReturn(new UserSummary(PARTNER, UUID.randomUUID(), "jimin", null, null));
+        when(conversations.findDirectId(any())).thenReturn(Optional.empty());
+
+        when(relations.hasBlocked(ME, PARTNER)).thenReturn(true);
+        assertError(() -> service.openDirect(ME, "jimin"), ConversationErrorCode.CANNOT_CHAT_BLOCKED);
+
+        when(relations.hasBlocked(ME, PARTNER)).thenReturn(false);
+        when(relations.hasBlocked(PARTNER, ME)).thenReturn(true);
+        assertError(() -> service.openDirect(ME, "jimin"), UserErrorCode.USER_NOT_FOUND);
+
+        verify(conversations, never()).saveDirectIfAbsent(any());
+    }
+
+    @Test
+    @DisplayName("차단 사이여도 이미 있는 1:1은 연다 (내역 보기, 나갔으면 다시 참여). 새로 만들지 않는다")
+    void openDirectBlockedWithRoom() {
+        when(users.getActiveByUsername("jimin")).thenReturn(new UserSummary(PARTNER, UUID.randomUUID(), "jimin", null, null));
+        when(relations.hasBlocked(PARTNER, ME)).thenReturn(true);
+        when(conversations.findDirectId(ME + ":" + PARTNER)).thenReturn(Optional.of(CONVERSATION));
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(direct(NOW.minusDays(1))));
+
+        var result = service.openDirect(ME, "jimin");
+
+        assertThat(result.created()).isFalse();
+        verify(conversations, never()).saveDirectIfAbsent(any());
+        verify(conversations).rejoin(10, NOW);
+    }
+
+    @Test
+    @DisplayName("나 자신과의 1:1은 차단 확인 전에 400 SELF_CONVERSATION_NOT_ALLOWED")
+    void openDirectSelfBeforeBlock() {
+        assertError(() -> service.openDirect(ME, "me"), ConversationErrorCode.SELF_CONVERSATION_NOT_ALLOWED);
+        verifyNoInteractions(relations);
     }
 
     @Test
@@ -140,6 +181,20 @@ class ConversationCommandServiceTest {
     }
 
     @Test
+    @DisplayName("그룹 만들기: 초대할 사람 중 차단 사이가 있으면 409(내가 차단) · 404(나를 차단), 저장하지 않음")
+    void createGroupBlocked() {
+        when(relations.hasBlocked(ME, 3L)).thenReturn(true);
+        assertError(() -> service.createGroup(ME, "모임", List.of("user2", "user3")), ConversationErrorCode.CANNOT_CHAT_BLOCKED);
+
+        when(relations.hasBlocked(ME, 3L)).thenReturn(false);
+        when(relations.hasBlocked(3L, ME)).thenReturn(true);
+        assertError(() -> service.createGroup(ME, "모임", List.of("user2", "user3")), UserErrorCode.USER_NOT_FOUND);
+
+        verify(conversations, never()).saveGroup(any());
+        verify(messages, never()).save(any());
+    }
+
+    @Test
     @DisplayName("정확히 10명(나 포함)은 만들 수 있다")
     void createGroupWithTen() {
         when(conversations.saveGroup(any())).thenReturn(CONVERSATION);
@@ -171,6 +226,39 @@ class ConversationCommandServiceTest {
         assertThat(system.getSystemEvent().event()).isEqualTo(SystemEvent.Kind.INVITED);
         assertThat(system.getSystemEvent().targets()).extracting(SystemEvent.Participant::username).containsExactly("user5", "user4");
         verify(push).pushSystemMessage(eq(new java.util.LinkedHashSet<>(List.of(ME, 2L, 3L, 5L, 4L))), any());
+    }
+
+    @Test
+    @DisplayName("초대: 새로 오거나 다시 오는 사람이 나와 차단 사이면 409 · 404, 아무도 추가하지 않음")
+    void inviteBlocked() {
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(group(
+                member(10, ME, null), member(11, 2, null), member(12, 3, null), member(13, 4, NOW.minusDays(1)))));
+
+        when(relations.hasBlocked(ME, 4L)).thenReturn(true);
+        assertError(() -> service.invite(ME, CONVERSATION, List.of("user4", "user5")), ConversationErrorCode.CANNOT_CHAT_BLOCKED);
+
+        when(relations.hasBlocked(ME, 4L)).thenReturn(false);
+        when(relations.hasBlocked(5L, ME)).thenReturn(true);
+        assertError(() -> service.invite(ME, CONVERSATION, List.of("user4", "user5")), UserErrorCode.USER_NOT_FOUND);
+
+        verify(conversations, never()).rejoin(anyLong(), any());
+        verify(conversations, never()).addMembers(anyLong(), any(), any(), any());
+        verify(messages, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("초대: 이미 참여 중인 사람과는 차단을 보지 않고, 들어오는 사람과 다른 참여자 사이의 차단도 보지 않는다")
+    void inviteIgnoresOthersBlocks() {
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(group(
+                member(10, ME, null), member(11, 2, null), member(12, 3, null))));
+        when(relations.hasBlocked(ME, 2L)).thenReturn(true);   // 이미 참여 중인 user2는 건너뛰므로 상관없음
+        when(relations.hasBlocked(3L, 5L)).thenReturn(true);   // 다른 참여자와 들어오는 사람 사이
+        when(messages.findLatestVisibleId(CONVERSATION, null)).thenReturn(Optional.empty());
+
+        service.invite(ME, CONVERSATION, List.of("user2", "user5"));
+
+        verify(conversations).addMembers(CONVERSATION, List.of(5L), NOW, null);
+        verify(relations, never()).hasBlocked(ME, 2L);
     }
 
     @Test
@@ -252,7 +340,7 @@ class ConversationCommandServiceTest {
         return captor.getValue();
     }
 
-    private static void assertError(Runnable call, ConversationErrorCode code) {
+    private static void assertError(Runnable call, com.pickong.common.error.ErrorCode code) {
         assertThatThrownBy(call::run).isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(code);
     }
@@ -272,7 +360,8 @@ class ConversationCommandServiceTest {
 
     private static ConversationSummaryResult summary() {
         return new ConversationSummaryResult(CONVERSATION, ConversationType.DIRECT, null,
-                new ConversationPartner(UUID.randomUUID(), "jimin", null, null), List.of(), 2, null, 0, List.of(), false, NOW, NOW);
+                new ConversationPartner(UUID.randomUUID(), "jimin", null, null), List.of(), 2, null, 0, List.of(), false, false, NOW,
+                NOW);
     }
 
     private static SentMessage sent() {

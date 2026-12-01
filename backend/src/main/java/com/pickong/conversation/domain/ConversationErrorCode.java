@@ -32,7 +32,11 @@ public enum ConversationErrorCode implements ErrorCode {
     /** 그룹 인원이 10명을 넘게 됨 */
     GROUP_FULL(409, "그룹 채팅은 10명까지 참여할 수 있어요."),
     /** 1:1 대화방에 그룹 기능(이름 변경 · 초대)을 요청함 */
-    NOT_A_GROUP(400, "그룹 채팅에서만 할 수 있어요.");
+    NOT_A_GROUP(400, "그룹 채팅에서만 할 수 있어요."),
+    /** 내가 차단한 회원과 새 1:1을 열거나, 1:1에서 보내거나, 그룹에 초대함 (#256). 상대가 나를 차단했으면 이 코드를 쓰지 않음 */
+    CANNOT_CHAT_BLOCKED(409, "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요."),
+    /** 나를 차단한 상대와의 이미 있는 1:1에서 보냄 (#256). 차단 사실은 알리지 않음 */
+    MESSAGE_NOT_ALLOWED(403, "메시지를 보낼 수 없어요.");
 
     private final int status;
     private final String message;

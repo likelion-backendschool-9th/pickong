@@ -117,6 +117,30 @@ class GroupConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("차단: 만들기 · 초대에서 나와 차단 사이면 409(내가 차단) · 404(나를 차단). 다른 참여자와의 차단은 보지 않음")
+    void blocked() throws Exception {
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, others.get(2));
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", others.get(3), me);
+        createGroup(me, "모임", name(1), name(3)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CANNOT_CHAT_BLOCKED"));
+        createGroup(me, "모임", name(1), name(4)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+
+        String id = groupId(createGroup(me, "모임", name(1), name(2)));
+        invite(me, id, name(3)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CANNOT_CHAT_BLOCKED"));
+        invite(me, id, name(4)).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+        Integer members = jdbc.queryForObject("SELECT count(*) FROM conversation_members WHERE conversation_id = ?",
+                Integer.class, Long.parseLong(id));
+        assertThat(members).isEqualTo(3);
+
+        // 초대받는 사람(5)과 이미 있는 참여자(1)가 차단 사이여도, 초대하는 나와는 아니므로 들어옴. 그룹 응답의 blockedByMe는 false
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", others.get(0), others.get(4));
+        invite(me, id, name(5)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.memberCount").value(4))
+                .andExpect(jsonPath("$.blockedByMe").value(false));
+    }
+
+    @Test
     @DisplayName("목록: 1:1과 그룹이 마지막 메시지 최근 순으로 섞여 나온다")
     void listMixesDirectAndGroup() throws Exception {
         String group = groupId(createGroup(me, "모임", name(1), name(2)));

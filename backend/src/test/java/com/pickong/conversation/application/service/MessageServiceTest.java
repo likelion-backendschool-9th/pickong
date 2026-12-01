@@ -37,6 +37,7 @@ import com.pickong.conversation.domain.vo.MessageType;
 import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.media.domain.MediaErrorCode;
+import com.pickong.social.application.port.in.RelationQueryUseCase;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -62,8 +63,9 @@ class MessageServiceTest {
     private final MessagePushPort push = mock(MessagePushPort.class);
     private final MediaAttachmentUseCase media = mock(MediaAttachmentUseCase.class);
     private final FeedAccessQueryUseCase feeds = mock(FeedAccessQueryUseCase.class);
+    private final RelationQueryUseCase relations = mock(RelationQueryUseCase.class);
     private final MessageService service = new MessageService(conversations, messages, queries, push, media, feeds,
-            Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+            relations, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
 
     @Test
     @DisplayName("보내기: 잠금 → 저장 → 대화방 시각 · 내 읽음 위치 → 참여자 전원에게 전달")
@@ -91,7 +93,8 @@ class MessageServiceTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenReturn(NOW.toInstant());
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
-        MessageService withClock = new MessageService(conversations, messages, queries, push, media, feeds, clock);
+        MessageService withClock = new MessageService(conversations, messages, queries, push, media, feeds, relations,
+                clock);
         direct(member(10, ME, null), member(11, PARTNER, null));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
         when(messages.save(any())).thenReturn(900L);
@@ -133,6 +136,62 @@ class MessageServiceTest {
         verify(push).resendToSender(sent);
         verify(push, never()).pushMessage(any(), any());
         verify(messages, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("1:1 차단: 내가 차단했으면 409 CANNOT_CHAT_BLOCKED, 상대가 나를 차단했으면 403 MESSAGE_NOT_ALLOWED. 저장 · 다시 참여 · 전달 없음")
+    void blockedDirect() {
+        direct(member(10, ME, null), member(11, PARTNER, NOW.minusDays(1)));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+
+        when(relations.hasBlocked(ME, PARTNER)).thenReturn(true);
+        assertThatThrownBy(() -> service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "안녕")))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ConversationErrorCode.CANNOT_CHAT_BLOCKED);
+
+        when(relations.hasBlocked(ME, PARTNER)).thenReturn(false);
+        when(relations.hasBlocked(PARTNER, ME)).thenReturn(true);
+        assertThatThrownBy(() -> service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "안녕")))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ConversationErrorCode.MESSAGE_NOT_ALLOWED);
+
+        verify(messages, never()).save(any());
+        verify(conversations, never()).rejoin(anyLong(), any());
+        verifyNoInteractions(push, media, feeds);
+    }
+
+    @Test
+    @DisplayName("차단 전에 저장된 메시지를 같은 clientMessageId로 다시 보내면 차단과 관계없이 보낸 사람에게 다시 확인")
+    void duplicateIsResentEvenIfBlocked() {
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(relations.hasBlocked(PARTNER, ME)).thenReturn(true);
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.of(new StoredMessage(900, CONVERSATION)));
+        SentMessage sent = sent(900);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent));
+
+        service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "안녕"));
+
+        verify(push).resendToSender(sent);
+        verify(messages, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("그룹 안에서는 차단 사이여도 보낼 수 있다 (차단 확인을 하지 않음)")
+    void groupIgnoresBlocks() {
+        Conversation group = Conversation.builder().id(CONVERSATION).type(ConversationType.GROUP).title("그룹")
+                .members(List.of(member(10, ME, null), member(11, PARTNER, null), member(12, 3, null))).build();
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(group));
+        when(relations.hasBlocked(anyLong(), anyLong())).thenReturn(true);
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(messages.save(any())).thenReturn(900L);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent(900)));
+
+        service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "안녕"));
+
+        verify(messages).save(any());
+        verifyNoInteractions(relations);
     }
 
     @Test

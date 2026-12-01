@@ -18,6 +18,7 @@ import com.pickong.conversation.domain.model.Message;
 import com.pickong.conversation.domain.vo.MessageAttachment;
 import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
+import com.pickong.social.application.port.in.RelationQueryUseCase;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -30,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 메시지 보내기 · 읽음 (blueprint 5.4.4). 실시간 전달은 MessagePushPort가 커밋 후에 합니다.
- * <p>차단한 · 차단당한 상대에게 보내기 거절은 user_blocks 마이그레이션(#179) 이후에 추가합니다.
+ * <p>1:1은 차단 사이면 보내지 못합니다(#256, {@link ChatBlocks}). 그룹 안에서는 막지 않습니다.
  */
 @Service
 @Transactional
@@ -42,22 +43,25 @@ public class MessageService implements MessageUseCase {
     private final MessagePushPort push;
     private final MediaAttachmentUseCase media;
     private final FeedAccessQueryUseCase feeds;
+    private final RelationQueryUseCase relations;
     private final Clock clock;
 
     public MessageService(ConversationPersistencePort conversations, MessagePersistencePort messages,
                           ConversationQueryPort queries, MessagePushPort push, MediaAttachmentUseCase media,
-                          FeedAccessQueryUseCase feeds, Clock clock) {
+                          FeedAccessQueryUseCase feeds, RelationQueryUseCase relations, Clock clock) {
         this.conversations = conversations;
         this.messages = messages;
         this.queries = queries;
         this.push = push;
         this.media = media;
         this.feeds = feeds;
+        this.relations = relations;
         this.clock = clock;
     }
 
     /**
-     * 본문 확인(domain) → 대화방 행 잠금 → 시각 정하기 → 참여 확인 → 같은 clientMessageId 확인 → 첨부 확인(사진 · 장소 · 게시물)
+     * 본문 확인(domain) → 대화방 행 잠금 → 시각 정하기 → 참여 확인 → 같은 clientMessageId 확인 → (1:1) 차단 확인
+     * → 첨부 확인(사진 · 장소 · 게시물)
      * → (1:1) 나간 상대 다시 참여 → 저장 · 대화방 시각 갱신 · 보낸 사람 읽음 위치 → 커밋 후 전달.
      * <p>잠금 덕분에 같은 대화방의 메시지는 id 순서대로 커밋되고, 같은 clientMessageId 두 개가 동시에 와도 하나만 저장됩니다.
      * 시각을 잠근 뒤에 정해서 id가 큰 메시지가 시각이 더 이르지 않게 합니다. 다시 참여 · 나가기도 같은 잠금을 거치므로,
@@ -81,6 +85,10 @@ public class MessageService implements MessageUseCase {
             push.resendToSender(withPostViewers(loadSent(existing.get().id()), List.of(command.senderId())));
             return;
         }
+
+        // 이미 저장된 메시지를 다시 보내 주는 것은 위에서 끝나므로, 차단은 새로 저장할 메시지에만 적용됨
+        conversation.directPartnerOf(command.senderId())
+                .ifPresent(partner -> ChatBlocks.ensureCanSend(relations, command.senderId(), partner));
 
         // 다시 보내기는 위에서 끝나므로, 여기 오는 첨부는 처음 보내는 것 (사진이 이미 다른 메시지에 있으면 409)
         MessageAttachment attachment = attachment(command);

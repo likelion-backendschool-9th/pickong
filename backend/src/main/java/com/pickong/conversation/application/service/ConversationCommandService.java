@@ -19,6 +19,7 @@ import com.pickong.conversation.domain.model.Message;
 import com.pickong.conversation.domain.vo.GroupTitle;
 import com.pickong.conversation.domain.vo.SystemEvent;
 import com.pickong.conversation.domain.vo.SystemEvent.Participant;
+import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.dto.UserSummary;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.time.Clock;
@@ -28,6 +29,7 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,7 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 참여 상태를 바꾸는 일(다시 참여 · 초대 · 나가기 · 이름 변경)은 메시지 보내기와 같은 대화방 행 잠금(SELECT … FOR UPDATE)을
  * 거친 뒤 시각을 정합니다. 그래서 참여 시각 경계와 메시지 순서가 어긋나지 않습니다 (blueprint 5.4.4).
  * 그룹의 만들기 · 초대 · 나가기 · 이름 변경은 안내 메시지(SYSTEM)로 남기고 커밋 후 참여자에게 보냅니다.
- * <p>차단한 · 차단당한 상대 확인은 user_blocks 마이그레이션(#179) 이후에 추가합니다.
+ * <p>차단 사이면 새 1:1을 열거나 그룹에 초대할 수 없습니다(#256, {@link ChatBlocks}). 이미 있는 1:1은 열 수 있습니다(내역 보기).
  */
 @Service
 @Transactional
@@ -48,28 +50,35 @@ public class ConversationCommandService implements ConversationCommandUseCase {
     private final ConversationQueryPort queries;
     private final MessagePushPort push;
     private final UserQueryUseCase users;
+    private final RelationQueryUseCase relations;
     private final Clock clock;
 
     public ConversationCommandService(ConversationPersistencePort conversations, MessagePersistencePort messages,
                                       ConversationQueryPort queries, MessagePushPort push, UserQueryUseCase users,
-                                      Clock clock) {
+                                      RelationQueryUseCase relations, Clock clock) {
         this.conversations = conversations;
         this.messages = messages;
         this.queries = queries;
         this.push = push;
         this.users = users;
+        this.relations = relations;
         this.clock = clock;
     }
 
     /**
      * 상대 확인(ACTIVE) → 나 자신 확인(domain) → 없으면 만들기(DB UNIQUE로 하나만) → 이미 있었는데 내가 나갔으면 다시 참여.
      * 상대가 나간 상태여도 상대를 다시 참여시키지 않습니다. 상대는 새 메시지를 받을 때 다시 참여합니다.
+     * <p>차단 사이면 새로 만들지 않고 이미 있는 대화방만 엽니다(내역은 보이고 보내기는 MessageService가 막음).
+     * 없으면 내가 차단했을 때 409 CANNOT_CHAT_BLOCKED, 상대가 나를 차단했을 때 404 USER_NOT_FOUND입니다.
      */
     @Override
     public OpenDirectResult openDirect(long userId, String partnerUsername) {
         UserSummary partner = users.getActiveByUsername(partnerUsername);
-        SavedDirect saved = conversations.saveDirectIfAbsent(
-                Conversation.openDirect(userId, partner.id(), OffsetDateTime.now(clock)));
+        Conversation direct = Conversation.openDirect(userId, partner.id(), OffsetDateTime.now(clock));
+        Optional<BusinessException> blocked = ChatBlocks.reachRefusal(relations, userId, partner.id());
+        SavedDirect saved = blocked.isEmpty()
+                ? conversations.saveDirectIfAbsent(direct)
+                : new SavedDirect(conversations.findDirectId(direct.getDirectKey()).orElseThrow(blocked::get), false);
 
         if (!saved.created()) {
             ConversationMember me = lock(saved.conversationId()).memberOf(userId)
@@ -81,11 +90,12 @@ public class ConversationCommandService implements ConversationCommandUseCase {
         return new OpenDirectResult(summary(userId, saved.conversationId()), saved.created());
     }
 
-    /** 이름 확인 → 초대할 사람 확인(ACTIVE) → 인원 확인(domain) → 저장 → '만들기' 안내 메시지 */
+    /** 이름 확인 → 초대할 사람 확인(ACTIVE · 차단 사이 아님) → 인원 확인(domain) → 저장 → '만들기' 안내 메시지 */
     @Override
     public ConversationSummaryResult createGroup(long userId, String title, List<String> usernames) {
         GroupTitle groupTitle = GroupTitle.of(title);
         List<Long> invitees = resolve(usernames, userId);
+        ChatBlocks.ensureReachable(relations, userId, invitees);
         OffsetDateTime now = OffsetDateTime.now(clock);
         Conversation group = Conversation.createGroup(userId, groupTitle, invitees, now);
         long conversationId = conversations.saveGroup(group);
@@ -97,8 +107,10 @@ public class ConversationCommandService implements ConversationCommandUseCase {
     }
 
     /**
-     * 대화방 잠금 → 초대할 사람 나누기(domain: 이미 참여 중이면 뺌, 10명 확인) → 다시 참여 · 새로 참여 → '초대' 안내 메시지.
+     * 대화방 잠금 → 초대할 사람 나누기(domain: 이미 참여 중이면 뺌, 10명 확인) → 초대하는 나와 차단 사이인지 확인
+     * → 다시 참여 · 새로 참여 → '초대' 안내 메시지.
      * 들어오는 사람은 이전 대화를 전부 보지만, 들어올 때까지의 메시지는 읽은 것으로 둡니다(안 읽은 수가 쌓이지 않게).
+     * 들어오는 사람과 이미 있는 다른 참여자 사이의 차단은 보지 않습니다(초대하는 사람에게 남의 차단이 드러나므로).
      */
     @Override
     public ConversationSummaryResult invite(long userId, long conversationId, List<String> usernames) {
@@ -110,6 +122,9 @@ public class ConversationCommandService implements ConversationCommandUseCase {
         if (plan.isEmpty()) {
             return summary(userId, conversationId);
         }
+        List<Long> incoming = new ArrayList<>(plan.joining());
+        plan.rejoining().forEach(m -> incoming.add(m.getUserId()));
+        ChatBlocks.ensureReachable(relations, userId, incoming);
 
         OffsetDateTime now = OffsetDateTime.now(clock);
         Long latest = messages.findLatestVisibleId(conversationId, null).orElse(null);
@@ -121,11 +136,9 @@ public class ConversationCommandService implements ConversationCommandUseCase {
         }
         conversations.addMembers(conversationId, plan.joining(), now, latest);
 
-        List<Long> joined = new ArrayList<>(plan.joining());
-        plan.rejoining().forEach(m -> joined.add(m.getUserId()));
         List<Long> recipients = new ArrayList<>(conversation.activeMemberIds());
-        recipients.addAll(joined);
-        announce(conversationId, userId, SystemEvent.invited(participant(userId), participants(joined)), now, recipients);
+        recipients.addAll(incoming);
+        announce(conversationId, userId, SystemEvent.invited(participant(userId), participants(incoming)), now, recipients);
         return summary(userId, conversationId);
     }
 

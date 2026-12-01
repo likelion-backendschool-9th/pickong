@@ -124,6 +124,47 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("차단 사이 1:1 열기: 대화방이 없으면 내가 차단 409 CANNOT_CHAT_BLOCKED · 상대가 차단 404 USER_NOT_FOUND, 만들지 않음")
+    void openDirectBlockedWithoutRoom() throws Exception {
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, jimin);
+        open(me, jiminName)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CANNOT_CHAT_BLOCKED"));
+        open(jimin, myName)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+        Integer rows = jdbc.queryForObject("SELECT count(*) FROM conversations WHERE direct_key = ?", Integer.class,
+                Math.min(me, jimin) + ":" + Math.max(me, jimin));
+        assertThat(rows).isZero();
+
+        // 차단을 풀면 다시 만들 수 있음
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", me);
+        openId(me, jiminName, 201);
+    }
+
+    @Test
+    @DisplayName("차단 사이여도 이미 있는 1:1은 200으로 열리고 내역 · 목록이 보인다. blockedByMe는 차단한 쪽만 true")
+    void openDirectBlockedWithRoom() throws Exception {
+        String id = openId(me, jiminName, 201);
+        insertMessage(Long.parseLong(id), jimin, "안녕");
+        open(me, jiminName).andExpect(jsonPath("$.blockedByMe").value(false));
+
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, jimin);
+        open(me, jiminName)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.blockedByMe").value(true));
+        open(jimin, myName)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.blockedByMe").value(false));
+        list(me).andExpect(jsonPath("$[0].id").value(id)).andExpect(jsonPath("$[0].blockedByMe").value(true));
+        list(jimin).andExpect(jsonPath("$[0].blockedByMe").value(false));
+        detail(me, id).andExpect(jsonPath("$.blockedByMe").value(true));
+        messages(me, id, "").andExpect(jsonPath("$.items[0].text").value("안녕"));
+    }
+
+    @Test
     @DisplayName("목록: 메시지가 있는 내 대화방만, 마지막 메시지가 최근인 순서, 프론트 ConversationDto 모양")
     void listShape() throws Exception {
         long withJimin = Long.parseLong(openId(me, jiminName, 201));

@@ -58,6 +58,11 @@ public class ConversationPersistenceAdapter implements ConversationPersistencePo
     }
 
     @Override
+    public Optional<Long> findDirectId(String directKey) {
+        return conversations.findByDirectKey(directKey).map(ConversationJpaEntity::getId);
+    }
+
+    @Override
     public long saveGroup(Conversation group) {
         long id = conversations.save(ConversationJpaEntity.group(group)).getId();
         for (ConversationMember member : group.getMembers()) {

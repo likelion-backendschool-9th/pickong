@@ -342,6 +342,28 @@ class DmStompIntegrationTest {
     }
 
     @Test
+    @DisplayName("1:1 차단: 내가 차단했으면 409 CANNOT_CHAT_BLOCKED, 상대가 나를 차단했으면 403 MESSAGE_NOT_ALLOWED로 /user/queue/errors. 저장 · 전달 없음")
+    void sendBlocked() throws Exception {
+        Client me = connect(a);
+        Client partner = connect(b);
+
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", a, b);
+        me.session.send("/app/dm.send", sendBody(conversation, UUID.randomUUID().toString(), "안녕"));
+        assertThat(me.nextError()).containsEntry("status", 409).containsEntry("code", "CANNOT_CHAT_BLOCKED");
+        partner.session.send("/app/dm.send", sendBody(conversation, UUID.randomUUID().toString(), "안녕"));
+        assertThat(partner.nextError()).containsEntry("status", 403).containsEntry("code", "MESSAGE_NOT_ALLOWED");
+
+        assertThat(partner.events.poll(500, TimeUnit.MILLISECONDS)).isNull();
+        assertThat(me.events.poll(100, TimeUnit.MILLISECONDS)).isNull();
+        assertThat(countMessages()).isZero();
+
+        // 차단을 풀면 다시 보낼 수 있음
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", a);
+        me.session.send("/app/dm.send", sendBody(conversation, UUID.randomUUID().toString(), "다시"));
+        assertThat(data(partner.nextEvent())).containsEntry("text", "다시");
+    }
+
+    @Test
     @DisplayName("게시물 확인: 없는 게시물 · 남의 나만 보기 · 팔로우하지 않은 사람의 팔로워 공개 · 지운 게시물은 404 POST_NOT_FOUND")
     void postRules() throws Exception {
         long author = insertUser(randomUsername());
