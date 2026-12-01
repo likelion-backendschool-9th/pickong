@@ -9,9 +9,11 @@ import com.pickong.feed.application.dto.UpdateCommentCommand;
 import com.pickong.feed.application.port.in.CommentUseCase;
 import com.pickong.feed.application.port.out.CommentRepository;
 import com.pickong.feed.application.port.out.FeedRepository;
+import com.pickong.feed.domain.event.CommentCreatedEvent;
 import com.pickong.feed.domain.model.Comment;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,12 +25,14 @@ public class CommentService implements CommentUseCase {
     private final CommentRepository commentRepository;
     private final FeedRepository feedRepository;
     private final RelationQueryUseCase relationQueryUseCase;
+    private final ApplicationEventPublisher events;
 
     public CommentService(CommentRepository commentRepository, FeedRepository feedRepository,
-                          RelationQueryUseCase relationQueryUseCase) {
+                          RelationQueryUseCase relationQueryUseCase, ApplicationEventPublisher events) {
         this.commentRepository = commentRepository;
         this.feedRepository = feedRepository;
         this.relationQueryUseCase = relationQueryUseCase;
+        this.events = events;
     }
 
     @Override
@@ -88,8 +92,9 @@ public class CommentService implements CommentUseCase {
         feed.ensureAcceptsInteraction(relationQueryUseCase.relationOf(command.getUserId(), feed.getUserId()));
 
         // 대댓글인 경우 부모 댓글 검증
+        Comment parent = null;
         if (command.getParentId() != null) {
-            Comment parent = commentRepository.findById(command.getParentId());
+            parent = commentRepository.findById(command.getParentId());
             // 대댓글에 답글 금지 (최대 2단계)
             if (parent.isReply()) {
                 throw new BusinessException(FeedErrorCode.COMMENT_REPLY_DEPTH_EXCEEDED);
@@ -105,7 +110,10 @@ public class CommentService implements CommentUseCase {
             if (parent.getHiddenAt() != null) throw new BusinessException(FeedErrorCode.COMMENT_HIDDEN);
         }
         Comment comment = Comment.create(feedId, command.getUserId(), command.getParentId(), command.getContent());
-        return commentRepository.save(comment);
+        Comment saved = commentRepository.save(comment);
+        events.publishEvent(new CommentCreatedEvent(saved.getId(), feedId, feed.getUserId(), command.getUserId(),
+                parent == null ? null : parent.getUserId()));
+        return saved;
     }
 
     @Override

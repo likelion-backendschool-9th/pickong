@@ -9,10 +9,12 @@ import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.social.application.port.out.BlockListQueryPort;
 import com.pickong.social.application.port.out.RelationRepository;
 import com.pickong.social.domain.SocialErrorCode;
+import com.pickong.social.domain.event.UserFollowedEvent;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.out.UserPersistencePort;
 import com.pickong.user.domain.UserErrorCode;
 import com.pickong.user.domain.model.User;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,15 +27,18 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
     private final UserPersistencePort userPersistencePort;
     private final UserCounterUseCase userCounterUseCase;
     private final BlockListQueryPort blockListQueryPort;
+    private final ApplicationEventPublisher events;
 
     public RelationCommandService(RelationRepository relationRepository,
                                    UserPersistencePort userPersistencePort,
                                    UserCounterUseCase userCounterUseCase,
-                                   BlockListQueryPort blockListQueryPort) {
+                                   BlockListQueryPort blockListQueryPort,
+                                   ApplicationEventPublisher events) {
         this.relationRepository = relationRepository;
         this.userPersistencePort = userPersistencePort;
         this.userCounterUseCase = userCounterUseCase;
         this.blockListQueryPort = blockListQueryPort;
+        this.events = events;
     }
 
     @Override
@@ -64,6 +69,7 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
         relationRepository.saveFollow(followerId, target.getId());
         userCounterUseCase.incrementFollowingCount(followerId);
         userCounterUseCase.incrementFollowerCount(target.getId());
+        events.publishEvent(new UserFollowedEvent(followerId, target.getId()));
     }
 
     @Override
