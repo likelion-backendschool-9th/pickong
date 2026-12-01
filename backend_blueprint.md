@@ -707,14 +707,17 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 
 #### 차단 확인 (2026-12-01, #256)
 
-- **규칙(사용자 결정):** 이미 있는 1:1은 목록 · 내역을 그대로 두고 보내기만 양쪽 모두 막습니다. 그룹 안에서는 막지 않고, 만들기 · 초대에서 초대하는 사람과 초대받는 사람 사이만 봅니다. 알리는 방식은 팔로우와 같습니다(내가 차단: 409 해제 안내, 상대가 차단: 드러내지 않음). 표는 common 5.14.
+- **규칙(사용자 결정):** 이미 있는 1:1은 목록 · 내역을 그대로 두고 보내기만 양쪽 모두 막습니다. 그룹은 보내기를 막지 않되 **차단한 뒤에 보낸 글은 서로 보이지 않게** 하고, 만들기 · 초대에서 초대하는 사람과 초대받는 사람 사이만 봅니다. 나를 차단한 회원의 프로필은 404입니다. 알리는 방식은 팔로우와 같습니다(내가 차단: 409 해제 안내, 상대가 차단: 드러내지 않음). 표는 common 5.14.
 - **판단:** `application/service/ChatBlocks`가 social `RelationQueryUseCase.hasBlocked`를 두 방향으로 부릅니다. 새 1:1 열기 · 초대는 내가 차단 409 `CANNOT_CHAT_BLOCKED` · 상대가 차단 404 `USER_NOT_FOUND`, 이미 있는 1:1에서 보내기는 409 `CANNOT_CHAT_BLOCKED` · 403 `MESSAGE_NOT_ALLOWED`입니다.
 - **1:1 열기:** 차단 사이면 `saveDirectIfAbsent`를 부르지 않고 `ConversationPersistencePort.findDirectId(directKey)`로 이미 있는 대화방만 엽니다(내가 나갔으면 다시 참여). 없으면 위 오류입니다. 나 자신 확인(400)이 먼저입니다.
 - **보내기:** 같은 `clientMessageId` 확인 뒤, 첨부 확인 전에 1:1이면 확인합니다(`Conversation.directPartnerOf`). 그래서 차단 전에 저장된 메시지를 다시 보내 주는 것은 막지 않고, 막힌 보내기는 나간 상대를 다시 참여시키지 않습니다.
 - **초대:** `planInvite`로 새로 오거나 다시 오는 사람만 확인합니다(이미 참여 중인 사람은 건너뛰므로 보지 않음).
+- **그룹 안 숨기기:** 조회 어댑터의 `NOT_HIDDEN_BY_BLOCK`이 "보는 사람과 차단 사이(양방향)인 사람이 `user_blocks.created_at` 이후에 보낸 TEXT"를 뺍니다. 내역 · 끊김 보충(`messageFilter`, `:viewerId`), 목록의 마지막 메시지 · 안 읽은 수 · 전체 안 읽은 수(`VISIBLE`, `me.user_id`), 사진 열기(`findImageMediaId`에 보는 사람 추가)가 같은 조건입니다. 안내 메시지(SYSTEM)와 차단 전 글은 그대로이고, 차단을 풀면 다시 보입니다. 실시간은 `MessageService`가 그룹 받는 사람에서 `RelationQueryUseCase.blockedUserIds(보낸 사람)`를 뺍니다. 차단 시각은 DB `now()`, 메시지 시각은 앱 `Clock`이라 같은 서버 시계를 씁니다.
+  - 읽음 위치: 숨긴 글은 읽음 처리 대상이 아니라, 차단한 사람이 그 뒤에 보이는 글을 읽기 전까지 보낸 사람 쪽 그 글의 "안 읽은 사람 수"에 남을 수 있습니다.
+- **프로필:** `UserProfileService.getProfile`이 "이 회원이 보는 사람을 차단했는지"를 `UserRelationQueryPort.hasBlocked`(`user_blocks` 조회 SQL, 6.1)로 보고 404 `USER_NOT_FOUND`를 줍니다. 내가 차단한 회원은 그대로 보입니다(나중에 프로필에서 차단 해제를 둘 자리).
 - **응답 `blockedByMe`:** 참여자 조회(`SELECT_MEMBERS`)가 `user_blocks`에서 "보는 사람 → 참여자" 방향만 읽어(`blocked_by_viewer`) 1:1 상대의 값을 `ConversationSummaryResult.blockedByMe`로 싣습니다. 목록 · 상세 · 열기 · 만들기 · 바꾸기 응답 모두 같습니다. 반대 방향은 싣지 않습니다.
 - **동시성:** 차단과 보내기가 동시에 오면 차단 커밋 직전에 확인을 지난 메시지 하나는 저장될 수 있습니다(대화방 잠금과 차단의 쌍 잠금이 다름). 차단 직전에 보낸 메시지와 같은 결과라 막지 않습니다.
-- **테스트:** 서비스(`ConversationCommandServiceTest` · `MessageServiceTest`), HTTP(`ConversationIntegrationTest` · `GroupConversationIntegrationTest`), STOMP(`DmStompIntegrationTest.sendBlocked`).
+- **테스트:** 서비스(`ConversationCommandServiceTest` · `MessageServiceTest`), HTTP(`ConversationIntegrationTest` · `GroupConversationIntegrationTest.blocked` · `blockedMessagesHidden`), STOMP(`DmStompIntegrationTest.sendBlocked`), 프로필(`UserProfileIntegrationTest.blocked`).
 
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
