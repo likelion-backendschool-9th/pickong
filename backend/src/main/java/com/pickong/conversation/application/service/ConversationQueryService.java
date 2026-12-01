@@ -57,7 +57,7 @@ public class ConversationQueryService implements ConversationQueryUseCase {
      */
     @Override
     public MessagePageResult messages(long userId, long conversationId, MessagePageQuery query) {
-        if (query.cursor() != null && query.after() != null) {
+        if (query.after() != null && (query.cursor() != null || query.attachment() != null)) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
         }
         Conversation conversation = conversations.findById(conversationId)
@@ -74,7 +74,10 @@ public class ConversationQueryService implements ConversationQueryUseCase {
             return new MessagePageResult(List.copyOf(items), hasMore ? items.getLast().id() : null);
         }
 
-        List<MessageResult> rows = queries.findMessagesBefore(userId, conversationId, visibleFrom, query.cursor(), size + 1);
+        List<MessageResult> rows = query.attachment() == null
+                ? queries.findMessagesBefore(userId, conversationId, visibleFrom, query.cursor(), size + 1)
+                : queries.findAttachmentMessagesBefore(userId, conversationId, visibleFrom, query.attachment(),
+                        query.cursor(), size + 1);
         boolean hasMore = rows.size() > size;
         List<MessageResult> items = new ArrayList<>(hasMore ? rows.subList(0, size) : rows);
         Collections.reverse(items);

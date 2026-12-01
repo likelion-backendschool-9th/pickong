@@ -1,5 +1,7 @@
 package com.pickong.conversation.adapter.in.web;
 
+import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
 import com.pickong.conversation.adapter.in.web.request.ChangeGroupImageRequest;
@@ -17,6 +19,7 @@ import com.pickong.conversation.application.dto.OpenDirectResult;
 import com.pickong.conversation.application.port.in.ConversationCommandUseCase;
 import com.pickong.conversation.application.port.in.ConversationQueryUseCase;
 import com.pickong.conversation.application.port.in.MessageUseCase;
+import com.pickong.conversation.domain.vo.AttachmentType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -24,6 +27,7 @@ import jakarta.validation.constraints.Positive;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -149,7 +153,9 @@ public class ConversationController {
 
     /**
      * GET /api/v1/conversations/{conversationId}/messages — 메시지 내역 (오래된 순). 읽음 위치는 바꾸지 않습니다.
-     * {@code cursor}: 이 id보다 오래된 메시지, {@code after}: 이 id보다 새 메시지(끊김 복구). 둘 다 보내면 400 INVALID_INPUT
+     * {@code cursor}: 이 id보다 오래된 메시지, {@code after}: 이 id보다 새 메시지(끊김 복구). 둘 다 보내면 400 INVALID_INPUT.
+     * {@code attachment=IMAGE|PLACE}: 그 첨부가 붙은 메시지만(공유한 사진 · 장소 모아 보기, cursor와만 함께 씀).
+     * 장소는 지금 보여 줄 수 있는 장소만
      */
     @GetMapping("/conversations/{conversationId}/messages")
     public MessagePageResponse messages(
@@ -157,10 +163,24 @@ public class ConversationController {
             @PathVariable long conversationId,
             @RequestParam(required = false) @Positive(message = "cursor를 확인해 주세요.") Long cursor,
             @RequestParam(required = false) @Positive(message = "after를 확인해 주세요.") Long after,
+            @RequestParam(required = false) String attachment,
             @RequestParam(defaultValue = "30") @Min(value = 1, message = "size는 1 이상이어야 합니다")
             @Max(value = 100, message = "size는 100 이하이어야 합니다") int size) {
         return MessagePageResponse.from(
-                queries.messages(me.userId(), conversationId, new MessagePageQuery(cursor, after, size)));
+                queries.messages(me.userId(), conversationId,
+                        new MessagePageQuery(cursor, after, size, attachmentFilter(attachment))));
+    }
+
+    /** {@code attachment} 값: IMAGE · PLACE (공유한 사진 · 장소 모아 보기). 없으면 null, 그 밖의 값은 400 INVALID_INPUT */
+    private static AttachmentType attachmentFilter(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return switch (value.trim().toUpperCase(Locale.ROOT)) {
+            case "IMAGE" -> AttachmentType.IMAGE;
+            case "PLACE" -> AttachmentType.PLACE;
+            default -> throw new BusinessException(CommonErrorCode.INVALID_INPUT);
+        };
     }
 
     /**

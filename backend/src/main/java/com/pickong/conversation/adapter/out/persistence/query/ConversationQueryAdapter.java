@@ -246,6 +246,19 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
     }
 
     @Override
+    public List<MessageResult> findAttachmentMessagesBefore(long viewerId, long conversationId, OffsetDateTime visibleFrom,
+                                                            AttachmentType attachment, Long beforeId, int limit) {
+        // 장소는 카드를 보여 줄 수 있는 것만 (mp는 SHAREABLE 조건으로 붙어 지웠거나 비공개면 NULL)
+        String only = attachment == AttachmentType.PLACE ? " AND m.attachment_type = 'PLACE' AND mp.id IS NOT NULL"
+                : " AND m.attachment_type = :attachment";
+        String sql = SELECT_MESSAGES + messageFilter(visibleFrom) + only
+                + (beforeId == null ? "" : " AND m.id < :beforeId") + " ORDER BY m.id DESC LIMIT :limit";
+        MapSqlParameterSource params = messageParams(conversationId, visibleFrom, limit).addValue("beforeId", beforeId)
+                .addValue("viewerId", viewerId).addValue("attachment", attachment.name());
+        return jdbc.query(sql, params, (rs, n) -> message(rs, rs.getLong("conversation_id"), viewerId));
+    }
+
+    @Override
     public List<MessageResult> findMessagesAfter(long viewerId, long conversationId, OffsetDateTime visibleFrom,
                                                  long afterId, int limit) {
         String sql = SELECT_MESSAGES + messageFilter(visibleFrom) + " AND m.id > :afterId ORDER BY m.id ASC LIMIT :limit";
