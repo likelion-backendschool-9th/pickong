@@ -1,5 +1,6 @@
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
+import { prepareImage } from "@/shared/lib/image";
 import { isAdminPlaceMediaId } from "../_lib/models";
 import { findAdminPlaceUpload, type AdminPlaceUploadCache } from "../_lib/uploadCache";
 import { validateAdminPlacePhoto } from "../_lib/validation";
@@ -85,7 +86,12 @@ export function clearInvalidAdminPlaceUpload(cache: AdminPlaceUploadCache, error
   if (setAside(error) || (error instanceof ApiError && error.status === 401)) cache.current = null;
 }
 
-/** Keeps only the ID needed to retry confirmation and the confirmed result. */
+/**
+ * Keeps only the ID needed to retry confirmation and the confirmed result.
+ * 원본은 형식 · 10MB만 검사하고, 올리는 파일은 회원 사진과 같이 다시 그려 압축한 것(prepareImage: 긴 변 1440px,
+ * WebP(안 되면 JPEG) 1MB 목표, EXIF 제거)입니다. 저장소 버킷 최대 크기가 1MB라 원본을 그대로 올리지 않습니다.
+ * 다시 시도할 때 같은 파일로 확인하도록 압축본을 캐시에 함께 둡니다.
+ */
 export async function uploadAdminPlaceImage(
   file: File,
   subject: string,
@@ -94,17 +100,26 @@ export async function uploadAdminPlaceImage(
 ) {
   const validated = validateAdminPlacePhoto(file);
   if (!validated.valid) throw new ApiError(400, "MEDIA_INVALID_FILE", validated.issues[0].message);
-  const contentType = file.type.trim().toLowerCase();
   const previous = findAdminPlaceUpload(cache, file, subject);
   if (previous?.confirmed) return previous.confirmed;
 
+  // 같은 단계를 연달아 알리지 않음 (압축도 "업로드 준비" 단계)
+  let current: AdminPlaceUploadStage | null = null;
+  const enter = (stage: AdminPlaceUploadStage) => {
+    if (current !== stage) onStage(stage);
+    current = stage;
+  };
+  if (!previous?.upload) enter("presign");
+  const upload = previous?.upload ?? await prepareImage(file);
+  const contentType = upload.type;
+
   async function confirm(mediaId: string) {
-    onStage("confirm");
+    enter("confirm");
     try {
       const result = await http.post<AdminMediaConfirmationDto>(`/admin/media/${encodeURIComponent(mediaId)}/confirm`);
-      if (!result || result.mediaId !== mediaId || result.contentType !== contentType || result.sizeBytes !== file.size
+      if (!result || result.mediaId !== mediaId || result.contentType !== contentType || result.sizeBytes !== upload.size
         || typeof result.url !== "string" || !result.url) throw invalidTicket();
-      cache.current = { file, subject, mediaId, confirmed: result };
+      cache.current = { file, subject, upload, mediaId, confirmed: result };
       return result;
     } catch (error) {
       if (setAside(error)) cache.current = null;
@@ -121,14 +136,14 @@ export async function uploadAdminPlaceImage(
     }
   }
 
-  onStage("presign");
-  const ticket = await http.post<AdminMediaTicketDto>("/admin/media/presigned", { contentType, sizeBytes: file.size });
+  enter("presign");
+  const ticket = await http.post<AdminMediaTicketDto>("/admin/media/presigned", { contentType, sizeBytes: upload.size });
   const headers = requestHeaders(ticket, contentType);
-  cache.current = { file, subject, mediaId: ticket.mediaId };
+  cache.current = { file, subject, upload, mediaId: ticket.mediaId };
 
-  onStage("put");
+  enter("put");
   const response = await fetch(ticket.uploadUrl, {
-    method: "PUT", body: file, headers, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+    method: "PUT", body: upload, headers, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
   }).catch(() => null);
   if (response?.ok) return confirm(ticket.mediaId);
 
@@ -142,6 +157,6 @@ export async function uploadAdminPlaceImage(
   } else {
     cache.current = null;
   }
-  onStage("put");
+  enter("put");
   throw new ApiError(response?.status ?? 0, "MEDIA_PUT_FAILED", "사진을 전송하지 못했어요.");
 }

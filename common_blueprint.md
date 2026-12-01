@@ -311,7 +311,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 `mediaId`는 `1`~`9223372036854775807` 범위의 양의 Java `Long`을 나타내는 십진 문자열입니다. 선행 0·부호·공백이 있는 문자열과 JSON 숫자는 거부합니다. JavaScript에서는 `Number`로 변환하지 않습니다. Mock은 `bigint` 카운터로 ID를 순서대로 할당해 문자열로 반환합니다. 장소의 공개 UUID 및 Mock 이미지 GET에 쓰이는 UUID는 각각 별도 식별자입니다.
 
-발급은 JPEG·PNG·WebP의 MIME을 정규화하며 크기는 1바이트~10 MiB입니다. Spring은 기본 5분의 저장소(Supabase Storage S3 API) 서명 URL을, Mock은 5분의 동일 출처 토큰 URL을 발급합니다. PUT은 관리자 세션 쿠키를 생략하고 발급 응답의 `Content-Type`과 `If-None-Match: *`로 원본 바이트를 보냅니다. Spring 서명에는 `Content-Length`도 포함하며 브라우저가 전송 길이를 처리합니다. 조건부 저장으로 이미 저장된 객체의 덮어쓰기를 막고 중복 PUT에 412를 반환합니다(AWS S3 · Mock). Supabase Storage는 이 조건을 무시해 서명 유효 시간 안의 같은 크기 · 종류 PUT을 덮어씁니다. 버킷 최대 크기를 넘는 PUT은 413입니다. PUT 유효기간 안에 저장된 파일은 기간이 지난 뒤에도 확인할 수 있습니다.
+발급은 JPEG·PNG·WebP의 MIME을 정규화하며 크기는 1바이트~10 MiB입니다. Spring은 기본 5분의 저장소(Supabase Storage S3 API) 서명 URL을, Mock은 5분의 동일 출처 토큰 URL을 발급합니다. PUT은 관리자 세션 쿠키를 생략하고 발급 응답의 `Content-Type`과 `If-None-Match: *`로 발급 때 알린 바이트를 보냅니다. 프론트는 원본을 압축(긴 변 1440px, WebP 또는 JPEG, 1MB 목표)한 뒤 그 형식·크기로 발급받습니다(저장소 버킷 최대 1MB). Spring 서명에는 `Content-Length`도 포함하며 브라우저가 전송 길이를 처리합니다. 조건부 저장으로 이미 저장된 객체의 덮어쓰기를 막고 중복 PUT에 412를 반환합니다(AWS S3 · Mock). Supabase Storage는 이 조건을 무시해 서명 유효 시간 안의 같은 크기 · 종류 PUT을 덮어씁니다. 버킷 최대 크기를 넘는 PUT은 413입니다. PUT 유효기간 안에 저장된 파일은 기간이 지난 뒤에도 확인할 수 있습니다.
 
 발급 상태는 `PENDING`입니다. 확인 시 객체가 없으면 `PENDING`을 유지합니다. 저장된 객체가 크기·MIME·컨테이너 검사에 통과하면 `UPLOADED`로 확정하고, 일치하지 않으면 `FAILED`로 전환합니다. 성공한 확인을 반복하면 같은 미디어 정보를 반환합니다. Spring은 저장소 객체 메타데이터와 필요한 범위의 바이트를 읽고, Mock은 저장된 버퍼를 검사합니다. 검증 범위는 파일의 메타데이터와 필요한 컨테이너 구조까지입니다.
 

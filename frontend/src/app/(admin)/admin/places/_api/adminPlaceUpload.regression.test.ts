@@ -4,6 +4,13 @@ import { uploadAdminPlaceImage } from "./adminPlaceUpload";
 import { isAdminPlaceMediaId } from "../_lib/models";
 import type { AdminPlaceUploadCache } from "../_lib/uploadCache";
 
+// 브라우저 canvas가 없는 테스트 환경: 압축(prepareImage)은 기본으로 원본을 그대로 돌려줌. 압축본을 쓰는지는 아래 테스트에서 따로 확인
+const prepareImage = vi.hoisted(() => vi.fn(async (file: Blob) => file));
+vi.mock("@/shared/lib/image", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/shared/lib/image")>()),
+  prepareImage,
+}));
+
 const photo = new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" });
 const mediaId = "9007199254740993";
 const token = "a".repeat(43);

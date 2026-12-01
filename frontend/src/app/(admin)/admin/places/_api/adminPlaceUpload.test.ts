@@ -6,6 +6,14 @@ import type { AdminPlaceUploadCache } from "../_lib/uploadCache";
 import { adminPlaceWriteSubject } from "../_lib/writeAccess";
 import { isAdminPlaceMediaId } from "../_lib/models";
 import { adminPlaceWriteErrorMessage } from "../_lib/saveError";
+import { ImagePrepareError } from "@/shared/lib/image";
+
+// 브라우저 canvas가 없는 테스트 환경: 압축(prepareImage)은 기본으로 원본을 그대로 돌려줌. 압축본을 쓰는지는 아래 테스트에서 따로 확인
+const prepareImage = vi.hoisted(() => vi.fn(async (file: Blob) => file));
+vi.mock("@/shared/lib/image", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/shared/lib/image")>()),
+  prepareImage,
+}));
 
 const mediaId = "9223372036854775807";
 const endpointSetting = "NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT";
@@ -41,6 +49,7 @@ beforeEach(() => vi.stubEnv(endpointSetting, endpoint));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  prepareImage.mockClear();
 });
 
 describe("관리자 사진 Mock 발급 계약", () => {
@@ -224,5 +233,48 @@ describe("관리자 사진 실제 API 계약", () => {
     await expect(uploadAdminPlaceImage(file, "a", cache, vi.fn())).rejects.toMatchObject({ code: "MEDIA_PUT_FAILED" });
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(Array(3).fill("/api/v1/admin/media/presigned").concat(signed));
     expect(cache.current).toBeNull();
+  });
+});
+
+describe("관리자 사진 압축 (저장소 버킷 최대 1MB)", () => {
+  const compressed = new Blob([new Uint8Array(2)], { type: "image/webp" });
+  const webpTicket = { ...ticket, uploadHeaders: { "Content-Type": "image/webp", "If-None-Match": "*" } };
+  const webpConfirmed = { ...confirmed, contentType: "image/webp", sizeBytes: compressed.size };
+
+  it("원본 대신 압축본의 형식 · 크기로 발급받고, 압축본을 PUT하고, 압축본 기준으로 확인한다", async () => {
+    prepareImage.mockResolvedValueOnce(compressed);
+    const fetchMock = stub(() => json(webpTicket, 201), () => new Response(null, { status: 200 }), () => json(webpConfirmed));
+    const stages = vi.fn();
+
+    await expect(uploadAdminPlaceImage(file, "admin:session-a", { current: null }, stages)).resolves.toEqual(webpConfirmed);
+    expect(prepareImage).toHaveBeenCalledWith(file);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ contentType: "image/webp", sizeBytes: 2 });
+    expect(fetchMock.mock.calls[1][1]?.body).toBe(compressed);
+    expect(stages.mock.calls.flat()).toEqual(["presign", "put", "confirm"]);
+  });
+
+  it("다시 시도하면 처음 압축본을 그대로 써서 다시 압축하지 않는다", async () => {
+    prepareImage.mockResolvedValueOnce(compressed);
+    const fetchMock = stub(() => json(webpTicket, 201), () => new Response(null, { status: 200 }),
+      () => json({ code: "MEDIA_STORAGE_UNAVAILABLE" }, 503), () => json(webpConfirmed));
+    const cache: AdminPlaceUploadCache = { current: null };
+
+    await expect(uploadAdminPlaceImage(file, "a", cache, vi.fn())).rejects.toMatchObject({ code: "MEDIA_STORAGE_UNAVAILABLE" });
+    expect(cache.current?.upload).toBe(compressed);
+    await expect(uploadAdminPlaceImage(file, "a", cache, vi.fn())).resolves.toEqual(webpConfirmed);
+    expect(prepareImage).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/v1/admin/media/presigned", signed, confirmPath, confirmPath]);
+  });
+
+  it("압축하지 못하면 요청을 보내지 않고 그 이유를 안내한다", async () => {
+    const failure = new ImagePrepareError("이 사진 형식은 올릴 수 없어요. JPG · PNG · WEBP 사진을 골라 주세요.");
+    prepareImage.mockRejectedValueOnce(failure);
+    const fetchMock = stub();
+
+    const result = uploadAdminPlaceImage(file, "a", { current: null }, vi.fn());
+    await expect(result).rejects.toBe(failure);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(adminPlaceWriteErrorMessage("create", "presign", failure))
+      .toBe("이 사진 형식은 올릴 수 없어요. JPG · PNG · WEBP 사진을 골라 주세요. 장소는 등록하지 않았어요.");
   });
 });
