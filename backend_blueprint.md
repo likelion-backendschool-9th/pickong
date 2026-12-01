@@ -281,7 +281,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/auth/username-availability` | `UserQueryUseCase.isUsernameAvailable` | 경로는 auth지만 데이터는 user. 대소문자 무시, 예약어는 사용 중 |
 | GET | `/me` | `UserQueryUseCase.getMe` | 프론트 UserDto 모양 + `usernameChangeableAt` |
 | PATCH | `/me` | `UserCommandUseCase.updateProfile` | 보낸 항목만 변경 (아이디 · 이름 · 소개 · 활동 지역) |
-| GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserRelationQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
+| GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
 | GET | `/users/search` | `UserQueryUseCase.search` | 차단 관계 제외 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
 | GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
@@ -318,7 +318,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - 댓글: 차단 사이인 회원의 최상위 댓글은 답글까지 통째로 빠지고(그 댓글의 답글 목록 API는 404 `COMMENT_NOT_FOUND`), 다른 사람 댓글에 단 답글은 목록 · 답글 수에서 빠짐. 남은 답글이 차단 상대 것뿐인 삭제된 댓글은 자리 표시도 남기지 않음. 관리자는 모두 봄
 >   - 게시물의 `commentCount`는 사람마다 다르게 세지 않음(#233)
 > - 저장 장소 출처(`SourceVisibilitySql`): 차단 사이인 회원의 게시물 · 컬렉션은 출처로 연결하지 않고 refId도 내보내지 않음.
-> - 아직 안 한 것: 프로필 응답의 차단 표시, DM 적용.
+> - 프로필 차단 표시 · 컬렉션 탭 차단은 #278에서 적용(프로필은 `GET /users/{username}` 행, 컬렉션은 `relationOf`로 차단 사이 빈 목록). 아직 안 한 것: DM 1:1 차단 확인(#256), 차단 목록 화면(`GET /me/blocks`).
 
 ### terms
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -379,7 +379,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 확인(`confirm`)은 그 용도의 버킷에 HEAD로 확인합니다. 비공개 사진은 `url`을 채우지 않습니다(응답 `url: null`). `R2_MESSAGE_BUCKET`이 없으면 `MESSAGE` 발급만 503 `MEDIA_STORAGE_UNAVAILABLE`
 - **연결 확인:** `MediaAttachmentUseCase`의 게시물용 `ensureAttachable`은 `FEED`, 메시지용 `ensureAttachableToMessage`는 `MESSAGE`만 받고 다르면 400 `MEDIA_PURPOSE_MISMATCH`(공개 게시물에 비공개 사진이 붙어 깨지거나, 채팅에 공개 사진이 붙어 주소로 열리는 것을 막음). 소유자 · 상태 확인 순서는 위와 같음
 - **보기:** `MediaDownloadUseCase.privateDownloadUrl(mediaId)`가 그 사진 용도의 버킷 · 유효 시간으로 Presigned GET 주소를 만듭니다(채팅 10분, `pickong.media.r2.message.download-url-ttl`). R2를 부르지 않고 서명만 계산합니다. **볼 권한은 부르는 모듈이 먼저 확인합니다**(채팅은 conversation이 참여자 · 메시지 볼 수 있는지 확인 후). media는 권한을 모릅니다
-- 피드 사진을 비공개로 옮길 때(#231): `FEED`의 공개 여부를 비공개로 바꾸고, 게시물 버킷의 공개 주소를 끄고, 게시물을 볼 수 있는지 확인하는 사진 열기 API를 feed에 더합니다. 버킷과 서명 시간(1시간)은 이미 용도별이라 저장소 코드는 바꾸지 않습니다. 이미 올라간 사진의 공개 주소(`url`)를 어떻게 할지는 따로 정합니다
+- 피드 사진 서명 주소(#231): 게시물 응답(`FeedViewService`)은 `storage_key`를 읽어 `MediaDownloadUseCase.feedPhotoUrls`로 한 번에 서명합니다(서명 시각을 30분 단위로 맞춰 같은 30분 안에는 같은 주소 → 브라우저 캐시, 1시간 유효. S3Presigner는 항상 지금 시각이라 서명기에 시각을 넘기는 `ObjectStoragePort.createDownloadUrl(용도, key, 서명 시각)`을 씀). 서명 주소는 공개 버킷에서도 열려 지금 바로 씁니다. **게시물 버킷의 공개 주소를 끄기 전에 남은 일:** ① `FEED`의 공개 여부를 비공개로(새 사진은 공개 주소를 저장하지 않음) ② 채팅 게시물 카드 사진(`ConversationQueryAdapter`의 `mf.url`)도 서명 ③ 같은 버킷의 관리자 장소 사진(`admin-places/`, 공개 주소 저장)을 다른 공개 버킷으로 옮김. 세 가지와 버킷 끄기는 배포(#174) 때 함께 합니다
 
 ### place
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
@@ -580,7 +580,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 게시물 `id`는 경로가 아직 숫자 id를 받아서 숫자 id의 문자열입니다. `public_id`로 바꾸는 작업은 #200입니다.
 - 댓글 응답은 프론트 `CommentDto` 모양입니다(#207). 목록 · 대댓글 · 작성 · 수정 응답에 `author`(게시물 응답과 같은 작성자 요약)와 `postId`를 담고, 내부 순번 `userId`는 내보내지 않습니다. 작성자는 `CommentViewUseCase`가 `FeedViewQueryPort.findAuthors`로 한 번에 조회합니다.
 - 최상위 댓글 목록은 `sort`로 정렬을 고릅니다(#225): `oldest`(기본, `id ASC`, 다음 페이지 = `id > cursor`) · `newest`(`id DESC`, `id < cursor`). 그 밖의 값은 400 `INVALID_COMMENT_SORT`. 답글은 항상 오래된순입니다. 정렬만 다르고 조건이 같아 비용 차이가 없습니다.
-- 화면 숫자(#184): 프로필 "게시물 N"(`users.feed_count`)은 user 모듈 숫자라 feed가 게시물 작성 · 본인 삭제 때 `UserCounterUseCase`로 +1 · -1을 요청합니다(feed → user, 6.2). 삭제되지 않은 게시물을 공개 범위 · 숨김과 상관없이 셉니다. V26이 그동안 틀어진 값을 한 번 맞췄습니다. 피드 카드 "댓글 N개"(`commentCount`)는 게시물과 같은 feed 모듈이라 `FeedViewQueryAdapter`가 보여 줄 때 셉니다(삭제 · 숨김 제외, 답글 포함, 페이지마다 `GROUP BY` 한 번). `feeds.comment_count` 컬럼은 쓰지 않습니다. `comments`에는 V27에서 `(feed_id, id)` · `(parent_id, id)` 인덱스를 추가했습니다.
+- 화면 숫자(#184): 프로필 "게시물 N"(`users.feed_count`)은 user 모듈 숫자라 feed가 게시물 작성 · 본인 삭제 · 공개 범위 변경 때 `UserCounterUseCase`로 +1 · -1을 요청합니다(feed → user, 6.2). 삭제되지 않은 게시물 중 **나만 보기(PRIVATE)를 뺀 것**을 셉니다(#233, 다른 사람에게 비공개 글 수가 드러나지 않게). 셀지는 `Feed.countsInProfile()`이 정하고, 공개 범위를 나만 보기 ↔ 그 밖으로 바꾸면 수정 때 -1 · +1 합니다. 관리자 숨김은 지금처럼 셉니다(추후 논의). V26 · V39가 그동안 틀어진 값을 한 번 맞췄습니다. 피드 카드 "댓글 N개"(`commentCount`)는 게시물과 같은 feed 모듈이라 `FeedViewQueryAdapter`가 보여 줄 때 셉니다(삭제 · 숨김 제외, 답글 포함, 페이지마다 `GROUP BY` 한 번). `feeds.comment_count` 컬럼은 쓰지 않습니다. `comments`에는 V27에서 `(feed_id, id)` · `(parent_id, id)` 인덱스를 추가했습니다.
 
 ### collection
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |

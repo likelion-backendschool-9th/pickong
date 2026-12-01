@@ -1,16 +1,16 @@
 package com.pickong.user.adapter.out.persistence.query;
 
 import com.pickong.user.application.dto.ProfileBlock;
-import com.pickong.user.application.port.out.UserRelationQueryPort;
+import com.pickong.user.application.port.out.UserQueryPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * 프로필용 관계 조회 SQL. follows · user_blocks(social) 테이블을 읽기만 함
+ * user 모듈 화면 조회 SQL. 지금은 프로필용 팔로우 여부 · 차단 상태가 있고 follows · user_blocks(social) 테이블을 읽기만 함
  * blueprint 6.1: 다른 모듈 테이블은 adapter/out/persistence/query/ 의 SQL로만 읽고 JPA 엔티티는 쓰지 않음
  */
 @Repository
-public class UserRelationQueryAdapter implements UserRelationQueryPort {
+public class UserQueryAdapter implements UserQueryPort {
 
     // uk_follows_follower_followee(follower_id, followee_id) 인덱스를 그대로 씀
     private static final String IS_FOLLOWING_SQL =
@@ -24,7 +24,7 @@ public class UserRelationQueryAdapter implements UserRelationQueryPort {
 
     private final JdbcTemplate jdbc;
 
-    public UserRelationQueryAdapter(JdbcTemplate jdbc) {
+    public UserQueryAdapter(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 

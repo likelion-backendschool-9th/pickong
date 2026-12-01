@@ -12,6 +12,9 @@ import com.pickong.media.domain.vo.MediaPurpose;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
@@ -128,6 +131,44 @@ class R2StorageAdapterTest {
         assertThat(url.getQuery()).contains("X-Amz-SignedHeaders=host");
         assertThat(url.toString()).doesNotContain("test-secret-key");
         assertThat(download.validFor()).isEqualTo(Duration.ofMinutes(10));
+    }
+
+    @Test
+    @DisplayName("서명 시각 지정 GET: SDK의 S3Presigner와 같은 시각 · 같은 유효 시간이면 서명까지 똑같은 주소 (#231)")
+    void downloadUrlAtMatchesSdkPresigner() {
+        // 1. SDK 공식 방식(지금 시각)으로 서명 → 2. 그 주소의 서명 시각을 꺼내 같은 시각으로 서명 → 3. 비교
+        String sdk = adapter.createDownloadUrl(MediaPurpose.FEED, "feeds/abc.webp").url();
+        Instant signedAt = Instant.from(DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
+                .parse(queryOf(sdk).get("X-Amz-Date")));
+
+        String ours = adapter.createDownloadUrl(MediaPurpose.FEED, "feeds/abc.webp", signedAt).url();
+
+        // 쿼리 순서는 구현마다 다를 수 있어 주소 앞부분과 쿼리 값을 따로 비교함 (서명이 같으면 R2도 똑같이 받아들임)
+        assertThat(ours.substring(0, ours.indexOf('?'))).isEqualTo(sdk.substring(0, sdk.indexOf('?')));
+        assertThat(queryOf(ours)).isEqualTo(queryOf(sdk));
+    }
+
+    @Test
+    @DisplayName("서명 시각 지정 GET: 같은 시각이면 몇 번을 불러도 같은 주소, 시각이 다르면 다른 주소, 비밀키는 주소에 없음 (#231)")
+    void downloadUrlAtIsStable() {
+        Instant tenOClock = Instant.parse("2026-11-30T10:00:00Z");
+
+        String first = adapter.createDownloadUrl(MediaPurpose.FEED, "feeds/abc.webp", tenOClock).url();
+        String again = adapter.createDownloadUrl(MediaPurpose.FEED, "feeds/abc.webp", tenOClock).url();
+        String later = adapter.createDownloadUrl(MediaPurpose.FEED, "feeds/abc.webp", tenOClock.plusSeconds(1800)).url();
+
+        assertThat(URI.create(first).getPath()).isEqualTo("/pickong-test/feeds/abc.webp");
+        assertThat(queryOf(first)).containsEntry("X-Amz-Date", "20261130T100000Z").containsEntry("X-Amz-Expires", "3600");
+        assertThat(again).isEqualTo(first);
+        assertThat(later).isNotEqualTo(first);
+        assertThat(first).doesNotContain("test-secret-key");
+    }
+
+    // 쿼리를 이름 → 값으로 (값은 인코딩된 그대로 비교)
+    private static Map<String, String> queryOf(String url) {
+        return java.util.Arrays.stream(URI.create(url).getRawQuery().split("&"))
+                .map(pair -> pair.split("=", 2))
+                .collect(java.util.stream.Collectors.toMap(pair -> pair[0], pair -> pair.length > 1 ? pair[1] : ""));
     }
 
     @Test

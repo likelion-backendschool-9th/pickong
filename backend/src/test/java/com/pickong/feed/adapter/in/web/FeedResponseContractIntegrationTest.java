@@ -95,8 +95,39 @@ class FeedResponseContractIntegrationTest {
 
         String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
 
-        List<String> urls = JsonPath.read(body, "$.photos[*].url");
-        assertThat(urls).containsExactly("https://cdn.example/first.jpg", "https://cdn.example/second.jpg");
+        // 사진 주소는 저장된 파일 이름(storage_key)으로 만든 서명 주소 (#231). 순서는 sort_order
+        List<String> paths = JsonPath.<List<String>>read(body, "$.photos[*].url").stream()
+                .map(url -> java.net.URI.create(url).getPath()).toList();
+        assertThat(paths).hasSize(2);
+        assertThat(paths.get(0)).endsWith("-first.jpg");
+        assertThat(paths.get(1)).endsWith("-second.jpg");
+    }
+
+    @Test
+    @DisplayName("사진 주소: 저장된 공개 주소(url) 대신 1시간짜리 서명 주소, 같은 30분 안에 다시 불러도 같은 주소 (#231)")
+    void photoUrlIsSigned() throws Exception {
+        long feed = insertFeed();
+        insertPhoto(feed, insertMedia("UPLOADED", "https://pub-old.example/signed.jpg"), 0);
+
+        String body = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
+        String again = getBody(as(viewer, get("/api/v1/feeds/" + feed)));
+
+        String url = JsonPath.read(body, "$.photos[0].url");
+        assertThat(java.net.URI.create(url).getQuery()).contains("X-Amz-Expires=3600").contains("X-Amz-Signature=");
+        assertThat(url).doesNotContain("pub-old.example");
+        // 실제 시계를 써서 두 요청 사이에 정각 · 30분을 넘기면 서명 시각이 바뀌어 주소도 바뀜 (#275 리뷰)
+        // 같은 30분 구간에서 서명했을 때(X-Amz-Date가 같을 때)만 주소가 같은지 비교함
+        String second = JsonPath.read(again, "$.photos[0].url");
+        if (signedAt(second).equals(signedAt(url))) {
+            assertThat(second).isEqualTo(url);
+        }
+    }
+
+    // 서명 주소의 서명 시각 (X-Amz-Date 값)
+    private static String signedAt(String url) {
+        return java.util.Arrays.stream(java.net.URI.create(url).getQuery().split("&"))
+                .filter(param -> param.startsWith("X-Amz-Date="))
+                .findFirst().orElseThrow();
     }
 
     @Test
@@ -184,9 +215,11 @@ class FeedResponseContractIntegrationTest {
                 Long.class, author);
     }
 
+    // url은 공개 버킷 시절 저장되던 공개 주소. 파일 이름은 그 주소의 마지막 부분을 붙여 응답에서 어떤 사진인지 알 수 있게 함
     private long insertMedia(String status, String url) {
+        String name = url == null ? status.toLowerCase() + ".jpg" : url.substring(url.lastIndexOf('/') + 1);
         return jdbc.queryForObject("INSERT INTO media_files (user_id, status, storage_key, url) VALUES (?, ?, ?, ?) RETURNING id",
-                Long.class, author, status, "feeds/" + UUID.randomUUID() + ".jpg", url);
+                Long.class, author, status, "feeds/" + UUID.randomUUID() + "-" + name, url);
     }
 
     private void insertPhoto(long feedId, long mediaId, int sortOrder) {

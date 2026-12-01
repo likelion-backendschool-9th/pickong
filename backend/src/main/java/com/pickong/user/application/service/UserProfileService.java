@@ -10,7 +10,7 @@ import com.pickong.user.application.port.in.UserCommandUseCase;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import com.pickong.user.application.port.out.UserPersistencePort;
-import com.pickong.user.application.port.out.UserRelationQueryPort;
+import com.pickong.user.application.port.out.UserQueryPort;
 import com.pickong.user.adapter.out.persistence.repository.UserJpaRepository;
 import com.pickong.user.domain.UserErrorCode;
 import com.pickong.user.domain.model.User;
@@ -33,15 +33,15 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
     private final UserPersistencePort userPersistencePort;
     private final UserJpaRepository userJpaRepository;
     // 프로필의 팔로우 여부 (follows를 조회 SQL로 읽음, #234)
-    private final UserRelationQueryPort userRelationQueryPort;
+    private final UserQueryPort userQueryPort;
     private final Clock clock;
 
     public UserProfileService(UserPersistencePort userPersistencePort, UserJpaRepository userJpaRepository, Clock clock,
-            UserRelationQueryPort userRelationQueryPort) {
+            UserQueryPort userQueryPort) {
         this.userPersistencePort = userPersistencePort;
         this.userJpaRepository = userJpaRepository;
         this.clock = clock;
-        this.userRelationQueryPort = userRelationQueryPort;
+        this.userQueryPort = userQueryPort;
     }
 
     @Override
@@ -59,14 +59,14 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
         //   서로 차단한 경우는 1번: 404로 막으면 내 쪽 차단을 프로필에서 풀 수 없어서
         boolean blocked = false;
         if (viewerId != null && !me) {
-            ProfileBlock block = userRelationQueryPort.blockBetween(viewerId, user.getId());
+            ProfileBlock block = userQueryPort.blockBetween(viewerId, user.getId());
             if (!block.blocking() && block.blockedBy()) {
                 throw new BusinessException(UserErrorCode.USER_NOT_FOUND);
             }
             blocked = block.blocking();
         }
         // 팔로우 여부: 본인 · 비로그인 · 차단이면 false(차단하면 팔로우가 끊김), 아니면 follows를 매번 새로 읽음 (#234)
-        boolean following = viewerId != null && !me && !blocked && userRelationQueryPort.isFollowing(viewerId, user.getId());
+        boolean following = viewerId != null && !me && !blocked && userQueryPort.isFollowing(viewerId, user.getId());
         return new UserProfile(user.getPublicId(), user.getUsername(), user.getDisplayName(), user.getProfileImageUrl(),
                 user.getBio(), user.getRegion(), user.getFeedCount(), user.getFollowerCount(), user.getFollowingCount(),
                 me, following, blocked);

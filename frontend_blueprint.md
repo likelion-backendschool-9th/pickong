@@ -856,6 +856,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 - 압축: 긴 변 1440px(피드 최대 폭 480px × 고해상도 3배), WebP 0.8. 브라우저가 WebP를 못 만들면(일부 Safari는 PNG를 돌려줌) JPEG 0.82. 1MB를 넘으면 품질을 0.7 → 0.6으로 낮추고, 그래도 넘으면 긴 변을 0.8배씩 줄여 다시 시도합니다(최대 3번). 끝까지 10MB(서버 제한)를 넘으면 올리지 않습니다. 재시도 순서는 `encodeWithinTarget`(저장 함수를 받는 순수 로직)로 테스트합니다.
 - 위치: 채팅 사진(#230)이 두 번째 사용처라 승격했습니다(6장). 발급 · 저장소 PUT · 확인은 `entities/media`(`uploadPhoto(file, purpose)`, 용도 `FEED` · `MESSAGE`), 다시 그리기 · 압축은 도메인이 없는 `shared/lib/image.ts`(크기 계산은 순수 함수)입니다. 여러 장을 순서대로 올리는 `_lib/uploadPhotos.ts`는 게시물 작성에만 있어 페이지 범위에 남깁니다.
+- 보여 주기(#231): 게시물 사진 주소는 백엔드가 만든 1시간 서명 주소(`계정ID.r2.cloudflarestorage.com`, 30분 단위로 같은 주소)입니다. `Photo`는 최적화를 건너뛰어 `next/image`의 호스트 검사를 거치지 않으므로 `next.config.ts`의 `remotePatterns`에는 넣지 않습니다(넣으면 최적화 서버가 아무 R2 계정의 주소든 받아 변환함, #276 리뷰). 최적화를 건너뛰는 기준은 `shared/lib/imageSource.ts`의 `skipsImageOptimization`입니다(기기 사진 · 권한 확인 API(`/api/…`) · 저장소 서명 주소). 업로드 때 이미 줄여서 다시 줄일 필요가 없고, 주소가 바뀔 때마다 Next 서버가 다시 처리하지 않게 하려는 것입니다. 피드는 `staleTime` 30초라 화면에 다시 들어오면 새 주소를 받습니다.
 - 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
 - 진행 상태는 "사진 올리는 중 n/전체"로 보여 줍니다. 일부만 실패하면 성공한 사진의 `mediaId`를 기억해 두고, 다시 누르면 남은 사진만 올립니다(업로드 주소는 한 번만 쓸 수 있음).
 - 브라우저가 읽지 못하는 형식(예: Chrome의 HEIC)은 올리기 전에 안내합니다. HEIC 변환은 후속입니다.
