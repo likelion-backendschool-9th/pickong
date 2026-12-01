@@ -22,6 +22,8 @@ export const postKeys = {
     sort ? ([...postKeys.all, "comments", id, sort] as const) : ([...postKeys.all, "comments", id] as const),
   /** 한 댓글의 답글 (#233). comments(id) 아래라 게시물 댓글 캐시와 함께 고쳐짐 */
   replies: (id: string, commentId: string) => [...postKeys.all, "comments", id, "replies", commentId] as const,
+  /** 방금 쓴 답글 (#304 리뷰). 서버 답글 목록과 따로 두고 화면에서 맨 뒤에 붙임. 서버에서 불러오지 않는 캐시 */
+  recentReplies: (id: string, commentId: string) => [...postKeys.replies(id, commentId), "recent"] as const,
 };
 
 /** 캐시 키가 답글 목록이면 그 부모 댓글 id, 최상위 댓글 목록이면 null */
@@ -69,6 +71,18 @@ export const useReplies = (id: string, commentId: string, enabled = true) =>
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled,
+  });
+
+/**
+ * 방금 쓴 답글 (#304 리뷰). 답글을 쓸 때 useAddComment가 넣고, 수정 · 삭제는 다른 댓글 캐시와 같이 고쳐짐
+ * 서버에서 불러오지 않아서(enabled: false) 다시 불러오기에도 지워지지 않음
+ */
+export const useRecentReplies = (id: string, commentId: string) =>
+  useQuery({
+    queryKey: postKeys.recentReplies(id, commentId),
+    queryFn: async (): Promise<InfiniteData<CommentPage>> => ({ pages: [], pageParams: [] }),
+    enabled: false,
+    staleTime: Infinity,
   });
 
 /**
@@ -137,12 +151,19 @@ export function useAddComment(postId: string) {
     mutationFn: (input: { content: string; parentId: string | null }) => postApi.addComment(postId, input),
     onSuccess: (comment) => {
       // 최상위 댓글: 정렬과 상관없이 최상위 목록 맨 위 (#233, 아직 안 불러온 페이지가 있어도 바로 보이게)
-      // 답글: 그 부모의 답글 목록 끝 + 최상위 목록의 부모 답글 수 +1
+      // 답글: 최상위 목록의 부모 답글 수 +1, 답글 자체는 서버 답글 목록에 끼우지 않고 "방금 쓴 답글"에 (#304 리뷰)
+      //       서버 목록 끝에 끼우면 아직 안 불러온 더 오래된 답글보다 앞에 보여 순서가 섞이고,
+      //       답글을 펼치기 전이면 첫 페이지에 들어 있지 않아 안 보일 수 있었음
       updateCommentCaches(qc, postId, (pages, replyParent) => {
-        if (!comment.parentId) return replyParent ? pages : prependComment(pages, comment);
-        if (replyParent === comment.parentId) return appendComment(pages, comment);
-        return replyParent ? pages : changeReplyCount(pages, comment.parentId, 1);
+        if (replyParent) return pages;
+        return comment.parentId ? changeReplyCount(pages, comment.parentId, 1) : prependComment(pages, comment);
       });
+      if (comment.parentId) {
+        qc.setQueryData<InfiniteData<CommentPage>>(postKeys.recentReplies(postId, comment.parentId), (old) => ({
+          pages: appendComment(old?.pages ?? [], comment),
+          pageParams: old?.pageParams ?? [undefined],
+        }));
+      }
       patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: p.commentCount + 1 }));
     },
   });

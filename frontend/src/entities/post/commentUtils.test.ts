@@ -7,6 +7,7 @@ import {
   flattenComments,
   mapComments,
   prependComment,
+  withRecentReplies,
   type CommentPage,
 } from "./commentUtils";
 import type { PostComment } from "./model";
@@ -118,5 +119,24 @@ describe("deleteFromPages", () => {
     const pages = [{ items: [comment("a")], nextCursor: "1" }, { items: [comment("b")], nextCursor: null }];
     expect(ids(deleteFromPages(pages, "b"))).toEqual(["a"]);
     expect(ids(deleteFromPages(pages, "zzz"))).toEqual(["a", "b"]);
+  });
+});
+
+describe("withRecentReplies", () => {
+  it("방금 쓴 답글은 불러온 답글 뒤에 (앞 페이지만 불러왔어도 바로 보임)", () => {
+    expect(withRecentReplies([comment("r1"), comment("r2")], [comment("new")]).map((c) => c.id)).toEqual(["r1", "r2", "new"]);
+  });
+
+  it("'답글 더 보기'로 더 불러와도 새로 불러온 답글은 방금 쓴 답글 위에 들어감", () => {
+    const loaded = [comment("r1"), comment("r2"), comment("r3")];
+    expect(withRecentReplies(loaded, [comment("new")]).map((c) => c.id)).toEqual(["r1", "r2", "r3", "new"]);
+  });
+
+  it("서버 목록에 나온 답글은 그 자리에서 한 번만", () => {
+    expect(withRecentReplies([comment("r1"), comment("new")], [comment("new")]).map((c) => c.id)).toEqual(["r1", "new"]);
+  });
+
+  it("아직 아무것도 안 불러왔으면 방금 쓴 답글만", () => {
+    expect(withRecentReplies([], [comment("new")]).map((c) => c.id)).toEqual(["new"]);
   });
 });

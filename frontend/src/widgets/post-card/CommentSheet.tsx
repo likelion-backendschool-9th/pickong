@@ -7,8 +7,10 @@ import {
   useAddComment,
   useComments,
   useDeleteComment,
+  useRecentReplies,
   useReplies,
   useUpdateComment,
+  withRecentReplies,
   type CommentSort,
   type PostComment,
 } from "@/entities/post";
@@ -210,7 +212,9 @@ function Replies({
 }) {
   // 펼쳤을 때만 요청함 (댓글마다 답글 요청이 나가지 않게)
   const query = useReplies(postId, parent.id, open);
-  const replies = flattenComments(query.data?.pages);
+  // 방금 쓴 답글은 불러온 답글 뒤에 따로 붙임 (#304 리뷰: 앞 페이지만 불러왔어도 바로 보이고, 더 불러와도 순서가 안 섞임)
+  const recent = useRecentReplies(postId, parent.id);
+  const replies = withRecentReplies(flattenComments(query.data?.pages), flattenComments(recent.data?.pages));
 
   if (!open) {
     return (

@@ -62,3 +62,15 @@ export function deleteFromPages(pages: CommentPage[], commentId: string): Commen
     }),
   }));
 }
+
+/**
+ * 서버에서 불러온 답글 + 방금 쓴 답글 (#304 리뷰)
+ * 방금 쓴 답글은 서버 목록에 끼워 넣지 않고 항상 맨 뒤에 둠
+ * - 앞 페이지만 불러온 상태여도 바로 보이고 (답글이 20개를 넘어도)
+ * - "답글 더 보기"로 불러온 답글은 항상 그 위에 들어가 순서가 섞이지 않음
+ * - 마지막 페이지까지 불러와 서버 목록에 나오면 그 자리에서 한 번만 보임
+ */
+export function withRecentReplies(loaded: PostComment[], recent: PostComment[]): PostComment[] {
+  const ids = new Set(loaded.map((c) => c.id));
+  return [...loaded, ...recent.filter((c) => !ids.has(c.id))];
+}
