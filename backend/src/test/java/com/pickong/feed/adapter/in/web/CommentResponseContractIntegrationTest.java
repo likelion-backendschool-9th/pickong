@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
@@ -58,14 +59,14 @@ class CommentResponseContractIntegrationTest {
         long byFirst = insertComment(first, "첫째 댓글", null);
         long bySecond = insertComment(second, "둘째 댓글", null);
 
-        String body = getBody(as(second, get("/api/v1/feeds/" + feed + "/comments").param("limit", "10")));
+        String body = getBody(as(second, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "10")));
 
         assertThat(authorUsername(body, byFirst)).isEqualTo(usernameOf(first));
         assertThat(authorUsername(body, bySecond)).isEqualTo(usernameOf(second));
         List<String> nicknames = JsonPath.read(body, "$.comments[?(@.id == '" + byFirst + "')].author.nickname");
         assertThat(nicknames).containsExactly("첫째");
         List<String> postIds = JsonPath.read(body, "$.comments[*].postId");
-        assertThat(postIds).containsOnly(String.valueOf(feed));
+        assertThat(postIds).containsOnly(FeedTestIds.publicId(jdbc, feed));
         assertThat(body).doesNotContain("\"userId\"");
     }
 
@@ -75,12 +76,12 @@ class CommentResponseContractIntegrationTest {
         long parent = insertComment(first, "부모", null);
         long reply = insertComment(second, "답글", parent);
 
-        String replies = getBody(as(first, get("/api/v1/feeds/" + feed + "/comments/" + parent + "/replies").param("limit", "10")));
+        String replies = getBody(as(first, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + parent + "/replies").param("limit", "10")));
         assertThat(authorUsername(replies, reply)).isEqualTo(usernameOf(second));
         List<String> parentIds = JsonPath.read(replies, "$.comments[*].parentId");
         assertThat(parentIds).containsExactly(String.valueOf(parent));
 
-        String created = mvc.perform(as(second, post("/api/v1/feeds/" + feed + "/comments")
+        String created = mvc.perform(as(second, post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\": \"새 댓글\"}")))
                 .andExpect(status().isCreated())

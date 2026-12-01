@@ -66,8 +66,8 @@ export const postRoutes: Route[] = [
       const feeds = all.slice(startIdx, startIdx + limit);
       const nextIdx = startIdx + limit;
       const hasNext = nextIdx < all.length;
-      // nextCursor는 다음 페이지 시작 인덱스. 더 이상 없으면 null
-      return { feeds, nextCursor: hasNext ? nextIdx : null, hasNext };
+      // nextCursor는 다음 페이지 시작 인덱스. 백엔드처럼 문자열로 보냄(#200). 더 이상 없으면 null
+      return { feeds, nextCursor: hasNext ? String(nextIdx) : null, hasNext };
     },
   },
   {

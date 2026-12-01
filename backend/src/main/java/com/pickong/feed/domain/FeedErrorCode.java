@@ -12,6 +12,7 @@ public enum FeedErrorCode implements ErrorCode {
     FEED_MODERATION_REASON_TOO_LONG(400, "사유는 200자까지 쓸 수 있어요."),
     FEED_STATE_CONFLICT(409, "게시물 상태가 변경되었어요. 다시 확인해 주세요."),
     INVALID_TAB(400, "tab은 recommended 또는 following만 허용됩니다"),
+    INVALID_CURSOR(400, "cursor 형식이 올바르지 않습니다. 이전 응답의 nextCursor를 그대로 보내 주세요"),
     INVALID_COMMENT_SORT(400, "sort는 oldest 또는 newest만 허용됩니다"),
     // 같은 사진 id를 한 게시물에 두 번 보냄
     FEED_PHOTO_DUPLICATED(400, "같은 사진을 두 번 올릴 수 없어요."),

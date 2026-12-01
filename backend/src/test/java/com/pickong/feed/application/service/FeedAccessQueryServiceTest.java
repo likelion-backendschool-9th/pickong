@@ -75,6 +75,45 @@ class FeedAccessQueryServiceTest {
         assertThat(service.isReadableBy(1L, 3L)).isFalse();
     }
 
+    // 공개 id → 내부 id (#200, #302 리뷰)
+    private static final String PUBLIC_ID = "970e98b3-05c6-4058-91ce-382599a5bd09";
+
+    @Test
+    void 공개_id로_내부_id를_찾음() {
+        given(feedRepository.findIdByPublicId(java.util.UUID.fromString(PUBLIC_ID))).willReturn(java.util.Optional.of(42L));
+
+        assertThat(service.findIdOf(PUBLIC_ID)).contains(42L);
+        assertThat(service.idOf(PUBLIC_ID)).isEqualTo(42L);
+    }
+
+    @Test
+    void 없는_게시물이면_findIdOf는_빈_값_idOf는_404() {
+        given(feedRepository.findIdByPublicId(java.util.UUID.fromString(PUBLIC_ID))).willReturn(java.util.Optional.empty());
+
+        assertThat(service.findIdOf(PUBLIC_ID)).isEmpty();
+        assertThatThrownBy(() -> service.idOf(PUBLIC_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(FeedErrorCode.FEED_NOT_FOUND);
+    }
+
+    @Test
+    void UUID_형식이_아니면_저장소를_부르지_않고_빈_값() {
+        assertThat(service.findIdOf("1480")).isEmpty();
+        assertThat(service.findIdOf("not-a-uuid")).isEmpty();
+        assertThat(service.findIdOf(null)).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(feedRepository);
+    }
+
+    @Test
+    void 저장소_오류는_빈_값으로_가리지_않고_그대로_던짐() {
+        given(feedRepository.findIdByPublicId(java.util.UUID.fromString(PUBLIC_ID)))
+                .willThrow(new org.springframework.dao.DataAccessResourceFailureException("DB 연결 끊김"));
+
+        assertThatThrownBy(() -> service.findIdOf(PUBLIC_ID))
+                .isInstanceOf(org.springframework.dao.DataAccessResourceFailureException.class);
+    }
+
     private static Feed feed(Visibility visibility) {
         return Feed.builder().id(1L).userId(3L).visibility(visibility).build();
     }

@@ -18,9 +18,10 @@ public class FeedPlaceGroup {
     private final double lng;
     private final String category;
     private final String sourceType;
-    private final List<Long> feedIds;
+    // 게시물 공개 id 목록 (최신순, #200)
+    private final List<String> feedIds;
 
-    public FeedPlaceGroup(FeedPlaceSummary first, List<Long> feedIds) {
+    public FeedPlaceGroup(FeedPlaceSummary first, List<String> feedIds) {
         this.placePublicId = first.getPlacePublicId();
         this.placeName = first.getPlaceName();
         this.placeAddress = first.getPlaceAddress();

@@ -172,11 +172,13 @@ public class MessageService implements MessageUseCase {
                     .orElseThrow(() -> new BusinessException(ConversationErrorCode.PLACE_NOT_FOUND)));
         }
         if (command.postId() != null) {
-            // 보내는 사람이 볼 수 있는 게시물만. 판단은 feed의 상세 조회와 같은 기준(Feed.ensureReadable)
-            if (!feeds.isReadableBy(command.postId(), command.senderId())) {
+            // 1. 공개 id → 내부 id (#200) → 2. 보내는 사람이 볼 수 있는 게시물만. 판단은 feed의 상세 조회와 같은 기준(Feed.ensureReadable)
+            //    없는 게시물과 볼 수 없는 게시물은 같은 POST_NOT_FOUND
+            long feedId = postIdOf(command.postId());
+            if (!feeds.isReadableBy(feedId, command.senderId())) {
                 throw new BusinessException(ConversationErrorCode.POST_NOT_FOUND);
             }
-            return MessageAttachment.post(command.postId());
+            return MessageAttachment.post(feedId);
         }
         return null;
     }
@@ -210,5 +212,14 @@ public class MessageService implements MessageUseCase {
     private SentMessage loadSent(long messageId) {
         return queries.findSentMessage(messageId)
                 .orElseThrow(() -> new IllegalStateException("방금 저장한 메시지를 읽지 못했습니다: " + messageId));
+    }
+
+    /**
+     * 게시물 공개 id → 내부 id. 없으면 채팅의 POST_NOT_FOUND (#200)
+     * findIdOf는 "없는 게시물"만 빈 값으로 주고 그 밖의 오류는 그대로 던져서, 다른 오류가 POST_NOT_FOUND로 가려지지 않음 (#302 리뷰)
+     */
+    private long postIdOf(java.util.UUID publicId) {
+        return feeds.findIdOf(publicId.toString())
+                .orElseThrow(() -> new BusinessException(ConversationErrorCode.POST_NOT_FOUND));
     }
 }

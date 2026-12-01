@@ -10,10 +10,11 @@ import java.util.List;
 public class FeedPage {
 
     private final List<Feed> feeds;
-    private final Long nextCursor;
+    // 다음 페이지 위치. 더 없으면 null (#200)
+    private final FeedCursor nextCursor;
     private final boolean hasNext;
 
-    public FeedPage(List<Feed> feeds, Long nextCursor, boolean hasNext) {
+    public FeedPage(List<Feed> feeds, FeedCursor nextCursor, boolean hasNext) {
         this.feeds = feeds;
         this.nextCursor = nextCursor;
         this.hasNext = hasNext;

@@ -79,7 +79,7 @@ class FeedControllerParamValidationTest {
         // 단건 조회는 비로그인 허용이지만 Spring Security 패턴 매칭 이슈로 테스트에서는 auth 추가
         mockMvc.perform(get("/feeds/-1")
                         .with(authentication(AUTH)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test

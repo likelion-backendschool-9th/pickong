@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
 import com.pickong.moderation.domain.vo.ReportTargetType;
@@ -64,9 +65,9 @@ class ReportControllerIntegrationTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"targetType":"POST","targetId":%d,"reason":"SPAM","detail":"광고",
+                                {"targetType":"POST","targetId":"%s","reason":"SPAM","detail":"광고",
                                  "text":"조작된 본문","reportedUserId":1}
-                                """.formatted(feed)))
+                                """.formatted(FeedTestIds.publicId(jdbc, feed))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.targetType").value("POST"))
                 .andExpect(jsonPath("$.status").value("PENDING"))
@@ -91,22 +92,22 @@ class ReportControllerIntegrationTest {
         agree(author);
         long feed = insertFeed(author, "report-api-내 글");
 
-        mvc.perform(report(author, "{\"targetType\":\"POST\",\"targetId\":9876543210,\"reason\":\"SPAM\"}"))
+        mvc.perform(report(author, "{\"targetType\":\"POST\",\"targetId\":\"" + java.util.UUID.randomUUID() + "\",\"reason\":\"SPAM\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("REPORT_TARGET_NOT_FOUND"));
-        mvc.perform(report(author, "{\"targetType\":\"POST\",\"targetId\":" + feed + ",\"reason\":\"ABUSE\"}"))
+        mvc.perform(report(author, "{\"targetType\":\"POST\",\"targetId\":\"" + FeedTestIds.publicId(jdbc, feed) + "\",\"reason\":\"ABUSE\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("SELF_REPORT"));
-        mvc.perform(report(author, "{\"targetType\":\"POST\",\"targetId\":" + feed + ",\"reason\":\"ETC\",\"detail\":\"  \"}"))
+        mvc.perform(report(author, "{\"targetType\":\"POST\",\"targetId\":\"" + FeedTestIds.publicId(jdbc, feed) + "\",\"reason\":\"ETC\",\"detail\":\"  \"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("REPORT_DETAIL_REQUIRED"));
 
         long reporter = insertUser();
         agree(reporter);
         long publicFeed = insertFeed(author, "report-api-공개");
-        mvc.perform(report(reporter, "{\"targetType\":\"FEED\",\"targetId\":" + publicFeed + ",\"reason\":\"SPAM\"}"))
+        mvc.perform(report(reporter, "{\"targetType\":\"FEED\",\"targetId\":\"" + FeedTestIds.publicId(jdbc, publicFeed) + "\",\"reason\":\"SPAM\"}"))
                 .andExpect(status().isCreated());
-        mvc.perform(report(reporter, "{\"targetType\":\"POST\",\"targetId\":" + publicFeed + ",\"reason\":\"COPYRIGHT\"}"))
+        mvc.perform(report(reporter, "{\"targetType\":\"POST\",\"targetId\":\"" + FeedTestIds.publicId(jdbc, publicFeed) + "\",\"reason\":\"COPYRIGHT\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DUPLICATE_REPORT"));
         Integer count = jdbc.queryForObject("SELECT count(*) FROM reports WHERE target_id = ?", Integer.class, publicFeed);

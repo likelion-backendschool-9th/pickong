@@ -1,5 +1,7 @@
 package com.pickong.feed.application.service;
 
+import java.util.Optional;
+import java.util.UUID;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.feed.application.port.out.FeedRepository;
@@ -40,5 +42,25 @@ public class FeedAccessQueryService implements FeedAccessQueryUseCase {
             }
             throw exception;
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Long idOf(String publicId) {
+        // 형식이 틀리거나 없는 게시물은 같은 404
+        return findIdOf(publicId).orElseThrow(() -> new BusinessException(FeedErrorCode.FEED_NOT_FOUND));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Long> findIdOf(String publicId) {
+        // 1. UUID 형식 확인 → 2. 공개 id로 내부 id 찾기. 둘 다 실패하면 빈 값
+        UUID id;
+        try {
+            id = UUID.fromString(publicId);
+        } catch (IllegalArgumentException | NullPointerException e) {
+            return Optional.empty();
+        }
+        return feedRepository.findIdByPublicId(id);
     }
 }

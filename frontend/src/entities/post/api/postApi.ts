@@ -46,10 +46,10 @@ async function mapWithLimit<T, R>(items: T[], limit: number, task: (item: T) => 
 }
 
 export const postApi = {
-  feed: async (tab: FeedTab, cursor?: number, region?: string) => {
-    // limit은 백엔드 필수 파라미터 (1~50), cursor는 이전 페이지의 nextCursor (숫자)
+  feed: async (tab: FeedTab, cursor?: string, region?: string) => {
+    // limit은 백엔드 필수 파라미터 (1~50), cursor는 이전 페이지의 nextCursor 문자열 그대로 (#200)
     const query: Record<string, string> = { tab, limit: "10" };
-    if (cursor != null) query.cursor = String(cursor);
+    if (cursor != null) query.cursor = cursor;
     if (region) query.region = region;
     const page = await http.get<FeedPageDto>("/feeds", { query });
     return { items: page.feeds.map(toPost), nextCursor: page.nextCursor };
@@ -58,9 +58,9 @@ export const postApi = {
     (await http.get<FeedPlaceDto[]>("/feeds/places", { query: region ? { tab, region } : { tab } })).map(toFeedPlace),
   get: async (id: string) => toPost(await http.get<PostDto>(`/feeds/${id}`)),
   /** 프로필 게시물 탭 · 방문 기록 (커서 페이지, 무한 스크롤). 피드 목록과 같은 { items, nextCursor } 모양 */
-  byUser: async (username: string, cursor?: number) => {
+  byUser: async (username: string, cursor?: string) => {
     const query: Record<string, string> = { limit: "30" };
-    if (cursor != null) query.cursor = String(cursor);
+    if (cursor != null) query.cursor = cursor;
     const page = await http.get<FeedPageDto>(`/users/${username}/feeds`, { query });
     return { items: page.feeds.map(toPost), nextCursor: page.nextCursor };
   },
