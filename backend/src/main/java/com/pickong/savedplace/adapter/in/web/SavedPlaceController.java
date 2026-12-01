@@ -3,27 +3,34 @@ package com.pickong.savedplace.adapter.in.web;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
+import com.pickong.savedplace.adapter.in.web.request.AddSavedPlacePhotoRequest;
 import com.pickong.savedplace.adapter.in.web.request.DeleteSavedPlacesRequest;
 import com.pickong.savedplace.adapter.in.web.request.SaveSavedPlacesRequest;
 import com.pickong.savedplace.adapter.in.web.request.UpdateSavedPlacesRequest;
 import com.pickong.savedplace.adapter.in.web.response.SaveSavedPlacesResponse;
+import com.pickong.savedplace.adapter.in.web.response.SavedPlacePhotoResponse;
 import com.pickong.savedplace.adapter.in.web.response.SavedPlaceResponse;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesCommand;
 import com.pickong.savedplace.application.dto.UpdateSavedPlacesCommand;
 import com.pickong.savedplace.application.port.in.SavedPlaceCommandUseCase;
+import com.pickong.savedplace.application.port.in.SavedPlacePhotoUseCase;
 import com.pickong.savedplace.application.port.in.SavedPlaceQueryUseCase;
 import com.pickong.savedplace.domain.SavedPlaceErrorCode;
 import com.pickong.savedplace.domain.vo.VisitStatus;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -36,10 +43,13 @@ public class SavedPlaceController {
 
     private final SavedPlaceQueryUseCase savedPlaces;
     private final SavedPlaceCommandUseCase commands;
+    private final SavedPlacePhotoUseCase photos;
 
-    public SavedPlaceController(SavedPlaceQueryUseCase savedPlaces, SavedPlaceCommandUseCase commands) {
+    public SavedPlaceController(SavedPlaceQueryUseCase savedPlaces, SavedPlaceCommandUseCase commands,
+                                SavedPlacePhotoUseCase photos) {
         this.savedPlaces = savedPlaces;
         this.commands = commands;
+        this.photos = photos;
     }
 
     /** GET /api/v1/saved-places — 내 저장 장소 전체 (최근 저장순) */
@@ -86,6 +96,33 @@ public class SavedPlaceController {
                                        @RequestBody(required = false) DeleteSavedPlacesRequest request) {
         commands.delete(user.userId(), savedPlaceIds(request == null ? null : request.ids()));
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * POST /api/v1/saved-places/{savedPlaceId}/photos — 내 저장 장소에 사진을 붙이고 201로 붙인 사진을 돌려줍니다 (#292).
+     * 본문 {@code {"mediaId":123}}. SYSTEM 장소도 기본 사진과 별개로 내 사진을 둘 수 있습니다. 지금은 장소당 1장입니다.
+     * <ul>
+     *   <li>400 INVALID_INPUT — mediaId가 없거나 양수가 아님</li>
+     *   <li>404 SAVED_PLACE_NOT_FOUND — 없거나 남의 저장 장소</li>
+     *   <li>404 MEDIA_NOT_FOUND · 400 MEDIA_NOT_UPLOADED · 400 MEDIA_PURPOSE_MISMATCH · 409 MEDIA_UPLOAD_FAILED — 사진 확인</li>
+     *   <li>409 SAVED_PLACE_PHOTO_LIMIT — 이미 사진이 있음 (먼저 지운 뒤 다시 올림)</li>
+     *   <li>409 PHOTO_ALREADY_ATTACHED — 이미 다른 저장 장소에 붙은 사진</li>
+     * </ul>
+     */
+    @PostMapping("/{savedPlaceId}/photos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SavedPlacePhotoResponse addPhoto(@CurrentUser LoginUser user, @PathVariable String savedPlaceId,
+                                            @Valid @RequestBody AddSavedPlacePhotoRequest request) {
+        return SavedPlacePhotoResponse.from(photos.addPhoto(user.userId(), savedPlaceId(savedPlaceId), request.mediaId()));
+    }
+
+    /** 저장 장소 id. 숫자가 아니면 본인 것이 될 수 없으므로 없는 저장 장소와 같은 404입니다. */
+    private static long savedPlaceId(String value) {
+        String id = value == null ? "" : value.strip();
+        if (!id.matches("\\d{1,18}")) {
+            throw new BusinessException(SavedPlaceErrorCode.SAVED_PLACE_NOT_FOUND);
+        }
+        return Long.parseLong(id);
     }
 
     /**
