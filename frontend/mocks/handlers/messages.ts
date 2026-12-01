@@ -1,4 +1,4 @@
-import { canView, db, findPlace, findUser, findUserByName, ME_ID, nextId, placeDto } from "../db.ts";
+import { canView, db, findPlace, findUser, findUserByName, hasBlocked, ME_ID, nextId, placeDto } from "../db.ts";
 import type { ConversationRow, MessageRow, SystemEventRow } from "../fixtures/types.ts";
 import { HttpError, notFound, RawResponse, redirect, type Route } from "../router.ts";
 import { ensureMessagePhoto, privatePhotoPath } from "./media.ts";
@@ -100,6 +100,7 @@ function conversationDto(c: ConversationRow) {
       return { userId: id, lastReadMessageId: lastRead?.id ?? null };
     }),
     muted: (c.mutedBy ?? []).includes(ME_ID),
+    blockedByMe: !group && hasBlocked(ME_ID, c.memberIds.find((id) => id !== ME_ID)!),
     createdAt: c.createdAt,
     updatedAt: last?.createdAt ?? (readAt || c.createdAt),
   };
@@ -141,6 +142,14 @@ function resolveUsernames(raw: unknown): string[] {
     if (user.id !== ME_ID && !ids.includes(user.id)) ids.push(user.id);
   }
   return ids;
+}
+
+/** 그룹 만들기 · 초대: 나와 차단 사이면 내가 차단 409, 나를 차단 404 (다른 참여자끼리의 차단은 보지 않음, #256) */
+function ensureReachable(ids: string[]) {
+  for (const id of ids) {
+    if (hasBlocked(ME_ID, id)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
+    if (hasBlocked(id, ME_ID)) throw new HttpError(404, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다");
+  }
 }
 
 type SendAttachment = { type: "IMAGE"; mediaId: number } | { type: "PLACE"; placeId: string } | { type: "POST"; postId: string };
@@ -188,6 +197,12 @@ export function sendMessage(body: { conversationId?: unknown; clientMessageId?: 
     const m = db.messages.find((x) => x.id === existing)!;
     if (m.conversationId !== c.id) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
     return { message: m, created: false };
+  }
+  // 1:1은 차단 사이면 보내지 못함: 내가 차단 409, 상대가 나를 차단 403 (그룹은 막지 않음, #256)
+  if (c.type === "DIRECT") {
+    const partnerId = c.memberIds.find((id) => id !== ME_ID)!;
+    if (hasBlocked(ME_ID, partnerId)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
+    if (hasBlocked(partnerId, ME_ID)) throw new HttpError(403, "MESSAGE_NOT_ALLOWED", "메시지를 보낼 수 없어요.");
   }
   // 다시 보내기는 위에서 끝나므로 여기 오는 첨부는 처음 보내는 것
   if (attachment?.type === "IMAGE") {
@@ -299,6 +314,9 @@ export const messageRoutes: Route[] = [
       if (partner.id === ME_ID) throw new HttpError(400, "SELF_CONVERSATION_NOT_ALLOWED", "나에게는 메시지를 보낼 수 없어요.");
       const existing = db.conversations.find((x) => x.type === "DIRECT" && x.memberIds.includes(ME_ID) && x.memberIds.includes(partner.id));
       if (existing) return conversationDto(existing);
+      // 차단 사이면 새로 만들지 않음: 내가 차단 409, 상대가 나를 차단하면 없는 회원처럼 404 (#256)
+      if (hasBlocked(ME_ID, partner.id)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
+      if (hasBlocked(partner.id, ME_ID)) notFound("사용자");
       const c: ConversationRow = { id: nextId("dm"), type: "DIRECT", memberIds: [ME_ID, partner.id], lastReadAt: {}, createdAt: new Date().toISOString() };
       db.conversations.push(c);
       return created(conversationDto(c));
@@ -311,6 +329,7 @@ export const messageRoutes: Route[] = [
     handler: ({ body }) => {
       const title = validTitle(body?.title);
       const invitees = resolveUsernames(body?.usernames);
+      ensureReachable(invitees);
       if (invitees.length + 1 < GROUP_MIN) throw new HttpError(400, "GROUP_TOO_SMALL", "그룹 채팅은 나를 포함해 3명 이상이어야 해요.");
       if (invitees.length + 1 > GROUP_MAX) throw groupFull();
       const c: ConversationRow = { id: nextId("g"), type: "GROUP", title, memberIds: [ME_ID, ...invitees], lastReadAt: {}, createdAt: new Date().toISOString() };
@@ -353,6 +372,7 @@ export const messageRoutes: Route[] = [
       const joining = resolveUsernames(body?.usernames).filter((id) => !c.memberIds.includes(id));
       if (joining.length === 0) return conversationDto(c);
       if (c.memberIds.length + joining.length > GROUP_MAX) throw groupFull();
+      ensureReachable(joining);
       c.memberIds.push(...joining);
       announce(c, { event: "INVITED", actor: person(ME_ID), targets: joining.map(person), title: null });
       return conversationDto(c);

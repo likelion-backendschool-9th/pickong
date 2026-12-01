@@ -4,6 +4,7 @@ import {
   db,
   findPlace,
   findUserByName,
+  hasBlocked,
   isFollowing,
   ME_ID,
   placeDto,
@@ -242,6 +243,30 @@ export const userRoutes: Route[] = [
       // 백엔드와 같은 계약: 팔로우하지 않았으면 404, 성공 204 본문 없음
       if (!isFollowing(ME_ID, user.id)) throw new HttpError(404, "FOLLOW_NOT_FOUND", "팔로우 관계를 찾을 수 없습니다");
       db.follows = db.follows.filter(([a, b]) => !(a === ME_ID && b === user.id));
+      return undefined;
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/users/:username/block",
+    handler: ({ params }) => {
+      const user = userOr404(params.username);
+      // 백엔드와 같은 계약: 자기 자신 400, 이미 차단 409, 성공 201 본문 없음. 서로의 팔로우도 끊김
+      if (user.id === ME_ID) throw new HttpError(400, "CANNOT_BLOCK_SELF", "자기 자신은 차단할 수 없습니다");
+      if (hasBlocked(ME_ID, user.id)) throw new HttpError(409, "ALREADY_BLOCKED", "이미 차단된 회원입니다");
+      db.blocks.push([ME_ID, user.id]);
+      db.follows = db.follows.filter(([a, b]) => !((a === ME_ID && b === user.id) || (a === user.id && b === ME_ID)));
+      return new RawResponse(201, {});
+    },
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/users/:username/block",
+    handler: ({ params }) => {
+      const user = userOr404(params.username);
+      // 백엔드와 같은 계약: 차단하지 않았으면 404, 성공 204 본문 없음
+      if (!hasBlocked(ME_ID, user.id)) throw new HttpError(404, "BLOCK_NOT_FOUND", "차단 관계를 찾을 수 없습니다");
+      db.blocks = db.blocks.filter(([a, b]) => !(a === ME_ID && b === user.id));
       return undefined;
     },
   },

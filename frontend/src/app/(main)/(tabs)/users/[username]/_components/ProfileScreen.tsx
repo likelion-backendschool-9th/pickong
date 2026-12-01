@@ -17,6 +17,7 @@ import { Chip, Tabs } from "@/shared/ui/controls";
 import { Avatar, Badge, EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { PageHeader, TopBar } from "@/shared/ui/layout";
 import { SideSheet } from "@/shared/ui/SideSheet";
+import { useToast } from "@/shared/ui/Toast";
 import { useLoadMore } from "@/shared/lib/useLoadMore";
 import { SettingsMenu } from "../../../../_components/SettingsMenu";
 import {
@@ -47,6 +48,7 @@ export function ProfileScreen({ username }: { username: string }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const startConversation = useStartConversation();
+  const toast = useToast();
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
@@ -142,7 +144,11 @@ export function ProfileScreen({ username }: { username: string }) {
                 size="md"
                 disabled={startConversation.isPending}
                 onClick={() =>
-                  startConversation.mutate(user.username, { onSuccess: (c) => router.push(routes.conversation(c.id)) })
+                  startConversation.mutate(user.username, {
+                    onSuccess: (c) => router.push(routes.conversation(c.id)),
+                    // 차단한 회원(409 '차단을 해제한 뒤 다시 시도해 주세요') 등 서버 문구를 그대로 보여 줌 (#256)
+                    onError: (err) => toast({ message: errorMessage(err) }),
+                  })
                 }
               >
                 메시지

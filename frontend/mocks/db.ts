@@ -24,6 +24,8 @@ const clone = <T>(value: T): T => structuredClone(value);
 export const db = {
   users: clone(users),
   follows: clone(follows),
+  /** 차단 [차단한 사람, 차단당한 사람]. 백엔드 user_blocks */
+  blocks: [] as [string, string][],
   // 게시물 · 저장 장소가 참조하는 예시 장소 뒤에 실제 상가 정보를 붙입니다.
   places: [...clone(places), ...storePlaces],
   posts: clone(posts),
@@ -52,6 +54,8 @@ export const nextId = (prefix: string) => `${prefix}-${++seq}`;
 export const findUser = (id: string) => db.users.find((u) => u.id === id);
 export const findUserByName = (username: string) => db.users.find((u) => u.username === username);
 export const findPlace = (id: string) => db.places.find((p) => p.id === id);
+
+export const hasBlocked = (blocker: string, blocked: string) => db.blocks.some(([a, b]) => a === blocker && b === blocked);
 
 export const isFollowing = (follower: string, following: string) =>
   db.follows.some(([a, b]) => a === follower && b === following);

@@ -92,6 +92,11 @@ export interface Conversation {
   readPositions: ReadPosition[];
   /** 내 알림 끄기 (알림 기능 전이라 값만 저장) */
   muted: boolean;
+  /**
+   * 1:1 상대를 내가 차단했는지. true면 입력창 대신 차단 해제 안내를 보여 줍니다 (내역은 그대로 보임).
+   * 그룹과, 상대가 나를 차단한 경우는 false (차단당한 사실은 알리지 않고, 보내면 '메시지를 보낼 수 없어요')
+   */
+  blockedByMe: boolean;
   createdAt: string;
   updatedAt: string;
 }
