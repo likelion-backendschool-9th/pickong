@@ -8,7 +8,7 @@ import { CollectionCard, useUserCollections } from "@/entities/collection";
 import { useStartConversation } from "@/entities/conversation";
 import { PostGrid, PostPlaceRow, useUserPosts } from "@/entities/post";
 import { useUser, type User } from "@/entities/user";
-import { BlockUserSheet, UnblockButton, useUnblockUser } from "@/features/block-user";
+import { BlockUserSheet, UnblockButton, UnblockUserSheet } from "@/features/block-user";
 import { FollowButton } from "@/features/follow-user";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -327,13 +327,12 @@ function PageSearching({ loadMoreRef }: { loadMoreRef: RefCallback<HTMLDivElemen
 }
 
 /**
- * 다른 회원 프로필의 ⋯ 메뉴 (#256): 차단하기(확인 창) · 차단한 회원이면 차단 해제.
+ * 다른 회원 프로필의 ⋯ 메뉴 (#256): 차단하기 · 차단한 회원이면 차단 해제. 둘 다 확인 창을 거칩니다.
  * 신고 같은 항목이 생기면 여기에 더합니다.
  */
 function ProfileMoreMenu({ user }: { user: User }) {
   const [blockOpen, setBlockOpen] = useState(false);
-  const unblock = useUnblockUser(user.username);
-  const toast = useToast();
+  const [unblockOpen, setUnblockOpen] = useState(false);
   return (
     <>
       <ActionMenu
@@ -341,18 +340,12 @@ function ProfileMoreMenu({ user }: { user: User }) {
         className="mr-1"
         items={[
           user.isBlocked
-            ? {
-                label: "차단 해제",
-                onSelect: () =>
-                  unblock.mutate(undefined, {
-                    onSuccess: () => toast({ message: `${user.username}님 차단을 해제했어요` }),
-                    onError: (err) => toast({ message: errorMessage(err) }),
-                  }),
-              }
+            ? { label: "차단 해제", onSelect: () => setUnblockOpen(true) }
             : { label: "차단하기", danger: true, onSelect: () => setBlockOpen(true) },
         ]}
       />
       <BlockUserSheet username={user.username} open={blockOpen} onClose={() => setBlockOpen(false)} />
+      <UnblockUserSheet username={user.username} open={unblockOpen} onClose={() => setUnblockOpen(false)} />
     </>
   );
 }
