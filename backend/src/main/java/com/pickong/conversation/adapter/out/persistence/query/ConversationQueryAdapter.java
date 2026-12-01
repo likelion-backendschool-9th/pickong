@@ -104,7 +104,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
      * 첫 줄은 화면에 한 줄만 보여 주므로 본문의 첫 줄을 100자까지만 (본문 전체를 메시지마다 싣지 않음)
      */
     private static final String POST_COLUMNS = """
-            %1$s.id AS f_id, %2$s.public_id AS fa_public_id, %2$s.username AS fa_username, %2$s.display_name AS fa_name,
+            %1$s.id AS f_id, %1$s.public_id::text AS f_public_id, %2$s.public_id AS fa_public_id, %2$s.username AS fa_username, %2$s.display_name AS fa_name,
                    %2$s.profile_image_url AS fa_image, %3$s.readable AS f_readable, %3$s.blocked AS f_blocked,
                    CASE WHEN %3$s.readable THEN LEFT(split_part(COALESCE(%1$s.content, ''), chr(10), 1), 100) END AS f_excerpt,
                    CASE WHEN %3$s.readable THEN (SELECT mf.url FROM feed_photos fp JOIN media_files mf ON mf.id = fp.media_file_id
@@ -394,14 +394,14 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             return null;
         }
         if (rs.getBoolean("f_blocked")) {
-            return SharedPost.blocked(feedId);
+            return SharedPost.blocked(feedId, rs.getString("f_public_id"));
         }
         ConversationPartner author = new ConversationPartner(rs.getObject("fa_public_id", UUID.class),
                 rs.getString("fa_username"), rs.getString("fa_name"), rs.getString("fa_image"));
         SharedPost.Preview preview = rs.getBoolean("f_readable")
                 ? new SharedPost.Preview(rs.getString("f_image"), rs.getString("f_excerpt"))
                 : null;
-        return new SharedPost(feedId, author, preview);
+        return new SharedPost(feedId, rs.getString("f_public_id"), author, preview);
     }
 
     /** p_ 별칭 컬럼의 장소 카드. 장소 첨부가 아니거나 보여 줄 수 없는 장소(지움 · 비공개)면 null */

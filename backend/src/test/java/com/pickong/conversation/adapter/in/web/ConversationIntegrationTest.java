@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
@@ -401,7 +402,7 @@ class ConversationIntegrationTest {
                 .andExpect(jsonPath("$.items[0].attachment.type").value("POST"))
                 .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
                 .andExpect(jsonPath("$.items[0].attachment.author.nickname").value("작성자"))
-                .andExpect(jsonPath("$.items[0].attachment.post.id").value(String.valueOf(feed)))
+                .andExpect(jsonPath("$.items[0].attachment.post.id").value(FeedTestIds.publicId(jdbc, feed)))
                 .andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("팔로워에게만 보이는 글"))
                 .andExpect(jsonPath("$.items[0].attachment.post.imageUrl").value(nullValue()));
         messages(me, id, "")
@@ -409,12 +410,12 @@ class ConversationIntegrationTest {
                 .andExpect(jsonPath("$.items[0].attachment.author.username").value(authorName))
                 .andExpect(jsonPath("$.items[0].attachment.post").value(nullValue()));
         detail(me, id).andExpect(jsonPath("$.lastMessage.attachment.post").value(nullValue()));
-        detail(jimin, id).andExpect(jsonPath("$.lastMessage.attachment.post.id").value(String.valueOf(feed)));
+        detail(jimin, id).andExpect(jsonPath("$.lastMessage.attachment.post.id").value(FeedTestIds.publicId(jdbc, feed)));
 
         // 나도 작성자를 팔로우하면 카드가 보임 (보낼 때 정하지 않고 볼 때마다 판단)
         jdbc.update("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", me, author);
-        messages(me, id, "").andExpect(jsonPath("$.items[0].attachment.post.id").value(String.valueOf(feed)));
-        list(me).andExpect(jsonPath("$[0].lastMessage.attachment.post.id").value(String.valueOf(feed)));
+        messages(me, id, "").andExpect(jsonPath("$.items[0].attachment.post.id").value(FeedTestIds.publicId(jdbc, feed)));
+        list(me).andExpect(jsonPath("$[0].lastMessage.attachment.post.id").value(FeedTestIds.publicId(jdbc, feed)));
 
         // 지우면(soft delete) 모두 작성자만
         jdbc.update("UPDATE feeds SET deleted_at = now() WHERE id = ?", feed);

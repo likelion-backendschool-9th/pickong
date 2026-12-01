@@ -9,10 +9,10 @@ import java.util.stream.Stream;
  * @param clientMessageId 프론트가 메시지마다 만드는 UUID. 다시 보낼 때도 같은 값
  * @param imageMediaId    붙일 채팅 사진(media_files.id, 업로드 확인까지 끝난 MESSAGE 용도). 없으면 null
  * @param placeId         붙일 장소의 공개 id(places.public_id). 없으면 null
- * @param postId          붙일 게시물 id(feeds.id, 게시물 API가 쓰는 id와 같음). 없으면 null
+ * @param postId          붙일 게시물의 공개 id(feeds.public_id, 게시물 API가 쓰는 id와 같음, #200). 없으면 null
  */
 public record SendMessageCommand(long senderId, long conversationId, UUID clientMessageId, String text, Long imageMediaId,
-                                 UUID placeId, Long postId) {
+                                 UUID placeId, UUID postId) {
 
     public SendMessageCommand {
         if (Stream.of(imageMediaId, placeId, postId).filter(v -> v != null).count() > 1) {
@@ -38,7 +38,7 @@ public record SendMessageCommand(long senderId, long conversationId, UUID client
 
     /** 게시물 공유 메시지 */
     public static SendMessageCommand withPost(long senderId, long conversationId, UUID clientMessageId, String text,
-                                              long postId) {
+                                              UUID postId) {
         return new SendMessageCommand(senderId, conversationId, clientMessageId, text, null, null, postId);
     }
 

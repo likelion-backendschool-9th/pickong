@@ -136,11 +136,13 @@ public class MessageService implements MessageUseCase {
                     .orElseThrow(() -> new BusinessException(ConversationErrorCode.PLACE_NOT_FOUND)));
         }
         if (command.postId() != null) {
-            // 보내는 사람이 볼 수 있는 게시물만. 판단은 feed의 상세 조회와 같은 기준(Feed.ensureReadable)
-            if (!feeds.isReadableBy(command.postId(), command.senderId())) {
+            // 1. 공개 id → 내부 id (#200) → 2. 보내는 사람이 볼 수 있는 게시물만. 판단은 feed의 상세 조회와 같은 기준(Feed.ensureReadable)
+            //    없는 게시물과 볼 수 없는 게시물은 같은 POST_NOT_FOUND
+            long feedId = postIdOf(command.postId());
+            if (!feeds.isReadableBy(feedId, command.senderId())) {
                 throw new BusinessException(ConversationErrorCode.POST_NOT_FOUND);
             }
-            return MessageAttachment.post(command.postId());
+            return MessageAttachment.post(feedId);
         }
         return null;
     }
@@ -174,5 +176,14 @@ public class MessageService implements MessageUseCase {
     private SentMessage loadSent(long messageId) {
         return queries.findSentMessage(messageId)
                 .orElseThrow(() -> new IllegalStateException("방금 저장한 메시지를 읽지 못했습니다: " + messageId));
+    }
+
+    /** 게시물 공개 id → 내부 id. 없으면 feed의 FEED_NOT_FOUND 대신 채팅의 POST_NOT_FOUND로 답함 (#200) */
+    private long postIdOf(java.util.UUID publicId) {
+        try {
+            return feeds.idOf(publicId.toString());
+        } catch (BusinessException e) {
+            throw new BusinessException(ConversationErrorCode.POST_NOT_FOUND);
+        }
     }
 }

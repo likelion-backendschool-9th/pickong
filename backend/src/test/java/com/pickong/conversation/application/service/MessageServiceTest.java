@@ -62,6 +62,8 @@ class MessageServiceTest {
     private final MessagePushPort push = mock(MessagePushPort.class);
     private final MediaAttachmentUseCase media = mock(MediaAttachmentUseCase.class);
     private final FeedAccessQueryUseCase feeds = mock(FeedAccessQueryUseCase.class);
+    // 게시물 77의 공개 id (#200)
+    private static final UUID POST_77 = UUID.fromString("00000000-0000-0000-0000-000000000077");
     private final MessageService service = new MessageService(conversations, messages, queries, push, media, feeds,
             Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
 
@@ -241,13 +243,14 @@ class MessageServiceTest {
     void sendPost() {
         direct(member(10, ME, null), member(11, PARTNER, null));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(feeds.idOf(POST_77.toString())).thenReturn(77L);
         when(feeds.isReadableBy(77L, ME)).thenReturn(true);
         when(messages.save(any())).thenReturn(900L);
         SentMessage sent = sentPost(900, 77);
         when(queries.findSentMessage(900)).thenReturn(Optional.of(sent));
         when(queries.findPostViewers(eq(77L), any())).thenReturn(new PostViewers(Set.of(ME), Set.of()));
 
-        service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "이거 봐", 77));
+        service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "이거 봐", POST_77));
 
         ArgumentCaptor<Message> saved = ArgumentCaptor.forClass(Message.class);
         verify(messages).save(saved.capture());
@@ -272,12 +275,13 @@ class MessageServiceTest {
                 .id(CONVERSATION).type(ConversationType.GROUP)
                 .members(List.of(member(10, ME, null), member(11, PARTNER, null), member(12, other, null))).build()));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(feeds.idOf(POST_77.toString())).thenReturn(77L);
         when(feeds.isReadableBy(77L, ME)).thenReturn(true);
         when(messages.save(any())).thenReturn(900L);
         when(queries.findSentMessage(900)).thenReturn(Optional.of(sentPost(900, 77)));
         when(queries.findPostViewers(eq(77L), any())).thenReturn(new PostViewers(Set.of(ME), Set.of(PARTNER)));
 
-        service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", 77));
+        service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", POST_77));
 
         ArgumentCaptor<SentMessage> pushed = ArgumentCaptor.forClass(SentMessage.class);
         verify(push).pushMessage(any(), pushed.capture());
@@ -293,9 +297,10 @@ class MessageServiceTest {
     void postNotReadable() {
         direct(member(10, ME, null), member(11, PARTNER, null));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(feeds.idOf(POST_77.toString())).thenReturn(77L);
         when(feeds.isReadableBy(77L, ME)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", 77)))
+        assertThatThrownBy(() -> service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", POST_77)))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ConversationErrorCode.POST_NOT_FOUND);
@@ -311,7 +316,7 @@ class MessageServiceTest {
         when(queries.findSentMessage(900)).thenReturn(Optional.of(sentPost(900, 77)));
         when(queries.findPostViewers(eq(77L), any())).thenReturn(PostViewers.NONE);
 
-        service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", 77));
+        service.send(SendMessageCommand.withPost(ME, CONVERSATION, CLIENT_ID, "", POST_77));
 
         verifyNoInteractions(feeds);
         verify(queries).findPostViewers(77L, Set.of(ME));
@@ -405,7 +410,7 @@ class MessageServiceTest {
 
     /** 보낸 사람 기준(볼 수 있음)의 게시물 메시지 */
     private static SentMessage sentPost(long id, long feedId) {
-        SharedPost post = new SharedPost(feedId, new ConversationPartner(UUID.randomUUID(), "author", null, null),
+        SharedPost post = new SharedPost(feedId, "post-" + feedId, new ConversationPartner(UUID.randomUUID(), "author", null, null),
                 new SharedPost.Preview(null, "게시물 본문"));
         MessageResult message = new MessageResult(id, CONVERSATION, new ConversationPartner(UUID.randomUUID(), "me", null, null),
                 true, MessageType.TEXT, "이거 봐", null, NOW, AttachmentType.POST, null, post);
