@@ -29,6 +29,10 @@ const BACKEND_PATHS = [
   "/api/v1/me/withdrawal",
   // 푸시 알림 설정. 화면의 '이벤트 · 혜택'은 위의 약관 동의(/me/agreements)로 바꿉니다
   "/api/v1/me/notification-settings",
+  // 저장 장소(내 지도 목록 · 저장 · 수정 · 삭제)와 저장 장소 사진 등록 · 삭제 (#292 · #293 · #301).
+  // 지도 · 장소 검색은 MEMBER_MAP_BACKEND=1이 아니면 mock이라, mock 장소(p-momo 등)를 저장하면 백엔드가 거절합니다(400 · 404).
+  "/api/v1/saved-places",
+  "/api/v1/saved-places/:path*",
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
   "/api/v1/admin/reports/:path*",

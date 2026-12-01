@@ -95,7 +95,8 @@ docker compose -f compose.yml -f compose.prod.yml build frontend
 
 - 화면은 항상 `/api/v1/*`로 요청하고, `next.config.ts`의 rewrites가 `API_BASE_URL`(기본 `http://localhost:4000`, mock)로 전달합니다.
 - **백엔드에 있는 API만 백엔드로 보내기:** `.env.local`에 `BACKEND_URL=http://localhost:8080`을 넣고 `npm run dev`로 실행합니다 (`.env.local.example` 참고).
-  - `next.config.ts`의 `BACKEND_PATHS`에 있는 회원 인증·약관 API, 프로필 상단 `/api/v1/users/:username`과 컬렉션 탭 `/api/v1/users/:username/collections`, `/api/v1/admin/users/**` · `/api/v1/admin/feeds/**` · `/api/v1/admin/reports/**`가 백엔드로 가고, 나머지는 mock으로 갑니다.
+  - `next.config.ts`의 `BACKEND_PATHS`에 있는 회원 인증·약관 API, 프로필 상단 `/api/v1/users/:username`과 컬렉션 탭 `/api/v1/users/:username/collections`, 저장 장소 `/api/v1/saved-places`와 저장 장소 사진 `/api/v1/saved-places/**`(#301), `/api/v1/admin/users/**` · `/api/v1/admin/feeds/**` · `/api/v1/admin/reports/**`가 백엔드로 가고, 나머지는 mock으로 갑니다.
+  - 저장 장소는 백엔드로 가지만 지도 · 장소 검색은 mock이라, mock 장소(`p-momo` 등)를 저장하면 백엔드가 400 · 404로 거절합니다. 실제 장소로 저장 · 사진까지 확인하려면 아래 `MEMBER_MAP_BACKEND=1`을 함께 씁니다.
   - 백엔드에 새 API가 생기면 `BACKEND_PATHS`에 경로를 추가합니다.
 - 재동의 화면(`/terms/consent`)을 mock으로 보려면 `MOCK_RECONSENT=PRIVACY,MARKETING npm run dev`처럼 실행합니다. 지정한 약관이 재동의가 필요한 다음 버전(예: 1.1 → 1.2)으로 바뀐 것으로 나옵니다. 서버의 403 차단은 mock이 흉내 내지 않으므로, 차단 · 이동까지 보려면 백엔드에 `requires_reconsent = true`인 새 버전 행을 넣고 확인합니다.
   - 백엔드 실행 방법은 [`../backend/README.md`](../backend/README.md)를 봅니다. 백엔드의 `FRONTEND_BASE_URL`은 `http://localhost:3000`(기본값)이어야 로그인 후 이 화면으로 돌아옵니다.
@@ -113,7 +114,7 @@ docker compose -f compose.yml -f compose.prod.yml build frontend
 
 지도 관리의 관리자 인증, `/api/v1/admin/places`와 미디어 발급·확인 API도 `BACKEND_URL`을 설정하면 Spring Boot로 전달됩니다. 실제 사진 업로드까지 사용하는 경우 [R2 PUT origin](#관리자-사진-r2-put-origin)을 설정하고 Next를 다시 시작합니다. 활성 SUPER_ADMIN과 OPERATOR에게 쓰기 UI를 열고 CS는 조회만 제공합니다. 로컬 Mock은 `BACKEND_URL` 없이 실행합니다. 기본 포트 4000을 바꾸면 Mock에는 `MOCK_PORT`, Next에는 해당 루프백 주소를 `API_BASE_URL`로 전달합니다.
 
-기본 회원 지도·검색·등록·저장은 Mock을 사용합니다. 격리 검증에서 `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 함께 설정하면 지도 GET·UUID 상세 GET과 `/saved-places`가 실제 백엔드로 전달됩니다. 중앙 `src/proxy.ts`가 메서드와 경로를 고르며 장소 POST·검색 경로는 기존 대상을 유지합니다. 격리 모드의 실제 저장에는 실제 UUID를 사용합니다. Mock 전용 장소·컬렉션 ID는 실제 저장 API에서 지원하지 않습니다. 회원 상세는 공통 응답과 한 화면을 사용하며 백엔드가 제공하지 않는 방문 기록과 개인 기능은 생략합니다.
+기본 회원 지도·검색·등록은 Mock을 사용합니다. 저장 장소(`/saved-places`, 사진 포함)는 `BACKEND_URL`만 설정하면 `BACKEND_PATHS`로 백엔드에 갑니다(#301). 격리 검증에서 `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 함께 설정하면 지도 GET·UUID 상세 GET도 실제 백엔드로 전달됩니다. 중앙 `src/proxy.ts`가 메서드와 경로를 고르며 장소 POST·검색 경로는 기존 대상을 유지합니다. 격리 모드의 실제 저장에는 실제 UUID를 사용합니다. Mock 전용 장소·컬렉션 ID는 실제 저장 API에서 지원하지 않습니다. 회원 상세는 공통 응답과 한 화면을 사용하며 백엔드가 제공하지 않는 방문 기록과 개인 기능은 생략합니다.
 
 #### 관리자 지도 브라우저 검증
 
