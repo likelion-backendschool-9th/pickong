@@ -30,7 +30,7 @@ class CreatorApplicationSchemaMigrationTest {
             DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
 
     private static final String BASE_VERSION = "42";
-    private static final String CREATOR_VERSION = "44";
+    private static final String CREATOR_VERSION = "46";
     private static final long MISSING_ID = Long.MAX_VALUE;
     private static final OffsetDateTime SUBMITTED_AT = OffsetDateTime.parse("2026-12-01T00:00:00Z");
     private static final OffsetDateTime REVIEWED_AT = SUBMITTED_AT.plusHours(1);
@@ -63,7 +63,7 @@ class CreatorApplicationSchemaMigrationTest {
                         "V39__recount_feed_count_without_private.sql",
                         "V40__create_message_hidden_users.sql",
                         "V42__add_feed_list_cursor_indexes.sql",
-                        "V44__create_creator_application_tables.sql");
+                        "V46__create_creator_application_tables.sql");
         assertThat(jdbc.queryForList("SELECT extname FROM pg_extension", String.class)).contains("postgis");
         assertThat(jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables

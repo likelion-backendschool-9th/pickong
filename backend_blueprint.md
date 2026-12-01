@@ -119,7 +119,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음 | `notifications` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
-| `creator` | 신청·심사·자격은 구현. 박탈 API·등급 운영·정산 계좌는 미구현 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories` (V44). `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
+| `creator` | 신청·심사·자격은 구현. 박탈 API·등급 운영·정산 계좌는 미구현 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories` (V46). `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
 | `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
@@ -761,7 +761,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 
 #### 크리에이터 신청·심사 구현 현황
 
-공통 정책은 [common_blueprint.md 5.15](common_blueprint.md#515-크리에이터-신청과-심사-현재-구현)입니다. 아래는 코드와 V44, STEP 10 테스트, STEP 13 격리 DB 검증의 기록입니다. 팀 명세 승인으로 읽지 않습니다. 서블릿 컨텍스트가 `/api/v1`이므로 아래 경로 앞에 그 prefix가 붙습니다. 예시 UUID와 개인정보는 넣지 않습니다.
+공통 정책은 [common_blueprint.md 5.15](common_blueprint.md#515-크리에이터-신청과-심사-현재-구현)입니다. 아래는 코드와 현재 마이그레이션 V46, STEP 10 테스트, STEP 13 격리 DB 검증의 기록입니다. STEP 13은 당시 파일명 V44에서 수행했습니다. 팀 명세 승인으로 읽지 않습니다. 서블릿 컨텍스트가 `/api/v1`이므로 아래 경로 앞에 그 prefix가 붙습니다. 예시 UUID와 개인정보는 넣지 않습니다.
 
 컨트롤러는 `creator/adapter/in/web/CreatorController`, `creator/adapter/in/web/admin/AdminCreatorApplicationController`입니다. 신청·심사는 `CreatorApplicationService`가 `CreatorUseCase`와 `CreatorReviewUseCase`를 구현합니다. 조회는 `AdminCreatorApplicationQueryAdapter`, 저장은 `CreatorApplicationPersistenceAdapter`와 `CreatorQualificationPersistenceAdapter`입니다. 탈퇴 완료 이벤트는 `CreatorWithdrawalListener`가 받습니다.
 
@@ -801,10 +801,10 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 
 **본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 항상 null입니다. 다른 회원을 조회하는 API는 없습니다.
 
-**테이블 (V44 `V44__create_creator_application_tables.sql`).** 파일 SHA-256은 `DE90F8E43FBE6C755B05C831DA396CFD12EE42ECE3C9DDB59AEB9B06EEB85FAB`입니다. 이 버전 번호는 2026-12-02 기준 다른 PR의 V44와 이름이 겹칩니다. 번호 조정은 통합 단계에서 하고, 여기서 SQL을 바꾸지 않습니다.
+**테이블 (V46 `V46__create_creator_application_tables.sql`).** 파일 SHA-256은 `DE90F8E43FBE6C755B05C831DA396CFD12EE42ECE3C9DDB59AEB9B06EEB85FAB`이고, 파일명만 바꾼 뒤에도 같습니다. SQL 본문은 바꾸지 않았습니다. 2026-12-02 확인으로 이 마이그레이션은 격리 E2E DB와 로컬 테스트 DB에만 적용되었고, 공유 개발 DB·스테이징·운영 DB에는 적용되지 않았습니다. V46은 같은 시점의 `origin/dev` 최고 버전 V42, 열린 PR #310의 V43, #314의 V44, #306의 V45와 파일명이 겹치지 않는 후보입니다. 팀의 번호 예약이나 배포 순서 합의는 아닙니다. V46을 먼저 배포하면 아직 병합되지 않은 V43·V44·V45는 순서 밖이 되어 이후 적용되지 않을 수 있습니다.
 
 - `creator_applications`: 내부 BIGINT, 공개 UUID `public_id`, `user_id`, 분야·소개·계획·`channel_url`, 상태, `submitted_at`, `reviewer_admin_id`, `reviewed_at`, `rejection_reason`, `redacted_at`. PENDING은 심사자와 심사 시각이 없고, 그 외는 둘 다 있습니다. 반려 사유는 REJECTED이고 아직 비식별화가 아닐 때만 있습니다. 회원당 PENDING UNIQUE, 이력 인덱스 `(user_id, submitted_at DESC, id DESC)`.
-- `creators`: 회원당 1건. `approved_application_id`와 `user_id`가 그 회원의 신청을 함께 가리킵니다. FK는 신청이 APPROVED인 것까지 보장하지 않고, 승인과 자격 생성은 한 트랜잭션의 애플리케이션 검증입니다. `grade_id`는 null 허용이고 V44는 등급 seed가 없습니다. 상태 CHECK는 APPROVED · SUSPENDED입니다.
+- `creators`: 회원당 1건. `approved_application_id`와 `user_id`가 그 회원의 신청을 함께 가리킵니다. FK는 신청이 APPROVED인 것까지 보장하지 않고, 승인과 자격 생성은 한 트랜잭션의 애플리케이션 검증입니다. `grade_id`는 null 허용이고 이 마이그레이션은 등급 seed가 없습니다. 상태 CHECK는 APPROVED · SUSPENDED입니다.
 - `creator_grades`: 이름 UNIQUE, `fee_rate`는 0 이상 1 이하 `NUMERIC(5,2)`. 기본 등급과 수수료 정책은 없습니다. Mock 수수료율을 서비스 정책으로 쓰지 않습니다.
 - `creator_status_histories`: 자격 변경 이력. `changed_by`는 관리자, `application_id`는 신청 회차입니다. 최초 승인만 현재 만들고, 반려는 만들지 않습니다. 삭제는 RESTRICT입니다.
 - `admin_action_logs`: 기존 테이블. 행동과 대상 타입은 위와 같습니다.
@@ -815,11 +815,13 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 
 **인증.** 회원은 카카오·Google OAuth입니다. 이메일·비밀번호 회원 로그인은 없습니다. 로컬 콜백 예는 `http://localhost:3000/api/v1/auth/oauth2/callback/kakao`이고, 카카오 콘솔의 Redirect와 맞아야 합니다. 관리자 세션 쿠키와 회원 토큰 쿠키는 다릅니다.
 
-**검증과 재현.** STEP 10에서 백엔드 전체 1,849건, 크리에이터 집중 161건, 마이그레이션 11건이 통과했습니다. 집중 건수를 전체 건수에 더하지 않습니다. STEP 13에서는 이 전체 테스트를 다시 실행하지 않았습니다. 격리 DB `127.0.0.1:5433`의 `pickong_e2e`(PostGIS 16.9, 이름 있는 볼륨 없음)에 V44를 적용하고 Spring Boot 8081로 실제 OAuth 회원 흐름을 확인했습니다. 개발 DB `127.0.0.1:5432`는 쓰지 않았습니다. 신청 전 공개 대기 1건은 DB였고, 이후 count API는 2 → 1 → 2 → 1이었습니다. 회원 A는 신청 2건(반려 1, 승인 1, 대기 0), 자격 1건(APPROVED, `grade_id` null, 원본은 승인 회차), 이력 1건, 이번 심사 감사 로그 2건이었습니다. 반려 직후 자격과 이력은 0건이었습니다. 전체는 신청 7→9, APPROVED 자격 2→3, SUSPENDED 1 유지, 이력 3→4, 감사 로그 3→5였습니다. fixture는 남았습니다. 개인정보와 실제 UUID는 여기에 적지 않습니다. 격리 DB에 OAuth 회원 행이 남아 있으며, 지우기는 확인 후에만 그 DB에서 합니다. 버전을 나중에 바꾸면 이 DB를 그대로 기동하지 않고 새 격리 DB로 Flyway를 확인합니다. repair, clean, out-of-order는 쓰지 않습니다. 공유 DB에 이 V44가 적용됐는지는 확인하지 않았습니다.
+**검증과 재현.** STEP 10에서 백엔드 전체 1,849건, 크리에이터 집중 161건, 마이그레이션 11건이 통과했습니다. 집중 건수를 전체 건수에 더하지 않습니다. STEP 13에서는 이 전체 테스트를 다시 실행하지 않았습니다. 격리 DB `127.0.0.1:5433`의 `pickong_e2e`(PostGIS 16.9, 이름 있는 볼륨 없음)에 V44를 적용하고 Spring Boot 8081로 실제 OAuth 회원 흐름을 확인했습니다. 개발 DB `127.0.0.1:5432`는 쓰지 않았습니다. 신청 전 공개 대기 1건은 DB였고, 이후 count API는 2 → 1 → 2 → 1이었습니다. 회원 A는 신청 2건(반려 1, 승인 1, 대기 0), 자격 1건(APPROVED, `grade_id` null, 원본은 승인 회차), 이력 1건, 이번 심사 감사 로그 2건이었습니다. 반려 직후 자격과 이력은 0건이었습니다. 전체는 신청 7→9, APPROVED 자격 2→3, SUSPENDED 1 유지, 이력 3→4, 감사 로그 3→5였습니다. fixture는 남았습니다. 개인정보와 실제 UUID는 여기에 적지 않습니다. 격리 DB에 OAuth 회원 행이 남아 있으며, 지우기는 확인 후에만 그 DB에서 합니다. 그 DB의 적용 이력은 예전 파일명 V44이므로, 파일명을 V46으로 바꾼 뒤에는 그 DB를 그대로 기동하지 않습니다. repair, clean, out-of-order는 쓰지 않습니다. 2026-12-02 확인으로 크리에이터 마이그레이션은 격리 E2E DB와 로컬 테스트 DB에만 적용되었고, 공유 개발 DB·스테이징·운영 DB에는 적용되지 않았습니다.
 
-2026-12-02 fetch 기준 `origin/dev`는 `d7580d1f`이고 최고 Flyway는 V42입니다. PR #306은 V45와 `frontend/next.config.ts`, PR #310은 V43과 `next.config.ts` · `proxy.ts` · `proxy.test.ts`, PR #314는 `V44__create_feed_sections.sql`과 이 문서·공통 문서를 가집니다. Issue #279는 OPEN입니다. 이 상태는 통합 인수인계이며 아키텍처 결정이 아닙니다. V45를 크리에이터 번호로 쓰지 않습니다.
+2026-12-02 재확인에서 `origin/dev`는 `d7580d1f`이고 최고 Flyway는 V42입니다. 현재 브랜치는 그 커밋을 이미 포함합니다. PR #306은 OPEN이며 V45와 `frontend/next.config.ts`, PR #310은 OPEN이며 V43과 `next.config.ts` · `proxy.ts` · `proxy.test.ts`, PR #314는 OPEN이며 `V44__create_feed_sections.sql`과 이 문서·공통 문서를 가집니다. Issue #279는 OPEN입니다. 이 상태는 통합 인수인계이며 아키텍처 결정이 아닙니다. V45를 크리에이터 번호로 쓰지 않습니다. 열린 PR은 dev에 반영된 코드로 보지 않았고 cherry-pick하지 않았습니다.
 
-**재현 순서.** Docker로 격리 DB를 띄우고, JDBC를 그 DB로 둔 Spring Boot를 실행해 V44가 적용된 뒤 validate만 통과하는지 봅니다. Real 모드 Next.js(`API_BASE_URL`이 그 Boot, `BACKEND_URL` 없음)를 `localhost:3000`에서 띄웁니다. 회원이 카카오 로그인을 직접 마친 뒤 신청하고, 격리 DB의 테스트 관리자로 반려·승인합니다. 본인 조회와 count, 읽기 전용 SQL로 위 건수를 확인한 다음 Boot와 Next를 끄고 프론트 품질 검사를 실행합니다. Client Secret, 비밀번호, 토큰, 쿠키 값은 문서와 로그에 남기지 않습니다.
+**STEP 14.5 검증.** 위 `origin/dev`는 이미 포함되어 merge하지 않았습니다. 스키마는 파일명만 V46입니다. `CreatorApplicationSchemaMigrationTest` 9건이 Testcontainers PostGIS 16-3.5의 새 DB에서 통과했습니다. 빈 DB를 모두 적용하면 현재 버전은 46입니다. V42까지 적용한 뒤 회원·관리자·감사 로그·피드·장소·메시지 데이터를 유지한 채 크리에이터 마이그레이션 1건이 추가되고, validate와 재실행 0건이 확인되었습니다. 크리에이터 패키지 161건과 이 9건은 실패 0이며, 161건에 9건을 더해 전체 수로 쓰지 않습니다. 이어서 `gradlew cleanTest build`는 8분 21초, 클래스 174, 테스트 1,849, 실패 0, 오류 0, skip 0, exit 0입니다. `DmStompIntegrationTest` 17건이 포함되어 통과했습니다. 프론트는 typecheck, ESLint, Vitest 106파일 625/625 단일 실행, production build가 통과했습니다. 실제 OAuth 브라우저 흐름은 V46에서 다시 실행하지 않았습니다. 포트 5432·5433의 기존 DB는 조회하거나 변경하지 않았습니다.
+
+**재현 순서.** 아래는 STEP 13의 절차이고, 당시 마이그레이션 파일명은 V44였습니다. Docker로 격리 DB를 띄우고, JDBC를 그 DB로 둔 Spring Boot를 실행해 그 파일이 적용된 뒤 validate만 통과하는지 봅니다. Real 모드 Next.js(`API_BASE_URL`이 그 Boot, `BACKEND_URL` 없음)를 `localhost:3000`에서 띄웁니다. 회원이 카카오 로그인을 직접 마친 뒤 신청하고, 격리 DB의 테스트 관리자로 반려·승인합니다. 본인 조회와 count, 읽기 전용 SQL로 위 건수를 확인한 다음 Boot와 Next를 끄고 프론트 품질 검사를 실행합니다. Client Secret, 비밀번호, 토큰, 쿠키 값은 문서와 로그에 남기지 않습니다.
 
 #### 사용자 제재·콘텐츠 관리 구현 현황 (2026-11-26)
 
