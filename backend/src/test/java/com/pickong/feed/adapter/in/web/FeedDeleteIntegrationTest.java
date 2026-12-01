@@ -87,7 +87,7 @@ class FeedDeleteIntegrationTest {
         long feed = insertFeed(author);
         mvc.perform(as(other, post("/api/v1/reports"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"targetType\": \"POST\", \"targetId\": " + feed + ", \"reason\": \"SPAM\"}"))
+                        .content("{\"targetType\": \"POST\", \"targetId\": \"" + FeedTestIds.publicId(jdbc, feed) + "\", \"reason\": \"SPAM\"}"))
                 .andExpect(status().isCreated());
 
         mvc.perform(as(author, delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isNoContent());

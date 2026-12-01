@@ -1,5 +1,6 @@
 package com.pickong.moderation.adapter.in.web;
 
+import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import com.pickong.common.security.CurrentUser;
@@ -26,9 +27,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReportController {
 
     private final ReportUseCase reports;
+    // 게시물 공개 id → 내부 id (moderation → feed, blueprint 6.2, #200)
+    private final FeedAccessQueryUseCase feedAccess;
 
-    public ReportController(ReportUseCase reports) {
+    public ReportController(ReportUseCase reports, FeedAccessQueryUseCase feedAccess) {
         this.reports = reports;
+        this.feedAccess = feedAccess;
     }
 
     @PostMapping
@@ -37,12 +41,40 @@ public class ReportController {
         if (user.userId() == null || user.userId() <= 0) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
-        if (request == null || request.targetId() == null || request.targetId() <= 0) {
+        if (request == null || request.targetId() == null || request.targetId().isBlank()) {
             throw new BusinessException(ModerationErrorCode.INVALID_REPORT_TARGET);
         }
-        var saved = reports.report(new ReportCommand(
-                user.userId(), targetType(request.targetType()), request.targetId(), request.reason(), request.detail()));
-        return ResponseEntity.status(HttpStatus.CREATED).body(CreateReportResponse.from(saved));
+        ReportTargetType type = targetType(request.targetType());
+        String rawTargetId = request.targetId().strip();
+        long targetId = targetId(type, rawTargetId);
+        var saved = reports.report(new ReportCommand(user.userId(), type, targetId, request.reason(), request.detail()));
+        // 응답에는 요청에 보낸 id를 그대로 돌려줌 (게시물 내부 id를 내보내지 않음, 공개 id는 표준 모양으로)
+        String responseTargetId = type == ReportTargetType.FEED ? java.util.UUID.fromString(rawTargetId).toString() : String.valueOf(targetId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(CreateReportResponse.from(saved, responseTargetId));
+    }
+
+    /**
+     * 요청의 대상 id → 내부 id
+     * 게시물: 공개 id(UUID) → 내부 id. 형식이 틀리거나 없는 게시물이면 볼 수 없는 게시물과 같은 404 REPORT_TARGET_NOT_FOUND (#200)
+     * 댓글: 지금처럼 숫자 id. 숫자가 아니거나 0 이하면 400 INVALID_REPORT_TARGET
+     */
+    private long targetId(ReportTargetType type, String raw) {
+        if (type == ReportTargetType.FEED) {
+            try {
+                return feedAccess.idOf(raw);
+            } catch (BusinessException e) {
+                throw new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND);
+            }
+        }
+        try {
+            long id = Long.parseLong(raw);
+            if (id > 0) {
+                return id;
+            }
+        } catch (NumberFormatException ignored) {
+            // 아래에서 INVALID_REPORT_TARGET
+        }
+        throw new BusinessException(ModerationErrorCode.INVALID_REPORT_TARGET);
     }
 
     /** 화면의 POST와 저장 값 FEED를 같은 게시물로 받습니다. 회원 · 컬렉션은 거절합니다. */
