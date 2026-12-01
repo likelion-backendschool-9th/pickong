@@ -217,7 +217,12 @@ function DetailsForm({
           ))}
         </div>
       </Field>
-      {action.mode === "save" && <p className="text-[13px] leading-relaxed text-ink-sub">내가 만든 장소는 내 지도에서만 보여요.</p>}
+      {/* 장소 직접 추가 · 게시물 장소 연결 · 링크 가져오기가 함께 쓰는 입력이라, 만든 장소가 어떻게 되는지 여기서 알려 줍니다 (#312) */}
+      {action.mode === "save" && (
+        <p className="text-[13px] leading-relaxed text-ink-sub">
+          만든 장소는 내 지도에 저장되고 나만 볼 수 있어요. 게시물에 올리면 그 게시물을 볼 수 있는 사람에게 보여요.
+        </p>
+      )}
       {extra}
       {action.mode === "report" && <p className="text-[13px] leading-relaxed text-ink-sub">관리자 검토 후 승인되면 지도에 표시됩니다.</p>}
       {pending.isError && <Notice tone="danger">{errorMessage(pending.error)}</Notice>}

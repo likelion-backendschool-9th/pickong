@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,9 @@ class PostedPlaceVisibilityIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    EntityManager entityManager;
 
     private SavedPlacePhotoFixtures fx;
     private long author;
@@ -80,6 +84,29 @@ class PostedPlaceVisibilityIntegrationTest {
         save(viewer).andExpect(status().isOk()).andExpect(jsonPath("$.createdPlaceIds[0]").value(placeId));
         mvc.perform(as(viewer, get("/api/v1/saved-places")))
                 .andExpect(jsonPath("$[*].place.id").value(hasItem(placeId)));
+    }
+
+    @Test
+    @DisplayName("게시물 작성 흐름(지도에서 직접 지정 → 이 장소 연결 → 게시): 만든 장소는 작성자 내 지도에 있고, 게시물로 다른 회원에게 보인다")
+    void composeFlow() throws Exception {
+        long media = jdbc.queryForObject(
+                "INSERT INTO media_files (user_id, status, storage_key, url) VALUES (?, 'UPLOADED', ?, 'u') RETURNING id",
+                Long.class, author, "feeds/" + java.util.UUID.randomUUID() + ".jpg");
+        String created = mvc.perform(as(author, post("/api/v1/feeds")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"노을\",\"visibility\":\"PUBLIC\",\"photos\":[{\"mediaFileId\":" + media
+                                + ",\"placeId\":\"" + placeId + "\"}]}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String feedId = JsonPath.read(created, "$.id");
+        // 게시물은 JPA로 저장되고 아래 조회는 SQL이라, 읽기 전에 내보냄
+        entityManager.flush();
+        entityManager.clear();
+
+        mvc.perform(as(author, get("/api/v1/saved-places")))
+                .andExpect(jsonPath("$[?(@.place.id == '" + placeId + "')].source.type").value(hasItem("CUSTOM")));
+        mvc.perform(as(viewer, get("/api/v1/feeds/" + feedId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.photos[*].placeId").value(hasItem(placeId)));
+        detail(viewer).andExpect(status().isOk());
     }
 
     @Test
