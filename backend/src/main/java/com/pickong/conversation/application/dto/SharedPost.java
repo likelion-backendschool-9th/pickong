@@ -22,7 +22,15 @@ public record SharedPost(long feedId, String publicId, ConversationPartner autho
     }
 
     /**
-     * @param imageUrl 첫 사진의 공개 주소. 사진이 없으면 null
+     * 게시물 대표 사진(첫 사진)을 여는 우리 API 주소 (GET /feeds/{id}/cover). 바뀌지 않는 주소라 내역 · 실시간 메시지가 만료되지 않고,
+     * 열 때마다 서버가 볼 수 있는지 확인한 뒤 서명된 저장소 주소로 302 리다이렉트합니다. 앞부분 /api/v1은 서블릿 경로입니다.
+     */
+    public static String coverPath(String publicId) {
+        return "/api/v1/feeds/" + publicId + "/cover";
+    }
+
+    /**
+     * @param imageUrl 첫 사진을 여는 주소({@link #coverPath}). 사진이 없으면 null
      * @param excerpt  본문의 첫 줄, 100자까지 (본문이 없으면 빈 문자열)
      */
     public record Preview(String imageUrl, String excerpt) {

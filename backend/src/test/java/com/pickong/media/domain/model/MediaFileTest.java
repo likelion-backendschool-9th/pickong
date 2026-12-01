@@ -33,13 +33,14 @@ class MediaFileTest {
     }
 
     @Test
-    @DisplayName("용도: 기본은 게시물(FEED, 공개 저장소 feeds/), 채팅(MESSAGE)은 비공개 저장소 messages/")
+    @DisplayName("용도: 기본은 게시물(FEED, 비공개 저장소 feeds/), 채팅(MESSAGE)도 비공개 저장소 messages/")
     void purposeDecidesStorage() {
         MediaFile feed = MediaFile.issue(USER_ID, "image/jpeg", 1024);
         MediaFile chat = MediaFile.issue(USER_ID, "image/webp", 1024, MediaPurpose.MESSAGE);
 
         assertThat(feed.getPurpose()).isEqualTo(MediaPurpose.FEED);
-        assertThat(feed.access()).isEqualTo(MediaAccess.PUBLIC);
+        assertThat(feed.access()).isEqualTo(MediaAccess.PRIVATE);
+        assertThat(feed.getStorageKey()).matches("feeds/[0-9a-f-]{36}\\.jpg");
         assertThat(chat.getPurpose()).isEqualTo(MediaPurpose.MESSAGE);
         assertThat(chat.access()).isEqualTo(MediaAccess.PRIVATE);
         assertThat(chat.getStorageKey()).matches("messages/[0-9a-f-]{36}\\.webp");
@@ -157,7 +158,7 @@ class MediaFileTest {
     }
 
     @Test
-    @DisplayName("R2의 실제 파일과 비교: 크기와 종류가 모두 같아야 함 (종류는 대소문자 무시)")
+    @DisplayName("저장소의 실제 파일과 비교: 크기와 종류가 모두 같아야 함 (종류는 대소문자 무시)")
     void matches() {
         MediaFile media = MediaFile.issue(USER_ID, "image/jpeg", 1024);
 

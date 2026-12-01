@@ -6,7 +6,7 @@ import { toFeedPlace, toPost } from "./mapper";
 const backendPost = {
   id: "12",
   author: { id: "b1c2-public-uuid", username: "jimin", nickname: "지민", profileImageUrl: null, region: null },
-  photos: [{ url: "https://pub-x.r2.dev/feeds/a.jpg", placeId: "p-uuid" }],
+  photos: [{ url: "https://project-ref.storage.supabase.co/storage/v1/s3/feed-images/feeds/a.jpg?X-Amz-Signature=x", placeId: "p-uuid" }],
   places: [
     {
       id: "p-uuid",
@@ -46,7 +46,7 @@ describe("toPost (백엔드 FeedResponse)", () => {
     const post = toPost(backendPost);
 
     expect(post.id).toBe("12");
-    expect(post.photos).toEqual([{ url: "https://pub-x.r2.dev/feeds/a.jpg", placeId: "p-uuid" }]);
+    expect(post.photos).toEqual([{ url: "https://project-ref.storage.supabase.co/storage/v1/s3/feed-images/feeds/a.jpg?X-Amz-Signature=x", placeId: "p-uuid" }]);
     expect(post.places[0]).toMatchObject({ id: "p-uuid", name: "카페 온유", address: "", location: { lat: 37.54, lng: 127.05 } });
     expect(post.isLiked).toBe(true);
     expect(post.isBookmarked).toBe(false);
