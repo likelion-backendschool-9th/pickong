@@ -133,6 +133,12 @@ export const useCreateGroup = () => useConversationMutation(conversationApi.crea
 export const useUpdateConversation = (id: string) =>
   useConversationMutation((input: { title?: string; muted?: boolean }) => conversationApi.update(id, input));
 
+/** 그룹 대표 사진 바꾸기 (GROUP_IMAGE로 올린 사진 id) · 빼기 (null). 멤버 누구나 */
+export const useChangeGroupImage = (id: string) =>
+  useConversationMutation((mediaId: string | null) =>
+    mediaId === null ? conversationApi.removeImage(id) : conversationApi.changeImage(id, mediaId),
+  );
+
 /** 그룹 초대(멤버 누구나, 아이디로) */
 export const useInviteMembers = (id: string) => useConversationMutation((usernames: string[]) => conversationApi.invite(id, usernames));
 

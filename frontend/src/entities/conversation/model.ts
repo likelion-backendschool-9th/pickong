@@ -29,7 +29,7 @@ export type OutgoingAttachment =
 
 /** 그룹 안내 메시지 내용. 사람은 그 일이 있었던 때의 아이디입니다 */
 export interface SystemEvent {
-  event: "CREATED" | "INVITED" | "LEFT" | "RENAMED";
+  event: "CREATED" | "INVITED" | "LEFT" | "RENAMED" | "IMAGE_CHANGED" | "IMAGE_REMOVED";
   actor: { id: string; username: string };
   /** 초대된 사람들 (CREATED · INVITED) */
   targets: { id: string; username: string }[];
@@ -75,12 +75,14 @@ export interface GroupMember extends UserSummary {
   isMe: boolean;
 }
 
-/** 대화방: 1:1(DIRECT)과 그룹(GROUP). 그룹은 방장이 없고 멤버 누구나 이름 변경 · 초대할 수 있습니다 */
+/** 대화방: 1:1(DIRECT)과 그룹(GROUP). 그룹은 방장이 없고 멤버 누구나 이름 · 사진 변경 · 초대할 수 있습니다 */
 export interface Conversation {
   id: string;
   type: "DIRECT" | "GROUP";
   /** 그룹 이름. 1:1은 null */
   title: string | null;
+  /** 그룹 대표 사진 주소(선택). 없거나 1:1이면 null → 참여자 얼굴을 보여 줍니다 */
+  imageUrl: string | null;
   /** 1:1 상대. 그룹은 null */
   partner: UserSummary | null;
   /** 그룹 참여자 (나 포함, 들어온 순). 1:1은 빈 목록 */
@@ -135,6 +137,10 @@ export function systemText(e: SystemEvent): string {
       return `${e.actor.username}님이 나갔어요`;
     case "RENAMED":
       return `${e.actor.username}님이 채팅방 이름을 ‘${e.title ?? ""}’(으)로 바꿨어요`;
+    case "IMAGE_CHANGED":
+      return `${e.actor.username}님이 채팅방 사진을 바꿨어요`;
+    case "IMAGE_REMOVED":
+      return `${e.actor.username}님이 채팅방 사진을 지웠어요`;
   }
 }
 

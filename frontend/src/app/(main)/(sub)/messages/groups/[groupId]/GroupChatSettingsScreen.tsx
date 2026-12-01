@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  ConversationAvatar,
   GROUP_MAX_MEMBERS,
   GROUP_TITLE_MAX,
   groupTitleError,
+  useChangeGroupImage,
   useConversation,
   useInviteMembers,
   useLeaveConversation,
@@ -24,13 +26,15 @@ import { Avatar, Badge, ErrorState, Notice, SectionTitle, Skeleton } from "@/sha
 import { Input } from "@/shared/ui/form";
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
+import { GroupImagePicker } from "../_components/GroupImagePicker";
 import { UsernamePicker } from "../_components/UsernamePicker";
 import { remainingSeats, type PickedUser } from "../_lib/group";
+import { uploadGroupImage } from "../_lib/uploadGroupImage";
 
 type Sheet = "rename" | "invite" | "leave" | null;
 
 /**
- * 그룹 채팅방 설정: 이름 변경 · 초대(멤버 누구나, 아이디로) · 알림 끄기 · 나가기.
+ * 그룹 채팅방 설정: 대표 사진(선택) · 이름 변경 · 초대(멤버 누구나, 아이디로) · 알림 끄기 · 나가기.
  * 방장이 없고 내보내기는 없습니다. 1:1 대화방이면 대화방으로 돌려보냅니다.
  */
 export function GroupChatSettingsScreen({ id }: { id: string }) {
@@ -55,7 +59,8 @@ function Settings({ g }: { g: Conversation }) {
       <TopBar title="채팅방 설정" backHref={routes.conversation(g.id)} />
 
       <section className="flex flex-col items-center px-5 pt-4 pb-6 text-center">
-        <h2 className="flex items-center gap-1.5 text-[20px] font-bold">
+        <GroupImage g={g} />
+        <h2 className="mt-3 flex items-center gap-1.5 text-[20px] font-bold">
           {g.title}
           <button type="button" onClick={() => setSheet("rename")} aria-label="채팅방 이름 바꾸기" className="inline-flex size-8 items-center justify-center rounded-full text-ink-sub active:bg-fill">
             <Pencil size={16} />
@@ -145,6 +150,36 @@ function Settings({ g }: { g: Conversation }) {
         </div>
       </BottomSheet>
     </div>
+  );
+}
+
+/** 대표 사진: 고르면 바로 올리고 바꿈(멤버 누구나), 지우면 참여자 얼굴로 돌아감. 바뀌면 채팅방에 안내 메시지가 남습니다 */
+function GroupImage({ g }: { g: Conversation }) {
+  const change = useChangeGroupImage(g.id);
+  const toast = useToast();
+  const [uploading, setUploading] = useState(false);
+  const fail = (error: unknown) => toast({ message: errorMessage(error) });
+
+  const pick = async (file: File) => {
+    setUploading(true);
+    try {
+      const mediaId = await uploadGroupImage(file);
+      change.mutate(mediaId, { onSuccess: () => toast({ message: "채팅방 사진을 바꿨어요" }), onError: fail });
+    } catch (error) {
+      fail(error);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <GroupImagePicker
+      src={g.imageUrl}
+      fallback={<ConversationAvatar conversation={g} size={80} />}
+      busy={uploading || change.isPending}
+      onPick={pick}
+      onRemove={() => change.mutate(null, { onSuccess: () => toast({ message: "채팅방 사진을 지웠어요" }), onError: fail })}
+    />
   );
 }
 

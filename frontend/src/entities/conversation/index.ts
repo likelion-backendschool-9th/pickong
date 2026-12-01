@@ -22,6 +22,7 @@ export {
 export { conversationApi } from "./api/conversationApi";
 export {
   conversationKeys,
+  useChangeGroupImage,
   useConversation,
   useConversations,
   useCreateGroup,
