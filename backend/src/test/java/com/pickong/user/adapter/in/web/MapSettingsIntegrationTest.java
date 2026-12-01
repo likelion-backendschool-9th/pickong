@@ -33,7 +33,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** GET · PATCH /me/map-settings 통합 테스트 (#147). 실제 PostgreSQL(V41) · 보안 필터 · 쿠키를 그대로 거칩니다. */
+/** GET · PATCH /me/map-settings 통합 테스트 (#147). 실제 PostgreSQL(V44) · 보안 필터 · 쿠키를 그대로 거칩니다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)

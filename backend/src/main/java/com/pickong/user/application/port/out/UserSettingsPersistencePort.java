@@ -6,7 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 
 /**
- * 사용자 설정 저장소 (user_settings, V37 · V41). 켜고 끄는 값만 있어 domain 모델 없이 dto로 주고받습니다(blueprint 4.2 2단계).
+ * 사용자 설정 저장소 (user_settings, V37 · V44). 켜고 끄는 값만 있어 domain 모델 없이 dto로 주고받습니다(blueprint 4.2 2단계).
  * 알림 설정과 지도 설정은 한 행에 있지만, 저장할 때는 각자 자기 컬럼만 바꿉니다.
  */
 public interface UserSettingsPersistencePort {

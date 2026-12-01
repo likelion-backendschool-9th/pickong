@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.time.OffsetDateTime;
 
 /**
- * user_settings 테이블 JPA 엔티티 (V37 · V41). 1:1 테이블로 PK = FK (user_id).
+ * user_settings 테이블 JPA 엔티티 (V37 · V44). 1:1 테이블로 PK = FK (user_id).
  * 읽기 전용으로 쓰고, 저장은 동시 요청에도 안전한 native upsert({@code UserSettingsJpaRepository.upsertNotificationSettings}
  * · {@code upsertMapSettings})로 합니다.
  * ERD의 {@code map_scope}(내 지도에 어떤 장소를 볼지) 등 아직 쓰지 않는 컬럼은 두지 않습니다.
@@ -42,7 +42,7 @@ public class UserSettingsJpaEntity {
     @Column(name = "notification_plan_reminder", nullable = false)
     private boolean notificationPlanReminder;
 
-    /** 지도 공개 범위 PUBLIC | PRIVATE (V41, CHECK 제약) */
+    /** 지도 공개 범위 PUBLIC | PRIVATE (V44, CHECK 제약) */
     @Column(name = "map_visibility", nullable = false, length = 10)
     private String mapVisibility;
 

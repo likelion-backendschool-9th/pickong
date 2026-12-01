@@ -297,7 +297,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 > **지도 공개 범위 구현 (#147, 8.1 #3 (a)):**
 > - **의미:** 내 저장 장소 · 게시물에 첨부한 장소를 다른 회원의 지도에 보여 줄지. `PUBLIC`(기본) · `PRIVATE` 둘뿐이라 공통 `Visibility`(FOLLOWERS 포함) 대신 `application/dto/MapVisibility`를 둡니다. ERD의 `map_scope`(내 지도에 어떤 장소를 볼지)와는 다른 설정이고, `map_scope`는 아직 컬럼을 만들지 않았습니다.
-> - **저장:** V41에서 `user_settings.map_visibility VARCHAR(10) NOT NULL DEFAULT 'PUBLIC'` + CHECK(`PUBLIC` · `PRIVATE`). 알림 설정과 같은 행이지만 `upsertMapSettings`는 `map_visibility` · `updated_at`만, `upsertNotificationSettings`는 알림 컬럼만 바꿔 서로 덮어쓰지 않습니다. 저장한 적이 없거나 알림 설정만 저장한 회원은 `PUBLIC`입니다.
+> - **저장:** V44에서 `user_settings.map_visibility VARCHAR(10) NOT NULL DEFAULT 'PUBLIC'` + CHECK(`PUBLIC` · `PRIVATE`). 알림 설정과 같은 행이지만 `upsertMapSettings`는 `map_visibility` · `updated_at`만, `upsertNotificationSettings`는 알림 컬럼만 바꿔 서로 덮어쓰지 않습니다. 저장한 적이 없거나 알림 설정만 저장한 회원은 `PUBLIC`입니다.
 > - **API:** `MeController`의 `GET · PATCH /me/map-settings`, 본문 · 응답 `{ "mapVisibility": "PUBLIC" | "PRIVATE" }`. 값은 JsonNode로 받아 정확히 `PUBLIC` · `PRIVATE`인지 확인합니다(빠짐 · null · 소문자 · 숫자면 400 `INVALID_INPUT`). `MapSettingsIntegrationTest`에서 확인합니다.
 > - **아직 읽는 곳이 없습니다.** 다른 회원의 장소를 지도에 그리는 조회(`GET /users/{username}/saved-places` 등)를 만들 때 `UserSettingsUseCase.getMapSettings`로 읽습니다.
 
@@ -1889,7 +1889,7 @@ class ArchitectureTest {
 | --- | --- | --- | --- |
 | 1 ★ | **일정 공개 범위:** `PUT /plans/{planId}`(공개범위), `GET /users/{username}/plans`(공개 일정), 상세 "공개 일정 포함"이 있는데 `plans`에 `visibility`가 없음. 프론트는 "일정은 본인만"으로 구현됨 (8.5 #1) | plan | (a) `plans.visibility` 추가 (b) 일정 공개 API를 보류로 변경 |
 | 2 ★ | **일정 체류 시간:** 일정 장소 수정 API에 "체류시간", 충돌 검증에 체류 시간이 필요한데 `plan_items`에 컬럼 없음 | plan | (a) `plan_items.stay_minutes` 추가 (b) 카테고리별 기본값(설정) (c) 체류 시간 없이 이동 시간만 검증. 지금 설계는 (c) + `STAY_TIME_UNKNOWN` 경고 |
-| 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | **결정: (a) (#147).** 보류를 풀고 V41에서 `user_settings.map_visibility`(PUBLIC · PRIVATE, 기본 PUBLIC)를 추가, `GET · PATCH /me/map-settings` 구현. 다른 회원의 지도를 그리는 조회는 만들 때 `UserSettingsUseCase.getMapSettings`로 이 값을 읽음 |
+| 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | **결정: (a) (#147).** 보류를 풀고 V44에서 `user_settings.map_visibility`(PUBLIC · PRIVATE, 기본 PUBLIC)를 추가, `GET · PATCH /me/map-settings` 구현. 다른 회원의 지도를 그리는 조회는 만들 때 `UserSettingsUseCase.getMapSettings`로 이 값을 읽음 |
 | 4 | **저장 장소 개인 사진:** 프론트 · mock은 `/me/places/{placeId}/photos`를 씀. ERD에 `saved_place_photos`(2026-11-20)가 추가됐지만 마이그레이션은 없음 | savedplace | ERD대로 `saved_place_photos(saved_place_id, media_id, position)`. UNIQUE(saved_place_id, position), UNIQUE(media_id). 파일 업로드(media) 구현 후 |
 | 5 ★ | **AI 추출 결과(후보 목록) 저장 위치 없음.** 재시도 횟수 · 다음 재시도 시각도 없음 | placeimport | (a) `import_candidates` 테이블 (b) `import_jobs.result JSONB`. 재시도는 `retry_count` 컬럼 |
 | 6 | 컬렉션 장소 수정 API(`PUT …/items/{itemId}`)가 있는데 `collection_places`에 바꿀 컬럼이 순서뿐 | collection | 장소별 크리에이터 설명이 필요하면 `note` 컬럼, 아니면 API 삭제 |
@@ -2059,7 +2059,7 @@ class ArchitectureTest {
 | --- | --- | --- |
 | 태그 (`tags`, `feed_tags`, `place_tags`, `user_tag_stats`) | 새 모듈 `tag`. 게시물 작성·수정 시 `feed`가 `TagUseCase`를 호출해 태그 연결과 통계(`place_tags.count`, `user_tag_stats.score`) 갱신을 같은 트랜잭션에서 요청 | `feed → tag` 한 방향. `tag`가 `feed` 이벤트를 구독하면 순환이 생기므로 이벤트는 쓰지 않음 |
 | 디바이스 · 푸시 (`user_devices`) | `notification`에 `DevicePersistencePort` + `PushSenderPort` (`adapter/out/external/fcm/`) | 변화 없음 (notification은 최상위) |
-| 지도 공개 범위 | `user`의 사용자 설정 (`user_settings.map_visibility`, V41, 8.1 #3) | `savedplace`가 `UserSettingsUseCase` 조회 |
+| 지도 공개 범위 | `user`의 사용자 설정 (`user_settings.map_visibility`, V44, 8.1 #3) | `savedplace`가 `UserSettingsUseCase` 조회 |
 | 알림 전체 읽음 | `NotificationUseCase.markAllRead` | 변화 없음 |
 | AI 일정 추천 | `plan`에 `PlanRecommendationUseCase` + `PlanRecommenderPort` (`adapter/out/external/llm/`) | `plan → savedplace, place` (기존) |
 | 일정 자동 점검 (영업시간) | `plan/domain/policy/ScheduleConflictChecker`에 영업시간 경고 추가, 값은 `PlaceQueryUseCase`가 `OpeningHoursPolicy`로 제공 | 기존 |

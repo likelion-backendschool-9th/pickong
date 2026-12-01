@@ -10,7 +10,7 @@ import java.util.Objects;
  */
 public record MapSettings(MapVisibility mapVisibility) {
 
-    /** 한 번도 저장하지 않은 회원의 설정: 공개. V41 컬럼 기본값과 같습니다 */
+    /** 한 번도 저장하지 않은 회원의 설정: 공개. V44 컬럼 기본값과 같습니다 */
     public static final MapSettings DEFAULT = new MapSettings(MapVisibility.PUBLIC);
 
     public MapSettings {
