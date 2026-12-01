@@ -583,6 +583,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `FeedCard` (조합) | feed, users/[username], places/[placeId], explore | `widgets/feed-card` |
 | `SavePlaceButton` | FeedCard, 장소 상세, 컬렉션 상세, 지도, 탐색 | `features/save-place` |
 | `FollowButton` | 프로필, 팔로워 목록, 탐색 크리에이터, 게시물 상세 | `features/follow-user` |
+| `requestBlockChange` · `withBlocked` · `isAlreadyBlockState` (차단 · 해제) | 프로필 ⋯ 메뉴, 설정 차단 목록 | `features/block-user` |
 | `LikeButton` | FeedCard, 게시물 상세 | `features/like-feed` |
 | 장소 검색 | 게시물 작성(장소 태그), 지도, 링크 추출 후보 수정 | `features/place-search` |
 | 영업시간 판정 | 장소 상세, 일정 점검 | `entities/place/businessHours.ts` |
@@ -1146,7 +1147,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | B — 지도·장소·컬렉션 | `map/`, `places/`, `collections/`, `features/save-place`, `features/place-search`, `entities/place`, `entities/collection`, `shared/map` |
 | C — AI 링크 가져오기 | `import/` |
 | D — 일정 | `plans/`, `entities/plan` |
-| E — 공통·인증·프로필 | `(auth)/`, `(main)/_components`, `users/`, `settings/`, `explore/`, `features/follow-user`, `entities/user`, `shared/` |
+| E — 공통·인증·프로필 | `(auth)/`, `(main)/_components`, `users/`, `settings/`, `explore/`, `features/follow-user`, `features/block-user`, `entities/user`, `shared/` |
 
 - 여러 사람이 함께 쓰는 `entities/`, `widgets/`, `features/`, `shared/`는 `CODEOWNERS`로 담당자 리뷰를 필수로 합니다.
 - 계층 간 이동(승격·강등)은 기능 변경과 분리된 PR로 올립니다.
@@ -1191,6 +1192,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages/[conversationId]` | DM 대화방 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (첨부 보내기 미지원) |
 | `/notifications` | 알림 | 로그인 | Server | 3차 |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
+| `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |
 | `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정 · 디바이스 관리 · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
 | `/terms/[type]` | 약관 전문 (`service` · `privacy` · `marketing`) | 공개 | Client | 껍데기 |
