@@ -12,8 +12,8 @@ import { Field, Input } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { GroupImagePicker } from "../_components/GroupImagePicker";
-import { UsernamePicker } from "../_components/UsernamePicker";
-import { createButton, type PickedUser } from "../_lib/group";
+import { UsernamePicker } from "../../_components/UsernamePicker";
+import { createButton, type PickedUser } from "../../_lib/group";
 import { uploadGroupImage } from "../_lib/uploadGroupImage";
 
 /**

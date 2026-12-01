@@ -11,8 +11,6 @@ import {
   groupTitleError,
   useChangeGroupImage,
   useConversation,
-  useInviteMembers,
-  useLeaveConversation,
   useUpdateConversation,
   type Conversation,
 } from "@/entities/conversation";
@@ -27,8 +25,8 @@ import { Input } from "@/shared/ui/form";
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { GroupImagePicker } from "../_components/GroupImagePicker";
-import { UsernamePicker } from "../_components/UsernamePicker";
-import { remainingSeats, type PickedUser } from "../_lib/group";
+import { InviteForm, LeaveConversationSheet } from "../../_components/ConversationMenu";
+import { remainingSeats } from "../../_lib/group";
 import { uploadGroupImage } from "../_lib/uploadGroupImage";
 
 type Sheet = "rename" | "invite" | "leave" | null;
@@ -48,10 +46,8 @@ export function GroupChatSettingsScreen({ id }: { id: string }) {
 
 function Settings({ g }: { g: Conversation }) {
   const router = useRouter();
-  const toast = useToast();
   const [sheet, setSheet] = useState<Sheet>(null);
   const update = useUpdateConversation(g.id);
-  const leave = useLeaveConversation(g.id);
   const seats = remainingSeats(g.memberCount);
 
   return (
@@ -123,32 +119,12 @@ function Settings({ g }: { g: Conversation }) {
         {sheet === "invite" && <InviteForm g={g} seats={seats} onClose={() => setSheet(null)} />}
       </BottomSheet>
 
-      <BottomSheet open={sheet === "leave"} onClose={() => setSheet(null)} title="채팅방을 나갈까요?">
-        <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">
-          <p className="text-[14px] leading-relaxed text-ink-sub">나가면 이 채팅방이 내 목록에서 사라져요. 다시 초대받으면 이전 대화도 다시 볼 수 있어요.</p>
-          {leave.isError && <Notice tone="danger" className="mt-3">{errorMessage(leave.error)}</Notice>}
-          <div className="mt-5 grid grid-cols-2 gap-2">
-            <Button variant="outline" block onClick={() => setSheet(null)}>
-              취소
-            </Button>
-            <Button
-              variant="danger"
-              block
-              loading={leave.isPending}
-              onClick={() =>
-                leave.mutate(undefined, {
-                  onSuccess: () => {
-                    toast({ message: `‘${g.title}’에서 나왔어요` });
-                    router.replace(routes.messages());
-                  },
-                })
-              }
-            >
-              나가기
-            </Button>
-          </div>
-        </div>
-      </BottomSheet>
+      <LeaveConversationSheet
+        conversation={g}
+        open={sheet === "leave"}
+        onClose={() => setSheet(null)}
+        onLeft={() => router.replace(routes.messages())}
+      />
     </div>
   );
 }
@@ -202,43 +178,6 @@ function RenameForm({ g, onClose }: { g: Conversation; onClose: () => void }) {
         onClick={() => update.mutate({ title: title.trim() }, { onSuccess: onClose })}
       >
         저장
-      </Button>
-    </div>
-  );
-}
-
-function InviteForm({ g, seats, onClose }: { g: Conversation; seats: number; onClose: () => void }) {
-  const [picked, setPicked] = useState<PickedUser[]>([]);
-  const invite = useInviteMembers(g.id);
-  const toast = useToast();
-  return (
-    <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">
-      <UsernamePicker
-        picked={picked}
-        onChange={setPicked}
-        me={g.members.find((m) => m.isMe)?.username}
-        members={g.members.filter((m) => !m.isMe).map((m) => m.username)}
-        seats={seats}
-      />
-      {invite.isError && <Notice tone="danger" className="mt-2">{errorMessage(invite.error)}</Notice>}
-      <Button
-        block
-        className="mt-4"
-        disabled={!picked.length}
-        loading={invite.isPending}
-        onClick={() =>
-          invite.mutate(
-            picked.map((p) => p.username),
-            {
-              onSuccess: () => {
-                toast({ message: `${picked.length}명을 초대했어요` });
-                onClose();
-              },
-            },
-          )
-        }
-      >
-        {picked.length ? `${picked.length}명 초대` : "초대할 친구의 아이디를 추가해 주세요"}
       </Button>
     </div>
   );
