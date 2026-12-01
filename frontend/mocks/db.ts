@@ -92,6 +92,7 @@ export function userDto(u: UserRow) {
     followerCount: db.follows.filter(([, b]) => b === u.id).length,
     followingCount: db.follows.filter(([a]) => a === u.id).length,
     isFollowing: isFollowing(ME_ID, u.id),
+    isBlocked: hasBlocked(ME_ID, u.id),
     isCreator: !!u.isCreator,
     isMe: u.id === ME_ID,
     // 내 정보(GET · PATCH /me)에만 내려갑니다.

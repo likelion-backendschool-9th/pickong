@@ -15,6 +15,7 @@ export const toUser = (dto: UserDto): User => ({
   isFollowing: dto.isFollowing,
   isMe: dto.isMe,
   isCreator: dto.isCreator ?? false,
+  isBlocked: dto.isBlocked ?? false,
   usernameChangeableAt: dto.usernameChangeableAt ?? null,
 });
 

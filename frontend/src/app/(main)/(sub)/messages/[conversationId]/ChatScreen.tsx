@@ -19,6 +19,7 @@ import {
 } from "@/entities/conversation";
 import { uploadPhoto } from "@/entities/media";
 import { categoryLabel, useSavedPlaces, type Place } from "@/entities/place";
+import { UnblockButton } from "@/features/block-user";
 import { PlaceSearchPanel } from "@/features/place-search";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -28,7 +29,6 @@ import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Avatar, ErrorState, Photo, Skeleton, Thumb } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
-import { useUnblockInChat } from "./_api/unblockApi";
 
 /** 채팅 사진 업로드 (비공개 저장소). 엔티티끼리는 API 함수를 부르지 않아 대화 엔티티에 여기서 넘깁니다 (frontend 5장 ※2) */
 const uploadChatPhoto = (file: Blob) => uploadPhoto(file, "MESSAGE").then((photo) => photo.mediaId);
@@ -144,7 +144,7 @@ export function ChatScreen({ id }: { id: string }) {
       </div>
 
       {conversation?.blockedByMe && partner ? (
-        <BlockedNotice id={id} username={partner.username} />
+        <BlockedNotice username={partner.username} />
       ) : (
         <Composer id={id} disabled={!conversation} />
       )}
@@ -156,20 +156,11 @@ export function ChatScreen({ id }: { id: string }) {
  * 내가 차단한 상대와의 1:1: 내역은 그대로 보이고, 입력창 대신 차단 해제 안내 (#256).
  * 상대가 나를 차단한 경우는 알리지 않으므로 입력창이 그대로이고, 보내면 '메시지를 보낼 수 없어요'가 뜹니다.
  */
-function BlockedNotice({ id, username }: { id: string; username: string }) {
-  const unblock = useUnblockInChat(id);
-  const toast = useToast();
+function BlockedNotice({ username }: { username: string }) {
   return (
     <div className="sticky bottom-0 z-20 flex items-center gap-3 border-t border-line bg-bg px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
       <p className="min-w-0 flex-1 text-[13px] text-ink-sub">차단한 회원이에요. 차단을 해제하면 메시지를 보낼 수 있어요.</p>
-      <button
-        type="button"
-        onClick={() => unblock.mutate(username, { onError: (err) => toast({ message: errorMessage(err) }) })}
-        disabled={unblock.isPending}
-        className="shrink-0 rounded-full bg-fill px-3.5 py-2 text-[13px] font-bold text-ink active:bg-line disabled:text-ink-faint"
-      >
-        {unblock.isPending ? "해제하는 중" : "차단 해제"}
-      </button>
+      <UnblockButton username={username} size="sm" className="shrink-0" />
     </div>
   );
 }
