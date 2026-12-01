@@ -3,13 +3,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Ban } from "lucide-react";
 import { useState } from "react";
-import { userApi, userKeys, type User } from "@/entities/user";
+import { userKeys, type User } from "@/entities/user";
+import { requestBlockChange, withBlocked } from "@/features/block-user";
 import { errorMessage } from "@/shared/api/errors";
 import { ActionMenu } from "@/shared/ui/ActionMenu";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { useToast } from "@/shared/ui/Toast";
-import { isAlreadyBlockState, withBlocked } from "../_lib/blockState";
 
 /**
  * 차단 · 해제 요청 (#179)
@@ -22,14 +22,8 @@ function useBlockUser(user: User) {
   const detailKey = userKeys.detail(user.username);
 
   return useMutation({
-    // 이미 원하는 상태(다른 기기에서 먼저 바꿈 등)면 오류가 아니라 성공으로 봄
-    mutationFn: async (blocking: boolean) => {
-      try {
-        await (blocking ? userApi.block(user.username) : userApi.unblock(user.username));
-      } catch (error) {
-        if (!isAlreadyBlockState(error, blocking)) throw error;
-      }
-    },
+    // 이미 원하는 상태(다른 기기에서 먼저 바꿈 등)면 성공으로 봄 (requestBlockChange)
+    mutationFn: (blocking: boolean) => requestBlockChange(user.username, blocking),
     onMutate: async (blocking) => {
       await qc.cancelQueries({ queryKey: detailKey });
       const previous = qc.getQueryData<User>(detailKey);
