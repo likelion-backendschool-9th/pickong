@@ -714,7 +714,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **초대:** `planInvite`로 새로 오거나 다시 오는 사람만 확인합니다(이미 참여 중인 사람은 건너뛰므로 보지 않음).
 - **그룹 안 숨기기:** 조회 어댑터의 `NOT_HIDDEN_BY_BLOCK`이 "보는 사람과 차단 사이(양방향)인 사람이 `user_blocks.created_at` 이후에 보낸 TEXT"를 뺍니다. 내역 · 끊김 보충(`messageFilter`, `:viewerId`), 목록의 마지막 메시지 · 안 읽은 수 · 전체 안 읽은 수(`VISIBLE`, `me.user_id`), 사진 열기(`findImageMediaId`에 보는 사람 추가)가 같은 조건입니다. 안내 메시지(SYSTEM)와 차단 전 글은 그대로이고, 차단을 풀면 다시 보입니다. 실시간은 `MessageService`가 그룹 받는 사람에서 `RelationQueryUseCase.blockedUserIds(보낸 사람)`를 뺍니다. 차단 시각은 DB `now()`, 메시지 시각은 앱 `Clock`이라 같은 서버 시계를 씁니다.
   - 읽음 위치: 숨긴 글은 읽음 처리 대상이 아니라, 차단한 사람이 그 뒤에 보이는 글을 읽기 전까지 보낸 사람 쪽 그 글의 "안 읽은 사람 수"에 남을 수 있습니다.
-- **프로필:** `UserProfileService.getProfile`이 "이 회원이 보는 사람을 차단했는지"를 `UserRelationQueryPort.hasBlocked`(`user_blocks` 조회 SQL, 6.1)로 보고 404 `USER_NOT_FOUND`를 줍니다. 내가 차단한 회원은 그대로 보입니다(나중에 프로필에서 차단 해제를 둘 자리).
+- **프로필:** `UserProfileService.getProfile`이 `UserRelationQueryPort.hasBlocked`(`user_blocks` 조회 SQL, 6.1)를 두 방향으로 봅니다. 이 회원이 나를 차단했으면 404 `USER_NOT_FOUND`, 내가 이 회원을 차단했으면 200에 `isBlocked: true`(화면이 게시물 · 팔로우 · 메시지 대신 차단 해제 버튼만 보여 줌).
 - **응답 `blockedByMe`:** 참여자 조회(`SELECT_MEMBERS`)가 `user_blocks`에서 "보는 사람 → 참여자" 방향만 읽어(`blocked_by_viewer`) 1:1 상대의 값을 `ConversationSummaryResult.blockedByMe`로 싣습니다. 목록 · 상세 · 열기 · 만들기 · 바꾸기 응답 모두 같습니다. 반대 방향은 싣지 않습니다.
 - **동시성:** 차단과 보내기가 동시에 오면 차단 커밋 직전에 확인을 지난 메시지 하나는 저장될 수 있습니다(대화방 잠금과 차단의 쌍 잠금이 다름). 차단 직전에 보낸 메시지와 같은 결과라 막지 않습니다.
 - **테스트:** 서비스(`ConversationCommandServiceTest` · `MessageServiceTest`), HTTP(`ConversationIntegrationTest` · `GroupConversationIntegrationTest.blocked` · `blockedMessagesHidden`), STOMP(`DmStompIntegrationTest.sendBlocked`), 프로필(`UserProfileIntegrationTest.blocked`).

@@ -420,7 +420,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | 1:1 열기, 대화방이 이미 있을 때 | 200, 그대로 열림 (내역 보임) | 200, 그대로 열림 |
 | 1:1에서 보내기 STOMP `/app/dm.send` | 409 `CANNOT_CHAT_BLOCKED` | 403 `MESSAGE_NOT_ALLOWED` (이유를 밝히지 않음) |
 | 그룹 만들기 · 초대 (초대받는 사람과 나 사이) | 409 `CANNOT_CHAT_BLOCKED` | 404 `USER_NOT_FOUND` |
-| 프로필 `GET /users/{username}` | 200, 그대로 보임 | 404 `USER_NOT_FOUND` (없는 회원처럼) |
+| 프로필 `GET /users/{username}` | 200, `isBlocked: true`. 화면은 프로필 정보와 차단 해제 버튼만 (게시물 · 팔로우 · 메시지 숨김) | 404 `USER_NOT_FOUND` (없는 회원처럼) |
 
 - **이미 있는 1:1 대화방은 목록에 남고 내역도 보입니다.** 보내기만 양쪽 모두 막힙니다. 차단을 풀면 다시 보낼 수 있습니다.
 - 이미 있는 대화방에서는 내역이 보이므로 404가 어색해서, 차단당한 쪽의 보내기는 403입니다. 문구는 "메시지를 보낼 수 없어요."뿐입니다.
