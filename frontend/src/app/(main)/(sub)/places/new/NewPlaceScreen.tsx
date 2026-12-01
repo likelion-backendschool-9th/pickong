@@ -75,7 +75,11 @@ export function NewPlaceScreen() {
     else setMapFocus({ key: `cluster:${cluster.id}:${Date.now()}`, position: cluster.location, bounds: cluster.bounds });
   };
 
-  /** 사진 단계를 마치거나 건너뛰면: 내 장소를 만든 경우는 내 지도로, 검색해서 저장한 경우는 이 화면에 남습니다 */
+  /**
+   * 사진 단계를 마치거나 건너뛰거나 시트를 닫으면: 내 장소를 만든 경우는 내 지도로, 검색해서 저장한 경우는 이 화면에 남습니다.
+   * 시트 닫기도 건너뛰기와 같게 내 지도로 보냅니다. 장소는 이미 만들어져 있어서, 입력 화면에 남기면
+   * '내 장소 만들기'를 다시 눌러 같은 장소가 또 생길 수 있기 때문입니다.
+   */
   const finishPhotoStep = () => {
     const created = photoFor?.created;
     setPhotoFor(null);
