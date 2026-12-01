@@ -18,6 +18,8 @@ export interface MarkerAppearance {
   colorToken: string;
   /** 원 안의 흰 아이콘 */
   icon: LucideIcon;
+  /** 모양. 기본은 원(circle). square는 둥근 사각형 (예: 여러 장소가 있는 건물) */
+  shape?: "circle" | "square";
 }
 
 export interface MapMarker {

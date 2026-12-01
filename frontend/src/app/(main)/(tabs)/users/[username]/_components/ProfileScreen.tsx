@@ -8,7 +8,7 @@ import { CollectionCard, useUserCollections } from "@/entities/collection";
 import { useStartConversation } from "@/entities/conversation";
 import { PostGrid, PostPlaceRow, useUserPosts } from "@/entities/post";
 import { useUser, type User } from "@/entities/user";
-import { BlockUserSheet, UnblockButton, UnblockUserSheet } from "@/features/block-user";
+import { UnblockButton } from "@/features/block-user";
 import { FollowButton } from "@/features/follow-user";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -17,7 +17,6 @@ import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Chip, Tabs } from "@/shared/ui/controls";
 import { Avatar, Badge, EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { PageHeader, TopBar } from "@/shared/ui/layout";
-import { ActionMenu } from "@/shared/ui/ActionMenu";
 import { SideSheet } from "@/shared/ui/SideSheet";
 import { useToast } from "@/shared/ui/Toast";
 import { useLoadMore } from "@/shared/lib/useLoadMore";
@@ -30,6 +29,7 @@ import {
   type VisibilityFilterValue,
 } from "./VisibilityFilter";
 import { pagedFilterView } from "../_lib/pagedFilter";
+import { BlockMenu } from "./BlockUser";
 import { PlansTab } from "./PlansTab";
 import { VisitMap } from "./VisitMap";
 
@@ -102,7 +102,8 @@ export function ProfileScreen({ username }: { username: string }) {
           />
         </header>
       ) : (
-        <TopBar title={user.username} right={<ProfileMoreMenu user={user} />} />
+        // 다른 회원: 오른쪽 ⋯ 메뉴에서 차단하기 · 차단 해제 (#179)
+        <TopBar title={user.username} right={<BlockMenu user={user} />} />
       )}
       <section className="px-5 pt-2">
         <div className="flex items-center gap-4">
@@ -153,7 +154,7 @@ export function ProfileScreen({ username }: { username: string }) {
               </Button>
             </div>
           ) : user.isBlocked ? (
-            // 내가 차단한 회원: 팔로우 · 메시지 대신 차단 해제만 (#256)
+            // 내가 차단한 회원: 팔로우 · 메시지 대신 [차단 해제]만 (#179). 누르면 확인 창 (#256)
             <UnblockButton username={user.username} block />
           ) : (
             <div className="grid grid-cols-2 gap-2">
@@ -178,8 +179,12 @@ export function ProfileScreen({ username }: { username: string }) {
       </section>
 
       {user.isBlocked ? (
-        // 내가 차단한 회원은 게시물 · 컬렉션 · 방문 탭을 보여 주지 않음. 차단을 풀면 다시 보임
-        <EmptyState title="차단한 회원이에요" description="차단을 해제하면 게시물을 볼 수 있어요." />
+        // 차단한 회원은 게시물 · 컬렉션 · 방문을 불러오지 않음 (서버도 빈 목록을 줌, #179)
+        <EmptyState
+          className="mt-5 border-t border-line"
+          title="차단한 계정이에요"
+          description="차단을 해제하면 게시물과 컬렉션을 다시 볼 수 있어요."
+        />
       ) : (
         <>
           <div className="mt-5 flex items-center gap-2 border-b border-line px-5">
@@ -323,29 +328,5 @@ function PageSearching({ loadMoreRef }: { loadMoreRef: RefCallback<HTMLDivElemen
       <Skeleton className="m-5 h-40" />
       <div ref={loadMoreRef} className="h-4" />
     </div>
-  );
-}
-
-/**
- * 다른 회원 프로필의 ⋯ 메뉴 (#256): 차단하기 · 차단한 회원이면 차단 해제. 둘 다 확인 창을 거칩니다.
- * 신고 같은 항목이 생기면 여기에 더합니다.
- */
-function ProfileMoreMenu({ user }: { user: User }) {
-  const [blockOpen, setBlockOpen] = useState(false);
-  const [unblockOpen, setUnblockOpen] = useState(false);
-  return (
-    <>
-      <ActionMenu
-        label="프로필 메뉴"
-        className="mr-1"
-        items={[
-          user.isBlocked
-            ? { label: "차단 해제", onSelect: () => setUnblockOpen(true) }
-            : { label: "차단하기", danger: true, onSelect: () => setBlockOpen(true) },
-        ]}
-      />
-      <BlockUserSheet username={user.username} open={blockOpen} onClose={() => setBlockOpen(false)} />
-      <UnblockUserSheet username={user.username} open={unblockOpen} onClose={() => setUnblockOpen(false)} />
-    </>
   );
 }

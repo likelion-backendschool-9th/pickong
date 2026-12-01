@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -60,13 +61,33 @@ class FeedCounterIntegrationTest {
     }
 
     @Test
-    @DisplayName("게시물을 쓰면 프로필 게시물 수가 오르고(비공개도 셈), 본인이 지우면 내려감")
+    @DisplayName("게시물을 쓰면 프로필 게시물 수가 오르고(전체 · 팔로워 공개만, 나만 보기는 안 셈), 본인이 지우면 내려감 (#233)")
     void postCountFollowsCreateAndDelete() throws Exception {
         long first = createFeed("PUBLIC");
-        createFeed("PRIVATE");
+        createFeed("FOLLOWERS");
+        long privateFeed = createFeed("PRIVATE");
         assertThat(profilePostCount()).isEqualTo(2);
 
         mvc.perform(as(delete("/api/v1/feeds/" + first))).andExpect(status().isNoContent());
+        assertThat(profilePostCount()).isEqualTo(1);
+        // 나만 보기 글은 처음부터 세지 않아서 지워도 그대로
+        mvc.perform(as(delete("/api/v1/feeds/" + privateFeed))).andExpect(status().isNoContent());
+        assertThat(profilePostCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("공개 범위를 나만 보기로 바꾸면 -1, 다시 공개로 바꾸면 +1, 전체 ↔ 팔로워 공개는 그대로 (#233)")
+    void postCountFollowsVisibilityChange() throws Exception {
+        long feed = createFeed("PUBLIC");
+        assertThat(profilePostCount()).isEqualTo(1);
+
+        updateVisibility(feed, "PRIVATE");
+        assertThat(profilePostCount()).isZero();
+        updateVisibility(feed, "PRIVATE");
+        assertThat(profilePostCount()).isZero();
+        updateVisibility(feed, "FOLLOWERS");
+        assertThat(profilePostCount()).isEqualTo(1);
+        updateVisibility(feed, "PUBLIC");
         assertThat(profilePostCount()).isEqualTo(1);
     }
 
@@ -108,6 +129,12 @@ class FeedCounterIntegrationTest {
         entityManager.clear();
         String body = body(as(get("/api/v1/users/" + myUsername)));
         return ((Number) JsonPath.read(body, "$.postCount")).longValue();
+    }
+
+    private void updateVisibility(long feedId, String visibility) throws Exception {
+        mvc.perform(as(put("/api/v1/feeds/" + feedId)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"본문\",\"visibility\":\"" + visibility + "\"}"))
+                .andExpect(status().isOk());
     }
 
     private long createFeed(String visibility) throws Exception {

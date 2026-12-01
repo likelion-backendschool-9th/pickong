@@ -12,10 +12,10 @@ export interface UserDto {
   followerCount: number;
   followingCount: number;
   isFollowing: boolean;
+  /** 내가 이 회원을 차단했는지 (프로필 GET /users/{username}에만 있음, #179) */
+  isBlocked?: boolean;
   isMe: boolean;
   isCreator: boolean;
-  /** 내가 이 회원을 차단했는지 (프로필 GET /users/{username}만, #256). 상대가 나를 차단했으면 프로필이 404 */
-  isBlocked?: boolean;
   /** 내 정보(GET · PATCH /me)에만 있음. 아이디를 다시 바꿀 수 있는 시각(ISO). 지금 바꿀 수 있으면 null */
   usernameChangeableAt?: string | null;
 }

@@ -324,5 +324,10 @@ class MediaUploadServiceTest {
         public DownloadUrl createDownloadUrl(MediaPurpose purpose, String key) {
             return new DownloadUrl("https://private.example/" + key + "?signed", java.time.Duration.ofMinutes(10));
         }
+
+        @Override
+        public DownloadUrl createDownloadUrl(MediaPurpose purpose, String key, java.time.Instant signedAt) {
+            return new DownloadUrl("https://private.example/" + key + "?at=" + signedAt.getEpochSecond(), java.time.Duration.ofHours(1));
+        }
     }
 }

@@ -12,7 +12,7 @@ import com.pickong.user.application.dto.UserProfile;
  * @param postCount   게시물 수 (users.feed_count)
  * @param isFollowing 보는 사람이 이 회원을 팔로우하는지 (본인 프로필이면 false, #234)
  * @param isMe        보는 사람 자신의 프로필인지
- * @param isBlocked   보는 사람이 이 회원을 차단했는지 (#256). 상대가 나를 차단했으면 이 응답 대신 404
+ * @param isBlocked   보는 사람이 이 회원을 차단했는지 (#179). true면 프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌
  * @param isCreator   크리에이터 기능이 생기기 전까지 false
  */
 public record UserProfileResponse(

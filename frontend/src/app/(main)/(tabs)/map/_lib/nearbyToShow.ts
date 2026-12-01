@@ -1,5 +1,4 @@
-import type { MapPlace, Place, PlaceCategory, PlacesInBounds } from "@/entities/place";
-import { DEFAULT_MAP_ZOOM } from "../../../_lib/mapSession";
+import type { MapPlace, Place, PlaceCategory, PlaceCluster, PlacesInBounds } from "@/entities/place";
 
 export interface NearbyOptions {
   /** ‘저장한 곳만 보기’: 켜면 주변 장소와 묶음을 하나도 그리지 않습니다. */
@@ -11,6 +10,8 @@ export interface NearbyOptions {
   picked: PickedPlace | null;
   /** 검색에서 고른 장소 */
   focus: Place | null;
+  /** SYSTEM 장소 묶음(숫자 원). 클러스터 단계(줌 15)에서만 있습니다. */
+  systemClusters?: readonly PlaceCluster[];
 }
 
 /** 고른 주변 장소와, 고를 때 SYSTEM 장소였는지 (축소해 SYSTEM 목록에서 빠져도 같은 모습으로 남깁니다) */
@@ -27,13 +28,31 @@ export interface NearbyToShow extends PlacesInBounds {
 const NOTHING: NearbyToShow = { places: [], clusters: [], systemIds: new Set() };
 
 /**
- * 출처가 SYSTEM인 장소를 그리기 시작하는 줌.
- * SYSTEM 장소는 수가 많아 묶으면 지도가 숫자 원으로 뒤덮이므로, 묶지 않고 기본 줌(동네 뷰) 이상일 때만 보여 줍니다.
+ * 출처가 SYSTEM인 장소를 그리기 시작하는 줌. 이보다 축소하면 화면이 15km를 넘어 조회하지 않는 범위입니다(모바일 기준).
  */
-export const SYSTEM_PLACE_MIN_ZOOM = DEFAULT_MAP_ZOOM;
+export const SYSTEM_PLACE_MIN_ZOOM = 12;
 
-/** 이 줌에서 SYSTEM 장소를 그리는지 */
+/** 이 줌에서 SYSTEM 장소를 그리는지 (어떤 모습이든) */
 export const showsSystemPlaces = (zoom: number) => zoom >= SYSTEM_PLACE_MIN_ZOOM;
+
+/**
+ * 줌별 SYSTEM 장소 모습 (#255, 확대할수록 자세히). 줌은 소수점을 버리고 봅니다.
+ * - hidden: 11 이하. 그리지 않음 (화면이 너무 넓어 조회하지 않음)
+ * - cluster: 12~16. 서버가 화면 격자로 묶은 숫자 원 + 한 칸에 혼자 있는 핀. 밀도에 따라 저절로 맞춰집니다
+ *   (성수동처럼 빽빽한 곳은 묶이고, 한산한 곳은 대부분 낱개 핀)
+ * - all: 17 이상. 모든 장소 낱개 핀 (복합 건물 포함). 골목 단위에서는 가게를 하나하나 봅니다
+ * 카테고리로 거르는 것은 줌 규칙이 아니라 카테고리 칩에 맡깁니다.
+ */
+export type SystemPlaceView = "hidden" | "cluster" | "all";
+
+export const SYSTEM_ALL_ZOOM = 17;
+
+export function systemPlaceView(zoom: number): SystemPlaceView {
+  const level = Math.floor(zoom);
+  if (level < SYSTEM_PLACE_MIN_ZOOM) return "hidden";
+  if (level < SYSTEM_ALL_ZOOM) return "cluster";
+  return "all";
+}
 
 /**
  * 내 지도에 그릴 주변 장소(점)와 묶음(숫자 원). 저장 장소 핀은 따로 그립니다.
@@ -42,7 +61,7 @@ export const showsSystemPlaces = (zoom: number) => zoom >= SYSTEM_PLACE_MIN_ZOOM
 export function nearbyToShow(
   nearby: PlacesInBounds,
   systemPlaces: readonly MapPlace[],
-  { savedOnly, savedPlaceIds, category, picked, focus }: NearbyOptions,
+  { savedOnly, savedPlaceIds, category, picked, focus, systemClusters = [] }: NearbyOptions,
 ): NearbyToShow {
   if (savedOnly) return NOTHING;
   const matches = (p: MapPlace) => !savedPlaceIds.has(p.id) && (category === "ALL" || p.category === category);
@@ -55,5 +74,5 @@ export function nearbyToShow(
     if (picked.system) systemIds.add(picked.place.id);
   }
   if (focus && !savedPlaceIds.has(focus.id) && !has(focus)) places.push(focus);
-  return { places, clusters: nearby.clusters, systemIds };
+  return { places, clusters: [...nearby.clusters, ...systemClusters], systemIds };
 }

@@ -44,7 +44,7 @@ const BACKEND_PATHS = [
   "/api/v1/users/:username/collections",
   // 팔로우 · 취소 (#234). 팔로워 · 팔로잉 목록은 백엔드에 아직 없어 mock
   "/api/v1/users/:username/follow",
-  // 차단 해제: 채팅방의 '차단 해제' 버튼 (#256). 차단 목록(/me/blocks)을 쓰는 화면은 아직 없음
+  // 차단 · 해제 (#179, 채팅방의 차단 해제 #256). 차단 목록(/me/blocks) 화면은 아직 없음
   "/api/v1/users/:username/block",
   // 피드: 목록 · 작성 · 상세(/feeds/places 지도도 이 패턴) · 좋아요 · 북마크 · 프로필 게시물 탭, 사진 업로드
   "/api/v1/feeds",
@@ -79,6 +79,8 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "lh3.googleusercontent.com" },
       // 업로드한 사진 (Cloudflare R2 공개 주소). MEDIA_PUBLIC_HOST 하나만 허용
       ...(mediaPublicHost ? [{ protocol: "https" as const, hostname: mediaPublicHost }] : []),
+      // 게시물 사진 서명 주소(계정ID.r2.cloudflarestorage.com, #231)는 넣지 않음: Photo가 최적화 없이 그려서(shared/lib/imageSource)
+      // 호스트 검사를 거치지 않음. 넣으면 최적화 서버(/_next/image)가 아무 R2 계정의 주소든 받아서 변환해 줌
     ],
   },
   turbopack: {

@@ -111,8 +111,10 @@ public class FeedService implements FeedUseCase {
         Feed feed = Feed.create(command.getUserId(), command.getContent(), command.getVisibility(),
                 command.getMediaFileIds(), photoPlaceIds);
         Feed saved = feedRepository.save(feed);
-        // 같은 트랜잭션이라 저장이 실패하면 게시물 수도 늘지 않음
-        userCounterUseCase.incrementFeedCount(command.getUserId());
+        // 같은 트랜잭션이라 저장이 실패하면 게시물 수도 늘지 않음. 나만 보기 글은 세지 않음 (#233)
+        if (saved.countsInProfile()) {
+            userCounterUseCase.incrementFeedCount(command.getUserId());
+        }
         return saved;
     }
 
@@ -130,8 +132,16 @@ public class FeedService implements FeedUseCase {
         // 4. 사진별 장소 확인. 수정은 사진과 장소를 통째로 다시 보내므로, 이미 붙어 있던 장소도 지금 연결할 수 있어야 됨
         //    (그새 삭제되거나 남의 비공개가 된 장소는 빼고 다시 보내야 저장됨)
         List<Long> photoPlaceIds = resolvePhotoPlaces(userId, command.getPhotoPlaceIds());
+        // 5. 공개 범위가 나만 보기 ↔ 그 밖으로 바뀌면 게시물 수를 맞춤 (#233). 게시물 행을 잠근 채라 동시 수정에도 한 번만 바뀜
+        boolean countedBefore = feed.countsInProfile();
         feed.update(command.getContent(), command.getVisibility(), command.getMediaFileIds(), photoPlaceIds);
-        return feedRepository.save(feed);
+        Feed saved = feedRepository.save(feed);
+        if (!countedBefore && feed.countsInProfile()) {
+            userCounterUseCase.incrementFeedCount(userId);
+        } else if (countedBefore && !feed.countsInProfile()) {
+            userCounterUseCase.decrementFeedCount(userId);
+        }
+        return saved;
     }
 
     @Override
@@ -148,7 +158,10 @@ public class FeedService implements FeedUseCase {
         // 탈퇴 회원의 게시물은 30일 유예 뒤 소프트 삭제(deleted_at)하는 별도 정책 (#103)
         feedRepository.deleteById(feedId);
         // 게시물 행을 잠그고 지워서, 같은 게시물을 동시에 두 번 지워도 두 번째는 404라 한 번만 줄어듦
-        userCounterUseCase.decrementFeedCount(feed.getUserId());
+        // 나만 보기 글은 처음부터 세지 않았으므로 줄이지 않음 (#233)
+        if (feed.countsInProfile()) {
+            userCounterUseCase.decrementFeedCount(feed.getUserId());
+        }
     }
 
     @Override

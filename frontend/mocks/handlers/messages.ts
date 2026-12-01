@@ -1,4 +1,4 @@
-import { canView, db, findPlace, findUser, findUserByName, hasBlocked, ME_ID, nextId, placeDto } from "../db.ts";
+import { canView, db, findPlace, findUser, findUserByName, isBlocking, ME_ID, nextId, placeDto } from "../db.ts";
 import type { ConversationRow, MessageRow, SystemEventRow } from "../fixtures/types.ts";
 import { HttpError, notFound, RawResponse, redirect, type Route } from "../router.ts";
 import { ensureMessagePhoto, privatePhotoPath } from "./media.ts";
@@ -100,7 +100,7 @@ function conversationDto(c: ConversationRow) {
       return { userId: id, lastReadMessageId: lastRead?.id ?? null };
     }),
     muted: (c.mutedBy ?? []).includes(ME_ID),
-    blockedByMe: !group && hasBlocked(ME_ID, c.memberIds.find((id) => id !== ME_ID)!),
+    blockedByMe: !group && isBlocking(ME_ID, c.memberIds.find((id) => id !== ME_ID)!),
     createdAt: c.createdAt,
     updatedAt: last?.createdAt ?? (readAt || c.createdAt),
   };
@@ -147,8 +147,8 @@ function resolveUsernames(raw: unknown): string[] {
 /** 그룹 만들기 · 초대: 나와 차단 사이면 내가 차단 409, 나를 차단 404 (다른 참여자끼리의 차단은 보지 않음, #256) */
 function ensureReachable(ids: string[]) {
   for (const id of ids) {
-    if (hasBlocked(ME_ID, id)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
-    if (hasBlocked(id, ME_ID)) throw new HttpError(404, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다");
+    if (isBlocking(ME_ID, id)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
+    if (isBlocking(id, ME_ID)) throw new HttpError(404, "USER_NOT_FOUND", "사용자를 찾을 수 없습니다");
   }
 }
 
@@ -202,7 +202,7 @@ export function sendMessage(body: { conversationId?: unknown; clientMessageId?: 
   // mock에 나를 차단하는 상대가 없어 흉내 내지 않음. 그룹은 막지 않음
   if (c.type === "DIRECT") {
     const partnerId = c.memberIds.find((id) => id !== ME_ID)!;
-    if (hasBlocked(ME_ID, partnerId)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
+    if (isBlocking(ME_ID, partnerId)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
   }
   // 다시 보내기는 위에서 끝나므로 여기 오는 첨부는 처음 보내는 것
   if (attachment?.type === "IMAGE") {
@@ -315,8 +315,8 @@ export const messageRoutes: Route[] = [
       const existing = db.conversations.find((x) => x.type === "DIRECT" && x.memberIds.includes(ME_ID) && x.memberIds.includes(partner.id));
       if (existing) return conversationDto(existing);
       // 차단 사이면 새로 만들지 않음: 내가 차단 409, 상대가 나를 차단하면 없는 회원처럼 404 (#256)
-      if (hasBlocked(ME_ID, partner.id)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
-      if (hasBlocked(partner.id, ME_ID)) notFound("사용자");
+      if (isBlocking(ME_ID, partner.id)) throw new HttpError(409, "CANNOT_CHAT_BLOCKED", "차단한 회원과는 대화할 수 없어요. 차단을 해제한 뒤 다시 시도해 주세요.");
+      if (isBlocking(partner.id, ME_ID)) notFound("사용자");
       const c: ConversationRow = { id: nextId("dm"), type: "DIRECT", memberIds: [ME_ID, partner.id], lastReadAt: {}, createdAt: new Date().toISOString() };
       db.conversations.push(c);
       return created(conversationDto(c));

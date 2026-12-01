@@ -43,6 +43,9 @@ export function FollowButton({ user, size = "sm", block }: { user: User; size?: 
     onSettled: () => {
       qc.invalidateQueries({ queryKey: userKeys.all });
       qc.invalidateQueries({ queryKey: ["posts", "feed"] });
+      // 검색 화면은 자기 캐시(["search", 종류, 검색어])의 사용자를 버튼에 넘겨서, 다시 불러오지 않으면 끝난 뒤 예전 상태로 돌아감 (#273)
+      // 키는 app/(main)/(sub)/search/_api/searchApi.ts에서 정의함. feature는 app을 import할 수 없어 문자열로 씀: 그쪽 키를 바꾸면 여기도 같이 고쳐야 됨
+      qc.invalidateQueries({ queryKey: ["search"] });
     },
   });
 

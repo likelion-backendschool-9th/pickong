@@ -5,9 +5,18 @@ import com.pickong.media.adapter.out.external.r2.R2Properties.Store;
 import com.pickong.media.domain.vo.MediaPurpose;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
+import software.amazon.awssdk.http.SdkHttpMethod;
+import software.amazon.awssdk.http.SdkHttpRequest;
+import software.amazon.awssdk.http.auth.aws.signer.AwsV4FamilyHttpSigner.AuthLocation;
+import software.amazon.awssdk.http.auth.aws.signer.AwsV4HttpSigner;
+import software.amazon.awssdk.http.auth.spi.signer.HttpSigner;
+import software.amazon.awssdk.identity.spi.AwsCredentialsIdentity;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
@@ -15,6 +24,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.utils.http.SdkHttpUtils;
 
 /** ObjectStoragePort를 Cloudflare R2로 구현함 */
 @Component
@@ -141,6 +151,45 @@ public class R2StorageAdapter implements ObjectStoragePort {
                         .signatureDuration(store.downloadUrlTtl())
                         .getObjectRequest(get))
                 .url()
+                .toString();
+        return new DownloadUrl(url, store.downloadUrlTtl());
+    }
+
+    // R2는 S3 서명 규칙(SigV4)을 쓰고 지역이 없어서 auto
+    private static final AwsV4HttpSigner SIGNER = AwsV4HttpSigner.create();
+
+    /**
+     * 서명 시각을 직접 정한 Presigned GET URL (#231)
+     * S3Presigner는 항상 지금 시각으로 서명해서, 같은 사진도 부를 때마다 주소가 달라져 브라우저 캐시를 못 씀
+     * 그래서 SDK 서명기(AwsV4HttpSigner)에 서명 시각(SIGNING_CLOCK)을 넘겨 같은 시각이면 같은 주소가 나오게 함
+     * 주소 모양과 서명 방식은 위 createDownloadUrl(S3Presigner)과 같음 (R2StorageAdapterTest에서 두 주소를 비교함)
+     * 1. GET 요청 모양(계정 주소/버킷/파일 이름) → 2. 주소 뒤 쿼리에 서명을 붙이는 방식으로 signedAt에 서명
+     * 본문이 없는 GET이라 본문 해시 대신 UNSIGNED-PAYLOAD를 씀 (S3Presigner와 같음)
+     */
+    @Override
+    public DownloadUrl createDownloadUrl(MediaPurpose purpose, String key, Instant signedAt) {
+        Store store = properties.store(purpose);
+        SdkHttpRequest request = SdkHttpRequest.builder()
+                .method(SdkHttpMethod.GET)
+                .uri(properties.endpoint())
+                .encodedPath("/" + store.bucket() + "/" + SdkHttpUtils.urlEncodeIgnoreSlashes(key))
+                .build();
+        AwsCredentialsIdentity credentials =
+                AwsCredentialsIdentity.create(properties.accessKeyId(), properties.secretAccessKey());
+        String url = SIGNER.sign(sign -> sign
+                        .identity(credentials)
+                        .request(request)
+                        .putProperty(AwsV4HttpSigner.SERVICE_SIGNING_NAME, "s3")
+                        .putProperty(AwsV4HttpSigner.REGION_NAME, "auto")
+                        .putProperty(AwsV4HttpSigner.AUTH_LOCATION, AuthLocation.QUERY_STRING)
+                        .putProperty(AwsV4HttpSigner.EXPIRATION_DURATION, store.downloadUrlTtl())
+                        .putProperty(AwsV4HttpSigner.PAYLOAD_SIGNING_ENABLED, false)
+                        // S3는 경로를 한 번만 인코딩하고 정리(normalize)하지 않음
+                        .putProperty(AwsV4HttpSigner.DOUBLE_URL_ENCODE, false)
+                        .putProperty(AwsV4HttpSigner.NORMALIZE_PATH, false)
+                        .putProperty(HttpSigner.SIGNING_CLOCK, Clock.fixed(signedAt, ZoneOffset.UTC)))
+                .request()
+                .getUri()
                 .toString();
         return new DownloadUrl(url, store.downloadUrlTtl());
     }

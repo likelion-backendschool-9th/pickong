@@ -1,50 +1,42 @@
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { conversationKeys } from "@/entities/conversation";
-import { postKeys } from "@/entities/post";
-import { userApi, userKeys } from "@/entities/user";
-import { ApiError } from "@/shared/api/errors";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { userApi, userKeys, type User } from "@/entities/user";
+import { errorMessage } from "@/shared/api/errors";
+import { useToast } from "@/shared/ui/Toast";
+import { isAlreadyBlockState, withBlocked } from "./blockState";
 
 /**
- * 차단 · 해제 뒤 다시 불러올 것: 그 회원의 프로필(isBlocked · 팔로우), 내 정보(팔로잉 수),
- * 대화(1:1 입력창 · 그룹에서 숨기는 글), 게시물 목록 · 상세(차단 사이인 회원의 글 · 댓글은 빠짐)
+ * 차단 · 해제 요청 (#179, 채팅방에서도 씀 #256)
+ * 백엔드는 본문 없이 201 · 204만 줌 → 1. 프로필 캐시가 있으면 먼저 바꿈 → 2. 실패하면 되돌리고 알림
+ * → 3. 끝나면 모든 화면 캐시를 다시 불러옴 (차단은 피드 · 댓글 · 지도 · 검색 · 컬렉션 · 대화에 다 걸려서 범위를 좁히지 않음)
+ * 상대에게 차단 · 해제 사실을 알리지 않고, 해제해도 끊긴 팔로우는 되살리지 않음 (백엔드와 같음)
  */
-function refreshAfterBlockChange(qc: QueryClient, username: string) {
-  qc.invalidateQueries({ queryKey: userKeys.detail(username) });
-  qc.invalidateQueries({ queryKey: userKeys.me() });
-  qc.invalidateQueries({ queryKey: conversationKeys.all });
-  qc.invalidateQueries({ queryKey: postKeys.all });
-}
-
-/** 이미 원하는 상태(다른 기기에서 먼저 바꿈)면 오류가 아니라 성공으로 봅니다. 팔로우 버튼과 같은 방식 */
-const isAlready = (error: unknown, code: "ALREADY_BLOCKED" | "BLOCK_NOT_FOUND") =>
-  error instanceof ApiError && error.code === code;
-
-/** 차단 (#256). 서로의 팔로우가 끊기고, 상대에게는 차단 사실을 알리지 않습니다. */
 export function useBlockUser(username: string) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async () => {
-      try {
-        await userApi.block(username);
-      } catch (error) {
-        if (!isAlready(error, "ALREADY_BLOCKED")) throw error;
-      }
-    },
-    onSuccess: () => refreshAfterBlockChange(qc, username),
-  });
-}
+  const toast = useToast();
+  const detailKey = userKeys.detail(username);
 
-/** 차단 해제 (#256). 끊었던 팔로우는 되살리지 않습니다. */
-export function useUnblockUser(username: string) {
-  const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
+    // 이미 원하는 상태(다른 기기에서 먼저 바꿈 등)면 오류가 아니라 성공으로 봄
+    mutationFn: async (blocking: boolean) => {
       try {
-        await userApi.unblock(username);
+        await (blocking ? userApi.block(username) : userApi.unblock(username));
       } catch (error) {
-        if (!isAlready(error, "BLOCK_NOT_FOUND")) throw error;
+        if (!isAlreadyBlockState(error, blocking)) throw error;
       }
     },
-    onSuccess: () => refreshAfterBlockChange(qc, username),
+    onMutate: async (blocking) => {
+      await qc.cancelQueries({ queryKey: detailKey });
+      const previous = qc.getQueryData<User>(detailKey);
+      if (previous) qc.setQueryData(detailKey, withBlocked(previous, blocking));
+      return { previous };
+    },
+    onSuccess: (_data, blocking) => {
+      toast({ message: blocking ? `${username}님을 차단했어요` : `${username}님 차단을 해제했어요` });
+    },
+    onError: (error, _blocking, context) => {
+      if (context?.previous) qc.setQueryData(detailKey, context.previous);
+      toast({ message: errorMessage(error) });
+    },
+    onSettled: () => qc.invalidateQueries(),
   });
 }

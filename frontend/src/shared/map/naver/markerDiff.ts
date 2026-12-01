@@ -44,6 +44,7 @@ export function planMarkers(markers: readonly MapMarker[], selectedId: string | 
         marker.label ?? null,
         marker.title ?? null,
         marker.appearance?.colorToken ?? null,
+        marker.appearance?.shape ?? null,
         markerIconKey(marker),
         marker.pinColor?.colorToken ?? null,
         marker.pinColor?.textColorToken ?? null,
