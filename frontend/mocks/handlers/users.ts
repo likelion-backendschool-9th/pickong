@@ -162,7 +162,8 @@ export const userRoutes: Route[] = [
       const startIdx = query.get("cursor") ? Number(query.get("cursor")) : 0;
       const feeds = all.slice(startIdx, startIdx + limit).map(postDto);
       const hasNext = startIdx + limit < all.length;
-      return { feeds, nextCursor: hasNext ? startIdx + limit : null, hasNext };
+      // 백엔드처럼 cursor는 문자열 (#200)
+      return { feeds, nextCursor: hasNext ? String(startIdx + limit) : null, hasNext };
     },
   },
   {

@@ -20,7 +20,7 @@ export const useFeed = (tab: FeedTab, region?: string) =>
     queryKey: postKeys.feed(tab, region),
     // pageParam: 이전 페이지의 nextCursor. 첫 요청은 undefined
     queryFn: ({ pageParam }) => postApi.feed(tab, pageParam, region),
-    initialPageParam: undefined as number | undefined,
+    initialPageParam: undefined as string | undefined,
     // 마지막 페이지의 nextCursor가 null이면 undefined 반환 → 더 이상 fetchNextPage 안 함
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
@@ -33,7 +33,7 @@ export const useUserPosts = (username: string) =>
   useInfiniteQuery({
     queryKey: postKeys.byUser(username),
     queryFn: ({ pageParam }) => postApi.byUser(username, pageParam),
-    initialPageParam: undefined as number | undefined,
+    initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
 /** 방문 지도: 이 사용자의 게시물에 연결된 장소 (게시물을 올리면 postKeys.all 무효화로 함께 갱신) */
