@@ -77,6 +77,8 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "lh3.googleusercontent.com" },
       // 업로드한 사진 (Cloudflare R2 공개 주소). MEDIA_PUBLIC_HOST 하나만 허용
       ...(mediaPublicHost ? [{ protocol: "https" as const, hostname: mediaPublicHost }] : []),
+      // 게시물 사진 서명 주소(계정ID.r2.cloudflarestorage.com, #231)는 넣지 않음: Photo가 최적화 없이 그려서(shared/lib/imageSource)
+      // 호스트 검사를 거치지 않음. 넣으면 최적화 서버(/_next/image)가 아무 R2 계정의 주소든 받아서 변환해 줌
     ],
   },
   turbopack: {
