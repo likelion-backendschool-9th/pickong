@@ -870,7 +870,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 **장소 직접 추가 · 내 장소 만들기 (#312, common '내 장소 만들기'):**
 - `/places/new`: 위에서 검색해 저장하거나, 지도를 움직여 가운데 핀 위치에 **내 장소를 만듭니다**("이 위치에 내 장소 만들기" → `CustomPlaceFlow` `save` 모드 → `POST /places`). 만든 장소는 바로 내 지도에 저장되고, 사진 추가 단계(`SavedPlacePhotoStep`, 건너뛰기 가능)를 거쳐 내 지도로 이동합니다.
-- 내 장소는 항상 비공개라 입력 화면에 공개 범위 선택이 없고, 사진 칸도 없습니다(사진은 만든 뒤 저장 장소 사진). 제보 코드(`CustomPlaceFlow` `report` 모드, `POST /place-submissions`)는 그대로 두었고, 제보 입구는 저장 장소 관리 쪽에 다시 둡니다(#311).
+- 내 장소는 항상 비공개라 입력 · 수정 화면에 공개 범위 선택이 없고(`UpdatePlaceInput`에도 없음), 사진 칸도 없습니다(사진은 만든 뒤 저장 장소 사진). 게시물에 올리면 그 게시물의 공개 범위를 따라 다른 회원에게 보입니다(common '내 장소 만들기'). 제보 코드(`CustomPlaceFlow` `report` 모드, `POST /place-submissions`)는 그대로 두었고, 제보 입구는 저장 장소 관리 쪽에 다시 둡니다(#311).
 - `CustomPlaceFlow` `save` 모드는 게시물 작성의 장소 연결(`LinkStep`)과 링크 가져오기의 위치 바로잡기(`FixLocationStep`)도 써서, 거기서 만든 장소도 내 지도에 저장됩니다. `useCreateCustomPlace`는 성공하면 저장 목록을 다시 받습니다.
 - mock `POST /places`도 항상 비공개 · 내 지도 저장 · 백엔드와 같은 오류 코드입니다(`mocks/handlers/myPlace.test.ts`).
 

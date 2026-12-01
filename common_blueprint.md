@@ -367,7 +367,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | `weeklyHours` · `hoursExceptions` | 정기·날짜별 영업시간 배열. 정보가 없으면 각각 `[]` |
 | `visits` · `discoveredFrom` · `relatedPostCount` · `isOwner` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
 
-백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·남의 PRIVATE·소프트 삭제 404를 반환합니다. 내가 만든 PRIVATE 장소(내 장소)는 만든 사람에게 200입니다(#312). 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
+백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·볼 수 없는 PRIVATE·소프트 삭제 404를 반환합니다. 내가 만든 PRIVATE 장소(내 장소)와, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200입니다(#312). 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
 
 **내 장소 만들기 (#312)**
 
@@ -377,7 +377,9 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | --- | --- | --- |
 | `POST /places` | `{ name, lat, lng, category, description }` | 201 `PlaceDto` + `savedPlaceId` |
 
-- 내 장소는 **항상 비공개**(`visibility: "PRIVATE"`, `isCustom: true`)이고 만든 사람만 봅니다. 공개 범위를 고르지 않고, 보내도 무시합니다. 회원 지도는 게시물 장소 · SYSTEM 장소 · 내 저장 장소로만 이루어져 내 장소의 공개 구분은 쓰이지 않습니다(DB의 `places.visibility`와 `PUBLIC` 값은 영향 범위가 커서 남겨 둠).
+- 내 장소는 **항상 비공개**(`visibility: "PRIVATE"`, `isCustom: true`)로 만들어지고, 만들기 · 수정 모두 공개 범위를 고르지 않습니다(보내도 무시).
+- **게시물에 올리면 그 게시물의 공개 범위를 따릅니다.** 공개 게시물이면 모두, 팔로워 공개면 팔로워, 나만 보기면 작성자만 게시물 · 장소 상세에서 그 장소를 보고 내 지도에 저장할 수 있습니다. 게시물이 지워지거나 숨겨지거나 차단 사이면 다시 안 보이고, 저장해 둔 회원의 목록에서도 빠집니다.
+- 공개 지도(회원 지도 · 검색)에 올리는 길은 제보뿐입니다. `places.visibility`의 `PUBLIC`은 SYSTEM 장소에만 쓰이며, 컬럼은 조회 조건이 쓰고 있어 남겨 둡니다(backend_blueprint 8.3 #6).
 - 사진은 `imageUrl`로 받지 않고, 만든 뒤 저장 장소 사진(`POST /saved-places/{savedPlaceId}/photos`)으로 올립니다.
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
