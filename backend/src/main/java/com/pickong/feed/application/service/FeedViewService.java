@@ -2,6 +2,7 @@ package com.pickong.feed.application.service;
 
 import com.pickong.feed.application.dto.FeedAuthor;
 import com.pickong.feed.application.dto.FeedView;
+import com.pickong.feed.application.dto.FeedViewPhoto;
 import com.pickong.feed.application.dto.FeedViewPlace;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
 import com.pickong.feed.application.port.out.FeedViewQueryPort;
@@ -31,7 +32,7 @@ public class FeedViewService implements FeedViewUseCase {
         List<Long> feedIds = feeds.stream().map(Feed::getId).toList();
         List<Long> authorIds = feeds.stream().map(Feed::getUserId).distinct().toList();
         Map<Long, FeedAuthor> authors = feedViewQueryPort.findAuthors(authorIds);
-        Map<Long, List<String>> photoUrls = feedViewQueryPort.findPhotoUrls(feedIds);
+        Map<Long, List<FeedViewPhoto>> photos = feedViewQueryPort.findPhotos(feedIds, viewerId);
         Map<Long, List<FeedViewPlace>> places = feedViewQueryPort.findPlaces(feedIds, viewerId);
         Map<Long, Long> commentCounts = feedViewQueryPort.findCommentCounts(feedIds);
         // 비로그인이면 좋아요 · 북마크 조회 없이 전부 false
@@ -42,7 +43,7 @@ public class FeedViewService implements FeedViewUseCase {
                 .map(feed -> new FeedView(
                         feed,
                         authors.getOrDefault(feed.getUserId(), FeedAuthor.unknown()),
-                        photoUrls.getOrDefault(feed.getId(), List.of()),
+                        photos.getOrDefault(feed.getId(), List.of()),
                         places.getOrDefault(feed.getId(), List.of()),
                         commentCounts.getOrDefault(feed.getId(), 0L),
                         liked.contains(feed.getId()),

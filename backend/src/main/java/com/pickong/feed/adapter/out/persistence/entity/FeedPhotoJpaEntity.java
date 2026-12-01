@@ -31,6 +31,10 @@ public class FeedPhotoJpaEntity {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 
+    /** 이 사진에 붙인 장소 (places.id, V38). 장소가 없으면 null */
+    @Column(name = "place_id")
+    private Long placeId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -40,11 +44,12 @@ public class FeedPhotoJpaEntity {
         entity.feedId = feedId;
         entity.mediaFileId = photo.getMediaFileId();
         entity.sortOrder = photo.getSortOrder();
+        entity.placeId = photo.getPlaceId();
         entity.createdAt = OffsetDateTime.now();
         return entity;
     }
 
     public FeedPhoto toDomain() {
-        return FeedPhoto.builder().id(id).mediaFileId(mediaFileId).sortOrder(sortOrder).build();
+        return FeedPhoto.builder().id(id).mediaFileId(mediaFileId).sortOrder(sortOrder).placeId(placeId).build();
     }
 }
