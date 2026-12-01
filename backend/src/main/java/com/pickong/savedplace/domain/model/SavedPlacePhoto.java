@@ -13,6 +13,6 @@ import lombok.Getter;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class SavedPlacePhoto {
     private Long id;
-    private Long mediaFileId;
-    private int sortOrder;
+    private Long mediaId;
+    private int position;
 }
