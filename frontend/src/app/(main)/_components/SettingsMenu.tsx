@@ -34,6 +34,7 @@ const sections: { title: string; rows: Row[] }[] = [
     rows: [
       { label: "내 태그", desc: "태그로 저장한 장소 찾기", href: routes.tags() },
       { label: "직접 등록한 장소", desc: "지도에서 직접 만든 장소 수정 · 삭제", href: routes.myPlaces() },
+      { label: "지도 공개 범위", desc: "내 장소를 다른 사람의 지도에 보여 줄지", href: routes.mapSettings() },
     ],
   },
   {

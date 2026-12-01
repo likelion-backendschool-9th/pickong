@@ -49,6 +49,8 @@ export const routes = {
   loginMethods: () => "/settings/login-methods",
   agreements: () => "/settings/agreements",
   notificationSettings: () => "/settings/notifications",
+  /** 지도 공개 범위: 내 장소를 다른 회원의 지도에 보여 줄지 */
+  mapSettings: () => "/settings/map",
   devices: () => "/settings/devices",
   withdraw: () => "/settings/withdraw",
   checkout: (collectionId: string) => `/checkout/${collectionId}`,

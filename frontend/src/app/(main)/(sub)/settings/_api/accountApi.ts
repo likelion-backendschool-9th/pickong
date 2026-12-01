@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { http } from "@/shared/api/http";
 import { providerSlug, type SocialProvider } from "@/shared/auth/socialProviders";
 
-/* 계정 설정: 로그인 수단 · 약관 동의 · 푸시 알림 · 디바이스 · 탈퇴 */
+/* 계정 설정: 로그인 수단 · 약관 동의 · 푸시 알림 · 지도 공개 범위 · 디바이스 · 탈퇴 */
 
 export type TermsType = "SERVICE" | "PRIVACY" | "MARKETING";
 
@@ -21,6 +21,14 @@ export type NotificationItem = "like" | "comment" | "follow" | "message" | "plan
 export interface NotificationSettings {
   pushEnabled: boolean;
   items: Record<NotificationItem, boolean>;
+}
+
+/** 지도 공개 범위. PUBLIC이면 내 저장 장소 · 게시물에 첨부한 장소가 다른 회원의 지도에 보이고, PRIVATE이면 보이지 않습니다. */
+export type MapVisibility = "PUBLIC" | "PRIVATE";
+
+/** GET · PATCH /me/map-settings. 저장한 적이 없으면 서버가 기본값 PUBLIC을 줍니다. */
+export interface MapSettings {
+  mapVisibility: MapVisibility;
 }
 
 export interface Device {
@@ -46,6 +54,7 @@ export const accountKeys = {
   socialAccounts: ["me", "social-accounts"] as const,
   agreements: ["me", "agreements"] as const,
   notifications: ["me", "notification-settings"] as const,
+  map: ["me", "map-settings"] as const,
   devices: ["me", "devices"] as const,
 };
 
@@ -89,6 +98,18 @@ export function useSaveNotificationSettings() {
   return useMutation({
     mutationFn: (settings: NotificationSettings) => http.put<NotificationSettings>("/me/notification-settings", settings),
     onSuccess: (s) => qc.setQueryData(accountKeys.notifications, s),
+  });
+}
+
+export const useMapSettings = () =>
+  useQuery({ queryKey: accountKeys.map, queryFn: () => http.get<MapSettings>("/me/map-settings") });
+
+/** 값이 PUBLIC · PRIVATE가 아니면 400 INVALID_INPUT */
+export function useSaveMapSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (settings: MapSettings) => http.patch<MapSettings>("/me/map-settings", settings),
+    onSuccess: (s) => qc.setQueryData(accountKeys.map, s),
   });
 }
 

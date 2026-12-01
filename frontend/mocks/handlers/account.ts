@@ -88,6 +88,9 @@ const notificationSettings = {
   items: { like: true, comment: true, follow: true, message: true, planReminder: true },
 };
 
+/** 지도 공개 범위. 백엔드와 같이 기본값은 PUBLIC */
+const mapSettings = { mapVisibility: "PUBLIC" as "PUBLIC" | "PRIVATE" };
+
 let devices = [
   { id: "d-1", name: "iPhone 15", platform: "IOS", appVersion: "1.0.0", lastActiveAt: ago(0), isCurrent: true, pushEnabled: true },
   { id: "d-2", name: "Galaxy Tab S9", platform: "ANDROID", appVersion: "1.0.0", lastActiveAt: ago(3), isCurrent: false, pushEnabled: true },
@@ -168,6 +171,20 @@ export const accountRoutes: Route[] = [
         }
       }
       return notificationSettings;
+    },
+  },
+
+  // ── 지도 공개 범위 ──────────────────────────────────
+  { method: "GET", path: "/api/v1/me/map-settings", handler: () => mapSettings },
+  {
+    method: "PATCH",
+    path: "/api/v1/me/map-settings",
+    handler: ({ body }) => {
+      // 백엔드와 같이 대소문자까지 정확히 PUBLIC · PRIVATE만 받습니다.
+      const value = body?.mapVisibility;
+      if (value !== "PUBLIC" && value !== "PRIVATE") throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      mapSettings.mapVisibility = value;
+      return mapSettings;
     },
   },
 
