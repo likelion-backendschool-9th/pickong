@@ -866,7 +866,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 사진별 장소: 백엔드는 `photos: [{ mediaFileId, placeId }]`(장소 공개 id)를 받습니다(#214). 프론트는 장소 검색이 아직 mock이라 실제 장소 id를 보낼 수 없어서, 장소 검색 백엔드 연결 뒤 `photos`로 바꿉니다. 그전까지는 `mediaFileIds`(장소 없음)를 그대로 보냅니다.
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
 - 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 공개 버킷 호스트(Supabase: `프로젝트ID.supabase.co`, 공개 사진 경로 `/storage/v1/object/public/**`만 허용)를 지정해 `next/image` 허용 목록에 추가합니다(관리자 장소 사진). Supabase는 CORS를 모든 출처에 열어 두어 따로 설정하지 않습니다.
-- 크기: 저장소 버킷에 최대 크기가 있고(Supabase 버킷 설정, 넘으면 PUT 413), 지금 압축 목표(1MB)보다 작게 시작했습니다. 버킷 크기를 늘릴 때 압축 목표(`TARGET_BYTES`)와 맞춰 봅니다.
+- 크기: 저장소 버킷 최대 크기는 1MB(1,048,576바이트, Supabase 버킷 설정, 넘으면 PUT 413)로 압축 목표(`TARGET_BYTES`)와 같습니다. 버킷 크기를 바꾸면 압축 목표도 같이 맞춥니다.
 
 ## 9. 실제 파일 배치 예시
 
