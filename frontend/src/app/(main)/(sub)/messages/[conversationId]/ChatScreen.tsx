@@ -19,6 +19,7 @@ import {
 } from "@/entities/conversation";
 import { uploadPhoto } from "@/entities/media";
 import { categoryLabel, useSavedPlaces, type Place } from "@/entities/place";
+import { UnblockButton } from "@/features/block-user";
 import { PlaceSearchPanel } from "@/features/place-search";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -142,7 +143,24 @@ export function ChatScreen({ id }: { id: string }) {
         <div ref={bottomRef} />
       </div>
 
-      <Composer id={id} disabled={!conversation} />
+      {conversation?.blockedByMe && partner ? (
+        <BlockedNotice username={partner.username} />
+      ) : (
+        <Composer id={id} disabled={!conversation} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * 내가 차단한 상대와의 1:1: 내역은 그대로 보이고, 입력창 대신 차단 해제 안내 (#256).
+ * 상대가 나를 차단한 경우는 알리지 않으므로 입력창이 그대로이고, 보낸 메시지도 평소처럼 보입니다(서버가 상대에게 전달하지 않음).
+ */
+function BlockedNotice({ username }: { username: string }) {
+  return (
+    <div className="sticky bottom-0 z-20 flex items-center gap-3 border-t border-line bg-bg px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      <p className="min-w-0 flex-1 text-[13px] text-ink-sub">차단한 회원이에요. 차단을 해제하면 메시지를 보낼 수 있어요.</p>
+      <UnblockButton username={username} size="sm" className="shrink-0" />
     </div>
   );
 }

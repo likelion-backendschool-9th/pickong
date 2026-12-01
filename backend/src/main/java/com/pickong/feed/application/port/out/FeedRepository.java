@@ -1,6 +1,8 @@
 package com.pickong.feed.application.port.out;
 
+import java.util.Optional;
 import com.pickong.common.domain.Visibility;
+import com.pickong.feed.application.dto.FeedCursor;
 import com.pickong.feed.domain.model.Feed;
 import java.util.Collection;
 import java.util.List;
@@ -17,16 +19,19 @@ public interface FeedRepository {
      * 추천 탭: 다른 사람의 PUBLIC 게시물. viewerId의 글은 빼고, null이면 PUBLIC 전체
      * excludedUserIds(차단 사이인 회원)의 글도 뺌. 비어 있으면 빼지 않음
      */
-    List<Feed> findRecommendedFeeds(Long viewerId, Collection<Long> excludedUserIds, Long cursor, int limit);
+    List<Feed> findRecommendedFeeds(Long viewerId, Collection<Long> excludedUserIds, FeedCursor cursor, int limit);
 
     /** 팔로잉 탭: viewerId의 글 전부 + followeeIds의 PUBLIC, FOLLOWERS 게시물 */
-    List<Feed> findFollowingFeeds(Long viewerId, List<Long> followeeIds, Long cursor, int limit);
+    List<Feed> findFollowingFeeds(Long viewerId, List<Long> followeeIds, FeedCursor cursor, int limit);
 
     Feed findById(Long feedId);
 
     Feed findByIdForUpdate(Long feedId);
 
     Feed findByPublicIdForUpdate(UUID publicId);
+
+    // 공개 id → 내부 id. 없으면 빈 값 (삭제 · 숨김 여부와 상관없이 행이 있으면 돌려줌, #200)
+    Optional<Long> findIdByPublicId(UUID publicId);
 
     boolean updateHiddenAt(long feedId, OffsetDateTime previous, OffsetDateTime hiddenAt, OffsetDateTime now);
 
@@ -44,5 +49,5 @@ public interface FeedRepository {
     void decrementBookmarkCount(Long feedId);
 
     /** 프로필 피드: ownerUserId의 게시물 중 공개 범위가 visibilities에 드는 것 */
-    List<Feed> findByOwner(Long ownerUserId, Set<Visibility> visibilities, Long cursor, int limit);
+    List<Feed> findByOwner(Long ownerUserId, Set<Visibility> visibilities, FeedCursor cursor, int limit);
 }

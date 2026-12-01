@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
 import jakarta.persistence.EntityManager;
@@ -137,7 +138,7 @@ class CommentStateIntegrationTest {
     }
 
     private String commentPath(long commentId) {
-        return "/api/v1/feeds/" + feed + "/comments/" + commentId;
+        return "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments/" + commentId;
     }
 
     private String contentOf(long commentId) {

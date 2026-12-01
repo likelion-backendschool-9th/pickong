@@ -69,7 +69,8 @@ public record FeedResponse(
         // 사진마다 붙인 장소 (#214). 장소가 여러 개여도 어느 사진의 장소인지 그대로 나감
         List<Photo> photos = view.photos().stream().map(photo -> new Photo(photo.url(), photo.placePublicId())).toList();
         return new FeedResponse(
-                String.valueOf(feed.getId()),
+                // 게시물 공개 id (UUID). 내부 숫자 id는 밖에 내지 않음 (#200)
+                feed.getPublicId().toString(),
                 Author.from(view.author()),
                 photos,
                 places,

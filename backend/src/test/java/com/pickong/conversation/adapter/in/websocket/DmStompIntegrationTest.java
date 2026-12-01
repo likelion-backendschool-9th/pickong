@@ -3,6 +3,7 @@ package com.pickong.conversation.adapter.in.websocket;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.auth.adapter.in.security.AuthCookies;
 import com.pickong.auth.application.port.out.TokenIssuerPort;
@@ -327,7 +328,8 @@ class DmStompIntegrationTest {
         assertThat(author(mine)).containsEntry("username", authorName);
         @SuppressWarnings("unchecked")
         Map<String, Object> post = (Map<String, Object>) mine.get("post");
-        assertThat(post).containsEntry("id", String.valueOf(feed)).containsEntry("imageUrl", photoUrl)
+        // 카드 id는 게시물 공개 id (#200)
+        assertThat(post).containsEntry("id", FeedTestIds.publicId(jdbc, feed)).containsEntry("imageUrl", photoUrl)
                 .containsEntry("excerpt", "팔로워에게만");
         assertThat(jdbc.queryForObject("SELECT attachment_feed_id FROM messages WHERE id = ?", Long.class,
                 Long.parseLong((String) data.get("id")))).isEqualTo(feed);
@@ -357,6 +359,66 @@ class DmStompIntegrationTest {
     }
 
     @Test
+    @DisplayName("1:1 차단: 내가 차단했으면 409 CANNOT_CHAT_BLOCKED. 상대가 나를 차단했으면 보내기는 되지만 나에게만 전달되고 상대에게 숨김")
+    void sendBlocked() throws Exception {
+        Client me = connect(a);
+        Client partner = connect(b);
+
+        // a가 b를 차단: a는 보내지 못함
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", a, b);
+        me.session.send("/app/dm.send", sendBody(conversation, UUID.randomUUID().toString(), "안녕"));
+        assertThat(me.nextError()).containsEntry("status", 409).containsEntry("code", "CANNOT_CHAT_BLOCKED");
+        assertThat(countMessages()).isZero();
+
+        // 차단당한 b가 보내면 b에게는 평소처럼 확인이 오고, 차단한 a에게는 아무것도 가지 않음
+        String clientMessageId = UUID.randomUUID().toString();
+        partner.session.send("/app/dm.send", sendBody(conversation, clientMessageId, "보이니?"));
+        Map<String, Object> mine = data(partner.nextEvent());
+        assertThat(mine).containsEntry("text", "보이니?").containsEntry("isMine", true)
+                .containsEntry("clientMessageId", clientMessageId);
+        assertThat(partner.errors.poll(300, TimeUnit.MILLISECONDS)).isNull();
+        assertThat(me.events.poll(500, TimeUnit.MILLISECONDS)).isNull();
+        assertThat(jdbc.queryForList("SELECT user_id FROM message_hidden_users WHERE message_id = ?", Long.class,
+                Long.parseLong((String) mine.get("id")))).containsExactly(a);
+
+        // 차단을 풀면 다시 주고받음 (차단 중에 보낸 메시지는 계속 숨김, HTTP 테스트에서 확인)
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", a);
+        partner.drainEvents();
+        me.session.send("/app/dm.send", sendBody(conversation, UUID.randomUUID().toString(), "다시"));
+        assertThat(data(partner.nextEvent())).containsEntry("text", "다시");
+    }
+
+    @Test
+    @DisplayName("그룹 차단: 차단 사이인 두 사람의 글은 서로에게 전달되지 않고 숨겨지며, 다른 참여자는 모두 받는다")
+    void groupBlocked() throws Exception {
+        String cName = randomUsername();
+        long c = insertUser(cName);
+        long group = conversations.createGroup(a, "모임", List.of(bName, cName)).id();
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", a, b);
+        Client me = connect(a);
+        Client blocked = connect(b);
+        Client third = connect(c);
+
+        blocked.session.send("/app/dm.send", sendBody(group, UUID.randomUUID().toString(), "b의 글"));
+        String fromB = (String) data(blocked.nextEvent()).get("id");
+        assertThat(data(third.nextEvent())).containsEntry("text", "b의 글");
+        me.session.send("/app/dm.send", sendBody(group, UUID.randomUUID().toString(), "a의 글"));
+        String fromA = (String) data(me.nextEvent()).get("id");
+        assertThat(data(third.nextEvent())).containsEntry("text", "a의 글");
+
+        // 같은 서버에서는 내 전송 확인이 한 번 더 올 수 있어(drainEvents 참고), 받은 것 중에 상대 글이 없는지만 봄
+        assertThat(textsWithin(me, 500)).doesNotContain("b의 글");
+        assertThat(textsWithin(blocked, 100)).doesNotContain("a의 글");
+        assertThat(jdbc.queryForList("SELECT user_id FROM message_hidden_users WHERE message_id = ?", Long.class,
+                Long.parseLong(fromB))).containsExactly(a);
+        assertThat(jdbc.queryForList("SELECT user_id FROM message_hidden_users WHERE message_id = ?", Long.class,
+                Long.parseLong(fromA))).containsExactly(b);
+        jdbc.update("DELETE FROM conversation_members WHERE conversation_id = ?", group);
+        jdbc.update("DELETE FROM messages WHERE conversation_id = ?", group);
+        jdbc.update("DELETE FROM conversations WHERE id = ?", group);
+    }
+
+    @Test
     @DisplayName("게시물 확인: 없는 게시물 · 남의 나만 보기 · 팔로우하지 않은 사람의 팔로워 공개 · 지운 게시물은 404 POST_NOT_FOUND")
     void postRules() throws Exception {
         long author = insertUser(randomUsername());
@@ -366,8 +428,11 @@ class DmStompIntegrationTest {
         jdbc.update("UPDATE feeds SET deleted_at = now() WHERE id = ?", deletedFeed);
         Client me = connect(a);
 
-        for (long feed : List.of(999_999_999L, privateFeed, followersFeed, deletedFeed)) {
-            me.session.send("/app/dm.send", postBody(conversation, UUID.randomUUID().toString(), "봐", feed));
+        // 없는 게시물은 아무 공개 id(UUID), 나머지는 실제 게시물의 공개 id (#200)
+        List<String> postIds = List.of(UUID.randomUUID().toString(), FeedTestIds.publicId(jdbc, privateFeed),
+                FeedTestIds.publicId(jdbc, followersFeed), FeedTestIds.publicId(jdbc, deletedFeed));
+        for (String postId : postIds) {
+            me.session.send("/app/dm.send", postBodyWithId(conversation, UUID.randomUUID().toString(), "봐", postId));
             assertThat(me.nextError()).containsEntry("status", 404).containsEntry("code", "POST_NOT_FOUND");
         }
         assertThat(countMessages()).isZero();
@@ -492,6 +557,16 @@ class DmStompIntegrationTest {
     }
 
     @SuppressWarnings("unchecked")
+    /** 이 시간 동안 받은 메시지 이벤트의 글 */
+    private static List<Object> textsWithin(Client client, long millis) throws InterruptedException {
+        List<Object> texts = new ArrayList<>();
+        Map<String, Object> event;
+        while ((event = client.events.poll(millis, TimeUnit.MILLISECONDS)) != null) {
+            texts.add(data(event).get("text"));
+        }
+        return texts;
+    }
+
     private static Map<String, Object> data(Map<String, Object> event) {
         return (Map<String, Object>) event.get("data");
     }
@@ -511,9 +586,14 @@ class DmStompIntegrationTest {
         return body;
     }
 
-    private static Map<String, Object> postBody(long conversationId, String clientMessageId, String text, long feedId) {
+    // 게시물은 공개 id로 보냄 (#200). jdbc로 공개 id를 읽어서 static이 아님
+    private Map<String, Object> postBody(long conversationId, String clientMessageId, String text, long feedId) {
+        return postBodyWithId(conversationId, clientMessageId, text, FeedTestIds.publicId(jdbc, feedId));
+    }
+
+    private static Map<String, Object> postBodyWithId(long conversationId, String clientMessageId, String text, String postId) {
         Map<String, Object> body = sendBody(conversationId, clientMessageId, text);
-        body.put("attachment", Map.of("type", "POST", "postId", String.valueOf(feedId)));
+        body.put("attachment", Map.of("type", "POST", "postId", postId));
         return body;
     }
 

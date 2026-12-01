@@ -40,6 +40,9 @@ public interface ConversationPersistencePort {
      */
     SavedDirect saveDirectIfAbsent(Conversation direct);
 
+    /** 같은 두 사람의 1:1 대화방 id. 만들지는 않습니다(차단 사이면 이미 있는 대화방만 열 때, #256). */
+    Optional<Long> findDirectId(String directKey);
+
     /** 나간 참여자를 다시 참여시킵니다 (나간 시각을 지우고 참여 시각을 바꿈). 참여 중이면 아무것도 하지 않습니다. */
     void rejoin(long memberId, OffsetDateTime joinedAt);
 

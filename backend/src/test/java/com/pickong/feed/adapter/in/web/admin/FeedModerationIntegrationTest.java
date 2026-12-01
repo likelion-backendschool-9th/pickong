@@ -7,6 +7,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.AdminPrincipal;
 import com.pickong.common.security.LoginUser;
@@ -196,15 +197,15 @@ class FeedModerationIntegrationTest {
         jdbc.update("UPDATE feeds SET deleted_at=? WHERE id=?", NOW, feed);
         patchState(true, "사유").andExpect(status().isNotFound());
         patchState(false, null).andExpect(status().isNotFound());
-        mvc.perform(asMember(get("/api/v1/feeds/" + feed), owner)).andExpect(status().isNotFound());
-        mvc.perform(asAdmin(get("/api/v1/feeds/" + feed))).andExpect(status().isNotFound());
+        mvc.perform(asMember(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)), owner)).andExpect(status().isNotFound());
+        mvc.perform(asAdmin(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isNotFound());
         assertThat(logs()).isZero();
     }
 
     @Test
     void ownerAndAdminCanReadHiddenDetailButOthersAndSpoofedQueryCannot() throws Exception {
         patchState(true, "사유").andExpect(status().isOk());
-        String path = "/api/v1/feeds/" + feed;
+        String path = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed);
         mvc.perform(api(get(path))).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FEED_NOT_FOUND"));
         mvc.perform(asMember(get(path), other).param("viewerId", Long.toString(owner)).param("admin", "true")).andExpect(status().isNotFound());
         mvc.perform(asMember(get(path), owner)).andExpect(status().isOk()).andExpect(jsonPath("$.content").value("제목\n원문"));
@@ -218,7 +219,7 @@ class FeedModerationIntegrationTest {
     void commentEndpointsCannotBypassHiddenParent(String suffix) throws Exception {
         patchState(true, "사유").andExpect(status().isOk());
         String tail = suffix.isEmpty() ? "" : "/" + comment + "/replies";
-        String path = "/api/v1/feeds/" + feed + "/comments" + tail;
+        String path = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments" + tail;
         mvc.perform(asMember(get(path), other).param("limit", "20")).andExpect(status().isNotFound());
         mvc.perform(asMember(get(path), owner).param("limit", "20")).andExpect(status().isOk());
         mvc.perform(asAdmin(get(path)).param("limit", "20")).andExpect(status().isOk());
@@ -229,18 +230,18 @@ class FeedModerationIntegrationTest {
         patchState(true, "사유").andExpect(status().isOk());
         String before = mvc.perform(asMember(get("/api/v1/feeds"), other).param("tab", "recommended").param("limit", "50"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(JSON.readTree(before).get("feeds").valueStream().map(node -> node.get("id").asLong()).toList()).doesNotContain(feed);
+        assertThat(JSON.readTree(before).get("feeds").valueStream().map(node -> FeedTestIds.internalId(jdbc, node.get("id").asString())).toList()).doesNotContain(feed);
         patchState(false, null).andExpect(status().isOk());
         String after = mvc.perform(asMember(get("/api/v1/feeds"), other).param("tab", "recommended").param("limit", "50"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(JSON.readTree(after).get("feeds").valueStream().map(node -> node.get("id").asLong()).toList()).contains(feed);
+        assertThat(JSON.readTree(after).get("feeds").valueStream().map(node -> FeedTestIds.internalId(jdbc, node.get("id").asString())).toList()).contains(feed);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"/likes", "/bookmarks", "/comments", "/comments/0/likes"})
     void hiddenParentRejectsAllNewInteractionsIncludingFromOwner(String suffix) throws Exception {
         patchState(true, "사유").andExpect(status().isOk());
-        String path = "/api/v1/feeds/" + feed + suffix.replace("/0/", "/" + comment + "/");
+        String path = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + suffix.replace("/0/", "/" + comment + "/");
         for (long member : List.of(owner, other)) {
             mvc.perform(asMember(post(path), member).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"새 댓글\"}"))
                     .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FEED_NOT_FOUND"));
@@ -253,9 +254,9 @@ class FeedModerationIntegrationTest {
     @Test
     void restorationAllowsNewInteractionsAgainWithoutRecreatingExistingData() throws Exception {
         patchState(true, "사유").andExpect(status().isOk()); patchState(false, null).andExpect(status().isOk());
-        mvc.perform(asMember(post("/api/v1/feeds/" + feed + "/likes"), other).with(csrf())).andExpect(status().isCreated());
-        mvc.perform(asMember(post("/api/v1/feeds/" + feed + "/bookmarks"), other).with(csrf())).andExpect(status().isCreated());
-        mvc.perform(asMember(post("/api/v1/feeds/" + feed + "/comments"), other).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"복구 후 댓글\"}"))
+        mvc.perform(asMember(post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/likes"), other).with(csrf())).andExpect(status().isCreated());
+        mvc.perform(asMember(post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/bookmarks"), other).with(csrf())).andExpect(status().isCreated());
+        mvc.perform(asMember(post("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments"), other).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"복구 후 댓글\"}"))
                 .andExpect(status().isCreated());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM comments WHERE feed_id=?", Long.class, feed)).isEqualTo(3);
     }

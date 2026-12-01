@@ -4,6 +4,7 @@ import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
 import com.pickong.feed.adapter.in.web.response.FeedPageResponse;
 import com.pickong.feed.adapter.in.web.response.FeedResponse;
+import com.pickong.feed.application.dto.FeedCursor;
 import com.pickong.feed.application.dto.FeedPage;
 import com.pickong.feed.application.port.in.FeedUseCase;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
@@ -39,10 +40,10 @@ public class UserFeedController {
     public FeedPageResponse getUserFeeds(
             @PathVariable String username,
             @CurrentUser(required = false) LoginUser viewer,
-            @RequestParam(required = false) Long cursor,
+            @RequestParam(required = false) String cursor,
             @RequestParam @Min(value = 1, message = "limit은 1 이상이어야 합니다") @Max(value = 50, message = "limit은 50 이하이어야 합니다") int limit) {
         Long viewerUserId = viewer != null ? viewer.userId() : null;
-        FeedPage page = feedUseCase.getUserFeeds(username, viewerUserId, cursor, limit);
+        FeedPage page = feedUseCase.getUserFeeds(username, viewerUserId, FeedCursor.decode(cursor), limit);
         return FeedPageResponse.of(
                 feedViewUseCase.viewsOf(page.getFeeds(), viewerUserId).stream().map(FeedResponse::from).toList(),
                 page.getNextCursor(),

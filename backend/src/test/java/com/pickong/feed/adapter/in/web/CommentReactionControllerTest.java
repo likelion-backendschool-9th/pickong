@@ -1,5 +1,6 @@
 package com.pickong.feed.adapter.in.web;
 
+import com.pickong.feed.TestFeedAccess;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.GlobalExceptionHandler;
 import com.pickong.common.security.LoginUser;
@@ -39,7 +40,7 @@ class CommentReactionControllerTest {
                 new UsernamePasswordAuthenticationToken(new LoginUser(1L), null, List.of()));
 
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new CommentReactionController(commentReactionUseCase))
+                .standaloneSetup(new CommentReactionController(commentReactionUseCase, new TestFeedAccess()))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new CurrentUserArgumentResolver())
                 .build();
@@ -53,7 +54,7 @@ class CommentReactionControllerTest {
 
     @Test
     void likeComment_성공_201반환() throws Exception {
-        mockMvc.perform(post("/feeds/10/comments/1/likes"))
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000010/comments/1/likes"))
                 .andExpect(status().isCreated());
     }
 
@@ -62,7 +63,7 @@ class CommentReactionControllerTest {
         willThrow(new BusinessException(FeedErrorCode.ALREADY_COMMENT_LIKED))
                 .given(commentReactionUseCase).likeComment(anyLong(), anyLong(), anyLong());
 
-        mockMvc.perform(post("/feeds/10/comments/1/likes"))
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000010/comments/1/likes"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
     }
@@ -72,14 +73,14 @@ class CommentReactionControllerTest {
         willThrow(new BusinessException(FeedErrorCode.FEED_NOT_FOUND))
                 .given(commentReactionUseCase).likeComment(anyLong(), anyLong(), anyLong());
 
-        mockMvc.perform(post("/feeds/999/comments/1/likes"))
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000999/comments/1/likes"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
 
     @Test
     void unlikeComment_성공_204반환() throws Exception {
-        mockMvc.perform(delete("/feeds/10/comments/1/likes"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000010/comments/1/likes"))
                 .andExpect(status().isNoContent());
     }
 
@@ -88,7 +89,7 @@ class CommentReactionControllerTest {
         willThrow(new BusinessException(FeedErrorCode.COMMENT_LIKE_NOT_FOUND))
                 .given(commentReactionUseCase).unlikeComment(anyLong(), anyLong(), anyLong());
 
-        mockMvc.perform(delete("/feeds/10/comments/1/likes"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000010/comments/1/likes"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }

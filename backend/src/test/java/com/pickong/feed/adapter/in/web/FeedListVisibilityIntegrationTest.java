@@ -5,6 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
@@ -159,7 +160,7 @@ class FeedListVisibilityIntegrationTest {
             mvc.perform(api(get("/api/v1/feeds/places").param("tab", tab))).andExpect(status().isUnauthorized());
         }
         mvc.perform(api(get("/api/v1/users/" + followeeName + "/feeds").param("limit", "10"))).andExpect(status().isOk());
-        mvc.perform(api(get("/api/v1/feeds/" + feedId("followee-PUBLIC")))).andExpect(status().isOk());
+        mvc.perform(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feedId("followee-PUBLIC"))))).andExpect(status().isOk());
     }
 
     @Test
@@ -228,7 +229,7 @@ class FeedListVisibilityIntegrationTest {
         String placePublicId = jdbc.queryForObject("SELECT CAST(public_id AS TEXT) FROM places WHERE id = ?", String.class, place);
         // 응답은 FeedPlaceDto 모양이라 게시물 id가 문자열(postIds)
         List<List<String>> groups = JsonPath.read(body, "$[?(@.place.id == '" + placePublicId + "')].postIds");
-        return groups.stream().flatMap(List::stream).map(Long::valueOf).toList();
+        return groups.stream().flatMap(List::stream).map(id -> FeedTestIds.internalId(jdbc, id)).toList();
     }
 
     private List<Long> feedIds(String... contents) {

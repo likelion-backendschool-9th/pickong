@@ -164,6 +164,14 @@ public class Conversation {
         return members.stream().filter(ConversationMember::isActive).map(ConversationMember::getUserId).toList();
     }
 
+    /** 1:1 상대의 회원 id (나간 상대 포함). 그룹이면 빈 값 */
+    public Optional<Long> directPartnerOf(long userId) {
+        if (!isDirect()) {
+            return Optional.empty();
+        }
+        return members.stream().map(ConversationMember::getUserId).filter(id -> id != userId).findFirst();
+    }
+
     /** 나간 참여자도 포함합니다. */
     public Optional<ConversationMember> memberOf(long userId) {
         return members.stream().filter(m -> m.getUserId() == userId).findFirst();

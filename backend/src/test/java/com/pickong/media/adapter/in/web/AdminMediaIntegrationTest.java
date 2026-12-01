@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.auth.adapter.in.security.AuthCookies;
 import com.pickong.auth.application.port.in.TokenUseCase;
@@ -238,7 +239,7 @@ class AdminMediaIntegrationTest {
         mvc.perform(feed(post("/api/v1/feeds"), member, Long.MAX_VALUE)).andExpect(status().isNotFound());
         mvc.perform(feed(post("/api/v1/feeds"), member, memberImage)).andExpect(status().isOk());
         Long feedId = jdbc.queryForObject("SELECT id FROM feeds WHERE user_id = ?", Long.class, memberId);
-        mvc.perform(feed(put("/api/v1/feeds/" + feedId), member, id)).andExpect(status().isNotFound());
+        mvc.perform(feed(put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feedId)), member, id)).andExpect(status().isNotFound());
         assertThat(jdbc.queryForObject("SELECT media_file_id FROM feed_photos WHERE feed_id = ?", Long.class, feedId))
                 .isEqualTo(memberImage);
         verify(storage, never()).findObject(org.mockito.ArgumentMatchers.eq(ADMIN_PLACE_IMAGE), anyString());

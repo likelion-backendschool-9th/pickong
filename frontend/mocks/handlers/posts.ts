@@ -44,6 +44,26 @@ type MockComment = (typeof db.comments)[number];
 /** 살아 있는(삭제되지 않은) 답글 */
 const liveReplies = (commentId: string) => db.comments.filter((c) => c.parentId === commentId && !c.deleted);
 
+/** mock 댓글 id("cm-12")의 순번. 백엔드의 숫자 id처럼 만든 순서대로 커짐 */
+const seqOf = (comment: MockComment) => Number(comment.id.split("-").pop());
+
+/**
+ * 댓글 · 답글 커서 페이지 (#233). 백엔드와 같은 규칙 (#304 리뷰)
+ * - 순서: 오래된순 = id 오름차순, 최신순 = id 내림차순 (답글은 항상 오래된순)
+ * - cursor: 이전 페이지 마지막 댓글의 id(순번). 다음 페이지는 그보다 뒤(오래된순 id > cursor, 최신순 id < cursor)
+ * - limit 필수 1~50, nextCursor는 숫자. 위치가 아니라 id라서 그사이 댓글이 생기거나 지워져도 겹치거나 빠지지 않음
+ */
+function commentPage(list: MockComment[], query: URLSearchParams, newest = false) {
+  const limit = Number(query.get("limit"));
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HttpError(400, "INVALID_INPUT", "limit은 1 이상 50 이하여야 합니다");
+  const cursor = query.get("cursor") ? Number(query.get("cursor")) : null;
+  const ordered = [...list].sort((a, b) => (newest ? seqOf(b) - seqOf(a) : seqOf(a) - seqOf(b)));
+  const after = cursor == null ? ordered : ordered.filter((c) => (newest ? seqOf(c) < cursor : seqOf(c) > cursor));
+  const page = after.slice(0, limit);
+  const hasNext = after.length > limit;
+  return { comments: page.map(commentDto), nextCursor: hasNext ? seqOf(page[page.length - 1]) : null, hasNext };
+}
+
 /** 백엔드 CommentResponse 모양 (작성자 요약 · 답글 수 · 삭제면 본문 없음) */
 const commentDto = (c: MockComment) => ({
   ...c,
@@ -66,8 +86,8 @@ export const postRoutes: Route[] = [
       const feeds = all.slice(startIdx, startIdx + limit);
       const nextIdx = startIdx + limit;
       const hasNext = nextIdx < all.length;
-      // nextCursor는 다음 페이지 시작 인덱스. 더 이상 없으면 null
-      return { feeds, nextCursor: hasNext ? nextIdx : null, hasNext };
+      // nextCursor는 다음 페이지 시작 인덱스. 백엔드처럼 문자열로 보냄(#200). 더 이상 없으면 null
+      return { feeds, nextCursor: hasNext ? String(nextIdx) : null, hasNext };
     },
   },
   {
@@ -175,7 +195,7 @@ export const postRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/feeds/:id/comments",
-    // 백엔드와 같음: 최상위 댓글만 커서 페이지로. 삭제된 댓글은 살아 있는 답글이 있을 때만 남음. mock은 한 번에 다 줌
+    // 백엔드와 같음: 최상위 댓글만 커서 페이지로(limit 1~50). 삭제된 댓글은 살아 있는 답글이 있을 때만 남음
     handler: ({ params, query }) => {
       postOr404(params.id);
       // 백엔드 #225와 같음: sort=oldest(기본) | newest, 그 밖은 400
@@ -183,21 +203,19 @@ export const postRoutes: Route[] = [
       if (sort !== "oldest" && sort !== "newest") throw new HttpError(400, "INVALID_COMMENT_SORT", "sort는 oldest 또는 newest만 허용됩니다");
       const roots = db.comments
         .filter((c) => c.postId === params.id && !c.parentId)
-        .filter((c) => !c.deleted || liveReplies(c.id).length > 0)
-        .sort((a, b) => (sort === "newest" ? b.createdAt.localeCompare(a.createdAt) : a.createdAt.localeCompare(b.createdAt)));
-      return { comments: roots.map(commentDto), nextCursor: null, hasNext: false };
+        .filter((c) => !c.deleted || liveReplies(c.id).length > 0);
+      return commentPage(roots, query, sort === "newest");
     },
   },
   {
     method: "GET",
     path: "/api/v1/feeds/:id/comments/:commentId/replies",
-    // 답글 페이지. 삭제된 답글은 빠짐
-    handler: ({ params }) => {
+    // 답글 페이지(오래된순, limit 1~50). 삭제된 답글은 빠짐
+    handler: ({ params, query }) => {
       postOr404(params.id);
       const parent = db.comments.find((c) => c.id === params.commentId && c.postId === params.id);
       if (!parent) throw new HttpError(404, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다");
-      const replies = liveReplies(parent.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      return { comments: replies.map(commentDto), nextCursor: null, hasNext: false };
+      return commentPage(liveReplies(parent.id), query);
     },
   },
   {
