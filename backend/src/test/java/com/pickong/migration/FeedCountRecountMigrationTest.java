@@ -46,12 +46,32 @@ class FeedCountRecountMigrationTest {
         feed(writer, "PUBLIC", false, true);
         feed(overCounted, "PUBLIC", false, false);
 
-        flyway(null).migrate();
+        // V26의 규칙만 봄 (나만 보기를 빼는 V39는 아래 테스트)
+        flyway("26").migrate();
 
         assertThat(feedCount(writer)).isEqualTo(3);
         assertThat(feedCount(overCounted)).isEqualTo(1);
         assertThat(feedCount(none)).isZero();
-        flyway(null).validate();
+        flyway("26").validate();
+    }
+
+    @Test
+    @DisplayName("V39: 나만 보기 게시물은 빼고 다시 셈 (전체 공개 · 팔로워 공개 · 숨김은 셈, 삭제는 안 셈) (#233)")
+    void recountsWithoutPrivate() {
+        flyway("38").migrate();
+        long writer = user("v39writer", 4);
+        long onlyPrivate = user("v39private", 1);
+        feed(writer, "PUBLIC", false, false);
+        feed(writer, "FOLLOWERS", true, false);
+        feed(writer, "PRIVATE", false, false);
+        feed(writer, "PUBLIC", false, true);
+        feed(onlyPrivate, "PRIVATE", false, false);
+
+        flyway("39").migrate();
+
+        assertThat(feedCount(writer)).isEqualTo(2);
+        assertThat(feedCount(onlyPrivate)).isZero();
+        flyway("39").validate();
     }
 
     private long user(String username, long feedCount) {
