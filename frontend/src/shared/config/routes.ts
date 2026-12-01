@@ -50,6 +50,7 @@ export const routes = {
   agreements: () => "/settings/agreements",
   notificationSettings: () => "/settings/notifications",
   devices: () => "/settings/devices",
+  blockedUsers: () => "/settings/blocks",
   withdraw: () => "/settings/withdraw",
   checkout: (collectionId: string) => `/checkout/${collectionId}`,
   purchases: () => "/purchases",

@@ -29,7 +29,9 @@ function fakeEncoder(factor: number, { webp = true } = {}) {
   const encode: Encode = async (edge, type, quality) => {
     calls.push({ edge, type, quality });
     const outType = type === "image/webp" && !webp ? "image/png" : type;
-    return new Blob([new Uint8Array(Math.round(edge * quality * factor))], { type: outType });
+    // encodeWithinTarget은 결과의 size · type만 읽음. 실제 바이트를 만들면 "10MB 초과" 경우에 1GB 넘는 배열을 여러 번 만들어
+    // 전체 테스트 실행에서 시간 초과가 났음 → 크기만 가진 가짜 Blob을 돌려줌
+    return { size: Math.round(edge * quality * factor), type: outType } as Blob;
   };
   return { encode, calls };
 }
