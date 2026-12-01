@@ -379,7 +379,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 확인(`confirm`)은 그 용도의 버킷에 HEAD로 확인합니다. 비공개 사진은 `url`을 채우지 않습니다(응답 `url: null`). `R2_MESSAGE_BUCKET`이 없으면 `MESSAGE` 발급만 503 `MEDIA_STORAGE_UNAVAILABLE`
 - **연결 확인:** `MediaAttachmentUseCase`의 게시물용 `ensureAttachable`은 `FEED`, 메시지용 `ensureAttachableToMessage`는 `MESSAGE`만 받고 다르면 400 `MEDIA_PURPOSE_MISMATCH`(공개 게시물에 비공개 사진이 붙어 깨지거나, 채팅에 공개 사진이 붙어 주소로 열리는 것을 막음). 소유자 · 상태 확인 순서는 위와 같음
 - **보기:** `MediaDownloadUseCase.privateDownloadUrl(mediaId)`가 그 사진 용도의 버킷 · 유효 시간으로 Presigned GET 주소를 만듭니다(채팅 10분, `pickong.media.r2.message.download-url-ttl`). R2를 부르지 않고 서명만 계산합니다. **볼 권한은 부르는 모듈이 먼저 확인합니다**(채팅은 conversation이 참여자 · 메시지 볼 수 있는지 확인 후). media는 권한을 모릅니다
-- 피드 사진을 비공개로 옮길 때(#231): `FEED`의 공개 여부를 비공개로 바꾸고, 게시물 버킷의 공개 주소를 끄고, 게시물을 볼 수 있는지 확인하는 사진 열기 API를 feed에 더합니다. 버킷과 서명 시간(1시간)은 이미 용도별이라 저장소 코드는 바꾸지 않습니다. 이미 올라간 사진의 공개 주소(`url`)를 어떻게 할지는 따로 정합니다
+- 피드 사진 서명 주소(#231): 게시물 응답(`FeedViewService`)은 `storage_key`를 읽어 `MediaDownloadUseCase.feedPhotoUrls`로 한 번에 서명합니다(서명 시각을 30분 단위로 맞춰 같은 30분 안에는 같은 주소 → 브라우저 캐시, 1시간 유효. S3Presigner는 항상 지금 시각이라 서명기에 시각을 넘기는 `ObjectStoragePort.createDownloadUrl(용도, key, 서명 시각)`을 씀). 서명 주소는 공개 버킷에서도 열려 지금 바로 씁니다. **게시물 버킷의 공개 주소를 끄기 전에 남은 일:** ① `FEED`의 공개 여부를 비공개로(새 사진은 공개 주소를 저장하지 않음) ② 채팅 게시물 카드 사진(`ConversationQueryAdapter`의 `mf.url`)도 서명 ③ 같은 버킷의 관리자 장소 사진(`admin-places/`, 공개 주소 저장)을 다른 공개 버킷으로 옮김. 세 가지와 버킷 끄기는 배포(#174) 때 함께 합니다
 
 ### place
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |

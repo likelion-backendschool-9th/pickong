@@ -1,12 +1,15 @@
 package com.pickong.feed.application.service;
 
 import com.pickong.feed.application.dto.FeedAuthor;
+import com.pickong.feed.application.dto.FeedPhotoRef;
 import com.pickong.feed.application.dto.FeedView;
 import com.pickong.feed.application.dto.FeedViewPhoto;
 import com.pickong.feed.application.dto.FeedViewPlace;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
 import com.pickong.feed.application.port.out.FeedViewQueryPort;
 import com.pickong.feed.domain.model.Feed;
+import com.pickong.media.application.port.in.MediaDownloadUseCase;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,9 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class FeedViewService implements FeedViewUseCase {
 
     private final FeedViewQueryPort feedViewQueryPort;
+    // 게시물 사진을 1시간 서명 주소로 바꿈 (feed → media, blueprint 6.2, #231)
+    private final MediaDownloadUseCase mediaDownloadUseCase;
 
-    public FeedViewService(FeedViewQueryPort feedViewQueryPort) {
+    public FeedViewService(FeedViewQueryPort feedViewQueryPort, MediaDownloadUseCase mediaDownloadUseCase) {
         this.feedViewQueryPort = feedViewQueryPort;
+        this.mediaDownloadUseCase = mediaDownloadUseCase;
     }
 
     @Override
@@ -32,7 +38,7 @@ public class FeedViewService implements FeedViewUseCase {
         List<Long> feedIds = feeds.stream().map(Feed::getId).toList();
         List<Long> authorIds = feeds.stream().map(Feed::getUserId).distinct().toList();
         Map<Long, FeedAuthor> authors = feedViewQueryPort.findAuthors(authorIds);
-        Map<Long, List<FeedViewPhoto>> photos = feedViewQueryPort.findPhotos(feedIds, viewerId);
+        Map<Long, List<FeedViewPhoto>> photos = signPhotos(feedViewQueryPort.findPhotos(feedIds, viewerId));
         Map<Long, List<FeedViewPlace>> places = feedViewQueryPort.findPlaces(feedIds, viewerId);
         Map<Long, Long> commentCounts = feedViewQueryPort.findCommentCounts(feedIds);
         // 비로그인이면 좋아요 · 북마크 조회 없이 전부 false
@@ -49,5 +55,21 @@ public class FeedViewService implements FeedViewUseCase {
                         liked.contains(feed.getId()),
                         bookmarked.contains(feed.getId())))
                 .toList();
+    }
+
+    /**
+     * 게시물별 사진(storage key) → 서명 주소 (순서 · 사진별 장소 그대로)
+     * 1. 이 응답의 사진 key를 모아 media에 한 번에 서명 요청 (30분 단위로 맞춰 같은 30분 안에는 같은 주소, 1시간 유효)
+     * → 2. 게시물별로 다시 나눔. 여기 오는 게시물은 부르는 쪽에서 공개 범위 검사를 이미 통과한 것뿐이라
+     *    볼 수 없는 게시물의 사진 주소는 만들어지지 않음
+     */
+    private Map<Long, List<FeedViewPhoto>> signPhotos(Map<Long, List<FeedPhotoRef>> refs) {
+        List<String> keys = refs.values().stream().flatMap(List::stream).map(FeedPhotoRef::storageKey).toList();
+        Map<String, String> urls = mediaDownloadUseCase.feedPhotoUrls(keys);
+        Map<Long, List<FeedViewPhoto>> photos = new LinkedHashMap<>();
+        refs.forEach((feedId, list) -> photos.put(feedId, list.stream()
+                .map(ref -> new FeedViewPhoto(urls.get(ref.storageKey()), ref.placePublicId()))
+                .toList()));
+        return photos;
     }
 }
