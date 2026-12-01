@@ -438,7 +438,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 | 개념 | API 경로 | DB 테이블 | 백엔드 모듈 | 프론트 |
 | --- | --- | --- | --- | --- |
-| 게시물 | `/feeds` | `feeds`, `feed_photos`, `feed_places` | `feed` | `entities/feed` |
+| 게시물 | `/feeds` | `feeds`, `feed_sections`(장소 카드, #308), `feed_photos`, `feed_places` | `feed` | `entities/feed` |
 | 댓글 · 좋아요 · 북마크 | `/feeds/{feedId}/comments`, `/likes`, `/bookmarks` | `comments`, `feed_likes`, `comment_likes`, `feed_bookmarks` | `feed` | `features/like-feed` 등 |
 | 장소 | `/places` | `places` (+ 영업시간·외부 참조) | `place` | `entities/place` |
 | 저장 장소 (찜) | `/saved-places` | `saved_places` | `savedplace` | `entities/place` (`SavedPlace`) |
