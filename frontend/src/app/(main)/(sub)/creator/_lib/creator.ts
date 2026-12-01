@@ -77,3 +77,10 @@ export function accountNumberError(value: string): string | null {
 
 /** 수수료를 뗀 정산 예정 금액 */
 export const netAmount = (amount: number, feeRate: number) => amount - Math.round(amount * feeRate);
+
+/** React 상태가 반영되기 전, 같은 차례의 두 번째 제출을 막습니다. */
+export function claimSubmit(inFlight: { current: boolean }, allowed: boolean) {
+  if (!allowed || inFlight.current) return false;
+  inFlight.current = true;
+  return true;
+}

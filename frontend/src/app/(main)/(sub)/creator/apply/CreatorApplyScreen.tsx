@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
@@ -11,7 +11,7 @@ import { Field, Input, Textarea } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useApplyCreator, useCreator, type CreatorCategory } from "../_api/creatorApi";
-import { CREATOR_CATEGORIES, INTRO_MIN, applyPayload, channelUrlError, introError, planError, trimEdges } from "../_lib/creator";
+import { CREATOR_CATEGORIES, INTRO_MIN, applyPayload, channelUrlError, claimSubmit, introError, planError, trimEdges } from "../_lib/creator";
 
 export function CreatorApplyScreen() {
   const { data, isPending, isError, error } = useCreator();
@@ -45,6 +45,7 @@ function ApplyForm({ previous }: { previous: { category: CreatorCategory | null;
   const [plan, setPlan] = useState(previous?.plan ?? "");
   const [agreed, setAgreed] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const submitting = useRef(false);
 
   const errors = {
     category: !category ? "활동 분야를 골라 주세요." : null,
@@ -57,13 +58,16 @@ function ApplyForm({ previous }: { previous: { category: CreatorCategory | null;
   const submit = () => {
     setSubmitted(true);
     const payload = applyPayload({ category, channelUrl, intro, plan });
-    if (apply.isPending || !payload || !agreed) return;
+    if (!payload || !claimSubmit(submitting, !apply.isPending && agreed)) return;
     apply.mutate(
       payload,
       {
         onSuccess: () => {
           toast({ message: "크리에이터 신청을 보냈어요", detail: "심사 결과는 크리에이터 화면에서 확인할 수 있어요" });
           router.replace(routes.creator());
+        },
+        onSettled: () => {
+          submitting.current = false;
         },
       },
     );

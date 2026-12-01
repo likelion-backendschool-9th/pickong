@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canShowCreatorReviewActions, canSubmitCreatorReview } from "./creatorReview";
+import { canShowCreatorReviewActions, canSubmitCreatorReview, claimSubmit } from "./creatorReview";
 
 const pending = { status: "PENDING", reviewable: true };
 const blocked = { status: "PENDING", reviewable: false };
@@ -22,5 +22,15 @@ describe("크리에이터 심사 권한", () => {
     }
     expect(canShowCreatorReviewActions("OPERATOR", pending)).toBe(true);
     expect(canSubmitCreatorReview("OPERATOR", pending, true)).toBe(false);
+  });
+
+  it("같은 차례의 두 번째 클릭은 요청을 만들지 않는다", () => {
+    const inFlight = { current: false };
+    expect(claimSubmit(inFlight, true)).toBe(true);
+    expect(claimSubmit(inFlight, true)).toBe(false);
+    expect(inFlight.current).toBe(true);
+    inFlight.current = false;
+    expect(claimSubmit(inFlight, false)).toBe(false);
+    expect(inFlight.current).toBe(false);
   });
 });

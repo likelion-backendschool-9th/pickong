@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatDotDate } from "@/shared/lib/date";
@@ -13,7 +13,7 @@ import { useToast } from "@/shared/ui/Toast";
 import { useCreatorApplications, useReviewCreator, type CreatorApplicationReview } from "../_api/adminApi";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { useAdminSession } from "../_lib/adminSession";
-import { canShowCreatorReviewActions, canSubmitCreatorReview } from "./creatorReview";
+import { canShowCreatorReviewActions, canSubmitCreatorReview, claimSubmit } from "./creatorReview";
 
 const CATEGORY: Record<string, string> = { CAFE: "카페", FOOD: "맛집", TRAVEL: "여행 · 나들이", CULTURE: "전시 · 문화", ETC: "기타" };
 
@@ -25,6 +25,10 @@ export function CreatorReviewScreen() {
   const review = useReviewCreator();
   const toast = useToast();
   const [rejecting, setRejecting] = useState<CreatorApplicationReview | null>(null);
+  const submitting = useRef(false);
+  const releaseSubmit = () => {
+    submitting.current = false;
+  };
 
   const reviewingId = review.isPending ? review.variables?.id : undefined;
   const showActions = (application: CreatorApplicationReview) => canShowCreatorReviewActions(role, application);
@@ -94,10 +98,13 @@ export function CreatorReviewScreen() {
                     loading={reviewingId === a.id}
                     disabled={review.isPending}
                     onClick={() => {
-                      if (!canSubmitCreatorReview(role, a, review.isPending)) return;
+                      if (!claimSubmit(submitting, canSubmitCreatorReview(role, a, review.isPending))) return;
                       review.mutate(
                         { id: a.id, approve: true },
-                        { onSuccess: () => toast({ message: `${a.applicant?.nickname ?? "회원"}님을 크리에이터로 승인했어요` }) },
+                        {
+                          onSuccess: () => toast({ message: `${a.applicant?.nickname ?? "회원"}님을 크리에이터로 승인했어요` }),
+                          onSettled: releaseSubmit,
+                        },
                       );
                     }}
                   >
@@ -129,7 +136,7 @@ export function CreatorReviewScreen() {
           review.reset();
         }}
         onConfirm={(reason) => {
-          if (!rejecting || !canSubmitCreatorReview(role, rejecting, review.isPending)) return;
+          if (!rejecting || !claimSubmit(submitting, canSubmitCreatorReview(role, rejecting, review.isPending))) return;
           review.mutate(
             { id: rejecting.id, approve: false, rejectReason: reason },
             {
@@ -137,6 +144,7 @@ export function CreatorReviewScreen() {
                 toast({ message: "신청을 반려했어요" });
                 setRejecting(null);
               },
+              onSettled: releaseSubmit,
             },
           );
         }}
