@@ -24,6 +24,8 @@ type FlowBase = {
   location?: LatLng;
   /** 위치를 바깥에서 고른 경우 ‘좌표 다시 선택’을 눌렀을 때 */
   onRepick?: () => void;
+  /** 설명 · 사진 칸을 숨김. 게시물 작성처럼 사진과 글을 이미 따로 받는 곳에서 씀 (#308) */
+  hideDetails?: boolean;
 };
 
 type CustomPlaceFlowProps = FlowBase &
@@ -50,6 +52,7 @@ export function CustomPlaceFlow({
   extra,
   location,
   onRepick,
+  hideDetails = false,
   ...modeProps
 }: CustomPlaceFlowProps) {
   const [step, setStep] = useState<"pick" | "form">(location ? "form" : "pick");
@@ -97,6 +100,7 @@ export function CustomPlaceFlow({
     initialName,
     submitLabel: submitLabel ?? (reporting ? "제보하기" : "내 지도에 저장"),
     extra,
+    hideDetails,
   };
 
   if (modeProps.mode === "report") {
@@ -111,6 +115,7 @@ function DetailsForm({
   initialName,
   submitLabel,
   extra,
+  hideDetails,
   ...action
 }: {
   location: LatLng;
@@ -118,6 +123,7 @@ function DetailsForm({
   initialName: string;
   submitLabel: string;
   extra?: ReactNode;
+  hideDetails: boolean;
 } & (
   | { mode: "save"; onCreated: (place: Place) => void | Promise<void> }
   | { mode: "report"; onSubmitted: (submission: PlaceSubmission) => void | Promise<void> }
@@ -179,33 +185,38 @@ function DetailsForm({
           </button>
         </div>
       </Field>
-      <Field label="설명" htmlFor="cp-desc" optional>
-        <Textarea id="cp-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="나무 사이로 햇살이 들어오는 자리" className="min-h-20" maxLength={200} />
-      </Field>
-      <Field label="사진" optional>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) setImageUrl(URL.createObjectURL(file));
-          }}
-        />
-        {imageUrl ? (
-          <div className="relative size-24 overflow-hidden rounded-card">
-            <Photo src={imageUrl} alt="선택한 사진" sizes="96px" />
-            <button type="button" aria-label="사진 삭제" onClick={() => setImageUrl(null)} className="absolute top-1 right-1 rounded-full bg-black/50 p-0.5 text-white">
-              <X size={14} />
-            </button>
-          </div>
-        ) : (
-          <button type="button" onClick={() => fileRef.current?.click()} className="flex size-24 flex-col items-center justify-center gap-1 rounded-card border border-dashed border-line text-[12px] text-ink-sub">
-            <ImagePlus size={20} /> 사진 추가
-          </button>
-        )}
-      </Field>
+      {/* 설명 · 사진은 장소 자체의 소개 · 대표 사진. 게시물 작성에서는 숨김(사진 · 본문을 따로 받음) */}
+      {!hideDetails && (
+        <>
+          <Field label="설명" htmlFor="cp-desc" optional>
+            <Textarea id="cp-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="나무 사이로 햇살이 들어오는 자리" className="min-h-20" maxLength={200} />
+          </Field>
+          <Field label="사진" optional>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) setImageUrl(URL.createObjectURL(file));
+              }}
+            />
+            {imageUrl ? (
+              <div className="relative size-24 overflow-hidden rounded-card">
+                <Photo src={imageUrl} alt="선택한 사진" sizes="96px" />
+                <button type="button" aria-label="사진 삭제" onClick={() => setImageUrl(null)} className="absolute top-1 right-1 rounded-full bg-black/50 p-0.5 text-white">
+                  <X size={14} />
+                </button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => fileRef.current?.click()} className="flex size-24 flex-col items-center justify-center gap-1 rounded-card border border-dashed border-line text-[12px] text-ink-sub">
+                <ImagePlus size={20} /> 사진 추가
+              </button>
+            )}
+          </Field>
+        </>
+      )}
       <Field label="카테고리">
         <div className="flex flex-wrap gap-1.5">
           {[...FILTER_CATEGORIES, "ETC" as const].map((c) => (
