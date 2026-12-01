@@ -56,55 +56,62 @@ export function ConversationMenu({ conversation: c }: { conversation: Conversati
       </button>
 
       <SideSheet open={menuOpen} onClose={() => setMenuOpen(false)} title={conversationName(c)}>
-        <div className="px-5 pt-3">
-          <div className="flex items-center gap-3 rounded-card bg-soft px-4 py-3.5">
-            <div className="min-w-0 flex-1">
-              <p className="text-[14px] font-bold">채팅방 알림</p>
-              <p className="text-[12px] text-ink-sub">{c.muted ? "이 채팅방의 새 메시지 알림을 받지 않아요" : "새 메시지가 오면 알려 드려요"}</p>
+        {/* 나가기는 패널 오른쪽 아래에 고정 (내용이 길어 스크롤해도 아래에 붙어 있음) */}
+        <div className="flex min-h-full flex-col">
+          <div className="px-5 pt-3">
+            <div className="flex items-center gap-3 rounded-card bg-soft px-4 py-3.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-bold">채팅방 알림</p>
+                <p className="text-[12px] text-ink-sub">{c.muted ? "이 채팅방의 새 메시지 알림을 받지 않아요" : "새 메시지가 오면 알려 드려요"}</p>
+              </div>
+              <Switch
+                label="채팅방 알림"
+                hideLabel
+                checked={!c.muted}
+                onChange={(on) => update.mutate({ muted: !on }, { onError: (error) => toast({ message: errorMessage(error) }) })}
+              />
             </div>
-            <Switch
-              label="채팅방 알림"
-              hideLabel
-              checked={!c.muted}
-              onChange={(on) => update.mutate({ muted: !on }, { onError: (error) => toast({ message: errorMessage(error) }) })}
-            />
           </div>
-        </div>
 
-        {isGroup && (
-          <ul className="mt-2 divide-y divide-line px-5">
-            <li>
-              <Link href={routes.groupChat(c.id)} onClick={() => setMenuOpen(false)} className="flex min-h-16 items-center gap-3 py-3">
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-bold">채팅방 편집</span>
-                  <span className="block text-[12px] text-ink-sub">사진 · 이름 · 참여자</span>
-                </span>
-                <ChevronRight size={18} className="text-ink-faint" />
-              </Link>
-            </li>
-            <li>
-              <button
-                type="button"
-                onClick={() => openSheet("invite")}
-                disabled={seats === 0}
-                className="flex min-h-16 w-full items-center gap-3 py-3 text-left disabled:text-ink-faint"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-bold">친구 초대하기</span>
-                  <span className="block text-[12px] text-ink-sub">
-                    {seats === 0 ? "인원이 가득 찼어요" : `지금 ${c.memberCount}명 · 최대 ${GROUP_MAX_MEMBERS}명`}
+          {isGroup && (
+            <ul className="mt-2 divide-y divide-line px-5">
+              <li>
+                <Link href={routes.groupChat(c.id)} onClick={() => setMenuOpen(false)} className="flex min-h-16 items-center gap-3 py-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-bold">채팅방 편집</span>
+                    <span className="block text-[12px] text-ink-sub">사진 · 이름 · 참여자</span>
                   </span>
-                </span>
-                <UserPlus size={18} className="text-ink-faint" />
-              </button>
-            </li>
-          </ul>
-        )}
+                  <ChevronRight size={18} className="text-ink-faint" />
+                </Link>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openSheet("invite")}
+                  disabled={seats === 0}
+                  className="flex min-h-16 w-full items-center gap-3 py-3 text-left disabled:text-ink-faint"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-bold">친구 초대하기</span>
+                    <span className="block text-[12px] text-ink-sub">
+                      {seats === 0 ? "인원이 가득 찼어요" : `지금 ${c.memberCount}명 · 최대 ${GROUP_MAX_MEMBERS}명`}
+                    </span>
+                  </span>
+                  <UserPlus size={18} className="text-ink-faint" />
+                </button>
+              </li>
+            </ul>
+          )}
 
-        <div className="mt-4 border-t border-line px-5 pt-4 pb-6">
-          <button type="button" onClick={() => openSheet("leave")} className="inline-flex items-center gap-1.5 text-[14px] font-medium text-danger">
-            <LogOut size={16} /> 채팅방 나가기
-          </button>
+          <div className="sticky bottom-0 mt-auto flex justify-end bg-bg px-5 pt-3 pb-5">
+            <button
+              type="button"
+              onClick={() => openSheet("leave")}
+              className="inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-[14px] font-medium text-danger active:bg-fill"
+            >
+              <LogOut size={16} /> 채팅방 나가기
+            </button>
+          </div>
         </div>
       </SideSheet>
 
@@ -123,7 +130,7 @@ export function ConversationMenu({ conversation: c }: { conversation: Conversati
   );
 }
 
-/** 그룹 초대 폼 (멤버 누구나, 아이디로). 대화방 ⋯ 메뉴와 채팅방 설정에서 씁니다 */
+/** 그룹 초대 폼 (멤버 누구나, 아이디로). 대화방 메뉴와 채팅방 설정에서 씁니다 */
 export function InviteForm({ g, seats, onClose }: { g: Conversation; seats: number; onClose: () => void }) {
   const [picked, setPicked] = useState<PickedUser[]>([]);
   const invite = useInviteMembers(g.id);
