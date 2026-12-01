@@ -1,0 +1,211 @@
+package com.pickong.savedplace.adapter.in.web;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.pickong.TestcontainersConfiguration;
+import com.pickong.common.security.LoginUser;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * GET /places/{placeId}: 회원 장소 상세 (common_blueprint.md 회원 공개 상세).
+ * 실제 보안 필터, 장소 상세 SQL(place 모듈)과 본인 저장 조회(SavedPlaceQueryAdapter)를 함께 확인합니다.
+ * 비인증 401, 잘못된 UUID 400, 미존재 · PRIVATE · 소프트 삭제 404가 계약입니다. PostGIS 컨테이너가 필요합니다.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@Transactional
+class MemberPlaceDetailControllerIntegrationTest {
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Test
+    @DisplayName("비로그인은 401")
+    void requiresLogin() throws Exception {
+        UUID place = publicId(insertPlace("공개 장소", "PUBLIC", null));
+
+        mvc.perform(api(get("/api/v1/places/" + place)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("UUID가 아닌 id는 400 INVALID_INPUT")
+    void invalidId() throws Exception {
+        long me = insertUser();
+
+        mvc.perform(detail(me, "not-a-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    @DisplayName("없는 장소는 404 PLACE_NOT_FOUND")
+    void notFound() throws Exception {
+        long me = insertUser();
+
+        mvc.perform(detail(me, UUID.randomUUID().toString()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PLACE_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("소프트 삭제된 장소는 404")
+    void deleted() throws Exception {
+        long me = insertUser();
+        long place = insertPlace("삭제된 장소", "PUBLIC", null);
+        jdbc.update("UPDATE places SET deleted_at = now() WHERE id = ?", place);
+
+        mvc.perform(detail(me, publicId(place).toString()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PLACE_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("PRIVATE 장소는 404")
+    void privatePlace() throws Exception {
+        long me = insertUser();
+        long other = insertUser();
+        long place = insertPlace("남의 비공개", "PRIVATE", other);
+
+        mvc.perform(detail(me, publicId(place).toString()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PLACE_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("저장하지 않은 공개 장소는 장소 정보와 saved=null, 영업시간 없으면 빈 배열")
+    void publicPlaceNotSaved() throws Exception {
+        long me = insertUser();
+        long place = insertPlace("공개 장소", "PUBLIC", null);
+        UUID id = publicId(place);
+
+        mvc.perform(detail(me, id.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.place.id").value(id.toString()))
+                .andExpect(jsonPath("$.place.name").value("공개 장소"))
+                .andExpect(jsonPath("$.place.category").value("CAFE"))
+                .andExpect(jsonPath("$.place.visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$.place.lat").value(37.5))
+                .andExpect(jsonPath("$.place.lng").value(127.0))
+                .andExpect(jsonPath("$.place.isCustom").value(false))
+                .andExpect(jsonPath("$.saved").isEmpty())
+                .andExpect(jsonPath("$.weeklyHours", hasSize(0)))
+                .andExpect(jsonPath("$.hoursExceptions", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("본인이 저장한 장소면 saved에 본인 기록을 담고, 다른 회원의 저장은 섞이지 않는다")
+    void savedByMe() throws Exception {
+        long me = insertUser();
+        long other = insertUser();
+        long place = insertPlace("저장한 장소", "PUBLIC", null);
+        long mySave = save(me, place, "VISITED", "내 메모");
+        save(other, place, "WANT_TO_GO", "남의 메모");
+
+        mvc.perform(detail(me, publicId(place).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saved.id").value(String.valueOf(mySave)))
+                .andExpect(jsonPath("$.saved.visitStatus").value("VISITED"))
+                .andExpect(jsonPath("$.saved.memo").value("내 메모"))
+                .andExpect(jsonPath("$.saved.place.id").value(publicId(place).toString()));
+
+        mvc.perform(detail(other, publicId(place).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saved.visitStatus").value("WANT_TO_GO"))
+                .andExpect(jsonPath("$.saved.memo").value("남의 메모"));
+    }
+
+    @Test
+    @DisplayName("정기 영업시간과 날짜별 예외를 함께 돌려준다")
+    void businessHours() throws Exception {
+        long me = insertUser();
+        long place = insertPlace("영업시간 있는 장소", "PUBLIC", null);
+        jdbc.update("""
+                INSERT INTO place_business_hours (place_id, day_of_week, open_time, close_time, is_closed)
+                VALUES (?, 1, 540, 1320, FALSE), (?, 0, 0, 0, TRUE)
+                """, place, place);
+        jdbc.update("""
+                INSERT INTO place_hours_exceptions (place_id, exception_date, is_closed, note)
+                VALUES (?, DATE '2026-12-25', TRUE, '성탄절 휴무')
+                """, place);
+
+        mvc.perform(detail(me, publicId(place).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.weeklyHours", hasSize(2)))
+                .andExpect(jsonPath("$.weeklyHours[0].dayOfWeek").value(0))
+                .andExpect(jsonPath("$.weeklyHours[0].closed").value(true))
+                .andExpect(jsonPath("$.weeklyHours[1].dayOfWeek").value(1))
+                .andExpect(jsonPath("$.weeklyHours[1].openTime").value(540))
+                .andExpect(jsonPath("$.weeklyHours[1].closeTime").value(1320))
+                .andExpect(jsonPath("$.hoursExceptions", hasSize(1)))
+                .andExpect(jsonPath("$.hoursExceptions[0].exceptionDate").value("2026-12-25"))
+                .andExpect(jsonPath("$.hoursExceptions[0].closed").value(true))
+                .andExpect(jsonPath("$.hoursExceptions[0].note").value("성탄절 휴무"));
+    }
+
+    private MockHttpServletRequestBuilder detail(long userId, String placeId) {
+        return api(get("/api/v1/places/" + placeId)).with(authentication(member(userId)));
+    }
+
+    private long insertUser() {
+        String username = "d" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        long id = jdbc.queryForObject(
+                "INSERT INTO users (username, email) VALUES (?, ?) RETURNING id", Long.class, username, username + "@example.com");
+        // 필수 약관 재동의 필터에 걸리지 않도록 동의해 둡니다.
+        jdbc.update("""
+                INSERT INTO user_terms_agreements (user_id, terms_id, agreed_at)
+                SELECT ?, id, now() FROM terms WHERE is_required = TRUE
+                """, id);
+        return id;
+    }
+
+    private long insertPlace(String name, String visibility, Long ownerId) {
+        return jdbc.queryForObject("""
+                INSERT INTO places (source_type, name, location, category, visibility, owner_id)
+                VALUES (?, ?, ST_SetSRID(ST_MakePoint(127.0, 37.5), 4326)::geography, 'CAFE', ?, ?)
+                RETURNING id
+                """, Long.class, ownerId == null ? "SYSTEM" : "CUSTOM", name, visibility, ownerId);
+    }
+
+    private UUID publicId(long placeId) {
+        return jdbc.queryForObject("SELECT public_id FROM places WHERE id = ?", UUID.class, placeId);
+    }
+
+    private long save(long userId, long placeId, String visitStatus, String memo) {
+        return jdbc.queryForObject("""
+                INSERT INTO saved_places (user_id, place_id, source_type, visit_status, memo)
+                VALUES (?, ?, 'SEARCH', ?, ?)
+                RETURNING id
+                """, Long.class, userId, placeId, visitStatus, memo);
+    }
+
+    private static MockHttpServletRequestBuilder api(MockHttpServletRequestBuilder builder) {
+        return builder.servletPath("/api/v1");
+    }
+
+    private static UsernamePasswordAuthenticationToken member(long userId) {
+        return UsernamePasswordAuthenticationToken.authenticated(
+                new LoginUser(userId), null, List.of(new SimpleGrantedAuthority("ROLE_USER")));
+    }
+}
