@@ -83,8 +83,8 @@ export function userDto(u: UserRow) {
     profileImageUrl: u.profileImageUrl,
     bio: u.bio,
     region: u.region,
-    // 목록과 숫자가 어긋나지 않도록 실제 데이터에서 셉니다.
-    postCount: db.posts.filter((p) => p.authorId === u.id && canView(p.authorId, p.visibility)).length,
+    // 백엔드 users.feed_count와 같은 규칙: 보는 사람과 상관없이 나만 보기(PRIVATE)를 뺀 글 수 (#233)
+    postCount: db.posts.filter((p) => p.authorId === u.id && p.visibility !== "PRIVATE").length,
     followerCount: db.follows.filter(([, b]) => b === u.id).length,
     followingCount: db.follows.filter(([a]) => a === u.id).length,
     isFollowing: isFollowing(ME_ID, u.id),
