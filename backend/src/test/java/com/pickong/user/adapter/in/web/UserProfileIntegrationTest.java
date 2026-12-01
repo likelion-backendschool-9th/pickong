@@ -109,7 +109,7 @@ class UserProfileIntegrationTest {
     }
 
     @Test
-    @DisplayName("나를 차단한 회원의 프로필은 없는 회원처럼 404, 내가 차단한 회원의 프로필은 그대로 보인다 (#256)")
+    @DisplayName("나를 차단한 회원의 프로필은 없는 회원처럼 404, 내가 차단한 회원의 프로필은 isBlocked=true로 보인다 (#256)")
     void blocked() throws Exception {
         jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", other, me);
         getProfile("minjun")
@@ -120,8 +120,10 @@ class UserProfileIntegrationTest {
         jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, other);
         getProfile("minjun")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("minjun"));
+                .andExpect(jsonPath("$.username").value("minjun"))
+                .andExpect(jsonPath("$.isBlocked").value(true));
         jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", me);
+        getProfile("minjun").andExpect(jsonPath("$.isBlocked").value(false));
     }
 
     @ParameterizedTest

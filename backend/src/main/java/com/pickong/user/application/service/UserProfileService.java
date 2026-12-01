@@ -50,7 +50,8 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
 
     /**
      * 정상(ACTIVE) 회원만 보여 줍니다. 탈퇴 중인 회원의 프로필은 숨긴다는 탈퇴 정책을 따르고, 정지 · 영구 정지 회원도 같이 숨깁니다.
-     * 이 회원이 보는 사람을 차단했으면 없는 회원처럼 404입니다(#256, 차단 사실을 드러내지 않음). 내가 차단한 회원은 그대로 보입니다.
+     * 이 회원이 보는 사람을 차단했으면 없는 회원처럼 404입니다(#256, 차단 사실을 드러내지 않음).
+     * 내가 차단한 회원은 프로필 정보와 blocked=true를 돌려주고, 화면이 게시물 · 팔로우 · 메시지 대신 차단 해제 버튼을 보여 줍니다.
      */
     @Override
     public UserProfile getProfile(Long viewerId, String username) {
@@ -61,9 +62,10 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
         }
         // 팔로우 여부: 본인이거나 비로그인이면 false, 아니면 follows를 매번 새로 읽어 팔로우 · 언팔로우가 바로 반영됨 (#234)
         boolean following = viewerId != null && !me && userRelationQueryPort.isFollowing(viewerId, user.getId());
+        boolean blocked = viewerId != null && !me && userRelationQueryPort.hasBlocked(viewerId, user.getId());
         return new UserProfile(user.getPublicId(), user.getUsername(), user.getDisplayName(), user.getProfileImageUrl(),
                 user.getBio(), user.getRegion(), user.getFeedCount(), user.getFollowerCount(), user.getFollowingCount(),
-                me, following);
+                me, following, blocked);
     }
 
     /** 프로필 조회(getProfile)와 같은 기준으로 정상(ACTIVE) 회원만 돌려줍니다. */
