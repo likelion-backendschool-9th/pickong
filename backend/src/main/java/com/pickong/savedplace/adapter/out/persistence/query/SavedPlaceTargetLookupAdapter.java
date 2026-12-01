@@ -20,14 +20,13 @@ import org.springframework.stereotype.Component;
 @Component
 public class SavedPlaceTargetLookupAdapter implements SavedPlaceTargetLookupPort {
 
-    /** GET /saved-places와 같은 기준: 삭제되지 않았고, 공개이거나 본인이 만든 장소. */
+    /** GET /saved-places와 같은 기준: 삭제되지 않았고, 공개이거나 본인이 만들었거나 볼 수 있는 게시물에 올라간 장소 (#312) */
     private static final String VISIBLE_PLACES = """
             SELECT p.public_id, p.id
               FROM places p
              WHERE p.public_id IN (:publicIds)
-               AND p.deleted_at IS NULL
-               AND (p.visibility = 'PUBLIC' OR p.owner_id = :userId)
-            """;
+               AND %s
+            """.formatted(SourceVisibilitySql.placeVisibleTo("p", ":userId"));
 
     /** 숨김 게시물은 작성자도 연결하지 않습니다 (Feed.ensureAcceptsInteraction과 같은 기준). */
     private static final String LINKABLE_FEED = """

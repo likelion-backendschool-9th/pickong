@@ -44,6 +44,7 @@ public class AdminPlaceQueryPersistenceAdapter implements AdminPlaceQueryPort {
             """;
     private static final String DETAIL = DETAIL_TEMPLATE.formatted(SUMMARY_COLUMNS, ACTIVE_PUBLIC);
     private static final String DETAIL_VISIBLE_TO = DETAIL_TEMPLATE.formatted(SUMMARY_COLUMNS, ACTIVE_VISIBLE_TO);
+    private static final String DETAIL_ACTIVE = DETAIL_TEMPLATE.formatted(SUMMARY_COLUMNS, "p.deleted_at IS NULL");
 
     private final JdbcTemplate jdbc;
 
@@ -64,6 +65,11 @@ public class AdminPlaceQueryPersistenceAdapter implements AdminPlaceQueryPort {
     @Override
     public Optional<AdminPlaceDetail> findActivePlaceVisibleTo(UUID placeId, long viewerId) {
         return jdbc.query(DETAIL_VISIBLE_TO, AdminPlaceQueryPersistenceAdapter::detail, placeId, viewerId);
+    }
+
+    @Override
+    public Optional<AdminPlaceDetail> findActivePlace(UUID placeId) {
+        return jdbc.query(DETAIL_ACTIVE, AdminPlaceQueryPersistenceAdapter::detail, placeId);
     }
 
     @Override

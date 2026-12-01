@@ -32,4 +32,11 @@ public class PublicPlaceDetailService implements PublicPlaceDetailUseCase {
         return places.findActivePlaceVisibleTo(placeId, viewerId)
                 .orElseThrow(() -> new BusinessException(PlaceErrorCode.PLACE_NOT_FOUND));
     }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AdminPlaceDetail getActive(UUID placeId) {
+        return places.findActivePlace(placeId)
+                .orElseThrow(() -> new BusinessException(PlaceErrorCode.PLACE_NOT_FOUND));
+    }
 }

@@ -23,7 +23,8 @@ import org.springframework.stereotype.Component;
 public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
 
     /**
-     * 삭제된 장소와, 다른 회원이 비공개로 바꾼 장소는 읽지 않습니다.
+     * 삭제된 장소와, 볼 수 없게 된 남의 비공개 장소는 읽지 않습니다. 남의 내 장소(비공개)도 내가 볼 수 있는 게시물에 올라가 있으면
+     * 읽습니다(#312, 게시물 공개 범위를 따름). 그 게시물이 지워지거나 볼 수 없게 되면 목록에서도 빠집니다.
      * 출처 게시물 · 컬렉션은 지금 이 회원이 열 수 있을 때만 공개 id(refId)를 내보냅니다. 삭제됐거나, 숨김(작성자 제외)이거나,
      * 공개 범위가 바뀌거나 팔로우를 끊어 볼 수 없게 되거나, 남의 컬렉션이 유료로 바뀌면 refId는 null이고
      * 출처 종류 · 문구와 저장 기록은 그대로입니다. 조건은 연결할 때(SavedPlaceTargetLookupAdapter)와 같습니다.
@@ -50,10 +51,14 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
               LEFT JOIN collections c ON c.id = s.source_collection_id AND c.deleted_at IS NULL
                    AND (c.hidden_at IS NULL OR c.user_id = s.user_id) AND %2$s AND %3$s
              WHERE s.user_id = :userId
-               AND p.deleted_at IS NULL
-               AND (p.visibility = 'PUBLIC' OR p.owner_id = s.user_id)
+               AND %4$s
             """.formatted(SourceVisibilitySql.readableBy("f", "s.user_id"), SourceVisibilitySql.readableBy("c", "s.user_id"),
-                    SourceVisibilitySql.collectionUnlockedFor("c", "s.user_id"));
+                    SourceVisibilitySql.collectionUnlockedFor("c", "s.user_id"), SourceVisibilitySql.placeVisibleTo("p", "s.user_id"));
+
+    /** 장소 상세(#312): 남의 비공개 장소라도 내가 볼 수 있는 게시물에 올라가 있으면 볼 수 있음 */
+    private static final String PLACE_ON_READABLE_FEED = """
+            SELECT EXISTS (SELECT 1 FROM places p WHERE p.public_id = :placeId AND p.deleted_at IS NULL AND %s)
+            """.formatted(SourceVisibilitySql.placeOnReadableFeed("p", ":userId"));
 
     private static final String ORDER = " ORDER BY s.created_at DESC, s.id DESC";
 
@@ -82,6 +87,12 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
         var params = new MapSqlParameterSource("userId", userId).addValue("placeId", placeId);
         return jdbc.query(SELECT_MINE + " AND p.public_id = :placeId", params, (rs, rowNum) -> toResult(rs))
                 .stream().findFirst();
+    }
+
+    @Override
+    public boolean isPlaceOnReadableFeed(long userId, UUID placeId) {
+        var params = new MapSqlParameterSource("userId", userId).addValue("placeId", placeId);
+        return Boolean.TRUE.equals(jdbc.queryForObject(PLACE_ON_READABLE_FEED, params, Boolean.class));
     }
 
     private static SavedPlaceResult toResult(ResultSet rs) throws SQLException {

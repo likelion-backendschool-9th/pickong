@@ -7,6 +7,7 @@ import {
   findPlace,
   findUser,
   hasPurchased,
+  isBlocking,
   isLockedCollection,
   ME_ID,
   nextId,
@@ -19,9 +20,22 @@ import { clusterPlaces, inBounds, listPlaces } from "../lib/placeMap.ts";
 import { searchPlaces } from "../lib/placeSearch.ts";
 import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
 
+/**
+ * 내가 볼 수 있는 게시물에 올라간 장소인지 (#312, 백엔드 SourceVisibilitySql.placeOnReadableFeed와 같은 기준).
+ * 내 장소는 기본 비공개지만 게시물에 올리면 그 게시물의 공개 범위를 따릅니다. 차단 사이(양방향)면 작성자 본인 글이 아닌 한 못 봅니다.
+ */
+const onReadablePost = (placeId: string) =>
+  db.posts.some(
+    (post) =>
+      post.photos.some((ph) => ph.placeId === placeId)
+      && (post.authorId === ME_ID
+        || (!isBlocking(ME_ID, post.authorId) && !isBlocking(post.authorId, ME_ID) && canView(post.authorId, post.visibility))),
+  );
+
+/** 상세 · 저장 대상: 공개 장소, 내가 만든 장소, 또는 내가 볼 수 있는 게시물에 올라간 장소 */
 const placeOr404 = (id: string) => {
   const place = findPlace(id);
-  if (!place || !canView(place.ownerId ?? "", place.visibility)) return notFound("장소");
+  if (!place || !(canView(place.ownerId ?? "", place.visibility) || onReadablePost(place.id))) return notFound("장소");
   return place;
 };
 

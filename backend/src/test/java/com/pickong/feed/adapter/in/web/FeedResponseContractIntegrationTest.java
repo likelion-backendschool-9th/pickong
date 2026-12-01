@@ -133,7 +133,7 @@ class FeedResponseContractIntegrationTest {
     }
 
     @Test
-    @DisplayName("장소: 삭제된 장소와 남의 비공개 장소는 게시물 장소 · 사진 장소 모두에서 빠지고, 장소 주인에게는 보임")
+    @DisplayName("장소: 삭제된 장소만 게시물 장소 · 사진 장소에서 빠지고, 게시물에 올린 비공개 장소는 게시물 공개 범위를 따라 보임 (#312)")
     void places() throws Exception {
         long feed = insertFeed();
         long publicPlace = insertPlace("공개 카페", "PUBLIC", null, false);
@@ -150,12 +150,12 @@ class FeedResponseContractIntegrationTest {
         String body = getBody(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
 
         List<String> names = JsonPath.read(body, "$.places[*].name");
-        assertThat(names).containsExactly("공개 카페");
-        assertThat((String) JsonPath.read(body, "$.places[0].id")).isEqualTo(publicPlaceId);
-        // 사진 장소도 같은 기준: 볼 수 없는 장소를 붙인 사진은 placeId가 null
-        assertThat(JsonPath.<List<String>>read(body, "$.photos[*].placeId")).containsExactly(publicPlaceId, null, null);
+        assertThat(names).containsExactlyInAnyOrder("공개 카페", "남의 비공개");
+        // 사진 장소도 같은 기준: 삭제된 장소를 붙인 사진만 placeId가 null
+        assertThat(JsonPath.<List<String>>read(body, "$.photos[*].placeId"))
+                .containsExactly(publicPlaceId, null, publicIdOf(othersPrivate));
 
-        // 비공개 장소의 주인이 보면 그 장소도 보임
+        // 비공개 장소의 주인이 봐도 같음
         String ownerBody = getBody(as(author, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
         assertThat(JsonPath.<List<String>>read(ownerBody, "$.places[*].name")).containsExactlyInAnyOrder("공개 카페", "남의 비공개");
         assertThat(JsonPath.<List<String>>read(ownerBody, "$.photos[*].placeId"))

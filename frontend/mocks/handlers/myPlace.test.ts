@@ -1,6 +1,8 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { db, ME_ID } from "../db.ts";
+import type { PostRow } from "../fixtures/types.ts";
 import { createRouter } from "../router.ts";
 import { placeRoutes } from "./places.ts";
 
@@ -70,6 +72,26 @@ describe("내 장소 만들기 mock", () => {
     for (const [body, code] of cases) {
       const result = await call("POST", "/api/v1/places", body);
       expect([result.status, result.json.code]).toEqual([400, code]);
+    }
+  });
+
+  it("남의 비공개 장소는 404지만, 내가 볼 수 있는 게시물에 올라가 있으면 게시물 공개 범위를 따라 열린다 (#312)", async () => {
+    const other = db.users.find((u) => u.id !== ME_ID)!.id;
+    const place = { ...db.places.find((p) => !p.isCustom)!, id: "p-others-private", isCustom: true, ownerId: other, visibility: "PRIVATE" as const };
+    db.places.push(place);
+    const post: PostRow = { id: "post-312", authorId: other, photos: [{ url: "/x.jpg", placeId: place.id }], content: "", visibility: "PRIVATE",
+      likeCount: 0, likedByMe: false, bookmarkedByMe: false, createdAt: new Date().toISOString() };
+    try {
+      expect((await call("GET", `/api/v1/places/${place.id}`)).status).toBe(404);
+      db.posts.push(post);
+      expect((await call("GET", `/api/v1/places/${place.id}`)).status).toBe(404); // 나만 보기 게시물
+      post.visibility = "PUBLIC";
+      expect((await call("GET", `/api/v1/places/${place.id}`)).status).toBe(200);
+      expect((await call("POST", "/api/v1/saved-places", { placeIds: [place.id], collectionIds: [] })).status).toBe(200);
+    } finally {
+      db.posts = db.posts.filter((p) => p.id !== post.id);
+      db.places = db.places.filter((p) => p.id !== place.id);
+      db.savedPlaces = db.savedPlaces.filter((s) => s.placeId !== place.id);
     }
   });
 });
