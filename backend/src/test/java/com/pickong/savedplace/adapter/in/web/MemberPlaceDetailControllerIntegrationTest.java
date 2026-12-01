@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * GET /places/{placeId}: 회원 장소 상세 (common_blueprint.md 회원 공개 상세).
  * 실제 보안 필터, 장소 상세 SQL(place 모듈)과 본인 저장 조회(SavedPlaceQueryAdapter)를 함께 확인합니다.
- * 비인증 401, 잘못된 UUID 400, 미존재 · PRIVATE · 소프트 삭제 404가 계약입니다. PostGIS 컨테이너가 필요합니다.
+ * 비인증 401, 잘못된 UUID 400, 미존재 · 남의 PRIVATE · 소프트 삭제 404가 계약입니다(내가 만든 PRIVATE 장소는 200, #312). PostGIS 컨테이너가 필요합니다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -89,6 +89,22 @@ class MemberPlaceDetailControllerIntegrationTest {
         long place = insertPlace("남의 비공개", "PRIVATE", other);
 
         mvc.perform(detail(me, publicId(place).toString()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PLACE_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("내가 만든 비공개 장소(내 장소, #312)는 만든 사람에게만 200")
+    void ownPrivatePlace() throws Exception {
+        long me = insertUser();
+        long other = insertUser();
+        long place = insertPlace("내 비공개 장소", "PRIVATE", me);
+
+        mvc.perform(detail(me, publicId(place).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.place.visibility").value("PRIVATE"))
+                .andExpect(jsonPath("$.place.isCustom").value(true));
+        mvc.perform(detail(other, publicId(place).toString()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("PLACE_NOT_FOUND"));
     }
