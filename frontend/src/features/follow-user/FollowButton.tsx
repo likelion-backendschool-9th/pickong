@@ -43,6 +43,8 @@ export function FollowButton({ user, size = "sm", block }: { user: User; size?: 
     onSettled: () => {
       qc.invalidateQueries({ queryKey: userKeys.all });
       qc.invalidateQueries({ queryKey: ["posts", "feed"] });
+      // 검색 화면은 자기 캐시(["search", 종류, 검색어])의 사용자를 버튼에 넘겨서, 다시 불러오지 않으면 끝난 뒤 예전 상태로 돌아감 (#273)
+      qc.invalidateQueries({ queryKey: ["search"] });
     },
   });
 
