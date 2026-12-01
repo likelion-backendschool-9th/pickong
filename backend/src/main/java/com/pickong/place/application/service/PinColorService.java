@@ -48,4 +48,10 @@ public class PinColorService implements PinColorUseCase {
         }
         return PinColorsResult.from(next);
     }
+
+    @Override
+    @Transactional
+    public void deleteAllOf(long userId) {
+        pinColors.deleteByUserId(userId);
+    }
 }

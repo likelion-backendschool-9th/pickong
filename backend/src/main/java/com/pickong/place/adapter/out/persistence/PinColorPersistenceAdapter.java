@@ -74,6 +74,12 @@ public class PinColorPersistenceAdapter implements PinColorPersistencePort {
         jdbc.batchUpdate(UPSERT_CATEGORY, rows);
     }
 
+    @Override
+    public void deleteByUserId(long userId) {
+        jdbc.update("DELETE FROM user_saved_pin_colors WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM user_category_pin_colors WHERE user_id = ?", userId);
+    }
+
     /** 대상(방문 상태 · 카테고리) → 색 이름 */
     private Map<String, String> rows(String sql, long userId) {
         Map<String, String> result = new HashMap<>();
