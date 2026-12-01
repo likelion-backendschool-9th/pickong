@@ -29,6 +29,7 @@ import com.pickong.conversation.domain.model.Message;
 import com.pickong.conversation.domain.vo.ConversationType;
 import com.pickong.conversation.domain.vo.MessageType;
 import com.pickong.conversation.domain.vo.SystemEvent;
+import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.domain.UserErrorCode;
 import com.pickong.user.application.dto.UserSummary;
@@ -62,8 +63,9 @@ class ConversationCommandServiceTest {
     private final MessagePushPort push = mock(MessagePushPort.class);
     private final UserQueryUseCase users = mock(UserQueryUseCase.class);
     private final RelationQueryUseCase relations = mock(RelationQueryUseCase.class);
+    private final MediaAttachmentUseCase media = mock(MediaAttachmentUseCase.class);
     private final ConversationCommandService service = new ConversationCommandService(conversations, messages, queries,
-            push, users, relations, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+            push, users, relations, media, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
 
     @BeforeEach
     void setUp() {
@@ -316,6 +318,71 @@ class ConversationCommandServiceTest {
         verify(conversations).setMuted(10, true);
     }
 
+    // ---- 대표 사진 ----
+
+    @Test
+    @DisplayName("그룹 만들기에 사진을 넣으면 media가 확인한 뒤 저장한다. '사진 변경' 안내는 없고 '만들기' 안내만")
+    void createGroupWithImage() {
+        when(conversations.saveGroup(any())).thenReturn(CONVERSATION);
+
+        service.createGroup(ME, "모임", List.of("user2", "user3"), 77L);
+
+        verify(media).ensureAttachableToGroupImage(ME, 77L);
+        verify(conversations).changeImage(CONVERSATION, 77L);
+        assertThat(savedMessage().getSystemEvent().event()).isEqualTo(SystemEvent.Kind.CREATED);
+    }
+
+    @Test
+    @DisplayName("그룹 만들기에 사진이 없으면 media를 부르지 않는다")
+    void createGroupWithoutImage() {
+        when(conversations.saveGroup(any())).thenReturn(CONVERSATION);
+
+        service.createGroup(ME, "모임", List.of("user2", "user3"));
+
+        verifyNoInteractions(media);
+        verify(conversations, never()).changeImage(anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("사진 바꾸기: 멤버 누구나, 확인한 사진으로 바꾸고 '사진 변경' 안내. 같은 사진이면 아무 일도 없음")
+    void changeImage() {
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(groupWithImage(null)));
+        service.changeImage(2, CONVERSATION, 77L);
+        verify(media).ensureAttachableToGroupImage(2L, 77L);
+        verify(conversations).changeImage(CONVERSATION, 77L);
+        assertThat(savedMessage().getSystemEvent().event()).isEqualTo(SystemEvent.Kind.IMAGE_CHANGED);
+
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(groupWithImage(77L)));
+        service.changeImage(ME, CONVERSATION, 77L);
+        verify(conversations, org.mockito.Mockito.times(1)).changeImage(CONVERSATION, 77L);
+        verify(messages, org.mockito.Mockito.times(1)).save(any());
+    }
+
+    @Test
+    @DisplayName("사진 빼기: 있으면 지우고 '사진 삭제' 안내, 원래 없으면 아무 일도 없음")
+    void removeImage() {
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(groupWithImage(77L)));
+        service.changeImage(ME, CONVERSATION, null);
+        verify(conversations).changeImage(CONVERSATION, null);
+        assertThat(savedMessage().getSystemEvent().event()).isEqualTo(SystemEvent.Kind.IMAGE_REMOVED);
+        verifyNoInteractions(media);
+
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(groupWithImage(null)));
+        service.changeImage(ME, CONVERSATION, null);
+        verify(messages, org.mockito.Mockito.times(1)).save(any());
+    }
+
+    @Test
+    @DisplayName("사진 바꾸기: 1:1은 NOT_A_GROUP, 참여 중이 아니면 CONVERSATION_NOT_FOUND (사진은 확인하지 않음)")
+    void changeImageRejected() {
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(direct(null)));
+        assertError(() -> service.changeImage(ME, CONVERSATION, 77L), ConversationErrorCode.NOT_A_GROUP);
+
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(groupWithImage(null)));
+        assertError(() -> service.changeImage(99, CONVERSATION, 77L), ConversationErrorCode.CONVERSATION_NOT_FOUND);
+        verifyNoInteractions(media);
+    }
+
     // ---- 그룹 나가기 ----
 
     @Test
@@ -354,12 +421,17 @@ class ConversationCommandServiceTest {
         return Conversation.builder().id(CONVERSATION).type(ConversationType.GROUP).title("그룹").members(List.of(members)).build();
     }
 
+    private static Conversation groupWithImage(Long imageMediaId) {
+        return Conversation.builder().id(CONVERSATION).type(ConversationType.GROUP).title("그룹").imageMediaId(imageMediaId)
+                .members(List.of(member(10, ME, null), member(11, 2, null), member(12, 3, null))).build();
+    }
+
     private static ConversationMember member(long id, long userId, OffsetDateTime leftAt) {
         return ConversationMember.builder().id(id).userId(userId).joinedAt(NOW.minusDays(3)).leftAt(leftAt).build();
     }
 
     private static ConversationSummaryResult summary() {
-        return new ConversationSummaryResult(CONVERSATION, ConversationType.DIRECT, null,
+        return new ConversationSummaryResult(CONVERSATION, ConversationType.DIRECT, null, null,
                 new ConversationPartner(UUID.randomUUID(), "jimin", null, null), List.of(), 2, null, 0, List.of(), false, false, NOW,
                 NOW);
     }

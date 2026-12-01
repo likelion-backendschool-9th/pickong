@@ -19,6 +19,7 @@ import com.pickong.conversation.domain.model.Message;
 import com.pickong.conversation.domain.vo.GroupTitle;
 import com.pickong.conversation.domain.vo.SystemEvent;
 import com.pickong.conversation.domain.vo.SystemEvent.Participant;
+import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.dto.UserSummary;
 import com.pickong.user.application.port.in.UserQueryUseCase;
@@ -51,17 +52,19 @@ public class ConversationCommandService implements ConversationCommandUseCase {
     private final MessagePushPort push;
     private final UserQueryUseCase users;
     private final RelationQueryUseCase relations;
+    private final MediaAttachmentUseCase media;
     private final Clock clock;
 
     public ConversationCommandService(ConversationPersistencePort conversations, MessagePersistencePort messages,
                                       ConversationQueryPort queries, MessagePushPort push, UserQueryUseCase users,
-                                      RelationQueryUseCase relations, Clock clock) {
+                                      RelationQueryUseCase relations, MediaAttachmentUseCase media, Clock clock) {
         this.conversations = conversations;
         this.messages = messages;
         this.queries = queries;
         this.push = push;
         this.users = users;
         this.relations = relations;
+        this.media = media;
         this.clock = clock;
     }
 
@@ -90,15 +93,27 @@ public class ConversationCommandService implements ConversationCommandUseCase {
         return new OpenDirectResult(summary(userId, saved.conversationId()), saved.created());
     }
 
-    /** 이름 확인 → 초대할 사람 확인(ACTIVE · 차단 사이 아님) → 인원 확인(domain) → 저장 → '만들기' 안내 메시지 */
+    /**
+     * 이름 확인 → 초대할 사람 확인(ACTIVE · 차단 사이 아님) → 인원 확인(domain) → 대표 사진 확인(선택, media가 잠금)
+     * → 저장 → '만들기' 안내 메시지. 사진을 함께 넣어도 '사진 변경' 안내는 보내지 않습니다.
+     */
     @Override
     public ConversationSummaryResult createGroup(long userId, String title, List<String> usernames) {
+        return createGroup(userId, title, usernames, null);
+    }
+
+    @Override
+    public ConversationSummaryResult createGroup(long userId, String title, List<String> usernames, Long imageMediaId) {
         GroupTitle groupTitle = GroupTitle.of(title);
         List<Long> invitees = resolve(usernames, userId);
         ChatBlocks.ensureReachable(relations, userId, invitees);
         OffsetDateTime now = OffsetDateTime.now(clock);
         Conversation group = Conversation.createGroup(userId, groupTitle, invitees, now);
         long conversationId = conversations.saveGroup(group);
+        if (imageMediaId != null) {
+            media.ensureAttachableToGroupImage(userId, imageMediaId);
+            conversations.changeImage(conversationId, imageMediaId);
+        }
 
         Participant actor = participant(userId);
         announce(conversationId, userId, SystemEvent.created(actor, participants(invitees), groupTitle.value()), now,
@@ -161,6 +176,28 @@ public class ConversationCommandService implements ConversationCommandUseCase {
         }
         if (command.muted() != null && command.muted() != me.isMuted()) {
             conversations.setMuted(me.getId(), command.muted());
+        }
+        return summary(userId, conversationId);
+    }
+
+    /**
+     * 대화방 잠금 → 참여 · 그룹 확인 → 새 사진 확인(media가 잠금) → 바뀌었을 때만 저장 · 안내 메시지.
+     * 같은 사진을 다시 넣거나, 없는데 빼면 아무 일도 없습니다.
+     */
+    @Override
+    public ConversationSummaryResult changeImage(long userId, long conversationId, Long mediaId) {
+        Conversation conversation = lock(conversationId);
+        conversation.ensureActiveMember(userId);
+        conversation.ensureGroup();
+        if (mediaId != null) {
+            media.ensureAttachableToGroupImage(userId, mediaId);
+        }
+        if (!Objects.equals(mediaId, conversation.getImageMediaId())) {
+            conversations.changeImage(conversationId, mediaId);
+            SystemEvent event = mediaId == null
+                    ? SystemEvent.imageRemoved(participant(userId))
+                    : SystemEvent.imageChanged(participant(userId));
+            announce(conversationId, userId, event, OffsetDateTime.now(clock), conversation.activeMemberIds());
         }
         return summary(userId, conversationId);
     }

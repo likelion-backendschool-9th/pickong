@@ -2,6 +2,7 @@ package com.pickong.conversation.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
@@ -12,6 +13,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -291,6 +294,48 @@ class GroupConversationIntegrationTest {
         messages(leaver, id).andExpect(jsonPath("$.items[*].type", contains("SYSTEM", "SYSTEM", "TEXT", "SYSTEM")));
     }
 
+    @Test
+    @DisplayName("대표 사진: 만들 때 선택으로 넣고, 멤버 누구나 바꾸기 · 빼기(안내 메시지), 참여자만 302로 열림")
+    void groupImage() throws Exception {
+        long first = insertMedia(me, "GROUP_IMAGE");
+        String id = groupId(createGroupWithImage(me, "모임", first, name(1), name(2)));
+        String path = "/api/v1/conversations/" + id + "/image";
+
+        detail(others.get(0), id)
+                .andExpect(jsonPath("$.imageUrl").value(path + "?v=" + first))
+                .andExpect(jsonPath("$.lastMessage.system.event").value("CREATED"));
+        image(others.get(1), id)
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", containsString("/group-images/")));
+        image(others.get(3), id).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CONVERSATION_NOT_FOUND"));
+
+        long second = insertMedia(others.get(0), "GROUP_IMAGE");
+        changeImage(others.get(0), id, second)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imageUrl").value(path + "?v=" + second))
+                .andExpect(jsonPath("$.lastMessage.system.event").value("IMAGE_CHANGED"))
+                .andExpect(jsonPath("$.lastMessage.system.actor.username").value(name(1)));
+        // 남의 사진 · 채팅용 사진은 넣을 수 없음
+        changeImage(others.get(1), id, second).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MEDIA_NOT_FOUND"));
+        changeImage(me, id, insertMedia(me, "MESSAGE")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MEDIA_PURPOSE_MISMATCH"));
+
+        mvc.perform(delete(path).servletPath("/api/v1").with(authentication(member(me))).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imageUrl").value(nullValue()))
+                .andExpect(jsonPath("$.lastMessage.system.event").value("IMAGE_REMOVED"));
+        image(me, id).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("GROUP_IMAGE_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("대표 사진 없이 만든 그룹은 imageUrl이 null")
+    void groupWithoutImage() throws Exception {
+        String id = groupId(createGroup(me, "모임", name(1), name(2)));
+        detail(me, id).andExpect(jsonPath("$.imageUrl").value(nullValue()));
+    }
+
     // ---- 요청 ----
 
     private ResultActions createGroup(long userId, String title, String... usernames) throws Exception {
@@ -298,6 +343,25 @@ class GroupConversationIntegrationTest {
         return mvc.perform(post("/api/v1/conversations/group").servletPath("/api/v1")
                 .with(authentication(member(userId))).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\":\"" + title + "\",\"usernames\":[" + list + "]}"));
+    }
+
+    private ResultActions createGroupWithImage(long userId, String title, long mediaId, String... usernames)
+            throws Exception {
+        String list = java.util.Arrays.stream(usernames).map(u -> "\"" + u + "\"").collect(Collectors.joining(","));
+        return mvc.perform(post("/api/v1/conversations/group").servletPath("/api/v1")
+                .with(authentication(member(userId))).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"" + title + "\",\"usernames\":[" + list + "],\"imageMediaId\":\"" + mediaId + "\"}"));
+    }
+
+    private ResultActions changeImage(long userId, String id, long mediaId) throws Exception {
+        return mvc.perform(put("/api/v1/conversations/" + id + "/image").servletPath("/api/v1")
+                .with(authentication(member(userId))).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mediaId\":\"" + mediaId + "\"}"));
+    }
+
+    private ResultActions image(long userId, String id) throws Exception {
+        return mvc.perform(get("/api/v1/conversations/" + id + "/image").servletPath("/api/v1")
+                .with(authentication(member(userId))));
     }
 
     private static String groupId(ResultActions result) throws Exception {
@@ -337,6 +401,15 @@ class GroupConversationIntegrationTest {
 
     private static String randomUsername() {
         return "g" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    }
+
+    /** 업로드 확인까지 끝난 사진 기록 */
+    private long insertMedia(long userId, String purpose) {
+        String prefix = "GROUP_IMAGE".equals(purpose) ? "group-images/" : "messages/";
+        return jdbc.queryForObject("""
+                INSERT INTO media_files (user_id, status, purpose, storage_key, mime_type, size_bytes)
+                VALUES (?, 'UPLOADED', ?, ?, 'image/webp', 1024) RETURNING id
+                """, Long.class, userId, purpose, prefix + UUID.randomUUID() + ".webp");
     }
 
     private long insertUser(String username) {

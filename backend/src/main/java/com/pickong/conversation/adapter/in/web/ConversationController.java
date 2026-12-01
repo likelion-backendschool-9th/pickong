@@ -2,6 +2,7 @@ package com.pickong.conversation.adapter.in.web;
 
 import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
+import com.pickong.conversation.adapter.in.web.request.ChangeGroupImageRequest;
 import com.pickong.conversation.adapter.in.web.request.CreateGroupRequest;
 import com.pickong.conversation.adapter.in.web.request.InviteRequest;
 import com.pickong.conversation.adapter.in.web.request.MarkReadRequest;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -86,13 +88,15 @@ public class ConversationController {
     }
 
     /**
-     * POST /api/v1/conversations/group — 그룹 만들기 (201). 나 포함 3~10명, 이름 1~20자.
-     * 400 INVALID_GROUP_TITLE · GROUP_TOO_SMALL, 409 GROUP_FULL, 404 USER_NOT_FOUND(없거나 ACTIVE가 아닌 아이디)
+     * POST /api/v1/conversations/group — 그룹 만들기 (201). 나 포함 3~10명, 이름 1~20자, 대표 사진은 선택.
+     * 400 INVALID_GROUP_TITLE · GROUP_TOO_SMALL, 409 GROUP_FULL, 404 USER_NOT_FOUND(없거나 ACTIVE가 아닌 아이디),
+     * 사진 오류(404 MEDIA_NOT_FOUND, 400 MEDIA_NOT_UPLOADED · MEDIA_PURPOSE_MISMATCH, 409 MEDIA_UPLOAD_FAILED)
      */
     @PostMapping("/conversations/group")
     @ResponseStatus(HttpStatus.CREATED)
     public ConversationResponse createGroup(@CurrentUser LoginUser me, @Valid @RequestBody CreateGroupRequest request) {
-        return ConversationResponse.from(commands.createGroup(me.userId(), request.title(), request.usernames()));
+        return ConversationResponse.from(
+                commands.createGroup(me.userId(), request.title(), request.usernames(), request.imageMediaIdValue()));
     }
 
     /**
@@ -103,6 +107,31 @@ public class ConversationController {
     public ConversationResponse update(@CurrentUser LoginUser me, @PathVariable long conversationId,
                                        @RequestBody UpdateConversationRequest request) {
         return ConversationResponse.from(commands.update(me.userId(), conversationId, request.toCommand()));
+    }
+
+    /**
+     * PUT /api/v1/conversations/{conversationId}/image — 그룹 대표 사진 바꾸기(멤버 누구나). 1:1이면 400 NOT_A_GROUP,
+     * 사진 오류는 그룹 만들기와 같음
+     */
+    @PutMapping("/conversations/{conversationId}/image")
+    public ConversationResponse changeImage(@CurrentUser LoginUser me, @PathVariable long conversationId,
+                                            @Valid @RequestBody ChangeGroupImageRequest request) {
+        return ConversationResponse.from(commands.changeImage(me.userId(), conversationId, request.mediaIdValue()));
+    }
+
+    /** DELETE /api/v1/conversations/{conversationId}/image — 그룹 대표 사진 빼기(멤버 누구나). 원래 없으면 그대로 200 */
+    @DeleteMapping("/conversations/{conversationId}/image")
+    public ConversationResponse removeImage(@CurrentUser LoginUser me, @PathVariable long conversationId) {
+        return ConversationResponse.from(commands.changeImage(me.userId(), conversationId, null));
+    }
+
+    /**
+     * GET /api/v1/conversations/{conversationId}/image — 그룹 대표 사진 열기. 참여 중이면 302로 서명된 저장소 주소로 보냅니다
+     * (메시지 사진과 같은 캐시). 사진이 없으면 404 GROUP_IMAGE_NOT_FOUND
+     */
+    @GetMapping("/conversations/{conversationId}/image")
+    public ResponseEntity<Void> groupImage(@CurrentUser LoginUser me, @PathVariable long conversationId) {
+        return redirect(queries.groupImageUrl(me.userId(), conversationId));
     }
 
     /** POST /api/v1/conversations/{conversationId}/members — 그룹 초대(멤버 누구나). 이미 참여 중인 사람은 건너뜀. 409 GROUP_FULL */
@@ -142,7 +171,10 @@ public class ConversationController {
     @GetMapping("/conversations/{conversationId}/messages/{messageId}/image")
     public ResponseEntity<Void> image(@CurrentUser LoginUser me, @PathVariable long conversationId,
                                       @PathVariable long messageId) {
-        MessageImageLink link = queries.imageUrl(me.userId(), conversationId, messageId);
+        return redirect(queries.imageUrl(me.userId(), conversationId, messageId));
+    }
+
+    private static ResponseEntity<Void> redirect(MessageImageLink link) {
         Duration cacheFor = link.validFor().minus(IMAGE_CACHE_MARGIN);
         return ResponseEntity.status(HttpStatus.FOUND)
                 .location(URI.create(link.url()))

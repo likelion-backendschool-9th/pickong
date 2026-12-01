@@ -96,6 +96,19 @@ public class ConversationQueryService implements ConversationQueryUseCase {
         return new MessageImageLink(link.url(), link.validFor());
     }
 
+    /** 참여 확인 → 대표 사진 확인 → media가 서명된 주소를 만듦. 나간 사람은 새 주소를 받을 수 없습니다. */
+    @Override
+    public MessageImageLink groupImageUrl(long userId, long conversationId) {
+        Conversation conversation = conversations.findById(conversationId)
+                .orElseThrow(() -> new BusinessException(ConversationErrorCode.CONVERSATION_NOT_FOUND));
+        conversation.ensureActiveMember(userId);
+        if (conversation.getImageMediaId() == null) {
+            throw new BusinessException(ConversationErrorCode.GROUP_IMAGE_NOT_FOUND);
+        }
+        PrivateMediaLink link = media.privateDownloadUrl(conversation.getImageMediaId());
+        return new MessageImageLink(link.url(), link.validFor());
+    }
+
     @Override
     public long unreadCount(long userId) {
         return queries.countUnread(userId);

@@ -17,7 +17,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param secretAccessKey R2 API 토큰의 Secret Key. 백엔드에만 있고 브라우저로 내려가지 않음
  * @param uploadUrlTtl    업로드용 Presigned URL 유효 시간 (기본 5분)
  * @param feed            게시물 · 관리자 장소 사진 저장소
- * @param message         채팅 사진 저장소
+ * @param message         채팅 사진 · 그룹 채팅방 대표 사진 저장소
  */
 @ConfigurationProperties("pickong.media.r2")
 public record R2Properties(String accountId, String accessKeyId, String secretAccessKey, Duration uploadUrlTtl,
@@ -46,7 +46,7 @@ public record R2Properties(String accountId, String accessKeyId, String secretAc
     public Store store(MediaPurpose purpose) {
         return switch (purpose) {
             case FEED, ADMIN_PLACE_IMAGE -> feed;
-            case MESSAGE -> message;
+            case MESSAGE, GROUP_IMAGE -> message;
         };
     }
 

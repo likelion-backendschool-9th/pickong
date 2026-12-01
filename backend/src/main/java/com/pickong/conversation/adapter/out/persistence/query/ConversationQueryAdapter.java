@@ -119,7 +119,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
 
     /** 참여 중인 대화방 + 마지막 메시지 + 안 읽은 수. 참여자는 따로 읽어 붙입니다. 뒤에 조건과 정렬을 붙여 씁니다. */
     private static final String SELECT_SUMMARY = """
-            SELECT c.id, c.type, c.title, c.created_at AS conversation_created_at, me.joined_at, me.muted,
+            SELECT c.id, c.type, c.title, c.image_media_id, c.created_at AS conversation_created_at, me.joined_at, me.muted,
                    lm.id AS m_id, lm.sender_id AS m_sender_id, lm.type AS m_type, lm.content AS m_content,
                    CAST(lm.system_payload AS TEXT) AS m_system, lm.created_at AS m_created_at,
                    lm.attachment_type AS m_attachment,
@@ -371,7 +371,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             // 1:1은 나간 상대도 partner로 계속 보이므로 넣습니다. 읽지 않고 나갔다면 내 메시지의 "1"이 그대로 남습니다.
             List<ReadPosition> readPositions = all.stream().filter(m -> !group || m.active())
                     .map(m -> new ReadPosition(m.user().publicId(), m.lastReadMessageId())).toList();
-            return new ConversationSummaryResult(row.id(), row.type(), row.title(), partner, groupMembers, memberCount,
+            return new ConversationSummaryResult(row.id(), row.type(), row.title(), row.imageMediaId(), partner, groupMembers,
+                    memberCount,
                     row.lastMessage(), row.unreadCount(), readPositions, row.muted(), blockedByMe, row.createdAt(),
                     row.updatedAt());
         }).toList();
@@ -381,7 +382,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
         long id = rs.getLong("id");
         MessageResult last = rs.getObject("m_id") == null ? null : message(rs, id, viewerId);
         OffsetDateTime updatedAt = last != null ? last.createdAt() : rs.getObject("joined_at", OffsetDateTime.class);
-        return new Row(id, ConversationType.valueOf(rs.getString("type")), rs.getString("title"), last,
+        return new Row(id, ConversationType.valueOf(rs.getString("type")), rs.getString("title"),
+                rs.getObject("image_media_id", Long.class), last,
                 rs.getLong("unread_count"), rs.getBoolean("muted"),
                 rs.getObject("conversation_created_at", OffsetDateTime.class), updatedAt);
     }
@@ -434,7 +436,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                 rs.getString("p_visibility"), rs.getString("p_description"), rs.getString("p_image"));
     }
 
-    private record Row(long id, ConversationType type, String title, MessageResult lastMessage, long unreadCount,
+    private record Row(long id, ConversationType type, String title, Long imageMediaId, MessageResult lastMessage,
+                       long unreadCount,
                        boolean muted, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
     }
 

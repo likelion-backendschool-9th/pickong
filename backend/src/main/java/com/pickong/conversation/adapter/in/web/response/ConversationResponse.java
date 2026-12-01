@@ -13,6 +13,8 @@ import java.util.UUID;
  * 프론트 ConversationDto (1:1과 그룹).
  *
  * @param title       그룹 이름, 1:1은 null
+ * @param imageUrl    그룹 대표 사진 주소 {@code /api/v1/conversations/{id}/image?v={사진 id}} (참여자만 열림, 사진이 바뀌면
+ *                    주소도 바뀜). 사진이 없거나 1:1이면 null → 프론트가 참여자 얼굴을 보여 줌
  * @param partner     1:1 상대, 그룹은 null
  * @param members     그룹의 참여 중인 사람(나 포함, 들어온 순), 1:1은 빈 목록
  * @param memberCount 참여 중인 사람 수 (1:1은 2)
@@ -25,6 +27,7 @@ public record ConversationResponse(
         String id,
         ConversationType type,
         String title,
+        String imageUrl,
         Partner partner,
         List<Member> members,
         int memberCount,
@@ -64,11 +67,19 @@ public record ConversationResponse(
     }
 
     public static ConversationResponse from(ConversationSummaryResult c) {
-        return new ConversationResponse(String.valueOf(c.id()), c.type(), c.title(),
+        return new ConversationResponse(String.valueOf(c.id()), c.type(), c.title(), imageUrl(c),
                 c.partner() == null ? null : Partner.from(c.partner()),
                 c.members().stream().map(Member::from).toList(), c.memberCount(),
                 c.lastMessage() == null ? null : MessageResponse.from(c.lastMessage()), c.unreadCount(),
                 c.readPositions().stream().map(Read::from).toList(), c.muted(), c.blockedByMe(),
                 c.createdAt(), c.updatedAt());
+    }
+
+    /** 사진 id를 붙여 사진이 바뀌면 브라우저가 이전 사진을 캐시에서 쓰지 않게 합니다. */
+    private static String imageUrl(ConversationSummaryResult c) {
+        if (c.type() != ConversationType.GROUP || c.imageMediaId() == null) {
+            return null;
+        }
+        return "/api/v1/conversations/" + c.id() + "/image?v=" + c.imageMediaId();
     }
 }
