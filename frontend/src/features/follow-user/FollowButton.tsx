@@ -74,7 +74,7 @@ export function FollowButton({ user, size = "sm", block }: { user: User; size?: 
         title={`${user.username}님 팔로우를 취소할까요?`}
         description="취소해도 상대에게 알림은 가지 않아요."
         footer={
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" block onClick={() => setConfirmOpen(false)}>
               닫기
             </Button>

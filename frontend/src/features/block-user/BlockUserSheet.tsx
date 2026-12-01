@@ -26,7 +26,7 @@ export function BlockUserSheet({ username, open, onClose }: { username: string; 
       onClose={onClose}
       title={`${username}님을 정말 차단하시겠습니까?`}
       footer={
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" block onClick={onClose}>
             취소
           </Button>
