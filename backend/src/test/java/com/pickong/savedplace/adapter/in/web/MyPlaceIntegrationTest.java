@@ -74,6 +74,8 @@ class MyPlaceIntegrationTest {
                 .andExpect(jsonPath("$.isCustom").value(true))
                 .andExpect(jsonPath("$.visibility").value("PRIVATE"))
                 .andExpect(jsonPath("$.savedPlaceId").isString())
+                // PlaceDto 필드는 한 단계 위로 펼쳐져 있고 place 객체는 따로 없음 (@JsonUnwrapped)
+                .andExpect(jsonPath("$.place").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         String placeId = JsonPath.read(body, "$.id");
         String savedPlaceId = JsonPath.read(body, "$.savedPlaceId");
