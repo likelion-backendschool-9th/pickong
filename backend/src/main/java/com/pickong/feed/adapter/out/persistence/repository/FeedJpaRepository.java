@@ -36,34 +36,44 @@ public interface FeedJpaRepository extends JpaRepository<FeedJpaEntity, Long> {
     // 추천 탭: 다른 사람의 PUBLIC 게시물 최신순 (내 글 제외, 차단 사이인 회원 글 제외, 삭제·숨김 제외, cursor 없으면 첫 페이지)
     // viewerId가 null이면 제외할 사람 없이 PUBLIC 전체
     // excludedUserIds는 서비스가 social in-port로 받아 넘김 (user_blocks를 직접 읽지 않음, blueprint 6.1). 비면 어댑터가 없는 id 하나를 넣음
-    @Query("SELECT f FROM FeedJpaEntity f " +
-           "WHERE f.visibility = 'PUBLIC' " +
-           "AND (:viewerId IS NULL OR f.userId <> :viewerId) " +
-           "AND f.userId NOT IN :excludedUserIds " +
-           "AND f.deletedAt IS NULL " +
-           "AND f.hiddenAt IS NULL " +
-           "AND (:cursor IS NULL OR f.id < :cursor) " +
-           "ORDER BY f.id DESC")
+    // 순서와 다음 페이지는 (작성 시각, 공개 id) 묶음 비교 (#200). 묶음 비교는 JPQL에 없어 native로 씀
+    // 이 형태라야 idx_feeds_list_created 인덱스를 그대로 탐 (A < x OR (A = x AND B < y)로 풀면 인덱스를 잘 못 탐)
+    // 첫 페이지는 어댑터가 아주 먼 미래 값을 cursor로 넣어서 조건 하나로 처리함
+    @Query(value = """
+            SELECT f.* FROM feeds f
+            WHERE f.visibility = 'PUBLIC'
+              AND (CAST(:viewerId AS BIGINT) IS NULL OR f.user_id <> :viewerId)
+              AND f.user_id NOT IN (:excludedUserIds)
+              AND f.deleted_at IS NULL
+              AND f.hidden_at IS NULL
+              AND (f.created_at, f.public_id) < (:cursorAt, :cursorId)
+            ORDER BY f.created_at DESC, f.public_id DESC
+            """, nativeQuery = true)
     List<FeedJpaEntity> findRecommendedFeeds(
             @Param("viewerId") Long viewerId,
             @Param("excludedUserIds") Collection<Long> excludedUserIds,
-            @Param("cursor") Long cursor,
+            @Param("cursorAt") OffsetDateTime cursorAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 
     // 팔로잉 탭: 내 글 전부 + 팔로우한 사람의 PUBLIC, FOLLOWERS 게시물 최신순 (삭제·숨김 제외)
     // 팔로우 목록(followeeIds)은 서비스가 social in-port로 받아 넘김. follows 테이블과 social 엔티티를 직접 읽지 않음 (blueprint 6.1)
     // followeeIds가 비면 IN 조건을 만들 수 없어서 어댑터가 findByOwnerAndVisibilities로 내 글만 조회함
-    @Query("SELECT f FROM FeedJpaEntity f " +
-           "WHERE (f.userId = :viewerId " +
-           "    OR (f.userId IN :followeeIds AND f.visibility IN ('PUBLIC', 'FOLLOWERS'))) " +
-           "AND f.deletedAt IS NULL " +
-           "AND f.hiddenAt IS NULL " +
-           "AND (:cursor IS NULL OR f.id < :cursor) " +
-           "ORDER BY f.id DESC")
+    // 순서와 다음 페이지는 추천 탭과 같음 (#200). 회원별 인덱스 idx_feeds_list_user_created를 씀
+    @Query(value = """
+            SELECT f.* FROM feeds f
+            WHERE (f.user_id = :viewerId
+                   OR (f.user_id IN (:followeeIds) AND f.visibility IN ('PUBLIC', 'FOLLOWERS')))
+              AND f.deleted_at IS NULL
+              AND f.hidden_at IS NULL
+              AND (f.created_at, f.public_id) < (:cursorAt, :cursorId)
+            ORDER BY f.created_at DESC, f.public_id DESC
+            """, nativeQuery = true)
     List<FeedJpaEntity> findFollowingFeeds(
             @Param("viewerId") Long viewerId,
             @Param("followeeIds") List<Long> followeeIds,
-            @Param("cursor") Long cursor,
+            @Param("cursorAt") OffsetDateTime cursorAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 
     // like_count를 DB에서 직접 +1 — 동시 요청에서도 카운트 정확하게 유지됨
@@ -86,16 +96,20 @@ public interface FeedJpaRepository extends JpaRepository<FeedJpaEntity, Long> {
 
     // 프로필 피드: 특정 사용자의 게시물 중 공개 범위가 visibilities에 드는 것만 최신순 (삭제·숨김 제외)
     // visibilities는 보는 사람과의 관계로 서비스가 고름 (본인 전체, 팔로워 PUBLIC과 FOLLOWERS, 그 외 PUBLIC)
-    @Query("SELECT f FROM FeedJpaEntity f " +
-           "WHERE f.userId = :ownerUserId " +
-           "AND f.visibility IN :visibilities " +
-           "AND f.deletedAt IS NULL " +
-           "AND f.hiddenAt IS NULL " +
-           "AND (:cursor IS NULL OR f.id < :cursor) " +
-           "ORDER BY f.id DESC")
+    // 순서와 다음 페이지는 추천 탭과 같음 (#200). 회원별 인덱스 idx_feeds_list_user_created를 씀
+    @Query(value = """
+            SELECT f.* FROM feeds f
+            WHERE f.user_id = :ownerUserId
+              AND f.visibility IN (:visibilities)
+              AND f.deleted_at IS NULL
+              AND f.hidden_at IS NULL
+              AND (f.created_at, f.public_id) < (:cursorAt, :cursorId)
+            ORDER BY f.created_at DESC, f.public_id DESC
+            """, nativeQuery = true)
     List<FeedJpaEntity> findByOwnerAndVisibilities(
             @Param("ownerUserId") Long ownerUserId,
             @Param("visibilities") List<String> visibilities,
-            @Param("cursor") Long cursor,
+            @Param("cursorAt") OffsetDateTime cursorAt,
+            @Param("cursorId") UUID cursorId,
             Pageable pageable);
 }

@@ -4,6 +4,7 @@ import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.application.dto.CreateFeedCommand;
+import com.pickong.feed.application.dto.FeedCursor;
 import com.pickong.feed.application.dto.FeedPage;
 import com.pickong.feed.application.dto.FeedPlaceGroup;
 import com.pickong.feed.application.dto.FeedPlaceSummary;
@@ -77,7 +78,7 @@ public class FeedService implements FeedUseCase {
 
     @Override
     @Transactional(readOnly = true)
-    public FeedPage getRecommendedFeeds(Long userId, Long cursor, int limit) {
+    public FeedPage getRecommendedFeeds(Long userId, FeedCursor cursor, int limit) {
         // 추천 탭은 처음 보는 사람의 글을 발견하는 곳이라 다른 사람의 PUBLIC만 (팔로워 공개 글은 팔로잉 탭에서만 보임)
         // 차단 사이인 회원(양방향)의 글은 뺌. 요청마다 새로 받아서 차단 · 해제가 바로 반영됨
         // limit+1개 조회해서 hasNext 판별
@@ -88,7 +89,7 @@ public class FeedService implements FeedUseCase {
 
     @Override
     @Transactional(readOnly = true)
-    public FeedPage getFollowingFeeds(Long userId, Long cursor, int limit) {
+    public FeedPage getFollowingFeeds(Long userId, FeedCursor cursor, int limit) {
         // 1. 팔로우 목록은 social in-port로 받음 (follows 테이블을 feed가 직접 읽지 않음, blueprint 6.1)
         // → 2. 내 글 전부 + 팔로우한 사람의 PUBLIC, FOLLOWERS를 최신순으로
         // 요청마다 새로 받아서 팔로우를 끊으면 다음 요청부터 바로 빠짐
@@ -200,7 +201,7 @@ public class FeedService implements FeedUseCase {
 
     @Override
     @Transactional(readOnly = true)
-    public FeedPage getUserFeeds(String username, Long viewerUserId, Long cursor, int limit) {
+    public FeedPage getUserFeeds(String username, Long viewerUserId, FeedCursor cursor, int limit) {
         // username으로 사용자 id 조회 — 없으면 UserQueryUseCase가 404 던짐
         Long ownerUserId = userQueryUseCase.findIdByUsername(username);
 
@@ -218,7 +219,8 @@ public class FeedService implements FeedUseCase {
     private FeedPage toPage(List<Feed> feeds, int limit) {
         boolean hasNext = feeds.size() > limit;
         List<Feed> result = hasNext ? feeds.subList(0, limit) : feeds;
-        Long nextCursor = hasNext ? result.get(result.size() - 1).getId() : null;
+        // 다음 페이지는 이번 페이지 마지막 글 다음부터 (작성 시각 + 공개 id, 숫자 id를 밖에 내지 않음, #200)
+        FeedCursor nextCursor = hasNext ? FeedCursor.after(result.get(result.size() - 1)) : null;
         return new FeedPage(result, nextCursor, hasNext);
     }
 

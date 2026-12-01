@@ -1,6 +1,8 @@
 package com.pickong.feed.adapter.out.persistence;
 
 import com.pickong.common.error.BusinessException;
+import java.time.ZoneOffset;
+import com.pickong.feed.application.dto.FeedCursor;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.adapter.out.persistence.entity.FeedJpaEntity;
 import com.pickong.feed.adapter.out.persistence.entity.FeedPhotoJpaEntity;
@@ -31,6 +33,10 @@ import java.util.UUID;
 
 @Repository
 public class JpaFeedAdapter implements FeedRepository {
+
+    // 첫 페이지용 cursor: 9999년 + 가장 큰 UUID라 모든 글이 이 값보다 앞섬
+    private static final FeedCursor FIRST_PAGE = new FeedCursor(
+            OffsetDateTime.of(9999, 12, 31, 0, 0, 0, 0, ZoneOffset.UTC), new UUID(-1L, -1L));
     @PersistenceContext
     private EntityManager entityManager;
     private final FeedJpaRepository feedJpaRepository;
@@ -68,23 +74,25 @@ public class JpaFeedAdapter implements FeedRepository {
     }
 
     @Override
-    public List<Feed> findRecommendedFeeds(Long viewerId, Collection<Long> excludedUserIds, Long cursor, int limit) {
+    public List<Feed> findRecommendedFeeds(Long viewerId, Collection<Long> excludedUserIds, FeedCursor cursor, int limit) {
+        FeedCursor from = orFirstPage(cursor);
         return toDomain(feedJpaRepository.findRecommendedFeeds(
-                viewerId, ExcludedIds.orNone(excludedUserIds), cursor, PageRequest.of(0, limit)));
+                viewerId, ExcludedIds.orNone(excludedUserIds), from.createdAt(), from.publicId(), PageRequest.of(0, limit)));
     }
 
     @Override
-    public List<Feed> findFollowingFeeds(Long viewerId, List<Long> followeeIds, Long cursor, int limit) {
+    public List<Feed> findFollowingFeeds(Long viewerId, List<Long> followeeIds, FeedCursor cursor, int limit) {
         // 비로그인이면 볼 팔로잉 피드가 없음
         if (viewerId == null) {
             return List.of();
         }
         // 아무도 팔로우하지 않으면 빈 IN 조건을 만들 수 없어서 내 글만 조회 (본인은 모든 공개 범위)
         if (followeeIds == null || followeeIds.isEmpty()) {
-            return toDomain(feedJpaRepository.findByOwnerAndVisibilities(
-                    viewerId, names(EnumSet.allOf(Visibility.class)), cursor, PageRequest.of(0, limit)));
+            return findByOwner(viewerId, EnumSet.allOf(Visibility.class), cursor, limit);
         }
-        return toDomain(feedJpaRepository.findFollowingFeeds(viewerId, followeeIds, cursor, PageRequest.of(0, limit)));
+        FeedCursor from = orFirstPage(cursor);
+        return toDomain(feedJpaRepository.findFollowingFeeds(
+                viewerId, followeeIds, from.createdAt(), from.publicId(), PageRequest.of(0, limit)));
     }
 
     @Override
@@ -158,9 +166,16 @@ public class JpaFeedAdapter implements FeedRepository {
     }
 
     @Override
-    public List<Feed> findByOwner(Long ownerUserId, Set<Visibility> visibilities, Long cursor, int limit) {
+    public List<Feed> findByOwner(Long ownerUserId, Set<Visibility> visibilities, FeedCursor cursor, int limit) {
+        FeedCursor from = orFirstPage(cursor);
         return toDomain(feedJpaRepository.findByOwnerAndVisibilities(
-                ownerUserId, names(visibilities), cursor, PageRequest.of(0, limit)));
+                ownerUserId, names(visibilities), from.createdAt(), from.publicId(), PageRequest.of(0, limit)));
+    }
+
+    // 첫 페이지(cursor 없음)는 어떤 글보다 "뒤"인 값으로 바꿔 다음 페이지와 같은 조건 하나로 읽음 (#200)
+    // cursor IS NULL OR ... 로 쓰면 PostgreSQL이 인덱스를 잘 못 타서 이렇게 함
+    private static FeedCursor orFirstPage(FeedCursor cursor) {
+        return cursor != null ? cursor : FIRST_PAGE;
     }
 
     // feeds.visibility 컬럼은 문자열이라 enum 이름으로 바꿔서 넘김

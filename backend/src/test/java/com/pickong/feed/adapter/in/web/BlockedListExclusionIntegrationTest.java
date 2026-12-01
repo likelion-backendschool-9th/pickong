@@ -86,9 +86,9 @@ class BlockedListExclusionIntegrationTest {
         block(me, blocked);
 
         String first = body(as(me, get("/api/v1/feeds").param("tab", "recommended").param("limit", "1")));
-        Number cursor = JsonPath.read(first, "$.nextCursor");
+        String cursor = JsonPath.read(first, "$.nextCursor");
         String second = body(as(me, get("/api/v1/feeds").param("tab", "recommended").param("limit", "1")
-                .param("cursor", cursor.toString())));
+                .param("cursor", cursor)));
 
         assertThat(JsonPath.<String>read(first, "$.feeds[0].id")).isEqualTo(String.valueOf(newer));
         assertThat(JsonPath.<String>read(second, "$.feeds[0].id")).isEqualTo(String.valueOf(older));
