@@ -77,6 +77,8 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "lh3.googleusercontent.com" },
       // 업로드한 사진 (Cloudflare R2 공개 주소). MEDIA_PUBLIC_HOST 하나만 허용
       ...(mediaPublicHost ? [{ protocol: "https" as const, hostname: mediaPublicHost }] : []),
+      // 게시물 사진 서명 주소 (계정ID.r2.cloudflarestorage.com, 1시간 유효, #231). 최적화는 건너뜀(shared/lib/imageSource)
+      { protocol: "https", hostname: "*.r2.cloudflarestorage.com" },
     ],
   },
   turbopack: {
