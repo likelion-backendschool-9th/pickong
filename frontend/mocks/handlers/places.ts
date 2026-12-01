@@ -14,9 +14,10 @@ import {
   savedPlaceDto,
 } from "../db.ts";
 import type { SavedPlaceRow } from "../fixtures/types.ts";
+import { deleteSavedPlaceMedia, ensureSavedPlacePhoto } from "./media.ts";
 import { clusterPlaces, inBounds, listPlaces } from "../lib/placeMap.ts";
 import { searchPlaces } from "../lib/placeSearch.ts";
-import { HttpError, notFound, type Route } from "../router.ts";
+import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
 
 const placeOr404 = (id: string) => {
   const place = findPlace(id);
@@ -39,6 +40,10 @@ function weeklyHours(hours: { open: string; close: string; closedDays: number[] 
 }
 
 const mySaved = () => db.savedPlaces.filter((s) => s.ownerId === ME_ID);
+
+/** 백엔드처럼 새로 만든 것은 201 */
+const json201 = (data: unknown) =>
+  new RawResponse(201, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(data));
 
 const collectionOr404 = (id: string) => {
   const c = db.collections.find((col) => col.id === id);
@@ -259,7 +264,49 @@ export const placeRoutes: Route[] = [
     path: "/api/v1/saved-places",
     handler: ({ body }) => {
       const ids: string[] = body?.ids ?? [];
+      // 백엔드처럼 사진 연결만 함께 사라지고 사진 기록은 남습니다 (정리 스케줄러 #307)
       db.savedPlaces = db.savedPlaces.filter((s) => !(s.ownerId === ME_ID && ids.includes(s.id)));
+      return undefined;
+    },
+  },
+
+  // ── 저장 장소 사진 (#292 · #293, 백엔드와 같은 계약 · 오류 코드) ─────────
+  {
+    /** 내 저장 장소에 사진 붙이기. 지금은 장소당 1장 */
+    method: "POST",
+    path: "/api/v1/saved-places/:id/photos",
+    delay: 300,
+    handler: ({ params, body }) => {
+      const saved = mySaved().find((s) => s.id === params.id);
+      if (!saved) throw new HttpError(404, "SAVED_PLACE_NOT_FOUND", "저장한 장소를 찾을 수 없어요.");
+      const mediaId = body?.mediaId;
+      if (typeof mediaId !== "number" || !Number.isInteger(mediaId) || mediaId <= 0) {
+        throw new HttpError(400, "INVALID_INPUT", "사진을 선택해 주세요.");
+      }
+      const url = ensureSavedPlacePhoto(ME_ID, mediaId);
+      if (saved.photo) {
+        throw new HttpError(409, "SAVED_PLACE_PHOTO_LIMIT", "사진은 한 장만 올릴 수 있어요. 기존 사진을 지운 뒤 다시 올려 주세요.");
+      }
+      if (db.savedPlaces.some((s) => s.photo?.mediaId === mediaId)) {
+        throw new HttpError(409, "PHOTO_ALREADY_ATTACHED", "이미 등록된 사진이에요.");
+      }
+      saved.photo = { id: nextId("sph"), mediaId, url, createdAt: new Date().toISOString() };
+      return json201({ id: saved.photo.id, url: saved.photo.url, createdAt: saved.photo.createdAt });
+    },
+  },
+  {
+    /** 내 저장 장소의 사진 지우기. 사진 기록 · 저장소 파일까지 지웁니다 */
+    method: "DELETE",
+    path: "/api/v1/saved-places/:id/photos/:photoId",
+    handler: ({ params }) => {
+      const saved = mySaved().find((s) => s.id === params.id);
+      if (!saved) throw new HttpError(404, "SAVED_PLACE_NOT_FOUND", "저장한 장소를 찾을 수 없어요.");
+      if (!saved.photo || saved.photo.id !== params.photoId) {
+        throw new HttpError(404, "SAVED_PLACE_PHOTO_NOT_FOUND", "사진을 찾을 수 없어요.");
+      }
+      const { mediaId } = saved.photo;
+      saved.photo = null;
+      deleteSavedPlaceMedia(mediaId);
       return undefined;
     },
   },
