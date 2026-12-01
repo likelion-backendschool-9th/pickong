@@ -36,4 +36,20 @@ public interface UserSettingsJpaRepository extends JpaRepository<UserSettingsJpa
                                     @Param("message") boolean message,
                                     @Param("planReminder") boolean planReminder,
                                     @Param("updatedAt") OffsetDateTime updatedAt);
+
+    /**
+     * 지도 설정을 저장합니다. 행이 없으면 만들고(알림 컬럼은 기본값), 있으면 지도 공개 범위만 바꿉니다.
+     * 알림 설정과 같은 이유로 한 문장(ON CONFLICT)으로 처리합니다.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query(value = """
+            INSERT INTO user_settings (user_id, map_visibility, updated_at)
+            VALUES (:userId, :mapVisibility, :updatedAt)
+            ON CONFLICT (user_id) DO UPDATE SET
+                map_visibility = EXCLUDED.map_visibility,
+                updated_at = EXCLUDED.updated_at
+            """, nativeQuery = true)
+    void upsertMapSettings(@Param("userId") Long userId,
+                           @Param("mapVisibility") String mapVisibility,
+                           @Param("updatedAt") OffsetDateTime updatedAt);
 }

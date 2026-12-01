@@ -2,6 +2,8 @@ package com.pickong.user.adapter.out.persistence;
 
 import com.pickong.user.adapter.out.persistence.entity.UserSettingsJpaEntity;
 import com.pickong.user.adapter.out.persistence.repository.UserSettingsJpaRepository;
+import com.pickong.user.application.dto.MapSettings;
+import com.pickong.user.application.dto.MapVisibility;
 import com.pickong.user.application.dto.NotificationSettings;
 import com.pickong.user.application.port.out.UserSettingsPersistencePort;
 import java.time.OffsetDateTime;
@@ -26,6 +28,16 @@ public class UserSettingsPersistenceAdapter implements UserSettingsPersistencePo
     public void saveNotificationSettings(Long userId, NotificationSettings s, OffsetDateTime updatedAt) {
         repository.upsertNotificationSettings(userId, s.pushEnabled(), s.like(), s.comment(), s.follow(), s.message(),
                 s.planReminder(), updatedAt);
+    }
+
+    @Override
+    public Optional<MapSettings> findMapSettings(Long userId) {
+        return repository.findById(userId).map(e -> new MapSettings(MapVisibility.valueOf(e.getMapVisibility())));
+    }
+
+    @Override
+    public void saveMapSettings(Long userId, MapSettings settings, OffsetDateTime updatedAt) {
+        repository.upsertMapSettings(userId, settings.mapVisibility().name(), updatedAt);
     }
 
     private static NotificationSettings toNotificationSettings(UserSettingsJpaEntity e) {
