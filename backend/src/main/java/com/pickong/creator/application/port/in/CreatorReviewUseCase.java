@@ -13,6 +13,8 @@ public interface CreatorReviewUseCase {
 
     CreatorApplicationView review(long adminId, ReviewCommand command);
 
+    AdminCreatorApplicationView reviewWithApplicant(long adminId, ReviewCommand command);
+
     enum ApplicationList {
         PENDING,
         REVIEWED

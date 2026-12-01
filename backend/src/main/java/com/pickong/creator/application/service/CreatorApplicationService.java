@@ -102,6 +102,18 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
     @Override
     @Transactional
     public CreatorApplicationView review(long adminId, ReviewCommand command) {
+        return reviewApplication(adminId, command);
+    }
+
+    @Override
+    @Transactional
+    public AdminCreatorApplicationView reviewWithApplicant(long adminId, ReviewCommand command) {
+        var reviewed = reviewApplication(adminId, command);
+        return queries.findReviewed(reviewed.publicId())
+                .orElseThrow(() -> new IllegalStateException("심사를 마친 신청을 조회할 수 없습니다."));
+    }
+
+    private CreatorApplicationView reviewApplication(long adminId, ReviewCommand command) {
         if (!admins.canReviewCreatorApplications(adminId)) {
             throw new BusinessException(CommonErrorCode.FORBIDDEN);
         }
