@@ -46,7 +46,7 @@ export function MyPlacesScreen() {
               <li key={p.id}>
                 <PlaceListItem
                   place={p}
-                  meta={`${visibilityLabel(p.visibility)}${p.photoCount ? ` · 내 사진 ${p.photoCount}장` : ""}`}
+                  meta={visibilityLabel(p.visibility)}
                   trailing={
                     <Link
                       href={routes.editPlace(p.id)}

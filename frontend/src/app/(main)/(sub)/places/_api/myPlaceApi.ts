@@ -5,9 +5,8 @@ import type { Visibility } from "@/shared/config/visibility";
 
 /* 직접 등록한 장소 관리: 목록 · 수정 · 삭제 */
 
-export interface MyPlace extends Place {
-  photoCount: number;
-}
+/** 내가 직접 등록한 장소. 개인 사진은 장소가 아니라 저장 장소의 photo입니다 (#301) */
+export type MyPlace = Place;
 
 export interface UpdatePlaceInput {
   name: string;
@@ -21,8 +20,7 @@ const myPlacesKey = ["me", "places"] as const;
 export const useMyPlaces = () =>
   useQuery({
     queryKey: myPlacesKey,
-    queryFn: async () =>
-      (await http.get<(PlaceDto & { photoCount: number })[]>("/me/places")).map((dto) => ({ ...toPlace(dto), photoCount: dto.photoCount })),
+    queryFn: async () => (await http.get<PlaceDto[]>("/me/places")).map(toPlace),
   });
 
 export function useUpdatePlace(id: string) {
