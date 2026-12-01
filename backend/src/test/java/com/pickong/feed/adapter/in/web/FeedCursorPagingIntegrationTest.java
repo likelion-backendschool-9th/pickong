@@ -94,9 +94,14 @@ class FeedCursorPagingIntegrationTest {
 
         assertThat(cursor).matches("[A-Za-z0-9_-]+");
         String decoded = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
-        String newerPublicId = jdbc.queryForObject("SELECT public_id::text FROM feeds WHERE content = '새 글' AND user_id = ?",
+        // 풀면 정확히 "작성 시각(마이크로초)_공개 id" 두 값뿐 (숫자 id가 들어갈 자리가 없음)
+        // 숫자 id가 문자열에 '없다'로 확인하면 시각 · UUID에 같은 숫자가 우연히 있을 때 실패해서 이렇게 확인함
+        String expected = jdbc.queryForObject(
+                "SELECT (EXTRACT(EPOCH FROM created_at) * 1000000)::bigint || '_' || public_id::text"
+                        + " FROM feeds WHERE content = '새 글' AND user_id = ?",
                 String.class, me);
-        assertThat(decoded).endsWith("_" + newerPublicId).doesNotContain(String.valueOf(older));
+        assertThat(decoded).isEqualTo(expected);
+        assertThat(older).isPositive();
     }
 
     @Test
