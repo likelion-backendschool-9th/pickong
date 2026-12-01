@@ -254,7 +254,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 종류 | 전달 | 연결 |
 | --- | --- | --- |
-| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 사진 첨부 오류(5.9 첨부 · 5.10), 장소 첨부 404 `PLACE_NOT_FOUND`, 게시물 첨부 404 `POST_NOT_FOUND`, 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
+| 업무 오류: 없거나 참여하지 않은 대화방 404 `CONVERSATION_NOT_FOUND`, 400 `EMPTY_MESSAGE` · `MESSAGE_TOO_LONG` · `ATTACHMENT_NOT_SUPPORTED`, 사진 첨부 오류(5.9 첨부 · 5.10), 장소 첨부 404 `PLACE_NOT_FOUND`, 게시물 첨부 404 `POST_NOT_FOUND`, 1:1 차단(5.14) 409 `CANNOT_CHAT_BLOCKED`, 입력 형식 400 `INVALID_INPUT`(ID 형식, 다른 대화방에서 이미 쓴 `clientMessageId`), 읽음 위치 404 `MESSAGE_NOT_FOUND` | `/user/queue/errors`. `status` · `code` · `message`는 HTTP 오류 응답(5.2)과 같은 값 | 유지 |
 | 토큰 만료 | STOMP ERROR 프레임 (`message` 헤더 `TOKEN_EXPIRED`). 받기만 하는 연결은 프레임 없이 WebSocket close(1008, 이유 `TOKEN_EXPIRED`) | 서버가 닫음 → 재발급 후 재연결 |
 | 허용되지 않은 목적지 구독 · 보내기, 로그인 없이 CONNECT, 연결 중 이용할 수 없게 된 계정 | STOMP ERROR 프레임 (`FORBIDDEN_DESTINATION` · `UNAUTHORIZED` · `ACCOUNT_UNAVAILABLE`) | 서버가 닫음 |
 | 전송 확인이 오지 않음 | (서버 응답 없음) | 프론트가 10초 뒤 실패로 표시하고, 재전송은 같은 `clientMessageId`로 (제안) |
@@ -409,6 +409,26 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - **볼 수 없으면 `post: null`("볼 수 없는 게시물")이고, `author`는 그대로 줍니다.** 카드 위에 작성자 프로필을 피드처럼 보여 줘서, 눌러서 프로필로 가 팔로우할 수 있게 합니다. 예를 들어 팔로워 공개 글을 작성자를 팔로우하지 않는 사람에게 보내면 그 사람에게는 작성자만 보입니다. 나중에 팔로우하면 카드가 보입니다(보낼 때 정하지 않고 볼 때마다 판단).
 - **작성자와 차단 사이면(누가 차단했든) `author` · `post` 모두 `null`입니다.** 차단 사이에서는 게시물도 프로필 카드도 보여 주지 않습니다. 차단을 풀면 다시 보입니다(볼 때마다 판단).
 - 게시물을 실제로 지우면 메시지와 글은 남고 `author` · `post` 모두 `null`입니다(`ON DELETE SET NULL`).
+
+### 5.14 채팅과 회원 차단 (#256)
+
+차단 효과는 양방향이지만, **누가 차단했는지에 따라 알리는 방식이 다릅니다.** 팔로우와 같은 규칙입니다. 내가 차단했으면 해제하라고 안내하고, 상대가 나를 차단했으면 그 사실을 드러내지 않습니다.
+
+| 상황 | 내가 차단함 | 상대가 나를 차단함 |
+| --- | --- | --- |
+| 1:1 열기 `POST /conversations/direct`, 대화방이 없을 때 | 409 `CANNOT_CHAT_BLOCKED` (만들지 않음) | 404 `USER_NOT_FOUND` (없는 회원처럼) |
+| 1:1 열기, 대화방이 이미 있을 때 | 200, 그대로 열림 (내역 보임) | 200, 그대로 열림 |
+| 1:1에서 보내기 STOMP `/app/dm.send` | 409 `CANNOT_CHAT_BLOCKED` | 평소처럼 보내짐(확인 · 안 읽음 그대로). 차단한 사람에게는 숨김 |
+| 그룹 만들기 · 초대 (초대받는 사람과 나 사이) | 409 `CANNOT_CHAT_BLOCKED` | 404 `USER_NOT_FOUND` |
+| 프로필 `GET /users/{username}` (#179) | 200, `isBlocked: true`(서로 차단도 이쪽). 화면은 프로필 정보와 차단 해제 버튼만 (게시물 · 컬렉션 · 팔로우 · 메시지 숨김) | 404 `USER_NOT_FOUND` (없는 회원처럼) |
+
+- **이미 있는 1:1 대화방은 목록에 남고 내역도 보입니다.** 차단한 쪽은 보내지 못하고(입력창 대신 차단 해제), 차단당한 쪽은 평소처럼 보낼 수 있습니다. 차단을 풀면 다시 주고받습니다.
+- **차단 중에 보낸 메시지는 차단 사이인 상대에게 숨깁니다(1:1 · 그룹 같음).** 보낸 사람 화면에서는 평소처럼 보내지고 "1"(안 읽음)이 남아 차단 사실이 드러나지 않습니다. 숨긴 상대에게는 실시간으로도, 내역 · 목록 · 안 읽은 수 · 사진에서도 보이지 않고, **차단을 풀어도 계속 보이지 않습니다.** 차단 전 메시지, 차단을 푼 뒤의 메시지, 안내 메시지(만들기 · 초대 · 나가기 · 이름 변경)는 서로 보입니다.
+- 차단한 쪽의 보내기 오류는 `/user/queue/errors`로 옵니다(5.9). 차단 전에 저장된 메시지를 같은 `clientMessageId`로 다시 보내면 차단과 관계없이 그 메시지로 다시 확인합니다.
+- **`ConversationDto.blockedByMe`:** 1:1 상대를 내가 차단했으면 `true`입니다. 프론트는 입력창 대신 "차단한 회원이에요" 안내와 차단 해제 버튼(`DELETE /users/{username}/block`)을 보여 줍니다. 그룹과, 상대가 나를 차단한 경우는 `false`입니다.
+- **그룹 안에서는 보내기를 막지 않습니다.** 차단 사이인 두 사람이 서로 보낸 글만 위처럼 숨기고, 다른 참여자는 모두 봅니다.
+- 만들기 · 초대는 초대하는 사람과 초대받는 사람 사이만 봅니다. 초대받는 사람과 이미 있는 다른 참여자 사이의 차단은 보지 않습니다(초대하는 사람에게 남의 차단이 드러나므로).
+- 공유한 게시물 카드의 차단 처리는 5.13입니다.
 
 ---
 

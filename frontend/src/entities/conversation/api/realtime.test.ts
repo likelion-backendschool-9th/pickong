@@ -23,6 +23,7 @@ const conversation = (readPositions: Conversation["readPositions"]): Conversatio
   unreadCount: 0,
   readPositions,
   muted: false,
+  blockedByMe: false,
   createdAt: "2026-11-29T00:00:00Z",
   updatedAt: "2026-11-29T00:00:00Z",
 });

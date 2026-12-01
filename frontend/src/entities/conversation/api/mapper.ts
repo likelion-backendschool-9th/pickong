@@ -35,6 +35,7 @@ export const toConversation = (dto: ConversationDto): Conversation => ({
   unreadCount: dto.unreadCount,
   readPositions: dto.readPositions ?? [],
   muted: dto.muted,
+  blockedByMe: dto.blockedByMe ?? false,
   createdAt: dto.createdAt,
   updatedAt: dto.updatedAt,
 });

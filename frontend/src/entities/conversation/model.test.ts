@@ -21,6 +21,7 @@ const base = {
   unreadCount: 0,
   readPositions: [],
   muted: false,
+  blockedByMe: false,
   createdAt: "",
   updatedAt: "",
 };
