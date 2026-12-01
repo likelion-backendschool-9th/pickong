@@ -15,4 +15,10 @@ public interface PinColorUseCase {
      * @throws com.pickong.common.error.BusinessException INVALID_PIN_COLORS: 둘 다 없거나, 보낸 쪽에 빠진 키 · 모르는 키 · 색이 있음
      */
     PinColorsResult update(UpdatePinColorsCommand command);
+
+    /**
+     * 회원의 핀 색 설정을 모두 지웁니다 (탈퇴 익명화). 이미 없으면 아무것도 하지 않습니다.
+     * 부른 쪽 트랜잭션에 함께 참여하므로, 실패하면 익명화도 되돌아갑니다.
+     */
+    void deleteAllOf(long userId);
 }

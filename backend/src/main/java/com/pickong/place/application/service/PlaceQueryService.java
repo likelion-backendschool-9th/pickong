@@ -46,9 +46,15 @@ public class PlaceQueryService implements PlaceQueryUseCase {
     @Override
     public PlaceMapResult findMap(PlaceMapQuery query) {
         validate(query);
+        double cellSize = MapGridPolicy.cellSize(query.west(), query.south(), query.east(), query.north());
+        // SYSTEM 장소는 개수와 관계없이 화면 격자로 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고,
+        // 한 칸에 한 곳뿐이면 장소 그대로 돌려줍니다 (#255).
+        // cluster=false 요청은 컨트롤러에서 findInBounds()로 가므로 여기서는 묶음 요청만 받습니다.
+        if (Boolean.TRUE.equals(query.system())) {
+            return toResult(placeMap.groupByGrid(query, cellSize));
+        }
         List<PlaceMapGroup> groups = placeMap.groupBySpot(query, MAX_SPOTS + 1);
         if (groups.size() > MAX_SPOTS) {
-            double cellSize = MapGridPolicy.cellSize(query.west(), query.south(), query.east(), query.north());
             groups = placeMap.groupByGrid(query, cellSize);
         }
         return toResult(groups);
