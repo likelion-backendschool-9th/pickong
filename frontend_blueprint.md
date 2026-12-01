@@ -1236,6 +1236,7 @@ interface User {
   followerCount: number;
   followingCount: number;
   isFollowing?: boolean;
+  isBlocked?: boolean;            // 내가 이 회원을 차단했는지 (#179). 상대만 나를 차단했으면 프로필이 404
 }
 
 // entities/place/model.ts
