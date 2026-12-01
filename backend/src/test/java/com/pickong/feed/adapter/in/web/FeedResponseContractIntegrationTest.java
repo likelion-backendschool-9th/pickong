@@ -115,7 +115,19 @@ class FeedResponseContractIntegrationTest {
         String url = JsonPath.read(body, "$.photos[0].url");
         assertThat(java.net.URI.create(url).getQuery()).contains("X-Amz-Expires=3600").contains("X-Amz-Signature=");
         assertThat(url).doesNotContain("pub-old.example");
-        assertThat((String) JsonPath.read(again, "$.photos[0].url")).isEqualTo(url);
+        // 실제 시계를 써서 두 요청 사이에 정각 · 30분을 넘기면 서명 시각이 바뀌어 주소도 바뀜 (#275 리뷰)
+        // 같은 30분 구간에서 서명했을 때(X-Amz-Date가 같을 때)만 주소가 같은지 비교함
+        String second = JsonPath.read(again, "$.photos[0].url");
+        if (signedAt(second).equals(signedAt(url))) {
+            assertThat(second).isEqualTo(url);
+        }
+    }
+
+    // 서명 주소의 서명 시각 (X-Amz-Date 값)
+    private static String signedAt(String url) {
+        return java.util.Arrays.stream(java.net.URI.create(url).getQuery().split("&"))
+                .filter(param -> param.startsWith("X-Amz-Date="))
+                .findFirst().orElseThrow();
     }
 
     @Test
