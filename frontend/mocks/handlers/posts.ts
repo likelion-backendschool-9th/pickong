@@ -44,17 +44,24 @@ type MockComment = (typeof db.comments)[number];
 /** 살아 있는(삭제되지 않은) 답글 */
 const liveReplies = (commentId: string) => db.comments.filter((c) => c.parentId === commentId && !c.deleted);
 
+/** mock 댓글 id("cm-12")의 순번. 백엔드의 숫자 id처럼 만든 순서대로 커짐 */
+const seqOf = (comment: MockComment) => Number(comment.id.split("-").pop());
+
 /**
- * 댓글 · 답글 커서 페이지 (#233). 백엔드처럼 limit 필수 1~50, nextCursor는 숫자
- * mock의 cursor는 다음 페이지가 시작할 위치(0부터)
+ * 댓글 · 답글 커서 페이지 (#233). 백엔드와 같은 규칙 (#304 리뷰)
+ * - 순서: 오래된순 = id 오름차순, 최신순 = id 내림차순 (답글은 항상 오래된순)
+ * - cursor: 이전 페이지 마지막 댓글의 id(순번). 다음 페이지는 그보다 뒤(오래된순 id > cursor, 최신순 id < cursor)
+ * - limit 필수 1~50, nextCursor는 숫자. 위치가 아니라 id라서 그사이 댓글이 생기거나 지워져도 겹치거나 빠지지 않음
  */
-function commentPage(list: MockComment[], query: URLSearchParams) {
+function commentPage(list: MockComment[], query: URLSearchParams, newest = false) {
   const limit = Number(query.get("limit"));
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new HttpError(400, "INVALID_INPUT", "limit은 1 이상 50 이하여야 합니다");
-  const start = query.get("cursor") ? Number(query.get("cursor")) : 0;
-  const page = list.slice(start, start + limit);
-  const hasNext = start + limit < list.length;
-  return { comments: page.map(commentDto), nextCursor: hasNext ? start + limit : null, hasNext };
+  const cursor = query.get("cursor") ? Number(query.get("cursor")) : null;
+  const ordered = [...list].sort((a, b) => (newest ? seqOf(b) - seqOf(a) : seqOf(a) - seqOf(b)));
+  const after = cursor == null ? ordered : ordered.filter((c) => (newest ? seqOf(c) < cursor : seqOf(c) > cursor));
+  const page = after.slice(0, limit);
+  const hasNext = after.length > limit;
+  return { comments: page.map(commentDto), nextCursor: hasNext ? seqOf(page[page.length - 1]) : null, hasNext };
 }
 
 /** 백엔드 CommentResponse 모양 (작성자 요약 · 답글 수 · 삭제면 본문 없음) */
@@ -196,9 +203,8 @@ export const postRoutes: Route[] = [
       if (sort !== "oldest" && sort !== "newest") throw new HttpError(400, "INVALID_COMMENT_SORT", "sort는 oldest 또는 newest만 허용됩니다");
       const roots = db.comments
         .filter((c) => c.postId === params.id && !c.parentId)
-        .filter((c) => !c.deleted || liveReplies(c.id).length > 0)
-        .sort((a, b) => (sort === "newest" ? b.createdAt.localeCompare(a.createdAt) : a.createdAt.localeCompare(b.createdAt)));
-      return commentPage(roots, query);
+        .filter((c) => !c.deleted || liveReplies(c.id).length > 0);
+      return commentPage(roots, query, sort === "newest");
     },
   },
   {
@@ -209,8 +215,7 @@ export const postRoutes: Route[] = [
       postOr404(params.id);
       const parent = db.comments.find((c) => c.id === params.commentId && c.postId === params.id);
       if (!parent) throw new HttpError(404, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다");
-      const replies = liveReplies(parent.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      return commentPage(replies, query);
+      return commentPage(liveReplies(parent.id), query);
     },
   },
   {
