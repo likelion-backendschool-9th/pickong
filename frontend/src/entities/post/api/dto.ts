@@ -54,9 +54,12 @@ export interface FeedPlaceDto {
   postCount: number;
 }
 
-/** 피드 목록 커서 페이지. 백엔드 FeedPageResponse 계약: feeds, nextCursor(Long), hasNext */
+/**
+ * 피드 목록 커서 페이지. 백엔드 FeedPageResponse 계약: feeds, nextCursor, hasNext
+ * nextCursor는 알아보기 어려운 문자열(작성 시각 + 게시물 공개 id, #200). 다음 요청의 cursor로 그대로 보냄
+ */
 export interface FeedPageDto {
   feeds: PostDto[];
-  nextCursor: number | null;
+  nextCursor: string | null;
   hasNext: boolean;
 }

@@ -56,7 +56,7 @@ class CommentControllerParamValidationTest {
                         .with(authentication(AUTH)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"댓글\"}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -65,7 +65,7 @@ class CommentControllerParamValidationTest {
                         .with(authentication(AUTH)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"수정\"}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -81,7 +81,7 @@ class CommentControllerParamValidationTest {
     void deleteComment_feedId가0이하면_400반환() throws Exception {
         mockMvc.perform(delete("/feeds/-1/comments/1")
                         .with(authentication(AUTH)).with(csrf()))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test

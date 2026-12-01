@@ -52,24 +52,24 @@ class ReactionControllerParamValidationTest {
     void likeFeed_feedId가0이하면_400반환() throws Exception {
         // feedId에 @Positive 위반 (-1) → 400 Bad Request
         mockMvc.perform(post("/feeds/-1/likes").with(authentication(AUTH)).with(csrf()))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void unlikeFeed_feedId가0이하면_400반환() throws Exception {
         mockMvc.perform(delete("/feeds/-1/likes").with(authentication(AUTH)).with(csrf()))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void bookmarkFeed_feedId가0이하면_400반환() throws Exception {
         mockMvc.perform(post("/feeds/-1/bookmarks").with(authentication(AUTH)).with(csrf()))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void unbookmarkFeed_feedId가0이하면_400반환() throws Exception {
         mockMvc.perform(delete("/feeds/-1/bookmarks").with(authentication(AUTH)).with(csrf()))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 }

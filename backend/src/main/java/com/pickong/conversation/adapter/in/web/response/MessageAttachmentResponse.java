@@ -46,11 +46,11 @@ public sealed interface MessageAttachmentResponse {
     record Post(String type, MessageResponse.Sender author, PostCard post) implements MessageAttachmentResponse {
     }
 
-    /** 게시물 카드: 게시물 id(게시물 API의 id) · 첫 사진(없으면 null) · 본문 */
+    /** 게시물 카드: 게시물 공개 id(게시물 API의 id, #200) · 첫 사진(없으면 null) · 본문 */
     record PostCard(String id, String imageUrl, String excerpt) {
 
         static PostCard from(SharedPost p) {
-            return new PostCard(String.valueOf(p.feedId()), p.preview().imageUrl(), p.preview().excerpt());
+            return new PostCard(p.publicId(), p.preview().imageUrl(), p.preview().excerpt());
         }
     }
 

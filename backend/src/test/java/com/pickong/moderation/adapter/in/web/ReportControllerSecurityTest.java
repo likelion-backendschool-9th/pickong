@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
+import com.pickong.feed.TestFeedAccess;
 import com.pickong.auth.adapter.in.security.AuthCookies;
 import com.pickong.auth.adapter.in.security.ErrorResponseWriter;
 import com.pickong.auth.adapter.in.security.LinkAwareAuthorizationRequestResolver;
@@ -62,6 +64,10 @@ class ReportControllerSecurityTest {
     @MockitoBean
     ReportUseCase reports;
 
+    // 게시물 공개 id → 내부 id (#200). TestFeedAccess와 같은 규칙으로 답함
+    @MockitoBean
+    FeedAccessQueryUseCase feedAccess;
+
     @MockitoBean
     AccessTokenVerifier accessTokenVerifier;
 
@@ -75,6 +81,8 @@ class ReportControllerSecurityTest {
     void activeTestPrincipals() {
         org.mockito.BDDMockito.given(accounts.canLogin(org.mockito.ArgumentMatchers.anyLong())).willReturn(true);
         org.mockito.BDDMockito.given(admins.isActive(org.mockito.ArgumentMatchers.anyLong())).willReturn(true);
+        org.mockito.BDDMockito.given(feedAccess.findIdOf(org.mockito.ArgumentMatchers.anyString()))
+                .willAnswer(invocation -> new TestFeedAccess().findIdOf(invocation.getArgument(0)));
     }
 
     @MockitoBean
@@ -134,7 +142,7 @@ class ReportControllerSecurityTest {
     }
 
     private static String body() {
-        return "{\"targetType\":\"POST\",\"targetId\":41,\"reason\":\"SPAM\"}";
+        return "{\"targetType\":\"POST\",\"targetId\":\"" + TestFeedAccess.publicId(41) + "\",\"reason\":\"SPAM\"}";
     }
 
     private static MockHttpServletRequestBuilder api(MockHttpServletRequestBuilder builder) {

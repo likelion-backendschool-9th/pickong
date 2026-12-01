@@ -1,5 +1,6 @@
 package com.pickong.feed.adapter.in.web;
 
+import com.pickong.feed.TestFeedAccess;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
@@ -58,7 +59,7 @@ class FeedControllerTest {
                 new UsernamePasswordAuthenticationToken(new LoginUser(1L), null, List.of()));
 
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new FeedController(feedUseCase, feedViewUseCase))
+                .standaloneSetup(new FeedController(feedUseCase, feedViewUseCase, new TestFeedAccess()))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new CurrentUserArgumentResolver())
                 .build();
@@ -74,6 +75,8 @@ class FeedControllerTest {
     private Feed sampleFeed() {
         return Feed.builder()
                 .id(1L)
+                // 응답 id는 공개 id (#200)
+                .publicId(java.util.UUID.fromString(TestFeedAccess.publicId(1L)))
                 .userId(1L)
                 .content("테스트 게시물")
                 .visibility(Visibility.PUBLIC)
@@ -94,7 +97,7 @@ class FeedControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value("1"))
+                .andExpect(jsonPath("$.id").value(TestFeedAccess.publicId(1L)))
                 .andExpect(jsonPath("$.content").value("테스트 게시물"))
                 // PostDto 모양: 작성자는 공개 id로, 내부 순번 userId는 내보내지 않음
                 .andExpect(jsonPath("$.author.id").value("author-public-id"))
@@ -138,9 +141,9 @@ class FeedControllerTest {
         given(feedUseCase.getFeed(1L, 1L, false)).willReturn(sampleFeed());
 
         // when & then
-        mockMvc.perform(get("/feeds/1"))
+        mockMvc.perform(get("/feeds/00000000-0000-0000-0000-000000000001"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value("1"));
+                .andExpect(jsonPath("$.id").value(TestFeedAccess.publicId(1L)));
     }
 
     @Test
@@ -150,7 +153,7 @@ class FeedControllerTest {
                 .willThrow(new BusinessException(FeedErrorCode.FEED_NOT_FOUND));
 
         // when & then
-        mockMvc.perform(get("/feeds/999"))
+        mockMvc.perform(get("/feeds/00000000-0000-0000-0000-000000000999"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -165,7 +168,7 @@ class FeedControllerTest {
         );
 
         // when & then
-        mockMvc.perform(put("/feeds/1")
+        mockMvc.perform(put("/feeds/00000000-0000-0000-0000-000000000001")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isOk());
@@ -177,7 +180,7 @@ class FeedControllerTest {
         Map<String, Object> body = Map.of("content", "수정된 내용");
 
         // when & then
-        mockMvc.perform(put("/feeds/1")
+        mockMvc.perform(put("/feeds/00000000-0000-0000-0000-000000000001")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest());
@@ -191,7 +194,7 @@ class FeedControllerTest {
         Map<String, Object> body = Map.of("content", "수정된 내용", "visibility", "PUBLIC");
 
         // when & then
-        mockMvc.perform(put("/feeds/1")
+        mockMvc.perform(put("/feeds/00000000-0000-0000-0000-000000000001")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isForbidden())
@@ -201,7 +204,7 @@ class FeedControllerTest {
     @Test
     void deleteFeed_성공_204반환() throws Exception {
         // when & then: 정상 삭제 → 204 No Content (댓글 삭제와 같게)
-        mockMvc.perform(delete("/feeds/1"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000001"))
                 .andExpect(status().isNoContent());
     }
 
@@ -212,7 +215,7 @@ class FeedControllerTest {
                 .given(feedUseCase).deleteFeed(anyLong(), anyLong());
 
         // when & then
-        mockMvc.perform(delete("/feeds/999"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000999"))
                 .andExpect(status().isNotFound());
     }
 
@@ -223,7 +226,7 @@ class FeedControllerTest {
                 .given(feedUseCase).deleteFeed(anyLong(), anyLong());
 
         // when & then
-        mockMvc.perform(delete("/feeds/1"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000001"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
     }

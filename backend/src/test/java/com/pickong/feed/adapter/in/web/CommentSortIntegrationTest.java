@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
@@ -78,7 +79,7 @@ class CommentSortIntegrationTest {
     @Test
     @DisplayName("허용되지 않은 sort는 400 INVALID_COMMENT_SORT")
     void invalidSort() throws Exception {
-        mvc.perform(as(get("/api/v1/feeds/" + feed + "/comments").param("limit", "2").param("sort", "popular")))
+        mvc.perform(as(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "2").param("sort", "popular")))
                 .andExpect(status().isBadRequest())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code").value("INVALID_COMMENT_SORT"));
     }
@@ -88,7 +89,7 @@ class CommentSortIntegrationTest {
         List<String> ids = new ArrayList<>();
         Object cursor = null;
         for (int page = 0; page < 10; page++) {
-            MockHttpServletRequestBuilder request = get("/api/v1/feeds/" + feed + "/comments").param("limit", "2");
+            MockHttpServletRequestBuilder request = get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments").param("limit", "2");
             if (sort != null) request.param("sort", sort);
             if (cursor != null) request.param("cursor", cursor.toString());
             String body = mvc.perform(as(request)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

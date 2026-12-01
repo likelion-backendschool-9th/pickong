@@ -1,5 +1,6 @@
 package com.pickong.feed.adapter.in.web;
 
+import com.pickong.feed.TestFeedAccess;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.GlobalExceptionHandler;
 import com.pickong.common.security.LoginUser;
@@ -40,7 +41,7 @@ class ReactionControllerTest {
                 new UsernamePasswordAuthenticationToken(new LoginUser(1L), null, List.of()));
 
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new ReactionController(feedReactionUseCase))
+                .standaloneSetup(new ReactionController(feedReactionUseCase, new TestFeedAccess()))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new CurrentUserArgumentResolver())
                 .build();
@@ -59,7 +60,7 @@ class ReactionControllerTest {
     @Test
     void likeFeed_성공_201반환() throws Exception {
         // when & then: 정상 호출 → 201 Created
-        mockMvc.perform(post("/feeds/1/likes"))
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000001/likes"))
                 .andExpect(status().isCreated());
     }
 
@@ -70,7 +71,7 @@ class ReactionControllerTest {
                 .given(feedReactionUseCase).likeFeed(999L, 1L);
 
         // when & then
-        mockMvc.perform(post("/feeds/999/likes"))
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000999/likes"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -82,7 +83,7 @@ class ReactionControllerTest {
                 .given(feedReactionUseCase).likeFeed(1L, 1L);
 
         // when & then
-        mockMvc.perform(post("/feeds/1/likes"))
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000001/likes"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
     }
@@ -94,7 +95,7 @@ class ReactionControllerTest {
     @Test
     void unlikeFeed_성공_204반환() throws Exception {
         // when & then: 정상 호출 → 204 No Content
-        mockMvc.perform(delete("/feeds/1/likes"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000001/likes"))
                 .andExpect(status().isNoContent());
     }
 
@@ -105,7 +106,7 @@ class ReactionControllerTest {
                 .given(feedReactionUseCase).unlikeFeed(1L, 1L);
 
         // when & then
-        mockMvc.perform(delete("/feeds/1/likes"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000001/likes"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -117,7 +118,7 @@ class ReactionControllerTest {
     @Test
     void bookmarkFeed_성공_201반환() throws Exception {
         // when & then: 정상 호출 → 201 Created
-        mockMvc.perform(post("/feeds/1/bookmarks"))
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000001/bookmarks"))
                 .andExpect(status().isCreated());
     }
 
@@ -128,7 +129,7 @@ class ReactionControllerTest {
                 .given(feedReactionUseCase).bookmarkFeed(999L, 1L);
 
         // when & then
-        mockMvc.perform(post("/feeds/999/bookmarks"))
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000999/bookmarks"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -140,7 +141,7 @@ class ReactionControllerTest {
                 .given(feedReactionUseCase).bookmarkFeed(1L, 1L);
 
         // when & then
-        mockMvc.perform(post("/feeds/1/bookmarks"))
+        mockMvc.perform(post("/feeds/00000000-0000-0000-0000-000000000001/bookmarks"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
     }
@@ -152,7 +153,7 @@ class ReactionControllerTest {
     @Test
     void unbookmarkFeed_성공_204반환() throws Exception {
         // when & then: 정상 호출 → 204 No Content
-        mockMvc.perform(delete("/feeds/1/bookmarks"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000001/bookmarks"))
                 .andExpect(status().isNoContent());
     }
 
@@ -163,7 +164,7 @@ class ReactionControllerTest {
                 .given(feedReactionUseCase).unbookmarkFeed(1L, 1L);
 
         // when & then
-        mockMvc.perform(delete("/feeds/1/bookmarks"))
+        mockMvc.perform(delete("/feeds/00000000-0000-0000-0000-000000000001/bookmarks"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }

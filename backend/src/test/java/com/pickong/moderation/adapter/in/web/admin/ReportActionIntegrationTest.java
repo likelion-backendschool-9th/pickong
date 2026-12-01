@@ -7,6 +7,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.pickong.feed.FeedTestIds;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.AdminPrincipal;
 import com.pickong.common.security.LoginUser;
@@ -268,7 +269,7 @@ class ReportActionIntegrationTest {
     void hiddenCommentIsVisibleOnlyToItsAuthorAndAdminAndCannotReceiveRepliesOrLikes() throws Exception {
         long id=report(reporter,"COMMENT",comment,snapshot(commenter));
         mvc.perform(resolve(id,"HIDE_CONTENT","숨김",null)).andExpect(status().isOk());
-        String path="/api/v1/feeds/"+feed+"/comments";
+        String path="/api/v1/feeds/"+FeedTestIds.publicId(jdbc, feed)+"/comments";
         mvc.perform(member(get(path),owner).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments").isEmpty());
         mvc.perform(member(get(path),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments.length()").value(1));
         mvc.perform(adminRequest(get(path)).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments.length()").value(1));
@@ -286,7 +287,7 @@ class ReportActionIntegrationTest {
         long reply=jdbc.queryForObject("INSERT INTO comments(feed_id,user_id,parent_id,content) VALUES (?,?,?,'대댓글') RETURNING id",Long.class,feed,owner,comment);
         long id=report(reporter,"COMMENT",reply,snapshot(owner));
         mvc.perform(resolve(id,"HIDE_CONTENT","대댓글 숨김",null)).andExpect(status().isOk());
-        String path="/api/v1/feeds/"+feed+"/comments";
+        String path="/api/v1/feeds/"+FeedTestIds.publicId(jdbc, feed)+"/comments";
         mvc.perform(member(get(path),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].replyCount").value(0));
         mvc.perform(member(get(path+"/"+comment+"/replies"),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments").isEmpty());
         mvc.perform(member(get(path+"/"+comment+"/replies"),owner).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments.length()").value(1));

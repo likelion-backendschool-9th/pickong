@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.pickong.feed.TestFeedAccess;
 import com.pickong.common.error.GlobalExceptionHandler;
 import com.pickong.common.security.LoginUser;
 import com.pickong.common.web.CurrentUserArgumentResolver;
@@ -44,7 +45,7 @@ class ReportControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new ReportController(reports))
+        mockMvc = MockMvcBuilders.standaloneSetup(new ReportController(reports, new TestFeedAccess()))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new CurrentUserArgumentResolver())
                 .setMessageConverters(new JacksonJsonHttpMessageConverter(JsonMapper.builder().build()))
@@ -66,13 +67,13 @@ class ReportControllerTest {
         mockMvc.perform(post("/reports")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"targetType":"POST","targetId":41,"reason":"SPAM","detail":" 광고 ",
+                                {"targetType":"POST","targetId":"00000000-0000-0000-0000-000000000041","reason":"SPAM","detail":" 광고 ",
                                  "reporterId":99,"text":"조작된 본문","imageUrl":"https://example.test/a.jpg","reportedUserId":1}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(5))
                 .andExpect(jsonPath("$.targetType").value("POST"))
-                .andExpect(jsonPath("$.targetId").value(41))
+                .andExpect(jsonPath("$.targetId").value("00000000-0000-0000-0000-000000000041"))
                 .andExpect(jsonPath("$.reason").value("SPAM"))
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.snapshot").doesNotExist())
@@ -99,7 +100,7 @@ class ReportControllerTest {
 
         mockMvc.perform(post("/reports")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"targetType\":\"FEED\",\"targetId\":41,\"reason\":\"SPAM\"}"))
+                        .content("{\"targetType\":\"FEED\",\"targetId\":\"00000000-0000-0000-0000-000000000041\",\"reason\":\"SPAM\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.targetType").value("POST"));
         mockMvc.perform(post("/reports")
@@ -141,7 +142,7 @@ class ReportControllerTest {
     void anonymousIsUnauthorized() throws Exception {
         mockMvc.perform(post("/reports")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"targetType\":\"POST\",\"targetId\":41,\"reason\":\"SPAM\"}"))
+                        .content("{\"targetType\":\"POST\",\"targetId\":\"00000000-0000-0000-0000-000000000041\",\"reason\":\"SPAM\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         verify(reports, never()).report(any());

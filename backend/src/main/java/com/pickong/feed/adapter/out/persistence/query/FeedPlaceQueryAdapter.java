@@ -28,7 +28,7 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
                 ST_X(p.location::geometry) AS lng,
                 p.category        AS category,
                 p.source_type     AS source_type,
-                f.id              AS feed_id
+                f.public_id::text AS feed_public_id
             FROM feeds f
             JOIN feed_places fp ON fp.feed_id = f.id
             JOIN places p       ON p.id = fp.place_id
@@ -45,7 +45,7 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
               AND p.deleted_at IS NULL
               AND p.visibility = 'PUBLIC'
               AND p.location IS NOT NULL
-            ORDER BY f.created_at DESC
+            ORDER BY f.created_at DESC, f.public_id DESC
             LIMIT 500
             """;
 
@@ -60,7 +60,7 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
                 ST_X(p.location::geometry) AS lng,
                 p.category        AS category,
                 p.source_type     AS source_type,
-                f.id              AS feed_id
+                f.public_id::text AS feed_public_id
             FROM feeds f
             JOIN feed_places fp ON fp.feed_id = f.id
             JOIN places p       ON p.id = fp.place_id
@@ -79,7 +79,7 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
               AND (f.user_id = :userId
                    OR (f.visibility IN ('PUBLIC', 'FOLLOWERS')
                        AND f.user_id IN (SELECT fw.followee_id FROM follows fw WHERE fw.follower_id = :userId)))
-            ORDER BY f.created_at DESC
+            ORDER BY f.created_at DESC, f.public_id DESC
             LIMIT 500
             """;
 
@@ -110,7 +110,7 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
                 rs.getDouble("lng"),
                 rs.getString("category"),
                 rs.getString("source_type"),
-                rs.getLong("feed_id")
+                rs.getString("feed_public_id")
         );
     }
 }
