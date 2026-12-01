@@ -112,6 +112,17 @@ pickong:
         # 채팅 사진 버킷. 공개 주소(r2.dev · 도메인)를 켜지 않은 버킷이어야 함
         bucket: ${R2_MESSAGE_BUCKET:not-configured}
         download-url-ttl: 10m
+    # 연결 없이 남은 저장 장소 사진 정리 (#307, SavedPlacePhotoCleanupScheduler)
+    # 저장 장소를 지워 연결이 끊긴 사진 · 올리고 등록하지 않은 사진 · 업로드를 멈췄거나 실패한 사진의 기록과 R2 파일을 지움
+    cleanup:
+      saved-place:
+        # 매일 04:00(한국 시간)
+        cron: "0 0 4 * * *"
+        # 만든 지 이만큼 지난 사진만 (올린 직후 아직 등록하지 않은 사진을 지우지 않게)
+        grace: 24h
+        # 한 번에 고르는 수 · 한 번 실행에 다루는 최대 수 (남은 사진은 다음 날 이어서)
+        batch-size: 100
+        max-per-run: 1000
 
 server:
   port: 8080

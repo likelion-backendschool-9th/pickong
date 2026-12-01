@@ -1,6 +1,9 @@
 package com.pickong.media.adapter.out.persistence.query;
 
 import com.pickong.media.application.port.out.MediaUsageQueryPort;
+import com.pickong.media.application.port.out.OrphanMediaQueryPort;
+import java.time.OffsetDateTime;
+import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -9,7 +12,7 @@ import org.springframework.stereotype.Repository;
  * blueprint 6.1: 다른 모듈 테이블은 adapter/out/persistence/query/ 의 SQL로만 읽고 JPA 엔티티는 쓰지 않음
  */
 @Repository
-public class MediaUsageQueryAdapter implements MediaUsageQueryPort {
+public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQueryPort {
 
     // uk_feed_photos_media_file(media_file_id) 인덱스를 그대로 씀 (V25)
     private static final String ATTACHED_TO_FEED_SQL =
@@ -17,6 +20,18 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort {
     // uk_saved_place_photos_media(media_id) 인덱스를 그대로 씀 (V43)
     private static final String ATTACHED_TO_SAVED_PLACE_SQL =
             "SELECT EXISTS (SELECT 1 FROM saved_place_photos WHERE media_id = ?)";
+
+    // 정리 스케줄러(#307): 연결 없는 저장 장소 사진. uk_saved_place_photos_media(media_id) 인덱스로 연결 여부를 확인
+    private static final String ORPHAN_SAVED_PLACE_SQL = """
+            SELECT mf.id
+              FROM media_files mf
+             WHERE mf.purpose = 'SAVED_PLACE'
+               AND mf.created_at < ?
+               AND mf.id > ?
+               AND NOT EXISTS (SELECT 1 FROM saved_place_photos sp WHERE sp.media_id = mf.id)
+             ORDER BY mf.id
+             LIMIT ?
+            """;
 
     private final JdbcTemplate jdbc;
 
@@ -32,5 +47,10 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort {
     @Override
     public boolean isAttachedToSavedPlace(long mediaId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(ATTACHED_TO_SAVED_PLACE_SQL, Boolean.class, mediaId));
+    }
+
+    @Override
+    public List<Long> findOrphanSavedPlaceMediaIds(OffsetDateTime createdBefore, long afterId, int limit) {
+        return jdbc.queryForList(ORPHAN_SAVED_PLACE_SQL, Long.class, createdBefore, afterId, limit);
     }
 }
