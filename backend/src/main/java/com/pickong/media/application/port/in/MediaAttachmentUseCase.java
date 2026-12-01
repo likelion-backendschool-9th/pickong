@@ -24,4 +24,11 @@ public interface MediaAttachmentUseCase {
      * @throws com.pickong.common.error.BusinessException 오류는 {@link #ensureAttachable}와 같음 (게시물용 사진이면 MEDIA_PURPOSE_MISMATCH)
      */
     void ensureAttachableToMessage(Long userId, Long mediaId);
+
+    /**
+     * 그룹 채팅방 대표 사진(conversation): 사진이 이 회원의 것이고 업로드 확인이 끝난 그룹 사진(GROUP_IMAGE)인지 확인함
+     *
+     * @throws com.pickong.common.error.BusinessException 오류는 {@link #ensureAttachable}와 같음 (채팅 · 게시물용 사진이면 MEDIA_PURPOSE_MISMATCH)
+     */
+    void ensureAttachableToGroupImage(Long userId, Long mediaId);
 }

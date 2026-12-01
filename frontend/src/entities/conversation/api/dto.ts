@@ -7,7 +7,7 @@ export type MessageAttachmentDto =
   | { type: "IMAGE"; url: string };
 
 export interface SystemEventDto {
-  event: "CREATED" | "INVITED" | "LEFT" | "RENAMED";
+  event: "CREATED" | "INVITED" | "LEFT" | "RENAMED" | "IMAGE_CHANGED" | "IMAGE_REMOVED";
   actor: { id: string; username: string };
   targets: { id: string; username: string }[];
   title: string | null;
@@ -54,6 +54,8 @@ export interface ConversationDto {
   id: string;
   type: "DIRECT" | "GROUP";
   title: string | null;
+  /** 그룹 대표 사진 주소(/api/v1/conversations/{id}/image?v=…, 참여자만 열림). 없거나 1:1이면 null */
+  imageUrl?: string | null;
   /** 1:1 상대. 그룹은 null */
   partner: UserSummaryDto | null;
   /** 그룹 참여자 (나 포함). 1:1은 빈 목록 */

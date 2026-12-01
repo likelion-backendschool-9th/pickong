@@ -164,6 +164,7 @@ pickong/
 
 - 무한 스크롤 목록(피드, 댓글, 메시지, 알림, 저장 장소)은 **커서 방식**: `?cursor=&size=` → `{ "items": [...], "nextCursor": "..." | null }`
 - 메시지 목록만 끊김 복구용 `?after={메시지 id}&size=`도 받습니다. 그 id보다 새 메시지를 오래된 순으로 돌려주고, `cursor`와 함께 쓰지 않습니다. 이때 `nextCursor`는 **다음 요청의 `after` 값**(받은 것 중 가장 새 id)입니다 (5.9)
+- 메시지 목록은 `?attachment=IMAGE|PLACE`(대소문자 무시)도 받습니다. 그 첨부가 붙은 메시지만 내역과 같은 기준(1:1 참여 시각, 차단 중 숨김 등)으로 돌려주고, 장소는 지금 보여 줄 수 있는 장소(지우지 않은 공개 장소)만입니다. 대화방 메뉴의 '공유한 이미지 · 장소'에 씁니다. `cursor`와 함께 쓰고 `after`와는 쓰지 않습니다(400 `INVALID_INPUT`, 그 밖의 값도 400)
 - 관리자 화면처럼 페이지 번호가 필요한 목록만 `?page=&size=` → `{ "items", "page", "size", "totalCount" }`
 - 예외: 관리자 사용자·게시물·신고 목록과 장소 제보 목록은 화면에 페이지가 없어 배열 전체를 돌려줍니다. 페이지 UI가 생기면 이 형식으로 바꿉니다.
 
@@ -245,7 +246,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | `READ_UPDATED` | `{ "conversationId", "userId", "lastReadMessageId" }` (`userId`는 회원 공개 id) | 누군가 읽음 위치를 옮김. 프론트는 대화방의 `readPositions`를 옮겨 메시지별 안 읽은 사람 수를 줄입니다 |
 | `CONVERSATION_UPDATED` | `{ "conversationId" }` | 대화방 정보가 바뀌었는데 메시지를 받지 않는 회원에게(예: 그룹을 나간 사람의 다른 탭). 프론트는 목록 · 상세를 다시 불러옵니다 |
 
-- 그룹의 만들기 · 초대 · 나가기 · 이름 변경은 안내 메시지(`MESSAGE_CREATED`, 메시지 `type: "SYSTEM"`, `system: { event, actor, targets, title }`)로 오므로 받은 쪽은 목록 · 상세를 다시 불러오면 됩니다. 안내 메시지는 안 읽은 수에 세지 않습니다.
+- 그룹의 만들기 · 초대 · 나가기 · 이름 변경 · 사진 변경(5.15)은 안내 메시지(`MESSAGE_CREATED`, 메시지 `type: "SYSTEM"`, `system: { event, actor, targets, title }`)로 오므로 받은 쪽은 목록 · 상세를 다시 불러오면 됩니다. 안내 메시지는 안 읽은 수에 세지 않습니다.
 - 입력 중 표시 같은 이벤트는 만들 때 `type`을 추가합니다. **프론트는 모르는 `type`을 무시합니다.**
 - 메시지 순서는 `id` 순서입니다. 이벤트와 다시 불러온 목록이 겹칠 수 있으므로 `id`로 중복을 없앱니다.
 - 보낸 사람은 `senderId`(회원 공개 id `users.public_id`)로 나타냅니다. 회원 내부 id는 보내지 않습니다.
@@ -267,7 +268,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 단계 | 요청 | 응답 |
 | --- | --- | --- |
-| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE`, 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
+| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
 | 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`FEED` · `MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
@@ -488,6 +489,22 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 기획서 7장의 출시 단계 기준입니다. **[껍데기]** 표시는 지금 프론트 기본 틀 단계에서 화면과 mock 데이터로 먼저 만들 대상입니다.
 
+
+### 5.15 그룹 채팅방 대표 사진 (선택)
+
+그룹 채팅방에는 대표 사진을 **넣지 않아도 됩니다.** 없으면 화면이 참여자 얼굴(나를 뺀 두 명)을 보여 줍니다. 채팅 사진처럼 참여자만 봐야 하므로 비공개 저장소에 두고 서명된 주소로 엽니다(5.10).
+
+| 할 일 | 요청 | 응답 · 오류 |
+| --- | --- | --- |
+| 사진 올리기 | `POST /media/presigned { …, purpose: "GROUP_IMAGE" }` → 저장소 PUT → `confirm` (5.10과 같음, `url`은 null) | 5.10과 같음 |
+| 만들면서 넣기 | `POST /conversations/group { title, usernames, imageMediaId? }` (`imageMediaId`는 문자열, 선택) | 201 `ConversationDto` |
+| 바꾸기 | `PUT /conversations/{id}/image { mediaId }` (멤버 누구나) | 200 `ConversationDto`. 1:1이면 400 `NOT_A_GROUP` |
+| 빼기 | `DELETE /conversations/{id}/image` (멤버 누구나, 없으면 그대로) | 200 `ConversationDto` |
+| 보기 | `GET /conversations/{id}/image` | 참여 중이면 302 서명된 저장소 주소(메시지 사진과 같은 캐시). 사진이 없으면 404 `GROUP_IMAGE_NOT_FOUND`, 참여 중이 아니면 404 `CONVERSATION_NOT_FOUND` |
+
+- **`ConversationDto.imageUrl`:** `/api/v1/conversations/{id}/image?v={사진 id}`. 사진이 바뀌면 주소도 바뀌어 브라우저가 이전 사진을 캐시에서 쓰지 않습니다. 사진이 없거나 1:1이면 `null`입니다.
+- **사진 오류(만들기 · 바꾸기):** 내가 올린 사진이 아니거나 없음 404 `MEDIA_NOT_FOUND`, 업로드 확인 전 400 `MEDIA_NOT_UPLOADED`, 실패한 사진 409 `MEDIA_UPLOAD_FAILED`, 채팅 · 게시물용 사진 400 `MEDIA_PURPOSE_MISMATCH`.
+- **안내 메시지:** 바꾸면 `IMAGE_CHANGED`("A님이 채팅방 사진을 바꿨어요"), 빼면 `IMAGE_REMOVED`("A님이 채팅방 사진을 지웠어요"). 같은 사진을 다시 넣거나 없는데 빼면 안내가 없습니다. 만들면서 넣을 때는 `CREATED`만 남습니다.
 ### A.1 인증·프로필 (1차 MVP)
 - [껍데기] 로그인 · 회원가입 / 로그아웃: 카카오 · Google 소셜 로그인만 지원하고, 로그인과 회원가입을 한 화면(`/login`)으로 합침
   - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진 · 이름(선택, 건너뛰기) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
@@ -524,10 +541,10 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 방문: 그 사용자가 게시물에 연결한 장소를 기록(목록) ↔ 지도로 전환해서 봄 (`GET /api/users/:username/posts`, `GET /api/users/:username/places`, 내가 볼 수 있는 게시물만). 저장한 장소 전체를 다루는 ‘내 지도’와 별개
   - 일정: 곧 떠나는 하루 + 지난 일정(방문 기록). 본인만 조회. `/plans`는 내 프로필 일정 탭으로 이동
 - [껍데기] DM (1:1 메시지): 대화 목록(`/messages`, 대화 · 사람 검색) · 대화방(`/messages/[conversationId]`), 게시물 · 장소 공유 카드, 입력창 + 버튼으로 사진 · 장소 첨부, 프로필의 ‘메시지’ 버튼이나 검색으로 시작
-  - API: `GET/POST /api/conversations`, `GET /api/conversations/unread-count`(하단바 배지), `GET /api/conversations/:id`, `GET/POST /api/conversations/:id/messages` (목록 조회 시 읽음 처리). 보내기는 STOMP이고 첨부는 `{ type: "IMAGE", mediaId } | { type: "PLACE", placeId }`(5.9)
-  - **백엔드 연동 완료 (1:1, #188 · #190 · #192):** 대화방 열기 `POST /conversations/direct`, 메시지 내역 커서 페이지(`{ items, nextCursor }`), 읽음 `PATCH /conversations/{id}/read`(조회만으로는 읽지 않음), 보내기 · 새 메시지 · 읽음은 STOMP(5.9). 폴링은 없앴고, mock도 같은 계약 · 최소 STOMP로 동작합니다. 경로 · 형식은 [backend_blueprint.md](backend_blueprint.md) 3장 conversation
-  - 그룹 채팅 백엔드(#201): 방장 없음, 멤버 누구나 이름 변경 · 초대, 내보내기 없음, 나 포함 3~10명, 초대된 사람도 이전 대화 전부, 만들기 · 초대 · 나가기 · 이름 변경 안내 메시지. 같은 `/conversations` 자원 (backend 3장 conversation)
-  - 남은 것: 첨부 보내기(백엔드 미지원, 보내면 서버 오류 안내), 사람 검색 API(대화 상대 검색은 아직 mock), 그룹 채팅 프론트는 #202에서 연결 (DM 목록에 그룹 통합, 같은 대화방 화면, 아이디로 초대)
+  - API (`/api/v1` 아래): `GET /conversations`, `GET /conversations/unread-count`(하단바 배지), 열기 `POST /conversations/direct` · `POST /conversations/group`, `GET /conversations/{id}`, 메시지 내역 커서 페이지 `GET /conversations/{id}/messages`(`{ items, nextCursor }`, 공유한 사진 · 장소만 `attachment=IMAGE|PLACE`), 읽음 `PATCH /conversations/{id}/read`(조회만으로는 읽지 않음). 보내기 · 새 메시지 · 읽음은 STOMP(5.9). 경로 · 형식은 [backend_blueprint.md](backend_blueprint.md) 3장 conversation
+  - **백엔드 연동 완료:** 1:1(#188 · #190 · #192), 그룹(#201 · #202), 읽음 표시(#217), 첨부 사진(5.10) · 장소(5.12) · 게시물(5.13), 차단(5.14), 그룹 대표 사진(5.15). 폴링은 없앴고, mock도 같은 계약 · 최소 STOMP로 동작합니다
+  - 그룹 채팅: 방장 없음, 멤버 누구나 이름 · 사진 변경 · 초대, 내보내기 없음, 나 포함 3~10명, 초대된 사람도 이전 대화 전부, 만들기 · 초대 · 나가기 · 이름 · 사진 변경 안내 메시지. 같은 `/conversations` 자원이고 DM 목록 · 대화방 화면을 함께 씀
+  - 남은 것: 사람 검색 API(`GET /search?type=user`, 백엔드 없음 → 대화 상대 검색은 아직 mock). 장소 첨부에서 고르는 저장한 장소(`/saved-places`) · 장소 검색(`/places/search`)도 프론트 rewrites(`BACKEND_PATHS`)에 없어 아직 mock
 - [껍데기] 팔로우 / 언팔로우, 팔로워·팔로잉 목록
 - 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 업로드 API 연결 후
   - 아이디는 14일에 한 번만 바꿀 수 있음(가입 후 첫 변경은 바로). 아직 바꿀 수 없으면 입력칸을 잠그고 `usernameChangeableAt`으로 다음 변경 가능 날짜를 보여 줌. 지금과 같은 아이디를 보내는 것은 변경으로 치지 않음

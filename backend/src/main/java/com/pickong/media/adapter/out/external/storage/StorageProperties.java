@@ -13,7 +13,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <pre>
  * public-images (공개)  관리자 장소 사진 admin-places/…   공개 주소를 DB에 저장
  * feed-images   (비공개) 게시물 사진 feeds/…              게시물 응답을 만들 때 1시간 서명 주소 (#231)
- * dm-images     (비공개) 채팅 사진 messages/…             볼 때마다 몇 분짜리 서명 주소 (#230)
+ * dm-images     (비공개) 채팅 사진 messages/…, 그룹 채팅방 대표 사진 group-images/…   볼 때마다 몇 분짜리 서명 주소 (#230)
  * </pre>
  *
  * @param endpoint        S3 API 주소. Supabase는 https://프로젝트ID.storage.supabase.co/storage/v1/s3 (경로까지)
@@ -23,7 +23,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param uploadUrlTtl    업로드용 Presigned URL 유효 시간 (기본 5분)
  * @param publicImages    공개 사진 저장소 (관리자 장소 사진)
  * @param feedImages      게시물 사진 저장소 (비공개)
- * @param dmImages        채팅 사진 저장소 (비공개)
+ * @param dmImages        채팅 사진 · 그룹 채팅방 대표 사진 저장소 (비공개)
  */
 @ConfigurationProperties("pickong.media.storage")
 public record StorageProperties(String endpoint, String region, String accessKeyId, String secretAccessKey,
@@ -60,7 +60,7 @@ public record StorageProperties(String endpoint, String region, String accessKey
     public Store store(MediaPurpose purpose) {
         return switch (purpose) {
             case FEED -> feedImages;
-            case MESSAGE -> dmImages;
+            case MESSAGE, GROUP_IMAGE -> dmImages;
             case ADMIN_PLACE_IMAGE -> publicImages;
         };
     }

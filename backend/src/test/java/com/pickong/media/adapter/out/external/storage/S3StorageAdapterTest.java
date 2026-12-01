@@ -107,10 +107,14 @@ class S3StorageAdapterTest {
     }
 
     @Test
-    @DisplayName("용도별 버킷: 게시물 → feed-images, 채팅 → dm-images, 관리자 장소 → public-images")
+    @DisplayName("용도별 버킷: 게시물 → feed-images, 채팅 · 그룹 대표 사진 → dm-images, 관리자 장소 → public-images")
     void storePerPurpose() {
         assertThat(properties.store(MediaPurpose.FEED).bucket()).isEqualTo("feed-test");
         assertThat(properties.store(MediaPurpose.MESSAGE).bucket()).isEqualTo("dm-test");
+        assertThat(properties.store(MediaPurpose.GROUP_IMAGE).bucket()).isEqualTo("dm-test");
+        assertThat(properties.isConfigured(MediaPurpose.GROUP_IMAGE)).isTrue();
+        assertThat(URI.create(adapter.createDownloadUrl(MediaPurpose.GROUP_IMAGE, "group-images/abc.webp").url()).getPath())
+                .isEqualTo("/storage/v1/s3/dm-test/group-images/abc.webp");
         assertThat(properties.store(MediaPurpose.ADMIN_PLACE_IMAGE).bucket()).isEqualTo("public-test");
     }
 

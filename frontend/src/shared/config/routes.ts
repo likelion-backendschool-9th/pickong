@@ -38,6 +38,8 @@ export const routes = {
   planVisits: (id: string) => `/plans/${id}/visits`,
   messages: () => "/messages",
   conversation: (id: string) => `/messages/${id}`,
+  /** 대화방에서 공유한 사진 · 장소 모아 보기 (tab은 URL에 남김) */
+  conversationShared: (id: string, tab: "images" | "places" = "images") => `/messages/${id}/shared?tab=${tab}`,
   groupChats: () => "/messages/groups",
   newGroupChat: () => "/messages/groups/new",
   groupChat: (id: string) => `/messages/groups/${id}`,

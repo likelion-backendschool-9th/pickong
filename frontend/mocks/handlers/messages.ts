@@ -5,7 +5,7 @@ import { ensureMessagePhoto, privatePhotoPath } from "./media.ts";
 
 /*
  * DM · 그룹 채팅. 백엔드와 같은 계약입니다 (backend_blueprint 3장 conversation, common_blueprint 5.9).
- * - HTTP: 목록(1:1 · 그룹 섞어 최근 순) · 안 읽은 수 · 1:1 열기 · 그룹 만들기 · 상세 · 이름 변경 · 알림 끄기 · 초대 · 나가기 ·
+ * - HTTP: 목록(1:1 · 그룹 섞어 최근 순) · 안 읽은 수 · 1:1 열기 · 그룹 만들기 · 상세 · 이름 · 대표 사진 변경 · 알림 끄기 · 초대 · 나가기 ·
  *   메시지 커서 페이지 · 읽음. 메시지 보내기 HTTP API는 없습니다.
  * - 보내기 · 실시간은 STOMP(mocks/realtime.ts)가 이 파일의 sendMessage · markRead를 부릅니다.
  * - 그룹: 방장 없음, 멤버 누구나 이름 변경 · 초대, 내보내기 없음, 나 포함 3~10명. 초대된 사람은 이전 대화도 봄.
@@ -88,6 +88,7 @@ function conversationDto(c: ConversationRow) {
     id: c.id,
     type: c.type,
     title: group ? (c.title ?? "") : null,
+    imageUrl: group && c.imageMediaId ? `/api/v1/conversations/${c.id}/image?v=${c.imageMediaId}` : null,
     partner: group ? null : userSummary(c.memberIds.find((id) => id !== ME_ID)!),
     members: group ? c.memberIds.map((id) => ({ ...userSummary(id), isMe: id === ME_ID })) : [],
     memberCount: group ? c.memberIds.length : 2,
@@ -265,9 +266,17 @@ const notFoundMessage = (): never => {
 function messagePage(conversationId: string, query: URLSearchParams) {
   const cursor = query.get("cursor");
   const after = query.get("after");
-  if (cursor && after) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+  // 공유한 사진 · 장소 모아 보기: 그 첨부가 붙은 메시지만 (장소는 지금 보여 줄 수 있는 것만). after와 함께 쓰지 않음
+  const attachment = query.get("attachment")?.toUpperCase() ?? null;
+  if (attachment && attachment !== "IMAGE" && attachment !== "PLACE") throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+  if (after && (cursor || attachment)) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
   const size = Math.min(Math.max(Number(query.get("size") ?? 30) || 30, 1), 100);
-  const list = messagesOf(conversationId);
+  const list = messagesOf(conversationId).filter((m) => {
+    if (!attachment) return true;
+    if (m.attachment?.type !== attachment) return false;
+    const dto = messageDto(m);
+    return attachment !== "PLACE" || (dto.attachment?.type === "PLACE" && dto.attachment.place !== null);
+  });
   if (after) {
     const newer = list.filter((m) => Number(m.id) > Number(after));
     const items = newer.slice(0, size);
@@ -332,7 +341,9 @@ export const messageRoutes: Route[] = [
       ensureReachable(invitees);
       if (invitees.length + 1 < GROUP_MIN) throw new HttpError(400, "GROUP_TOO_SMALL", "그룹 채팅은 나를 포함해 3명 이상이어야 해요.");
       if (invitees.length + 1 > GROUP_MAX) throw groupFull();
-      const c: ConversationRow = { id: nextId("g"), type: "GROUP", title, memberIds: [ME_ID, ...invitees], lastReadAt: {}, createdAt: new Date().toISOString() };
+      const imageMediaId = body?.imageMediaId ? Number(body.imageMediaId) : undefined;
+      if (imageMediaId !== undefined) ensureMessagePhoto(ME_ID, imageMediaId, "GROUP_IMAGE");
+      const c: ConversationRow = { id: nextId("g"), type: "GROUP", title, imageMediaId, memberIds: [ME_ID, ...invitees], lastReadAt: {}, createdAt: new Date().toISOString() };
       db.conversations.push(c);
       announce(c, { event: "CREATED", actor: person(ME_ID), targets: invitees.map(person), title });
       return created(conversationDto(c));
@@ -360,6 +371,49 @@ export const messageRoutes: Route[] = [
         c.mutedBy = [...muted];
       }
       return conversationDto(c);
+    },
+  },
+  {
+    /** 그룹 대표 사진 바꾸기(멤버 누구나, 바뀔 때만 안내). 내가 올린 GROUP_IMAGE 사진만 */
+    method: "PUT",
+    path: "/api/v1/conversations/:id/image",
+    handler: ({ params, body }) => {
+      const c = conversationOr404(params.id);
+      if (c.type !== "GROUP") throw notAGroup();
+      const mediaId = Number(body?.mediaId);
+      ensureMessagePhoto(ME_ID, mediaId, "GROUP_IMAGE");
+      if (c.imageMediaId !== mediaId) {
+        c.imageMediaId = mediaId;
+        announce(c, { event: "IMAGE_CHANGED", actor: person(ME_ID), targets: [], title: null });
+      }
+      return conversationDto(c);
+    },
+  },
+  {
+    /** 그룹 대표 사진 빼기(있을 때만 안내) */
+    method: "DELETE",
+    path: "/api/v1/conversations/:id/image",
+    handler: ({ params }) => {
+      const c = conversationOr404(params.id);
+      if (c.type !== "GROUP") throw notAGroup();
+      if (c.imageMediaId !== undefined) {
+        c.imageMediaId = undefined;
+        announce(c, { event: "IMAGE_REMOVED", actor: person(ME_ID), targets: [], title: null });
+      }
+      return conversationDto(c);
+    },
+  },
+  {
+    /** 그룹 대표 사진 열기: 참여 중이면 저장소로 302 */
+    method: "GET",
+    path: "/api/v1/conversations/:id/image",
+    handler: ({ params }) => {
+      const c = conversationOr404(params.id);
+      const path = c.imageMediaId ? privatePhotoPath(c.imageMediaId) : null;
+      if (!path) throw new HttpError(404, "GROUP_IMAGE_NOT_FOUND", "채팅방 사진이 없어요.");
+      const response = redirect(path);
+      response.headers["Cache-Control"] = "private, max-age=540";
+      return response;
     },
   },
   {
