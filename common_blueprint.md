@@ -245,7 +245,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | `READ_UPDATED` | `{ "conversationId", "userId", "lastReadMessageId" }` (`userId`는 회원 공개 id) | 누군가 읽음 위치를 옮김. 프론트는 대화방의 `readPositions`를 옮겨 메시지별 안 읽은 사람 수를 줄입니다 |
 | `CONVERSATION_UPDATED` | `{ "conversationId" }` | 대화방 정보가 바뀌었는데 메시지를 받지 않는 회원에게(예: 그룹을 나간 사람의 다른 탭). 프론트는 목록 · 상세를 다시 불러옵니다 |
 
-- 그룹의 만들기 · 초대 · 나가기 · 이름 변경은 안내 메시지(`MESSAGE_CREATED`, 메시지 `type: "SYSTEM"`, `system: { event, actor, targets, title }`)로 오므로 받은 쪽은 목록 · 상세를 다시 불러오면 됩니다. 안내 메시지는 안 읽은 수에 세지 않습니다.
+- 그룹의 만들기 · 초대 · 나가기 · 이름 변경 · 사진 변경(5.15)은 안내 메시지(`MESSAGE_CREATED`, 메시지 `type: "SYSTEM"`, `system: { event, actor, targets, title }`)로 오므로 받은 쪽은 목록 · 상세를 다시 불러오면 됩니다. 안내 메시지는 안 읽은 수에 세지 않습니다.
 - 입력 중 표시 같은 이벤트는 만들 때 `type`을 추가합니다. **프론트는 모르는 `type`을 무시합니다.**
 - 메시지 순서는 `id` 순서입니다. 이벤트와 다시 불러온 목록이 겹칠 수 있으므로 `id`로 중복을 없앱니다.
 - 보낸 사람은 `senderId`(회원 공개 id `users.public_id`)로 나타냅니다. 회원 내부 id는 보내지 않습니다.
@@ -267,7 +267,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 단계 | 요청 | 응답 |
 | --- | --- | --- |
-| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE`, 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
+| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
 | 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
@@ -486,6 +486,22 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 기획서 7장의 출시 단계 기준입니다. **[껍데기]** 표시는 지금 프론트 기본 틀 단계에서 화면과 mock 데이터로 먼저 만들 대상입니다.
 
+
+### 5.15 그룹 채팅방 대표 사진 (선택)
+
+그룹 채팅방에는 대표 사진을 **넣지 않아도 됩니다.** 없으면 화면이 참여자 얼굴(나를 뺀 두 명)을 보여 줍니다. 채팅 사진처럼 참여자만 봐야 하므로 비공개 저장소에 두고 서명된 주소로 엽니다(5.10).
+
+| 할 일 | 요청 | 응답 · 오류 |
+| --- | --- | --- |
+| 사진 올리기 | `POST /media/presigned { …, purpose: "GROUP_IMAGE" }` → 저장소 PUT → `confirm` (5.10과 같음, `url`은 null) | 5.10과 같음 |
+| 만들면서 넣기 | `POST /conversations/group { title, usernames, imageMediaId? }` (`imageMediaId`는 문자열, 선택) | 201 `ConversationDto` |
+| 바꾸기 | `PUT /conversations/{id}/image { mediaId }` (멤버 누구나) | 200 `ConversationDto`. 1:1이면 400 `NOT_A_GROUP` |
+| 빼기 | `DELETE /conversations/{id}/image` (멤버 누구나, 없으면 그대로) | 200 `ConversationDto` |
+| 보기 | `GET /conversations/{id}/image` | 참여 중이면 302 서명된 저장소 주소(메시지 사진과 같은 캐시). 사진이 없으면 404 `GROUP_IMAGE_NOT_FOUND`, 참여 중이 아니면 404 `CONVERSATION_NOT_FOUND` |
+
+- **`ConversationDto.imageUrl`:** `/api/v1/conversations/{id}/image?v={사진 id}`. 사진이 바뀌면 주소도 바뀌어 브라우저가 이전 사진을 캐시에서 쓰지 않습니다. 사진이 없거나 1:1이면 `null`입니다.
+- **사진 오류(만들기 · 바꾸기):** 내가 올린 사진이 아니거나 없음 404 `MEDIA_NOT_FOUND`, 업로드 확인 전 400 `MEDIA_NOT_UPLOADED`, 실패한 사진 409 `MEDIA_UPLOAD_FAILED`, 채팅 · 게시물용 사진 400 `MEDIA_PURPOSE_MISMATCH`.
+- **안내 메시지:** 바꾸면 `IMAGE_CHANGED`("A님이 채팅방 사진을 바꿨어요"), 빼면 `IMAGE_REMOVED`("A님이 채팅방 사진을 지웠어요"). 같은 사진을 다시 넣거나 없는데 빼면 안내가 없습니다. 만들면서 넣을 때는 `CREATED`만 남습니다.
 ### A.1 인증·프로필 (1차 MVP)
 - [껍데기] 로그인 · 회원가입 / 로그아웃: 카카오 · Google 소셜 로그인만 지원하고, 로그인과 회원가입을 한 화면(`/login`)으로 합침
   - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진 · 이름(선택, 건너뛰기) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
