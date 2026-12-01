@@ -9,7 +9,7 @@ import com.pickong.user.application.port.in.UserCommandUseCase;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import com.pickong.user.application.port.out.UserPersistencePort;
-import com.pickong.user.application.port.out.UserRelationQueryPort;
+import com.pickong.user.application.port.out.UserQueryPort;
 import com.pickong.user.adapter.out.persistence.repository.UserJpaRepository;
 import com.pickong.user.domain.UserErrorCode;
 import com.pickong.user.domain.model.User;
@@ -32,15 +32,15 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
     private final UserPersistencePort userPersistencePort;
     private final UserJpaRepository userJpaRepository;
     // 프로필의 팔로우 여부 (follows를 조회 SQL로 읽음, #234)
-    private final UserRelationQueryPort userRelationQueryPort;
+    private final UserQueryPort userQueryPort;
     private final Clock clock;
 
     public UserProfileService(UserPersistencePort userPersistencePort, UserJpaRepository userJpaRepository, Clock clock,
-            UserRelationQueryPort userRelationQueryPort) {
+            UserQueryPort userQueryPort) {
         this.userPersistencePort = userPersistencePort;
         this.userJpaRepository = userJpaRepository;
         this.clock = clock;
-        this.userRelationQueryPort = userRelationQueryPort;
+        this.userQueryPort = userQueryPort;
     }
 
     @Override
@@ -54,7 +54,7 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
         User user = loadActive(username);
         // 팔로우 여부: 본인이거나 비로그인이면 false, 아니면 follows를 매번 새로 읽어 팔로우 · 언팔로우가 바로 반영됨 (#234)
         boolean me = user.getId().equals(viewerId);
-        boolean following = viewerId != null && !me && userRelationQueryPort.isFollowing(viewerId, user.getId());
+        boolean following = viewerId != null && !me && userQueryPort.isFollowing(viewerId, user.getId());
         return new UserProfile(user.getPublicId(), user.getUsername(), user.getDisplayName(), user.getProfileImageUrl(),
                 user.getBio(), user.getRegion(), user.getFeedCount(), user.getFollowerCount(), user.getFollowingCount(),
                 me, following);
