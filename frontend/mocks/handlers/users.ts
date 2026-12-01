@@ -248,6 +248,32 @@ export const userRoutes: Route[] = [
     },
   },
   {
+    method: "GET",
+    path: "/api/v1/me/blocks",
+    handler: ({ query }) => {
+      // 백엔드와 같은 계약 (#179): 최근 차단순 커서 페이지 { users, nextCursor, hasNext }, limit 1~50 필수
+      const limit = Number(query.get("limit"));
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        throw new HttpError(400, "INVALID_INPUT", "limit은 1 이상 50 이하여야 합니다");
+      }
+      // cursor는 차단 기록의 위치(1부터, 오래된 순). 최근 차단이 앞에 오도록 뒤에서부터 읽음
+      const mine = db.blocks.map((b, i) => ({ blocked: b[1], cursor: i + 1 })).filter((_, i) => db.blocks[i][0] === ME_ID).reverse();
+      const before = query.get("cursor") ? Number(query.get("cursor")) : Infinity;
+      const rows = mine.filter((r) => r.cursor < before);
+      const page = rows.slice(0, limit);
+      const hasNext = rows.length > limit;
+      return {
+        users: page.map((r) => {
+          const u = db.users.find((x) => x.id === r.blocked)!;
+          // mock은 차단 시각을 저장하지 않아 지금 시각으로 보냄
+          return { id: u.id, username: u.username, nickname: u.nickname, profileImageUrl: u.profileImageUrl, blockedAt: new Date().toISOString() };
+        }),
+        nextCursor: hasNext ? page[page.length - 1].cursor : null,
+        hasNext,
+      };
+    },
+  },
+  {
     method: "POST",
     path: "/api/v1/users/:username/block",
     handler: ({ params }) => {

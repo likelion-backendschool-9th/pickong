@@ -148,6 +148,15 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
 
     @Override
     @Transactional(readOnly = true)
+    public boolean hasBlocked(Long blockerId, Long blockedId) {
+        if (blockerId == null || blockedId == null) {
+            return false;
+        }
+        return relationRepository.existsBlock(blockerId, blockedId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<Long> blockedUserIds(Long userId) {
         if (userId == null) {
             return List.of();

@@ -43,8 +43,13 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class ConversationQueryAdapter implements ConversationQueryPort {
 
-    /** 1:1은 참여 시각 이후, 그룹은 처음부터 (메시지 별칭 m 기준) */
-    private static final String VISIBLE = "m.deleted_at IS NULL AND (c.type = 'GROUP' OR m.created_at >= me.joined_at)";
+    /** 보는 사람(%1$s)에게 숨긴 메시지(V40, 보낼 때 차단 사이였음 · 1:1과 그룹, #256)는 뺌. 보낼 때 남기므로 차단을 풀어도 그대로 */
+    private static final String NOT_HIDDEN_FOR =
+            "NOT EXISTS (SELECT 1 FROM message_hidden_users h WHERE h.message_id = m.id AND h.user_id = %1$s)";
+
+    /** 1:1은 참여 시각 이후, 그룹은 처음부터, 나에게 숨긴 메시지는 빼고 (메시지 별칭 m, 보는 사람 me 기준) */
+    private static final String VISIBLE = "m.deleted_at IS NULL AND (c.type = 'GROUP' OR m.created_at >= me.joined_at) AND "
+            + NOT_HIDDEN_FOR.formatted("me.user_id");
 
     /**
      * 장소 첨부 카드로 보여 줄 장소: 지워지지 않은 공개 장소만 (#236). 대화방 모두에게 같은 카드가 보이도록 보는 사람에 따라
@@ -147,10 +152,15 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             """.formatted(PLACE_COLUMNS.formatted("lp"), POST_COLUMNS.formatted("lf", "lfa", "lfr"), VISIBLE, VISIBLE,
             SHAREABLE_PLACE.formatted("lp"), postJoins("lm", "lf", "lfa", "me.user_id", "lfr"));
 
-    /** 대화방들의 참여자 (나간 사람 포함, 들어온 순). 1:1 상대는 나갔어도 보여 주고, 그룹은 참여 중인 사람만 씁니다. */
+    /**
+     * 대화방들의 참여자 (나간 사람 포함, 들어온 순). 1:1 상대는 나갔어도 보여 주고, 그룹은 참여 중인 사람만 씁니다.
+     * blocked_by_viewer: 보는 사람이 이 참여자를 차단했는지 (1:1 입력창 대신 차단 해제 안내, #256. 반대 방향은 알리지 않음)
+     */
     private static final String SELECT_MEMBERS = """
             SELECT cm.conversation_id, cm.user_id, cm.left_at, cm.last_read_message_id,
-                   u.public_id, u.username, u.display_name, u.profile_image_url
+                   u.public_id, u.username, u.display_name, u.profile_image_url,
+                   EXISTS (SELECT 1 FROM user_blocks ub
+                            WHERE ub.blocker_id = :viewerId AND ub.blocked_id = cm.user_id) AS blocked_by_viewer
               FROM conversation_members cm
               JOIN users u ON u.id = cm.user_id
              WHERE cm.conversation_id IN (:conversationIds)
@@ -245,13 +255,14 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
     }
 
     @Override
-    public Optional<Long> findImageMediaId(long conversationId, long messageId, OffsetDateTime visibleFrom) {
+    public Optional<Long> findImageMediaId(long viewerId, long conversationId, long messageId, OffsetDateTime visibleFrom) {
         String sql = "SELECT m.attachment_media_id FROM messages m" + messageFilter(visibleFrom)
                 + " AND m.id = :messageId AND m.attachment_type = 'IMAGE'";
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("conversationId", conversationId)
                 .addValue("visibleFrom", visibleFrom)
-                .addValue("messageId", messageId);
+                .addValue("messageId", messageId)
+                .addValue("viewerId", viewerId);
         return jdbc.queryForList(sql, params, Long.class).stream().findFirst();
     }
 
@@ -313,9 +324,11 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
 
     // ---- 조립 ----
 
+    /** 내역 · 사진 열기: 지우지 않았고, 1:1은 참여 시각 이후, 나에게 숨긴 메시지는 빼고 (:viewerId 기준) */
     private static String messageFilter(OffsetDateTime visibleFrom) {
         return " WHERE m.conversation_id = :conversationId AND m.deleted_at IS NULL"
-                + (visibleFrom == null ? "" : " AND m.created_at >= :visibleFrom");
+                + (visibleFrom == null ? "" : " AND m.created_at >= :visibleFrom")
+                + " AND " + NOT_HIDDEN_FOR.formatted("CAST(:viewerId AS BIGINT)");
     }
 
     private static MapSqlParameterSource messageParams(long conversationId, OffsetDateTime visibleFrom, int limit) {
@@ -331,19 +344,24 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             return List.of();
         }
         Map<Long, List<MemberRow>> members = new LinkedHashMap<>();
-        jdbc.query(SELECT_MEMBERS, new MapSqlParameterSource("conversationIds", rows.stream().map(Row::id).toList()), rs -> {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("conversationIds", rows.stream().map(Row::id).toList())
+                .addValue("viewerId", viewerId);
+        jdbc.query(SELECT_MEMBERS, params, rs -> {
             members.computeIfAbsent(rs.getLong("conversation_id"), k -> new ArrayList<>()).add(new MemberRow(
                     rs.getLong("user_id"),
                     rs.getObject("left_at") == null,
                     rs.getObject("last_read_message_id", Long.class),
                     new ConversationPartner(rs.getObject("public_id", UUID.class), rs.getString("username"),
-                            rs.getString("display_name"), rs.getString("profile_image_url"))));
+                            rs.getString("display_name"), rs.getString("profile_image_url")),
+                    rs.getBoolean("blocked_by_viewer")));
         });
         return rows.stream().map(row -> {
             List<MemberRow> all = members.getOrDefault(row.id(), List.of());
             boolean group = row.type() == ConversationType.GROUP;
-            ConversationPartner partner = group ? null : all.stream()
-                    .filter(m -> m.userId() != viewerId).map(MemberRow::user).findFirst().orElse(null);
+            MemberRow partnerRow = group ? null : all.stream().filter(m -> m.userId() != viewerId).findFirst().orElse(null);
+            ConversationPartner partner = partnerRow == null ? null : partnerRow.user();
+            boolean blockedByMe = partnerRow != null && partnerRow.blockedByViewer();
             List<GroupMemberResult> groupMembers = group ? all.stream().filter(MemberRow::active)
                     .map(m -> new GroupMemberResult(m.user().publicId(), m.user().username(), m.user().name(),
                             m.user().profileImageUrl(), m.userId() == viewerId))
@@ -354,7 +372,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             List<ReadPosition> readPositions = all.stream().filter(m -> !group || m.active())
                     .map(m -> new ReadPosition(m.user().publicId(), m.lastReadMessageId())).toList();
             return new ConversationSummaryResult(row.id(), row.type(), row.title(), partner, groupMembers, memberCount,
-                    row.lastMessage(), row.unreadCount(), readPositions, row.muted(), row.createdAt(), row.updatedAt());
+                    row.lastMessage(), row.unreadCount(), readPositions, row.muted(), blockedByMe, row.createdAt(),
+                    row.updatedAt());
         }).toList();
     }
 
@@ -419,6 +438,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                        boolean muted, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
     }
 
-    private record MemberRow(long userId, boolean active, Long lastReadMessageId, ConversationPartner user) {
+    private record MemberRow(long userId, boolean active, Long lastReadMessageId, ConversationPartner user,
+                             boolean blockedByViewer) {
     }
 }

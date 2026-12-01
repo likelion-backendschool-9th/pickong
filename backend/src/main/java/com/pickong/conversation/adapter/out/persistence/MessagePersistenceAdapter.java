@@ -7,6 +7,7 @@ import com.pickong.conversation.application.port.out.MessagePersistencePort;
 import com.pickong.conversation.domain.ConversationErrorCode;
 import com.pickong.conversation.domain.model.Message;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -33,17 +34,27 @@ public class MessagePersistenceAdapter implements MessagePersistencePort {
 
     /** visibleFrom이 null이면(그룹) 처음부터 */
     @Override
-    public Optional<Long> findLatestVisibleId(long conversationId, OffsetDateTime visibleFrom) {
+    public Optional<Long> findLatestVisibleId(long conversationId, OffsetDateTime visibleFrom, long viewerId) {
         return visibleFrom == null
-                ? messages.findLatestIdFromStart(conversationId)
-                : messages.findLatestVisibleId(conversationId, visibleFrom);
+                ? messages.findLatestIdFromStart(conversationId, viewerId)
+                : messages.findLatestVisibleId(conversationId, visibleFrom, viewerId);
     }
 
     @Override
-    public boolean existsVisible(long conversationId, long messageId, OffsetDateTime visibleFrom) {
+    public Optional<Long> findLatestId(long conversationId) {
+        return messages.findLatestId(conversationId);
+    }
+
+    @Override
+    public boolean existsVisible(long conversationId, long messageId, OffsetDateTime visibleFrom, long viewerId) {
         return visibleFrom == null
-                ? messages.existsFromStart(conversationId, messageId)
-                : messages.existsVisible(conversationId, messageId, visibleFrom);
+                ? messages.existsFromStart(conversationId, messageId, viewerId)
+                : messages.existsVisible(conversationId, messageId, visibleFrom, viewerId);
+    }
+
+    @Override
+    public void hideFrom(long messageId, Collection<Long> userIds) {
+        userIds.forEach(userId -> messages.hideFrom(messageId, userId));
     }
 
     @Override

@@ -25,6 +25,12 @@ public interface RelationQueryUseCase {
     boolean isBlockedEitherWay(Long userA, Long userB);
 
     /**
+     * blockerId가 blockedId를 차단했는지 (한쪽 방향만). 차단 효과는 양방향이지만, 누가 차단했는지에 따라 알리는 방식이 다를 때 씀
+     * (팔로우처럼 내가 차단했으면 해제 안내, 상대가 나를 차단했으면 드러내지 않음. DM #256). 둘 중 하나가 null이면 false
+     */
+    boolean hasBlocked(Long blockerId, Long blockedId);
+
+    /**
      * 나와 차단 사이인 회원 id (내가 차단했거나 나를 차단한 사람). 목록에서 그 사람들의 글 · 댓글을 뺄 때 씀
      * 팔로잉 탭의 getFollowingIds처럼 feed가 user_blocks를 직접 읽지 않고 이 목록을 받아 조건에 넣음 (blueprint 6.1)
      * userId가 null(비로그인)이면 빈 목록

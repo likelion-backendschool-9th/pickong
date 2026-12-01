@@ -63,6 +63,8 @@ export interface ConversationDto {
   unreadCount: number;
   readPositions: { userId: string; lastReadMessageId: string | null }[];
   muted: boolean;
+  /** 1:1 상대를 내가 차단했는지. 그룹과, 상대가 나를 차단한 경우는 false */
+  blockedByMe: boolean;
   createdAt: string;
   updatedAt: string;
 }

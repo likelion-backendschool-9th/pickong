@@ -8,6 +8,7 @@ import { CollectionCard, useUserCollections } from "@/entities/collection";
 import { useStartConversation } from "@/entities/conversation";
 import { PostGrid, PostPlaceRow, useUserPosts } from "@/entities/post";
 import { useUser, type User } from "@/entities/user";
+import { UnblockButton } from "@/features/block-user";
 import { FollowButton } from "@/features/follow-user";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -17,6 +18,7 @@ import { Chip, Tabs } from "@/shared/ui/controls";
 import { Avatar, Badge, EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { PageHeader, TopBar } from "@/shared/ui/layout";
 import { SideSheet } from "@/shared/ui/SideSheet";
+import { useToast } from "@/shared/ui/Toast";
 import { useLoadMore } from "@/shared/lib/useLoadMore";
 import { SettingsMenu } from "../../../../_components/SettingsMenu";
 import {
@@ -27,7 +29,7 @@ import {
   type VisibilityFilterValue,
 } from "./VisibilityFilter";
 import { pagedFilterView } from "../_lib/pagedFilter";
-import { BlockMenu, UnblockButton } from "./BlockUser";
+import { BlockMenu } from "./BlockUser";
 import { PlansTab } from "./PlansTab";
 import { VisitMap } from "./VisitMap";
 
@@ -48,6 +50,7 @@ export function ProfileScreen({ username }: { username: string }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const startConversation = useStartConversation();
+  const toast = useToast();
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
@@ -114,12 +117,26 @@ export function ProfileScreen({ username }: { username: string }) {
               <span>
                 게시물 <b>{user.postCount}</b>
               </span>
-              <Link href={routes.follows(user.username, "followers")}>
-                팔로워 <b>{user.followerCount.toLocaleString()}</b>
-              </Link>
-              <Link href={routes.follows(user.username, "following")}>
-                팔로잉 <b>{user.followingCount.toLocaleString()}</b>
-              </Link>
+              {/* 차단한 회원은 팔로워 · 팔로잉 목록으로 들어가지 않고 숫자만 보여 줌 */}
+              {user.isBlocked ? (
+                <>
+                  <span>
+                    팔로워 <b>{user.followerCount.toLocaleString()}</b>
+                  </span>
+                  <span>
+                    팔로잉 <b>{user.followingCount.toLocaleString()}</b>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Link href={routes.follows(user.username, "followers")}>
+                    팔로워 <b>{user.followerCount.toLocaleString()}</b>
+                  </Link>
+                  <Link href={routes.follows(user.username, "following")}>
+                    팔로잉 <b>{user.followingCount.toLocaleString()}</b>
+                  </Link>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -137,8 +154,8 @@ export function ProfileScreen({ username }: { username: string }) {
               </Button>
             </div>
           ) : user.isBlocked ? (
-            // 내가 차단한 회원: 팔로우 · 메시지 대신 [차단 해제]만 (#179)
-            <UnblockButton user={user} />
+            // 내가 차단한 회원: 팔로우 · 메시지 대신 [차단 해제]만 (#179). 누르면 확인 창 (#256)
+            <UnblockButton username={user.username} block />
           ) : (
             <div className="grid grid-cols-2 gap-2">
               <FollowButton user={user} size="md" block />
@@ -147,7 +164,11 @@ export function ProfileScreen({ username }: { username: string }) {
                 size="md"
                 disabled={startConversation.isPending}
                 onClick={() =>
-                  startConversation.mutate(user.username, { onSuccess: (c) => router.push(routes.conversation(c.id)) })
+                  startConversation.mutate(user.username, {
+                    onSuccess: (c) => router.push(routes.conversation(c.id)),
+                    // 차단한 회원(409 '차단을 해제한 뒤 다시 시도해 주세요') 등 서버 문구를 그대로 보여 줌 (#256)
+                    onError: (err) => toast({ message: errorMessage(err) }),
+                  })
                 }
               >
                 메시지
