@@ -174,6 +174,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/feeds/*/cover").permitAll()
                         // 프로필 피드 목록: 비로그인 시 PUBLIC만 반환하므로 열어 둠
                         .requestMatchers(HttpMethod.GET, "/users/*/feeds").permitAll()
+                        // 컬렉션 상세(공유 링크) · 탐색(/collections/discover, 예정) — 비로그인도 볼 수 있음 (비로그인은 PUBLIC만, #286)
+                        // '*'는 한 단계만이라 내 목록(GET /collections)과 /collections/{id}/items · /versions는 열리지 않고,
+                        // PUT · DELETE는 GET만 여는 이 규칙에 걸리지 않아 anyRequest(로그인 필요)가 적용됨.
+                        // /collections/xxx 모양의 로그인 필요 GET을 새로 만들면 이 줄보다 위에 authenticated()로 먼저 막아야 됨 (/feeds/places와 같음)
+                        .requestMatchers(HttpMethod.GET, "/collections/*").permitAll()
                         // 관리자 API. 회원(ROLE_USER)은 403, 비로그인은 401. 공개로 열지 않습니다.
                         // POST의 CSRF 검사는 이 규칙보다 먼저라, 토큰이 없으면 403 INVALID_CSRF_TOKEN입니다.
                         .requestMatchers("/admin/**").hasRole("ADMIN")

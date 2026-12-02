@@ -1,6 +1,7 @@
 package com.pickong.collection.adapter.in.web;
 
 import com.pickong.collection.adapter.in.web.request.CreateCollectionRequest;
+import com.pickong.collection.adapter.in.web.response.CollectionDetailResponse;
 import com.pickong.collection.adapter.in.web.response.CollectionResponse;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.UserCollectionsResult;
@@ -11,14 +12,16 @@ import com.pickong.common.security.LoginUser;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 내 컬렉션 목록 · 만들기. 로그인이 필요하고, POST는 CSRF 헤더도 필요합니다.
- * 상세(GET /collections/{collectionId}) · 수정 · 삭제는 별도 작업입니다.
+ * 내 컬렉션 목록 · 만들기 · 상세.
+ * 상세(GET /collections/{collectionId})만 공유 링크라 로그인 없이 열 수 있고(SecurityConfig), 나머지는 로그인이 필요합니다.
+ * POST는 CSRF 헤더도 필요합니다.
  */
 @RestController
 public class CollectionController {
@@ -55,5 +58,19 @@ public class CollectionController {
     public CollectionResponse create(@CurrentUser LoginUser user, @RequestBody CreateCollectionRequest request) {
         CollectionResult result = collectionCommandUseCase.create(request.toCommand(user.userId()));
         return CollectionResponse.of(result.collection(), result.owner(), result.mine());
+    }
+
+    /**
+     * GET /api/v1/collections/{collectionId} — 컬렉션 상세. 프론트 CollectionDetailDto.
+     * 비로그인은 전체 공개만 볼 수 있습니다. 유료이고 구매하지 않았으면 앞 2곳만 보여 주고 나머지는 lockedPlaceCount로 알려 줍니다.
+     * <ul>
+     *   <li>404 COLLECTION_NOT_FOUND — 없음 · 삭제 · 형식이 틀린 id · 공개 범위 밖 · 차단 사이 · 관리자 숨김(소유자 제외)</li>
+     * </ul>
+     */
+    @GetMapping("/collections/{collectionId}")
+    public CollectionDetailResponse detail(@CurrentUser(required = false) LoginUser viewer,
+            @PathVariable String collectionId) {
+        Long viewerId = viewer == null ? null : viewer.userId();
+        return CollectionDetailResponse.from(collectionQueryUseCase.getDetail(viewerId, collectionId));
     }
 }

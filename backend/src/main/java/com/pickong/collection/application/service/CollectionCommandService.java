@@ -57,6 +57,6 @@ public class CollectionCommandService implements CollectionCommandUseCase {
     /** 방금 만든 컬렉션은 장소가 없어 표지도 없습니다. */
     private static CollectionSummary summary(Collection c) {
         return new CollectionSummary(c.getPublicId(), c.getTitle(), c.getDescription(), null,
-                c.getVisibility(), c.getPinColor().name(), c.getPlaceCount(), c.getPrice());
+                c.getVisibility(), c.getPinColor().name(), c.getPlaceCount(), c.getPrice(), c.isListed(), c.getPinIcon());
     }
 }

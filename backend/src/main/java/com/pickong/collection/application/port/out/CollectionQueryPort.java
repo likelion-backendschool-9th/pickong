@@ -1,9 +1,13 @@
 package com.pickong.collection.application.port.out;
 
+import com.pickong.collection.application.dto.CollectionDetailSource;
+import com.pickong.collection.application.dto.CollectionPlaceItem;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.common.domain.Visibility;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 /** 컬렉션 화면 조회. */
 public interface CollectionQueryPort {
@@ -14,4 +18,18 @@ public interface CollectionQueryPort {
      * @param viewerId 표지로 쓸 장소 사진을 고를 때, 이 회원이 볼 수 있는 장소만 씁니다 (직접 추가한 비공개 장소)
      */
     List<CollectionSummary> findByOwner(long ownerId, Set<Visibility> visibilities, long viewerId);
+
+    /**
+     * 삭제되지 않았고 소유자가 정상(ACTIVE) 회원인 컬렉션 한 건. 공개 범위 · 숨김은 거르지 않습니다 (서비스가 판단).
+     *
+     * @param viewerId 표지 계산 기준. 비로그인이면 null (전체 공개 장소만)
+     */
+    Optional<CollectionDetailSource> findDetail(UUID publicId, Long viewerId);
+
+    /**
+     * 컬렉션에 담긴 장소를 순서(sort_order)대로. 삭제된 장소와, viewerId가 아닌 회원이 직접 추가한 비공개 장소는 뺍니다.
+     *
+     * @param viewerId savedByMe · 비공개 장소 판단 기준. 비로그인이면 null
+     */
+    List<CollectionPlaceItem> findPlaces(long collectionId, Long viewerId);
 }
