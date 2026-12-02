@@ -1,5 +1,7 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import type { Post, PostComment } from "../model";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
+import { isPlaceBoundsQueryAllowed, placeBoundsCacheKey, quantizePlaceBounds, type PlaceCategory } from "@/entities/place";
+import type { LatLngBounds } from "@/shared/lib/geo";
+import type { FeedPlace, Post, PostComment } from "../model";
 import {
   appendComment,
   changeReplyCount,
@@ -15,6 +17,8 @@ export const postKeys = {
   all: ["posts"] as const,
   feed: (tab: FeedTab, region?: string) => [...postKeys.all, "feed", tab, region ?? ""] as const,
   feedPlaces: (tab: FeedTab, region?: string) => [...postKeys.all, "feed-places", tab, region ?? ""] as const,
+  feedPlacesInBounds: (boundsKey: string, category: PlaceCategory | "ALL") =>
+    [...postKeys.all, "feed-places-in-bounds", boundsKey, category] as const,
   detail: (id: string) => [...postKeys.all, "detail", id] as const,
   byUser: (username: string) => [...postKeys.all, "user", username] as const,
   placesByUser: (username: string) => [...postKeys.all, "user-places", username] as const,
@@ -42,6 +46,28 @@ export const useFeed = (tab: FeedTab, region?: string) =>
 /** 피드 지도의 장소: 피드 탭과 같은 기준의 게시물에 연결된 장소 */
 export const useFeedPlaces = (tab: FeedTab, region?: string) =>
   useQuery({ queryKey: postKeys.feedPlaces(tab, region), queryFn: () => postApi.feedPlaces(tab, region) });
+const NO_FEED_PLACES: FeedPlace[] = [];
+
+/**
+ * 지도 범위 게시물 장소 (#300). bounds가 null이거나 너무 넓으면 조회하지 않고 빈 목록입니다(장소 지도 조회와 같은 범위 · 캐시 규칙).
+ * 화면을 조금 움직여도 같은 캐시를 쓰도록 범위를 양자화합니다.
+ */
+export function useFeedPlacesInBounds(bounds: LatLngBounds | null, category: PlaceCategory | "ALL" = "ALL") {
+  const allowed = !!bounds && isPlaceBoundsQueryAllowed(bounds);
+  const quantized = allowed && bounds ? quantizePlaceBounds(bounds) : null;
+  const key = quantized ? placeBoundsCacheKey(quantized) : "none";
+  const result = useQuery({
+    queryKey: postKeys.feedPlacesInBounds(key, category),
+    queryFn: ({ signal }) => postApi.feedPlacesInBounds(quantized!, category === "ALL" ? null : category, signal),
+    enabled: !!quantized,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  // 광역 · 꺼진 구간에서는 이전 동네 핀을 그대로 두지 않습니다.
+  return { ...result, data: quantized ? (result.data ?? NO_FEED_PLACES) : NO_FEED_PLACES };
+}
+
 export const usePost = (id: string) => useQuery({ queryKey: postKeys.detail(id), queryFn: () => postApi.get(id) });
 /** 프로필 게시물 탭 · 방문 기록 (무한 스크롤). 캐시 모양이 useFeed와 같아 patchPostInCache가 좋아요 · 북마크를 그대로 반영함 */
 export const useUserPosts = (username: string) =>

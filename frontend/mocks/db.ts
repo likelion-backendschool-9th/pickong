@@ -119,11 +119,22 @@ export function placeDto(p: PlaceRow) {
   };
 }
 
+/** 게시물 항목(사진 · 텍스트). items가 없는 예전 mock 게시물은 사진만 */
+const postItems = (p: PostRow): PostItemRow[] =>
+  p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
+
+/**
+ * 게시물에 올린 장소 id (항목 순서, 중복 없음). 백엔드 feed_places처럼 사진 · 텍스트 항목의 장소를 모두 셉니다.
+ * 게시물 응답 · 지역 필터 · 피드 지도 · 지도 범위 게시물 장소가 모두 이 기준을 씁니다
+ */
+export const postPlaceIds = (p: PostRow) =>
+  [...new Set(postItems(p).map((it) => it.placeId).filter((id): id is string => !!id))];
+
 export function postDto(p: PostRow) {
   const author = findUser(p.authorId)!;
   // 백엔드 FeedResponse와 같음 (#308 · #324): items는 사진 · 텍스트를 순서대로, 게시물 장소는 두 항목의 장소를 중복 없이
-  const items: PostItemRow[] = p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
-  const placeIds = [...new Set(items.map((it) => it.placeId).filter((id): id is string => !!id))];
+  const items = postItems(p);
+  const placeIds = postPlaceIds(p);
   return {
     id: p.id,
     author: userDto(author),
