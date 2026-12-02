@@ -502,7 +502,6 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 | --- | --- | --- |
 | 태그 (검색·인기·태그별 게시물/장소·내 태그 통계) | `/api/v1/tags/**`, `GET /api/v1/me/tag-stats` | `tags`, `feed_tags`, `place_tags`, `user_tag_stats` |
 | 디바이스 등록·삭제 (푸시 토큰) | `POST /api/v1/me/devices`, `DELETE /api/v1/me/devices/{deviceId}` | `user_devices` |
-| 지도 공개 범위 | `GET·PATCH /api/v1/me/map-settings` | **폐기**(#147 · #299 닫음). 대신 회원 지도의 표시 범위 세 가지(게시물 장소 + SYSTEM + 내 장소 / SYSTEM + 내 장소 / 내 장소만, ERD `map_scope`)를 정함. 아직 구현 전 |
 | 알림 전체 읽음 | `POST /api/v1/notifications/read-all` | `notifications` |
 | AI 일정 추천 | `POST /api/v1/plans/recommendations` | — |
 | 일정 자동 점검 | — | 부록 A.7 |
@@ -594,8 +593,13 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - [껍데기] 저장한 장소를 개인 지도에 핀으로 표시 (1차)
 - [껍데기] 내 지도는 일반 지도처럼 주변 장소를 함께 보여 주고, 저장한 곳만 초록 핀으로 구분 (`GET /api/places?bbox=서,남,동,북`). 저장하지 않은 장소를 누르면 바로 찜콩
   - 주변 장소가 많으면 숫자 원으로 묶음. 누르면 그 범위로 확대하고, 같은 건물처럼 확대해도 나뉘지 않으면 장소 목록을 보여 줌 (`GET /api/places?bbox=…&cluster=false`)
-  - 출처가 `SYSTEM`인 장소는 묶지 않고, 기본 줌(15) 이상일 때만 점으로 보여 줌 (`GET /api/places?bbox=…&cluster=false&system=true`). 묶음은 `SYSTEM`이 아닌 장소만 셈 (`system=false`)
-- [껍데기] 내 지도 검색: 기본은 일반 장소 검색(결과를 누르면 지도에서 보여 줌), ‘저장한 곳만 보기’를 켜면 검색은 저장 장소 안에서만 하고, 지도에도 주변 장소 · 묶음 없이 저장한 곳만 표시 (주변 장소 `GET /api/places`도 조회하지 않음)
+  - 출처가 `SYSTEM`인 장소는 줌 12~16에서 격자 묶음, 17 이상에서 낱개로 보여 줌 (`GET /api/places?bbox=…&system=true`, `cluster=false`). 표시 범위가 `ALL`일 때만
+- [완료] **지도 표시 범위 (#300):** 내 지도에 그릴 핀의 종류를 회원이 고르고 계정에 저장. 예전 ‘저장한 곳만 보기’ 스위치를 대신함 (지도 공개 범위 #147 · #299는 폐기. 그 기능은 남이 내 핀을 보는 범위였고, 이 기능은 내가 내 지도에서 볼 범위)
+  - `MINE_AND_FEED`(기본): 내 장소 + 게시물 장소 · `ALL`: 내 장소 + 게시물 장소 + `SYSTEM` 장소 · `MINE_ONLY`: 내 장소만 (검색도 저장한 장소 안에서만)
+  - 내 장소 = 찜콩한 모든 장소(직접 만든 장소 · SYSTEM 장소 · 게시물 · 링크 가져오기에서 저장한 장소). 게시물 장소 = 내가 볼 수 있는 모든 게시물(내 글 전부, 남의 전체 공개, 팔로우한 사람의 팔로워 공개. 차단 · 삭제 · 숨김 제외)에 올라간 장소. 내 장소와 겹치면 내 장소 핀으로만 그림. 출처가 `SYSTEM`이 아니고 게시물에도 없는 장소(예전 카카오 · 남의 내 장소)는 그리지 않음
+  - API: `GET /api/v1/me/map-settings` → `{ mapScope }`(저장한 적이 없으면 `MINE_AND_FEED`) · `PATCH /api/v1/me/map-settings` `{ mapScope }` → 저장한 값. 세 값 중 하나가 정확히 아니면(소문자 · 숫자 · 빠짐) 400 `INVALID_INPUT`
+  - API: `GET /api/v1/feeds/places/in-bounds?bbox=서,남,동,북&category=` → `[{ place, postIds, postCount }]`(피드 지도 `/feeds/places`와 같은 모양, 장소별로 묶고 `postIds`는 최신순, 최대 500곳). 로그인 필수. `bbox`가 없거나 틀리면 400 `INVALID_INPUT`, 한 변이 16km를 넘으면 400 `BOUNDS_TOO_LARGE`
+- [껍데기] 내 지도 검색: 기본은 일반 장소 검색(결과를 누르면 지도에서 보여 줌), 표시 범위가 ‘내 장소만’이면 검색은 저장 장소 안에서만 하고, 지도에도 게시물 · SYSTEM 장소 없이 저장한 곳만 표시 (`GET /feeds/places/in-bounds` · `GET /api/places`도 조회하지 않음)
   - 카카오 지도 연결 후에는 지도 자체의 장소 표시 · 키워드 검색을 쓰고, 저장 핀만 올립니다
 - [껍데기] 지역별 · 주제별 컬렉션 생성 (예: 성수동 숨겨진 카페, 제주도 노을 명소) (1차)
 - [껍데기] 지도 · 컬렉션 공개 범위 설정 (1차)
