@@ -1,5 +1,7 @@
+import type { PlaceCategory } from "@/entities/place";
 import { http } from "@/shared/api/http";
 import type { Visibility } from "@/shared/config/visibility";
+import type { LatLngBounds } from "@/shared/lib/geo";
 import type { CommentDto, CommentPageDto, FeedPageDto, FeedPlaceDto, PostDto } from "./dto";
 import type { CommentPage } from "../commentUtils";
 import { toComment, toFeedPlace, toPost } from "./mapper";
@@ -37,6 +39,17 @@ export const postApi = {
   },
   feedPlaces: async (tab: FeedTab, region?: string) =>
     (await http.get<FeedPlaceDto[]>("/feeds/places", { query: region ? { tab, region } : { tab } })).map(toFeedPlace),
+  /**
+   * 지도 범위 게시물 장소 (#300, 지도탭 표시 범위의 '게시물 장소'): 내가 볼 수 있는 모든 게시물에 올라간 장소 중 화면 범위 안의 것.
+   * 같은 장소는 한 번만, 그 장소가 올라간 게시물 id와 함께. 피드 지도(feedPlaces)와 같은 모양입니다.
+   */
+  feedPlacesInBounds: async (b: LatLngBounds, category: PlaceCategory | null, signal?: AbortSignal) =>
+    (
+      await http.get<FeedPlaceDto[]>("/feeds/places/in-bounds", {
+        query: { bbox: [b.west, b.south, b.east, b.north].join(","), ...(category && { category }) },
+        signal,
+      })
+    ).map(toFeedPlace),
   get: async (id: string) => toPost(await http.get<PostDto>(`/feeds/${id}`)),
   /** 프로필 게시물 탭 · 방문 기록 (커서 페이지, 무한 스크롤). 피드 목록과 같은 { items, nextCursor } 모양 */
   byUser: async (username: string, cursor?: string) => {
