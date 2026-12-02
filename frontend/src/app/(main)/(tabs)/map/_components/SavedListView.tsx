@@ -18,6 +18,10 @@ import type { SavedPlaceFilter } from "../_lib/filterSavedPlaces";
 
 type Action = "collection" | "delete" | "photo" | null;
 
+const managementButtonClass =
+  "h-12! w-full min-w-0 flex-col gap-1! px-0.5! text-[11px]! leading-none whitespace-nowrap " +
+  "disabled:bg-fill disabled:text-ink-faint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-deep sm:text-xs!";
+
 /** 저장 장소 목록: 지도와 같은 데이터. 선택 관리로 컬렉션 변경 · 방문 상태 변경 · 사진(한 곳만, #301) · 삭제 */
 export function SavedListView({
   saved,
@@ -79,7 +83,7 @@ export function SavedListView({
       ) : saved.length === 0 ? (
         <EmptyState title="조건에 맞는 장소가 없어요" description="필터를 바꾸거나 검색어를 지워 보세요." />
       ) : (
-        <ul className={managing ? "divide-y divide-line px-4 pb-40" : "divide-y divide-line px-4 pb-24"}>
+        <ul className={managing ? "divide-y divide-line px-4 pb-20" : "divide-y divide-line px-4 pb-24"}>
           {saved.map((s) => (
             <li key={s.id} className="flex items-center gap-3">
               {managing && (
@@ -110,42 +114,45 @@ export function SavedListView({
       )}
 
       {managing && (
-        <div className="fixed inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-30 mx-auto w-full max-w-[480px] border-t border-line bg-bg px-4 py-3">
-          <p className="mb-2 text-[13px] font-bold">
-            선택한 장소 {selected.length}곳
-            {selected.length > 1 && <span className="ml-1.5 text-[12px] font-normal text-ink-faint">사진은 한 곳만 골랐을 때 바꿀 수 있어요</span>}
+        <div
+          role="group"
+          aria-label="선택 장소 관리"
+          className="fixed inset-x-0 bottom-[calc(61px+env(safe-area-inset-bottom))] z-30 mx-auto w-full max-w-[480px] border-t border-line bg-bg px-3 py-2"
+        >
+          <p className="mb-1.5 flex items-center justify-between gap-2 text-[13px] leading-4 font-bold">
+            <span>선택한 장소 {selected.length}곳</span>
+            {selected.length > 1 && <span className="text-[11px] font-normal text-ink-sub">사진은 한 곳만 선택해 주세요</span>}
           </p>
-          <div className="grid grid-cols-4 gap-2">
-            <Button size="sm" variant="secondary" disabled={!selected.length} onClick={() => setAction("collection")} icon={<FolderInput size={15} />}>
+          <div className="grid grid-cols-5 gap-1.5">
+            <Button size="sm" variant="secondary" className={managementButtonClass} disabled={!selected.length}
+              onClick={() => setAction("collection")} icon={<FolderInput size={16} aria-hidden />}>
               컬렉션
             </Button>
-            <Button size="sm" variant="secondary" disabled={!selected.length} loading={update.isPending} onClick={markVisited} icon={<CheckCircle2 size={15} />}>
+            <Button size="sm" variant="secondary" className={managementButtonClass} disabled={!selected.length}
+              loading={update.isPending} onClick={markVisited} icon={<CheckCircle2 size={16} aria-hidden />}>
               방문 완료
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!photoTarget}
-              onClick={() => setAction("photo")}
-              icon={<Camera size={15} />}
-              aria-label={photoTarget ? "사진" : "사진 (한 곳만 골라 주세요)"}
-            >
+            <Button size="sm" variant="secondary" className={managementButtonClass} disabled={!photoTarget}
+              onClick={() => setAction("photo")} icon={<Camera size={16} aria-hidden />}
+              aria-label={photoTarget ? "사진" : "사진 (한 곳만 골라 주세요)"}>
               사진
             </Button>
-            <Button size="sm" variant="danger" disabled={!selected.length} onClick={() => setAction("delete")} icon={<Trash2 size={15} />}>
+            {submitPlaceId ? (
+              <ButtonLink href={routes.submitPlace(submitPlaceId)} size="sm" variant="secondary"
+                className={managementButtonClass} icon={<Flag size={16} aria-hidden />}>
+                장소 제보
+              </ButtonLink>
+            ) : (
+              <Button size="sm" variant="secondary" className={managementButtonClass} icon={<Flag size={16} aria-hidden />}
+                disabled title="제보 가능한 장소 한 곳을 선택해 주세요.">
+                장소 제보
+              </Button>
+            )}
+            <Button size="sm" variant="danger" className={managementButtonClass} disabled={!selected.length}
+              onClick={() => setAction("delete")} icon={<Trash2 size={16} aria-hidden />}>
               삭제
             </Button>
           </div>
-          {submitPlaceId ? (
-            <ButtonLink href={routes.submitPlace(submitPlaceId)} size="sm" variant="secondary" block className="mt-2" icon={<Flag size={15} />}>
-              장소 제보
-            </ButtonLink>
-          ) : (
-            <Button size="sm" variant="secondary" block className="mt-2" icon={<Flag size={15} />} disabled
-              title="제보 가능한 장소 한 곳을 선택해 주세요.">
-              장소 제보
-            </Button>
-          )}
         </div>
       )}
 
