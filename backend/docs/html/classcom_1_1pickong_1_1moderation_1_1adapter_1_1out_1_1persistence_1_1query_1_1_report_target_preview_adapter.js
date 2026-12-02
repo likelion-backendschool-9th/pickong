@@ -1,5 +1,0 @@
-var classcom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1query_1_1_report_target_preview_adapter =
-[
-    [ "ReportTargetPreviewAdapter", "classcom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1query_1_1_report_target_preview_adapter.html#a8c65cb438ab103745b4aa6342956659e", null ],
-    [ "find", "classcom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1query_1_1_report_target_preview_adapter.html#a1e2dcd982040218fb2c0f84e46a788a8", null ]
-];

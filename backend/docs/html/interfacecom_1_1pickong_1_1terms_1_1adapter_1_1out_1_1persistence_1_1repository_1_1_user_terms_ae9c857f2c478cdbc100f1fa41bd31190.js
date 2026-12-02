@@ -1,8 +1,0 @@
-var interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_ae9c857f2c478cdbc100f1fa41bd31190 =
-[
-    [ "getAgreedAt", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_ae9c857f2c478cdbc100f1fa41bd31190.html#a4547f1acc49154483347506f9809a921", null ],
-    [ "getEffectiveAt", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_ae9c857f2c478cdbc100f1fa41bd31190.html#ab818889526e2cf9eb78027cd33978ae1", null ],
-    [ "getTitle", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_ae9c857f2c478cdbc100f1fa41bd31190.html#aabc5add2b6b5299a62de32a62f885161", null ],
-    [ "getType", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_ae9c857f2c478cdbc100f1fa41bd31190.html#afd4b493368137e2c0073b9618593b0c0", null ],
-    [ "getVersion", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_ae9c857f2c478cdbc100f1fa41bd31190.html#a3a97910a85ad2c29ba05d398f5e636e0", null ]
-];

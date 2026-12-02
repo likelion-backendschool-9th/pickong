@@ -1,4 +1,0 @@
-var interfacecom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_report_jpa_repository =
-[
-    [ "findByStatusOrderByCreatedAtDescIdDesc", "interfacecom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_report_jpa_repository.html#a79dfa7235f678e6f1bf7598d4419eac7", null ]
-];

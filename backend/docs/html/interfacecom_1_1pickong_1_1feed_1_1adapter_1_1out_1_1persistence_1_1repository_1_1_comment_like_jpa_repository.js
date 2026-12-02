@@ -1,5 +1,0 @@
-var interfacecom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_comment_like_jpa_repository =
-[
-    [ "deleteByCommentIdAndUserId", "interfacecom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_comment_like_jpa_repository.html#a89cdd5cf0cfb6042e0be06bac1e75ab6", null ],
-    [ "existsByCommentIdAndUserId", "interfacecom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_comment_like_jpa_repository.html#a97bafc0090c50a31c673d608d0004c83", null ]
-];

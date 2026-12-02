@@ -1,4 +1,0 @@
-var classcom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1entity_1_1_report_jpa_entity =
-[
-    [ "applyDismissal", "classcom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1entity_1_1_report_jpa_entity.html#a52fd850c82858168cb9141198d028a0e", null ]
-];

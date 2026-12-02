@@ -1,5 +1,0 @@
-var interfacecom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_feed_place_jpa_repository =
-[
-    [ "deleteAllByFeedId", "interfacecom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_feed_place_jpa_repository.html#a7ee6d15b04663ee05d133c229082a9f9", null ],
-    [ "findAllByFeedIdIn", "interfacecom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_feed_place_jpa_repository.html#a1c6e184e5560d7fcba7370dc5aaca762", null ]
-];

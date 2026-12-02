@@ -1,4 +1,0 @@
-var classcom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1entity_1_1_feed_photo_jpa_entity =
-[
-    [ "toDomain", "classcom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1entity_1_1_feed_photo_jpa_entity.html#ab640aa5bc3a52ccae1e38c592b8f78b8", null ]
-];

@@ -1,4 +1,0 @@
-var _social_account_persistence_adapter_8java =
-[
-    [ "com.pickong.auth.adapter.out.persistence.SocialAccountPersistenceAdapter", "classcom_1_1pickong_1_1auth_1_1adapter_1_1out_1_1persistence_1_1_social_account_persistence_adapter.html", "classcom_1_1pickong_1_1auth_1_1adapter_1_1out_1_1persistence_1_1_social_account_persistence_adapter" ]
-];

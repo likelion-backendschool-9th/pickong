@@ -1,5 +1,0 @@
-var _user_terms_agreement_jpa_repository_8java =
-[
-    [ "com.pickong.terms.adapter.out.persistence.repository.UserTermsAgreementJpaRepository", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_agreement_jpa_repository.html", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_agreement_jpa_repository" ],
-    [ "com.pickong.terms.adapter.out.persistence.repository.UserTermsAgreementJpaRepository.ActiveAgreementRow", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_ae9c857f2c478cdbc100f1fa41bd31190.html", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_user_terms_ae9c857f2c478cdbc100f1fa41bd31190" ]
-];

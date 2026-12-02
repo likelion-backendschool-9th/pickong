@@ -1,4 +1,0 @@
-var interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_terms_jpa_repository =
-[
-    [ "findEffective", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_terms_jpa_repository.html#a479dc01309c320e8fcc0fa1f7ec15751", null ]
-];

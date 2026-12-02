@@ -1,6 +1,0 @@
-var namespacecom_1_1pickong_1_1place_1_1application_1_1port_1_1out =
-[
-    [ "PlacePersistencePort", "interfacecom_1_1pickong_1_1place_1_1application_1_1port_1_1out_1_1_place_persistence_port.html", "interfacecom_1_1pickong_1_1place_1_1application_1_1port_1_1out_1_1_place_persistence_port" ],
-    [ "PlaceSubmissionPersistencePort", "interfacecom_1_1pickong_1_1place_1_1application_1_1port_1_1out_1_1_place_submission_persistence_port.html", "interfacecom_1_1pickong_1_1place_1_1application_1_1port_1_1out_1_1_place_submission_persistence_port" ],
-    [ "SubmitterLookupPort", "interfacecom_1_1pickong_1_1place_1_1application_1_1port_1_1out_1_1_submitter_lookup_port.html", "interfacecom_1_1pickong_1_1place_1_1application_1_1port_1_1out_1_1_submitter_lookup_port" ]
-];

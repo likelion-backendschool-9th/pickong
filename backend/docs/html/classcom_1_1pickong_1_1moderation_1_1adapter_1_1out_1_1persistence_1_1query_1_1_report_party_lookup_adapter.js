@@ -1,5 +1,0 @@
-var classcom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1query_1_1_report_party_lookup_adapter =
-[
-    [ "ReportPartyLookupAdapter", "classcom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1query_1_1_report_party_lookup_adapter.html#adf552ac4b5bcdc9366a980e96aee5b30", null ],
-    [ "findByUserIds", "classcom_1_1pickong_1_1moderation_1_1adapter_1_1out_1_1persistence_1_1query_1_1_report_party_lookup_adapter.html#aa86606673fba583feb806f0397be54d9", null ]
-];
