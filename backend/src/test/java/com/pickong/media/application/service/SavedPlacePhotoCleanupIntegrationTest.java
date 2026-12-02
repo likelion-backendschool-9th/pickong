@@ -28,7 +28,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 저장 장소 사진 정리 (#307)를 실제 DB(saved_place_photos · media_files 제약)와 가짜 R2로 확인합니다.
+ * 저장 장소 사진 정리 (#307)를 실제 DB(saved_place_photos · media_files 제약)와 가짜 저장소로 확인합니다.
  * 정리 대상은 "SAVED_PLACE · 어느 저장 장소에도 안 붙음 · 만든 지 24시간 지남"이고, 다른 용도의 사진은 건드리지 않습니다.
  */
 @SpringBootTest
@@ -65,7 +65,7 @@ class SavedPlacePhotoCleanupIntegrationTest {
     }
 
     @Test
-    @DisplayName("24시간 지난 연결 없는 저장 장소 사진은 업로드 상태와 관계없이 기록과 R2 파일을 지움")
+    @DisplayName("24시간 지난 연결 없는 저장 장소 사진은 업로드 상태와 관계없이 기록과 저장소 파일을 지움")
     void deletesOldOrphans() {
         long uploaded = media(MediaPurpose.SAVED_PLACE, "UPLOADED", hoursAgo(25));
         long pending = media(MediaPurpose.SAVED_PLACE, "PENDING", hoursAgo(48));
@@ -110,7 +110,7 @@ class SavedPlacePhotoCleanupIntegrationTest {
     }
 
     @Test
-    @DisplayName("R2 파일 삭제가 실패하면 기록을 남겨 두고, 다음 실행에서 다시 시도해 지움")
+    @DisplayName("저장소 파일 삭제가 실패하면 기록을 남겨 두고, 다음 실행에서 다시 시도해 지움")
     void retriesAfterStorageFailure() {
         long photo = media(MediaPurpose.SAVED_PLACE, "UPLOADED", hoursAgo(72));
         storage.failDelete = true;
@@ -183,7 +183,7 @@ class SavedPlacePhotoCleanupIntegrationTest {
         }
     }
 
-    /** R2 대신 지운 파일 이름만 기록. failDelete면 삭제가 실패함 */
+    /** 저장소 대신 지운 파일 이름만 기록. failDelete면 삭제가 실패함 */
     static class RecordingStorage implements ObjectStoragePort {
         final List<String> deletedKeys = new CopyOnWriteArrayList<>();
         volatile boolean failDelete;
@@ -211,7 +211,7 @@ class SavedPlacePhotoCleanupIntegrationTest {
         @Override
         public void deleteObject(MediaPurpose purpose, String key) {
             if (failDelete) {
-                throw new IllegalStateException("R2 연결 실패 흉내");
+                throw new IllegalStateException("저장소 연결 실패 흉내");
             }
             deletedKeys.add(key);
         }

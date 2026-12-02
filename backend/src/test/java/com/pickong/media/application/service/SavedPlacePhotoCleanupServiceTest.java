@@ -80,7 +80,7 @@ class SavedPlacePhotoCleanupServiceTest {
     @DisplayName("한 장이 실패해도 나머지는 계속하고, 실패 · 건너뜀을 따로 셈. 실패한 사진을 같은 실행에서 다시 고르지 않음")
     void continuesAfterFailure() {
         FakeOrphans orphans = new FakeOrphans(List.of(1L, 2L, 3L));
-        given(deleter.deleteIfOrphan(1L)).willThrow(new IllegalStateException("R2 실패 흉내"));
+        given(deleter.deleteIfOrphan(1L)).willThrow(new IllegalStateException("저장소 실패 흉내"));
         given(deleter.deleteIfOrphan(2L)).willReturn(false);
         given(deleter.deleteIfOrphan(3L)).willReturn(true);
 
