@@ -10,111 +10,131 @@ export interface DraftPhoto {
 }
 
 /**
- * 게시물에 넣은 장소 하나 (#308): 장소 + 그 장소에서 고른 사진 + 한마디
- * 장소 하나를 저장할 때마다 하나씩 생김. 이 순서가 게시물의 장소 순서
+ * 게시물 항목 하나 (#308). 게시물은 사진 · 포스트잇을 이 순서대로 나열함
+ * 장소는 항목마다 0~1개 붙이는 속성이고, 장소가 같아도 묶지 않음
  */
-export interface DraftStop {
-  key: string;
-  /** 장소. 장소 없이 사진 · 글만 올릴 때는 null */
-  place: Place | null;
-  /** 이 장소에서 고른 사진 (고른 순서). 없으면 피드에서 본문이 메모지로 보임 */
-  photos: DraftPhoto[];
-  /** 이 장소 본문. [장소마다 본문 다르게]를 켰을 때만 씀 */
-  note: string;
-}
+export type DraftItem =
+  | { kind: "photo"; key: string; photo: DraftPhoto; place: Place | null; caption: string }
+  | { kind: "note"; key: string; place: Place | null; text: string };
 
-/** 백엔드에 보낼 장소 하나 (CreateFeedRequest.sections[]) */
-export interface DraftSectionInput {
-  placeId: string | null;
-  content: string | null;
-  mediaFileIds: number[];
-}
+/** 백엔드에 보낼 항목 하나 (CreateFeedRequest.items[]) */
+export type DraftItemInput =
+  | { type: "PHOTO"; mediaFileId: number; placeId: string | null; caption: string | null }
+  | { type: "NOTE"; placeId: string | null; text: string };
 
-// 사진 key 번호. 모듈에 하나만 둬서 장소 화면을 다시 열어도 번호가 겹치지 않음
-let photoSeq = 0;
-
-/**
- * 새 사진 key. 업로드 기억(key → mediaId)과 React key로 쓰므로 작성 중 모든 사진에서 달라야 함
- * 화면마다 번호를 새로 세면 장소를 고칠 때 이미 있는 사진과 key가 겹쳐 다른 사진의 mediaId를 다시 씀
- */
-export function newPhotoKey(): string {
-  photoSeq += 1;
-  return `photo-${photoSeq}`;
-}
-
-/** 게시물 전체 사진 · 장소 수 상한 (백엔드 Feed.MAX_PHOTOS · MAX_SECTIONS) */
+/** 사진 10장 · 포스트잇 10개 따로 셈, 사진 본문 · 포스트잇 500자 (백엔드 Feed.MAX_PHOTOS · MAX_NOTES · MAX_ITEM_TEXT) */
 export const MAX_PHOTOS = 10;
-export const MAX_PLACES = 10;
+export const MAX_NOTES = 10;
+export const MAX_ITEM_TEXT = 500;
 
-/** 모든 장소의 사진 (장소 순서 → 고른 순서). 업로드는 이 순서로 함 */
-export function allPhotos(stops: DraftStop[]): DraftPhoto[] {
-  return stops.flatMap((s) => s.photos);
+// 항목 key 번호. 모듈에 하나만 둬서 화면을 다시 열어도 겹치지 않음 (업로드 기억 · React key로 씀)
+let seq = 0;
+export function newKey(prefix: string): string {
+  seq += 1;
+  return `${prefix}-${seq}`;
+}
+
+export function photoItem(photo: DraftPhoto): DraftItem {
+  return { kind: "photo", key: photo.key, photo, place: null, caption: "" };
+}
+
+export function noteItem(): DraftItem {
+  return { kind: "note", key: newKey("note"), place: null, text: "" };
+}
+
+export function photosOf(items: DraftItem[]): DraftPhoto[] {
+  return items.flatMap((i) => (i.kind === "photo" ? [i.photo] : []));
+}
+
+export function countOf(items: DraftItem[], kind: DraftItem["kind"]): number {
+  return items.filter((i) => i.kind === kind).length;
 }
 
 /**
- * 이 장소에서 더 고를 수 있는 사진 수 (게시물 전체 10장)
- * exceptKey: 지금 고치고 있는 장소. 그 장소의 사진은 빼고 셈 (고치는 중에는 그 장소 사진을 새로 고르므로)
+ * 사진 선택 결과를 항목에 반영: 고른 사진은 남기고(장소 · 본문 그대로), 빠진 사진은 지우고, 새 사진은 끝에 붙임
+ * 포스트잇은 그대로 둠
  */
-export function photosLeft(stops: DraftStop[], exceptKey: string | null): number {
-  const used = stops.filter((s) => s.key !== exceptKey).reduce((sum, s) => sum + s.photos.length, 0);
-  return Math.max(0, MAX_PHOTOS - used);
+export function syncPhotos(items: DraftItem[], photos: DraftPhoto[]): DraftItem[] {
+  const keep = new Set(photos.map((p) => p.key));
+  const kept = items.filter((i) => i.kind === "note" || keep.has(i.key));
+  const existing = new Set(kept.map((i) => i.key));
+  return [...kept, ...photos.filter((p) => !existing.has(p.key)).map(photoItem)];
 }
 
-/** 장소 하나를 저장: 같은 key가 있으면 그 자리를 바꾸고, 없으면 끝에 붙임 */
-export function saveStop(stops: DraftStop[], stop: DraftStop): DraftStop[] {
-  return stops.some((s) => s.key === stop.key) ? stops.map((s) => (s.key === stop.key ? stop : s)) : [...stops, stop];
+export function updateItem(
+  items: DraftItem[],
+  key: string,
+  patch: Partial<{ place: Place | null; caption: string; text: string }>,
+): DraftItem[] {
+  return items.map((i) => (i.key === key ? ({ ...i, ...patch } as DraftItem) : i));
 }
 
-export function removeStop(stops: DraftStop[], key: string): DraftStop[] {
-  return stops.filter((s) => s.key !== key);
+export function removeItem(items: DraftItem[], key: string): DraftItem[] {
+  return items.filter((i) => i.key !== key);
 }
 
-/** 장소 순서 바꾸기. 범위를 벗어나면 그대로 */
-export function moveStop(stops: DraftStop[], from: number, to: number): DraftStop[] {
-  if (to < 0 || to >= stops.length) return stops;
-  const next = stops.slice();
+/** 순서 바꾸기. 범위를 벗어나면 그대로 */
+export function moveItem(items: DraftItem[], from: number, to: number): DraftItem[] {
+  if (to < 0 || to >= items.length) return items;
+  const next = items.slice();
   const [item] = next.splice(from, 1);
   next.splice(to, 0, item);
   return next;
 }
 
+/** [이전 장소 가져오기]: 바로 앞 항목(사진 · 포스트잇)부터 거꾸로 봐서 처음 나온 장소. 없으면 null */
+export function previousPlace(items: DraftItem[], index: number): Place | null {
+  for (let i = index - 1; i >= 0; i--) {
+    const place = items[i].place;
+    if (place) return place;
+  }
+  return null;
+}
+
+/** [이전 사진 본문 가져오기]: 앞쪽 사진 중 가장 가까운, 본문이 있는 사진의 본문. 글자만 복사함(원본과 연결하지 않음) */
+export function previousCaption(items: DraftItem[], index: number): string | null {
+  for (let i = index - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item.kind === "photo" && item.caption.trim()) return item.caption;
+  }
+  return null;
+}
+
 /**
- * 게시할 때 보낼 장소 목록 (#308). 장소 하나 = sections 하나
- * 장소 본문은 [장소마다 본문 다르게](split)를 켰을 때만 보냄. 끄면 null (게시물 본문 하나를 씀, 백엔드 규칙과 같음)
+ * 게시 전 확인 (백엔드 규칙과 같음). 문제없으면 null
+ * 1. 포스트잇 글 필수 → 2. 사진 본문 · 포스트잇 500자
+ * → 3. 본문: 나누기를 끄면 게시물 본문 필수, 켜면 게시물 본문 · 사진 본문 · 포스트잇 중 글이 하나는 있어야 함
+ */
+export function publishError(content: string, split: boolean, items: DraftItem[]): string | null {
+  if (items.some((i) => i.kind === "note" && !i.text.trim())) return "포스트잇 내용을 써 주세요.";
+  if (items.some((i) => [...(i.kind === "note" ? i.text : split ? i.caption : "")].length > MAX_ITEM_TEXT)) {
+    return `사진 본문과 포스트잇은 ${MAX_ITEM_TEXT}자까지 쓸 수 있어요.`;
+  }
+  if (!split) return content.trim() ? null : "본문을 입력해 주세요.";
+  const anyText = content.trim() || items.some((i) => (i.kind === "note" ? i.text : i.caption).trim());
+  return anyText ? null : "본문이나 사진 본문, 포스트잇 중 하나는 써 주세요.";
+}
+
+/**
+ * 게시할 때 보낼 항목 (#308). 사진 본문은 본문 나누기를 켰을 때만 보내고(끄면 null, 백엔드가 거절하므로), 빈 본문도 null
  *
  * @param mediaIds 사진 key → 올린 사진 id
  */
-export function toSections(stops: DraftStop[], mediaIds: Map<string, number>, split: boolean): DraftSectionInput[] {
-  return stops.map((s) => ({
-    placeId: s.place?.id ?? null,
-    content: split ? s.note.trim() : null,
-    mediaFileIds: s.photos.map((p) => mediaIds.get(p.key) as number),
-  }));
+export function toItemInputs(items: DraftItem[], mediaIds: Map<string, number>, split: boolean): DraftItemInput[] {
+  return items.map((i) =>
+    i.kind === "photo"
+      ? {
+          type: "PHOTO",
+          mediaFileId: mediaIds.get(i.key) as number,
+          placeId: i.place?.id ?? null,
+          caption: split ? i.caption.trim() || null : null,
+        }
+      : { type: "NOTE", placeId: i.place?.id ?? null, text: i.text.trim() },
+  );
 }
 
-/** [장소마다 본문 다르게]를 켰을 때 확인: 모든 장소에 본문이 있어야 함 (백엔드 FEED_SECTION_CONTENT_REQUIRED). 문제없으면 null */
-export function splitContentError(stops: DraftStop[]): string | null {
-  return stops.every((s) => s.note.trim()) ? null : "장소마다 본문을 써 주세요.";
-}
-
-/** [장소마다 본문 다르게]를 끌 때 [합치기]: 장소 본문을 장소 순서대로 빈 줄로 이어 붙임 (빈 본문은 건너뜀) */
-export function mergeNotes(stops: DraftStop[]): string {
-  return stops.map((s) => s.note.trim()).filter(Boolean).join("\n\n");
-}
-
-/** 장소 본문이 하나라도 있는지 (끌 때 합치기 · 지우기를 물을지) */
-export function hasNotes(stops: DraftStop[]): boolean {
-  return stops.some((s) => s.note.trim());
-}
-
-/** "성수 카페 사진 2 · 안양 식당 사진 없음" — 게시글 작성 화면의 장소 요약 */
-export function summarizeStops(stops: DraftStop[]): string {
-  return stops
-    .map((s) => `${s.place?.name ?? "장소 없음"} ${s.photos.length ? `사진 ${s.photos.length}` : "사진 없음"}`)
-    .join(" · ");
-}
-
-/** 본문 확인. 백엔드 CreateFeedRequest가 게시물 본문을 요구해서 비면 게시할 수 없음. 문제없으면 null */
-export function contentError(content: string): string | null {
-  return content.trim() ? null : "본문을 입력해 주세요.";
+/** "사진 3 · 포스트잇 1 · 장소 2곳" — 본문 화면의 항목 요약 */
+export function summarizeItems(items: DraftItem[]): string {
+  const places = new Set(items.flatMap((i) => (i.place ? [i.place.id] : []))).size;
+  return [`사진 ${countOf(items, "photo")}`, `포스트잇 ${countOf(items, "note")}`, `장소 ${places}곳`].join(" · ");
 }

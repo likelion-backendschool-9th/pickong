@@ -1,0 +1,209 @@
+"use client";
+
+import { ChevronDown, ChevronUp, Copy, ImagePlus, MapPin, StickyNote, Trash2, X } from "lucide-react";
+import { useState } from "react";
+import type { Place } from "@/entities/place";
+import { cn } from "@/shared/lib/cn";
+import { Button } from "@/shared/ui/Button";
+import { Photo } from "@/shared/ui/display";
+import { Textarea } from "@/shared/ui/form";
+import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
+import {
+  countOf,
+  MAX_ITEM_TEXT,
+  MAX_NOTES,
+  previousCaption,
+  previousPlace,
+  type DraftItem,
+} from "../_lib/draft";
+import { PlacePickerSheet } from "./PlacePickerSheet";
+
+/**
+ * 항목 편집 (#308): 사진 · 포스트잇을 순서대로 보여 주고, 항목마다 장소(0~1개)와 글을 붙임
+ * - 사진: 장소 + 사진 본문(본문 나누기를 켰을 때만, 비어도 됨)
+ * - 포스트잇: 사진 자리에 보이는 글(필수) + 장소. 본문 나누기와 상관없이 씀
+ * - 같은 장소 · 본문을 반복해 쓰는 불편은 [이전 장소] · [이전 본문]으로 앞 항목 값을 글자만 복사해 해결 (원본과 연결하지 않음)
+ */
+export function ItemsStep({
+  items,
+  split,
+  recent,
+  onSplit,
+  onChange,
+  onMove,
+  onRemove,
+  onAddNote,
+  onAddPhotos,
+  onBack,
+  onNext,
+}: {
+  items: DraftItem[];
+  /** 본문 나누기: 켜면 사진마다 사진 본문을 씀 */
+  split: boolean;
+  recent: (exceptKey: string) => { place: Place; note: string }[];
+  onSplit: (on: boolean) => void;
+  onChange: (key: string, patch: Partial<{ place: Place | null; caption: string; text: string }>) => void;
+  onMove: (from: number, to: number) => void;
+  onRemove: (key: string) => void;
+  onAddNote: () => void;
+  onAddPhotos: () => void;
+  onBack: () => void;
+  onNext: () => void;
+}) {
+  // 장소를 고르는 항목 key (시트가 열린 동안)
+  const [picking, setPicking] = useState<string | null>(null);
+  const photoCount = countOf(items, "photo");
+  const noteCount = countOf(items, "note");
+
+  return (
+    <Screen>
+      <TopBar title="사진 · 장소 정리" onBack={onBack} />
+      <div className="px-5 pt-1">
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-card bg-soft px-4 py-3">
+          <input type="checkbox" checked={split} onChange={(e) => onSplit(e.target.checked)} className="mt-0.5 size-4 accent-primary-deep" />
+          <span>
+            <span className="block text-[14px] font-bold">사진마다 본문 쓰기 (본문 나누기)</span>
+            <span className="block text-[12px] text-ink-sub">
+              {split ? "사진마다 본문을 따로 쓸 수 있어요. 비워 둬도 돼요." : "지금은 게시물 본문 하나만 써요."}
+            </span>
+          </span>
+        </label>
+      </div>
+
+      {items.length === 0 ? (
+        <p className="px-5 pt-8 text-center text-[13px] text-ink-sub">
+          아직 사진이나 포스트잇이 없어요.
+          <br />
+          글만 올려도 되고, 아래에서 추가할 수도 있어요.
+        </p>
+      ) : (
+        <ol className="space-y-3 px-5 pt-4">
+          {items.map((item, i) => {
+            const prevPlace = previousPlace(items, i);
+            const prevCaption = item.kind === "photo" ? previousCaption(items, i) : null;
+            return (
+              <li key={item.key} className="rounded-card border border-line p-3">
+                <div className="flex gap-3">
+                  {/* 사진 또는 포스트잇 미리보기 */}
+                  {item.kind === "photo" ? (
+                    <div className="relative size-20 shrink-0 overflow-hidden rounded-lg bg-fill">
+                      <Photo src={item.photo.url} alt={`${i + 1}번째 항목 사진`} sizes="80px" />
+                    </div>
+                  ) : (
+                    <div className="flex size-20 shrink-0 items-center justify-center rounded-lg bg-warning-soft">
+                      <StickyNote size={24} className="text-warning" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[12px] font-bold text-ink-sub">
+                        {i + 1}. {item.kind === "photo" ? "사진" : "포스트잇"}
+                      </span>
+                      <div className="flex">
+                        <button type="button" aria-label="위로" disabled={i === 0} onClick={() => onMove(i, i - 1)} className="flex size-8 items-center justify-center text-ink-faint disabled:opacity-30">
+                          <ChevronUp size={18} />
+                        </button>
+                        <button type="button" aria-label="아래로" disabled={i === items.length - 1} onClick={() => onMove(i, i + 1)} className="flex size-8 items-center justify-center text-ink-faint disabled:opacity-30">
+                          <ChevronDown size={18} />
+                        </button>
+                        <button type="button" aria-label="빼기" onClick={() => onRemove(item.key)} className="flex size-8 items-center justify-center text-ink-faint">
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 장소 (0~1개) */}
+                    {item.place ? (
+                      <div className="mt-1 flex items-center gap-1 rounded-lg bg-soft px-2 py-1.5">
+                        <MapPin size={14} className="shrink-0 text-primary-deep" />
+                        <button type="button" onClick={() => setPicking(item.key)} className="min-w-0 flex-1 truncate text-left text-[13px] font-bold">
+                          {item.place.name}
+                        </button>
+                        <button type="button" aria-label="장소 빼기" onClick={() => onChange(item.key, { place: null })} className="flex size-7 items-center justify-center text-ink-faint">
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        <button type="button" onClick={() => setPicking(item.key)} className="flex h-8 items-center gap-1 rounded-full border border-line px-3 text-[12px] font-bold text-primary-deep">
+                          <MapPin size={13} /> 장소 고르기
+                        </button>
+                        {prevPlace && (
+                          <button type="button" onClick={() => onChange(item.key, { place: prevPlace })} className="flex h-8 max-w-full items-center gap-1 rounded-full bg-fill px-3 text-[12px] text-ink-sub">
+                            <Copy size={12} /> <span className="truncate">이전 장소: {prevPlace.name}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 글: 포스트잇은 항상(필수), 사진은 본문 나누기를 켰을 때만 */}
+                {item.kind === "note" && (
+                  <Textarea
+                    aria-label={`${i + 1}번째 포스트잇 내용`}
+                    value={item.text}
+                    onChange={(e) => onChange(item.key, { text: e.target.value })}
+                    placeholder="사진 대신 보일 글을 써 주세요. (필수)"
+                    className="mt-2 min-h-20 bg-warning-soft/40"
+                    maxLength={MAX_ITEM_TEXT}
+                  />
+                )}
+                {item.kind === "photo" && split && (
+                  <div className="mt-2">
+                    <Textarea
+                      aria-label={`${i + 1}번째 사진 본문`}
+                      value={item.caption}
+                      onChange={(e) => onChange(item.key, { caption: e.target.value })}
+                      placeholder="이 사진 본문 (선택)"
+                      className="min-h-16"
+                      maxLength={MAX_ITEM_TEXT}
+                    />
+                    {prevCaption && (
+                      <button
+                        type="button"
+                        onClick={() => onChange(item.key, { caption: prevCaption })}
+                        className="mt-1 flex h-8 items-center gap-1 text-[12px] font-bold text-primary-deep"
+                      >
+                        <Copy size={12} /> 이전 사진 본문 가져오기
+                      </button>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      <div className="grid grid-cols-2 gap-2 px-5 pt-4 pb-4">
+        <Button variant="outline" size="md" icon={<ImagePlus size={16} />} onClick={onAddPhotos}>
+          사진 추가·변경
+        </Button>
+        <Button variant="outline" size="md" icon={<StickyNote size={16} />} disabled={noteCount >= MAX_NOTES} onClick={onAddNote}>
+          포스트잇 추가
+        </Button>
+        <p className={cn("col-span-2 text-[12px] text-ink-faint")}>
+          사진 {photoCount}/10장 · 포스트잇 {noteCount}/{MAX_NOTES}개. 포스트잇은 사진 대신 글이 보이는 칸이에요.
+        </p>
+      </div>
+
+      <BottomCta>
+        <Button block onClick={onNext}>
+          다음 · 게시물 본문
+        </Button>
+      </BottomCta>
+
+      <PlacePickerSheet
+        open={picking !== null}
+        title={picking ? `${items.findIndex((i) => i.key === picking) + 1}번째 항목 장소` : "장소"}
+        recent={picking ? recent(picking) : []}
+        onSelect={(place) => {
+          if (picking) onChange(picking, { place });
+          setPicking(null);
+        }}
+        onClose={() => setPicking(null)}
+      />
+    </Screen>
+  );
+}

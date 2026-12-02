@@ -1,21 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, errorMessage } from "@/shared/api/errors";
-import { contentError } from "./draft";
 import { publishError, shouldReuploadAfter } from "./publishError";
-
-describe("contentError", () => {
-  it("공백만 있는 본문은 백엔드(@NotBlank)처럼 거절한다", () => {
-    expect(contentError("")).toBe("본문을 입력해 주세요.");
-    expect(contentError("   \n ")).toBe("본문을 입력해 주세요.");
-    expect(contentError("오늘 다녀온 곳")).toBeNull();
-  });
-});
 
 describe("shouldReuploadAfter", () => {
   it("사진 · 사진 연결 오류면 이미 올린 사진을 버리고 새로 올린다", () => {
     expect(shouldReuploadAfter(new ApiError(404, "MEDIA_NOT_FOUND", ""))).toBe(true);
     expect(shouldReuploadAfter(new ApiError(409, "FEED_PHOTO_IN_USE", ""))).toBe(true);
     expect(shouldReuploadAfter(new ApiError(400, "FEED_PHOTO_DUPLICATED", ""))).toBe(true);
+  });
+
+  it("사진 수 · 사진 본문 오류는 사진 파일 문제가 아니라 올린 사진을 그대로 씀 (#308)", () => {
+    expect(shouldReuploadAfter(new ApiError(400, "FEED_PHOTO_LIMIT_EXCEEDED", ""))).toBe(false);
+    expect(shouldReuploadAfter(new ApiError(400, "FEED_PHOTO_CAPTION_NOT_ALLOWED", ""))).toBe(false);
   });
 
   it("네트워크 · 본문 오류면 올린 사진을 그대로 다시 쓴다", () => {
