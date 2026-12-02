@@ -18,7 +18,8 @@ export interface PostDto {
   author: PostAuthorDto;
   photos: { url: string; placeId: string | null }[];
   places: PlaceDto[];
-  content: string;
+  /** 게시물 본문. 본문 나누기를 켜고 비워 두면 null (#308) */
+  content: string | null;
   visibility: Visibility;
   likeCount: number;
   commentCount: number;

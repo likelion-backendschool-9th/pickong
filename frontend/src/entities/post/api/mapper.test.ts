@@ -53,6 +53,12 @@ describe("toPost (백엔드 FeedResponse)", () => {
   });
 });
 
+describe("toPost 본문", () => {
+  it("본문 나누기를 켜고 비워 둔 게시물(content null)은 빈 문자열로 둔다 (#308, 카드가 첫 줄을 잘라 씀)", () => {
+    expect(toPost({ ...backendPost, content: null } as Parameters<typeof toPost>[0]).content).toBe("");
+  });
+});
+
 describe("toFeedPlace (백엔드 FeedPlaceResponse, PR #211)", () => {
   it("postIds(문자열) · postCount를 옮긴다", () => {
     const dto = {

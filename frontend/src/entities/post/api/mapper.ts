@@ -15,7 +15,8 @@ export const toPost = (dto: PostDto): Post => ({
   author: toPostAuthor(dto.author),
   photos: dto.photos.map((p) => ({ url: p.url, placeId: p.placeId })),
   places: dto.places.map(toPlace),
-  content: dto.content,
+  // 본문 나누기를 켜고 비워 둔 게시물은 본문이 null (#308). 화면은 첫 줄을 잘라 쓰므로 빈 문자열로 둠
+  content: dto.content ?? "",
   visibility: dto.visibility,
   likeCount: dto.likeCount,
   commentCount: dto.commentCount,
