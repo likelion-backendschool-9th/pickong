@@ -1,5 +1,6 @@
 package com.pickong.feed.adapter.out.persistence.query;
 
+import com.pickong.common.domain.BoundingBox;
 import com.pickong.feed.application.dto.FeedPlaceSummary;
 import com.pickong.feed.application.port.out.FeedPlaceQueryPort;
 import java.util.List;
@@ -83,6 +84,46 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
             LIMIT 500
             """;
 
+    /**
+     * 지도 범위 게시물 장소 (#300). 내가 볼 수 있는 모든 게시물 = 내 글 전부 + 차단 사이가 아닌 회원의 PUBLIC + 팔로우한 사람의 FOLLOWERS
+     * (추천 · 팔로잉 탭을 합친 범위, 게시물 상세의 공개 범위 규칙과 같음). 범위 조건은 place의 지도 조회(PlaceMapQueryAdapter)와 같이
+     * &&(GiST)로 거르고 &&가 float 사각형 비교라 좌표를 한 번 더 비교합니다.
+     */
+    private static final String READABLE_IN_BOUNDS_SQL = """
+            SELECT
+                p.id              AS place_id,
+                p.public_id::text AS place_public_id,
+                p.name            AS place_name,
+                p.address         AS place_address,
+                p.region          AS place_region,
+                ST_Y(p.location::geometry) AS lat,
+                ST_X(p.location::geometry) AS lng,
+                p.category        AS category,
+                p.source_type     AS source_type,
+                f.public_id::text AS feed_public_id
+            FROM feeds f
+            JOIN feed_places fp ON fp.feed_id = f.id
+            JOIN places p       ON p.id = fp.place_id
+            WHERE f.deleted_at IS NULL
+              AND f.hidden_at IS NULL
+              AND p.deleted_at IS NULL
+              AND p.location IS NOT NULL
+              AND p.location::geometry && ST_MakeEnvelope(:west, :south, :east, :north, 4326)
+              AND ST_X(p.location::geometry) BETWEEN :west AND :east
+              AND ST_Y(p.location::geometry) BETWEEN :south AND :north
+              AND (CAST(:category AS varchar) IS NULL OR p.category = :category)
+              AND (f.user_id = :viewerId
+                   OR (NOT EXISTS (
+                          SELECT 1 FROM user_blocks ub
+                          WHERE (ub.blocker_id = :viewerId AND ub.blocked_id = f.user_id)
+                             OR (ub.blocker_id = f.user_id AND ub.blocked_id = :viewerId))
+                       AND (f.visibility = 'PUBLIC'
+                            OR (f.visibility = 'FOLLOWERS'
+                                AND EXISTS (SELECT 1 FROM follows fw WHERE fw.follower_id = :viewerId AND fw.followee_id = f.user_id)))))
+            ORDER BY f.created_at DESC, f.public_id DESC
+            LIMIT :limit
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public FeedPlaceQueryAdapter(NamedParameterJdbcTemplate jdbc) {
@@ -97,6 +138,15 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
     @Override
     public List<FeedPlaceSummary> findFollowingFeedPlaces(Long userId) {
         return jdbc.query(FOLLOWING_SQL, new MapSqlParameterSource("userId", userId), rowMapper());
+    }
+
+    @Override
+    public List<FeedPlaceSummary> findReadableFeedPlacesInBounds(long viewerId, BoundingBox box, String category, int limit) {
+        MapSqlParameterSource params = new MapSqlParameterSource("viewerId", viewerId)
+                .addValue("west", box.west()).addValue("south", box.south())
+                .addValue("east", box.east()).addValue("north", box.north())
+                .addValue("category", category).addValue("limit", limit);
+        return jdbc.query(READABLE_IN_BOUNDS_SQL, params, rowMapper());
     }
 
     private RowMapper<FeedPlaceSummary> rowMapper() {
