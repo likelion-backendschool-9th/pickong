@@ -46,8 +46,7 @@ public record FeedResponse(
         }
     }
 
-    /** 사진 한 장 */
-    /** mediaFileId: 작성자 본인이 볼 때만 값 (수정할 때 남길 사진을 다시 보냄, #327), 아니면 null */
+    /** 사진 한 장. mediaFileId는 작성자 본인이 볼 때만 값 (수정할 때 남길 사진을 다시 보냄, #327), 아니면 null */
     public record Photo(String url, String placeId, String caption, Long mediaFileId) {
     }
 
