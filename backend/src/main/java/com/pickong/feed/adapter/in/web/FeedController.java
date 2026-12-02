@@ -1,9 +1,12 @@
 package com.pickong.feed.adapter.in.web;
 
 import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
+import com.pickong.feed.application.port.in.FeedCoverUseCase;
 import com.pickong.feed.application.port.in.FeedUseCase;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
 
+import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -11,7 +14,9 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,10 +55,15 @@ public class FeedController {
     // 경로의 게시물 공개 id(UUID) → 내부 id. 형식이 틀리거나 없으면 404 (#200)
     private final FeedAccessQueryUseCase feedAccessQueryUseCase;
 
-    public FeedController(FeedUseCase feedUseCase, FeedViewUseCase feedViewUseCase, FeedAccessQueryUseCase feedAccessQueryUseCase) {
+    // 대표 사진(첫 사진)의 서명 주소 (GET /feeds/{id}/cover)
+    private final FeedCoverUseCase feedCoverUseCase;
+
+    public FeedController(FeedUseCase feedUseCase, FeedViewUseCase feedViewUseCase, FeedAccessQueryUseCase feedAccessQueryUseCase,
+            FeedCoverUseCase feedCoverUseCase) {
         this.feedAccessQueryUseCase = feedAccessQueryUseCase;
         this.feedUseCase = feedUseCase;
         this.feedViewUseCase = feedViewUseCase;
+        this.feedCoverUseCase = feedCoverUseCase;
     }
 
     // ----목록 조회는 임의로 최대 50까지 허용(필요 시 @Max()에서 수정 해주세요----
@@ -67,6 +77,30 @@ public class FeedController {
                 && authentication.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_ADMIN"));
         Long viewerId = viewer == null ? null : viewer.userId();
         return FeedResponse.from(feedViewUseCase.viewOf(feedUseCase.getFeed(feedAccessQueryUseCase.idOf(feedId), viewerId, admin), viewerId));
+    }
+
+    /**
+     * 대표 사진 주소가 302로 보내는 서명 주소를 브라우저가 다시 묻지 않고 쓰는 시간.
+     * 서명 주소는 30분 단위로 맞춘 시각부터 1시간 유효라 받는 순간 최소 30분 남음 → 그보다 짧게
+     */
+    private static final Duration COVER_CACHE = Duration.ofMinutes(25);
+
+    /**
+     * GET /api/v1/feeds/{feedId}/cover — 게시물 대표 사진(첫 사진) 열기.
+     * 상세 조회와 같은 공개 범위 검사(비로그인은 전체 공개만) → 볼 수 있으면 302로 1시간 서명 주소.
+     * 바뀌지 않는 주소라 채팅의 게시물 카드 · 링크 미리보기처럼 오래 남는 곳에 씀 (게시물 응답의 photos[].url은 1시간 뒤 만료)
+     * 볼 수 없으면 404 FEED_NOT_FOUND, 사진이 없으면 404 FEED_PHOTO_NOT_FOUND
+     */
+    @GetMapping("/{feedId}/cover")
+    public ResponseEntity<Void> getCover(@PathVariable String feedId, @CurrentUser(required = false) LoginUser viewer) {
+        Long viewerId = viewer == null ? null : viewer.userId();
+        var feed = feedUseCase.getFeed(feedAccessQueryUseCase.idOf(feedId), viewerId, false);
+        String url = feedCoverUseCase.coverPhotoUrl(feed)
+                .orElseThrow(() -> new BusinessException(FeedErrorCode.FEED_PHOTO_NOT_FOUND));
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(url))
+                .cacheControl(CacheControl.maxAge(COVER_CACHE).cachePrivate())
+                .build();
     }
 
     // 피드 목록 조회. tab=recommended(추천) | tab=following(팔로잉). limit은 1~50 사이만 허용

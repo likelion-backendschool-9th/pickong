@@ -35,7 +35,7 @@ public class MediaFileJpaEntity {
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 
-    /** 사진 용도: FEED, MESSAGE, ADMIN_PLACE_IMAGE */
+    /** 사진 용도: FEED, MESSAGE, GROUP_IMAGE, ADMIN_PLACE_IMAGE */
     @Column(name = "purpose", nullable = false, length = 20)
     private String purpose;
 

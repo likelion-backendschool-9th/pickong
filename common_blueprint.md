@@ -55,7 +55,7 @@ pickong/
 | 프론트엔드 | Next.js 16 (App Router) · React · TypeScript strict · Tailwind CSS · TanStack Query | [frontend_blueprint.md](frontend_blueprint.md) 0장 |
 | 백엔드 | Spring Boot (버전 확정 필요) · Java 21 · Gradle 9.8 · 모듈러 모놀리스 + 헥사고날 | [backend_blueprint.md](backend_blueprint.md) 0장 · 8.7 |
 | DB | PostgreSQL + PostGIS (`GEOGRAPHY(Point, 4326)`, GiST 인덱스) | |
-| 파일 저장소 | Cloudflare R2 (S3 호환, Presigned URL 업로드) | |
+| 파일 저장소 | Supabase Storage (S3 호환 API, Presigned URL 업로드 · 서명 GET) | 나중에 AWS S3로 이전(설정값만 바꿈). 버킷: `public-images`(공개) · `feed-images` · `dm-images`(비공개) |
 | 실시간 | WebSocket + STOMP, 서버 간 전달은 Redis Pub/Sub | DM · 그룹 채팅. 계약은 5.9, 서버 구조는 [backend_blueprint.md](backend_blueprint.md) 5.4 |
 | 지도 · 장소 | Kakao Maps JS SDK (프론트), Kakao 로컬 API (백엔드 프록시) | REST 키는 백엔드에만 둠 |
 | 소셜 로그인 | 카카오 · Google OAuth2 (Spring Security) | 이메일 · 아이디 + 비밀번호 로그인과 일반 회원가입은 지원하지 않음 |
@@ -164,6 +164,7 @@ pickong/
 
 - 무한 스크롤 목록(피드, 댓글, 메시지, 알림, 저장 장소)은 **커서 방식**: `?cursor=&size=` → `{ "items": [...], "nextCursor": "..." | null }`
 - 메시지 목록만 끊김 복구용 `?after={메시지 id}&size=`도 받습니다. 그 id보다 새 메시지를 오래된 순으로 돌려주고, `cursor`와 함께 쓰지 않습니다. 이때 `nextCursor`는 **다음 요청의 `after` 값**(받은 것 중 가장 새 id)입니다 (5.9)
+- 메시지 목록은 `?attachment=IMAGE|PLACE`(대소문자 무시)도 받습니다. 그 첨부가 붙은 메시지만 내역과 같은 기준(1:1 참여 시각, 차단 중 숨김 등)으로 돌려주고, 장소는 지금 보여 줄 수 있는 장소(지우지 않은 공개 장소)만입니다. 대화방 메뉴의 '공유한 이미지 · 장소'에 씁니다. `cursor`와 함께 쓰고 `after`와는 쓰지 않습니다(400 `INVALID_INPUT`, 그 밖의 값도 400)
 - 관리자 화면처럼 페이지 번호가 필요한 목록만 `?page=&size=` → `{ "items", "page", "size", "totalCount" }`
 - 예외: 관리자 사용자·게시물·신고 목록과 장소 제보 목록은 화면에 페이지가 없어 배열 전체를 돌려줍니다. 페이지 UI가 생기면 이 형식으로 바꿉니다.
 
@@ -245,7 +246,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | `READ_UPDATED` | `{ "conversationId", "userId", "lastReadMessageId" }` (`userId`는 회원 공개 id) | 누군가 읽음 위치를 옮김. 프론트는 대화방의 `readPositions`를 옮겨 메시지별 안 읽은 사람 수를 줄입니다 |
 | `CONVERSATION_UPDATED` | `{ "conversationId" }` | 대화방 정보가 바뀌었는데 메시지를 받지 않는 회원에게(예: 그룹을 나간 사람의 다른 탭). 프론트는 목록 · 상세를 다시 불러옵니다 |
 
-- 그룹의 만들기 · 초대 · 나가기 · 이름 변경은 안내 메시지(`MESSAGE_CREATED`, 메시지 `type: "SYSTEM"`, `system: { event, actor, targets, title }`)로 오므로 받은 쪽은 목록 · 상세를 다시 불러오면 됩니다. 안내 메시지는 안 읽은 수에 세지 않습니다.
+- 그룹의 만들기 · 초대 · 나가기 · 이름 변경 · 사진 변경(5.15)은 안내 메시지(`MESSAGE_CREATED`, 메시지 `type: "SYSTEM"`, `system: { event, actor, targets, title }`)로 오므로 받은 쪽은 목록 · 상세를 다시 불러오면 됩니다. 안내 메시지는 안 읽은 수에 세지 않습니다.
 - 입력 중 표시 같은 이벤트는 만들 때 `type`을 추가합니다. **프론트는 모르는 `type`을 무시합니다.**
 - 메시지 순서는 `id` 순서입니다. 이벤트와 다시 불러온 목록이 겹칠 수 있으므로 `id`로 중복을 없앱니다.
 - 보낸 사람은 `senderId`(회원 공개 id `users.public_id`)로 나타냅니다. 회원 내부 id는 보내지 않습니다.
@@ -261,15 +262,15 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 ### 5.10 채팅 사진 (비공개 사진 · 서명된 주소, #230)
 
-채팅 사진은 대화방 참여자만 봐야 해서 **공개 주소가 없는 저장소**에 두고, 볼 때마다 몇 분짜리 서명된 주소(Presigned GET)로 엽니다. 피드 사진은 지금처럼 공개 저장소입니다.
+채팅 사진은 대화방 참여자만 봐야 해서 **공개 주소가 없는 저장소**에 두고, 볼 때마다 몇 분짜리 서명된 주소(Presigned GET)로 엽니다. 게시물 사진도 비공개 저장소이고(#231), 게시물 응답의 `photos[].url`은 1시간 서명 주소(30분 단위로 같은 주소)입니다. 공개 저장소에는 관리자 장소 사진만 둡니다.
 
 **올리기:** 피드와 같은 흐름에 용도만 더합니다.
 
 | 단계 | 요청 | 응답 |
 | --- | --- | --- |
-| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE`, 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
+| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
-| 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`MESSAGE`는 `url`이 null**(공개 주소 없음) |
+| 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`FEED` · `MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
 | 삭제 (게시물 사진만, #172) | `DELETE /media/{mediaId}` | 204. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진이 아님 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있음 409 `MEDIA_IN_USE` |
 
@@ -311,9 +312,9 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 `mediaId`는 `1`~`9223372036854775807` 범위의 양의 Java `Long`을 나타내는 십진 문자열입니다. 선행 0·부호·공백이 있는 문자열과 JSON 숫자는 거부합니다. JavaScript에서는 `Number`로 변환하지 않습니다. Mock은 `bigint` 카운터로 ID를 순서대로 할당해 문자열로 반환합니다. 장소의 공개 UUID 및 Mock 이미지 GET에 쓰이는 UUID는 각각 별도 식별자입니다.
 
-발급은 JPEG·PNG·WebP의 MIME을 정규화하며 크기는 1바이트~10 MiB입니다. Spring은 기본 5분의 R2 서명 URL을, Mock은 5분의 동일 출처 토큰 URL을 발급합니다. PUT은 관리자 세션 쿠키를 생략하고 발급 응답의 `Content-Type`과 `If-None-Match: *`로 원본 바이트를 보냅니다. R2는 서명에 `Content-Length`도 포함하며 브라우저가 전송 길이를 처리합니다. 조건부 저장으로 이미 저장된 객체의 덮어쓰기를 막고 중복 PUT에 412를 반환합니다. PUT 유효기간 안에 저장된 파일은 기간이 지난 뒤에도 확인할 수 있습니다.
+발급은 JPEG·PNG·WebP의 MIME을 정규화하며 크기는 1바이트~10 MiB입니다. Spring은 기본 5분의 저장소(Supabase Storage S3 API) 서명 URL을, Mock은 5분의 동일 출처 토큰 URL을 발급합니다. PUT은 관리자 세션 쿠키를 생략하고 발급 응답의 `Content-Type`과 `If-None-Match: *`로 발급 때 알린 바이트를 보냅니다. 프론트는 원본을 압축(긴 변 1440px, WebP 또는 JPEG, 1MB 목표)한 뒤 그 형식·크기로 발급받습니다(저장소 버킷 최대 1MB). Spring 서명에는 `Content-Length`도 포함하며 브라우저가 전송 길이를 처리합니다. 조건부 저장으로 이미 저장된 객체의 덮어쓰기를 막고 중복 PUT에 412를 반환합니다(AWS S3 · Mock). Supabase Storage는 이 조건을 무시해 서명 유효 시간 안의 같은 크기 · 종류 PUT을 덮어씁니다. 버킷 최대 크기를 넘는 PUT은 413입니다. PUT 유효기간 안에 저장된 파일은 기간이 지난 뒤에도 확인할 수 있습니다.
 
-발급 상태는 `PENDING`입니다. 확인 시 객체가 없으면 `PENDING`을 유지합니다. 저장된 객체가 크기·MIME·컨테이너 검사에 통과하면 `UPLOADED`로 확정하고, 일치하지 않으면 `FAILED`로 전환합니다. 성공한 확인을 반복하면 같은 미디어 정보를 반환합니다. Spring은 R2 객체 메타데이터와 필요한 범위의 바이트를 읽고, Mock은 저장된 버퍼를 검사합니다. 검증 범위는 파일의 메타데이터와 필요한 컨테이너 구조까지입니다.
+발급 상태는 `PENDING`입니다. 확인 시 객체가 없으면 `PENDING`을 유지합니다. 저장된 객체가 크기·MIME·컨테이너 검사에 통과하면 `UPLOADED`로 확정하고, 일치하지 않으면 `FAILED`로 전환합니다. 성공한 확인을 반복하면 같은 미디어 정보를 반환합니다. Spring은 저장소 객체 메타데이터와 필요한 범위의 바이트를 읽고, Mock은 저장된 버퍼를 검사합니다. 검증 범위는 파일의 메타데이터와 필요한 컨테이너 구조까지입니다.
 
 **장소 사진 연결**
 
@@ -341,9 +342,9 @@ Spring은 장소 쓰기 본문에서 `imageUrl`을 거부합니다. Mock은 구�
 | 404 · 409 | `PLACE_NOT_FOUND` · `PLACE_NOT_MANAGEABLE` | 각각 조회 범위 밖의 장소, 관리할 수 없는 비-SYSTEM 장소 |
 | 503 | `MEDIA_STORAGE_UNAVAILABLE` | Spring의 저장소 장애 또는 Mock의 ID 할당 한도 초과 |
 
-Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입니다. PUT 오류는 목적지별로 다릅니다. Mock PUT은 토큰·만료·헤더 조건 위반에 403, 중복 저장에 412를 반환하며 두 경우 모두 `MEDIA_PUT_FAILED`를 사용합니다. R2 PUT 오류는 R2가 반환합니다.
+Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입니다. PUT 오류는 목적지별로 다릅니다. Mock PUT은 토큰·만료·헤더 조건 위반에 403, 중복 저장에 412를 반환하며 두 경우 모두 `MEDIA_PUT_FAILED`를 사용합니다. 실제 저장소 PUT 오류는 저장소가 반환합니다.
 
-프론트가 응답을 거부할 때는 `MEDIA_INVALID_RESPONSE`(내부 `ApiError.status` 502)를 생성합니다. 외부 업로드 주소의 형식은 유효하지만 R2 origin 설정이 없거나 형식이 틀리면 프론트에서 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED`(내부 503)를 생성합니다.
+프론트가 응답을 거부할 때는 `MEDIA_INVALID_RESPONSE`(내부 `ApiError.status` 502)를 생성합니다. 외부 업로드 주소의 형식은 유효하지만 저장소 주소 설정(`NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT`)이 없거나 형식이 틀리면 프론트에서 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED`(내부 503)를 생성합니다.
 
 **관리자 세션**
 
@@ -430,8 +431,10 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 ```json
 { "type": "POST",
   "author": { "id": "작성자 공개 id", "username": "…", "nickname": "…", "profileImageUrl": null },
-  "post": { "id": "77", "imageUrl": "첫 사진 주소 | null", "excerpt": "본문의 첫 줄" } }
+  "post": { "id": "77", "imageUrl": "/api/v1/feeds/77/cover | null", "excerpt": "본문의 첫 줄" } }
 ```
+
+- `imageUrl`은 **바뀌지 않는 게시물 대표 사진 주소**입니다(사진이 없으면 null). `GET /feeds/{feedId}/cover`는 게시물 상세와 같은 기준으로 볼 수 있으면 첫 사진의 서명된 저장소 주소(1시간 유효)로 **302**하고 `Cache-Control: private, max-age=1500`을 붙입니다. 볼 수 없으면 상세와 같은 오류, 확인이 끝난 사진이 없으면 404 `FEED_PHOTO_NOT_FOUND`입니다. 비로그인도 전체 공개 글이면 열립니다(링크 미리보기에도 쓸 수 있음).
 
 - **볼 수 있는지는 게시물 상세와 같은 기준**입니다. 지우지 않았고, 작성자 본인이거나, 작성자와 차단 사이가 아니고 숨김이 아니면서 전체 공개이거나 팔로워 공개이고 작성자를 팔로우하는 경우입니다.
 - `excerpt`는 본문의 **첫 줄을 100자까지** 자른 값입니다. 카드는 한 줄만 보여 주므로 본문 전체를 메시지마다 싣지 않습니다. 본문이 없으면 빈 문자열입니다.
@@ -515,6 +518,22 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 기획서 7장의 출시 단계 기준입니다. **[껍데기]** 표시는 지금 프론트 기본 틀 단계에서 화면과 mock 데이터로 먼저 만들 대상입니다.
 
+
+### 5.15 그룹 채팅방 대표 사진 (선택)
+
+그룹 채팅방에는 대표 사진을 **넣지 않아도 됩니다.** 없으면 화면이 참여자 얼굴(나를 뺀 두 명)을 보여 줍니다. 채팅 사진처럼 참여자만 봐야 하므로 비공개 저장소에 두고 서명된 주소로 엽니다(5.10).
+
+| 할 일 | 요청 | 응답 · 오류 |
+| --- | --- | --- |
+| 사진 올리기 | `POST /media/presigned { …, purpose: "GROUP_IMAGE" }` → 저장소 PUT → `confirm` (5.10과 같음, `url`은 null) | 5.10과 같음 |
+| 만들면서 넣기 | `POST /conversations/group { title, usernames, imageMediaId? }` (`imageMediaId`는 문자열, 선택) | 201 `ConversationDto` |
+| 바꾸기 | `PUT /conversations/{id}/image { mediaId }` (멤버 누구나) | 200 `ConversationDto`. 1:1이면 400 `NOT_A_GROUP` |
+| 빼기 | `DELETE /conversations/{id}/image` (멤버 누구나, 없으면 그대로) | 200 `ConversationDto` |
+| 보기 | `GET /conversations/{id}/image` | 참여 중이면 302 서명된 저장소 주소(메시지 사진과 같은 캐시). 사진이 없으면 404 `GROUP_IMAGE_NOT_FOUND`, 참여 중이 아니면 404 `CONVERSATION_NOT_FOUND` |
+
+- **`ConversationDto.imageUrl`:** `/api/v1/conversations/{id}/image?v={사진 id}`. 사진이 바뀌면 주소도 바뀌어 브라우저가 이전 사진을 캐시에서 쓰지 않습니다. 사진이 없거나 1:1이면 `null`입니다.
+- **사진 오류(만들기 · 바꾸기):** 내가 올린 사진이 아니거나 없음 404 `MEDIA_NOT_FOUND`, 업로드 확인 전 400 `MEDIA_NOT_UPLOADED`, 실패한 사진 409 `MEDIA_UPLOAD_FAILED`, 채팅 · 게시물용 사진 400 `MEDIA_PURPOSE_MISMATCH`.
+- **안내 메시지:** 바꾸면 `IMAGE_CHANGED`("A님이 채팅방 사진을 바꿨어요"), 빼면 `IMAGE_REMOVED`("A님이 채팅방 사진을 지웠어요"). 같은 사진을 다시 넣거나 없는데 빼면 안내가 없습니다. 만들면서 넣을 때는 `CREATED`만 남습니다.
 ### A.1 인증·프로필 (1차 MVP)
 - [껍데기] 로그인 · 회원가입 / 로그아웃: 카카오 · Google 소셜 로그인만 지원하고, 로그인과 회원가입을 한 화면(`/login`)으로 합침
   - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진 · 이름(선택, 건너뛰기) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
@@ -551,10 +570,10 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 방문: 그 사용자가 게시물에 연결한 장소를 기록(목록) ↔ 지도로 전환해서 봄 (`GET /api/users/:username/posts`, `GET /api/users/:username/places`, 내가 볼 수 있는 게시물만). 저장한 장소 전체를 다루는 ‘내 지도’와 별개
   - 일정: 곧 떠나는 하루 + 지난 일정(방문 기록). 본인만 조회. `/plans`는 내 프로필 일정 탭으로 이동
 - [껍데기] DM (1:1 메시지): 대화 목록(`/messages`, 대화 · 사람 검색) · 대화방(`/messages/[conversationId]`), 게시물 · 장소 공유 카드, 입력창 + 버튼으로 사진 · 장소 첨부, 프로필의 ‘메시지’ 버튼이나 검색으로 시작
-  - API: `GET/POST /api/conversations`, `GET /api/conversations/unread-count`(하단바 배지), `GET /api/conversations/:id`, `GET/POST /api/conversations/:id/messages` (목록 조회 시 읽음 처리). 보내기는 STOMP이고 첨부는 `{ type: "IMAGE", mediaId } | { type: "PLACE", placeId }`(5.9)
-  - **백엔드 연동 완료 (1:1, #188 · #190 · #192):** 대화방 열기 `POST /conversations/direct`, 메시지 내역 커서 페이지(`{ items, nextCursor }`), 읽음 `PATCH /conversations/{id}/read`(조회만으로는 읽지 않음), 보내기 · 새 메시지 · 읽음은 STOMP(5.9). 폴링은 없앴고, mock도 같은 계약 · 최소 STOMP로 동작합니다. 경로 · 형식은 [backend_blueprint.md](backend_blueprint.md) 3장 conversation
-  - 그룹 채팅 백엔드(#201): 방장 없음, 멤버 누구나 이름 변경 · 초대, 내보내기 없음, 나 포함 3~10명, 초대된 사람도 이전 대화 전부, 만들기 · 초대 · 나가기 · 이름 변경 안내 메시지. 같은 `/conversations` 자원 (backend 3장 conversation)
-  - 남은 것: 첨부 보내기(백엔드 미지원, 보내면 서버 오류 안내), 사람 검색 API(대화 상대 검색은 아직 mock), 그룹 채팅 프론트는 #202에서 연결 (DM 목록에 그룹 통합, 같은 대화방 화면, 아이디로 초대)
+  - API (`/api/v1` 아래): `GET /conversations`, `GET /conversations/unread-count`(하단바 배지), 열기 `POST /conversations/direct` · `POST /conversations/group`, `GET /conversations/{id}`, 메시지 내역 커서 페이지 `GET /conversations/{id}/messages`(`{ items, nextCursor }`, 공유한 사진 · 장소만 `attachment=IMAGE|PLACE`), 읽음 `PATCH /conversations/{id}/read`(조회만으로는 읽지 않음). 보내기 · 새 메시지 · 읽음은 STOMP(5.9). 경로 · 형식은 [backend_blueprint.md](backend_blueprint.md) 3장 conversation
+  - **백엔드 연동 완료:** 1:1(#188 · #190 · #192), 그룹(#201 · #202), 읽음 표시(#217), 첨부 사진(5.10) · 장소(5.12) · 게시물(5.13), 차단(5.14), 그룹 대표 사진(5.15). 폴링은 없앴고, mock도 같은 계약 · 최소 STOMP로 동작합니다
+  - 그룹 채팅: 방장 없음, 멤버 누구나 이름 · 사진 변경 · 초대, 내보내기 없음, 나 포함 3~10명, 초대된 사람도 이전 대화 전부, 만들기 · 초대 · 나가기 · 이름 · 사진 변경 안내 메시지. 같은 `/conversations` 자원이고 DM 목록 · 대화방 화면을 함께 씀
+  - 남은 것: 사람 검색 API(`GET /search?type=user`, 백엔드 없음 → 대화 상대 검색은 아직 mock). 장소 첨부에서 고르는 저장한 장소(`/saved-places`) · 장소 검색(`/places/search`)도 프론트 rewrites(`BACKEND_PATHS`)에 없어 아직 mock
 - [껍데기] 팔로우 / 언팔로우, 팔로워·팔로잉 목록
 - 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 업로드 API 연결 후
   - 아이디는 14일에 한 번만 바꿀 수 있음(가입 후 첫 변경은 바로). 아직 바꿀 수 없으면 입력칸을 잠그고 `usernameChangeableAt`으로 다음 변경 가능 날짜를 보여 줌. 지금과 같은 아이디를 보내는 것은 변경으로 치지 않음

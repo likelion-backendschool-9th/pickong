@@ -7,7 +7,7 @@ public interface SavedPlacePhotoUseCase {
 
     /**
      * 업로드 확인이 끝난 저장 장소용(SAVED_PLACE) 사진을 내 저장 장소에 붙입니다.
-     * 사진 업로드는 media 모듈 흐름(POST /media/presigned → R2 PUT → POST /media/{id}/confirm)을 먼저 거칩니다.
+     * 사진 업로드는 media 모듈 흐름(POST /media/presigned → 저장소 PUT → POST /media/{id}/confirm)을 먼저 거칩니다.
      *
      * @return 붙인 사진 (서명된 주소 포함)
      * @throws com.pickong.common.error.BusinessException 404 SAVED_PLACE_NOT_FOUND (없거나 남의 저장 장소),

@@ -33,6 +33,14 @@ public interface ConversationQueryUseCase {
      */
     MessageImageLink imageUrl(long userId, long conversationId, long messageId);
 
+    /**
+     * 그룹 대표 사진의 서명된 저장소 주소. 참여 중인 사람만 받습니다.
+     *
+     * @throws com.pickong.common.error.BusinessException 404 CONVERSATION_NOT_FOUND — 없거나 참여 중이 아님,
+     *         404 GROUP_IMAGE_NOT_FOUND — 사진이 없음(1:1 포함)
+     */
+    MessageImageLink groupImageUrl(long userId, long conversationId);
+
     /** 참여 중인 모든 대화방에서 내가 읽지 않은, 다른 사람이 보낸 글 수 (하단바 배지, 안내 메시지는 세지 않음) */
     long unreadCount(long userId);
 }

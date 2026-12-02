@@ -35,7 +35,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 저장 장소 사진 등록(#292) · 삭제(#293)와 저장 장소 응답의 photo를 실제 보안 필터 · SQL · V43 제약으로 확인합니다.
+ * 저장 장소 사진 등록(#292) · 삭제(#293)와 저장 장소 응답의 photo를 실제 보안 필터 · SQL · V48 제약으로 확인합니다.
  * 커밋 뒤 저장소 파일 삭제와 동시 요청은 트랜잭션 없이 돌아야 해서 SavedPlacePhotoCommitIntegrationTest에 있습니다.
  * PostGIS 컨테이너가 필요합니다.
  */
@@ -277,7 +277,7 @@ class SavedPlacePhotoIntegrationTest {
     // 제약 위반 뒤에는 같은 트랜잭션의 다음 문장이 모두 거부되므로(PostgreSQL) 제약마다 테스트를 나눕니다.
 
     @Test
-    @DisplayName("DB(V43): 사진 한 장은 저장 장소 하나에만 (UNIQUE media_id)")
+    @DisplayName("DB(V48): 사진 한 장은 저장 장소 하나에만 (UNIQUE media_id)")
     void uniqueMedia() {
         long media = linkDirectly(mySaved);
         long anotherSaved = fx.savedPlace(me, fx.systemPlace("다른 장소"));
@@ -288,7 +288,7 @@ class SavedPlacePhotoIntegrationTest {
     }
 
     @Test
-    @DisplayName("DB(V43): 같은 저장 장소에서 순서는 겹칠 수 없음 (UNIQUE saved_place_id, position)")
+    @DisplayName("DB(V48): 같은 저장 장소에서 순서는 겹칠 수 없음 (UNIQUE saved_place_id, position)")
     void uniquePosition() {
         linkDirectly(mySaved);
         long second = fx.media(me, MediaPurpose.SAVED_PLACE);
@@ -299,7 +299,7 @@ class SavedPlacePhotoIntegrationTest {
     }
 
     @Test
-    @DisplayName("DB(V43): 저장 장소에 연결된 사진 기록은 지울 수 없음 (FK RESTRICT)")
+    @DisplayName("DB(V48): 저장 장소에 연결된 사진 기록은 지울 수 없음 (FK RESTRICT)")
     void mediaRestrict() {
         long media = linkDirectly(mySaved);
 

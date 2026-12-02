@@ -3,7 +3,7 @@ package com.pickong.savedplace.application.port.out;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
-/** 저장 장소 사진 연결 저장소 (saved_place_photos, V43). 사진 파일은 media 모듈이 관리합니다. */
+/** 저장 장소 사진 연결 저장소 (saved_place_photos, V48). 사진 파일은 media 모듈이 관리합니다. */
 public interface SavedPlacePhotoPort {
 
     /**

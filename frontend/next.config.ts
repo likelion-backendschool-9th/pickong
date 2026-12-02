@@ -10,8 +10,8 @@ const apiBaseUrl = (process.env.API_BASE_URL ?? "http://localhost:4000").replace
 const backendUrl = process.env.BACKEND_URL?.replace(/\/+$/, "");
 const adminPlaceDetailPath = "/api/v1/admin/places/:placeId";
 /**
- * 업로드한 사진의 공개 도메인 (R2 버킷의 공개 주소 호스트). 개발: pub-xxxx.r2.dev, 운영: 버킷에 연결한 도메인
- * *.r2.dev처럼 넓게 열면 우리 이미지 최적화 서버가 남의 r2.dev 버킷 사진까지 변환해 주므로 정확한 호스트 하나만 허용함
+ * 공개 버킷(public-images) 사진의 호스트. Supabase: 프로젝트ID.supabase.co (백엔드 STORAGE_PUBLIC_BASE_URL의 호스트)
+ * *.supabase.co처럼 넓게 열면 우리 이미지 최적화 서버가 남의 프로젝트 사진까지 변환해 주므로 정확한 호스트 하나만 허용함
  */
 const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 
@@ -54,6 +54,8 @@ const BACKEND_PATHS = [
   // 피드: 목록 · 작성 · 상세(/feeds/places 지도도 이 패턴) · 좋아요 · 북마크 · 프로필 게시물 탭, 사진 업로드
   "/api/v1/feeds",
   "/api/v1/feeds/:id",
+  // 게시물 대표 사진(302 → 서명 주소). 채팅의 게시물 카드가 씀
+  "/api/v1/feeds/:id/cover",
   "/api/v1/feeds/:id/likes",
   "/api/v1/feeds/:id/bookmarks",
   // 댓글: 목록 · 작성, 수정 · 삭제, 답글 목록, 댓글 좋아요
@@ -82,10 +84,12 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       { protocol: "https", hostname: "*.kakaocdn.net" },
       { protocol: "https", hostname: "lh3.googleusercontent.com" },
-      // 업로드한 사진 (Cloudflare R2 공개 주소). MEDIA_PUBLIC_HOST 하나만 허용
-      ...(mediaPublicHost ? [{ protocol: "https" as const, hostname: mediaPublicHost }] : []),
-      // 게시물 사진 서명 주소(계정ID.r2.cloudflarestorage.com, #231)는 넣지 않음: Photo가 최적화 없이 그려서(shared/lib/imageSource)
-      // 호스트 검사를 거치지 않음. 넣으면 최적화 서버(/_next/image)가 아무 R2 계정의 주소든 받아서 변환해 줌
+      // 공개 버킷 사진 (관리자 장소 사진). MEDIA_PUBLIC_HOST 하나의 공개 사진 경로만 허용
+      ...(mediaPublicHost
+        ? [{ protocol: "https" as const, hostname: mediaPublicHost, pathname: "/storage/v1/object/public/**" }]
+        : []),
+      // 게시물 · 채팅 사진 서명 주소(#231)는 넣지 않음: Photo가 최적화 없이 그려서(shared/lib/imageSource)
+      // 호스트 검사를 거치지 않음. 넣으면 최적화 서버(/_next/image)가 아무 저장소의 서명 주소든 받아서 변환해 줌
     ],
   },
   turbopack: {

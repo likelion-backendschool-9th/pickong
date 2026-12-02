@@ -41,7 +41,7 @@ public class MediaDownloadService implements MediaDownloadUseCase {
         this.clock = clock;
     }
 
-    /** 1. 사진 읽기 → 2. 비공개 용도이고 확인이 끝난 사진만 → 3. 그 용도의 버킷 · 유효 시간으로 서명만 계산 (R2를 부르지 않음) */
+    /** 1. 사진 읽기 → 2. 비공개 용도이고 확인이 끝난 사진만 → 3. 그 용도의 버킷 · 유효 시간으로 서명만 계산 (저장소를 부르지 않음) */
     @Override
     @Transactional(readOnly = true)
     public PrivateMediaLink privateDownloadUrl(Long mediaId) {

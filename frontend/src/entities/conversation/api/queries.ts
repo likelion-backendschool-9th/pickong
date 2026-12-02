@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { latestServerMessage, mergeMessages } from "../messageList";
 import type { Conversation, Message, MessageAttachment, MessageThread, OutgoingAttachment } from "../model";
-import { conversationApi } from "./conversationApi";
+import { conversationApi, type SharedAttachmentType } from "./conversationApi";
 import { conversationKeys } from "./keys";
 import { photoGone, photoToRetry, sendMessage, type SendInput, type UploadImage } from "./realtime";
 
@@ -126,12 +126,31 @@ function useConversationMutation<T>(fn: (input: T) => Promise<Conversation>) {
   });
 }
 
+/**
+ * 이 대화방에서 공유한 사진 · 장소 (대화방 메뉴 · 모아 보기 화면). 최신이 앞에 오도록 펼쳐서 돌려줍니다.
+ * 서버 페이지는 한 페이지 안에서 오래된 순이라 페이지마다 뒤집습니다.
+ */
+export const useSharedAttachments = (id: string, type: SharedAttachmentType) =>
+  useInfiniteQuery({
+    queryKey: conversationKeys.shared(id, type),
+    queryFn: ({ pageParam }) => conversationApi.shared(id, type, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    select: (data) => data.pages.flatMap((page) => [...page.items].reverse()),
+  });
+
 /** 그룹 만들기 (나 포함 3~10명) */
 export const useCreateGroup = () => useConversationMutation(conversationApi.createGroup);
 
 /** 그룹 이름(멤버 누구나) · 내 알림 끄기 */
 export const useUpdateConversation = (id: string) =>
   useConversationMutation((input: { title?: string; muted?: boolean }) => conversationApi.update(id, input));
+
+/** 그룹 대표 사진 바꾸기 (GROUP_IMAGE로 올린 사진 id) · 빼기 (null). 멤버 누구나 */
+export const useChangeGroupImage = (id: string) =>
+  useConversationMutation((mediaId: string | null) =>
+    mediaId === null ? conversationApi.removeImage(id) : conversationApi.changeImage(id, mediaId),
+  );
 
 /** 그룹 초대(멤버 누구나, 아이디로) */
 export const useInviteMembers = (id: string) => useConversationMutation((usernames: string[]) => conversationApi.invite(id, usernames));

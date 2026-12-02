@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.pickong.feed.FeedTestIds;
@@ -123,6 +125,43 @@ class FeedResponseContractIntegrationTest {
         if (signedAt(second).equals(signedAt(url))) {
             assertThat(second).isEqualTo(url);
         }
+    }
+
+    @Test
+    @DisplayName("대표 사진: 첫 사진(sort_order)의 1시간 서명 주소로 302, 브라우저는 25분만 캐시(private), 비로그인도 전체 공개 글이면 열림")
+    void coverRedirectsToFirstPhoto() throws Exception {
+        long feed = insertFeed();
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/second.jpg"), 1);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/first.jpg"), 0);
+        String cover = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/cover";
+
+        for (MockHttpServletRequestBuilder request : List.of(as(viewer, get(cover)), api(get(cover)))) {
+            String location = mvc.perform(request)
+                    .andExpect(status().isFound())
+                    .andExpect(header().string("Cache-Control", "max-age=1500, private"))
+                    .andReturn().getResponse().getHeader("Location");
+            assertThat(java.net.URI.create(location).getPath()).endsWith("-first.jpg");
+            assertThat(java.net.URI.create(location).getQuery()).contains("X-Amz-Expires=3600").contains("X-Amz-Signature=");
+        }
+    }
+
+    @Test
+    @DisplayName("대표 사진: 볼 수 없는 글(팔로워 공개를 팔로우하지 않은 사람)은 상세와 같이 막히고, 사진이 없으면 404 FEED_PHOTO_NOT_FOUND")
+    void coverFollowsReadableRules() throws Exception {
+        long followersOnly = jdbc.queryForObject(
+                "INSERT INTO feeds (user_id, content, visibility) VALUES (?, '본문', 'FOLLOWERS') RETURNING id", Long.class, author);
+        insertPhoto(followersOnly, insertMedia("UPLOADED", "https://cdn.example/secret.jpg"), 0);
+        String hidden = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, followersOnly);
+        int detailStatus = mvc.perform(as(viewer, get(hidden))).andReturn().getResponse().getStatus();
+        assertThat(detailStatus).isGreaterThanOrEqualTo(400);
+        mvc.perform(as(viewer, get(hidden + "/cover")))
+                .andExpect(status().is(detailStatus))
+                .andExpect(header().doesNotExist("Location"));
+
+        long noPhoto = insertFeed();
+        mvc.perform(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, noPhoto) + "/cover")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("FEED_PHOTO_NOT_FOUND"));
     }
 
     // 서명 주소의 서명 시각 (X-Amz-Date 값)

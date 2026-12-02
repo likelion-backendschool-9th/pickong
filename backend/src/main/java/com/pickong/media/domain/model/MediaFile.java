@@ -17,7 +17,7 @@ import lombok.Getter;
 
 /**
  * 사진 한 장의 기록
- * 흐름: issue(PENDING) → R2에 직접 업로드 → confirm 결과에 따라 markUploaded(UPLOADED) 또는 markFailed(FAILED)
+ * 흐름: issue(PENDING) → 저장소에 직접 업로드 → confirm 결과에 따라 markUploaded(UPLOADED) 또는 markFailed(FAILED)
  * 용도(purpose)가 저장소(공개 · 비공개)와 파일 이름 앞부분을 정함. 비공개 사진은 공개 주소(url)가 없음
  */
 @Getter
@@ -107,7 +107,7 @@ public class MediaFile {
         return status == MediaStatus.FAILED;
     }
 
-    /** R2에 실제로 올라간 파일이 발급할 때 말한 종류와 크기와 같은지 */
+    /** 저장소에 실제로 올라간 파일이 발급할 때 말한 종류와 크기와 같은지 */
     public boolean matches(long actualSizeBytes, String actualContentType) {
         return sizeBytes != null && sizeBytes == actualSizeBytes
                 && actualContentType != null && mimeType != null && mimeType.equalsIgnoreCase(actualContentType.trim());

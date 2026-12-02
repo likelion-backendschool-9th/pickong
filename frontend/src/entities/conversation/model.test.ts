@@ -16,6 +16,7 @@ const message = (over: Partial<Message> = {}): Message => ({
 });
 
 const base = {
+  imageUrl: null,
   members: [],
   memberCount: 2,
   unreadCount: 0,
@@ -75,6 +76,8 @@ describe("systemText · messagePreview", () => {
     expect(systemText({ event: "INVITED", actor, targets: targets.slice(0, 1), title: null })).toBe("seoyeon님이 jimin님을 초대했어요");
     expect(systemText({ event: "LEFT", actor, targets: [], title: null })).toBe("seoyeon님이 나갔어요");
     expect(systemText({ event: "RENAMED", actor, targets: [], title: "새 이름" })).toBe("seoyeon님이 채팅방 이름을 ‘새 이름’(으)로 바꿨어요");
+    expect(systemText({ event: "IMAGE_CHANGED", actor, targets: [], title: null })).toBe("seoyeon님이 채팅방 사진을 바꿨어요");
+    expect(systemText({ event: "IMAGE_REMOVED", actor, targets: [], title: null })).toBe("seoyeon님이 채팅방 사진을 지웠어요");
   });
 
   it("안내 메시지는 목록 미리보기에도 문구로 나온다", () => {
