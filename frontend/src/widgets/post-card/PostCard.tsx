@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, MapPinPlus, MessageCircle, MoreHorizontal, Send, Share, Trash2 } from "lucide-react";
+import { Ban, MapPinPlus, MessageCircle, MoreHorizontal, Pencil, Send, Share, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -68,7 +68,7 @@ export function PostCard({ post, priority, preview = false }: { post: Post; prio
   const { data: me } = useMe();
   const router = useRouter();
   const pathname = usePathname();
-  // ⋯ 메뉴 (#327): 내 글이면 삭제, 남의 글이면 작성자 차단. 작성자 공개 id와 내 공개 id(users.public_id)로 비교
+  // ⋯ 메뉴 (#327): 내 글이면 수정 · 삭제, 남의 글이면 작성자 차단. 작성자 공개 id와 내 공개 id(users.public_id)로 비교
   // 메뉴는 화면에서만 나누고, 남의 글 수정 · 삭제는 백엔드가 403으로 다시 막음. 비로그인 · 미리보기는 ⋯ 숨김
   const mine = !!me && me.id === post.author.id;
   // 상세 화면에서 지웠으면 피드로 (목록에서는 카드가 캐시에서 빠져 사라짐)
@@ -238,13 +238,25 @@ export function PostCard({ post, priority, preview = false }: { post: Post; prio
       <BottomSheet open={sheet?.type === "menu"} onClose={close} title={mine ? "내 게시물" : `${post.author.username}님의 게시물`}>
         <div className="grid gap-1 pb-2">
           {mine ? (
-            <button
-              type="button"
-              onClick={() => setSheet({ type: "delete" })}
-              className="flex h-12 items-center gap-3 rounded-card px-2 text-[15px] font-bold text-danger active:bg-fill"
-            >
-              <Trash2 size={20} strokeWidth={1.8} /> 삭제
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  router.push(routes.editPost(post.id));
+                }}
+                className="flex h-12 items-center gap-3 rounded-card px-2 text-[15px] font-bold active:bg-fill"
+              >
+                <Pencil size={20} strokeWidth={1.8} /> 수정
+              </button>
+              <button
+                type="button"
+                onClick={() => setSheet({ type: "delete" })}
+                className="flex h-12 items-center gap-3 rounded-card px-2 text-[15px] font-bold text-danger active:bg-fill"
+              >
+                <Trash2 size={20} strokeWidth={1.8} /> 삭제
+              </button>
+            </>
           ) : (
             <button
               type="button"
