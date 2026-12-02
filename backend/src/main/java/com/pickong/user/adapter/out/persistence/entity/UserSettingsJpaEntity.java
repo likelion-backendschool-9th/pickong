@@ -8,9 +8,10 @@ import lombok.NoArgsConstructor;
 import java.time.OffsetDateTime;
 
 /**
- * user_settings 테이블 JPA 엔티티 (V37). 1:1 테이블로 PK = FK (user_id).
- * 읽기 전용으로 쓰고, 저장은 동시 요청에도 안전한 native upsert({@code UserSettingsJpaRepository.upsertNotificationSettings})로 합니다.
- * 지도 공개 범위 컬럼은 보류(common_blueprint 7장)라 아직 두지 않습니다.
+ * user_settings 테이블 JPA 엔티티 (V37 · V50). 1:1 테이블로 PK = FK (user_id).
+ * 읽기 전용으로 쓰고, 저장은 동시 요청에도 안전한 native upsert({@code UserSettingsJpaRepository.upsertNotificationSettings}
+ * · {@code upsertMapSettings})로 합니다.
+ * ERD의 다른 컬럼(기본 공개 범위 등) 중 아직 쓰지 않는 컬럼은 두지 않습니다.
  */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -40,6 +41,10 @@ public class UserSettingsJpaEntity {
 
     @Column(name = "notification_plan_reminder", nullable = false)
     private boolean notificationPlanReminder;
+
+    /** 지도 표시 범위 MINE_AND_FEED | ALL | MINE_ONLY (V50, CHECK 제약, #300) */
+    @Column(name = "map_scope", nullable = false, length = 20)
+    private String mapScope;
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
