@@ -24,7 +24,10 @@ public class AdminPlaceQueryPersistenceAdapter implements AdminPlaceQueryPort {
     private static final String LIST = "SELECT " + SUMMARY_COLUMNS + " FROM places p WHERE " + ACTIVE_PUBLIC + " ORDER BY p.id";
 
     // 한 SELECT 스냅샷에서 상세를 읽고, 두 시간 테이블의 행을 곱하지 않습니다.
-    private static final String DETAIL = """
+    /** 회원 상세: 공개 장소 또는 보는 회원이 만든 장소 (#312) */
+    private static final String ACTIVE_VISIBLE_TO = "p.deleted_at IS NULL AND (p.visibility = 'PUBLIC' OR p.owner_id = ?)";
+
+    private static final String DETAIL_TEMPLATE = """
             SELECT %s, p.visibility, ST_Y(p.location::geometry) AS lat, ST_X(p.location::geometry) AS lng,
                    hours.day_of_week, hours.exception_date, hours.open_time, hours.close_time, hours.is_closed, hours.note
               FROM places p
@@ -38,7 +41,10 @@ public class AdminPlaceQueryPersistenceAdapter implements AdminPlaceQueryPort {
               ) hours ON true
              WHERE p.public_id = ? AND %s
              ORDER BY hours.day_of_week NULLS LAST, hours.exception_date
-            """.formatted(SUMMARY_COLUMNS, ACTIVE_PUBLIC);
+            """;
+    private static final String DETAIL = DETAIL_TEMPLATE.formatted(SUMMARY_COLUMNS, ACTIVE_PUBLIC);
+    private static final String DETAIL_VISIBLE_TO = DETAIL_TEMPLATE.formatted(SUMMARY_COLUMNS, ACTIVE_VISIBLE_TO);
+    private static final String DETAIL_ACTIVE = DETAIL_TEMPLATE.formatted(SUMMARY_COLUMNS, "p.deleted_at IS NULL");
 
     private final JdbcTemplate jdbc;
 
@@ -54,6 +60,16 @@ public class AdminPlaceQueryPersistenceAdapter implements AdminPlaceQueryPort {
     @Override
     public Optional<AdminPlaceDetail> findActivePublicPlace(UUID placeId) {
         return jdbc.query(DETAIL, AdminPlaceQueryPersistenceAdapter::detail, placeId);
+    }
+
+    @Override
+    public Optional<AdminPlaceDetail> findActivePlaceVisibleTo(UUID placeId, long viewerId) {
+        return jdbc.query(DETAIL_VISIBLE_TO, AdminPlaceQueryPersistenceAdapter::detail, placeId, viewerId);
+    }
+
+    @Override
+    public Optional<AdminPlaceDetail> findActivePlace(UUID placeId) {
+        return jdbc.query(DETAIL_ACTIVE, AdminPlaceQueryPersistenceAdapter::detail, placeId);
     }
 
     @Override

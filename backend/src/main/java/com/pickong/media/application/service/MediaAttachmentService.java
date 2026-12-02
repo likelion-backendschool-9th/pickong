@@ -35,6 +35,13 @@ public class MediaAttachmentService implements MediaAttachmentUseCase {
         ensure(userId, List.of(mediaId), MediaPurpose.MESSAGE);
     }
 
+    // 저장 장소 사진 연결까지 잠금을 유지함 (같은 사진을 두 장소에 동시에 붙이면 뒤 요청이 기다렸다가 savedplace의 '이미 붙은 사진'에 걸림)
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String ensureAttachableToSavedPlace(Long userId, Long mediaId) {
+        return ensure(userId, List.of(mediaId), MediaPurpose.SAVED_PLACE).getFirst().getStorageKey();
+    }
+
     // 대화방에 사진을 연결할 때까지 잠금을 유지함
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -43,9 +50,9 @@ public class MediaAttachmentService implements MediaAttachmentUseCase {
     }
 
     // 1. 잠그고 읽기 → 2. 하나라도 없으면 404 → 3. 전체 소유자(404) → 4. 전체 상태(실패 409, 확인 전 400) → 5. 전체 용도(400)
-    private void ensure(Long userId, Collection<Long> mediaIds, MediaPurpose purpose) {
+    private List<MediaFile> ensure(Long userId, Collection<Long> mediaIds, MediaPurpose purpose) {
         if (mediaIds.isEmpty()) {
-            return;
+            return List.of();
         }
         List<MediaFile> found = mediaPersistencePort.findAllByIdsForUpdate(mediaIds);
         if (found.size() != mediaIds.stream().distinct().count()) {
@@ -70,5 +77,6 @@ public class MediaAttachmentService implements MediaAttachmentUseCase {
         for (MediaFile media : found) {
             media.ensurePurpose(purpose);
         }
+        return found;
     }
 }

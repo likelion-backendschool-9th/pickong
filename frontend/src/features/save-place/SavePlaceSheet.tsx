@@ -2,7 +2,7 @@
 
 import { ChevronRight, MapPin, MapPinOff } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useSavedPlaces, useSavePlaces, type Place, type SavePlacesInput } from "@/entities/place";
+import { useSavedPlaces, useSavePlaces, type Place, type SavePlacesInput, type SaveResult } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
@@ -27,6 +27,8 @@ interface SavePlaceSheetProps {
    */
   currentPlace?: SaveCandidate | null;
   source?: SavePlacesInput["source"];
+  /** 저장이 끝난 뒤(시트를 닫기 직전) 부릅니다. 장소 직접 추가가 사진 단계를 이어 붙일 때 씀 (#301) */
+  onSaved?: (result: SaveResult) => void;
 }
 
 type Step = { name: "choose" } | { name: "collection"; mode: "current" | "all" };
@@ -50,7 +52,7 @@ function initialStep({ places, currentPlace }: SavePlaceSheetProps): Step {
 }
 
 function SaveFlow(props: SavePlaceSheetProps) {
-  const { places, currentPlace, onClose, source } = props;
+  const { places, currentPlace, onClose, source, onSaved } = props;
   const [step, setStep] = useState<Step>(() => initialStep(props));
   const { data: saved = [] } = useSavedPlaces();
   const savedByPlace = useMemo(() => new Map(saved.map((s) => [s.place.id, s])), [saved]);
@@ -94,6 +96,7 @@ function SaveFlow(props: SavePlaceSheetProps) {
       onClose={onClose}
       onBack={initialStep(props).name === "choose" ? () => setStep({ name: "choose" }) : undefined}
       source={source}
+      onSaved={onSaved}
     />
   );
 }
@@ -105,6 +108,7 @@ function CollectionStep({
   onClose,
   onBack,
   source,
+  onSaved,
 }: {
   targets: SaveCandidate[];
   mode: "current" | "all";
@@ -112,6 +116,7 @@ function CollectionStep({
   onClose: () => void;
   onBack?: () => void;
   source?: SavePlacesInput["source"];
+  onSaved?: (result: SaveResult) => void;
 }) {
   const toast = useToast();
   const save = useSavePlaces();
@@ -131,6 +136,7 @@ function CollectionStep({
         onSuccess: (result) => {
           const { message, detail } = describeSaveResult(result);
           toast({ message, detail, action: { label: "내 지도", href: routes.map() } });
+          onSaved?.(result);
           onClose();
         },
       },

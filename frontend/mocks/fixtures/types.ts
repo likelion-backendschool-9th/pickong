@@ -59,10 +59,18 @@ export interface PlaceRow {
   businessHours: BusinessHoursDto | null;
 }
 
+/** 게시물 항목 (#308 · #324). 없으면(예전 예시 데이터) photos를 사진 항목으로 씀 */
+export type PostItemRow =
+  | { type: "PHOTO"; url: string; placeId: string | null; caption: string | null }
+  | { type: "NOTE"; placeId: string | null; text: string };
+
 export interface PostRow {
   id: string;
   authorId: string;
   photos: { url: string; placeId: string | null }[];
+  items?: PostItemRow[];
+  /** 사진마다 한마디 쓰기 (splitContent) */
+  splitContent?: boolean;
   content: string;
   visibility: Visibility;
   likeCount: number;
@@ -94,6 +102,8 @@ export interface SavedPlaceRow {
   memo: string;
   savedAt: string;
   source: { type: "POST" | "COLLECTION" | "LINK_IMPORT" | "SEARCH" | "CUSTOM"; refId: string | null; label: string };
+  /** 내가 올린 사진 (#292). 지금은 장소당 1장. mediaId는 mock 업로드(handlers/media.ts)의 사진 id */
+  photo?: { id: string; mediaId: number; url: string; createdAt: string } | null;
 }
 
 export interface CollectionRow {
@@ -207,4 +217,51 @@ export interface MessageRow {
   system?: SystemEventRow;
   attachment: MessageAttachmentRow | null;
   createdAt: string;
+}
+
+// ── 관리자 장소 (/admin/places, placeId는 places.public_id UUID) ──────────
+
+export interface AdminPlaceBusinessHoursDto {
+  dayOfWeek: number;
+  openTime: number;
+  closeTime: number;
+  closed: boolean;
+}
+
+export interface AdminPlaceHoursExceptionDto {
+  exceptionDate: string;
+  closed: boolean;
+  openTime: number | null;
+  closeTime: number | null;
+  note: string | null;
+}
+
+export interface AdminPlaceSummaryDto {
+  id: string;
+  name: string;
+  address: string | null;
+  category: string | null;
+  sourceType: string;
+  imageUrl: string | null;
+}
+
+export interface AdminPlaceDetailDto extends AdminPlaceSummaryDto {
+  visibility: string | null;
+  lat: number;
+  lng: number;
+  businessHours: AdminPlaceBusinessHoursDto[];
+  hoursExceptions: AdminPlaceHoursExceptionDto[];
+}
+
+export interface AdminMediaTicketDto {
+  mediaId: string;
+  uploadUrl: string;
+  uploadHeaders: Record<string, string>;
+}
+
+export interface AdminMediaConfirmationDto {
+  mediaId: string;
+  url: string;
+  contentType: string;
+  sizeBytes: number;
 }

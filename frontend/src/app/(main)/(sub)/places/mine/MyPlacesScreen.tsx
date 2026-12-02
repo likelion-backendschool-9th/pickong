@@ -2,10 +2,9 @@
 
 import { MapPinPlus, Pencil } from "lucide-react";
 import Link from "next/link";
-import { PlaceListItem } from "@/entities/place";
+import { categoryLabel, PlaceListItem } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
-import { visibilityLabel } from "@/shared/config/visibility";
 import { ButtonLink } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
@@ -46,7 +45,7 @@ export function MyPlacesScreen() {
               <li key={p.id}>
                 <PlaceListItem
                   place={p}
-                  meta={`${visibilityLabel(p.visibility)}${p.photoCount ? ` · 내 사진 ${p.photoCount}장` : ""}`}
+                  meta={categoryLabel(p.category)}
                   trailing={
                     <Link
                       href={routes.editPlace(p.id)}

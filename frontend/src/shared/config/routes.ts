@@ -22,7 +22,6 @@ export const routes = {
   newPlace: () => "/places/new",
   myPlaces: () => "/places/mine",
   editPlace: (id: string) => `/places/${id}/edit`,
-  placePhotos: (id: string) => `/places/${id}/photos`,
   placeTags: (id: string) => `/places/${id}/tags`,
   tags: () => "/tags",
   tag: (name: string) => `/tags/${encodeURIComponent(name)}`,

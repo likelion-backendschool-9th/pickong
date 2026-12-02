@@ -1,5 +1,7 @@
 package com.pickong.feed.application.port.in;
 
+import com.pickong.common.domain.BoundingBox;
+
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.feed.application.dto.CreateFeedCommand;
 import com.pickong.feed.application.dto.FeedCursor;
@@ -27,6 +29,15 @@ public interface FeedUseCase {
 
     // 피드 지도용: 탭 기준 장소 목록 (장소별로 연결된 피드 ID 묶음)
     List<FeedPlaceGroup> getFeedPlaces(String tab, Long userId);
+
+    /**
+     * 지도 범위 게시물 장소 (#300): 내가 볼 수 있는 모든 게시물에 올라간 장소 중 화면 범위 안의 것을 장소별로 묶어
+     * (그 장소가 올라간 게시물 id 목록과 함께) 최신 게시물 순으로 돌려줍니다.
+     *
+     * @param category null이면 전체
+     * @throws com.pickong.common.error.BusinessException 400 BOUNDS_TOO_LARGE — 한 변이 16km를 넘음
+     */
+    List<FeedPlaceGroup> getFeedPlacesInBounds(long userId, BoundingBox box, String category);
 
     // 특정 사용자의 피드 목록 (본인이면 전체 visibility, 아니면 PUBLIC만)
     FeedPage getUserFeeds(String username, Long viewerUserId, FeedCursor cursor, int limit);
