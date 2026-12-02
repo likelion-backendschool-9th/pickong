@@ -131,6 +131,24 @@ class FeedItemIntegrationTest {
     }
 
     @Test
+    @DisplayName("텍스트 장소는 사진 장소와 같이 게시물 공개 범위를 따름(#312): 내 비공개 장소를 붙인 공개 글을 다른 사람도 장소와 함께 봄")
+    void notePlaceFollowsFeedVisibility() throws Exception {
+        long mine = insertPlace("PRIVATE", me);
+        String json = body(create(me, json("본문", false, List.of(note(mine, "내 장소 메모")))).andExpect(status().isOk()));
+        long feed = FeedTestIds.internalId(jdbc, JsonPath.read(json, "$.id"));
+        flush();
+
+        String viewed = body(mvc.perform(as(other, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk()));
+        assertThat((String) JsonPath.read(viewed, "$.items[0].placeId")).isEqualTo(publicIdOf(mine));
+
+        // 장소를 지우면 장소만 빠지고 텍스트는 그대로 보임
+        jdbc.update("UPDATE places SET deleted_at = now() WHERE id = ?", mine);
+        String afterDelete = body(mvc.perform(as(other, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk()));
+        assertThat((Object) JsonPath.read(afterDelete, "$.items[0].placeId")).isNull();
+        assertThat((String) JsonPath.read(afterDelete, "$.items[0].text")).isEqualTo("내 장소 메모");
+    }
+
+    @Test
     @DisplayName("항목 모양 오류는 400 INVALID_INPUT: 사진인데 text, 텍스트인데 mediaFileId · caption, items와 photos를 함께 보냄")
     void shapeErrors() throws Exception {
         long photo = media(me);
