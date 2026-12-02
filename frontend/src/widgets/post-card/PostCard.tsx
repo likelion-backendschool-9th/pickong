@@ -46,9 +46,10 @@ function postShare(post: Post): DmShare {
  * 피드 카드. 사진 · 텍스트 항목을 넘겨 보고(#324), 넘기면 아래 장소 정보와 한마디도 함께 바뀝니다.
  * - 사진 장면: 사진 + (있으면) 한마디 / 텍스트 장면: 사진 자리에 메모지 모양 글 카드
  * - 항목이 없는 글만 있는 게시물은 넘기는 영역을 숨기고, 본문이 없으면 본문 줄을 숨김
+ * - preview: 게시 전 미리보기. 아직 없는 게시물이라 프로필 · 더 보기 · 좋아요 · 댓글 · 공유 · 저장은 눌리지 않게(inert) 하고 넘겨 보기 · 장소 지도만 됨
  * 사진 번호와 시트 상태를 카드가 가지고 있어서, 시트를 닫거나 저장한 뒤에도 보던 사진이 유지됩니다.
  */
-export function PostCard({ post, priority }: { post: Post; priority?: boolean }) {
+export function PostCard({ post, priority, preview = false }: { post: Post; priority?: boolean; preview?: boolean }) {
   const [index, setIndex] = useState(0);
   const [sheet, setSheet] = useState<Sheet>(null);
   const toast = useToast();
@@ -73,7 +74,7 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
 
   return (
     <article className="pb-5" aria-label={`${post.author.username}님의 게시물`}>
-      <header className="flex items-center gap-2.5 px-4 py-2.5">
+      <header inert={preview} className="flex items-center gap-2.5 px-4 py-2.5">
         <Link href={routes.user(post.author.username)} className="flex min-w-0 flex-1 items-center gap-2.5">
           <Avatar src={post.author.profileImageUrl} name={post.author.username} size={36} />
           <span className="min-w-0">
@@ -116,7 +117,7 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
         </>
       )}
 
-      <div className="mt-1 flex items-center px-1.5">
+      <div inert={preview} className="mt-1 flex items-center px-1.5">
         <LikeButton post={post} />
         <button
           type="button"
@@ -152,7 +153,7 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
         </div>
       </div>
 
-      <div className="px-4">
+      <div inert={preview} className="px-4">
         <p className="text-[13px] font-bold">좋아요 {post.likeCount.toLocaleString()}개</p>
         {/* 본문: 게시물 전체 글. 아이디 아래 줄에 보여 줌. 본문 없이 한마디 · 텍스트만 쓴 게시물은 숨김
             전역 word-break: keep-all이라 띄어쓰기 없는 긴 글이 화면 밖으로 밀려서 넘칠 때만 끊음(wrap-anywhere) */}
