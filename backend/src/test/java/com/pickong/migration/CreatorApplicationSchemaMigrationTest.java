@@ -159,7 +159,7 @@ class CreatorApplicationSchemaMigrationTest {
         var beforeIndexes = existingDevIndexes();
         assertThat(beforeIndexes).hasSize(3);
 
-        var flyway = flyway().load();
+        var flyway = flyway().target(CREATOR_VERSION).load();
         assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
@@ -414,8 +414,9 @@ class CreatorApplicationSchemaMigrationTest {
         return Flyway.configure().dataSource(dataSource).locations("classpath:db/migration");
     }
 
+    /** V51까지만 적용합니다. 뒤에 마이그레이션이 더 생겨도 이 테스트는 크리에이터 스키마만 확인합니다. */
     private Flyway migrate() {
-        var flyway = flyway().load();
+        var flyway = flyway().target(CREATOR_VERSION).load();
         flyway.migrate();
         return flyway;
     }
