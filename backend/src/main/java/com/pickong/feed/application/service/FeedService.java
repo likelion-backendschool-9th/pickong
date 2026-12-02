@@ -20,6 +20,7 @@ import com.pickong.place.application.port.in.PlaceLinkUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
+import com.pickong.common.domain.BoundingBox;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -183,6 +184,23 @@ public class FeedService implements FeedUseCase {
                 ? feedPlaceQueryPort.findFollowingFeedPlaces(userId)
                 : feedPlaceQueryPort.findRecommendedFeedPlaces(userId);
 
+        return groupByPlace(rows);
+    }
+
+    /** 지도 범위 게시물 장소 한 번에 읽는 최대 행 수 (장소별로 묶기 전, 피드 지도와 같음) */
+    static final int FEED_PLACES_IN_BOUNDS_LIMIT = 500;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FeedPlaceGroup> getFeedPlacesInBounds(long userId, BoundingBox box, String category) {
+        if (box.isTooLarge()) {
+            throw new BusinessException(FeedErrorCode.BOUNDS_TOO_LARGE);
+        }
+        String normalized = category == null || category.isBlank() ? null : category.strip();
+        return groupByPlace(feedPlaceQueryPort.findReadableFeedPlacesInBounds(userId, box, normalized, FEED_PLACES_IN_BOUNDS_LIMIT));
+    }
+
+    private static List<FeedPlaceGroup> groupByPlace(List<FeedPlaceSummary> rows) {
         // placeId 기준으로 그룹핑 → 장소별 피드 ID 목록 생성 (LinkedHashMap으로 최신 피드 순서 유지)
         Map<Long, List<FeedPlaceSummary>> grouped = rows.stream()
                 .collect(Collectors.groupingBy(FeedPlaceSummary::getPlaceId, LinkedHashMap::new, Collectors.toList()));
