@@ -1,6 +1,7 @@
 package com.pickong.collection.adapter.in.web;
 
 import com.pickong.collection.adapter.in.web.request.CreateCollectionRequest;
+import com.pickong.collection.adapter.in.web.request.UpdateCollectionRequest;
 import com.pickong.collection.adapter.in.web.response.CollectionDetailResponse;
 import com.pickong.collection.adapter.in.web.response.CollectionResponse;
 import com.pickong.collection.application.dto.CollectionResult;
@@ -11,17 +12,19 @@ import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 내 컬렉션 목록 · 만들기 · 상세.
+ * 내 컬렉션 목록 · 만들기 · 상세 · 수정 · 삭제.
  * 상세(GET /collections/{collectionId})만 공유 링크라 로그인 없이 열 수 있고(SecurityConfig), 나머지는 로그인이 필요합니다.
- * POST는 CSRF 헤더도 필요합니다.
+ * 쓰기(POST · PUT · DELETE)는 CSRF 헤더도 필요합니다.
  */
 @RestController
 public class CollectionController {
@@ -72,5 +75,36 @@ public class CollectionController {
             @PathVariable String collectionId) {
         Long viewerId = viewer == null ? null : viewer.userId();
         return CollectionDetailResponse.from(collectionQueryUseCase.getDetail(viewerId, collectionId));
+    }
+
+    /**
+     * PUT /api/v1/collections/{collectionId} — 노출 여부 · 제목 · 설명 · 공개 범위 · 핀 색 · 핀 아이콘 수정, 200 CollectionDto.
+     * 여러 항목을 함께 바꾸므로 PUT이고, 보내지 않은(null) 항목은 그대로 둡니다.
+     * <ul>
+     *   <li>404 COLLECTION_NOT_FOUND — 없음 · 삭제 · 볼 수 없음</li>
+     *   <li>403 COLLECTION_NOT_OWNER — 볼 수 있지만 내 것이 아님</li>
+     *   <li>400 COLLECTION_HIDDEN — 관리자가 숨김</li>
+     *   <li>400 NO_TITLE · TITLE_TOO_LONG · DESCRIPTION_TOO_LONG · INVALID_VISIBILITY · INVALID_PIN_COLOR · PIN_ICON_TOO_LONG</li>
+     *   <li>400 PAID_COLLECTION_NOT_SUPPORTED — price를 보냄 · PLACE_REMOVAL_NOT_SUPPORTED — removePlaceIds를 보냄 (#288 전)</li>
+     * </ul>
+     */
+    @PutMapping("/collections/{collectionId}")
+    public CollectionResponse update(@CurrentUser LoginUser user, @PathVariable String collectionId,
+            @RequestBody UpdateCollectionRequest request) {
+        CollectionResult result = collectionCommandUseCase.update(request.toCommand(user.userId(), collectionId));
+        return CollectionResponse.of(result.collection(), result.owner(), result.mine());
+    }
+
+    /**
+     * DELETE /api/v1/collections/{collectionId} — 컬렉션만 지우고(소프트 삭제) 담긴 장소 · 저장 장소는 남깁니다, 204.
+     * <ul>
+     *   <li>404 COLLECTION_NOT_FOUND — 없음 · 이미 삭제 · 볼 수 없음</li>
+     *   <li>403 COLLECTION_NOT_OWNER — 볼 수 있지만 내 것이 아님</li>
+     * </ul>
+     */
+    @DeleteMapping("/collections/{collectionId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@CurrentUser LoginUser user, @PathVariable String collectionId) {
+        collectionCommandUseCase.delete(user.userId(), collectionId);
     }
 }

@@ -1,10 +1,22 @@
 package com.pickong.collection.application.port.out;
 
 import com.pickong.collection.domain.model.Collection;
+import java.util.Optional;
+import java.util.UUID;
 
 /** 컬렉션(collections) 쓰기. 구성 장소(collection_places)는 CollectionPlaceCommandPort가 다룹니다. */
 public interface CollectionPersistencePort {
 
     /** 새 컬렉션을 저장하고, id가 채워진 컬렉션을 돌려줍니다. */
     Collection save(Collection collection);
+
+    /**
+     * 삭제되지 않은 컬렉션을 행 잠금(SELECT … FOR UPDATE)과 함께 읽습니다. 수정 · 삭제 전에 부릅니다.
+     * 잠금은 트랜잭션이 끝날 때까지 유지되어, 동시에 온 수정 · 삭제가 서로의 결과를 덮어쓰지 않습니다
+     * (예: 삭제된 컬렉션을 수정이 되살리는 일).
+     */
+    Optional<Collection> findActiveForUpdate(UUID publicId);
+
+    /** {@link #findActiveForUpdate}로 읽은 컬렉션의 바꿀 수 있는 값(노출 · 제목 · 설명 · 공개 범위 · 핀 · 삭제 시각)을 저장합니다. */
+    void update(Collection collection);
 }
