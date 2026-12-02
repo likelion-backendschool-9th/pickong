@@ -191,7 +191,8 @@ export function collectionDto(c: CollectionRow) {
     id: c.id,
     owner: { id: owner.id, username: owner.username, nickname: owner.nickname, profileImageUrl: owner.profileImageUrl },
     title: c.title,
-    description: c.description,
+    // 백엔드는 빈 설명을 null로 저장 · 응답
+    description: c.description.trim() || null,
     coverImageUrl: c.coverImageUrl ?? firstImage,
     visibility: c.visibility,
     pinColor: c.pinColor,
