@@ -59,10 +59,18 @@ export interface PlaceRow {
   businessHours: BusinessHoursDto | null;
 }
 
+/** 게시물 항목 (#308 · #324). 없으면(예전 예시 데이터) photos를 사진 항목으로 씀 */
+export type PostItemRow =
+  | { type: "PHOTO"; url: string; placeId: string | null; caption: string | null }
+  | { type: "NOTE"; placeId: string | null; text: string };
+
 export interface PostRow {
   id: string;
   authorId: string;
   photos: { url: string; placeId: string | null }[];
+  items?: PostItemRow[];
+  /** 사진마다 한마디 쓰기 (splitContent) */
+  splitContent?: boolean;
   content: string;
   visibility: Visibility;
   likeCount: number;

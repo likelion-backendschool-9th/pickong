@@ -875,8 +875,11 @@ export async function getFeed(id: Id): Promise<Feed> {
   - 요청 `items[]`: 사진 `{ type: "PHOTO", mediaFileId, placeId, caption }`, 텍스트 `{ type: "NOTE", placeId, text }`. 사진 10장 · 텍스트 10개는 따로 셉니다
   - 화면 이름과 API 이름: 본문 = `content`, 한마디(사진마다 쓰는 글) = `caption`, 텍스트(사진 자리에 글이 보이는 항목) = `NOTE`, [사진마다 한마디 쓰기] = `splitContent`
   - 본문 규칙: [사진마다 한마디 쓰기]를 끄면 본문 필수 · 한마디는 보내지 않음(`null`), 켜면 본문 · 한마디 선택이지만 본문 · 한마디 · 텍스트 중 글이 하나는 있어야 합니다. 텍스트 글은 항상 필수, 한마디 · 텍스트는 500자
-  - [이전 장소] · [이전 한마디 가져오기]는 앞 항목 값을 글자만 복사합니다(원본과 연결하지 않음). 판단은 `_lib/draft.ts`의 순수 함수(`previousPlace` · `previousCaption` · `publishError` · `toItemInputs`)로 테스트합니다
+  - [이전 장소] 드롭다운은 **작성 중인 이 게시물**의 다른 항목에 붙인 장소만 보여 줍니다(메모리에서만 만들고 저장하지 않음, 예전 게시물 장소는 넣지 않음). [이전 한마디 가져오기]는 앞 사진 한마디를 글자만 복사합니다(원본과 연결하지 않음). 판단은 `_lib/draft.ts`의 순수 함수(`sessionPlaces` · `previousCaption` · `publishError` · `toItemInputs`)로 테스트합니다
   - 응답의 `content`는 본문을 비우면 `null`이라 변환에서 빈 문자열로 받고, 목록 한 줄 미리보기는 `previewText`(본문 → 없으면 첫 한마디 · 텍스트)를 씁니다
+  - 보여 주기(#324): 피드 카드는 `Post.items` 순서로 넘겨 봅니다. 텍스트는 사진 자리에 메모지 모양 글 카드, 사진의 한마디는 장소 바 아래, 장소 바는 지금 장면의 장소(`placeOfItem`)입니다. 항목이 없으면 넘기는 영역을, 본문이 없으면 본문 줄을 숨깁니다
+  - 썸네일(그리드 · 검색 · 장소 게시물 줄 · 게시 완료)은 `PostThumb`(첫 사진, 사진이 없으면 첫 텍스트)으로만 그립니다. `photos[0]`을 바로 읽으면 텍스트만 있는 게시물에서 깨집니다
+  - 게시 전 미리보기: 작성 중인 내용을 `toPreviewPost`로 피드 게시물 모양으로 바꿔 `PostCard preview`로 보여 줍니다. 아직 없는 게시물이라 넘겨 보기만 되고 나머지(프로필 · 장소 바 · 좋아요 · 댓글 · 공유 · 저장)는 `inert`로 막습니다
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
 - 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 공개 버킷 호스트(Supabase: `프로젝트ID.supabase.co`, 공개 사진 경로 `/storage/v1/object/public/**`만 허용)를 지정해 `next/image` 허용 목록에 추가합니다(관리자 장소 사진). Supabase는 CORS를 모든 출처에 열어 두어 따로 설정하지 않습니다.
 - 크기: 저장소 버킷 최대 크기는 1MB(1,048,576바이트, Supabase 버킷 설정, 넘으면 PUT 413)로 압축 목표(`TARGET_BYTES`)와 같습니다. 버킷 크기를 바꾸면 압축 목표도 같이 맞춥니다.
