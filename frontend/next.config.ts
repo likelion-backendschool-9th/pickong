@@ -66,7 +66,9 @@ const BACKEND_PATHS = [
   // 1:1 DM (목록 · 열기 · 내역 · 읽음). 보내기 · 실시간은 rewrites를 거치지 않는 WebSocket(NEXT_PUBLIC_WS_URL)입니다.
   "/api/v1/conversations",
   "/api/v1/conversations/:path*",
-  // 장소 제보 화면은 관리자 로그인이 없어 mock에 둡니다. 백엔드로 보내면 목록이 비거나 로그인으로 이동합니다.
+  // 저장 장소 자격 조회와 회원 접수 · 관리자 심사는 같은 백엔드를 사용합니다.
+  "/api/v1/place-submissions",
+  "/api/v1/admin/place-submissions/:path*",
 ];
 
 const nextConfig: NextConfig = {

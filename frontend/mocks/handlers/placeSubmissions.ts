@@ -1,51 +1,41 @@
-import { db, distanceMeters, findUser, ME_ID, nextId } from "../db.ts";
+import { randomUUID } from "node:crypto";
+import { db, findPlace, findUser } from "../db.ts";
 import { placeSubmissions, type PlaceSubmissionRow } from "../fixtures/placeSubmissions.ts";
-import type { PlaceCategory, PlaceRow } from "../fixtures/types.ts";
-import { HttpError } from "../router.ts";
-import type { Route } from "../router.ts";
+import type { PlaceRow } from "../fixtures/types.ts";
+import { PLACE_CATEGORIES } from "../lib/placeCategories.ts";
+import { HttpError, RawResponse, type Ctx, type Route } from "../router.ts";
+import { requireAdmin } from "./adminAuth.ts";
+import { currentUserId, requireUser } from "./auth.ts";
 
-/**
- * 장소 제보. 승인된 장소만 db.places에 넣습니다.
- * 대기·반려는 공개 지도 조회(GET /api/v1/places)에 나오지 않습니다.
- * 이 배열은 프로세스 메모리에만 있어서, mock 서버를 다시 시작하면 시드로 돌아갑니다.
- */
-let submissions: PlaceSubmissionRow[] = structuredClone(placeSubmissions);
+const submissions = structuredClone(placeSubmissions);
+const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
-const CATEGORIES = new Set<PlaceCategory>([
-  "CAFE",
-  "RESTAURANT",
-  "PHOTO_SPOT",
-  "SHOP",
-  "EXHIBITION",
-  "STREET",
-  "PARK",
-  "ATTRACTION",
-  "STATION",
-  "ETC",
-]);
+function isSubmissionSource(place: PlaceRow | undefined, userId: string | null): place is PlaceRow {
+  return !!place && !!userId && place.isCustom === true && place.ownerId === userId &&
+    place.visibility === "PRIVATE" && uuid.test(place.id);
+}
 
-function placeFrom(row: PlaceSubmissionRow, id: string): PlaceRow {
+function hasActiveSubmission(id: string) {
+  return submissions.some((row) => row.sourcePlaceId === id &&
+    (row.status === "PENDING" || row.status === "APPROVED"));
+}
+
+export function canSubmitPlace(place: PlaceRow | undefined, userId: string | null) {
+  return isSubmissionSource(place, userId) && !hasActiveSubmission(place.id);
+}
+
+function placeFrom(row: PlaceSubmissionRow, id: string, legacy = false): PlaceRow {
   return {
-    id,
-    name: row.name,
-    address: row.address,
-    region: row.region,
-    lat: row.lat,
-    lng: row.lng,
-    category: row.category,
-    isCustom: true,
-    ownerId: row.submitterId,
-    visibility: "PUBLIC",
-    description: row.description,
-    imageUrl: row.imageUrl,
-    businessHours: null,
+    id, name: row.name, address: row.address ?? "", region: row.region, lat: row.lat, lng: row.lng,
+    category: row.category, isCustom: legacy, ownerId: legacy ? row.submitterId : null,
+    visibility: "PUBLIC", description: row.description ?? "", imageUrl: row.imageUrl, businessHours: null,
   };
 }
 
+// 이전 승인 시드의 공개 장소 유형과 식별자는 유지합니다.
 for (const row of submissions) {
-  if (row.status !== "APPROVED" || !row.placeId) continue;
-  if (db.places.some((place) => place.id === row.placeId)) continue;
-  db.places.push(placeFrom(row, row.placeId));
+  if (row.status !== "APPROVED" || !row.placeId || findPlace(row.placeId)) continue;
+  db.places.push(placeFrom(row, row.placeId, true));
 }
 
 function toDto(row: PlaceSubmissionRow) {
@@ -70,99 +60,146 @@ function toDto(row: PlaceSubmissionRow) {
 
 function findSubmission(id: string) {
   const row = submissions.find((item) => item.id === id);
-  if (!row) throw new HttpError(404, "NOT_FOUND", "제보를 찾을 수 없어요.");
-  return row;
+  if (row) return row;
+  if (!/^[1-9]\d*$/.test(id)) invalidInput();
+  throw new HttpError(404, "PLACE_SUBMISSION_NOT_FOUND", "제보를 찾을 수 없어요.");
 }
 
 function assertPending(row: PlaceSubmissionRow) {
   if (row.status !== "PENDING") throw new HttpError(409, "ALREADY_REVIEWED", "이미 처리한 제보예요.");
 }
 
-function assertLocation(row: PlaceSubmissionRow) {
-  if (!Number.isFinite(row.lat) || !Number.isFinite(row.lng) || row.lat < -90 || row.lat > 90 || row.lng < -180 || row.lng > 180) {
-    throw new HttpError(400, "NO_LOCATION", "좌표가 없어 승인할 수 없어요.");
-  }
+function validLocation({ lat, lng }: Pick<PlaceRow, "lat" | "lng">) {
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+}
+
+function invalidInput(): never {
+  throw new HttpError(400, "INVALID_INPUT", "요청 형식을 확인해 주세요.");
+}
+
+function text(value: unknown) {
+  if (value === null || value === undefined) return "";
+  if (typeof value !== "string") invalidInput();
+  return value.trim();
+}
+
+function assertCsrf(ctx: Ctx) {
+  const token = ctx.cookies["XSRF-TOKEN"];
+  if (token && token === ctx.headers["x-xsrf-token"]) return;
+  const cookies = token ? [] : ["XSRF-TOKEN=" + randomUUID() + "; Path=/; SameSite=Lax"];
+  throw new HttpError(403, "INVALID_CSRF_TOKEN", "요청을 확인할 수 없어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.", cookies);
+}
+
+function adminRoute(route: Route): Route {
+  const protectedRoute = requireAdmin(route);
+  return {
+    ...protectedRoute,
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      if (route.method === "POST") assertCsrf(ctx);
+      try {
+        return protectedRoute.handler(ctx);
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 401 && currentUserId(ctx)) {
+          throw new HttpError(403, "FORBIDDEN", "접근 권한이 없어요.");
+        }
+        throw error;
+      }
+    },
+  };
 }
 
 export const placeSubmissionRoutes: Route[] = [
-  {
+  adminRoute({
     method: "GET",
     path: "/api/v1/admin/place-submissions",
     delay: 250,
     handler: () => submissions.map(toDto),
-  },
-  {
+  }),
+  adminRoute({
     method: "GET",
     path: "/api/v1/admin/place-submissions/:id",
     handler: ({ params }) => toDto(findSubmission(params.id)),
-  },
-  {
+  }),
+  adminRoute({
     method: "POST",
     path: "/api/v1/admin/place-submissions/:id/approve",
     delay: 300,
     handler: ({ params }) => {
       const row = findSubmission(params.id);
       assertPending(row);
-      assertLocation(row);
-      const placeId = nextId("p");
+      if (!validLocation(row)) throw new HttpError(400, "SUBMISSION_NO_LOCATION", "좌표가 없어 승인할 수 없어요.");
+      const placeId = randomUUID();
       db.places.push(placeFrom(row, placeId));
       row.status = "APPROVED";
       row.reviewedAt = new Date().toISOString();
-      row.rejectReason = null;
       row.placeId = placeId;
       return toDto(row);
     },
-  },
-  {
+  }),
+  adminRoute({
     method: "POST",
     path: "/api/v1/admin/place-submissions/:id/reject",
     delay: 300,
     handler: ({ params, body }) => {
       const row = findSubmission(params.id);
       assertPending(row);
-      const reason = String(body?.reason ?? "").trim();
-      if (!reason) throw new HttpError(400, "NO_REASON", "반려 사유를 입력해 주세요.");
+      const reason = text(body?.reason);
+      if (!reason) throw new HttpError(400, "REJECT_REASON_REQUIRED", "반려 사유를 입력해 주세요.");
+      if ([...reason].length > 200) throw new HttpError(400, "REJECT_REASON_TOO_LONG", "반려 사유는 200자까지 쓸 수 있어요.");
       row.status = "REJECTED";
       row.reviewedAt = new Date().toISOString();
       row.rejectReason = reason;
-      row.placeId = null;
       return toDto(row);
     },
-  },
+  }),
   {
-    /** 사용자가 좌표로 장소를 제보. 공개 장소 목록에는 넣지 않습니다. */
     method: "POST",
     path: "/api/v1/place-submissions",
     delay: 400,
-    handler: ({ body }) => {
-      const name = String(body?.name ?? "").trim();
-      if (!name) throw new HttpError(400, "NO_NAME", "장소 이름을 입력해 주세요.");
-      if (typeof body?.lat !== "number" || typeof body?.lng !== "number") {
-        throw new HttpError(400, "NO_LOCATION", "위치를 지정해 주세요.");
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      assertCsrf(ctx);
+      const submitterId = requireUser(ctx);
+      const { body } = ctx;
+      if (typeof body?.sourcePlaceId !== "string" || !uuid.test(body.sourcePlaceId)) invalidInput();
+      const source = findPlace(body.sourcePlaceId.toLowerCase());
+      if (!isSubmissionSource(source, submitterId)) {
+        throw new HttpError(404, "PLACE_NOT_FOUND", "장소를 찾을 수 없어요.");
       }
-      const category = CATEGORIES.has(body?.category) ? body.category : "ETC";
-      const nearest = [...db.places]
-        .filter((place) => !place.isCustom)
-        .sort((a, b) => distanceMeters(a, { lat: body.lat, lng: body.lng }) - distanceMeters(b, { lat: body.lat, lng: body.lng }))[0];
+      if (!validLocation(source)) throw new HttpError(400, "INVALID_COORDINATES", "위치를 지정해 주세요.");
+      const name = text(body.name);
+      if (!name) throw new HttpError(400, "SUBMISSION_NAME_REQUIRED", "장소 이름을 입력해 주세요.");
+      if ([...name].length > 40) throw new HttpError(400, "NAME_TOO_LONG", "장소 이름은 40자까지 쓸 수 있어요.");
+      const categoryCode = text(body.category);
+      if (!categoryCode) throw new HttpError(400, "CATEGORY_REQUIRED", "카테고리를 선택해 주세요.");
+      const description = text(body.description);
+      if ([...description].length > 200) throw new HttpError(400, "DESCRIPTION_TOO_LONG", "설명은 200자까지 쓸 수 있어요.");
+      const category = PLACE_CATEGORIES.find((value) => value === categoryCode);
+      if (!category) throw new HttpError(400, "INVALID_CATEGORY", "카테고리를 다시 선택해 주세요.");
+      if (hasActiveSubmission(source.id)) {
+        throw new HttpError(409, "PLACE_SUBMISSION_ALREADY_EXISTS", "이미 제보한 장소예요.");
+      }
       const row: PlaceSubmissionRow = {
-        id: nextId("ps"),
-        name,
-        category,
-        address: String(body?.address ?? "").trim() || `${nearest?.region ?? "선택한 위치"} 부근 · 제보된 좌표`,
-        region: String(body?.region ?? "").trim() || nearest?.region || "",
-        lat: body.lat,
-        lng: body.lng,
-        description: String(body?.description ?? "").slice(0, 200),
-        imageUrl: body?.imageUrl ?? null,
-        submitterId: ME_ID,
+        id: String(submissions.length + 1),
+        sourcePlaceId: source.id,
+        name, category,
+        address: text(source.address) || null,
+        region: source.region,
+        lat: source.lat,
+        lng: source.lng,
+        description: description || null,
+        imageUrl: null,
+        submitterId,
         submittedAt: new Date().toISOString(),
         status: "PENDING",
         reviewedAt: null,
         rejectReason: null,
         placeId: null,
       };
-      submissions = [row, ...submissions];
-      return toDto(row);
+      // 검사와 삽입 사이에 await가 없어 같은 Mock 프로세스에서 활성 제보가 중복되지 않습니다.
+      submissions.unshift(row);
+      return new RawResponse(201, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(toDto(row)));
     },
   },
 ];

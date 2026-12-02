@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_PLACE_IDS } from "../fixtures/adminPlaces.ts";
+import { adminAuthRoutes } from "./adminAuth.ts";
 import { adminPlaceRoutes } from "../handlers/adminPlaces.ts";
 import { placeSubmissionRoutes } from "../handlers/placeSubmissions.ts";
 import { adminPlaceRecord, listAdminPlaceSummaries, resetAdminPlaces } from "../lib/adminPlaces.ts";
@@ -235,10 +236,24 @@ describe("관리자 장소 Mock API", () => {
   });
 
   it("삭제는 204이고 목록과 상세에서 빠지며 다른 저장소는 그대로다", async () => {
-    await up([...adminPlaceRoutes, ...placeSubmissionRoutes]);
+    await up([...adminPlaceRoutes, ...adminAuthRoutes, ...placeSubmissionRoutes]);
     const placesBefore = db.places.map((place) => place.id);
     const savedBefore = db.savedPlaces.length;
-    const submissionsBefore = (await call(base, "GET", "/api/v1/admin/place-submissions")).json.length;
+    const csrfResponse = await fetch(base + "/api/v1/admin/auth/csrf");
+    const csrfCookie = csrfResponse.headers.getSetCookie()[0].split(";")[0];
+    const login = await fetch(base + "/api/v1/admin/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: csrfCookie, "X-XSRF-TOKEN": csrfCookie.split("=")[1] },
+      body: JSON.stringify({ username: "mock-operator", password: "mock-admin" }),
+    });
+    expect(login.status).toBe(200);
+    const cookie = login.headers.getSetCookie()[0].split(";")[0];
+    const listSubmissions = async () => {
+      const response = await fetch(base + "/api/v1/admin/place-submissions", { headers: { Cookie: cookie } });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const submissionsBefore = await listSubmissions();
     const id = ADMIN_PLACE_IDS.systemOvernight;
     const removed = await call(base, "DELETE", `/api/v1/admin/places/${id}`);
     expect(removed.status).toBe(204);
@@ -250,7 +265,7 @@ describe("관리자 장소 Mock API", () => {
     expect(adminPlaceRecord(id)?.name).toBe("찜콩 야간");
     expect(db.places.map((place) => place.id)).toEqual(placesBefore);
     expect(db.savedPlaces).toHaveLength(savedBefore);
-    expect((await call(base, "GET", "/api/v1/admin/place-submissions")).json).toHaveLength(submissionsBefore);
+    expect(await listSubmissions()).toEqual(submissionsBefore);
   });
 
   it("같은 요일과 같은 예외 날짜, 잘못된 시간 범위는 거부한다", async () => {

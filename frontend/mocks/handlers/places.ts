@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   canView,
   collectionDto,
@@ -15,6 +16,9 @@ import {
   savedPlaceDto,
 } from "../db.ts";
 import type { SavedPlaceRow } from "../fixtures/types.ts";
+import { PLACE_CATEGORIES } from "../lib/placeCategories.ts";
+import { currentUserId } from "./auth.ts";
+import { canSubmitPlace } from "./placeSubmissions.ts";
 import { deleteSavedPlaceMedia, ensureSavedPlacePhoto } from "./media.ts";
 import { clusterPlaces, inBounds, listPlaces } from "../lib/placeMap.ts";
 import { searchPlaces } from "../lib/placeSearch.ts";
@@ -53,12 +57,7 @@ function weeklyHours(hours: { open: string; close: string; closedDays: number[] 
     : { dayOfWeek, openTime, closeTime, closed: false });
 }
 
-const mySaved = () => db.savedPlaces.filter((s) => s.ownerId === ME_ID);
-
-/** 내 장소에 쓸 수 있는 카테고리 (백엔드 place_categories와 같은 코드) */
-const CUSTOM_PLACE_CATEGORIES = new Set([
-  "CAFE", "RESTAURANT", "PHOTO_SPOT", "SHOP", "EXHIBITION", "STREET", "PARK", "ATTRACTION", "STATION", "ETC",
-]);
+const mySaved = (ownerId = ME_ID) => db.savedPlaces.filter((s) => s.ownerId === ownerId);
 
 /** 백엔드처럼 새로 만든 것은 201 */
 const json201 = (data: unknown) =>
@@ -122,7 +121,7 @@ export const placeRoutes: Route[] = [
         .filter((p) => inBounds(p, bounds))
         .filter((p) => !category || p.category === category)
         .filter((p) => system === null || (system === "true") === !p.isCustom)
-        .filter((p) => canView(p.ownerId ?? "", p.visibility));
+        .filter((p) => p.visibility === "PUBLIC");
       if (query.get("cluster") === "false") return { places: listPlaces(inView).map(placeDto), clusters: [] };
       const { places, clusters } = clusterPlaces(inView, bounds);
       return { places: places.map(placeDto), clusters };
@@ -189,7 +188,7 @@ export const placeRoutes: Route[] = [
       if ([...name].length > 40) throw new HttpError(400, "NAME_TOO_LONG", "장소 이름은 40자까지 쓸 수 있어요.");
       const category = typeof body?.category === "string" ? body.category.trim() : "";
       if (!category) throw new HttpError(400, "CATEGORY_REQUIRED", "카테고리를 선택해 주세요.");
-      if (!CUSTOM_PLACE_CATEGORIES.has(category)) throw new HttpError(400, "INVALID_CATEGORY", "카테고리를 다시 선택해 주세요.");
+      if (!PLACE_CATEGORIES.some((value) => value === category)) throw new HttpError(400, "INVALID_CATEGORY", "카테고리를 다시 선택해 주세요.");
       const description = String(body?.description ?? "").trim();
       if ([...description].length > 200) throw new HttpError(400, "DESCRIPTION_TOO_LONG", "설명은 200자까지 쓸 수 있어요.");
       const { lat, lng } = body ?? {};
@@ -201,7 +200,7 @@ export const placeRoutes: Route[] = [
         .filter((p) => !p.isCustom)
         .sort((a, b) => distanceMeters(a, body) - distanceMeters(b, body))[0];
       const place = {
-        id: nextId("p"),
+        id: randomUUID(),
         name,
         address: `${nearest?.region ?? "선택한 위치"} 부근 · 직접 지정한 좌표`,
         region: nearest?.region ?? "",
@@ -237,10 +236,13 @@ export const placeRoutes: Route[] = [
     method: "GET",
     path: "/api/v1/saved-places",
     delay: 250,
-    handler: () =>
-      mySaved()
+    handler: (ctx) => {
+      const userId = currentUserId(ctx);
+      return mySaved(userId ?? ME_ID)
+        .filter((saved) => findPlace(saved.placeId))
         .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
-        .map(savedPlaceDto),
+        .map((saved) => ({ ...savedPlaceDto(saved), canSubmitPlace: canSubmitPlace(findPlace(saved.placeId), userId) }));
+    },
   },
   {
     /**

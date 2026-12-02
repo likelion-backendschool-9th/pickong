@@ -6,11 +6,12 @@ export interface PlaceSubmissionRow {
   id: string;
   name: string;
   category: PlaceCategory;
-  address: string;
+  sourcePlaceId?: string;
+  address: string | null;
   region: string;
   lat: number;
   lng: number;
-  description: string;
+  description: string | null;
   imageUrl: string | null;
   submitterId: string;
   submittedAt: string;
