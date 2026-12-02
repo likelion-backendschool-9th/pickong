@@ -12,6 +12,7 @@ export {
   useDeleteComment,
   useFeed,
   useFeedPlaces,
+  useFeedPlacesInBounds,
   usePost,
   useUpdateComment,
   useUserPlaces,
