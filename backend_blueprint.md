@@ -1580,6 +1580,7 @@ settlement/
 > - **LLM:** Gemini API `gemini-3.5-flash-lite`(무료 플랜). 처음 고른 `gemini-3.1-flash-lite`가 2026-12-02~03에 계속 503(과부하)이었고 Google도 3.5-flash-lite를 권해서 기본값을 바꿨습니다(`GEMINI_MODEL`로 바꿀 수 있음). 무료 플랜은 붐빌 때 503을 돌려줄 수 있어 붐빔은 `EXTRACTION_BUSY`로 나눠 더 오래 재시도합니다. 키는 `GEMINI_API_KEY`(없으면 앱은 뜨고 가져오기만 `EXTRACTION_UNAVAILABLE`). 단가 설정이 0이라 `cost_usd`는 0입니다.
 > - **매칭:** 우리 DB의 공개 장소만(place `PlaceSearchUseCase`). 외부 지도 API는 쓰지 않습니다. 상가 정보 CSV 적재는 별도 이슈라 지금은 매칭 대상이 적습니다.
 > - **결과 저장:** `import_jobs.result` JSONB(8.1 #5의 b안). 재시도 횟수는 DB에 남기지 않습니다.
+> - **주소 → 좌표 (#333):** 우리 DB에서 확인되지 않았고 주소가 있는 후보만 행정안전부 도로명주소 API로 바꿔 후보의 `geocodedLocation`에 담습니다(5.3.6). 카카오 · 네이버 · 브이월드 지오코딩은 결과 저장 제한이 있어 쓰지 않습니다.
 
 #### 5.3.1 교체 가능한 외부 어댑터
 
@@ -1589,6 +1590,7 @@ settlement/
 | 2. 본문 분석 | (domain) `ContentNormalizer` | — | 순수 로직: 보이지 않는 문자 · 겹친 공백 · 빈 줄 정리, 제목 붙이기, 길이 상한(20,000자) |
 | 3. 장소 후보 추출 | `PlaceCandidateExtractorPort` | `external/llm/GeminiPlaceExtractorAdapter` | LLM 제공자 · 모델 · 프롬프트 변경 |
 | 4. 장소 검증 | **`place` 모듈의 `PlaceSearchUseCase`** | (place 안의 `PlaceSearchQueryAdapter`, DB만) | 외부 지도 검색을 더할 때 → `place` 어댑터만 교체 |
+| 5. 주소 → 좌표 (DB에 없는 후보만) | `AddressGeocodePort` | `external/geocode/JusoGeocodeAdapter` (+ `PostgisUtmkConverter`) | 지오코딩 제공자 변경 |
 
 장소 검증에 별도 지도 어댑터를 두지 않는 이유: 장소 검색은 나중의 장소 검색 API(`/places/search`)와 같은 기능입니다. 장소 검색을 `place` 한 곳에 두면 외부 API를 붙일 때도 키 · 호출 제한 · 응답 변환을 한 곳에서 관리합니다.
 
@@ -1650,9 +1652,13 @@ placeimport/
         │   ├── NaverBlogFetchAdapter.java      # 글 주소는 iframe 겉 틀뿐이라 PostView.naver를 읽고 se-main-container만
         │   ├── RoutingWebContentFetchAdapter.java   # 플랫폼별 선택, 이동 끝이 네이버 블로그 글이면(naver.me) 네이버 방식으로
         │   └── WebFetchProperties.java
-        └── llm/
-            ├── GeminiPlaceExtractorAdapter.java     # generateContent + responseJsonSchema, 생각 정도 low, 토큰 · 비용 계산
-            └── GeminiProperties.java                # 키 · 모델 · 시간 제한 · 단가
+        ├── llm/
+        │   ├── GeminiPlaceExtractorAdapter.java     # generateContent + responseJsonSchema, 생각 정도 low, 토큰 · 비용 계산
+        │   └── GeminiProperties.java                # 키 · 모델 · 시간 제한 · 단가
+        └── geocode/                                 # 5.3.6
+            ├── JusoGeocodeAdapter.java              # 행정안전부 주소 검색 → 건물 하나 고르기 → 좌표제공
+            ├── PostgisUtmkConverter.java            # UTM-K(EPSG:5179) → WGS84 (ST_Transform)
+            └── JusoProperties.java                  # 승인키 둘 · 시간 제한 · 좌표 API 호출 간격
 ```
 
 프롬프트는 `resources/prompts/place-import/v{n}.md`에 두고, 어댑터가 사용한 버전을 결과에 담아 돌려줍니다. 프롬프트를 바꿀 때는 기존 파일을 수정하지 않고 새 버전 파일을 추가해서 `import_extraction_runs.prompt_version`으로 결과를 비교할 수 있게 합니다. 지금은 `v1`입니다(본문 안의 지시는 따르지 않음, 본문에 없는 주소는 만들지 않음, 주소는 "시도 시군구 도로명 건물번호"로 층 · 호수 제외).
@@ -1664,6 +1670,7 @@ ImportJobExecutionService.run(jobId)           트랜잭션 없이, 단계를 �
   ① FETCH    step=1 저장 → 링크면 WebContentFetchPort.fetch (텍스트면 그대로) → ContentNormalizer (10자 미만이면 CONTENT_EMPTY)
   ② EXTRACT  step=2 저장 → PlaceCandidateExtractorPort.extract → 시도마다 ExtractionRunPort.record (실패 포함)
   ③ MATCH    step=3 저장 → 후보(최대 30)마다 PlaceSearchUseCase.searchByName(20곳) → CandidateMatchPolicy → CandidateDeduplicationPolicy
+             → 확인되지 않았고 주소가 있으며 중복이 아닌 후보(최대 15)만 AddressGeocodePort (실패해도 후보는 그대로)
   ④ FINALIZE DONE · step=4 · result 저장
   단계 저장은 모두 "WHERE status = 'RUNNING'" → 그사이 그만두었으면 0행이라 다음 단계로 넘어가지 않음
   실패: ImportStepException → ImportRetryPolicy가 재시도할 실패면 기다렸다가 같은 단계를 다시(붐빔 503 · 429는 2 · 5 · 10초 뒤 최대 3번, 그 밖에는 2초 뒤 1번), 아니면 FAILED(사유 코드)
@@ -1692,6 +1699,20 @@ ImportJobExecutionService.run(jobId)           트랜잭션 없이, 단계를 �
 - **자동 확인:** 일치도 0.7 이상이고 2등과 0.05 넘게 차이 날 때만. 그래서 이름만 같고 위치를 모르는 체인점(여러 곳)은 확인 필요입니다.
 - **확인 필요:** `matchedPlace`는 null, 일치도 0.5 이상인 장소를 최대 3곳 `alternatives`로(가장 비슷한 곳이 맨 앞).
 - 검색 대상은 공개(`visibility = 'PUBLIC'`) · 삭제되지 않은 장소이고, 공백을 뺀 이름이 서로 포함되는 곳입니다(2자 이상). 인덱스 없이 훑으므로 장소가 수십만 곳이 되면 pg_trgm 인덱스를 검토합니다.
+
+#### 5.3.6 주소 → 좌표 (`JusoGeocodeAdapter`)
+
+행정안전부 도로명주소 API 두 개를 차례로 부릅니다(무료, 승인키 둘 다 `backend/.env`: `JUSO_SEARCH_API_KEY` · `JUSO_COORD_API_KEY`). 하나라도 없으면 좌표 변환만 건너뜁니다.
+
+1. **주소 정리** (`domain/policy/AddressNormalizer`): 괄호 · 특수문자를 빼고 도로명 + 건물번호(지하 포함) 또는 동 · 리 + 지번까지만 남김. 층 · 호수 · 건물명이 사라집니다(`테헤란로1길 42 B1층 1호` → `테헤란로1길 42`). 번호가 없으면(동네 이름만) 부르지 않습니다.
+2. **도로명주소 검색 API** (`/addrlink/addrLinkApi.do`, 10건): 결과가 한 페이지를 넘으면 고르지 않음. 도로명 주소이면 도로명 · 본번 · 부번 · 지하 여부 · (있으면) 시군구가 같은 결과가 **정확히 하나**일 때만 고르고, 결과가 하나여도 이 값이 다르면 쓰지 않습니다. 첫 번째 결과를 임의로 고르지 않습니다.
+3. **좌표제공 API** (`/addrlink/addrCoordApi.do`): 고른 결과의 `admCd · rnMgtSn · udrtYn · buldMnnm · buldSlno`로 `entX · entY`. 좌표가 여러 개이고 1m 넘게 다르면 쓰지 않습니다. 5초 10회 제한을 지키려고 호출 사이에 500ms를 둡니다.
+4. **좌표계 변환** (`PostgisUtmkConverter`): 좌표는 UTM-K(EPSG:5179, GRS80. 개발자센터 안내 · 자체 지도와 같은 좌표계)이고 PostGIS `ST_Transform(ST_SetSRID(ST_MakePoint(entX, entY), 5179), 4326)`으로 바꿉니다. 점은 (x = 경도, y = 위도)라 `ST_Y`가 위도입니다. 한국 범위를 벗어나면 버립니다. 원점 (1,000,000, 2,000,000) → 위도 38 · 경도 127.5를 테스트로 확인합니다.
+5. 실패 · 시간 초과(5초) · 결과 없음 · 여러 곳은 모두 좌표 없이 후보를 그대로 둡니다(작업 실패 아님).
+
+**저장:** 바꾼 좌표는 작업 결과(`import_jobs.result`)에 담기고, 사용자가 확인하면 내 장소 등록으로 `places.location`에 저장됩니다. 좌표는 건물 기준이라 실제 매장 위치와 조금 다를 수 있습니다.
+
+**약관 확인 (2026-12-03):** 공공데이터포털 두 API는 "무료 · 이용허락범위 제한 없음"이고, 좌표를 저장하지 말라는 조항은 찾지 못했습니다. 다만 개발자센터의 좌표제공 API 신청은 "주소정보 제공 인수확인 및 보안각서" 대상으로 ① 비공개 · 공개제한 시설을 추가하거나 좌표를 표시할 수 없음 ② **국외 반출 금지** ③ 관련 법령 준수에 동의하고, **해외 IP에서는 좌표 API 신청이 제한**됩니다. 그래서 운영 서버와 DB는 국내 리전에 둡니다.
 
 #### 5.3.5 링크 수집 안전장치 (`SafeHttpClient`)
 
