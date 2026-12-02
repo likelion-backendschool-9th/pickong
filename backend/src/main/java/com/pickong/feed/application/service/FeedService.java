@@ -108,7 +108,7 @@ public class FeedService implements FeedUseCase {
     @Transactional
     public Feed createFeed(CreateFeedCommand command) {
         // userId는 Controller에서 @CurrentUser로 꺼내 command에 담아 넘어옴
-        // 1. 사진 확인 → 2. 항목(사진 · 포스트잇)별 장소 확인(공개 id → 내부 id) → 3. 본문 · 항목 확인(도메인) → 4. 저장
+        // 1. 사진 확인 → 2. 항목(사진 · 텍스트)별 장소 확인(공개 id → 내부 id) → 3. 본문 · 항목 확인(도메인) → 4. 저장
         ensurePhotosAttachable(command.getUserId(), command.getMediaFileIds(), null);
         List<FeedItemDraft> items = toDrafts(command.getUserId(), command.getItems());
         Feed feed = Feed.create(command.getUserId(), command.getContent(), command.getVisibility(),
@@ -249,7 +249,7 @@ public class FeedService implements FeedUseCase {
 
     /**
      * 요청 항목 → 도메인 항목 (장소 공개 id → 내부 id, 장소 없는 항목은 null) (#214 · #308)
-     * 1. 사진 · 포스트잇에 붙인 장소를 모아 place in-port로 한 번에 확인 (없는 장소 · 삭제된 장소 · 남의 비공개 장소가 하나라도 있으면 404)
+     * 1. 사진 · 텍스트에 붙인 장소를 모아 place in-port로 한 번에 확인 (없는 장소 · 삭제된 장소 · 남의 비공개 장소가 하나라도 있으면 404)
      * → 2. 항목 순서대로 바꿈. 같은 장소를 여러 항목에 붙여도 됨 (게시물 장소에는 한 번만)
      */
     private List<FeedItemDraft> toDrafts(Long userId, List<FeedItemInput> items) {

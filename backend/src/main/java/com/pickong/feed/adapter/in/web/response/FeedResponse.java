@@ -16,8 +16,8 @@ import java.util.List;
  * 내부 순번 작성자 id(userId)는 내보내지 않고 author.id(users.public_id)만 내보냄
  *
  * @param id     게시물 id. 경로가 아직 숫자 id를 받아서 숫자 id의 문자열 (public_id로 바꾸는 작업은 #200)
- * @param photos       사진만 순서대로 + 사진별 장소(#214) · 사진 본문(#308). 포스트잇을 모르는 화면도 계속 쓸 수 있게 둠
- * @param items        사진 · 포스트잇을 보여 줄 순서대로 (#308). 새 화면은 이것으로 그림
+ * @param photos       사진만 순서대로 + 사진별 장소(#214) · 한마디(#308). 텍스트를 모르는 화면도 계속 쓸 수 있게 둠
+ * @param items        사진 · 텍스트를 보여 줄 순서대로 (#308). 새 화면은 이것으로 그림
  * @param content      게시물 전체 본문. 본문 나누기를 켜고 비워 두면 null
  * @param splitContent 본문 나누기 (#308)
  */
@@ -53,8 +53,8 @@ public record FeedResponse(
     /**
      * 게시물 항목 하나 (#308)
      * <pre>
-     * 사진     { "type": "PHOTO", "url": "...", "placeId": "...", "caption": "사진 본문 또는 null" }
-     * 포스트잇 { "type": "NOTE",  "placeId": "...", "text": "포스트잇 내용" }
+     * 사진     { "type": "PHOTO", "url": "...", "placeId": "...", "caption": "한마디 또는 null" }
+     * 텍스트 { "type": "NOTE",  "placeId": "...", "text": "텍스트 내용" }
      * </pre>
      */
     public record Item(String type, String url, String placeId, String caption, String text) {
@@ -94,7 +94,7 @@ public record FeedResponse(
         // 사진마다 붙인 장소 (#214). 장소가 여러 개여도 어느 사진의 장소인지 그대로 나감
         List<Photo> photos = view.photos().stream()
                 .map(photo -> new Photo(photo.url(), photo.placePublicId(), photo.caption())).toList();
-        // 사진 · 포스트잇은 같은 순서 번호를 쓰므로 번호순으로 합치면 항목 순서 (#308)
+        // 사진 · 텍스트는 같은 순서 번호를 쓰므로 번호순으로 합치면 항목 순서 (#308)
         List<Item> items = java.util.stream.Stream.concat(
                         view.photos().stream().map(p -> java.util.Map.entry(p.sortOrder(), Item.photo(p))),
                         view.notes().stream().map(n -> java.util.Map.entry(n.sortOrder(), Item.note(n))))

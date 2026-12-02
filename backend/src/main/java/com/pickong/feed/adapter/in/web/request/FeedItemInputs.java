@@ -7,7 +7,7 @@ import java.util.UUID;
 
 /**
  * 요청의 항목을 커맨드 모양(FeedItemInput 목록)으로 바꿈 (#308)
- * items(사진 · 포스트잇)를 받고, 예전 형식 photos(사진 + 장소, #214) · mediaFileIds(장소 없는 사진)도 사진 항목으로 받음
+ * items(사진 · 텍스트)를 받고, 예전 형식 photos(사진 + 장소, #214) · mediaFileIds(장소 없는 사진)도 사진 항목으로 받음
  */
 final class FeedItemInputs {
 

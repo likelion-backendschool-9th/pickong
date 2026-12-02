@@ -13,7 +13,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * feed_notes 테이블 JPA 엔티티 (V46, #308). 게시물의 포스트잇 항목을 저장함
+ * feed_notes 테이블 JPA 엔티티 (V46, #308). 게시물의 텍스트 항목을 저장함
  */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -41,7 +41,7 @@ public class FeedNoteJpaEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
-    /** 포스트잇 목록은 게시물 저장 때마다 지우고 다시 넣으므로 id를 넘기지 않음 */
+    /** 텍스트 목록은 게시물 저장 때마다 지우고 다시 넣으므로 id를 넘기지 않음 */
     public static FeedNoteJpaEntity of(Long feedId, FeedNote note) {
         FeedNoteJpaEntity entity = new FeedNoteJpaEntity();
         entity.feedId = feedId;

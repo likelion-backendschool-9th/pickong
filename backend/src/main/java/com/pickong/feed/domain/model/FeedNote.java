@@ -6,8 +6,8 @@ import lombok.Builder;
 import lombok.Getter;
 
 /**
- * 포스트잇 (#308): 사진 자리에 글 자체가 보이는 게시물 항목. Feed 애그리거트 안에서만 만들고 바꿈
- * 사진 본문(FeedPhoto.caption)과 다른 개념이고, 본문 나누기와 상관없이 쓸 수 있음
+ * 텍스트 (#308): 사진 자리에 글 자체가 보이는 게시물 항목. Feed 애그리거트 안에서만 만들고 바꿈
+ * 한마디(FeedPhoto.caption)과 다른 개념이고, 본문 나누기와 상관없이 쓸 수 있음
  */
 @Getter
 @Builder

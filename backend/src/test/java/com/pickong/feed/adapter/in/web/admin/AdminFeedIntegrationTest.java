@@ -60,11 +60,11 @@ class AdminFeedIntegrationTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("게시물 본문이 없으면(본문 나누기, #308) 제목은 항목 순서상 첫 포스트잇 글 · 사진 본문의 첫 줄")
+    @org.junit.jupiter.api.DisplayName("게시물 본문이 없으면(본문 나누기, #308) 제목은 항목 순서상 첫 텍스트 글 · 한마디의 첫 줄")
     void titleFallsBackToFirstItemText() throws Exception {
         long feedId = feed(null, "PUBLIC", false, false, NOW);
-        jdbc.update("INSERT INTO feed_notes (feed_id, sort_order, content) VALUES (?, 0, ?)", feedId, prefix + "포스트잇\n둘째 줄");
-        assertThat(row(list("작성자"), publicId(feedId)).get("title").asString()).isEqualTo(prefix + "포스트잇");
+        jdbc.update("INSERT INTO feed_notes (feed_id, sort_order, content) VALUES (?, 0, ?)", feedId, prefix + "텍스트\n둘째 줄");
+        assertThat(row(list("작성자"), publicId(feedId)).get("title").asString()).isEqualTo(prefix + "텍스트");
     }
 
     @Test

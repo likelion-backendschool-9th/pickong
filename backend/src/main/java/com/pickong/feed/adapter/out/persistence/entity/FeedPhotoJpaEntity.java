@@ -35,7 +35,7 @@ public class FeedPhotoJpaEntity {
     @Column(name = "place_id")
     private Long placeId;
 
-    /** 사진 본문 (V46, #308). 본문 나누기를 켰을 때만 있음 */
+    /** 한마디 (V46, #308). 본문 나누기를 켰을 때만 있음 */
     @Column(name = "caption", columnDefinition = "TEXT")
     private String caption;
 

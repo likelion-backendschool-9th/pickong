@@ -37,7 +37,7 @@ public class AdminFeedQueryAdapter implements AdminFeedQueryPort {
     private List<AdminFeedView> find(String predicate, Object... parameters) {
         return jdbc.query("""
                 SELECT f.public_id,
-                       -- 본문 나누기로 게시물 본문을 비웠으면 항목 순서상 첫 사진 본문 · 포스트잇 글 (#308)
+                       -- 본문 나누기로 게시물 본문을 비웠으면 항목 순서상 첫 한마디 · 텍스트 글 (#308)
                        split_part(replace(replace(COALESCE(f.content,
                                (SELECT t.body FROM (SELECT fp.sort_order, fp.caption AS body FROM feed_photos fp
                                                      WHERE fp.feed_id = f.id AND btrim(fp.caption) <> ''

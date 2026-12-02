@@ -113,7 +113,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             %1$s.id AS f_id, %1$s.public_id::text AS f_public_id, %2$s.public_id AS fa_public_id, %2$s.username AS fa_username, %2$s.display_name AS fa_name,
                    %2$s.profile_image_url AS fa_image, %3$s.readable AS f_readable, %3$s.blocked AS f_blocked,
                    CASE WHEN %3$s.readable THEN LEFT(split_part(COALESCE(%1$s.content,
-                       -- 본문 나누기로 게시물 본문을 비웠으면 항목 순서상 첫 사진 본문 · 포스트잇 글 (#308)
+                       -- 본문 나누기로 게시물 본문을 비웠으면 항목 순서상 첫 한마디 · 텍스트 글 (#308)
                        (SELECT t.body FROM (SELECT fph.sort_order, fph.caption AS body FROM feed_photos fph
                                              WHERE fph.feed_id = %1$s.id AND btrim(fph.caption) <> ''
                                             UNION ALL

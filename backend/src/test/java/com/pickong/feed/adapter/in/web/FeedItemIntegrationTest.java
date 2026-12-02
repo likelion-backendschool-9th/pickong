@@ -36,8 +36,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 게시물 항목(사진 · 포스트잇, #308)을 실제 API와 DB(V46)로 확인함
- * 작성 · 응답 순서 · 본문 나누기 · 포스트잇 장소 · 수정 · 삭제 · 입력 오류
+ * 게시물 항목(사진 · 텍스트, #308)을 실제 API와 DB(V46)로 확인함
+ * 작성 · 응답 순서 · 본문 나누기 · 텍스트 장소 · 수정 · 삭제 · 입력 오류
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -64,7 +64,7 @@ class FeedItemIntegrationTest {
     }
 
     @Test
-    @DisplayName("사진 · 포스트잇 · 사진 순서로 올리면 응답 items가 그 순서, 같은 장소여도 묶지 않고 포스트잇 장소도 게시물 장소에 들어감")
+    @DisplayName("사진 · 텍스트 · 사진 순서로 올리면 응답 items가 그 순서, 같은 장소여도 묶지 않고 텍스트 장소도 게시물 장소에 들어감")
     void createKeepsItemOrder() throws Exception {
         long cafe = insertPlace("PUBLIC", null);
         long food = insertPlace("PUBLIC", null);
@@ -79,7 +79,7 @@ class FeedItemIntegrationTest {
                 .containsExactly(publicIdOf(cafe), publicIdOf(food), publicIdOf(cafe));
         assertThat((List<Object>) JsonPath.read(json, "$.items[*].caption")).containsExactly("라떼", null, "디저트");
         assertThat((String) JsonPath.read(json, "$.items[1].text")).isEqualTo("웨이팅 2시간");
-        // 사진만 보는 예전 화면용 photos도 사진 본문을 실음
+        // 사진만 보는 예전 화면용 photos도 한마디를 실음
         assertThat((List<String>) JsonPath.read(json, "$.photos[*].caption")).containsExactly("라떼", "디저트");
         assertThat((Boolean) JsonPath.read(json, "$.splitContent")).isTrue();
         assertThat((List<String>) JsonPath.read(json, "$.places[*].id")).containsExactlyInAnyOrder(publicIdOf(cafe), publicIdOf(food));
@@ -91,24 +91,24 @@ class FeedItemIntegrationTest {
     }
 
     @Test
-    @DisplayName("본문 나누기를 켜면 게시물 본문 없이 사진 본문만 써도 됨 (content null), 글이 하나도 없으면 400 FEED_TEXT_REQUIRED")
+    @DisplayName("본문 나누기를 켜면 게시물 본문 없이 한마디만 써도 됨 (content null), 글이 하나도 없으면 400 FEED_TEXT_REQUIRED")
     void splitMakesContentOptional() throws Exception {
-        String json = body(create(me, json(null, true, List.of(photo(media(me), null, "사진 본문")))).andExpect(status().isOk()));
+        String json = body(create(me, json(null, true, List.of(photo(media(me), null, "한마디")))).andExpect(status().isOk()));
         assertThat((Object) JsonPath.read(json, "$.content")).isNull();
 
         expectError(create(me, json(null, true, List.of(photo(media(me), null, null)))), 400, "FEED_TEXT_REQUIRED");
     }
 
     @Test
-    @DisplayName("본문 나누기를 끄면 게시물 본문 필수(400 INVALID_INPUT), 사진 본문은 400 FEED_PHOTO_CAPTION_NOT_ALLOWED")
+    @DisplayName("본문 나누기를 끄면 게시물 본문 필수(400 INVALID_INPUT), 한마디는 400 FEED_PHOTO_CAPTION_NOT_ALLOWED")
     void splitOffRules() throws Exception {
         expectError(create(me, json(" ", false, List.of(photo(media(me), null, null)))), 400, "INVALID_INPUT");
-        expectError(create(me, json("본문", false, List.of(photo(media(me), null, "사진 본문")))), 400, "FEED_PHOTO_CAPTION_NOT_ALLOWED");
+        expectError(create(me, json("본문", false, List.of(photo(media(me), null, "한마디")))), 400, "FEED_PHOTO_CAPTION_NOT_ALLOWED");
         assertNoFeedOf(me);
     }
 
     @Test
-    @DisplayName("포스트잇: 내용 필수(400), 본문 나누기를 꺼도 쓸 수 있음, 사진 10장 + 포스트잇 10개까지 · 포스트잇 11개면 400")
+    @DisplayName("텍스트: 내용 필수(400), 본문 나누기를 꺼도 쓸 수 있음, 사진 10장 + 텍스트 10개까지 · 텍스트 11개면 400")
     void noteRules() throws Exception {
         expectError(create(me, json("본문", false, List.of(note(null, "  ")))), 400, "FEED_NOTE_CONTENT_REQUIRED");
 
@@ -122,7 +122,7 @@ class FeedItemIntegrationTest {
     }
 
     @Test
-    @DisplayName("포스트잇 장소도 사진 장소와 같이 확인함: 남의 비공개 장소면 404 PLACE_NOT_FOUND, 게시물이 남지 않음")
+    @DisplayName("텍스트 장소도 사진 장소와 같이 확인함: 남의 비공개 장소면 404 PLACE_NOT_FOUND, 게시물이 남지 않음")
     void notePlaceChecked() throws Exception {
         long othersPrivate = insertPlace("PRIVATE", other);
 
@@ -131,7 +131,7 @@ class FeedItemIntegrationTest {
     }
 
     @Test
-    @DisplayName("항목 모양 오류는 400 INVALID_INPUT: 사진인데 text, 포스트잇인데 mediaFileId · caption, items와 photos를 함께 보냄")
+    @DisplayName("항목 모양 오류는 400 INVALID_INPUT: 사진인데 text, 텍스트인데 mediaFileId · caption, items와 photos를 함께 보냄")
     void shapeErrors() throws Exception {
         long photo = media(me);
         expectError(create(me, json("본문", true, List.of("{\"type\":\"PHOTO\",\"mediaFileId\":" + photo + ",\"text\":\"글\"}"))), 400, "INVALID_INPUT");
@@ -143,17 +143,17 @@ class FeedItemIntegrationTest {
     }
 
     @Test
-    @DisplayName("수정은 항목을 통째로 바꿈: 같은 자리 포스트잇을 다시 넣어도 UNIQUE 충돌 없음, 삭제하면 포스트잇도 사라짐")
+    @DisplayName("수정은 항목을 통째로 바꿈: 같은 자리 텍스트를 다시 넣어도 UNIQUE 충돌 없음, 삭제하면 텍스트도 사라짐")
     void updateAndDelete() throws Exception {
         long a = media(me);
         String created = body(create(me, json("본문", false, List.of(note(null, "처음 메모"), photo(a, null, null)))).andExpect(status().isOk()));
         long feed = FeedTestIds.internalId(jdbc, JsonPath.read(created, "$.id"));
 
         send(me, put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)),
-                json("본문", true, List.of(note(null, "바꾼 메모"), photo(a, null, "사진 본문")))).andExpect(status().isOk());
+                json("본문", true, List.of(note(null, "바꾼 메모"), photo(a, null, "한마디")))).andExpect(status().isOk());
         flush();
         assertThat(jdbc.queryForObject("SELECT content FROM feed_notes WHERE feed_id = ?", String.class, feed)).isEqualTo("바꾼 메모");
-        assertThat(jdbc.queryForObject("SELECT caption FROM feed_photos WHERE feed_id = ?", String.class, feed)).isEqualTo("사진 본문");
+        assertThat(jdbc.queryForObject("SELECT caption FROM feed_photos WHERE feed_id = ?", String.class, feed)).isEqualTo("한마디");
 
         String viewed = body(mvc.perform(as(me, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isOk()));
         assertThat((List<String>) JsonPath.read(viewed, "$.items[*].type")).containsExactly("NOTE", "PHOTO");
@@ -164,7 +164,7 @@ class FeedItemIntegrationTest {
     }
 
     @Test
-    @DisplayName("예전 형식(photos · mediaFileIds)도 사진 항목으로 받음: 본문 나누기 끔, 사진 본문 없음")
+    @DisplayName("예전 형식(photos · mediaFileIds)도 사진 항목으로 받음: 본문 나누기 끔, 한마디 없음")
     void legacyInputs() throws Exception {
         String json = body(create(me, "{\"content\":\"본문\",\"visibility\":\"PUBLIC\",\"mediaFileIds\":[" + media(me) + "]}")
                 .andExpect(status().isOk()));

@@ -5,7 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-/** 게시물 포스트잇 (#308) */
+/** 게시물 텍스트 (#308) */
 public interface FeedNoteJpaRepository extends JpaRepository<FeedNoteJpaEntity, Long> {
     List<FeedNoteJpaEntity> findAllByFeedIdInOrderBySortOrder(Collection<Long> feedIds);
 

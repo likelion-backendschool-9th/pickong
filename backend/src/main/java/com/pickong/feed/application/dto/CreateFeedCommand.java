@@ -11,9 +11,9 @@ public class CreateFeedCommand {
     private final Long userId;
     private final String content;
     private final Visibility visibility;
-    // 본문 나누기 (#308): 켜면 사진 본문을 쓸 수 있고 게시물 본문은 선택
+    // 본문 나누기 (#308): 켜면 한마디를 쓸 수 있고 게시물 본문은 선택
     private final boolean splitContent;
-    // 사진 · 포스트잇 (보여 줄 순서, #308)
+    // 사진 · 텍스트 (보여 줄 순서, #308)
     private final List<FeedItemInput> items;
 
     public CreateFeedCommand(Long userId, String content, Visibility visibility, boolean splitContent,
@@ -25,7 +25,7 @@ public class CreateFeedCommand {
         this.items = items == null ? List.of() : List.copyOf(items);
     }
 
-    /** 사진만 있는 게시물 (본문 나누기 끔, 사진 본문 없음) */
+    /** 사진만 있는 게시물 (본문 나누기 끔, 한마디 없음) */
     public CreateFeedCommand(Long userId, String content, Visibility visibility,
                              List<Long> mediaFileIds, List<UUID> photoPlaceIds) {
         this(userId, content, visibility, false, FeedItemInput.photos(mediaFileIds, photoPlaceIds));

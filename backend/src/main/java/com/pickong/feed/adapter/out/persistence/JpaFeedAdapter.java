@@ -67,7 +67,7 @@ public class JpaFeedAdapter implements FeedRepository {
         feedPhotoJpaRepository.deleteAllByFeedId(feedId);
         feedNoteJpaRepository.deleteAllByFeedId(feedId);
         feedPlaceJpaRepository.deleteAllByFeedId(feedId);
-        // IDENTITY 삽입보다 기존 관계 삭제를 먼저 반영해 같은 장소 · 같은 포스트잇 순서 재등록의 UNIQUE 충돌을 막습니다.
+        // IDENTITY 삽입보다 기존 관계 삭제를 먼저 반영해 같은 장소 · 같은 텍스트 순서 재등록의 UNIQUE 충돌을 막습니다.
         feedJpaRepository.flush();
         List<FeedPhoto> photos = feedPhotoJpaRepository.saveAll(feed.getPhotos().stream()
                 .map(photo -> FeedPhotoJpaEntity.of(feedId, photo))

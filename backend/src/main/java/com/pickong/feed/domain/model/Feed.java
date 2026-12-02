@@ -15,7 +15,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 /**
- * 게시물 애그리거트 루트. 항목(사진 FeedPhoto · 포스트잇 FeedNote)과 태그 장소(FeedPlace)를 함께 다룹니다.
+ * 게시물 애그리거트 루트. 항목(사진 FeedPhoto · 텍스트 FeedNote)과 태그 장소(FeedPlace)를 함께 다룹니다.
  * 항목은 순서대로 나열되고, 장소는 항목마다 붙이는 속성이라 장소로 항목을 묶지 않습니다 (#308).
  * 댓글(Comment)과 좋아요 · 북마크는 별도 애그리거트입니다.
  */
@@ -27,7 +27,7 @@ public class Feed {
     private UUID publicId;
     private Long userId;
     private String content;
-    /** 본문 나누기 (#308): 켜면 사진마다 사진 본문을 쓸 수 있고 게시물 본문은 선택 */
+    /** 본문 나누기 (#308): 켜면 사진마다 한마디를 쓸 수 있고 게시물 본문은 선택 */
     private boolean splitContent;
     private Visibility visibility;
     private long likeCount;
@@ -46,15 +46,15 @@ public class Feed {
     @Builder.Default
     private List<FeedPlace> places = new ArrayList<>();
 
-    /** 사진 · 포스트잇 수 상한 (따로 셈, #308) */
+    /** 사진 · 텍스트 수 상한 (따로 셈, #308) */
     public static final int MAX_PHOTOS = 10;
     public static final int MAX_NOTES = 10;
-    /** 사진 본문 · 포스트잇 글자 수 상한 (코드 포인트) */
+    /** 한마디 · 텍스트 글자 수 상한 (코드 포인트) */
     public static final int MAX_ITEM_TEXT = 500;
 
     /**
      * @param splitContent 본문 나누기
-     * @param items        사진 · 포스트잇 (보여 줄 순서). 규칙은 {@link #replaceItems}
+     * @param items        사진 · 텍스트 (보여 줄 순서). 규칙은 {@link #replaceItems}
      */
     public static Feed create(Long userId, String content, Visibility visibility, boolean splitContent,
             List<FeedItemDraft> items) {
@@ -154,13 +154,13 @@ public class Feed {
 
     /**
      * 본문 · 항목을 확인하고 통째로 바꿈 (#308). 확인을 모두 통과한 뒤에만 값을 바꿈
-     * 1. 개수: 사진 10장 · 포스트잇 10개 (따로 셈)
-     * → 2. 포스트잇 글 필수, 사진 본문 · 포스트잇은 500자까지
-     * → 3. 본문: 나누기를 끄면 게시물 본문 필수(요청에서 먼저 400) · 사진 본문은 받지 않음,
-     *          켜면 게시물 본문은 선택이지만 게시물 본문 · 사진 본문 · 포스트잇 중 글이 하나는 있어야 함
-     * → 4. 항목 순서대로 번호(sortOrder)를 매겨 사진 · 포스트잇으로 나눔. 빈 사진 본문 · 빈 게시물 본문은 null
+     * 1. 개수: 사진 10장 · 텍스트 10개 (따로 셈)
+     * → 2. 텍스트 글 필수, 한마디 · 텍스트는 500자까지
+     * → 3. 본문: 나누기를 끄면 게시물 본문 필수(요청에서 먼저 400) · 한마디는 받지 않음,
+     *          켜면 게시물 본문은 선택이지만 게시물 본문 · 한마디 · 텍스트 중 글이 하나는 있어야 함
+     * → 4. 항목 순서대로 번호(sortOrder)를 매겨 사진 · 텍스트으로 나눔. 빈 한마디 · 빈 게시물 본문은 null
      * → 5. 게시물 장소(feed_places) = 항목 장소를 처음 나온 순서대로 중복 없이
-     * 게시물 장소를 따로 두는 이유: 지도 · 장소 저장 · 장소 노출이 게시물 단위로 장소를 읽음 (포스트잇 장소도 포함)
+     * 게시물 장소를 따로 두는 이유: 지도 · 장소 저장 · 장소 노출이 게시물 단위로 장소를 읽음 (텍스트 장소도 포함)
      */
     private void replaceItems(String content, boolean split, List<FeedItemDraft> items) {
         List<FeedItemDraft> list = items == null ? List.of() : items;

@@ -16,10 +16,10 @@ public class CreateFeedRequest {
     private String content;
     @NotNull(message = "공개 범위는 필수입니다.")
     private Visibility visibility;
-    // 본문 나누기 (#308): 켜면 사진마다 사진 본문(caption)을 쓸 수 있음. 안 보내면 끔
+    // 본문 나누기 (#308): 켜면 사진마다 한마디(caption)을 쓸 수 있음. 안 보내면 끔
     private Boolean splitContent;
-    // 사진 · 포스트잇 (보여 줄 순서, #308). 사진 10장 · 포스트잇 10개는 도메인이 따로 셈
-    @Size(max = 20, message = "사진과 포스트잇은 합쳐서 20개까지 넣을 수 있어요.")
+    // 사진 · 텍스트 (보여 줄 순서, #308). 사진 10장 · 텍스트 10개는 도메인이 따로 셈
+    @Size(max = 20, message = "사진과 텍스트는 합쳐서 20개까지 넣을 수 있어요.")
     private List<@NotNull(message = "항목이 비어 있어요.") @Valid FeedItemRequest> items;
     // 예전 형식(장소 없이 사진만). 최대 10장, null 항목은 받지 않음
     @Size(max = 10, message = "사진은 10장까지 올릴 수 있어요.")

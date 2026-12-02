@@ -47,7 +47,7 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
             ORDER BY fp.feed_id, fp.sort_order, fp.id
             """;
 
-    // 포스트잇 (#308). 장소는 사진별 장소와 같은 기준: 삭제된 장소는 빼고, 비공개 장소는 그 장소의 주인에게만 (아니면 null)
+    // 텍스트 (#308). 장소는 사진별 장소와 같은 기준: 삭제된 장소는 빼고, 비공개 장소는 그 장소의 주인에게만 (아니면 null)
     private static final String NOTES_SQL = """
             SELECT fn.feed_id, fn.sort_order, fn.content, p.public_id::text AS place_public_id
             FROM feed_notes fn
