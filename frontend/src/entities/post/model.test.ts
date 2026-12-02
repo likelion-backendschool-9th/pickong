@@ -1,26 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { firstNoteText, firstPhotoUrl, placeOfItem, placeOfPhoto, type Post } from "./model";
+import { firstNoteText, firstPhotoUrl, itemCountLabel, placeOfItem, type Post } from "./model";
 
 const place = (id: string) =>
   ({ id, name: id, location: { lat: 0, lng: 0 } }) as unknown as Post["places"][number];
 
-const post = {
-  photos: [
-    { url: "1", placeId: "onyu" },
-    { url: "2", placeId: "momo" },
-    { url: "3", placeId: "momo" },
-    { url: "4", placeId: null },
-  ],
-  places: [place("onyu"), place("momo")],
-} as unknown as Post;
+describe("itemCountLabel (#324 리뷰)", () => {
+  const withKinds = (kinds: ("photo" | "note")[]) =>
+    ({ items: kinds.map((type) => (type === "photo" ? { type, url: "u", placeId: null, caption: null } : { type, placeId: null, text: "t" })) }) as unknown as Post;
 
-describe("placeOfPhoto", () => {
-  it("사진을 넘기면 그 사진에 연결된 장소를 돌려준다", () => {
-    expect(placeOfPhoto(post, 0)?.id).toBe("onyu");
-    expect(placeOfPhoto(post, 2)?.id).toBe("momo");
-  });
-  it("장소가 없는 사진은 null", () => {
-    expect(placeOfPhoto(post, 3)).toBeNull();
+  it("사진 · 텍스트 수, 없는 쪽은 빼고 둘 다 없으면 '글만'", () => {
+    expect(itemCountLabel(withKinds(["photo", "note", "photo"]))).toBe("사진 2 · 텍스트 1");
+    expect(itemCountLabel(withKinds(["note", "note"]))).toBe("텍스트 2");
+    expect(itemCountLabel(withKinds(["photo"]))).toBe("사진 1");
+    expect(itemCountLabel(withKinds([]))).toBe("글만");
   });
 });
 

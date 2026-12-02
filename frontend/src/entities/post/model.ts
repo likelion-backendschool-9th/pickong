@@ -86,8 +86,13 @@ export function firstNoteText(post: Post): string | null {
   return note?.type === "note" ? note.text : null;
 }
 
-/** index번째 사진에 연결된 장소. 없으면 null */
-export function placeOfPhoto(post: Post, index: number): Place | null {
-  const placeId = post.photos[index]?.placeId;
-  return placeId ? (post.places.find((p) => p.id === placeId) ?? null) : null;
+/**
+ * 사진 · 텍스트 수 요약 (#324 리뷰): "사진 2 · 텍스트 1", 없는 쪽은 빼고, 둘 다 없으면 "글만"
+ * 게시 완료 화면 · 검색 결과가 씀 (사진 수만 세면 텍스트만 올린 게시물이 '사진 0장'으로 보였음)
+ */
+export function itemCountLabel(post: Post): string {
+  const photos = post.items.filter((i) => i.type === "photo").length;
+  const notes = post.items.length - photos;
+  const parts = [photos ? `사진 ${photos}` : "", notes ? `텍스트 ${notes}` : ""].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "글만";
 }
