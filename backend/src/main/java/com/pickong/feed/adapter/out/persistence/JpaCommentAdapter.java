@@ -70,6 +70,15 @@ public class JpaCommentAdapter implements CommentRepository {
     }
 
     @Override
+    public Comment findByIdWithReplyCount(Long commentId, Long viewerId, boolean admin, Collection<Long> excludedAuthorIds) {
+        CommentJpaEntity entity = commentJpaRepository.findById(commentId)
+                .orElseThrow(() -> new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND));
+        long replyCount = commentJpaRepository.countVisibleReplies(commentId, viewerId, admin,
+                ExcludedIds.orNone(excludedAuthorIds));
+        return entity.toDomainWithReplyCount(replyCount);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Comment findByIdForUpdate(Long commentId) {
         CommentJpaEntity entity = commentJpaRepository.findByIdForUpdate(commentId)

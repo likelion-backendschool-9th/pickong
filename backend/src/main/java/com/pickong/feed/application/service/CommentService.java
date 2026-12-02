@@ -3,6 +3,7 @@ package com.pickong.feed.application.service;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.application.dto.CommentPage;
+import com.pickong.feed.application.dto.CommentThread;
 import com.pickong.feed.application.dto.CommentSort;
 import com.pickong.feed.application.dto.CreateCommentCommand;
 import com.pickong.feed.application.dto.UpdateCommentCommand;
@@ -82,6 +83,37 @@ public class CommentService implements CommentUseCase {
         List<Comment> replies = commentRepository.findRepliesByParentId(commentId, cursor, limit + 1, viewerId, admin,
                 blocked);
         return toPage(replies, limit);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CommentThread getThread(Long feedId, Long commentId, Long viewerId, boolean admin) {
+        // 목록 · 답글 목록과 같은 기준: 게시물을 볼 수 있고, 이 게시물 댓글이고, 숨김(남의 것) · 차단 사이 작성자가 아님.
+        // 어느 하나라도 아니면 모두 404 COMMENT_NOT_FOUND (다른 게시물의 댓글인지도 드러내지 않음)
+        ensureFeedReadable(feedRepository.findById(feedId), viewerId, admin);
+        List<Long> blocked = blockedAuthors(viewerId, admin);
+        Comment target = visibleIn(feedId, commentRepository.findByIdWithReplyCount(commentId, viewerId, admin, blocked),
+                viewerId, admin, blocked);
+        if (!target.isReply()) {
+            // 지운 댓글은 목록처럼 살아 있는 답글이 있을 때만 "삭제된 댓글"로 보임
+            if (target.getDeletedAt() != null && target.getReplyCount() == 0) {
+                throw new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND);
+            }
+            return new CommentThread(target, null);
+        }
+        target.ensureNotDeleted();
+        // 원래 댓글은 지워졌어도 이 답글이 살아 있으니 "삭제된 댓글"로 보임. 숨김 · 차단이면 답글까지 안 보임
+        Comment parent = visibleIn(feedId, commentRepository.findByIdWithReplyCount(target.getParentId(), viewerId, admin, blocked),
+                viewerId, admin, blocked);
+        return new CommentThread(parent, target);
+    }
+
+    private static Comment visibleIn(Long feedId, Comment comment, Long viewerId, boolean admin, List<Long> blocked) {
+        if (!comment.getFeedId().equals(feedId) || blocked.contains(comment.getUserId())) {
+            throw new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND);
+        }
+        comment.ensureReadable(viewerId, admin);
+        return comment;
     }
 
     @Override
