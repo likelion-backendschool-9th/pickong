@@ -82,7 +82,7 @@ export function SearchScreen() {
                 <button type="button" onClick={() => router.push(routes.post(p.id))} className="flex w-full items-center gap-3 py-3 text-left">
                   <Thumb src={p.photos[0].url} alt="" className="size-16" />
                   <div className="min-w-0">
-                    <p className="line-clamp-2 text-[14px] font-bold">{p.content.split("\n")[0]}</p>
+                    <p className="line-clamp-2 text-[14px] font-bold">{p.previewText.split("\n")[0]}</p>
                     <p className="mt-0.5 text-[12px] text-ink-sub">
                       {p.author.username} · 사진 {p.photos.length} · 장소 {p.places.length}곳
                     </p>

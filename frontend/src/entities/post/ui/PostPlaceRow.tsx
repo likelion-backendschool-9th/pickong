@@ -26,7 +26,7 @@ export function PostPlaceRow({ post, places = post.places, showAuthor = true }: 
           <span className="shrink-0 text-[12px] text-ink-faint">{formatRelative(post.createdAt)}</span>
         </div>
         <p className="mt-1 truncate text-[12px] font-bold text-primary-deep">{places.map((p) => p.name).join(" · ")}</p>
-        <p className="mt-0.5 truncate text-[13px] text-ink-sub">{post.content.split("\n")[0]}</p>
+        <p className="mt-0.5 truncate text-[13px] text-ink-sub">{post.previewText.split("\n")[0]}</p>
       </div>
     </Link>
   );
