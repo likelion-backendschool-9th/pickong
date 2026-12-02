@@ -46,7 +46,8 @@ function postShare(post: Post): DmShare {
  * 피드 카드. 사진 · 텍스트 항목을 넘겨 보고(#324), 넘기면 아래 장소 정보와 한마디도 함께 바뀝니다.
  * - 사진 장면: 사진 + (있으면) 한마디 / 텍스트 장면: 사진 자리에 메모지 모양 글 카드
  * - 항목이 없는 글만 있는 게시물은 넘기는 영역을 숨기고, 본문이 없으면 본문 줄을 숨김
- * - preview: 게시 전 미리보기. 아직 없는 게시물이라 프로필 · 더 보기 · 좋아요 · 댓글 · 공유 · 저장은 눌리지 않게(inert) 하고 넘겨 보기 · 장소 지도만 됨
+ * - preview: 게시 전 미리보기. 아직 없는 게시물이라 넘겨 보기만 되고 나머지는 눌리지 않게(inert) 함
+ *   장소 바도 막음: 지도 시트의 [찜콩하기]가 없는 게시물(id "preview")을 출처로 저장하려 하고, [장소 상세 보기]는 작성 화면을 떠나 써 둔 내용이 사라짐
  * 사진 번호와 시트 상태를 카드가 가지고 있어서, 시트를 닫거나 저장한 뒤에도 보던 사진이 유지됩니다.
  */
 export function PostCard({ post, priority, preview = false }: { post: Post; priority?: boolean; preview?: boolean }) {
@@ -110,7 +111,9 @@ export function PostCard({ post, priority, preview = false }: { post: Post; prio
             }}
           />
 
-          <PlaceInfoBar place={currentPlace} onClick={() => currentPlace && setSheet({ type: "map", place: currentPlace })} />
+          <div inert={preview}>
+            <PlaceInfoBar place={currentPlace} onClick={() => currentPlace && setSheet({ type: "map", place: currentPlace })} />
+          </div>
           {/* 한마디: 지금 보는 사진의 글. 넘기면 바뀜 */}
           {caption && <p className="px-4 pt-1.5 text-[14px] leading-relaxed whitespace-pre-line wrap-anywhere text-ink">{caption}</p>}
           <Dots count={post.items.length} index={index} />
