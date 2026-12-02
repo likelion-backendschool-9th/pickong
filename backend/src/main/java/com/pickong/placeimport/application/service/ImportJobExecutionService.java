@@ -19,6 +19,7 @@ import com.pickong.placeimport.domain.vo.ImportJobStatus;
 import com.pickong.placeimport.domain.vo.ImportSource;
 import com.pickong.placeimport.domain.vo.ImportStep;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.function.Supplier;
@@ -156,18 +157,17 @@ public class ImportJobExecutionService implements ImportJobExecutionUseCase {
             try {
                 return step.get();
             } catch (ImportStepException e) {
-                if (!ImportRetryPolicy.shouldRetry(e.failure(), attempt)) {
-                    throw e;
-                }
-                log.info("가져오기 단계 재시도 ({}번째 실패: {})", attempt, e.getMessage());
-                sleep();
+                Duration delay = ImportRetryPolicy.retryDelay(e.failure(), attempt, properties.retryBackoff())
+                        .orElseThrow(() -> e);
+                log.info("가져오기 단계 재시도 ({}번째 실패: {}, {}ms 뒤)", attempt, e.getMessage(), delay.toMillis());
+                sleep(delay);
             }
         }
     }
 
-    private void sleep() {
+    private void sleep(Duration delay) {
         try {
-            Thread.sleep(properties.retryBackoff().toMillis());
+            Thread.sleep(delay.toMillis());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ImportStepException(ImportFailure.UNKNOWN, "재시도 대기 중 중단됨", e);

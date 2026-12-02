@@ -17,7 +17,9 @@ public enum ImportFailure {
     SOURCE_NOT_SUPPORTED("웹페이지가 아니라서 가져올 수 없어요. 본문을 직접 붙여넣어 주세요.", false),
     /** 본문이 비었거나 너무 짧음 (JS로만 그리는 페이지 등) */
     CONTENT_EMPTY("본문을 찾지 못했어요. 본문을 직접 붙여넣어 주세요.", false),
-    /** LLM 호출 실패 (429 · 5xx · 시간 초과 · 응답 형식 오류) */
+    /** LLM 서버가 붐빔 (503 과부하 · 429 호출 한도). 기다렸다가 여러 번 다시 해 봅니다 (ImportRetryPolicy) */
+    EXTRACTION_BUSY("AI 분석 서버가 붐벼요. 잠시 후 다시 시도해 주세요.", true),
+    /** LLM 호출 실패 (그 밖의 5xx · 시간 초과 · 응답 형식 오류) */
     EXTRACTION_FAILED("장소를 분석하지 못했어요. 잠시 후 다시 시도해 주세요.", true),
     /** LLM 키가 없거나 거절됨. 다시 해도 같으므로 재시도하지 않음 */
     EXTRACTION_UNAVAILABLE("지금은 장소를 분석할 수 없어요. 잠시 후 다시 시도해 주세요.", false),

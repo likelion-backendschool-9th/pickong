@@ -58,6 +58,16 @@ class GeminiPlaceExtractorAdapterTest {
     }
 
     @Test
+    @DisplayName("HTTP 오류: 503 과부하 · 429 호출 한도는 붐빔, 그 밖의 5xx는 추출 실패, 4xx는 분석 불가")
+    void httpFailures() {
+        assertThat(GeminiPlaceExtractorAdapter.failureFor(503)).isEqualTo(ImportFailure.EXTRACTION_BUSY);
+        assertThat(GeminiPlaceExtractorAdapter.failureFor(429)).isEqualTo(ImportFailure.EXTRACTION_BUSY);
+        assertThat(GeminiPlaceExtractorAdapter.failureFor(500)).isEqualTo(ImportFailure.EXTRACTION_FAILED);
+        assertThat(GeminiPlaceExtractorAdapter.failureFor(400)).isEqualTo(ImportFailure.EXTRACTION_UNAVAILABLE);
+        assertThat(GeminiPlaceExtractorAdapter.failureFor(404)).isEqualTo(ImportFailure.EXTRACTION_UNAVAILABLE);
+    }
+
+    @Test
     @DisplayName("키가 없으면 부르지 않고 분석 불가(재시도 안 함)")
     void noKey() {
         assertThatThrownBy(() -> adapter("", "0", "0").extract("본문"))

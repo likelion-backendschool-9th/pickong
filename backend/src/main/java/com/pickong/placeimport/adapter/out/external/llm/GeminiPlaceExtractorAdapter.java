@@ -34,7 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Gemini API(generateContent)로 장소를 뽑습니다. 응답은 JSON 스키마 형식(responseJsonSchema)으로 받아 그대로 읽습니다.
  * <ul>
  *   <li>프롬프트: resources/prompts/place-import/{@value #PROMPT_VERSION}.md (바꿀 때는 새 버전 파일을 추가)</li>
- *   <li>429 · 5xx · 시간 초과 · 응답 형식 오류 → EXTRACTION_FAILED (한 번 재시도)</li>
+ *   <li>503 과부하 · 429 호출 한도 → EXTRACTION_BUSY (기다렸다가 여러 번 재시도)</li>
+ *   <li>그 밖의 5xx · 시간 초과 · 응답 형식 오류 → EXTRACTION_FAILED (한 번 재시도)</li>
  *   <li>키 없음 · 그 밖의 4xx(키 거절, 모델 이름 오류) → EXTRACTION_UNAVAILABLE (재시도 안 함)</li>
  * </ul>
  */
@@ -135,13 +136,21 @@ public class GeminiPlaceExtractorAdapter implements PlaceCandidateExtractorPort 
         } catch (RestClientResponseException e) {
             int status = e.getStatusCode().value();
             log.warn("Gemini 호출 실패: HTTP {}", status);
-            ImportFailure failure = status == 429 || status >= 500
-                    ? ImportFailure.EXTRACTION_FAILED
-                    : ImportFailure.EXTRACTION_UNAVAILABLE;
-            throw new ImportStepException(failure, "HTTP " + status, e);
+            throw new ImportStepException(failureFor(status), "HTTP " + status, e);
         } catch (ResourceAccessException e) {
             throw new ImportStepException(ImportFailure.EXTRACTION_FAILED, "연결 실패 · 시간 초과", e);
         }
+    }
+
+    /**
+     * HTTP 오류 → 실패 사유. 503(과부하)과 429(호출 한도)는 기다리면 풀리므로 EXTRACTION_BUSY(여러 번 재시도),
+     * 그 밖의 5xx는 EXTRACTION_FAILED(1번 재시도), 4xx(키 거절 · 모델 이름 오류)는 다시 해도 같으므로 EXTRACTION_UNAVAILABLE
+     */
+    static ImportFailure failureFor(int status) {
+        if (status == 503 || status == 429) {
+            return ImportFailure.EXTRACTION_BUSY;
+        }
+        return status >= 500 ? ImportFailure.EXTRACTION_FAILED : ImportFailure.EXTRACTION_UNAVAILABLE;
     }
 
     /** candidates[0]의 생각이 아닌 글자 부분을 이어 붙여 JSON으로 읽습니다. */
