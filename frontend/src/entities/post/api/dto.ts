@@ -44,6 +44,12 @@ export interface CommentDto {
   createdAt: string;
 }
 
+/** 댓글 하나 (#319). 찾는 댓글이 답글이면 comment는 원래 댓글, reply는 그 답글 */
+export interface CommentThreadDto {
+  comment: CommentDto;
+  reply: CommentDto | null;
+}
+
 /** 댓글 · 답글 커서 페이지. 백엔드 CommentPageResponse: comments, nextCursor(Long), hasNext */
 export interface CommentPageDto {
   comments: CommentDto[];

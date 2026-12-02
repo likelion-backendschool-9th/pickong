@@ -2,8 +2,9 @@ import type { PlaceCategory } from "@/entities/place";
 import { http } from "@/shared/api/http";
 import type { Visibility } from "@/shared/config/visibility";
 import type { LatLngBounds } from "@/shared/lib/geo";
-import type { CommentDto, CommentPageDto, FeedPageDto, FeedPlaceDto, PostDto } from "./dto";
+import type { CommentDto, CommentPageDto, CommentThreadDto, FeedPageDto, FeedPlaceDto, PostDto } from "./dto";
 import type { CommentPage } from "../commentUtils";
+import type { CommentThread } from "../model";
 import { toComment, toFeedPlace, toPost } from "./mapper";
 
 export type FeedTab = "following" | "recommended";
@@ -91,6 +92,11 @@ export const postApi = {
       query: { limit: COMMENT_PAGE_SIZE, cursor },
     });
     return toCommentPage(page);
+  },
+  /** 댓글 하나 (#319). 답글이면 원래 댓글과 함께. 볼 수 없으면 404 COMMENT_NOT_FOUND */
+  commentThread: async (id: string, commentId: string): Promise<CommentThread> => {
+    const dto = await http.get<CommentThreadDto>(`/feeds/${id}/comments/${encodeURIComponent(commentId)}`);
+    return { comment: toComment(dto.comment), reply: dto.reply ? toComment(dto.reply) : null };
   },
   addComment: async (id: string, input: { content: string; parentId: string | null }) =>
     toComment(await http.post<CommentDto>(`/feeds/${id}/comments`, input)),

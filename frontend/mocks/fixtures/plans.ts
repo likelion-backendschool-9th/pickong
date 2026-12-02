@@ -1,6 +1,4 @@
-import type { NotificationRow, PlanRow } from "./types.ts";
-
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+import type { PlanRow } from "./types.ts";
 
 export const plans: PlanRow[] = [
   {
@@ -37,45 +35,3 @@ export const plans: PlanRow[] = [
   },
 ];
 
-export const notifications: NotificationRow[] = [
-  {
-    id: "n-1",
-    type: "FOLLOW",
-    actorId: "u-jimin",
-    message: "jimin님이 회원님을 팔로우했어요.",
-    detail: "",
-    link: "/users/jimin",
-    createdAt: ago(12),
-    read: false,
-  },
-  {
-    id: "n-2",
-    type: "COMMENT",
-    actorId: "u-minsu",
-    message: "minsu님이 게시물에 댓글을 남겼어요.",
-    detail: "“이 카페 진짜 좋아요!”",
-    link: "/posts/post-5",
-    createdAt: ago(45),
-    read: false,
-  },
-  {
-    id: "n-3",
-    type: "COLLECTION_SAVE",
-    actorId: "u-haeun",
-    message: "haeun님이 ‘서울 사진 명소’ 컬렉션의 장소를 저장했어요.",
-    detail: "",
-    link: "/collections/c-photo",
-    createdAt: ago(60 * 3),
-    read: true,
-  },
-  {
-    id: "n-4",
-    type: "PLAN_REMINDER",
-    actorId: null,
-    message: "토요일 일정이 아직 계획 중이에요.",
-    detail: "성수에서 보내는 토요일 · 순서를 정하고 ‘계획 완료’를 눌러 보세요",
-    link: "/plans/plan-1",
-    createdAt: ago(60 * 5),
-    read: true,
-  },
-];

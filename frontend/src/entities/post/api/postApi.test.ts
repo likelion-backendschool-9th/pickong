@@ -87,3 +87,24 @@ describe("postApi.commentPage · replyPage (#233)", () => {
     expect(page.nextCursor).toBe("5");
   });
 });
+
+describe("postApi.commentThread (#319)", () => {
+  beforeEach(() => {
+    pages.clear();
+  });
+
+  it("답글이면 원래 댓글과 답글을 함께 돌려준다", async () => {
+    pages.set("/feeds/12/comments/5?cursor=", { comment: comment("4", null, 1, true), reply: comment("5", "4") });
+
+    const thread = await postApi.commentThread("12", "5");
+
+    expect(thread.comment).toMatchObject({ id: "4", deleted: true, replyCount: 1 });
+    expect(thread.reply).toMatchObject({ id: "5", parentId: "4", content: "댓글 5" });
+  });
+
+  it("최상위 댓글이면 reply는 null", async () => {
+    pages.set("/feeds/12/comments/4?cursor=", { comment: comment("4", null), reply: null });
+
+    expect((await postApi.commentThread("12", "4")).reply).toBeNull();
+  });
+});

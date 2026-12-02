@@ -128,4 +128,37 @@ export const comments: CommentRow[] = [
     content: "모모 저도 가봤는데 컵이 예뻐요.",
     createdAt: ago(40),
   },
+  // 알림 fixture가 가리키는 댓글 (내 게시물 post-5의 댓글 · 답글, post-1에 내가 쓴 댓글)
+  {
+    id: "cm-4",
+    postId: "post-5",
+    authorId: "u-seoyeon",
+    parentId: null,
+    content: "입구에서 왼쪽 숲길로 가면 사람이 적어요.",
+    createdAt: ago(60 * 8),
+  },
+  {
+    id: "cm-5",
+    postId: "post-5",
+    authorId: "u-jimin",
+    parentId: "cm-4",
+    content: "오 다음엔 그쪽으로 가 볼게요!",
+    createdAt: ago(60 * 5),
+  },
+  {
+    id: "cm-6",
+    postId: "post-5",
+    authorId: "u-minsu",
+    parentId: null,
+    content: "이 길 진짜 좋아요! 주말에 가 봐야겠어요\n사진도 너무 예뻐요",
+    createdAt: ago(45),
+  },
+  {
+    id: "cm-7",
+    postId: "post-1",
+    authorId: "u-seoyeon",
+    parentId: null,
+    content: "창가 자리 사진 너무 좋아요.",
+    createdAt: ago(60 * 10),
+  },
 ];

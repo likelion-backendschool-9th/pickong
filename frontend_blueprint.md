@@ -320,9 +320,10 @@ pickong/
     │   │       │   ├── followers/page.tsx
     │   │       │   └── following/page.tsx
     │   │       │
-    │   │       ├── notifications/                  # (3차)
+    │   │       ├── notifications/                  # 앱 안 알림 (#319)
     │   │       │   ├── page.tsx
-    │   │       │   └── _components/NotificationList.tsx
+    │   │       │   ├── NotificationsScreen.tsx     # 목록 · 무한 스크롤 · 누르면 읽음 · 모두 읽음
+    │   │       │   └── _lib/notificationText.ts    # type → 문구 · 이동 경로 (순수 함수, 테스트 옆에)
     │   │       │
     │   │       └── settings/
     │   │           ├── page.tsx                    # 계정 · 기본 공개 범위
@@ -386,6 +387,10 @@ pickong/
     │   │   │   ├── model.ts
     │   │   │   ├── api/
     │   │   │   └── ui/                     # CollectionCard.tsx
+    │   │   ├── notification/               # 앱 안 알림 (#319). 알림 화면과 홈 종 아이콘이 씀
+    │   │   │   ├── index.ts
+    │   │   │   ├── model.ts                # AppNotification, NotificationType
+    │   │   │   └── api/                    # dto · mapper · keys · notificationApi · queries · cache(읽음 반영) · realtime
     │   │   └── plan/
     │   │       ├── index.ts
     │   │       ├── model/                  # 로직이 많아서 폴더로 분리 (다른 엔티티는 model.ts 한 파일)
@@ -823,12 +828,13 @@ export async function getFeed(id: Id): Promise<Feed> {
 | --- | --- | --- |
 | `shared/realtime/connection.ts` | STOMP 연결 하나(탭당). 쓰는 곳이 있으면(`acquire`) 연결하고 모두 놓으면 5초 뒤 끊음(화면 이동 중 유지). heartbeat 10초, 1초부터 두 배씩 최대 30초로 재연결, 다시 연결되면 구독 다시 맺기 · `onConnected` 알림. 끊긴 뒤 재연결 전에는 주입받은 확인 요청(probe)을 보내 401(재발급 실패) · 403(약관 재동의)이면 재연결을 멈춤 — 화면 이동은 QueryClient 공통 오류 처리가 함 (common 5.9) | 대화 · 메시지 같은 도메인 |
 | `entities/conversation/api/realtime.ts` | `useConversationRealtime()`(여러 곳에서 불러도 구독은 하나): `/user/queue/dm` · `/user/queue/errors` 구독, 이벤트를 `setQueryData`로 `conversationKeys` 캐시에 반영, probe = `GET /conversations/unread-count`(`fetchQuery`), (재)연결 · 탭 복귀 시 목록 · 안 읽은 수 · 열어 둔 대화방(`?after=`, `nextCursor`가 null이 될 때까지)을 다시 맞춤. `sendMessage()`: 보내는 중 말풍선 → `/app/dm.send` → 확인 · 오류 · 10초 초과로 확정 · 실패 | 연결 관리 |
+| `entities/notification/api/realtime.ts` | `useNotificationRealtime()`(종 아이콘 · 알림 화면, 구독은 하나): `/user/queue/notifications`의 `NOTIFICATION_CREATED`를 받으면 `notificationKeys` 전체를 다시 불러옴(소식에 내용이 없음). (재)연결 때 목록 · 안 읽은 수, 탭 복귀 때 안 읽은 수를 다시 불러옴. probe는 대화 실시간이 정하므로 정하지 않음 (common 5.16) | 연결 관리 |
 | `entities/conversation/messageList.ts` | 메시지 합치기 순수 함수: 서버 id(숫자) 순 정렬, id 중복 제거, 확인이 오면 같은 `clientMessageId`의 보내는 중 말풍선 교체, 실패 · 다시 보내기 표시 (테스트 옆에) | React · 캐시 |
 
 - `@stomp/stompjs`는 `shared/realtime/` 밖에서 import하지 않습니다 (지도 SDK와 같은 경계 규칙, 8.7).
 - 컴포넌트는 지금처럼 `useMessages` · `useSendMessage` 같은 훅만 씁니다. 이벤트를 컴포넌트에서 직접 구독하지 않습니다.
 - 보내는 중인 메시지는 `clientMessageId`로 캐시에 먼저 넣고, 같은 `clientMessageId`의 `MESSAGE_CREATED`를 받으면 확정합니다. 메시지 목록은 `id` 순으로 정렬하고 `id`로 중복을 없앱니다.
-- 연결을 켜는 곳: 하단바(`BottomTabBar`, 탭 화면 전체), 대화방(`ChatScreen`), DM 보내기 시트(`SendDmSheet`, 하단바가 없는 화면에서도 열림). 대화 목록 · 안 읽은 수 · 메시지는 더 이상 폴링하지 않습니다.
+- 연결을 켜는 곳: 하단바(`BottomTabBar`, 탭 화면 전체), 대화방(`ChatScreen`), DM 보내기 시트(`SendDmSheet`, 하단바가 없는 화면에서도 열림), 홈 종 아이콘(`feed/_components/NotificationBell`) · 알림 화면. 대화 목록 · 안 읽은 수 · 메시지는 더 이상 폴링하지 않습니다.
 - 메시지 캐시는 `MessageThread { items(오래된 순), olderCursor }`이고 `staleTime: Infinity`입니다(실시간으로 받은 메시지 · 보내는 중 말풍선을 덮어쓰지 않게). 이전 내역은 '이전 메시지 보기'로 앞에 붙입니다.
 - 조회만으로는 읽음이 되지 않으므로, 대화방이 보이는 동안 상대가 보낸 마지막 메시지까지 `PATCH /read`를 보냅니다(`useMarkReadWhileVisible`).
 - 실패한 메시지는 말풍선에 '다시 보내기'가 남고, 같은 `clientMessageId`로 다시 보냅니다(서버가 두 번 저장하지 않음). 사진은 아래 '사진 보내기', 장소 · 게시물 첨부는 백엔드가 아직 받지 않아 보내면 서버 오류 문구가 뜹니다.
@@ -1210,7 +1216,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/explore` | 탐색 | 공개 | Server + 버튼(Client) | 껍데기 |
 | `/map` | 나만의 지도 | 로그인 | Server prefetch + 지도(Client) | 껍데기 |
 | `/posts/new` | 게시물 작성 | 로그인 | 폼(Client) | 껍데기 |
-| `/posts/[postId]` | 게시물 상세 | 공개 | Server + 좋아요·댓글(Client) | 껍데기 |
+| `/posts/[postId]` | 게시물 상세. `?comment=댓글id`(알림, #319)면 댓글 시트를 열고 그 댓글(답글이면 원래 댓글과 함께)을 맨 위에 강조 (`useCommentThread`) | 공개 | Server + 좋아요·댓글(Client) | 껍데기 |
 | `/places/[placeId]` | 장소 상세 | 공개 | Server + 찜·지도(Client) | 껍데기 |
 | `/places/custom/new` | 커스텀 장소 등록 | 로그인 | 폼 + 지도(Client) | 2차 |
 | `/collections` | 내 컬렉션 목록 | 로그인 | Server | 껍데기 |
@@ -1225,7 +1231,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages` | DM 대화 목록 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (사람 검색은 mock) |
 | `/messages/[conversationId]` | DM 대화방 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (첨부 보내기 미지원) |
 | `/messages/[conversationId]/shared` | 대화방에서 공유한 이미지 · 장소 모아 보기 (`?tab=images\|places`) | 로그인 | Client (무한 스크롤) | 백엔드 연동 |
-| `/notifications` | 알림 | 로그인 | Server | 3차 |
+| `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |

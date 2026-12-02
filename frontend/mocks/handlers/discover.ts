@@ -53,21 +53,4 @@ export const discoverRoutes: Route[] = [
       };
     },
   },
-  {
-    method: "GET",
-    path: "/api/v1/notifications",
-    handler: () =>
-      db.notifications.map((n) => {
-        const actor = n.actorId ? findUser(n.actorId) : null;
-        return { ...n, actor: actor ? userDto(actor) : null };
-      }),
-  },
-  {
-    method: "POST",
-    path: "/api/v1/notifications/read",
-    handler: () => {
-      for (const n of db.notifications) n.read = true;
-      return undefined;
-    },
-  },
 ];
