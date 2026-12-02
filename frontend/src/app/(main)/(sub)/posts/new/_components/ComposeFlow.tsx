@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { readImage, uploadPhoto } from "@/entities/media";
 import { useCreatePost, type Post } from "@/entities/post";
 import { usePlan } from "@/entities/plan";
+import { useMe } from "@/entities/user";
 import { routes } from "@/shared/config/routes";
 import type { Visibility } from "@/shared/config/visibility";
 import { prepareImage } from "@/shared/lib/image";
@@ -16,6 +17,7 @@ import {
   removeItem,
   syncPhotos,
   toItemInputs,
+  toPreviewPost,
   updateItem,
   type DraftItem,
   type DraftPhoto,
@@ -54,6 +56,8 @@ export function ComposeFlow() {
   const [split, setSplit] = useState(false);
   const [content, setContent] = useState("");
   const [visibility, setVisibility] = useState<Visibility>("PUBLIC");
+  // 미리보기 작성자 = 나 (불러오기 전이면 빈 이름)
+  const { data: me } = useMe();
   const [created, setCreated] = useState<Post | null>(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -154,6 +158,16 @@ export function ComposeFlow() {
         <WriteStep
           items={items}
           split={split}
+          preview={toPreviewPost(
+            { items, content, split, visibility },
+            {
+              id: me?.id ?? "me",
+              username: me?.username ?? "",
+              nickname: me?.nickname ?? "",
+              profileImageUrl: me?.profileImageUrl ?? null,
+              region: me?.region ?? "",
+            },
+          )}
           content={content}
           onContent={setContent}
           visibility={visibility}

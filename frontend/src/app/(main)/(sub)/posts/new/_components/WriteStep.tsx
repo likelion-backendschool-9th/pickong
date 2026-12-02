@@ -1,22 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import type { Post } from "@/entities/post";
 import { errorMessage } from "@/shared/api/errors";
 import { visibilityLabel, type Visibility } from "@/shared/config/visibility";
+import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { Notice, Photo } from "@/shared/ui/display";
 import { Field, SelectTrigger, Textarea } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { VisibilitySheet } from "@/shared/ui/VisibilitySheet";
+import { PostCard } from "@/widgets/post-card";
 import { photosOf, publishError, summarizeItems, type DraftItem } from "../_lib/draft";
 
 /**
  * 게시물 본문 · 공개 범위 → 게시 (#308)
  * 게시물 본문은 한마디 · 텍스트와 따로 저장되는 전체 설명글. 본문 나누기를 끄면 필수, 켜면 선택
+ * [미리보기](#324): 피드 카드 그대로 지금 내용을 보여 줌(읽기 전용). 거기서 바로 게시하거나 닫고 고침
  */
 export function WriteStep({
   items,
   split,
+  preview,
   content,
   onContent,
   visibility,
@@ -29,6 +34,8 @@ export function WriteStep({
 }: {
   items: DraftItem[];
   split: boolean;
+  /** 미리보기에 보여 줄 게시물 (작성 중인 내용을 피드 게시물 모양으로) */
+  preview: Post;
   content: string;
   onContent: (v: string) => void;
   visibility: Visibility;
@@ -41,6 +48,7 @@ export function WriteStep({
   error: unknown;
 }) {
   const [visibilityOpen, setVisibilityOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   // 본문을 한 번 건드린 뒤에만 안내를 보여 줌 (처음부터 빨간 글씨가 뜨지 않게)
   const [touched, setTouched] = useState(false);
   const photos = photosOf(items);
@@ -96,14 +104,46 @@ export function WriteStep({
       </div>
       <BottomCta>
         {invalid && touched && <p className="mb-2 text-center text-[12px] text-ink-faint">{invalid}</p>}
-        <Button block onClick={onPublish} loading={publishing} disabled={!!invalid}>
-          {publishing && progress && progress.done < progress.total
-            ? `사진 올리는 중 ${progress.done + 1}/${progress.total}`
-            : error
-              ? "다시 시도"
-              : "게시하기"}
-        </Button>
+        <div className="grid grid-cols-[auto_1fr] gap-2">
+          <Button variant="outline" onClick={() => setPreviewOpen(true)} disabled={publishing}>
+            미리보기
+          </Button>
+          <Button block onClick={onPublish} loading={publishing} disabled={!!invalid}>
+            {publishing && progress && progress.done < progress.total
+              ? `사진 올리는 중 ${progress.done + 1}/${progress.total}`
+              : error
+                ? "다시 시도"
+                : "게시하기"}
+          </Button>
+        </div>
       </BottomCta>
+      <BottomSheet
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title="피드에서 이렇게 보여요"
+        className="h-[92dvh]"
+        footer={
+          <div className="flex flex-col gap-2">
+            {invalid && <p className="text-center text-[12px] text-ink-faint">{invalid}</p>}
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="outline" onClick={() => setPreviewOpen(false)}>
+                고치러 가기
+              </Button>
+              <Button
+                disabled={!!invalid || publishing}
+                onClick={() => {
+                  setPreviewOpen(false);
+                  onPublish();
+                }}
+              >
+                게시하기
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        {previewOpen && <PostCard post={preview} preview />}
+      </BottomSheet>
       <VisibilitySheet open={visibilityOpen} value={visibility} onClose={() => setVisibilityOpen(false)} onChange={onVisibility} />
     </Screen>
   );
