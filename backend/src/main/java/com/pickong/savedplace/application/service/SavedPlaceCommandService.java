@@ -43,18 +43,21 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
     private final SavedPlaceTargetLookupPort targets;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final SavedPlacePhotoUrls photoUrls;
 
     public SavedPlaceCommandService(
             SavedPlacePersistencePort savedPlaces,
             SavedPlaceQueryPort savedPlaceQuery,
             SavedPlaceTargetLookupPort targets,
             ApplicationEventPublisher events,
-            Clock clock) {
+            Clock clock,
+            SavedPlacePhotoUrls photoUrls) {
         this.savedPlaces = savedPlaces;
         this.savedPlaceQuery = savedPlaceQuery;
         this.targets = targets;
         this.events = events;
         this.clock = clock;
+        this.photoUrls = photoUrls;
     }
 
     @Override
@@ -101,7 +104,7 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
             }
         }
         savedPlaces.updateAll(mine);
-        return savedPlaceQuery.findByUserIdAndIds(command.userId(), mine.stream().map(SavedPlace::getId).toList());
+        return photoUrls.sign(savedPlaceQuery.findByUserIdAndIds(command.userId(), mine.stream().map(SavedPlace::getId).toList()));
     }
 
     @Override

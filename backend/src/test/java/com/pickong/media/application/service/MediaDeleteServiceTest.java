@@ -3,6 +3,7 @@ package com.pickong.media.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.media.application.port.out.MediaUsageQueryPort;
 import com.pickong.media.domain.MediaErrorCode;
 import com.pickong.media.domain.model.MediaFile;
 import com.pickong.media.domain.vo.MediaPurpose;
@@ -21,7 +22,17 @@ class MediaDeleteServiceTest {
     private final MediaUploadServiceTest.FakeMediaPersistence persistence = new MediaUploadServiceTest.FakeMediaPersistence();
     private final MediaUploadServiceTest.FakeObjectStorage storage = new MediaUploadServiceTest.FakeObjectStorage();
     private final Set<Long> attached = new HashSet<>();
-    private final MediaDeleteService service = new MediaDeleteService(persistence, attached::contains, storage);
+    private final MediaDeleteService service = new MediaDeleteService(persistence, new MediaUsageQueryPort() {
+        @Override
+        public boolean isAttachedToFeed(long mediaId) {
+            return attached.contains(mediaId);
+        }
+
+        @Override
+        public boolean isAttachedToSavedPlace(long mediaId) {
+            return attached.contains(mediaId);
+        }
+    }, storage);
 
     private long media(long owner, MediaStatus status, MediaPurpose purpose) {
         return persistence.save(MediaFile.builder().userId(owner).status(status).purpose(purpose)
@@ -76,5 +87,43 @@ class MediaDeleteServiceTest {
         service.delete(ME, id);
 
         assertThat(persistence.findById(id)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("저장 장소 사진 (#293): 연결이 끊긴 내 사진은 기록과 저장소 파일을 지움")
+    void deletesSavedPlacePhoto() {
+        long id = media(ME, MediaStatus.UPLOADED, MediaPurpose.SAVED_PLACE);
+        String key = persistence.findById(id).orElseThrow().getStorageKey();
+
+        service.deleteSavedPlacePhoto(ME, id);
+
+        assertThat(persistence.findById(id)).isEmpty();
+        assertThat(storage.deletedKeys).containsExactly(key);
+    }
+
+    @Test
+    @DisplayName("저장 장소 사진 (#293): 남의 사진 404, 다른 용도 400, 아직 붙어 있으면 409, 아무것도 지우지 않음")
+    void savedPlacePhotoGuards() {
+        long others = media(OTHER, MediaStatus.UPLOADED, MediaPurpose.SAVED_PLACE);
+        long feed = media(ME, MediaStatus.UPLOADED, MediaPurpose.FEED);
+        long used = media(ME, MediaStatus.UPLOADED, MediaPurpose.SAVED_PLACE);
+        attached.add(used);
+
+        assertThatThrownBy(() -> service.deleteSavedPlacePhoto(ME, others)).extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+        assertThatThrownBy(() -> service.deleteSavedPlacePhoto(ME, feed)).extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+        assertThatThrownBy(() -> service.deleteSavedPlacePhoto(ME, used)).extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_IN_USE);
+        assertThat(persistence.findById(others)).isPresent();
+        assertThat(persistence.findById(feed)).isPresent();
+        assertThat(persistence.findById(used)).isPresent();
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
+    @DisplayName("게시물 사진 삭제 API로는 저장 장소 사진을 지울 수 없음 400 (연결 없이 남은 사진은 정리 스케줄러 #307)")
+    void feedDeleteRejectsSavedPlacePhoto() {
+        long id = media(ME, MediaStatus.UPLOADED, MediaPurpose.SAVED_PLACE);
+
+        assertThatThrownBy(() -> service.delete(ME, id)).extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+        assertThat(persistence.findById(id)).isPresent();
     }
 }

@@ -8,11 +8,13 @@ export type {
   PlaceDetail,
   PlacesInBounds,
   SavedPlace,
+  SavedPlacePhoto,
   SavedPlaceSourceType,
   SaveResult,
   VisitStatus,
 } from "./model";
 export { isPublicMapPlace } from "./model";
+export { displayPhoto, placeWithDisplayPhoto, type DisplayPhoto } from "./savedPhoto";
 export type { PlaceDto } from "./api/dto";
 export { toPlace } from "./api/mapper";
 export { ALL_CATEGORIES, CATEGORY_LABEL, CATEGORY_PIN_ICON, FILTER_CATEGORIES, categoryLabel } from "./categories";

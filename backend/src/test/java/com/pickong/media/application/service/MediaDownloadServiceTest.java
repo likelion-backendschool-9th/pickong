@@ -77,4 +77,14 @@ class MediaDownloadServiceTest {
         Instant expires = MediaDownloadService.windowStart(justBeforeNext, window).plus(Duration.ofHours(1));
         assertThat(Duration.between(justBeforeNext, expires)).isGreaterThan(Duration.ofMinutes(30));
     }
+
+    @Test
+    @DisplayName("저장 장소 사진 (#292): 게시물 사진과 같은 30분 단위 서명, 저장 장소 용도로 서명, 같은 key는 한 번만")
+    void savedPlacePhotoUrls() {
+        Map<String, String> urls = service.savedPlacePhotoUrls(List.of("saved-places/a.webp", "saved-places/a.webp"));
+        long tenOClock = Instant.parse("2026-11-30T10:00:00Z").getEpochSecond();
+
+        assertThat(urls).containsOnly(Map.entry("saved-places/a.webp", "https://private.example/saved-places/a.webp?at=" + tenOClock));
+        assertThat(service.savedPlacePhotoUrls(List.of())).isEmpty();
+    }
 }

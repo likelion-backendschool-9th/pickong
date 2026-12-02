@@ -40,15 +40,39 @@ public class MediaDeleteService implements MediaDeleteUseCase {
     @Override
     @Transactional
     public void delete(Long userId, Long mediaId) {
-        MediaFile media = mediaPersistencePort.findByIdForUpdate(mediaId)
-                .orElseThrow(() -> new BusinessException(MediaErrorCode.MEDIA_NOT_FOUND));
-        media.ensureOwnedBy(userId);
-        if (media.getPurpose() != MediaPurpose.FEED) {
-            throw new BusinessException(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
-        }
+        MediaFile media = lockOwned(userId, mediaId, MediaPurpose.FEED);
         if (mediaUsageQueryPort.isAttachedToFeed(mediaId)) {
             throw new BusinessException(MediaErrorCode.MEDIA_IN_USE);
         }
+        deleteRecordThenFile(media);
+    }
+
+    /**
+     * 저장 장소 사진 (#293). 순서는 {@link #delete}와 같고, 사용 중 확인만 saved_place_photos를 봄
+     * savedplace가 연결을 먼저 지우고 같은 트랜잭션에서 부르므로 보통은 붙어 있지 않음 (붙어 있으면 FK RESTRICT보다 먼저 409로 막음)
+     */
+    @Override
+    @Transactional
+    public void deleteSavedPlacePhoto(Long userId, Long mediaId) {
+        MediaFile media = lockOwned(userId, mediaId, MediaPurpose.SAVED_PLACE);
+        if (mediaUsageQueryPort.isAttachedToSavedPlace(mediaId)) {
+            throw new BusinessException(MediaErrorCode.MEDIA_IN_USE);
+        }
+        deleteRecordThenFile(media);
+    }
+
+    /** 사진 행을 잠그고 읽어 소유자(404) · 용도(400)를 확인함 */
+    private MediaFile lockOwned(Long userId, Long mediaId, MediaPurpose purpose) {
+        MediaFile media = mediaPersistencePort.findByIdForUpdate(mediaId)
+                .orElseThrow(() -> new BusinessException(MediaErrorCode.MEDIA_NOT_FOUND));
+        media.ensureOwnedBy(userId);
+        if (media.getPurpose() != purpose) {
+            throw new BusinessException(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+        }
+        return media;
+    }
+
+    private void deleteRecordThenFile(MediaFile media) {
         mediaPersistencePort.delete(media);
         afterCommit(() -> deleteFileQuietly(media));
     }

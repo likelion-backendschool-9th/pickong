@@ -1,5 +1,6 @@
 package com.pickong.media.application.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -127,6 +128,36 @@ class MediaAttachmentServiceTest {
 
         assertThatThrownBy(() -> service.ensureAttachable(ME, List.of(failed)))
                 .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_UPLOAD_FAILED);
+    }
+
+    @Test
+    void 저장_장소에는_내_저장_장소용_사진만_통과하고_storage_key를_돌려줌() {
+        long savedPlace = persistence.save(MediaFile.builder().userId(ME).status(MediaStatus.UPLOADED)
+                .purpose(MediaPurpose.SAVED_PLACE).storageKey("saved-places/a.webp").build()).getId();
+        long feed = media(ME, MediaStatus.UPLOADED, MediaPurpose.FEED);
+        long chat = media(ME, MediaStatus.UPLOADED, MediaPurpose.MESSAGE);
+
+        assertThat(service.ensureAttachableToSavedPlace(ME, savedPlace)).isEqualTo("saved-places/a.webp");
+        assertThatThrownBy(() -> service.ensureAttachableToSavedPlace(ME, feed))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+        assertThatThrownBy(() -> service.ensureAttachableToSavedPlace(ME, chat))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+    }
+
+    @Test
+    void 저장_장소_사진도_남의_사진은_404_확인_전은_400_실패는_409() {
+        long others = media(OTHER, MediaStatus.UPLOADED, MediaPurpose.SAVED_PLACE);
+        long pending = media(ME, MediaStatus.PENDING, MediaPurpose.SAVED_PLACE);
+        long failed = media(ME, MediaStatus.FAILED, MediaPurpose.SAVED_PLACE);
+
+        assertThatThrownBy(() -> service.ensureAttachableToSavedPlace(ME, others))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+        assertThatThrownBy(() -> service.ensureAttachableToSavedPlace(ME, 9_999L))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+        assertThatThrownBy(() -> service.ensureAttachableToSavedPlace(ME, pending))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_UPLOADED);
+        assertThatThrownBy(() -> service.ensureAttachableToSavedPlace(ME, failed))
                 .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_UPLOAD_FAILED);
     }
 }

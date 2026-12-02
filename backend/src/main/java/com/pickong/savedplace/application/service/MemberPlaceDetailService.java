@@ -14,16 +14,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class MemberPlaceDetailService implements MemberPlaceDetailUseCase {
     private final PublicPlaceDetailUseCase places;
     private final SavedPlaceQueryPort savedPlaces;
+    private final SavedPlacePhotoUrls photoUrls;
 
-    public MemberPlaceDetailService(PublicPlaceDetailUseCase places, SavedPlaceQueryPort savedPlaces) {
+    public MemberPlaceDetailService(PublicPlaceDetailUseCase places, SavedPlaceQueryPort savedPlaces,
+                                    SavedPlacePhotoUrls photoUrls) {
         this.places = places;
         this.savedPlaces = savedPlaces;
+        this.photoUrls = photoUrls;
     }
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Detail get(long memberId, UUID placeId) {
         AdminPlaceDetail place = places.get(placeId);
-        return new Detail(place, savedPlaces.findByUserIdAndPlace(memberId, placeId).orElse(null));
+        return new Detail(place, photoUrls.sign(savedPlaces.findByUserIdAndPlace(memberId, placeId)).orElse(null));
     }
 }

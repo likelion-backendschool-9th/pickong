@@ -7,7 +7,9 @@ import { isPublicMapPlace, isStackedCluster, usePlacesInBounds, type Place, type
 import { CustomPlaceFlow } from "@/features/create-custom-place";
 import { PlaceSearchPanel } from "@/features/place-search";
 import { SavePlaceSheet } from "@/features/save-place";
+import { SavedPlacePhotoStep } from "@/features/saved-place-photo";
 import { routes } from "@/shared/config/routes";
+import { BottomSheet } from "@/shared/ui/BottomSheet";
 import type { LatLngBounds } from "@/shared/lib/geo";
 import { MapView, type LatLng } from "@/shared/map";
 import { Button } from "@/shared/ui/Button";
@@ -22,13 +24,16 @@ const DEFAULT_CENTER: LatLng = { lat: 37.5446, lng: 127.0525 };
 
 /**
  * 장소 직접 추가: 위에서 검색해 저장하거나, 아래 지도를 움직여 가운데 핀이 가리키는 곳을 제보합니다.
- * 제보는 관리자 승인 후에만 공개 지도에 표시됩니다. 검색으로 고른 기존 장소는 바로 저장합니다.
+ * 제보는 관리자 승인 후에만 공개 지도에 표시됩니다. 검색으로 고른 기존 장소는 바로 저장하고,
+ * 저장한 뒤에는 내 사진을 올리는 단계(건너뛰기 가능)가 이어집니다 (#301). 제보는 저장 장소가 아니라 사진 단계가 없습니다.
  * 지도는 열 때마다 지도 탭에서 마지막으로 보던 위치 · 줌에서 시작합니다.
  * 검색 결과는 상위 4개 높이까지만 보이고 나머지는 스크롤되어, 아래 지도가 계속 보입니다.
  */
 export function NewPlaceScreen() {
   const router = useRouter();
   const [picked, setPicked] = useState<Place | null>(null);
+  /** 방금 저장한 장소 id. 있으면 사진 단계를 엽니다 */
+  const [photoFor, setPhotoFor] = useState<string | null>(null);
   /** 가운데 핀 위치와 처음 줌. null이면 아직 세션을 읽기 전이라 지도를 만들지 않습니다. */
   const [camera, setCamera] = useState<{ center: LatLng; zoom?: number } | null>(null);
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
@@ -143,7 +148,12 @@ export function NewPlaceScreen() {
         onClose={() => setPicked(null)}
         places={picked ? [picked] : []}
         source={{ type: "SEARCH", refId: null, label: "직접 검색해서 저장" }}
+        onSaved={() => setPhotoFor(picked?.id ?? null)}
       />
+
+      <BottomSheet open={!!photoFor} onClose={() => setPhotoFor(null)} title="사진 추가 (선택)">
+        {photoFor && <SavedPlacePhotoStep placeId={photoFor} onDone={() => setPhotoFor(null)} />}
+      </BottomSheet>
     </Screen>
   );
 }

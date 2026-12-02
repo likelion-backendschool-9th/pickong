@@ -55,13 +55,23 @@ public class MediaDownloadService implements MediaDownloadUseCase {
     /** 1. 지금 시각을 30분 단위로 내림 → 2. key마다 그 시각으로 서명. 한 응답의 사진은 모두 같은 서명 시각 */
     @Override
     public Map<String, String> feedPhotoUrls(Collection<String> storageKeys) {
+        return windowSignedUrls(MediaPurpose.FEED, storageKeys);
+    }
+
+    /** 게시물 사진과 같은 버킷 · 같은 서명 방식 (#292) */
+    @Override
+    public Map<String, String> savedPlacePhotoUrls(Collection<String> storageKeys) {
+        return windowSignedUrls(MediaPurpose.SAVED_PLACE, storageKeys);
+    }
+
+    private Map<String, String> windowSignedUrls(MediaPurpose purpose, Collection<String> storageKeys) {
         if (storageKeys.isEmpty()) {
             return Map.of();
         }
         Instant signedAt = windowStart(clock.instant(), FEED_SIGNING_WINDOW);
         Map<String, String> urls = new LinkedHashMap<>();
         for (String key : storageKeys) {
-            urls.computeIfAbsent(key, k -> objectStoragePort.createDownloadUrl(MediaPurpose.FEED, k, signedAt).url());
+            urls.computeIfAbsent(key, k -> objectStoragePort.createDownloadUrl(purpose, k, signedAt).url());
         }
         return urls;
     }

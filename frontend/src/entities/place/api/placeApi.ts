@@ -1,10 +1,10 @@
 import { http } from "@/shared/api/http";
 import type { Visibility } from "@/shared/config/visibility";
 import type { LatLngBounds } from "@/shared/lib/geo";
-import type { MapPlace, PlaceCategory, PlacesInBounds, SavedPlace, SavedPlaceSourceType, SaveResult, VisitStatus } from "../model";
+import type { MapPlace, PlaceCategory, PlacesInBounds, SavedPlace, SavedPlacePhoto, SavedPlaceSourceType, SaveResult, VisitStatus } from "../model";
 import type { PinColors } from "../pinColors";
-import type { PinColorsDto, PinColorsUpdateDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto } from "./dto";
-import { toPlace, toPlaceDetail, toPinColors, toPlacesInBounds, toSavedPlace } from "./mapper";
+import type { PinColorsDto, PinColorsUpdateDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto, SavedPlacePhotoDto } from "./dto";
+import { toPlace, toPlaceDetail, toPinColors, toPlacesInBounds, toSavedPlace, toSavedPlacePhoto } from "./mapper";
 
 export interface CreateCustomPlaceInput {
   name: string;
@@ -82,4 +82,26 @@ export const savedPlaceApi = {
   update: async (input: UpdateSavedPlacesInput) =>
     (await http.patch<SavedPlaceDto[]>("/saved-places", input)).map(toSavedPlace),
   remove: (ids: string[]) => http.delete<void>("/saved-places", { ids }),
+  /**
+   * 내 저장 장소에 사진 붙이기 (#292). mediaId는 purpose SAVED_PLACE로 올리고 확인까지 마친 사진입니다.
+   * 지금은 장소당 1장이라 이미 있으면 409 SAVED_PLACE_PHOTO_LIMIT입니다(바꿀 때는 replacePhoto).
+   */
+  addPhoto: async (savedPlaceId: string, mediaId: number): Promise<SavedPlacePhoto> =>
+    toSavedPlacePhoto(
+      await http.post<SavedPlacePhotoDto>(`/saved-places/${encodeURIComponent(savedPlaceId)}/photos`, { mediaId }),
+    ),
+  /** 내 저장 장소의 사진 지우기 (#293). 사진 파일까지 지워집니다. */
+  removePhoto: (savedPlaceId: string, photoId: string) =>
+    http.delete<void>(`/saved-places/${encodeURIComponent(savedPlaceId)}/photos/${encodeURIComponent(photoId)}`),
+  /**
+   * 내 저장 장소의 사진을 새 사진으로 바꾸기. 서버가 한 트랜잭션에서 바꾸므로 실패하면 기존 사진이 그대로 남습니다.
+   * 사진 id는 그대로이고 url · createdAt이 바뀝니다.
+   */
+  replacePhoto: async (savedPlaceId: string, photoId: string, mediaId: number): Promise<SavedPlacePhoto> =>
+    toSavedPlacePhoto(
+      await http.put<SavedPlacePhotoDto>(
+        `/saved-places/${encodeURIComponent(savedPlaceId)}/photos/${encodeURIComponent(photoId)}`,
+        { mediaId },
+      ),
+    ),
 };
