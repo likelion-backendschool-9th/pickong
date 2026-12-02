@@ -33,7 +33,7 @@ export function PostThumb({
   const text = firstNoteText(post);
   return (
     <div className={cn("relative flex overflow-hidden bg-warning-soft p-2", className)}>
-      {text && <p className="line-clamp-4 text-[12px] leading-snug font-bold break-words text-ink">{text}</p>}
+      {text && <p className="line-clamp-4 text-[12px] leading-snug font-bold wrap-anywhere text-ink">{text}</p>}
     </div>
   );
 }

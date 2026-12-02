@@ -103,7 +103,7 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
               ) : (
                 // 텍스트: 사진 자리에 메모지 모양 글 카드. 최대 500자라 길면 카드 안에서 스크롤
                 <div className="h-full overflow-y-auto bg-warning-soft px-6 py-8">
-                  <p className="text-[17px] leading-relaxed font-bold whitespace-pre-line break-words text-ink">{item.text}</p>
+                  <p className="text-[17px] leading-relaxed font-bold whitespace-pre-line wrap-anywhere text-ink">{item.text}</p>
                 </div>
               );
             }}
@@ -111,7 +111,7 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
 
           <PlaceInfoBar place={currentPlace} onClick={() => currentPlace && setSheet({ type: "map", place: currentPlace })} />
           {/* 한마디: 지금 보는 사진의 글. 넘기면 바뀜 */}
-          {caption && <p className="px-4 pt-1.5 text-[14px] leading-relaxed whitespace-pre-line text-ink">{caption}</p>}
+          {caption && <p className="px-4 pt-1.5 text-[14px] leading-relaxed whitespace-pre-line wrap-anywhere text-ink">{caption}</p>}
           <Dots count={post.items.length} index={index} />
         </>
       )}
@@ -154,14 +154,15 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
 
       <div className="px-4">
         <p className="text-[13px] font-bold">좋아요 {post.likeCount.toLocaleString()}개</p>
-        {/* 본문: 게시물 전체 글. 본문 없이 한마디 · 텍스트만 쓴 게시물은 줄을 숨김 */}
+        {/* 본문: 게시물 전체 글. 아이디 아래 줄에 보여 줌. 본문 없이 한마디 · 텍스트만 쓴 게시물은 숨김
+            전역 word-break: keep-all이라 띄어쓰기 없는 긴 글이 화면 밖으로 밀려서 넘칠 때만 끊음(wrap-anywhere) */}
         {post.content.trim() && (
-          <p className="mt-1 text-[14px] leading-relaxed whitespace-pre-line">
-            <Link href={routes.user(post.author.username)} className="mr-1.5 font-bold">
+          <div className="mt-1 text-[14px] leading-relaxed">
+            <Link href={routes.user(post.author.username)} className="font-bold">
               {post.author.username}
             </Link>
-            {post.content}
-          </p>
+            <p className="mt-0.5 whitespace-pre-line wrap-anywhere">{post.content}</p>
+          </div>
         )}
         {post.commentCount > 0 && (
           <button type="button" onClick={() => setSheet({ type: "comments" })} className="mt-1.5 text-[13px] text-ink-faint">
