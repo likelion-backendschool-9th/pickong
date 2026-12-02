@@ -121,6 +121,14 @@ export const postRoutes: Route[] = [
       // 백엔드 CreateFeedRequest와 같음 (#308): items[{ type: PHOTO|NOTE, mediaFileId, placeId, caption, text }] + splitContent
       // 예전 mediaFileIds(장소 없음)도 받음. 확인 순서: 본문(400) → 개수 · 텍스트 글 · 한마디(400) → 중복(400) → 장소(404) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
       type ItemInput = { type?: string; mediaFileId?: unknown; placeId?: string | null; caption?: string | null; text?: string | null };
+      // 백엔드처럼 입력 형식은 하나만 (items · photos · mediaFileIds를 함께 보내면 400), 예전 mediaFileIds는 10장까지(@Size, 400 INVALID_INPUT)
+      if ([body?.items, body?.photos, body?.mediaFileIds].filter((v) => v != null).length > 1) {
+        throw new HttpError(400, "INVALID_INPUT", "items · photos · mediaFileIds는 함께 보낼 수 없어요.");
+      }
+      if (Array.isArray(body?.mediaFileIds) && body.mediaFileIds.length > 10) {
+        throw new HttpError(400, "INVALID_INPUT", "사진은 10장까지 올릴 수 있어요.");
+      }
+      // 장소 id 형식(백엔드는 UUID가 아니면 @Pattern 400)은 보지 않음: mock 장소 id(p-onyu 등)가 UUID가 아니라서. 없는 장소는 아래에서 404
       const items: ItemInput[] = Array.isArray(body?.items)
         ? body.items
         : (Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : []).map((id: unknown) => ({ type: "PHOTO", mediaFileId: id }));
