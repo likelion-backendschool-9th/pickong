@@ -28,6 +28,7 @@ export const toConversation = (dto: ConversationDto): Conversation => ({
   id: dto.id,
   type: dto.type,
   title: dto.title,
+  imageUrl: dto.imageUrl ?? null,
   partner: dto.partner ? toUserSummary(dto.partner) : null,
   members: dto.members.map((m) => ({ ...toUserSummary(m), isMe: m.isMe })),
   memberCount: dto.memberCount,

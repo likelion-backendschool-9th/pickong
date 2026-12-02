@@ -86,6 +86,11 @@ public class ConversationPersistenceAdapter implements ConversationPersistencePo
     }
 
     @Override
+    public void changeImage(long conversationId, Long mediaId) {
+        conversations.changeImage(conversationId, mediaId);
+    }
+
+    @Override
     public void setMuted(long memberId, boolean muted) {
         members.setMuted(memberId, muted);
     }

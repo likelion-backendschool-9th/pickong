@@ -19,9 +19,10 @@ export {
   messagePreview,
   systemText,
 } from "./model";
-export { conversationApi } from "./api/conversationApi";
+export { conversationApi, type SharedAttachmentType } from "./api/conversationApi";
 export {
   conversationKeys,
+  useChangeGroupImage,
   useConversation,
   useConversations,
   useCreateGroup,
@@ -31,6 +32,7 @@ export {
   useMarkReadWhileVisible,
   useMessages,
   useSendMessage,
+  useSharedAttachments,
   useStartConversation,
   useUnreadMessageCount,
   useUpdateConversation,

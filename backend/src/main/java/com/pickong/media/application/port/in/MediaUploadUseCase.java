@@ -20,10 +20,10 @@ public interface MediaUploadUseCase {
     }
 
     /**
-     * R2에 사진이 실제로 올라갔는지 확인하고 UPLOADED로 바꿈. 이미 확인된 사진이면 그대로 돌려줌
+     * 저장소에 사진이 실제로 올라갔는지 확인하고 UPLOADED로 바꿈. 이미 확인된 사진이면 그대로 돌려줌
      *
      * @throws com.pickong.common.error.BusinessException 404 MEDIA_NOT_FOUND (없거나 남의 사진),
-     *         400 MEDIA_NOT_UPLOADED (R2에 파일 없음, 다시 올리면 됨), 400 MEDIA_FILE_MISMATCH (종류나 크기가 다름, FAILED로 바뀜),
+     *         400 MEDIA_NOT_UPLOADED (저장소에 파일 없음, 다시 올리면 됨), 400 MEDIA_FILE_MISMATCH (종류나 크기가 다름, FAILED로 바뀜),
      *         409 MEDIA_UPLOAD_FAILED (이미 실패한 사진)
      */
     UploadedMedia confirmUpload(Long userId, Long mediaId);
