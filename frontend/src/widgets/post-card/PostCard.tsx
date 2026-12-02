@@ -95,7 +95,7 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
             count={post.items.length}
             index={index}
             onIndexChange={setIndex}
-            label={`${post.author.username}님의 사진`}
+            label={`${post.author.username}님의 사진 · 텍스트`}
             renderSlide={(i) => {
               const item = post.items[i];
               return item.type === "photo" ? (
