@@ -40,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 사진 업로드 API를 실제 보안 필터와 DB(V21 media_files)로 확인함
- * R2만 메모리 가짜(FakeStorage)로 바꿔서 네트워크 없이 돌아감. PostGIS 컨테이너가 필요함
+ * 저장소만 메모리 가짜(FakeStorage)로 바꿔서 네트워크 없이 돌아감. PostGIS 컨테이너가 필요함
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -101,7 +101,7 @@ class MediaUploadIntegrationTest {
     }
 
     @Test
-    @DisplayName("발급: R2 설정이 없는 서버면 503 MEDIA_STORAGE_UNAVAILABLE, 기록은 안 남음")
+    @DisplayName("발급: 저장소 설정이 없는 서버면 503 MEDIA_STORAGE_UNAVAILABLE, 기록은 안 남음")
     void issueWithoutStorageConfig() throws Exception {
         storage.configured = false;
         try {
@@ -168,7 +168,7 @@ class MediaUploadIntegrationTest {
     }
 
     @Test
-    @DisplayName("확인 성공: R2에 같은 파일이 있으면 200, DB가 UPLOADED와 공개 주소로 바뀜")
+    @DisplayName("확인 성공: 저장소에 같은 파일이 있으면 200, DB가 UPLOADED로 바뀜. 게시물 사진은 비공개라 공개 주소 없음 (#231)")
     void confirm() throws Exception {
         long mediaId = issueAndGetId(me, "image/png", 4096);
         String key = jdbc.queryForObject("SELECT storage_key FROM media_files WHERE id = ?", String.class, mediaId);
@@ -177,13 +177,14 @@ class MediaUploadIntegrationTest {
         confirm(me, mediaId)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mediaId").value(mediaId))
-                .andExpect(jsonPath("$.url").value("https://pub.example/" + key))
+                .andExpect(jsonPath("$.url").doesNotExist())
                 .andExpect(jsonPath("$.sizeBytes").value(4096));
 
         // 테스트 트랜잭션 안이라 JPA가 아직 보내지 않은 UPDATE를 JDBC로 읽기 전에 내보냄
         entityManager.flush();
         assertThat(jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class, mediaId))
                 .isEqualTo("UPLOADED");
+        assertThat(jdbc.queryForObject("SELECT url FROM media_files WHERE id = ?", String.class, mediaId)).isNull();
     }
 
     @Test
@@ -204,7 +205,7 @@ class MediaUploadIntegrationTest {
      */
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    @DisplayName("확인: 크기가 다르면 400 MEDIA_FILE_MISMATCH, R2 삭제까지 실패해도 FAILED는 커밋됨 (롤백 안 됨)")
+    @DisplayName("확인: 크기가 다르면 400 MEDIA_FILE_MISMATCH, 저장소 삭제까지 실패해도 FAILED는 커밋됨 (롤백 안 됨)")
     void confirmMismatchCommitsFailed() throws Exception {
         try {
             long mediaId = issueAndGetId(me, "image/png", 4096);
@@ -275,7 +276,7 @@ class MediaUploadIntegrationTest {
 
     @TestConfiguration
     static class FakeStorageConfig {
-        // 진짜 R2StorageAdapter 대신 이 가짜를 쓰게 함
+        // 진짜 S3StorageAdapter 대신 이 가짜를 쓰게 함
         @Bean
         @Primary
         FakeStorage fakeStorage() {
@@ -283,7 +284,7 @@ class MediaUploadIntegrationTest {
         }
     }
 
-    /** R2 대신 메모리 Map */
+    /** 저장소 대신 메모리 Map */
     static class FakeStorage implements ObjectStoragePort {
         private final Map<String, StoredObject> objects = new ConcurrentHashMap<>();
         volatile boolean configured = true;
@@ -317,7 +318,7 @@ class MediaUploadIntegrationTest {
         @Override
         public void deleteObject(MediaPurpose purpose, String key) {
             if (failDelete) {
-                throw new IllegalStateException("R2 연결 실패 흉내");
+                throw new IllegalStateException("저장소 연결 실패 흉내");
             }
             objects.remove(key);
         }

@@ -172,6 +172,8 @@ export interface ConversationRow {
   type: "DIRECT" | "GROUP";
   /** 그룹 이름 */
   title?: string;
+  /** 그룹 대표 사진 (mock 사진 id, GROUP_IMAGE). 없으면 참여자 얼굴 */
+  imageMediaId?: number;
   /** 참여 중인 사람 (들어온 순) */
   memberIds: string[];
   lastReadAt: Record<string, string>;
@@ -182,7 +184,7 @@ export interface ConversationRow {
 
 /** 그룹 안내 메시지 내용 (사람은 그때의 아이디) */
 export interface SystemEventRow {
-  event: "CREATED" | "INVITED" | "LEFT" | "RENAMED";
+  event: "CREATED" | "INVITED" | "LEFT" | "RENAMED" | "IMAGE_CHANGED" | "IMAGE_REMOVED";
   actor: { id: string; username: string };
   targets: { id: string; username: string }[];
   title: string | null;

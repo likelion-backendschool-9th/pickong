@@ -30,6 +30,15 @@ public interface ConversationCommandUseCase {
     ConversationSummaryResult createGroup(long userId, String title, List<String> usernames);
 
     /**
+     * 그룹을 만들면서 대표 사진도 넣습니다(선택). 사진은 내가 올리고 업로드 확인까지 끝난 그룹 사진(GROUP_IMAGE)이어야 합니다.
+     *
+     * @param imageMediaId 대표 사진. 없으면 null
+     * @throws com.pickong.common.error.BusinessException 위 오류와 사진 오류(404 MEDIA_NOT_FOUND, 400 MEDIA_NOT_UPLOADED ·
+     *         MEDIA_PURPOSE_MISMATCH, 409 MEDIA_UPLOAD_FAILED)
+     */
+    ConversationSummaryResult createGroup(long userId, String title, List<String> usernames, Long imageMediaId);
+
+    /**
      * 그룹에 초대합니다(멤버 누구나). 나갔던 사람도 다시 들어오고, 초대된 사람은 이전 대화도 전부 봅니다.
      * 이미 참여 중인 사람은 건너뛰고, 새로 들어온 사람이 있으면 '초대' 안내 메시지를 보냅니다.
      *
@@ -44,6 +53,15 @@ public interface ConversationCommandUseCase {
      * @throws com.pickong.common.error.BusinessException 404 CONVERSATION_NOT_FOUND, 400 NOT_A_GROUP · INVALID_GROUP_TITLE
      */
     ConversationSummaryResult update(long userId, long conversationId, UpdateConversationCommand command);
+
+    /**
+     * 그룹 대표 사진을 바꾸거나(멤버 누구나) 뺍니다. 실제로 바뀌면 '사진 변경' · '사진 삭제' 안내 메시지를 보냅니다.
+     *
+     * @param mediaId 새 사진(내가 올린 GROUP_IMAGE). null이면 사진을 뺌(원래 없으면 아무 일도 없음)
+     * @throws com.pickong.common.error.BusinessException 404 CONVERSATION_NOT_FOUND, 400 NOT_A_GROUP, 사진 오류는
+     *         {@link #createGroup(long, String, List, Long)}과 같음
+     */
+    ConversationSummaryResult changeImage(long userId, long conversationId, Long mediaId);
 
     /**
      * 대화방에서 나갑니다. 나간 뒤에는 목록 · 조회 · 읽음에서 404로 보입니다. 그룹이면 '나가기' 안내 메시지를 보냅니다.

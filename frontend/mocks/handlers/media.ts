@@ -19,7 +19,7 @@ const MAX_SIZE_BYTES = 10 * 1024 * 1024;
 const STORAGE = "/api/v1/mock-storage";
 
 type MediaStatus = "PENDING" | "UPLOADED" | "FAILED";
-type MediaPurpose = "FEED" | "MESSAGE";
+type MediaPurpose = "FEED" | "MESSAGE" | "GROUP_IMAGE";
 
 interface MockMedia {
   id: number;
@@ -59,18 +59,18 @@ export function attachablePhotoUrls(ownerId: string, ids: number[]): string[] {
 const purposeMismatch = () => new HttpError(400, "MEDIA_PURPOSE_MISMATCH", "이 사진은 여기에 쓸 수 없어요. 사진을 다시 올려 주세요.");
 
 /** 메시지에 붙일 사진 확인 (백엔드 ensureAttachableToMessage): 위와 같은 순서 + 채팅용(MESSAGE)만 */
-export function ensureMessagePhoto(ownerId: string, id: number): void {
+export function ensureMessagePhoto(ownerId: string, id: number, purpose: MediaPurpose = "MESSAGE"): void {
   const m = media.get(id);
   if (!m || m.ownerId !== ownerId) throw new HttpError(404, "MEDIA_NOT_FOUND", "사진을 찾을 수 없어요.");
   if (m.status === "FAILED") throw new HttpError(409, "MEDIA_UPLOAD_FAILED", "실패한 업로드예요. 사진을 새로 올려 주세요.");
   if (m.status !== "UPLOADED") throw new HttpError(400, "MEDIA_NOT_UPLOADED", "사진 업로드가 끝나지 않았어요. 다시 올려 주세요.");
-  if (m.purpose !== "MESSAGE") throw purposeMismatch();
+  if (m.purpose !== purpose) throw purposeMismatch();
 }
 
-/** 채팅 사진의 저장소 주소 (백엔드는 여기서 몇 분짜리 서명된 주소를 만듦). 없으면 null */
+/** 비공개 사진(채팅 · 그룹 대표 사진)의 저장소 주소 (백엔드는 여기서 몇 분짜리 서명된 주소를 만듦). 없으면 null */
 export function privatePhotoPath(id: number): string | null {
   const m = media.get(id);
-  return m && m.purpose === "MESSAGE" && m.status === "UPLOADED" ? `${STORAGE}/${m.key}` : null;
+  return m && m.purpose !== "FEED" && m.status === "UPLOADED" ? `${STORAGE}/${m.key}` : null;
 }
 
 export const mediaRoutes: Route[] = [
@@ -80,7 +80,7 @@ export const mediaRoutes: Route[] = [
     handler: ({ body }) => {
       const contentType = String(body?.contentType ?? "").toLowerCase();
       const purposeRaw = body?.purpose == null || body.purpose === "" ? "FEED" : String(body.purpose).trim().toUpperCase();
-      if (purposeRaw !== "FEED" && purposeRaw !== "MESSAGE") throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      if (purposeRaw !== "FEED" && purposeRaw !== "MESSAGE" && purposeRaw !== "GROUP_IMAGE") throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
       const purpose = purposeRaw as MediaPurpose;
       const sizeBytes = Number(body?.sizeBytes);
       const ext = ALLOWED.get(contentType);
@@ -89,7 +89,7 @@ export const mediaRoutes: Route[] = [
         throw new HttpError(400, "MEDIA_TOO_LARGE", "사진은 10MB까지 올릴 수 있어요.");
       }
       const id = ++seq;
-      const key = `${purpose === "MESSAGE" ? "messages" : "feeds"}-${randomUUID()}.${ext}`;
+      const key = `${purpose === "MESSAGE" ? "messages" : purpose === "GROUP_IMAGE" ? "group-images" : "feeds"}-${randomUUID()}.${ext}`;
       media.set(id, { id, ownerId: ME_ID, key, contentType, sizeBytes, status: "PENDING", purpose, url: null });
       // 백엔드처럼 201과 함께, 서명에 들어가는 헤더를 그대로 붙여 보내라고 알려 줌
       return json(201, {
@@ -134,8 +134,8 @@ export const mediaRoutes: Route[] = [
           throw new HttpError(400, "MEDIA_FILE_MISMATCH", "올린 파일이 요청한 형식이나 크기와 달라요. 다시 올려 주세요.");
         }
         m.status = "UPLOADED";
-        // 채팅 사진은 공개 주소가 없음 (볼 때마다 대화방 사진 주소를 거침)
-        m.url = m.purpose === "MESSAGE" ? null : `${STORAGE}/${m.key}`;
+        // 채팅 · 그룹 대표 사진은 공개 주소가 없음 (볼 때마다 대화방 사진 주소를 거침)
+        m.url = m.purpose === "FEED" ? `${STORAGE}/${m.key}` : null;
       }
       return { mediaId: m.id, url: m.url, contentType: m.contentType, sizeBytes: m.sizeBytes };
     },

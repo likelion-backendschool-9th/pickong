@@ -8,6 +8,7 @@ import java.util.List;
  * 대화 목록 · 상세 한 건 (1:1과 그룹).
  *
  * @param title       그룹 이름. 1:1은 null
+ * @param imageMediaId 그룹 대표 사진(media_files.id). 없거나 1:1이면 null
  * @param partner     1:1 상대. 그룹은 null
  * @param members     그룹의 참여 중인 사람(나 포함, 들어온 순). 1:1은 빈 목록
  * @param memberCount 참여 중인 사람 수 (1:1은 2)
@@ -18,7 +19,8 @@ import java.util.List;
  * @param blockedByMe 1:1 상대를 내가 차단했는지 (#256). 그룹과, 상대가 나를 차단한 경우는 false
  * @param updatedAt   마지막 메시지 시각. 메시지가 없으면 내가 참여한 시각
  */
-public record ConversationSummaryResult(long id, ConversationType type, String title, ConversationPartner partner,
+public record ConversationSummaryResult(long id, ConversationType type, String title, Long imageMediaId,
+                                        ConversationPartner partner,
                                         List<GroupMemberResult> members, int memberCount, MessageResult lastMessage,
                                         long unreadCount, List<ReadPosition> readPositions, boolean muted,
                                         boolean blockedByMe,

@@ -170,6 +170,8 @@ public class SecurityConfig {
                         // 피드 단건 조회(공유 링크 미리보기) — 비로그인도 볼 수 있음
                         // 피드 목록·댓글·대댓글 조회·좋아요·북마크·댓글 작성·수정·삭제는 로그인 필요 (anyRequest 규칙 적용)
                         .requestMatchers(HttpMethod.GET, "/feeds/*").permitAll()
+                        // 게시물 대표 사진(302): 상세 조회와 같은 공개 범위 검사라 같이 열어 둠 (비로그인은 전체 공개 게시물만)
+                        .requestMatchers(HttpMethod.GET, "/feeds/*/cover").permitAll()
                         // 프로필 피드 목록: 비로그인 시 PUBLIC만 반환하므로 열어 둠
                         .requestMatchers(HttpMethod.GET, "/users/*/feeds").permitAll()
                         // 관리자 API. 회원(ROLE_USER)은 403, 비로그인은 401. 공개로 열지 않습니다.

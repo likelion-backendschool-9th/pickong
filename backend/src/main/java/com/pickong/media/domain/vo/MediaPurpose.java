@@ -8,10 +8,12 @@ import com.pickong.common.error.CommonErrorCode;
  * 다른 용도의 사진은 연결할 수 없음: 공개 게시물에 비공개 사진이 붙으면 깨지고, 채팅에 공개 사진이 붙으면 주소만으로 열림
  */
 public enum MediaPurpose {
-    /** 게시물 사진: 공개 버킷 feeds/… */
-    FEED("feeds/", MediaAccess.PUBLIC),
+    /** 게시물 사진: 비공개 버킷 feeds/… (게시물을 볼 수 있는 사람만 게시물 응답의 1시간 서명 주소로 봄, #231) */
+    FEED("feeds/", MediaAccess.PRIVATE),
     /** 채팅 사진: 비공개 버킷 messages/… (대화방 참여자만 서명된 주소로 봄) */
     MESSAGE("messages/", MediaAccess.PRIVATE),
+    /** 그룹 채팅방 대표 사진: 채팅 사진과 같은 비공개 저장소 group-images/… (참여 중인 사람만 서명된 주소로 봄) */
+    GROUP_IMAGE("group-images/", MediaAccess.PRIVATE),
     /** 관리자 장소 대표 사진: 공개 버킷 admin-places/… */
     ADMIN_PLACE_IMAGE("admin-places/", MediaAccess.PUBLIC);
 

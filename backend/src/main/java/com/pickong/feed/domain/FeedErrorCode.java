@@ -28,6 +28,8 @@ public enum FeedErrorCode implements ErrorCode {
     // 본문 나누기를 켜면 게시물 본문은 선택이지만, 게시물 본문 · 사진 본문 · 포스트잇 중 글이 하나는 있어야 함
     FEED_TEXT_REQUIRED(400, "본문이나 사진 본문, 포스트잇 중 하나는 써 주세요."),
     FEED_ITEM_TEXT_TOO_LONG(400, "사진 본문과 포스트잇은 500자까지 쓸 수 있어요."),
+    // 대표 사진 주소(GET /feeds/{id}/cover)를 열었는데 확인이 끝난 사진이 없음
+    FEED_PHOTO_NOT_FOUND(404, "게시물 사진을 찾을 수 없습니다"),
     COMMENT_NOT_FOUND(404, "댓글을 찾을 수 없습니다"),
     COMMENT_REPLY_DEPTH_EXCEEDED(400, "대댓글에는 답글을 달 수 없습니다"),
     COMMENT_FEED_MISMATCH(400, "댓글이 해당 피드에 속하지 않습니다"),
