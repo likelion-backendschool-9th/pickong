@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,7 +42,10 @@ public class FeedViewService implements FeedViewUseCase, FeedCoverUseCase {
         List<Long> feedIds = feeds.stream().map(Feed::getId).toList();
         List<Long> authorIds = feeds.stream().map(Feed::getUserId).distinct().toList();
         Map<Long, FeedAuthor> authors = feedViewQueryPort.findAuthors(authorIds);
-        Map<Long, List<FeedViewPhoto>> photos = signPhotos(feedViewQueryPort.findPhotos(feedIds, viewerId));
+        // 작성자 본인이 보는 게시물 id: 사진 id(mediaFileId)를 응답에 넣어 수정할 때 남길 사진을 다시 보낼 수 있게 함 (#327)
+        Set<Long> mine = viewerId == null ? Set.of() : feeds.stream()
+                .filter(feed -> viewerId.equals(feed.getUserId())).map(Feed::getId).collect(Collectors.toSet());
+        Map<Long, List<FeedViewPhoto>> photos = signPhotos(feedViewQueryPort.findPhotos(feedIds, viewerId), mine);
         Map<Long, List<FeedViewNote>> notes = feedViewQueryPort.findNotes(feedIds, viewerId);
         Map<Long, List<FeedViewPlace>> places = feedViewQueryPort.findPlaces(feedIds, viewerId);
         Map<Long, Long> commentCounts = feedViewQueryPort.findCommentCounts(feedIds);
@@ -80,13 +84,15 @@ public class FeedViewService implements FeedViewUseCase, FeedCoverUseCase {
      * 1. 이 응답의 사진 key를 모아 media에 한 번에 서명 요청 (30분 단위로 맞춰 같은 30분 안에는 같은 주소, 1시간 유효)
      * → 2. 게시물별로 다시 나눔. 여기 오는 게시물은 부르는 쪽에서 공개 범위 검사를 이미 통과한 것뿐이라
      *    볼 수 없는 게시물의 사진 주소는 만들어지지 않음
+     * → 3. 작성자 본인의 게시물(mine)만 사진 id를 남기고, 남의 게시물은 null (내부 숫자 id를 내보내지 않음, #327)
      */
-    private Map<Long, List<FeedViewPhoto>> signPhotos(Map<Long, List<FeedPhotoRef>> refs) {
+    private Map<Long, List<FeedViewPhoto>> signPhotos(Map<Long, List<FeedPhotoRef>> refs, Set<Long> mine) {
         List<String> keys = refs.values().stream().flatMap(List::stream).map(FeedPhotoRef::storageKey).toList();
         Map<String, String> urls = mediaDownloadUseCase.feedPhotoUrls(keys);
         Map<Long, List<FeedViewPhoto>> photos = new LinkedHashMap<>();
         refs.forEach((feedId, list) -> photos.put(feedId, list.stream()
-                .map(ref -> new FeedViewPhoto(urls.get(ref.storageKey()), ref.placePublicId(), ref.sortOrder(), ref.caption()))
+                .map(ref -> new FeedViewPhoto(urls.get(ref.storageKey()), ref.placePublicId(), ref.sortOrder(), ref.caption(),
+                        mine.contains(feedId) ? ref.mediaFileId() : null))
                 .toList()));
         return photos;
     }

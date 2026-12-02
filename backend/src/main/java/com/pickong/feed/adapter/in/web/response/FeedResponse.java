@@ -46,24 +46,24 @@ public record FeedResponse(
         }
     }
 
-    /** 사진 한 장 */
-    public record Photo(String url, String placeId, String caption) {
+    /** 사진 한 장. mediaFileId는 작성자 본인이 볼 때만 값 (수정할 때 남길 사진을 다시 보냄, #327), 아니면 null */
+    public record Photo(String url, String placeId, String caption, Long mediaFileId) {
     }
 
     /**
      * 게시물 항목 하나 (#308)
      * <pre>
-     * 사진     { "type": "PHOTO", "url": "...", "placeId": "...", "caption": "한마디 또는 null" }
+     * 사진     { "type": "PHOTO", "url": "...", "placeId": "...", "caption": "한마디 또는 null", "mediaFileId": 101(본인만) }
      * 텍스트 { "type": "NOTE",  "placeId": "...", "text": "텍스트 내용" }
      * </pre>
      */
-    public record Item(String type, String url, String placeId, String caption, String text) {
+    public record Item(String type, String url, String placeId, String caption, String text, Long mediaFileId) {
         static Item photo(FeedViewPhoto photo) {
-            return new Item(FeedItemType.PHOTO.name(), photo.url(), photo.placePublicId(), photo.caption(), null);
+            return new Item(FeedItemType.PHOTO.name(), photo.url(), photo.placePublicId(), photo.caption(), null, photo.mediaFileId());
         }
 
         static Item note(FeedViewNote note) {
-            return new Item(FeedItemType.NOTE.name(), null, note.placePublicId(), null, note.content());
+            return new Item(FeedItemType.NOTE.name(), null, note.placePublicId(), null, note.content(), null);
         }
     }
 
@@ -93,7 +93,7 @@ public record FeedResponse(
         List<Place> places = view.places().stream().map(Place::from).toList();
         // 사진마다 붙인 장소 (#214). 장소가 여러 개여도 어느 사진의 장소인지 그대로 나감
         List<Photo> photos = view.photos().stream()
-                .map(photo -> new Photo(photo.url(), photo.placePublicId(), photo.caption())).toList();
+                .map(photo -> new Photo(photo.url(), photo.placePublicId(), photo.caption(), photo.mediaFileId())).toList();
         // 사진 · 텍스트는 같은 순서 번호를 쓰므로 번호순으로 합치면 항목 순서 (#308)
         List<Item> items = java.util.stream.Stream.concat(
                         view.photos().stream().map(p -> java.util.Map.entry(p.sortOrder(), Item.photo(p))),
