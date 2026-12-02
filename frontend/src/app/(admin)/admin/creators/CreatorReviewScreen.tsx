@@ -13,7 +13,8 @@ import { useToast } from "@/shared/ui/Toast";
 import { useCreatorApplications, useReviewCreator, type CreatorApplicationReview } from "../_api/adminApi";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { useAdminSession } from "../_lib/adminSession";
-import { canShowCreatorReviewActions, canSubmitCreatorReview, claimSubmit } from "./creatorReview";
+import { claimSubmit } from "@/shared/lib/claimSubmit";
+import { canShowCreatorReviewActions, canSubmitCreatorReview } from "./creatorReview";
 
 const CATEGORY: Record<string, string> = { CAFE: "카페", FOOD: "맛집", TRAVEL: "여행 · 나들이", CULTURE: "전시 · 문화", ETC: "기타" };
 

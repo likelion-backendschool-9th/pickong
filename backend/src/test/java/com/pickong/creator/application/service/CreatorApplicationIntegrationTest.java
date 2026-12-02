@@ -1,6 +1,6 @@
 package com.pickong.creator.application.service;
 
-import static com.pickong.creator.application.CreatorErrorCode.*;
+import static com.pickong.creator.domain.CreatorErrorCode.*;
 import static com.pickong.creator.application.port.in.CreatorReviewUseCase.ApplicationList.PENDING;
 import static com.pickong.creator.application.port.in.CreatorReviewUseCase.ApplicationList.REVIEWED;
 import static org.assertj.core.api.Assertions.assertThat;

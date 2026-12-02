@@ -1,6 +1,7 @@
 package com.pickong.creator.domain.vo;
 
-import com.pickong.creator.domain.CreatorDomainException;
+import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 
 public enum CreatorApplicationCategory {
     CAFE,
@@ -17,6 +18,6 @@ public enum CreatorApplicationCategory {
                 }
             }
         }
-        throw new CreatorDomainException(CreatorDomainException.Reason.INVALID_CATEGORY, "올바른 신청 분야를 선택해 주세요.");
+        throw new BusinessException(CommonErrorCode.INVALID_INPUT);
     }
 }

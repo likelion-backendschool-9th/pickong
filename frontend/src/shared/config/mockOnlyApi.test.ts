@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mockOnlyApi } from "./mockOnlyApi";
+import { mockOnlyApi } from "./mockOnlyApi.server";
+
+vi.mock("server-only", () => ({}));
 
 afterEach(() => vi.unstubAllEnvs());
 

@@ -1,10 +1,15 @@
 package com.pickong.creator.domain.model;
 
-import static com.pickong.creator.domain.CreatorDomainException.Reason.*;
+import static com.pickong.common.error.CommonErrorCode.INVALID_INPUT;
+import static com.pickong.creator.domain.CreatorDomainException.Reason.INVALID_SNAPSHOT;
+import static com.pickong.creator.domain.CreatorErrorCode.ALREADY_REVIEWED;
+import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_REVIEWABLE;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.ErrorCode;
 import com.pickong.creator.domain.CreatorDomainException;
 import com.pickong.creator.domain.vo.CreatorApplicationCategory;
 import com.pickong.creator.domain.vo.CreatorApplicationStatus;
@@ -60,7 +65,7 @@ class CreatorApplicationTest {
     @NullAndEmptySource
     @ValueSource(strings = {" ", "cafe", "SPORTS"})
     void rejectsMissingOrUnsupportedCategory(String category) {
-        failsWith(INVALID_CATEGORY, () -> CreatorApplication.submit(7L, category, INTRO, PLAN, null, SUBMITTED));
+        failsWith(INVALID_INPUT, () -> CreatorApplication.submit(7L, category, INTRO, PLAN, null, SUBMITTED));
     }
 
     @ParameterizedTest
@@ -107,7 +112,7 @@ class CreatorApplicationTest {
             "http:///channel", "https:example.com", "https://bad host/channel", "https://bad_host/channel",
             "https://example.com:65536", "https://example.com:abc", "https://example.com/%zz"})
     void rejectsNonHttpRelativeHostlessOrMalformedUrls(String value) {
-        failsWith(INVALID_CHANNEL_URL, () -> submitWithChannel(value));
+        failsWith(INVALID_INPUT, () -> submitWithChannel(value));
     }
 
     @Test
@@ -154,12 +159,12 @@ class CreatorApplicationTest {
     void requiresPositiveReviewerAndReviewAtOrAfterSubmissionForBothDecisions() {
         var application = pending();
         for (Long reviewer : new Long[]{null, 0L, -1L}) {
-            failsWith(INVALID_REVIEW, () -> application.approve(reviewer, REVIEWED));
-            failsWith(INVALID_REVIEW, () -> application.reject(reviewer, REVIEWED, "사유"));
+            failsWith(INVALID_INPUT, () -> application.approve(reviewer, REVIEWED));
+            failsWith(INVALID_INPUT, () -> application.reject(reviewer, REVIEWED, "사유"));
         }
         for (OffsetDateTime time : new OffsetDateTime[]{null, SUBMITTED.minusNanos(1)}) {
-            failsWith(INVALID_REVIEW, () -> application.approve(23L, time));
-            failsWith(INVALID_REVIEW, () -> application.reject(23L, time, "사유"));
+            failsWith(INVALID_INPUT, () -> application.approve(23L, time));
+            failsWith(INVALID_INPUT, () -> application.reject(23L, time, "사유"));
         }
         assertPendingWithoutReview(application);
     }
@@ -169,7 +174,7 @@ class CreatorApplicationTest {
     @ValueSource(strings = {" \t\n", "\u00a0\u0085\u2009\u3000"})
     void rejectsNullEmptyOrUnicodeWhitespaceReasonsWithoutChangingTheRound(String reason) {
         var application = pending();
-        failsWith(INVALID_REJECTION_REASON, () -> application.reject(23L, REVIEWED, reason));
+        failsWith(INVALID_INPUT, () -> application.reject(23L, REVIEWED, reason));
         assertPendingWithoutReview(application);
         assertOriginalContent(application);
     }
@@ -181,7 +186,7 @@ class CreatorApplicationTest {
         assertThat(reason.length()).isGreaterThan(200);
         assertThat(application.reject(23L, REVIEWED, "\u00a0" + reason + "\u3000").getRejectionReason())
                 .isEqualTo(reason);
-        failsWith(REJECTION_REASON_TOO_LONG, () -> application.reject(23L, REVIEWED, reason + "🙂"));
+        failsWith(INVALID_INPUT, () -> application.reject(23L, REVIEWED, reason + "🙂"));
         assertPendingWithoutReview(application);
         assertOriginalContent(application);
     }
@@ -220,8 +225,8 @@ class CreatorApplicationTest {
         assertThat(rejected.getPlan()).isNull();
         assertThat(rejected.getChannelUrl()).isNull();
         assertThat(rejected.getRejectionReason()).isNull();
-        failsWith(REDACTED_APPLICATION, () -> pending.approve(24L, REDACTED));
-        failsWith(REDACTED_APPLICATION, () -> pending.reject(24L, REDACTED, "새 사유"));
+        failsWith(CREATOR_APPLICATION_NOT_REVIEWABLE, () -> pending.approve(24L, REDACTED));
+        failsWith(CREATOR_APPLICATION_NOT_REVIEWABLE, () -> pending.reject(24L, REDACTED, "새 사유"));
     }
 
     @Test
@@ -269,6 +274,11 @@ class CreatorApplicationTest {
                 CreatorApplication::getPlan, CreatorApplication::getChannelUrl, CreatorApplication::getSubmittedAt)
                 .containsExactly(9L, PUBLIC_ID, 7L, CreatorApplicationCategory.CAFE, INTRO, PLAN,
                         "https://example.com/channel", SUBMITTED);
+    }
+
+    private static void failsWith(ErrorCode code, ThrowingCallable operation) {
+        assertThatThrownBy(operation).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getErrorCode()).isEqualTo(code));
     }
 
     private static void failsWith(CreatorDomainException.Reason reason, ThrowingCallable operation) {

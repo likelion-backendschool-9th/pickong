@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import { routes } from "@/shared/config/routes";
-import { mockOnlyApi } from "@/shared/config/mockOnlyApi";
+import { connection } from "next/server";
+import { mockOnlyApi } from "@/shared/config/mockOnlyApi.server";
 import { TopBar } from "@/shared/ui/layout";
 import { EarningsScreen } from "./EarningsScreen";
 
 export const metadata: Metadata = { title: "수익 내역" };
 
-export default function EarningsPage() {
+export const instant = false;
+
+export default async function EarningsPage() {
+  await connection();
   if (!mockOnlyApi()) {
     return (
       <div className="pb-10">

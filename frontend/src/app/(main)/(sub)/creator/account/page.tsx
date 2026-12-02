@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import { routes } from "@/shared/config/routes";
-import { mockOnlyApi } from "@/shared/config/mockOnlyApi";
+import { connection } from "next/server";
+import { mockOnlyApi } from "@/shared/config/mockOnlyApi.server";
 import { TopBar } from "@/shared/ui/layout";
 import { PayoutAccountScreen } from "./PayoutAccountScreen";
 
 export const metadata: Metadata = { title: "정산 계좌" };
 
-export default function PayoutAccountPage() {
+export const instant = false;
+
+export default async function PayoutAccountPage() {
+  await connection();
   if (!mockOnlyApi()) {
     return (
       <div className="pb-10">

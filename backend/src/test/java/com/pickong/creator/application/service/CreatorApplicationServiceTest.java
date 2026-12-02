@@ -12,7 +12,7 @@ import com.pickong.admin.application.port.in.AdminActionLogUseCase;
 import com.pickong.admin.application.port.in.AdminCreatorAccessUseCase;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
-import com.pickong.creator.application.CreatorErrorCode;
+import com.pickong.creator.domain.CreatorErrorCode;
 import com.pickong.creator.application.port.in.CreatorReviewUseCase.ReviewCommand;
 import com.pickong.creator.application.port.in.CreatorUseCase.ApplyCommand;
 import com.pickong.creator.application.port.out.AdminCreatorApplicationQueryPort;

@@ -1,8 +1,13 @@
 package com.pickong.creator.domain.model;
 
-import static com.pickong.creator.domain.CreatorDomainException.Reason.*;
+import static com.pickong.common.error.CommonErrorCode.INVALID_INPUT;
+import static com.pickong.creator.domain.CreatorDomainException.Reason.INVALID_APPROVAL_SOURCE;
+import static com.pickong.creator.domain.CreatorDomainException.Reason.INVALID_SNAPSHOT;
+import static com.pickong.creator.domain.CreatorErrorCode.ALREADY_REVIEWED;
+import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_REVIEWABLE;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.*;
 
+import com.pickong.common.error.BusinessException;
 import com.pickong.creator.domain.CreatorDomainException;
 import com.pickong.creator.domain.vo.CreatorApplicationCategory;
 import com.pickong.creator.domain.vo.CreatorApplicationStatus;
@@ -42,17 +47,17 @@ public final class CreatorApplication {
     public static CreatorApplication submit(Long userId, String category, String intro, String plan,
             String channelUrl, OffsetDateTime submittedAt) {
         if (userId == null || userId <= 0 || submittedAt == null) {
-            throw new CreatorDomainException(INVALID_INPUT, "신청 회원과 신청 시각이 필요합니다.");
+            throw new BusinessException(INVALID_INPUT);
         }
         var applicationCategory = CreatorApplicationCategory.parse(category);
         String normalizedIntro = trimToNull(intro);
         // 현재 회원 화면 및 Mock의 .length와 같은 UTF-16 길이를 사용합니다.
         if (normalizedIntro == null || normalizedIntro.length() < INTRO_MIN) {
-            throw new CreatorDomainException(INVALID_INPUT, "소개를 10자 이상 써 주세요.");
+            throw new BusinessException(INVALID_INPUT);
         }
         String normalizedPlan = trimToNull(plan);
         if (normalizedPlan == null) {
-            throw new CreatorDomainException(INVALID_INPUT, "만들고 싶은 컬렉션을 적어 주세요.");
+            throw new BusinessException(INVALID_INPUT);
         }
         return new CreatorApplication(null, UUID.randomUUID(), userId, applicationCategory, normalizedIntro,
                 normalizedPlan, validateChannelUrl(channelUrl), PENDING, submittedAt, null, null, null, null);
@@ -98,10 +103,10 @@ public final class CreatorApplication {
         validateReview(adminId, now);
         String normalized = trimToNull(reason);
         if (normalized == null) {
-            throw new CreatorDomainException(INVALID_REJECTION_REASON, "반려 사유를 입력해 주세요.");
+            throw new BusinessException(INVALID_INPUT);
         }
         if (normalized.codePointCount(0, normalized.length()) > REJECTION_REASON_MAX) {
-            throw new CreatorDomainException(REJECTION_REASON_TOO_LONG, "반려 사유는 200자까지 입력할 수 있어요.");
+            throw new BusinessException(INVALID_INPUT);
         }
         return reviewed(REJECTED, adminId, now, normalized);
     }
@@ -118,13 +123,13 @@ public final class CreatorApplication {
 
     private void validateReview(Long adminId, OffsetDateTime now) {
         if (isRedacted()) {
-            throw new CreatorDomainException(REDACTED_APPLICATION, "비식별화된 신청은 심사할 수 없습니다.");
+            throw new BusinessException(CREATOR_APPLICATION_NOT_REVIEWABLE);
         }
         if (status != PENDING) {
-            throw new CreatorDomainException(ALREADY_REVIEWED, "이미 심사한 신청이에요.");
+            throw new BusinessException(ALREADY_REVIEWED);
         }
         if (adminId == null || adminId <= 0 || now == null || now.isBefore(submittedAt)) {
-            throw new CreatorDomainException(INVALID_REVIEW, "심사 관리자와 신청 시각 이후의 심사 시각이 필요합니다.");
+            throw new BusinessException(INVALID_INPUT);
         }
     }
 
@@ -150,7 +155,7 @@ public final class CreatorApplication {
         } catch (IllegalArgumentException | java.net.URISyntaxException ignored) {
             // URL 구문 오류도 같은 업무 오류로 처리합니다.
         }
-        throw new CreatorDomainException(INVALID_CHANNEL_URL, "채널에 유효한 HTTP 또는 HTTPS 주소를 입력해 주세요.");
+        throw new BusinessException(INVALID_INPUT);
     }
 
     private static String trimToNull(String value) {

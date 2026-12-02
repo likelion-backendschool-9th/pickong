@@ -1,9 +1,10 @@
 package com.pickong.creator.domain.model;
 
 import static com.pickong.creator.domain.CreatorDomainException.Reason.INVALID_FEE_RATE;
-import static com.pickong.creator.domain.CreatorDomainException.Reason.INVALID_INPUT;
 import static com.pickong.creator.domain.CreatorDomainException.Reason.INVALID_SNAPSHOT;
 
+import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.creator.domain.CreatorDomainException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -26,7 +27,7 @@ public final class CreatorGrade {
         if (name == null || name.codePoints().allMatch(point ->
                 Character.isWhitespace(point) || Character.isSpaceChar(point) || point == 0x85)
                 || name.codePointCount(0, name.length()) > NAME_MAX || createdAt == null) {
-            throw new CreatorDomainException(INVALID_INPUT, "등급명과 생성 시각을 확인해 주세요.");
+            throw new BusinessException(CommonErrorCode.INVALID_INPUT);
         }
         if (feeRate == null || feeRate.signum() < 0 || feeRate.compareTo(BigDecimal.ONE) > 0
                 || feeRate.stripTrailingZeros().scale() > FEE_RATE_SCALE) {

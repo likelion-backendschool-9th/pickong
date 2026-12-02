@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { canShowCreatorReviewActions, canSubmitCreatorReview, claimSubmit } from "./creatorReview";
+import { claimSubmit } from "@/shared/lib/claimSubmit";
+import { canShowCreatorReviewActions, canSubmitCreatorReview } from "./creatorReview";
 
 const pending = { status: "PENDING", reviewable: true };
 const blocked = { status: "PENDING", reviewable: false };

@@ -1,4 +1,4 @@
-package com.pickong.creator.application;
+package com.pickong.creator.domain;
 
 import com.pickong.common.error.ErrorCode;
 import lombok.Getter;

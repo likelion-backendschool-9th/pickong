@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { accountDigits, accountNumberError, applyPayload, channelUrlError, claimSubmit, creatorHistoryRows, introError, netAmount, normalizeChannelUrl, planError, trimEdges } from "./creator";
+import { claimSubmit } from "@/shared/lib/claimSubmit";
+import { accountDigits, accountNumberError, applyPayload, channelUrlError, creatorHistoryRows, introError, netAmount, normalizeChannelUrl, planError, trimEdges } from "./creator";
 
 describe("크리에이터 신청 검증", () => {
   it("같은 차례의 두 번째 제출은 요청을 만들지 않는다", () => {

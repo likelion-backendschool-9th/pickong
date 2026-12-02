@@ -40,7 +40,7 @@ const BACKEND_PATHS = [
   "/api/v1/admin/auth/login",
   "/api/v1/admin/auth/me",
   "/api/v1/admin/auth/logout",
-  // count를 :applicationId보다 먼저 둡니다. /apply/count가 심사 경로로 잡히지 않게 합니다.
+  // 크리에이터 신청·심사. 각 경로는 받은 주소를 그대로 같은 백엔드로 보냅니다.
   "/api/v1/admin/creators/apply/count",
   "/api/v1/admin/creators/apply",
   "/api/v1/admin/creators/apply/:applicationId",

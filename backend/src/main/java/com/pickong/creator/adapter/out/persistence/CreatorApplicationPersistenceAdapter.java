@@ -3,7 +3,7 @@ package com.pickong.creator.adapter.out.persistence;
 import com.pickong.common.error.BusinessException;
 import com.pickong.creator.adapter.out.persistence.entity.CreatorApplicationJpaEntity;
 import com.pickong.creator.adapter.out.persistence.repository.CreatorApplicationJpaRepository;
-import com.pickong.creator.application.CreatorErrorCode;
+import com.pickong.creator.domain.CreatorErrorCode;
 import com.pickong.creator.application.port.out.CreatorApplicationPersistencePort;
 import com.pickong.creator.domain.model.CreatorApplication;
 import com.pickong.creator.domain.vo.CreatorApplicationStatus;

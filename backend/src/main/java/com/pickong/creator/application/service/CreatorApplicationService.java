@@ -1,11 +1,11 @@
 package com.pickong.creator.application.service;
 
-import static com.pickong.creator.application.CreatorErrorCode.ALREADY_CREATOR;
-import static com.pickong.creator.application.CreatorErrorCode.ALREADY_PENDING;
-import static com.pickong.creator.application.CreatorErrorCode.ALREADY_REVIEWED;
-import static com.pickong.creator.application.CreatorErrorCode.CREATOR_APPLICATION_NOT_ALLOWED;
-import static com.pickong.creator.application.CreatorErrorCode.CREATOR_APPLICATION_NOT_FOUND;
-import static com.pickong.creator.application.CreatorErrorCode.CREATOR_APPLICATION_NOT_REVIEWABLE;
+import static com.pickong.creator.domain.CreatorErrorCode.ALREADY_CREATOR;
+import static com.pickong.creator.domain.CreatorErrorCode.ALREADY_PENDING;
+import static com.pickong.creator.domain.CreatorErrorCode.ALREADY_REVIEWED;
+import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_ALLOWED;
+import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_FOUND;
+import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_REVIEWABLE;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.APPROVED;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.PENDING;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.REJECTED;

@@ -1,10 +1,11 @@
 package com.pickong.creator.domain.model;
 
+import static com.pickong.common.error.CommonErrorCode.INVALID_INPUT;
 import static com.pickong.creator.domain.CreatorDomainException.Reason.INVALID_FEE_RATE;
-import static com.pickong.creator.domain.CreatorDomainException.Reason.INVALID_INPUT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.common.error.BusinessException;
 import com.pickong.creator.domain.CreatorDomainException;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -43,8 +44,8 @@ class CreatorGradeTest {
     @ValueSource(strings = {"\u00a0\u0085\u3000"})
     void requiresAGradeName(String name) {
         assertThatThrownBy(() -> CreatorGrade.create(name, new BigDecimal("0.30"), NOW))
-                .isInstanceOfSatisfying(CreatorDomainException.class,
-                        error -> assertThat(error.getReason()).isEqualTo(INVALID_INPUT));
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(INVALID_INPUT));
     }
 
     @Test

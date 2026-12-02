@@ -11,7 +11,8 @@ import { Field, Input, Textarea } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useApplyCreator, useCreator, type CreatorCategory } from "../_api/creatorApi";
-import { CREATOR_CATEGORIES, INTRO_MIN, applyPayload, channelUrlError, claimSubmit, introError, planError, trimEdges } from "../_lib/creator";
+import { claimSubmit } from "@/shared/lib/claimSubmit";
+import { CREATOR_CATEGORIES, INTRO_MIN, applyPayload, channelUrlError, introError, planError, trimEdges } from "../_lib/creator";
 
 export function CreatorApplyScreen() {
   const { data, isPending, isError, error } = useCreator();
