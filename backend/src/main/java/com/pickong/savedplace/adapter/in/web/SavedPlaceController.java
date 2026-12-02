@@ -5,6 +5,7 @@ import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
 import com.pickong.savedplace.adapter.in.web.request.AddSavedPlacePhotoRequest;
 import com.pickong.savedplace.adapter.in.web.request.DeleteSavedPlacesRequest;
+import com.pickong.savedplace.adapter.in.web.request.ReplaceSavedPlacePhotoRequest;
 import com.pickong.savedplace.adapter.in.web.request.SaveSavedPlacesRequest;
 import com.pickong.savedplace.adapter.in.web.request.UpdateSavedPlacesRequest;
 import com.pickong.savedplace.adapter.in.web.response.SaveSavedPlacesResponse;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -105,7 +107,7 @@ public class SavedPlaceController {
      *   <li>400 INVALID_INPUT — mediaId가 없거나 양수가 아님</li>
      *   <li>404 SAVED_PLACE_NOT_FOUND — 없거나 남의 저장 장소</li>
      *   <li>404 MEDIA_NOT_FOUND · 400 MEDIA_NOT_UPLOADED · 400 MEDIA_PURPOSE_MISMATCH · 409 MEDIA_UPLOAD_FAILED — 사진 확인</li>
-     *   <li>409 SAVED_PLACE_PHOTO_LIMIT — 이미 사진이 있음 (먼저 지운 뒤 다시 올림)</li>
+     *   <li>409 SAVED_PLACE_PHOTO_LIMIT — 이미 사진이 있음 (바꾸려면 PUT …/photos/{photoId})</li>
      *   <li>409 PHOTO_ALREADY_ATTACHED — 이미 다른 저장 장소에 붙은 사진</li>
      * </ul>
      */
@@ -118,7 +120,7 @@ public class SavedPlaceController {
 
     /**
      * DELETE /api/v1/saved-places/{savedPlaceId}/photos/{photoId} — 내 저장 장소의 사진을 지우고 204 (#293).
-     * 연결과 함께 사진 기록 · 저장소 파일까지 지웁니다. 사진을 바꾸려면 지운 뒤 다시 올립니다.
+     * 연결과 함께 사진 기록 · 저장소 파일까지 지웁니다. 사진을 바꾸려면 PUT …/photos/{photoId}를 씁니다.
      * <ul>
      *   <li>404 SAVED_PLACE_NOT_FOUND — 없거나 남의 저장 장소</li>
      *   <li>404 SAVED_PLACE_PHOTO_NOT_FOUND — 없거나 이 저장 장소의 사진이 아님</li>
@@ -129,6 +131,26 @@ public class SavedPlaceController {
                                             @PathVariable String photoId) {
         photos.removePhoto(user.userId(), savedPlaceId(savedPlaceId), photoId(photoId));
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * PUT /api/v1/saved-places/{savedPlaceId}/photos/{photoId} — 내 저장 장소의 사진을 새 사진으로 바꾸고 200으로 바꾼 사진을 돌려줍니다.
+     * 본문 {@code {"mediaId":456}}. 한 트랜잭션이라 실패하면 기존 사진이 그대로 남고, 성공하면 기존 사진 기록 · 파일을 지웁니다.
+     * 사진 id는 그대로이고 url · createdAt이 바뀝니다.
+     * <ul>
+     *   <li>400 INVALID_INPUT — mediaId가 없거나 양수가 아님</li>
+     *   <li>404 SAVED_PLACE_NOT_FOUND — 없거나 남의 저장 장소</li>
+     *   <li>404 SAVED_PLACE_PHOTO_NOT_FOUND — 없거나 이 저장 장소의 사진이 아님</li>
+     *   <li>404 MEDIA_NOT_FOUND · 400 MEDIA_NOT_UPLOADED · 400 MEDIA_PURPOSE_MISMATCH · 409 MEDIA_UPLOAD_FAILED — 새 사진 확인</li>
+     *   <li>409 PHOTO_ALREADY_ATTACHED — 이미 어딘가에 붙은 사진 (지금 사진과 같은 사진 포함)</li>
+     * </ul>
+     */
+    @PutMapping("/{savedPlaceId}/photos/{photoId}")
+    public SavedPlacePhotoResponse replacePhoto(@CurrentUser LoginUser user, @PathVariable String savedPlaceId,
+                                                @PathVariable String photoId,
+                                                @Valid @RequestBody ReplaceSavedPlacePhotoRequest request) {
+        return SavedPlacePhotoResponse.from(photos.replacePhoto(user.userId(), savedPlaceId(savedPlaceId), photoId(photoId),
+                request.mediaId()));
     }
 
     /** 사진 id. 숫자가 아니면 그런 사진은 없으므로 404입니다. */
