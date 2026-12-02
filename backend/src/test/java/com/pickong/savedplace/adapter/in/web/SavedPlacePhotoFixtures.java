@@ -101,7 +101,7 @@ final class SavedPlacePhotoFixtures {
 
     @TestConfiguration
     static class FakeStorageConfig {
-        // 진짜 R2StorageAdapter 대신 이 가짜를 씀
+        // 진짜 S3StorageAdapter 대신 이 가짜를 씀
         @Bean
         @Primary
         RecordingStorage recordingStorage() {
@@ -109,7 +109,7 @@ final class SavedPlacePhotoFixtures {
         }
     }
 
-    /** R2 대신 메모리. 지운 파일 이름을 기록하고, 서명 주소는 key와 서명 시각으로 만듭니다 */
+    /** 저장소 대신 메모리. 지운 파일 이름을 기록하고, 서명 주소는 key와 서명 시각으로 만듭니다 */
     static class RecordingStorage implements ObjectStoragePort {
         final List<String> deletedKeys = new CopyOnWriteArrayList<>();
         volatile boolean failDelete;
@@ -137,7 +137,7 @@ final class SavedPlacePhotoFixtures {
         @Override
         public void deleteObject(MediaPurpose purpose, String key) {
             if (failDelete) {
-                throw new IllegalStateException("R2 연결 실패 흉내");
+                throw new IllegalStateException("저장소 연결 실패 흉내");
             }
             deletedKeys.add(key);
         }

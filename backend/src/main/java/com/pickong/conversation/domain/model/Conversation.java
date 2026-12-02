@@ -21,7 +21,7 @@ import lombok.Getter;
  * 대화방 애그리거트 루트. DIRECT | GROUP과 참여자(ConversationMember) 목록.
  * <ul>
  *   <li>DIRECT: title 없음, {@link DirectKey}. 다시 참여하면 그 시각 이후 메시지만 보임</li>
- *   <li>GROUP: 이름 1~20자, 본인 포함 3~10명. 방장 없이 멤버 누구나 이름 변경 · 초대, 내보내기 없음.
+ *   <li>GROUP: 이름 1~20자, 본인 포함 3~10명, 대표 사진은 선택. 방장 없이 멤버 누구나 이름 · 사진 변경 · 초대, 내보내기 없음.
  *       초대된 사람(다시 초대 포함)은 이전 메시지도 전부 봄</li>
  * </ul>
  */
@@ -32,6 +32,8 @@ public class Conversation {
     private Long id;
     private ConversationType type;
     private String title;
+    /** 그룹 대표 사진(media_files.id, 용도 GROUP_IMAGE). 없으면 null. 1:1은 항상 null */
+    private Long imageMediaId;
     private String directKey;
     private Long createdBy;
     private OffsetDateTime createdAt;

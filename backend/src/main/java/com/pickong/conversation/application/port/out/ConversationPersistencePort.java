@@ -32,6 +32,9 @@ public interface ConversationPersistencePort {
 
     void rename(long conversationId, String title);
 
+    /** 그룹 대표 사진을 바꿉니다. {@code mediaId}가 null이면 사진을 뺍니다. */
+    void changeImage(long conversationId, Long mediaId);
+
     void setMuted(long memberId, boolean muted);
 
     /**

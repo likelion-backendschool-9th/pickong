@@ -4,6 +4,7 @@ import com.pickong.conversation.application.dto.ConversationSummaryResult;
 import com.pickong.conversation.application.dto.MessageResult;
 import com.pickong.conversation.application.dto.PostViewers;
 import com.pickong.conversation.application.dto.SentMessage;
+import com.pickong.conversation.domain.vo.AttachmentType;
 import com.pickong.conversation.domain.vo.SystemEvent;
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -28,6 +29,14 @@ public interface ConversationQueryPort {
     /** {@code beforeId}보다 오래된 메시지(null이면 최신부터)를 id 내림차순으로 최대 {@code limit}개 */
     List<MessageResult> findMessagesBefore(long viewerId, long conversationId, OffsetDateTime visibleFrom,
                                            Long beforeId, int limit);
+
+    /**
+     * {@link #findMessagesBefore}와 같은 기준으로, 그 첨부가 붙은 메시지만. 장소는 지금 보여 줄 수 있는 장소(지움 · 비공개 제외)만
+     *
+     * @param attachment IMAGE · PLACE (공유한 사진 · 장소 모아 보기)
+     */
+    List<MessageResult> findAttachmentMessagesBefore(long viewerId, long conversationId, OffsetDateTime visibleFrom,
+                                                     AttachmentType attachment, Long beforeId, int limit);
 
     /** {@code afterId}보다 새 메시지를 id 오름차순으로 최대 {@code limit}개 */
     List<MessageResult> findMessagesAfter(long viewerId, long conversationId, OffsetDateTime visibleFrom,

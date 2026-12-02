@@ -3,12 +3,14 @@ import { Avatar } from "@/shared/ui/display";
 import type { Conversation } from "../model";
 
 /**
- * 대화방 사진: 1:1은 상대 사진, 그룹은 나를 뺀 참여자 두 명을 겹쳐 보여 줍니다(없으면 사람 아이콘).
+ * 대화방 사진: 1:1은 상대 사진, 그룹은 대표 사진(선택). 대표 사진이 없으면 나를 뺀 참여자 두 명을 겹쳐 보여 줍니다(없으면 사람 아이콘).
  */
 export function ConversationAvatar({ conversation: c, size = 48 }: { conversation: Conversation; size?: number }) {
   if (c.type === "DIRECT") {
     return <Avatar src={c.partner?.profileImageUrl ?? null} name={c.partner?.username ?? ""} size={size} />;
   }
+  // 그룹 대표 사진이 있으면 그 사진, 없으면 참여자 얼굴 (사진은 선택)
+  if (c.imageUrl) return <Avatar src={c.imageUrl} name={c.title ?? ""} size={size} />;
   const faces = c.members.filter((m) => !m.isMe).slice(0, 2);
   const face = Math.round(size * 0.66);
   if (faces.length === 0) {

@@ -425,6 +425,34 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("공유한 사진 · 장소 모아 보기: attachment=IMAGE · PLACE로 그 첨부 메시지만, 장소는 보여 줄 수 있는 것만, 커서로 이어 봄")
+    void attachmentFilter() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long conversation = Long.parseLong(id);
+        insertMessage(conversation, jimin, "글");
+        long firstPhoto = insertImageMessage(conversation, jimin, insertMedia(jimin));
+        long publicPlace = insertPlaceMessage(conversation, me, null, insertPlace("PUBLIC"));
+        insertPlaceMessage(conversation, jimin, null, insertPlace("PRIVATE"));
+        long secondPhoto = insertImageMessage(conversation, me, insertMedia(me));
+
+        messages(me, id, "attachment=IMAGE")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].id", contains(String.valueOf(firstPhoto), String.valueOf(secondPhoto))))
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
+        messages(me, id, "attachment=image&size=1")
+                .andExpect(jsonPath("$.items[*].id", contains(String.valueOf(secondPhoto))))
+                .andExpect(jsonPath("$.nextCursor").value(String.valueOf(secondPhoto)));
+        messages(me, id, "attachment=IMAGE&size=1&cursor=" + secondPhoto)
+                .andExpect(jsonPath("$.items[*].id", contains(String.valueOf(firstPhoto))));
+        // 비공개 장소는 카드를 보여 줄 수 없어 빠짐
+        messages(me, id, "attachment=PLACE")
+                .andExpect(jsonPath("$.items[*].id", contains(String.valueOf(publicPlace))));
+
+        messages(me, id, "attachment=POST").andExpect(status().isBadRequest());
+        messages(me, id, "attachment=IMAGE&after=1").andExpect(status().isBadRequest());
+    }
+
+    @Test
     @DisplayName("장소 메시지: 내역 · 마지막 메시지에 지금 장소 정보의 카드. 지우면(soft delete) · 비공개로 바뀌면 place null")
     void placeMessage() throws Exception {
         String id = openId(me, jiminName, 201);

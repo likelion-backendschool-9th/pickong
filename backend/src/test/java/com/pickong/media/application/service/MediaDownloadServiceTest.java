@@ -42,12 +42,12 @@ class MediaDownloadServiceTest {
     }
 
     @Test
-    @DisplayName("없는 사진 · 게시물(공개) 사진 · 확인 전 사진은 404 MEDIA_NOT_FOUND")
+    @DisplayName("없는 사진 · 공개 사진(관리자 장소) · 확인 전 사진은 404 MEDIA_NOT_FOUND")
     void rejectsOthers() {
-        long feed = media(MediaStatus.UPLOADED, MediaPurpose.FEED);
+        long place = media(MediaStatus.UPLOADED, MediaPurpose.ADMIN_PLACE_IMAGE);
         long pending = media(MediaStatus.PENDING, MediaPurpose.MESSAGE);
 
-        for (long id : new long[] {999L, feed, pending}) {
+        for (long id : new long[] {999L, place, pending}) {
             assertThatThrownBy(() -> service.privateDownloadUrl(id))
                     .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
         }
