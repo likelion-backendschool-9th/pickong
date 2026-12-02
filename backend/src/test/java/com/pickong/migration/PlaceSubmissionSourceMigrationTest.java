@@ -14,7 +14,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V49에 접수된 제보를 유지하면서 원본별 중복 제약을 추가합니다. */
+/** V49부터 V52(dev)를 거쳐 V53으로 업그레이드하면서 기존 데이터를 보존합니다. */
 @Testcontainers
 class PlaceSubmissionSourceMigrationTest {
 
@@ -36,10 +36,39 @@ class PlaceSubmissionSourceMigrationTest {
                 VALUES (?, '이전 제보', 'SHOP', '/legacy.jpg', %s) RETURNING id
                 """.formatted(POINT), Long.class, userId);
 
-        Flyway withSourceTracking = Flyway.configure().dataSource(dataSource).target("51").load();
+        Flyway devSchema = Flyway.configure().dataSource(dataSource).target("52").load();
+        devSchema.migrate();
+        assertThat(devSchema.info().current().getVersion().getVersion()).isEqualTo("52");
+
+        long creatorApplicationId = jdbc.queryForObject("""
+                INSERT INTO creator_applications (user_id, category, intro, plan)
+                VALUES (?, 'CAFE', '소개', '계획') RETURNING id
+                """, Long.class, userId);
+        long collectionId = jdbc.queryForObject("""
+                INSERT INTO collections (owner_id, title, visibility)
+                VALUES (?, '이전 컬렉션', 'PRIVATE') RETURNING id
+                """, Long.class, userId);
+        long privatePlaceId = jdbc.queryForObject("""
+                INSERT INTO places (owner_id, name, source_type, visibility, location)
+                VALUES (?, '이전 개인 장소', 'CUSTOM', 'PRIVATE', %s) RETURNING id
+                """.formatted(POINT), Long.class, userId);
+        long savedPlaceId = jdbc.queryForObject("""
+                INSERT INTO saved_places (user_id, place_id, visit_status, memo, source_type)
+                VALUES (?, ?, 'VISITED', '이전 메모', 'CUSTOM') RETURNING id
+                """, Long.class, userId, privatePlaceId);
+
+        Flyway withSourceTracking = Flyway.configure().dataSource(dataSource).target("53").load();
         withSourceTracking.migrate();
-        assertThat(withSourceTracking.info().current().getVersion().getVersion()).isEqualTo("51");
+        assertThat(withSourceTracking.info().current().getVersion().getVersion()).isEqualTo("53");
         withSourceTracking.validate();
+        assertThat(jdbc.queryForMap("SELECT user_id, status, intro FROM creator_applications WHERE id = ?", creatorApplicationId))
+                .containsEntry("user_id", userId).containsEntry("status", "PENDING").containsEntry("intro", "소개");
+        assertThat(jdbc.queryForMap("SELECT owner_id, title, visibility FROM collections WHERE id = ?", collectionId))
+                .containsEntry("owner_id", userId).containsEntry("title", "이전 컬렉션").containsEntry("visibility", "PRIVATE");
+        assertThat(jdbc.queryForMap("SELECT owner_id, source_type, visibility FROM places WHERE id = ?", privatePlaceId))
+                .containsEntry("owner_id", userId).containsEntry("source_type", "CUSTOM").containsEntry("visibility", "PRIVATE");
+        assertThat(jdbc.queryForMap("SELECT place_id, visit_status, memo FROM saved_places WHERE id = ?", savedPlaceId))
+                .containsEntry("place_id", privatePlaceId).containsEntry("visit_status", "VISITED").containsEntry("memo", "이전 메모");
         assertThat(jdbc.queryForMap("SELECT name, image_url, source_place_public_id FROM place_submissions WHERE id = ?", legacy))
                 .containsEntry("name", "이전 제보").containsEntry("image_url", "/legacy.jpg")
                 .containsEntry("source_place_public_id", null);
