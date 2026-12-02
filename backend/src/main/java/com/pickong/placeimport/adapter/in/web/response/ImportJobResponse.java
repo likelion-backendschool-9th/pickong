@@ -70,6 +70,7 @@ public record ImportJobResponse(
      * @param needsReview      자동으로 고르지 않는 후보 (확인 필요)
      * @param duplicateOf      같은 글에서 먼저 나온 같은 장소 후보의 tempId
      * @param alreadySaved     확인된 장소가 이미 내 지도에 있음
+     * @param geocodedLocation 우리 DB에 없는 장소의 주소를 좌표로 바꾼 위치(건물 기준). 못 바꿨으면 null
      */
     public record CandidateResponse(
             String tempId,
@@ -81,7 +82,8 @@ public record ImportJobResponse(
             double confidence,
             boolean needsReview,
             String duplicateOf,
-            boolean alreadySaved) {
+            boolean alreadySaved,
+            LocationResponse geocodedLocation) {
 
         static CandidateResponse from(ImportCandidateResult result) {
             ImportCandidate c = result.candidate();
@@ -95,8 +97,18 @@ public record ImportJobResponse(
                     c.confidence(),
                     c.needsReview(),
                     c.duplicateOf(),
-                    result.alreadySaved());
+                    result.alreadySaved(),
+                    c.geocodedLocation() == null ? null : new LocationResponse(
+                            c.geocodedLocation().latitude(), c.geocodedLocation().longitude(), c.geocodedLocation().roadAddress()));
         }
+    }
+
+    /**
+     * 주소를 좌표로 바꾼 위치 (WGS84).
+     *
+     * @param roadAddress 찾은 건물의 도로명주소
+     */
+    public record LocationResponse(double lat, double lng, String roadAddress) {
     }
 
     /**

@@ -14,6 +14,7 @@ import java.util.List;
  * @param confidence       가장 비슷한 장소의 일치도 (0~1)
  * @param needsReview      자동으로 고르지 않고 사용자 확인이 필요한지
  * @param duplicateOf      같은 글에서 먼저 나온 같은 장소 후보의 tempId. 아니면 null
+ * @param geocodedLocation 확인이 필요하고 주소가 있는 후보의 주소를 좌표로 바꾼 위치. 못 바꿨으면 null
  */
 public record ImportCandidate(
         String tempId,
@@ -24,7 +25,8 @@ public record ImportCandidate(
         List<ImportPlace> alternatives,
         double confidence,
         boolean needsReview,
-        String duplicateOf) {
+        String duplicateOf,
+        GeocodedLocation geocodedLocation) {
 
     public ImportCandidate {
         alternatives = alternatives == null ? List.of() : List.copyOf(alternatives);

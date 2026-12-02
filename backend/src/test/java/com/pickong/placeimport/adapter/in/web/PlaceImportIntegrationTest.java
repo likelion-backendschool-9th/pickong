@@ -20,12 +20,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.common.domain.GeoPoint;
 import com.pickong.common.security.LoginUser;
 import com.pickong.place.application.port.in.PlaceSearchUseCase;
 import com.pickong.placeimport.application.dto.ExtractionOutcome;
 import com.pickong.placeimport.application.dto.ExtractorInfo;
 import com.pickong.placeimport.application.dto.FetchedContent;
 import com.pickong.placeimport.application.port.in.ImportJobExecutionUseCase;
+import com.pickong.placeimport.application.dto.GeocodeResult;
+import com.pickong.placeimport.application.port.out.AddressGeocodePort;
 import com.pickong.placeimport.application.port.out.ExtractionRunPort;
 import com.pickong.placeimport.application.port.out.ImportJobPersistencePort;
 import com.pickong.placeimport.application.port.out.ImportStepException;
@@ -90,6 +93,7 @@ class PlaceImportIntegrationTest {
     /** 다른 통합 테스트와 같은 Spring 컨텍스트를 쓰도록 빈을 바꾸지 않고, 실행 서비스만 가짜 수집 · LLM으로 조립합니다. */
     private final WebContentFetchPort fetcher = mock(WebContentFetchPort.class);
     private final PlaceCandidateExtractorPort extractor = mock(PlaceCandidateExtractorPort.class);
+    private final AddressGeocodePort geocoder = mock(AddressGeocodePort.class);
     private ImportJobExecutionUseCase execution;
 
     private long me;
@@ -98,7 +102,7 @@ class PlaceImportIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        execution = new ImportJobExecutionService(jobs, runs, fetcher, extractor, places, properties, clock);
+        execution = new ImportJobExecutionService(jobs, runs, fetcher, extractor, places, geocoder, properties, clock);
         me = insertUser();
         // 다른 테스트 데이터와 이름이 겹치지 않게 장소 이름에 무작위 꼬리를 붙입니다.
         onyuName = "카페 온유 " + suffix();
@@ -269,6 +273,51 @@ class PlaceImportIntegrationTest {
                 .andExpect(jsonPath("$.failureReason").value(ImportFailure.EXTRACTION_BUSY.message()));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM import_extraction_runs WHERE import_job_id = ?",
                 Integer.class, Long.parseLong(failed))).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("우리 DB에 없고 주소가 있는 후보만 주소를 좌표로 바꿈: 찾은 장소 · 동네만 있는 후보 · 중복 · 못 찾은 주소는 좌표 없음")
+    void geocodesOnlyUnmatchedWithAddress() throws Exception {
+        String unknown = "멕시타이거 " + suffix();
+        String unknown2 = "모아 강남 " + suffix();
+        when(extractor.extract(anyString())).thenReturn(outcome(
+                new ExtractedCandidate(onyuName, "서울 성동구 연무장길 12", null, null),
+                new ExtractedCandidate(unknown, "서울특별시 강남구 테헤란로1길 42 B1층 1호", null, "멕시타이거"),
+                new ExtractedCandidate("어딘가 국수집 " + suffix(), null, "망원동", null),
+                new ExtractedCandidate(unknown, "서울특별시 강남구 테헤란로1길 42", null, null),
+                new ExtractedCandidate(unknown2, "서울특별시 강남구 테헤란로5길 31", null, null)));
+        when(geocoder.geocode("서울특별시 강남구 테헤란로1길 42 B1층 1호"))
+                .thenReturn(GeocodeResult.found(new GeoPoint(37.4985, 127.0281), "서울특별시 강남구 테헤란로1길 42"));
+        when(geocoder.geocode("서울특별시 강남구 테헤란로5길 31")).thenReturn(GeocodeResult.of(GeocodeResult.Status.AMBIGUOUS));
+
+        String id = startAndRun(me, "{\"text\": \"강남역 맛집 멕시타이거와 모아 강남에 다녀왔어요\"}");
+
+        job(me, id)
+                .andExpect(jsonPath("$.candidates[0].matchedPlace.id").value(onyu.toString()))
+                .andExpect(jsonPath("$.candidates[0].geocodedLocation").value(nullValue()))
+                .andExpect(jsonPath("$.candidates[1].matchedPlace").value(nullValue()))
+                .andExpect(jsonPath("$.candidates[1].geocodedLocation.lat").value(37.4985))
+                .andExpect(jsonPath("$.candidates[1].geocodedLocation.lng").value(127.0281))
+                .andExpect(jsonPath("$.candidates[1].geocodedLocation.roadAddress").value("서울특별시 강남구 테헤란로1길 42"))
+                .andExpect(jsonPath("$.candidates[2].geocodedLocation").value(nullValue()))
+                .andExpect(jsonPath("$.candidates[3].duplicateOf").value("c2"))
+                .andExpect(jsonPath("$.candidates[3].geocodedLocation").value(nullValue()))
+                .andExpect(jsonPath("$.candidates[4].geocodedLocation").value(nullValue()));
+        verify(geocoder, times(2)).geocode(anyString());
+    }
+
+    @Test
+    @DisplayName("좌표 변환이 예외를 던져도 작업은 DONE, 그 후보만 좌표 없음")
+    void geocodeFailureKeepsJob() throws Exception {
+        when(extractor.extract(anyString())).thenReturn(outcome(
+                new ExtractedCandidate("멕시타이거 " + suffix(), "서울특별시 강남구 테헤란로1길 42", null, null)));
+        when(geocoder.geocode(anyString())).thenThrow(new IllegalStateException("boom"));
+
+        String id = startAndRun(me, "{\"text\": \"강남역 맛집 멕시타이거에 다녀왔어요\"}");
+
+        job(me, id)
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.candidates[0].geocodedLocation").value(nullValue()));
     }
 
     @Test
