@@ -4,6 +4,7 @@ import type { Post } from "@/entities/post";
 import {
   fromPost,
   hasCaptions,
+  hasDraftChanges,
   moveItem,
   newKey,
   noteItem,
@@ -180,5 +181,24 @@ describe("fromPost · uploadedIdsOf (#327 수정)", () => {
   it("사진 id가 없는 사진이 있으면(남의 글 · 예전 응답) 수정할 수 없어 null", () => {
     const noId = { ...original, items: [{ type: "photo", url: "u", placeId: null, caption: null, mediaFileId: null }] } as unknown as Post;
     expect(fromPost(noId)).toBeNull();
+  });
+});
+
+describe("hasDraftChanges (#335)", () => {
+  const base = { items, content: "본문", split: true, visibility: "PUBLIC" as const };
+
+  it("작성: 사진 · 텍스트 · 본문 중 하나라도 있으면 물어봄, 공백만 있으면 안 물어봄", () => {
+    expect(hasDraftChanges(null, { ...base, items: [], content: "  " })).toBe(false);
+    expect(hasDraftChanges(null, { ...base, items: [], content: "글" })).toBe(true);
+    expect(hasDraftChanges(null, { ...base, content: "" })).toBe(true);
+  });
+
+  it("수정: 원래와 같으면 안 물어보고, 한마디 · 순서 · 본문 · 공개 범위 · 한마디 쓰기 중 하나라도 바뀌면 물어봄", () => {
+    expect(hasDraftChanges(base, { ...base })).toBe(false);
+    expect(hasDraftChanges(base, { ...base, items: updateItem(items, "1", { caption: "바꿈" }) })).toBe(true);
+    expect(hasDraftChanges(base, { ...base, items: moveItem(items, 0, 1) })).toBe(true);
+    expect(hasDraftChanges(base, { ...base, content: "본문!" })).toBe(true);
+    expect(hasDraftChanges(base, { ...base, visibility: "PRIVATE" })).toBe(true);
+    expect(hasDraftChanges(base, { ...base, split: false })).toBe(true);
   });
 });
