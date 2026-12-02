@@ -60,7 +60,7 @@ pickong/
 | 지도 · 장소 | Kakao Maps JS SDK (프론트), Kakao 로컬 API (백엔드 프록시) | REST 키는 백엔드에만 둠 |
 | 소셜 로그인 | 카카오 · Google OAuth2 (Spring Security) | 이메일 · 아이디 + 비밀번호 로그인과 일반 회원가입은 지원하지 않음 |
 | 결제 | PG 연동 예정 (지금은 테스트 결제) | 제공자 확정 필요 |
-| AI 링크 추출 | Gemini API (`gemini-3.5-flash-lite`, 무료 플랜), 본문 수집은 Jsoup | 키는 백엔드 `GEMINI_API_KEY`에만. 실행 기록은 `import_extraction_runs`. 계약은 5.18 |
+| AI 링크 추출 | Gemini API (`gemini-3.5-flash-lite`, 무료 플랜), 본문 수집은 Jsoup, 주소 → 좌표는 행정안전부 도로명주소 API(검색 + 좌표제공, 무료) | 키는 백엔드 `GEMINI_API_KEY`에만. 실행 기록은 `import_extraction_runs`. 계약은 5.18 |
 | API 문서 | springdoc OpenAPI (`/v3/api-docs`, `/swagger-ui.html`) | 프론트는 이 스펙으로 DTO 타입 생성 가능 |
 
 ---
@@ -548,12 +548,13 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - `ImportJobDto`: `{ id, source: { type: "URL" | "TEXT", value }, status, step, totalSteps: 4, failureCode, failureReason, candidates: ImportCandidateDto[] }`. `id`는 문자열(본인만 쓰는 내부 id). `source.value`는 링크 그대로, 텍스트는 앞 100자입니다.
 - `status`: `RUNNING` → `DONE` · `FAILED` · `CANCELED` 중 하나로 끝납니다. `step`은 1 수집 · 2 추출 · 3 매칭 · 4 마무리(끝)입니다. 링크 분석은 보통 몇 초 ~ 15초 걸립니다.
 - `FAILED`면 `failureCode`와 화면에 그대로 보여 줄 `failureReason`이 옵니다: `SOURCE_BLOCKED`(내부 주소 등) · `SOURCE_UNREACHABLE` · `SOURCE_NOT_FOUND`(로그인 필요 · 비공개 · 삭제) · `SOURCE_NOT_SUPPORTED`(웹페이지가 아님) · `CONTENT_EMPTY`(본문 없음) · `EXTRACTION_BUSY`(AI 서버가 붐빔: 서버가 2 · 5 · 10초 기다리며 3번 더 시도한 뒤에도 붐빌 때) · `EXTRACTION_FAILED` · `EXTRACTION_UNAVAILABLE` · `TIMEOUT` · `UNKNOWN`. 링크 실패는 텍스트 붙여넣기로 다시 하도록 안내합니다.
-- `ImportCandidateDto`: `{ tempId, extractedName, extractedAddress, evidence, matchedPlace: PlaceDto | null, alternatives: PlaceDto[], confidence, needsReview, duplicateOf, alreadySaved }`
+- `ImportCandidateDto`: `{ tempId, extractedName, extractedAddress, evidence, matchedPlace: PlaceDto | null, alternatives: PlaceDto[], confidence, needsReview, duplicateOf, alreadySaved, geocodedLocation: { lat, lng, roadAddress } | null }`
   - `extractedAddress`: 본문의 주소를 "시도 시군구 도로명 건물번호"로 정리한 값. 본문에 주소가 없으면 동네 이름, 그것도 없으면 null. 본문에 없는 주소는 만들지 않습니다.
   - `matchedPlace`: 자동으로 확인된 장소. **확인이 필요하면(`needsReview: true`) null**이고, `alternatives`에 비슷한 장소가 일치도 순으로 옵니다(맨 앞이 가장 비슷함, 없으면 빈 목록 → 위치 바로잡기).
   - 이름이 같아도 위치가 맞지 않거나 체인점처럼 여러 곳이 비슷하면 확인 필요입니다. 일치도(`confidence`) 계산은 backend_blueprint 5.3.4입니다.
   - `duplicateOf`: 같은 글에서 먼저 나온 같은 장소 후보의 `tempId`(목록에서 뺌). `alreadySaved`: 확인된 장소가 이미 내 지도에 있음.
   - `PlaceDto`는 저장 장소 응답의 `place`와 같은 모양입니다.
+  - `geocodedLocation`: 우리 DB에서 확인되지 않았고 주소가 있는 후보만, 그 주소를 행정안전부 도로명주소 API로 바꾼 위치(WGS84)입니다. **건물 기준**이라 실제 매장 위치와 조금 다를 수 있어, 화면은 이 위치를 지도에 보여 주고 사용자가 확인하면 내 장소 등록(`POST /places`)으로 저장합니다. 자동으로 장소를 만들거나 저장하지 않습니다. 주소에 맞는 건물이 여러 곳이거나, 찾지 못했거나, 호출에 실패하면 null이고 사용자가 지도에서 직접 지정합니다.
 - **매칭 대상은 우리 DB의 공개 장소(SYSTEM)뿐입니다.** 외부 지도 API는 쓰지 않습니다. 상가 정보 CSV를 아직 적재하지 않아 지금은 대부분 확인 필요가 됩니다(적재는 별도 이슈).
 - **지원 링크:** 일반 웹페이지와 네이버 블로그(PC · 모바일 · 짧은 주소). 로그인이 필요하거나 화면을 JS로만 그리는 곳(인스타그램 등)은 본문이 없어 `CONTENT_EMPTY` · `SOURCE_NOT_FOUND`가 되므로 텍스트 붙여넣기를 씁니다.
 - 오류(요청 단계): 400 `IMPORT_SOURCE_REQUIRED` · `IMPORT_SOURCE_CONFLICT`(둘 다 보냄) · `INVALID_IMPORT_URL`(http(s)가 아님) · `IMPORT_TEXT_TOO_LONG`(20,000자), 404 `IMPORT_JOB_NOT_FOUND`(없거나 남의 작업, 숫자가 아닌 id), 429 `IMPORT_ALREADY_RUNNING`(진행 중 2개) · `IMPORT_DAILY_LIMIT`(하루 30번, 한국 시간 0시 기준. 결과를 재사용한 요청은 세지 않음).

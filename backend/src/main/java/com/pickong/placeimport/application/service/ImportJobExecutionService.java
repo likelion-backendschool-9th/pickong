@@ -6,6 +6,7 @@ import com.pickong.placeimport.application.dto.ExtractionRun;
 import com.pickong.placeimport.application.dto.FetchedContent;
 import com.pickong.placeimport.application.dto.ImportCandidate;
 import com.pickong.placeimport.application.port.in.ImportJobExecutionUseCase;
+import com.pickong.placeimport.application.port.out.AddressGeocodePort;
 import com.pickong.placeimport.application.port.out.ExtractionRunPort;
 import com.pickong.placeimport.application.port.out.ImportJobPersistencePort;
 import com.pickong.placeimport.application.port.out.ImportStepException;
@@ -50,12 +51,13 @@ public class ImportJobExecutionService implements ImportJobExecutionUseCase {
 
     public ImportJobExecutionService(ImportJobPersistencePort jobs, ExtractionRunPort runs, WebContentFetchPort fetcher,
                                      PlaceCandidateExtractorPort extractor, PlaceSearchUseCase places,
+                                     AddressGeocodePort geocoder,
                                      PlaceImportProperties properties, Clock clock) {
         this.jobs = jobs;
         this.runs = runs;
         this.fetcher = fetcher;
         this.extractor = extractor;
-        this.matcher = new ImportCandidateMatcher(places);
+        this.matcher = new ImportCandidateMatcher(places, geocoder);
         this.properties = properties;
         this.clock = clock;
     }

@@ -149,6 +149,11 @@ pickong:
       # 무료 플랜이라 0. 유료로 바꾸면 100만 토큰당 달러 단가를 넣어 import_extraction_runs.cost_usd를 계산합니다
       input-price-per-million: 0
       output-price-per-million: 0
+    # 우리 DB에 없는 장소의 주소 → 좌표 (행정안전부 도로명주소 API, 무료). 승인키는 두 API가 따로이고 backend/.env로만 넣습니다.
+    # 둘 중 하나라도 없으면 좌표 변환만 건너뛰고, 사용자가 지도에서 위치를 직접 지정합니다.
+    juso:
+      search-key: ${JUSO_SEARCH_API_KEY:}
+      coord-key: ${JUSO_COORD_API_KEY:}
 
 server:
   port: 8080
