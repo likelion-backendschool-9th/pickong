@@ -86,7 +86,10 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
   // 나갈 때 확인 (#335): 바뀐 내용이 있으면 "그만둘까요?", 게시 · 수정이 끝났으면 묻지 않음
   const [leaving, setLeaving] = useState(false);
   const finished = useRef(false);
-  const dirty = hasDraftChanges(initial, { items, content, split, visibility });
+  // 사진 선택 화면에서 고르는 중인 사진 ([다음]을 누르기 전이라 items에 아직 없음). 화면을 떠나면 null
+  const [picking, setPicking] = useState<DraftPhoto[] | null>(null);
+  const draftItems = picking ? syncPhotos(items, picking) : items;
+  const dirty = hasDraftChanges(initial, { items: draftItems, content, split, visibility });
   const requestExit = () => {
     if (dirty && !finished.current) setLeaving(true);
     else router.replace(exitHref);
@@ -169,8 +172,17 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
         <SelectStep
           initial={photosOf(items)}
           // [사진 추가·변경]으로 왔으면 항목 정리로, 아니면 나가기(바뀐 게 있으면 물어봄)
-          onBack={selectReturnsToItems ? () => setStep("items") : requestExit}
+          onBack={
+            selectReturnsToItems
+              ? () => {
+                  setPicking(null);
+                  setStep("items");
+                }
+              : requestExit
+          }
+          onChange={setPicking}
           onNext={(photos) => {
+            setPicking(null);
             setItems(syncPhotos(items, photos));
             setStep("items");
           }}

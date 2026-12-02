@@ -25,17 +25,21 @@ const SAMPLE_GALLERY = [
  */
 export function SelectStep({
   initial,
-  backHref,
   onBack,
+  onChange,
   onNext,
 }: {
   initial: DraftPhoto[];
-  /** 처음 들어왔을 때 뒤로 가면 갈 곳 (항목 편집에서 왔으면 onBack) */
-  backHref?: string;
-  onBack?: () => void;
+  onBack: () => void;
+  /** 고른 사진이 바뀔 때마다 (나갈 때 "그만둘까요?" 판단용, #335) */
+  onChange?: (photos: DraftPhoto[]) => void;
   onNext: (photos: DraftPhoto[]) => void;
 }) {
-  const [photos, setPhotos] = useState<DraftPhoto[]>(initial);
+  const [photos, setPhotosState] = useState<DraftPhoto[]>(initial);
+  const setPhotos = (next: DraftPhoto[]) => {
+    setPhotosState(next);
+    onChange?.(next);
+  };
   // 위쪽 미리보기에서 보고 있는 사진 번호. 고른 사진이 바뀌면 범위 안으로 맞춤
   const [preview, setPreview] = useState(Math.max(0, initial.length - 1));
   const shown = Math.min(preview, Math.max(0, photos.length - 1));
@@ -71,7 +75,7 @@ export function SelectStep({
 
   return (
     <Screen>
-      <TopBar title="사진 선택" backHref={backHref} onBack={backHref ? undefined : onBack} />
+      <TopBar title="사진 선택" onBack={onBack} />
       {/* 고른 사진 미리보기: 이전 · 다음 버튼과 번호(2 / 3)로 넘겨 봄 */}
       {photos.length > 0 ? (
         <Carousel

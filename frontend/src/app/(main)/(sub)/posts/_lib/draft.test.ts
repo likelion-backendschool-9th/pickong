@@ -193,6 +193,12 @@ describe("hasDraftChanges (#335)", () => {
     expect(hasDraftChanges(null, { ...base, content: "" })).toBe(true);
   });
 
+  it("작성: 사진 선택 화면에서 [다음] 전에 고른 사진도 물어봄 (고르는 중인 사진을 syncPhotos로 반영)", () => {
+    const picking = syncPhotos([], [photo("a")]);
+    expect(hasDraftChanges(null, { ...base, items: picking, content: "" })).toBe(true);
+    expect(hasDraftChanges(null, { ...base, items: syncPhotos([], []), content: "" })).toBe(false);
+  });
+
   it("수정: 원래와 같으면 안 물어보고, 한마디 · 순서 · 본문 · 공개 범위 · 한마디 쓰기 중 하나라도 바뀌면 물어봄", () => {
     expect(hasDraftChanges(base, { ...base })).toBe(false);
     expect(hasDraftChanges(base, { ...base, items: updateItem(items, "1", { caption: "바꿈" }) })).toBe(true);
