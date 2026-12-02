@@ -1,11 +1,9 @@
 package com.pickong.creator.domain.vo;
 
 /**
- * 크리에이터 상태.
+ * 회원의 현재 크리에이터 자격 상태.
  */
 public enum CreatorStatus {
-    PENDING,
     APPROVED,
-    REJECTED,
     SUSPENDED
 }

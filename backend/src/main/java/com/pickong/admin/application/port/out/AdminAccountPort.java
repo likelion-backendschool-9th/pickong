@@ -8,6 +8,8 @@ public interface AdminAccountPort {
 
     Optional<AdminAccount> findActiveAccount(long id);
 
+    Optional<AdminAccount> lockActiveAccountForShare(long id);
+
     record Credentials(AdminAccount account, boolean active, String passwordHash) {
         @Override
         public String toString() {

@@ -66,6 +66,12 @@ export interface PostComment {
   createdAt: string;
 }
 
+/** 댓글 하나와 그 자리 (#319, 알림에서 댓글로 바로 갈 때). 답글이면 comment는 원래 댓글 */
+export interface CommentThread {
+  comment: PostComment;
+  reply: PostComment | null;
+}
+
 export interface FeedPlace {
   place: Place;
   postIds: string[];

@@ -6,9 +6,11 @@ import com.pickong.feed.application.port.in.CommentReactionUseCase;
 import com.pickong.feed.application.port.out.CommentReactionRepository;
 import com.pickong.feed.application.port.out.CommentRepository;
 import com.pickong.feed.application.port.out.FeedRepository;
+import com.pickong.feed.domain.event.CommentLikedEvent;
 import com.pickong.feed.domain.model.Comment;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,15 +21,18 @@ public class CommentReactionService implements CommentReactionUseCase {
     private final CommentRepository commentRepository;
     private final CommentReactionRepository commentReactionRepository;
     private final RelationQueryUseCase relationQueryUseCase;
+    private final ApplicationEventPublisher events;
 
     public CommentReactionService(FeedRepository feedRepository,
                                    CommentRepository commentRepository,
                                    CommentReactionRepository commentReactionRepository,
-                                   RelationQueryUseCase relationQueryUseCase) {
+                                   RelationQueryUseCase relationQueryUseCase,
+                                   ApplicationEventPublisher events) {
         this.feedRepository = feedRepository;
         this.commentRepository = commentRepository;
         this.commentReactionRepository = commentReactionRepository;
         this.relationQueryUseCase = relationQueryUseCase;
+        this.events = events;
     }
 
     @Override
@@ -62,6 +67,7 @@ public class CommentReactionService implements CommentReactionUseCase {
 
         commentReactionRepository.saveCommentLike(commentId, userId);
         commentRepository.incrementLikeCount(commentId);
+        events.publishEvent(new CommentLikedEvent(commentId, comment.getUserId(), userId));
     }
 
     @Override

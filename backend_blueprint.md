@@ -119,7 +119,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음 | `notifications` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
-| `creator` | 크리에이터 신청·승인·박탈, 등급·수수료율, 정산 계좌 | `creators`, `creator_grades`, `creator_status_histories`, `creator_payout_accounts` | 정산 계산 (`settlement`) |
+| `creator` | 신청·심사·자격은 구현. 박탈 API·등급 운영·정산 계좌는 미구현 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
 | `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
@@ -381,7 +381,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 순서: 사진 · 텍스트가 `sort_order` 번호 하나를 나눠 씀(사진끼리 순서는 그대로라 사진만 읽는 조회는 바뀌지 않음). `feed_places`는 사진 · 텍스트 장소를 처음 나온 순서대로 중복 없이
   - 규칙(`Feed.replaceItems`): 사진 10장 · 텍스트 10개 따로 셈(400 `FEED_PHOTO_LIMIT_EXCEEDED` · `FEED_NOTE_LIMIT_EXCEEDED`), 텍스트 글 필수(400 `FEED_NOTE_CONTENT_REQUIRED`), 한마디 · 텍스트 500자(400 `FEED_ITEM_TEXT_TOO_LONG`)
   - 본문 나누기 끔: 게시물 본문 필수(400 `INVALID_INPUT`), 한마디는 400 `FEED_PHOTO_CAPTION_NOT_ALLOWED`. 켬: 게시물 본문 선택(비면 null), 한마디 선택. 다만 게시물 본문 · 한마디 · 텍스트 중 글이 하나도 없으면 400 `FEED_TEXT_REQUIRED`
-  - 응답: `items[{type, url, placeId, caption, text}]`(항목 순서), `splitContent`, `photos[].caption`(사진만 보는 화면용). 텍스트 장소는 사진별 장소와 같은 기준으로 볼 수 없으면 null
+  - 응답: `items[{type, url, placeId, caption, text, mediaFileId}]`(항목 순서), `splitContent`, `photos[].caption` · `photos[].mediaFileId`(사진만 보는 화면용). `mediaFileId`는 **작성자 본인이 볼 때만** 값이고 남 · 비로그인은 null(수정할 때 남길 사진을 다시 보내려고, #327). 텍스트 장소는 사진별 장소와 같은 기준으로 볼 수 없으면 null
 - 파일 내용이 실제 이미지인지(디코딩), EXIF 제거, 픽셀 수 제한은 아직 서버에서 확인하지 않음. 프론트 재인코딩과 별개로 서버 측 이미지 처리에서 다룸
 - 설정: `STORAGE_ENDPOINT` · `STORAGE_REGION` · `STORAGE_ACCESS_KEY_ID` · `STORAGE_SECRET_ACCESS_KEY` · `STORAGE_PUBLIC_BASE_URL`, 버킷 이름 `STORAGE_PUBLIC_BUCKET` · `STORAGE_FEED_BUCKET` · `STORAGE_DM_BUCKET`(기본 `public-images` · `feed-images` · `dm-images`, `backend/.env.example`). 값이 없어도 앱은 시작하고 업로드 API만 503. 저장소 어댑터(`adapter/out/external/storage/S3StorageAdapter`)는 S3 호환 API만 써서 Supabase → AWS S3 이전은 설정값만 바꿈(주소에 경로가 있어도 됨: Supabase `/storage/v1/s3`). Supabase는 CORS를 모든 출처에 열어 둠
 - 공개 방식은 8.7 #5 참고
@@ -589,6 +589,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/feeds/{feedId}/cover` | `FeedCoverUseCase.coverPhotoUrl` | 대표 사진(첫 사진) 302 → 1시간 서명 주소. 상세와 같은 공개 범위(비로그인은 전체 공개만). 사진 없음 404 `FEED_PHOTO_NOT_FOUND` |
 | GET | `/feeds/{feedId}/comments` | `CommentQueryUseCase.list` | 댓글 + 대댓글 일부 |
 | GET | `/feeds/{feedId}/comments/{commentId}/replies` | `CommentQueryUseCase.replies` | |
+| GET | `/feeds/{feedId}/comments/{commentId}` | `CommentUseCase.getThread` | 댓글 하나 (#319, 알림에서 바로 갈 때). `{ comment, reply }`: 답글이면 comment는 원래 댓글(답글 수 포함, 지웠으면 `deleted`), reply는 그 답글. 목록 · 답글 목록과 같은 기준(게시물 공개 범위, 남의 숨김, 차단 사이 작성자, 원래 댓글이 숨김 · 차단이면 답글도)으로 볼 수 없으면 404 `COMMENT_NOT_FOUND`. 다른 게시물의 댓글 번호도 404 |
 | POST · PUT · DELETE | `/feeds/{feedId}/comments/**` | `CommentCommandUseCase.write / edit / delete` | |
 | POST · DELETE | `/feeds/{feedId}/likes` | `FeedReactionUseCase.likeFeed / unlikeFeed` | |
 | POST · DELETE | `/feeds/{feedId}/comments/{commentId}/likes` | `FeedReactionUseCase.likeComment / unlikeComment` | |
@@ -770,9 +771,20 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
-| GET | `/notifications` | `NotificationUseCase.list` |
+| GET | `/notifications` | `NotificationUseCase.list` (커서, size 1~50) |
 | GET | `/notifications/unread-count` | `NotificationUseCase.unreadCount` |
-| PATCH | `/notifications/{notificationId}/read` | `NotificationUseCase.markRead` |
+| PATCH | `/notifications/{notificationId}/read` | `NotificationUseCase.markRead` (204, 남의 알림 404) |
+| POST | `/notifications/read-all` | `NotificationUseCase.markAllRead` (204) |
+
+> **앱 안 알림 구현 (#319, API 계약은 common 5.16):**
+> - **저장:** `notifications`(V47). 받는 사람 · 종류 · 한 사람 · 대상(`target_type` FEED | COMMENT, `target_id`, FK 없음) · 읽음만 두고 **문구 · 링크는 저장하지 않습니다**(8.2 #12). 조회할 때 대상을 읽어 `postId` · `commentId` · `commentText`를 싣고 문구는 프론트가 만듭니다. 팔로우 · 좋아요는 부분 UNIQUE(`ux_notifications_once`, 팔로우는 대상이 NULL이라 `NULLS NOT DISTINCT`) + `INSERT … ON CONFLICT DO NOTHING` 한 문장이라, 취소 후 다시 하거나 동시에 와도 하나만 남습니다.
+> - **만들기:** feed · social이 저장 직후 이벤트를 발행하고(6.4), notification의 `SocialNotificationListener` · `FeedNotificationListener`가 커밋 후(`AFTER_COMMIT`) 받아 `AfterCommitNotifier`로 **새 트랜잭션(REQUIRES_NEW)**에서 저장합니다. 실패하면 로그만 남겨 원래 요청(팔로우 · 좋아요 · 댓글)은 성공으로 끝납니다. 누구에게 무엇을 알릴지(답글이면 원래 댓글 작성자에게 `COMMENT_REPLY` + 게시물 작성자에게 `COMMENT`, 같은 사람이면 하나만)는 리스너가, 나에게 한 일 거르기는 `NotificationService.notify`가 합니다. 서버가 커밋 직후 중단되면 그 알림은 빠질 수 있습니다(알림은 유실을 허용, 6.4).
+> - **보이는 알림:** 목록 · 안 읽은 수가 같은 SQL 조건(`NotificationQueryAdapter.FROM_VISIBLE`)을 씁니다. 한 사람 ACTIVE, 받는 사람과 차단 사이가 아님, 대상 댓글 · 게시물이 지워지거나 숨겨지지 않음, 받는 사람이 게시물을 볼 수 있음(게시물 공개 규칙과 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**). 저장할 때가 아니라 볼 때 판단해서, 차단을 풀거나 팔로우하면 다시 보입니다.
+> - **실시간:** 저장한 트랜잭션이 커밋되면 `StompNotificationPushAdapter`가 `UserPushRelay`로 `/user/queue/notifications`에 `NOTIFICATION_CREATED`만 보냅니다. 보일지는 조회 때 정해져서 내용은 싣지 않습니다.
+> - **수신 설정:** `user_settings`(#100)는 푸시용 값이라 앱 안 알림 저장에는 쓰지 않습니다. 푸시 발송을 만들 때 `UserSettingsUseCase`로 읽습니다.
+> - **탈퇴:** `NotificationWithdrawalListener`가 `UserWithdrawnEvent`(동기 · 같은 트랜잭션)를 받아 그 회원이 받은 알림 · 한 일의 알림을 지웁니다.
+> - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 일정 · 구매 · 크리에이터 알림, 오래된 알림 정리, 푸시 발송은 남았습니다.
+> - **테스트:** `NotificationServiceTest`, HTTP(`NotificationIntegrationTest`: 모양 · 커서 · 보이는 조건 · 읽음 · 중복), 이벤트 흐름(`NotificationEventIntegrationTest`: 실제 커밋 후 생성 · 탈퇴 정리).
 
 ### moderation · creator · settlement · payment (관리자 API 포함)
 | 메서드 | 경로 | 모듈 | 입력 포트 · 메서드 |
@@ -785,19 +797,76 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | DELETE | `/admin/users/{userId}/sanctions/{sanctionId}` | moderation | `SanctionUseCase.revoke`, 204 |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
-| POST | `/creators/apply` | creator | `CreatorUseCase.apply` |
-| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` |
-| GET · PUT | `/me/creator/payout-account` | creator | `PayoutAccountUseCase.get / register` |
-| GET | `/admin/creators/apply` | creator | `CreatorReviewUseCase.pendingApplications` |
-| PATCH | `/admin/creators/apply/{userId}` | creator | `CreatorReviewUseCase.review` (승인 · 거절) |
-| PATCH | `/admin/creator/deprive/{userId}` | creator | `CreatorReviewUseCase.suspend` |
-| GET | `/me/creator/settlements`, `/{settlementId}` | settlement | `SettlementQueryUseCase.mySettlements / getDetail` |
-| POST | `/admin/settlements/{settlementId}/confirm` | settlement | `SettlementAdminUseCase.confirm` |
+| POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
+| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (현재 구현. `account`는 null) |
+| GET | `/admin/creators/apply` | creator | `CreatorReviewUseCase.applications` (현재 구현. `status=PENDING\|REVIEWED`) |
+| GET | `/admin/creators/apply/count` | creator | `CreatorReviewUseCase.pendingCount` (현재 구현) |
+| PATCH | `/admin/creators/apply/{applicationId}` | creator | `CreatorReviewUseCase.reviewWithApplicant` (현재 구현. 신청 공개 UUID) |
+| GET · PUT | `/me/creator/payout-account` | creator | 미구현. 계좌 API 없음 |
+| PATCH | `/admin/creator/deprive/{userId}` | creator | 미구현. 자격 정지 API 없음 |
+| GET | `/me/creator/settlements`, `/{settlementId}` | settlement | 미구현. 정산 조회는 계획 |
+| POST | `/admin/settlements/{settlementId}/confirm` | settlement | 미구현. 정산 확정은 계획 |
 | POST | `/payments/prepare` | payment | `PaymentUseCase.prepare` |
 | POST | `/payments/confirm` | payment | `PaymentUseCase.confirm` |
 | GET | `/me/payments` | payment | `PaymentQueryUseCase.myPayments` |
 
 관리자 로그인과 세션 발급은 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/application/service/AdminAccountAccessService`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽습니다. 세션의 쿠키 범위와 로그인 시도 제한은 백엔드 실행 가이드를 참고합니다.
+
+#### 크리에이터 신청·심사 구현 현황
+
+공통 정책은 [common_blueprint.md 5.17](common_blueprint.md#517-크리에이터-신청과-심사-현재-구현)입니다. 팀 명세 승인으로 읽지 않습니다. 서블릿 컨텍스트가 `/api/v1`이므로 아래 경로 앞에 그 prefix가 붙습니다.
+
+컨트롤러는 `creator/adapter/in/web/CreatorController`, `creator/adapter/in/web/admin/AdminCreatorApplicationController`입니다. 신청·심사는 `CreatorApplicationService`가 `CreatorUseCase`와 `CreatorReviewUseCase`를 구현합니다. 조회는 `AdminCreatorApplicationQueryAdapter`, 저장은 `CreatorApplicationPersistenceAdapter`와 `CreatorQualificationPersistenceAdapter`입니다. 탈퇴 완료 이벤트는 `CreatorWithdrawalListener`가 받습니다.
+
+| 기능 | 메서드 | 경로 | 정상 |
+| --- | --- | --- | --- |
+| 관리자 목록 | GET | `/admin/creators/apply` | 200 배열 |
+| 대기 건수 | GET | `/admin/creators/apply/count` | 200 |
+| 심사 | PATCH | `/admin/creators/apply/{applicationId}` | 200 |
+| 회원 신청 | POST | `/creators/apply` | 201 |
+| 본인 조회 | GET | `/me/creator` | 200 |
+
+`applicationId`는 신청 회차의 공개 UUID입니다. 회원 ID나 내부 BIGINT가 아닙니다. 형식이 잘못된 UUID는 400 `INVALID_INPUT`, 형식은 맞지만 없는 UUID는 404 `CREATOR_APPLICATION_NOT_FOUND`입니다. 목록·count·본인 조회는 CSRF를 붙이지 않습니다. 신청과 심사는 쿠키 `XSRF-TOKEN`과 헤더 `X-XSRF-TOKEN`이 같아야 합니다. 비인증은 401 `UNAUTHORIZED`, CSRF 실패는 403 `INVALID_CSRF_TOKEN`, 역할 실패는 403 `FORBIDDEN`입니다. 회원 쓰기·조회는 재동의 필요 시 403 `TERMS_RECONSENT_REQUIRED`입니다. 인증이 CSRF보다 앞입니다. 다른 로그인에서 온 일치하는 쿠키·헤더 쌍의 세션 바인딩은 검증하지 않았습니다.
+
+오류 본문은 `{ "status", "code", "message" }`입니다. 크리에이터 코드는 `CreatorErrorCode`입니다.
+
+| HTTP | code | 조건 |
+| --- | --- | --- |
+| 400 | `INVALID_INPUT` | 목록 status 생략이 아닌 빈 값·중복·허용 외 값, JSON boolean이 아닌 `approve`, 승인인데 `rejectReason`이 null이 아님, 도메인 입력 오류 |
+| 401 | `UNAUTHORIZED` | 회원 또는 관리자 인증 없음 |
+| 403 | `FORBIDDEN` | 비활성 관리자, CS의 심사, 심사 권한이 없는 관리자 |
+| 403 | `INVALID_CSRF_TOKEN` | 쓰기에서 CSRF 누락 또는 불일치 |
+| 403 | `TERMS_RECONSENT_REQUIRED` | 회원 필수 약관 재동의 필요 |
+| 404 | `CREATOR_APPLICATION_NOT_FOUND` | 없는 공개 UUID |
+| 409 | `ALREADY_REVIEWED` | PENDING이 아닌 신청을 다시 심사 |
+| 409 | `CREATOR_APPLICATION_NOT_REVIEWABLE` | 제재 회원, 이미 자격 있음, 비식별화, 조건부 갱신 실패 후의 심사 불가 |
+| 409 | `ALREADY_PENDING` | 그 회원의 PENDING이 있음 |
+| 409 | `ALREADY_CREATOR` | 자격이 있는데 신청 |
+| 409 | `CREATOR_APPLICATION_NOT_ALLOWED` | ACTIVE가 아닌 계정의 신청 |
+
+DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구로 응답하고, 로그에는 예외 클래스 이름만 남깁니다. SQL과 토큰, 신청 원문은 응답에 넣지 않습니다.
+
+**목록.** `status`를 생략하면 PENDING입니다. `REVIEWED`는 APPROVED와 REJECTED입니다. 정렬은 `submitted_at DESC, id DESC`입니다. 검색과 페이지는 없습니다. 항목은 공개 UUID `id`, `applicant`(`username`, `nickname`, `profileImageUrl`. 신청자 id는 없음), `category`, `channelUrl`, `intro`, `plan`, `status`, `reviewable`, `submittedAt`, `reviewedAt`, `rejectReason`입니다. `channelUrl`, `profileImageUrl`, `reviewedAt`, `rejectReason`은 없을 수 있습니다. 보이는 조건은 `redacted_at IS NULL`, `users.deleted_at IS NULL`, 회원 상태가 ACTIVE · SUSPENDED · BANNED입니다. `reviewable`은 PENDING이고 회원이 ACTIVE이며 `creators` 행이 없을 때입니다. 제재 회원의 PENDING은 목록과 count에 들어가고 `reviewable`은 false입니다. 탈퇴 유예·완료는 둘 다에서 빠집니다. count는 `{ "pendingCreatorApplications": N }`이고, 심사 가능 건수와 같지 않을 수 있습니다.
+
+**심사.** 요청 본문은 DTO 바인딩 대신 `CreatorRequestJson`이 원문을 읽습니다. `approve`가 JSON boolean이 아니거나 같은 키가 두 번이면 400입니다. 숫자·문자열로의 강제 변환과 중복 키를 막기 위한 선택이며, 공통 Jackson 설정은 바꾸지 않습니다. 승인은 `{ "approve": true }`입니다. `rejectReason`은 빼거나 null입니다. 빈 문자열은 거절합니다. 반려는 `{ "approve": false, "rejectReason": "..." }`입니다. 사유는 양끝 공백(Java `isWhitespace` · `isSpaceChar` · U+0085)을 빼고, 비어 있으면 안 되며, 200 Unicode 코드 포인트를 넘기면 자르지 않고 400입니다. 활성 SUPER_ADMIN과 OPERATOR만 심사합니다. 같은 트랜잭션에서 회원 행을 잠그고 관리자 심사 잠금을 잡은 뒤, PENDING이고 비식별화가 아닌 행만 조건부 UPDATE합니다. 승인이면 자격과 APPROVED 이력 1건을 넣습니다. 반려는 신청만 REJECTED로 바꿉니다. 감사 로그는 `APPROVE_CREATOR_APPLICATION` 또는 `REJECT_CREATOR_APPLICATION`, `target_type=CREATOR_APPLICATION`, `target_id`는 내부 BIGINT입니다. `reason`과 `detail`은 null이라 반려 사유 원문을 복제하지 않습니다. 로그 기록이나 응답용 재조회가 실패하면 트랜잭션이 함께 롤백됩니다. 동시에 두 심사가 오면 한 건은 200, 다른 건은 409이고 자격·이력·감사 로그는 성공한 심사만 남습니다. 화면의 `claimSubmit`은 이 잠금과 별개로, 같은 클릭에서 두 번째 요청을 보내지 않게 합니다.
+
+**회원 신청.** 본인 인증만 사용하고 `userId`는 본문에 없습니다. `category`는 `CAFE` · `FOOD` · `TRAVEL` · `CULTURE` · `ETC`입니다. `intro`는 같은 양끝 공백을 뺀 뒤 Java `String.length()` 10 이상입니다. `plan`은 필수입니다. `channelUrl`은 비우면 null이고, 있으면 http 또는 https 절대 주소입니다. 그 주소로 접속하거나 외부 검증 요청을 보내지 않습니다. 회원당 PENDING은 부분 UNIQUE입니다. 응답은 201과 신청 DTO입니다.
+
+**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 항상 null입니다. 다른 회원을 조회하는 API는 없습니다.
+
+**테이블 (`V51__create_creator_application_tables.sql`).** 신청 회차와 자격을 나누고 등급 seed는 없습니다.
+
+- `creator_applications`: 내부 BIGINT, 공개 UUID `public_id`, `user_id`, 분야·소개·계획·`channel_url`, 상태, `submitted_at`, `reviewer_admin_id`, `reviewed_at`, `rejection_reason`, `redacted_at`. PENDING은 심사자와 심사 시각이 없고, 그 외는 둘 다 있습니다. 반려 사유는 REJECTED이고 아직 비식별화가 아닐 때만 있습니다. 회원당 PENDING UNIQUE, 이력 인덱스 `(user_id, submitted_at DESC, id DESC)`.
+- `creators`: 회원당 1건. `approved_application_id`와 `user_id`가 그 회원의 신청을 함께 가리킵니다. FK는 신청이 APPROVED인 것까지 보장하지 않고, 승인과 자격 생성은 한 트랜잭션의 애플리케이션 검증입니다. `grade_id`는 null 허용이고 이 마이그레이션은 등급 seed가 없습니다. 상태 CHECK는 APPROVED · SUSPENDED입니다.
+- `creator_grades`: 이름 UNIQUE, `fee_rate`는 0 이상 1 이하 `NUMERIC(5,2)`. 기본 등급과 수수료 정책은 없습니다. Mock 수수료율을 서비스 정책으로 쓰지 않습니다.
+- `creator_status_histories`: 자격 변경 이력. `changed_by`는 관리자, `application_id`는 신청 회차입니다. 최초 승인만 현재 만들고, 반려는 만들지 않습니다. 삭제는 RESTRICT입니다.
+- `admin_action_logs`: 기존 테이블. 행동과 대상 타입은 위와 같습니다.
+
+정산 계좌 테이블과 정산 테이블은 이 마이그레이션에 없습니다.
+
+**탈퇴.** 완료 이벤트의 같은 트랜잭션(`Propagation.MANDATORY`)에서 그 회원의 아직 비식별화가 아닌 신청을 고칩니다. `category`, `intro`, `plan`, `channel_url`, `rejection_reason`을 비우고 `redacted_at`을 신청·심사 시각보다 이른 값으로 두지 않습니다. 공개 UUID, 상태, 신청·심사 시각, 심사자, 자격, 감사 로그는 남습니다. `redacted_at IS NULL` 조건이라 다시 실행해도 이미 지운 행을 다시 쓰지 않습니다. 보존 기간은 정하지 않았습니다.
+
+**인증.** 회원은 카카오·Google OAuth입니다. 이메일·비밀번호 회원 로그인은 없습니다. 관리자 세션 쿠키와 회원 토큰 쿠키는 다릅니다. 오류 코드는 `domain/CreatorErrorCode`이고, 입력 오류는 `BusinessException`으로 던집니다. 저장된 행이 불변식을 깨면 500이며 입력 오류로 바꾸지 않습니다.
 
 #### 사용자 제재·콘텐츠 관리 구현 현황 (2026-11-26)
 
@@ -1011,14 +1080,18 @@ backend/src/main/java/com/pickong/
 ├── placeimport/                              # → 5.3
 ├── conversation/                             # → 5.4
 │
-├── notification/                             # 2단계: domain 모델 없음
+├── notification/                             # 2단계: domain 모델 없음 (#319)
+│   ├── domain/NotificationErrorCode.java
 │   ├── application/
-│   │   ├── port/in/NotificationUseCase.java  # 목록 · 안 읽은 수 · 읽음 · 생성(리스너용)
-│   │   └── port/out/NotificationPersistencePort.java
+│   │   ├── dto/                              # NotificationType, NotificationTargetType, NewNotification, NotificationResult · Page
+│   │   ├── port/in/NotificationUseCase.java  # 목록 · 안 읽은 수 · 읽음 · 전체 읽음 · 생성(리스너용) · 탈퇴 정리
+│   │   └── port/out/                         # NotificationPersistencePort, NotificationQueryPort, NotificationPushPort
 │   └── adapter/
 │       ├── in/web/NotificationController.java
-│       └── in/event/                         # SocialNotificationListener, FeedNotificationListener,
-│                                             # CollectionNotificationListener, CreatorNotificationListener
+│       ├── in/event/                         # SocialNotificationListener, FeedNotificationListener, AfterCommitNotifier,
+│       │                                     # NotificationWithdrawalListener (후속: Collection · Creator 리스너)
+│       ├── out/persistence/                  # NotificationPersistenceAdapter, query/NotificationQueryAdapter
+│       └── out/websocket/StompNotificationPushAdapter.java
 │
 ├── moderation/                               # 회원 접수·신고 처리·사용자 조회·제재·해제 구현
 │   ├── domain/
@@ -1625,7 +1698,7 @@ conversation/
 │   │   ├── DirectKey.java                  # "작은id:큰id" — 1:1 대화방 중복 방지 키
 │   │   ├── ConversationType.java
 │   │   └── MessageAttachment.java          # POST | PLACE | IMAGE + 대상 id
-│   └── event/MessageSentEvent.java         # notification용 (DM 알림을 만들지는 미정)
+│   └── event/MessageSentEvent.java         # notification용 (메시지는 알림 목록에 넣지 않기로 함, #319)
 ├── application/
 │   ├── port/
 │   │   ├── in/
@@ -1821,14 +1894,14 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | --- | --- | --- | --- | --- |
 | `UserWithdrawnEvent` | user | 익명화 저장 직전 (30일 뒤 예약 작업) | auth (소셜 연결 · 토큰 삭제), feed (게시물 삭제), 회원 개인 데이터를 가진 모듈 (삭제) | **동기, 같은 트랜잭션** (하나라도 실패하면 익명화도 되돌아가 다음 날 다시 처리) |
 | `UserStatusChangedEvent` | user | 정지 · 영구 정지 · 해제 저장 후 | auth (기간·영구 정지 시 전체 Refresh Token 폐기), notification | 커밋 후 |
-| `UserFollowedEvent` | social | 팔로우 저장 후 | notification | 커밋 후 |
-| `FeedLikedEvent`, `CommentCreatedEvent`, `CommentLikedEvent` | feed | 저장 후 | notification | 커밋 후 |
+| `UserFollowedEvent` | social | 팔로우 저장 후 | notification | 커밋 후 (#319 구현) |
+| `FeedLikedEvent`, `CommentCreatedEvent`, `CommentLikedEvent` | feed | 저장 후 | notification | 커밋 후 (#319 구현). 댓글 이벤트에 답글이면 원래 댓글 작성자 id |
 | `SavedPlaceDeletingEvent` | savedplace | **삭제 직전** (FK 때문에 구성 장소를 먼저 지움) | collection | 동기, 같은 트랜잭션 |
 | `SavedPlaceCollectionsChangedEvent` | savedplace | 저장 · 수정 직후 (요청에 컬렉션 필드가 있을 때) | collection | 동기, 같은 트랜잭션. 컬렉션 소유자 검증 실패면 저장도 롤백 (8.1 #13) |
 | `CollectionPurchasedEvent`, `PurchaseRefundedEvent` | collection | 구매 생성 · 환불 반영 후 | notification | 커밋 후 |
 | `CreatorApprovedEvent`, `CreatorRejectedEvent` | creator | 상태 변경 후 | notification | 커밋 후 |
 | `CreatorSuspendedEvent` | creator | 박탈 후 | collection (정책 미정), notification | 커밋 후 |
-| `MessageSentEvent` | conversation | 저장 후 | notification (DM 알림 여부 미정) | 커밋 후 |
+| `MessageSentEvent` | conversation | 저장 후 | 없음 (메시지는 알림 목록에 넣지 않음, #319. 푸시를 만들 때 다시 정함) | 커밋 후 |
 | `ImportJobRequestedEvent` | placeimport | 작업 저장 후 | placeimport 자신 | 커밋 후 + `@Async` |
 | `MediaUploadedEvent` | media | 업로드 확인 후 | media 자신 | 커밋 후 + `@Async` |
 
@@ -1973,7 +2046,7 @@ class ArchitectureTest {
 | 9 | `users.name`, `phone_number` | 어느 API에서 받는지, 필요한 개인정보인지 |
 | 10 | `refresh_tokens.user_agent`, `ip_address` | 로그인 기기 목록 API를 만들지 (없으면 감사용) |
 | 11 | `admins.last_login_at` | 관리자 세션 발급과 분리. 운영 로그인 감사 정책 협의 |
-| 12 | `notifications.detail`, `link` | 알림 종류별 문구 · 링크 생성 규칙 |
+| 12 | ~~`notifications.detail`, `link`~~ | 해결(#319): 컬럼을 만들지 않고 프론트가 `type` · 대상으로 문구 · 링크를 만듦 (common 5.16) |
 
 ### 8.3 도메인 책임이 불분명한 데이터
 

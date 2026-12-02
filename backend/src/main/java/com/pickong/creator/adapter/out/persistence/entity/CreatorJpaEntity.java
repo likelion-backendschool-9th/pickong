@@ -1,52 +1,68 @@
 package com.pickong.creator.adapter.out.persistence.entity;
 
-import jakarta.persistence.*;
+import com.pickong.creator.domain.model.Creator;
+import com.pickong.creator.domain.vo.CreatorStatus;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.OffsetDateTime;
 import lombok.AccessLevel;
-import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-import java.time.OffsetDateTime;
-
-/**
- * creators 테이블 JPA 엔티티.
- * 크리에이터 계정 정보를 저장한다.
- * user_id는 UNIQUE (1:1 관계).
- */
-@Getter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "creators")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CreatorJpaEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "user_id", nullable = false, unique = true)
+    @Column(nullable = false, unique = true, updatable = false)
     private Long userId;
 
-    /** 크리에이터 상태. 값 목록: PENDING, APPROVED, REJECTED, SUSPENDED */
-    @Column(name = "status", nullable = false, length = 20)
-    private String status;
+    // V39의 복합 FK는 두 ID 컬럼의 조합으로 검사합니다.
+    @Column(nullable = false, updatable = false)
+    private Long approvedApplicationId;
 
-    @Column(name = "grade_id")
     private Long gradeId;
 
-    @Column(name = "applied_at", nullable = false)
-    private OffsetDateTime appliedAt;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private CreatorStatus status;
 
-    @Column(name = "approved_at")
+    @Column(nullable = false, updatable = false)
     private OffsetDateTime approvedAt;
 
-    @Column(name = "suspended_at")
     private OffsetDateTime suspendedAt;
 
-    @Column(name = "rejection_reason", columnDefinition = "TEXT")
-    private String rejectionReason;
-
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @Column(nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
-    @Column(name = "updated_at", nullable = false)
+    @Column(nullable = false)
     private OffsetDateTime updatedAt;
+
+    public static CreatorJpaEntity from(Creator creator) {
+        CreatorJpaEntity entity = new CreatorJpaEntity();
+        entity.id = creator.getId();
+        entity.userId = creator.getUserId();
+        entity.approvedApplicationId = creator.getApprovedApplicationId();
+        entity.gradeId = creator.getGradeId();
+        entity.status = creator.getStatus();
+        entity.approvedAt = creator.getApprovedAt();
+        entity.suspendedAt = creator.getSuspendedAt();
+        entity.createdAt = creator.getCreatedAt();
+        entity.updatedAt = creator.getUpdatedAt();
+        return entity;
+    }
+
+    public Creator toDomain() {
+        return Creator.restore(id, userId, approvedApplicationId, gradeId, status,
+                approvedAt, suspendedAt, createdAt, updatedAt);
+    }
 }

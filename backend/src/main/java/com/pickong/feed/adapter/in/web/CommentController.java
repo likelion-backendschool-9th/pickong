@@ -10,8 +10,12 @@ import com.pickong.feed.adapter.in.web.request.CreateCommentRequest;
 import com.pickong.feed.adapter.in.web.request.UpdateCommentRequest;
 import com.pickong.feed.adapter.in.web.response.CommentPageResponse;
 import com.pickong.feed.adapter.in.web.response.CommentResponse;
+import com.pickong.feed.adapter.in.web.response.CommentThreadResponse;
 import com.pickong.feed.application.dto.CommentPage;
 import com.pickong.feed.application.dto.CommentSort;
+import com.pickong.feed.application.dto.CommentThread;
+import com.pickong.feed.domain.model.Comment;
+import java.util.List;
 import com.pickong.feed.application.port.in.CommentUseCase;
 import com.pickong.feed.application.port.in.CommentViewUseCase;
 import jakarta.validation.Valid;
@@ -73,6 +77,21 @@ public class CommentController {
                 page.getNextCursor(),
                 page.isHasNext()
         );
+    }
+
+    // 댓글 하나 조회 — 알림에서 그 댓글로 바로 갈 때 씀 (#319). 답글이면 원래 댓글과 함께
+    // 목록과 같은 기준으로 볼 수 없으면 404 COMMENT_NOT_FOUND
+    @GetMapping("/{commentId}")
+    public CommentThreadResponse getComment(
+            @PathVariable String feedId,
+            @PathVariable @Positive Long commentId,
+            @CurrentUser(required = false) LoginUser viewer, Authentication authentication) {
+        CommentThread thread = commentUseCase.getThread(feedAccessQueryUseCase.idOf(feedId), commentId,
+                viewer == null ? null : viewer.userId(), isAdmin(authentication));
+        List<Comment> comments = thread.reply() == null ? List.of(thread.comment()) : List.of(thread.comment(), thread.reply());
+        List<CommentResponse> views = commentViewUseCase.viewsOf(comments).stream()
+                .map(view -> CommentResponse.from(view, postIdOf(feedId))).toList();
+        return new CommentThreadResponse(views.get(0), views.size() > 1 ? views.get(1) : null);
     }
 
     // 댓글 작성 (parentId 있으면 대댓글) — 로그인 필수, 생성 성공 시 201 Created

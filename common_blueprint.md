@@ -239,6 +239,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | --- | --- |
 | `/user/queue/dm` | `{ "type": "…", "data": { … } }` 형식의 대화 이벤트 |
 | `/user/queue/errors` | 보내기 오류 `{ "status": 403, "code": "…", "message": "사용자에게 보여 줄 문장", "clientMessageId": "UUID" \| null }` |
+| `/user/queue/notifications` | 새 알림 소식 `{ "type": "NOTIFICATION_CREATED" }` (5.16) |
 
 | `type` | `data` | 언제 |
 | --- | --- | --- |
@@ -463,7 +464,74 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - 만들기 · 초대는 초대하는 사람과 초대받는 사람 사이만 봅니다. 초대받는 사람과 이미 있는 다른 참여자 사이의 차단은 보지 않습니다(초대하는 사람에게 남의 차단이 드러나므로).
 - 공유한 게시물 카드의 차단 처리는 5.13입니다.
 
+### 5.16 앱 안 알림 (#319)
+
+팔로우 · 좋아요 · 댓글을 받은 회원에게 알림 목록(`/notifications`)과 종 아이콘 점으로 알립니다. 푸시 발송은 보류(7장)이고, 알림 설정(`/me/notification-settings`)은 푸시에만 적용할 값이라 앱 안 알림 목록에는 적용하지 않습니다.
+
+| 기능 | Method · 경로 | 성공 응답 |
+| --- | --- | --- |
+| 목록 | `GET /notifications?cursor=&size=` (size 1~50, 기본 20) | 200 `{ items: NotificationDto[], nextCursor }` 최근 순 |
+| 안 읽은 수 | `GET /notifications/unread-count` | 200 `{ count }` |
+| 하나 읽음 | `PATCH /notifications/{notificationId}/read` | 204. 이미 읽었어도 204, 내 알림이 아니면 404 `NOTIFICATION_NOT_FOUND` |
+| 전체 읽음 | `POST /notifications/read-all` | 204 |
+
+**종류**
+
+| `type` | 언제 · 누구에게 | `postId` | `commentId` · `commentText` |
+| --- | --- | --- | --- |
+| `FOLLOW` | 나를 팔로우함 | null | null |
+| `FEED_LIKE` | 내 게시물을 좋아함 | 그 게시물 | null |
+| `COMMENT` | 내 게시물에 댓글 · 답글을 담 (답글이 내 댓글에 단 것이면 `COMMENT_REPLY`만) | 그 게시물 | 새 댓글 |
+| `COMMENT_REPLY` | 내 댓글에 답글을 담 | 그 게시물 | 새 답글 |
+| `COMMENT_LIKE` | 내 댓글을 좋아함 | 그 게시물 | 내 댓글 |
+
+- `NotificationDto`: `{ id, type, actor: UserSummaryDto, postId, commentId, commentText, postHasPhoto, read, createdAt }`. `id` · `commentId`는 문자열, `postId`는 게시물 공개 id입니다. `actor.nickname`은 이름이고 없으면 아이디입니다.
+- **문구와 이동 경로는 프론트가 `type`으로 만듭니다.** 서버는 문구를 저장하지 않습니다. `commentText`는 댓글 본문의 첫 줄을 100자까지 자른 값이고, `postHasPhoto`가 true이면 게시물 대표 사진(`/feeds/{postId}/cover`)을 보여 줄 수 있습니다.
+- **댓글 알림은 그 댓글로 바로 갑니다.** 화면은 `/posts/{postId}?comment={commentId}`로 열고, 댓글 시트에서 `GET /feeds/{postId}/comments/{commentId}`(200 `{ comment: CommentDto, reply: CommentDto | null }`)로 받은 댓글을 맨 위에 강조합니다. 답글이면 `comment`가 원래 댓글(지웠으면 `deleted: true`), `reply`가 그 답글입니다. 댓글 목록과 같은 기준으로 볼 수 없으면 404 `COMMENT_NOT_FOUND`이고, 화면은 "알림의 댓글이 지워졌거나 볼 수 없어요"만 보여 줍니다.
+- **보이는 알림:** 한 사람이 정상(ACTIVE) 회원이고 나와 차단 사이가 아니며(누가 차단했든), 대상 댓글이 지워지거나 숨겨지지 않았고, 대상 게시물이 지워지거나 숨겨지지 않았으면서 내가 아직 볼 수 있는 것(게시물 상세와 같은 공개 범위 기준)만 목록에 나옵니다. **안 읽은 수도 같은 기준**이라 목록에 없는 알림이 점에 세어지지 않습니다. 조건이 풀리면(차단 해제 · 팔로우) 다시 보입니다.
+- 내가 나에게 한 일은 알리지 않습니다. 팔로우 · 좋아요는 같은 사람이 취소했다가 다시 해도 알림이 하나만 남고, 취소해도 알림은 지우지 않습니다. 댓글은 쓸 때마다 하나씩 생깁니다.
+- 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음 표시). 일정 · 구매 · 크리에이터 알림은 후속입니다.
+- **실시간:** 새 알림이 생기면 받는 사람의 `/user/queue/notifications`로 `{ "type": "NOTIFICATION_CREATED" }`가 옵니다(5.9의 연결을 같이 씀). 내용은 싣지 않으므로 받으면 안 읽은 수 · 목록을 HTTP로 다시 불러옵니다. 끊긴 동안의 소식은 다시 오지 않으니 다시 연결되면 안 읽은 수를 다시 불러옵니다.
+- 탈퇴한 회원이 익명화되면 그 회원이 받은 알림과 그 회원이 한 일의 알림을 지웁니다.
+
 ---
+
+### 5.17 크리에이터 신청과 심사 (현재 구현)
+
+이 절은 현재 구현 계약입니다. 팀 ERD·API 명세 승인이나 배포 승인이 끝났다는 뜻은 아닙니다. 경로·오류·테이블은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 화면·실행 모드는 [frontend_blueprint.md](frontend_blueprint.md) 8.10을 따릅니다. 스키마 파일은 `V51__create_creator_application_tables.sql`입니다.
+
+**구현된 범위:** 관리자 목록·대기 건수·승인·반려, 회원 신청·결과·이력·재신청, 자격 1건 생성, 역할별 심사, 제재 회원의 심사 제한, 탈퇴 회원의 목록 제외와 신청 본문 비식별화, 감사 로그, 조건부 갱신에 의한 동시 심사 방지, 화면의 동기 중복 클릭 방지.
+
+**아직 아닌 범위:** 등급 운영과 수수료 정책, 관리자의 자격 정지·해제·회수, 프로필 배지, 판매, 수익, 지급 계좌, 정산, 심사 결과 알림. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
+
+신청 회차 상태는 `PENDING` · `APPROVED` · `REJECTED`입니다. 자격 상태는 `APPROVED` · `SUSPENDED`입니다. 본인 조회 상태는 `NONE` · `PENDING` · `APPROVED` · `REJECTED` · `SUSPENDED`입니다. 관리자 목록 필터는 `PENDING` · `REVIEWED`입니다. `NONE`과 `REVIEWED`는 DB에 저장하는 신청 상태가 아닙니다. `REVIEWED`는 `APPROVED`와 `REJECTED` 회차를 함께 봅니다.
+
+상태 전이:
+
+```text
+NONE → PENDING → APPROVED
+NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는 REJECTED
+```
+
+반려된 회차를 `PENDING`으로 되돌리지 않습니다. 재신청은 새 공개 UUID와 새 회차입니다. 이전 반려 사유는 남습니다. 승인은 자격 1건과 자격 이력 1건을 만들고, 반려는 자격과 자격 이력을 만들지 않습니다. `SUSPENDED` 자격이 있으면 신청과 재신청을 하지 않습니다.
+
+| 회원·자격 | 신청 | 관리자 목록·count |
+| --- | --- | --- |
+| ACTIVE, 자격 없음, 대기 신청 없음 | 가능 | — |
+| ACTIVE, PENDING 신청 있음 | 불가 (`ALREADY_PENDING`) | 포함, `reviewable=true` |
+| REJECTED 이력만 있음 | 즉시 재신청 | 완료 목록에 이전 회차 |
+| APPROVED 자격 | 불가 (`ALREADY_CREATOR`) | — |
+| SUSPENDED 자격 | 불가 | 기존 회차는 정책에 따라 조회 |
+| SUSPENDED · BANNED 계정의 기존 PENDING | 불가 | 포함, `reviewable=false` |
+| 탈퇴 유예 · 탈퇴 완료 | 불가 | 제외. 완료 시 본문 비식별화 |
+
+| 역할 | 목록 | count | 승인·반려 |
+| --- | --- | --- | --- |
+| 활성 SUPER_ADMIN · OPERATOR | 가능 | 가능 | 가능. 대상이 PENDING이고 `reviewable=true`일 때만 |
+| 활성 CS | 가능 | 가능 | 불가 (403 `FORBIDDEN`) |
+| 비활성 관리자 · 비인증 | 불가 | 불가 | 불가 |
+
+화면의 버튼 숨김은 UX입니다. 인가는 백엔드가 합니다.
 
 ## 6. 용어 대응표
 
@@ -502,7 +570,6 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 | --- | --- | --- |
 | 태그 (검색·인기·태그별 게시물/장소·내 태그 통계) | `/api/v1/tags/**`, `GET /api/v1/me/tag-stats` | `tags`, `feed_tags`, `place_tags`, `user_tag_stats` |
 | 디바이스 등록·삭제 (푸시 토큰) | `POST /api/v1/me/devices`, `DELETE /api/v1/me/devices/{deviceId}` | `user_devices` |
-| 알림 전체 읽음 | `POST /api/v1/notifications/read-all` | `notifications` |
 | AI 일정 추천 | `POST /api/v1/plans/recommendations` | — |
 | 일정 자동 점검 | — | 부록 A.7 |
 
@@ -667,12 +734,12 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 ### A.8 확장 기능 (3차~4차)
 - 위치 기반 스토리 · 체크인 (사진 1장 + 짧은 글, 시간 제한 노출, 위치 표시 지연)
-- 크리에이터 페이지
+- 크리에이터 페이지. 신청·심사·본인 조회는 [5.17](#517-크리에이터-신청과-심사-현재-구현)의 현재 구현입니다. 유료 판매, 프로필 배지, 계좌, 수익, 정산, 등급 운영, 자격 정지 API는 아직 아닙니다.
 - [껍데기] 유료 컬렉션 (단건 소액 결제)
   - 크리에이터(`isCreator`)만 전체 공개 컬렉션에 가격을 정할 수 있음 (500~50,000원, 100원 단위). 프로필에 ‘크리에이터’ 배지
   - 사지 않은 사람에게는 앞의 2곳만 미리보기, 나머지는 개수만 보여 주고 ‘N원에 전체 보기’로 구매. 한 번 사면 계속 열람
   - 지금은 테스트 결제만 (`POST /api/collections/:id/purchase` `{ method: "TEST", amount }`, 금액이 서버 가격과 다르면 거절). PG 연결 시 결제창 승인 결과를 서버에서 확인한 뒤 기록
   - 컬렉션 응답에 `price` · `isPurchased` · `isLocked`, 상세에 `lockedPlaceCount`
 - Plus 구독 화면
-- 알림
+- 알림: 앱 안 알림(팔로우 · 좋아요 · 댓글) 백엔드 · 화면 연동 (#319, 5.16). 일정 · 구매 알림 · 푸시는 남음
 - 모바일 네이티브 앱, 다국어, 해외 지도

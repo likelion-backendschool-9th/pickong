@@ -1,5 +1,7 @@
 package com.pickong.social.application.service;
 
+import com.pickong.social.domain.event.UserFollowedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.error.BusinessException;
 import com.pickong.social.application.port.out.RelationRepository;
@@ -29,6 +31,9 @@ class RelationCommandServiceTest {
     @Mock private UserPersistencePort userPersistencePort;
     @Mock private UserCounterUseCase userCounterUseCase;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
     @InjectMocks
     private RelationCommandService relationCommandService;
 
@@ -48,6 +53,7 @@ class RelationCommandServiceTest {
         verify(relationRepository).saveFollow(1L, 2L);
         verify(userCounterUseCase).incrementFollowingCount(1L);
         verify(userCounterUseCase).incrementFollowerCount(2L);
+        verify(events).publishEvent(new UserFollowedEvent(1L, 2L));
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.pickong.feed.application.service;
 
+import com.pickong.feed.domain.event.CommentCreatedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.application.dto.CommentPage;
@@ -43,6 +45,9 @@ class CommentServiceTest {
     @Mock
     private RelationQueryUseCase relationQueryUseCase;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
     @InjectMocks
     private CommentService commentService;
 
@@ -74,6 +79,7 @@ class CommentServiceTest {
         assertThat(result.getId()).isEqualTo(1L);
         assertThat(result.getContent()).isEqualTo("테스트 댓글");
         verify(commentRepository).save(any(Comment.class));
+        verify(events).publishEvent(new CommentCreatedEvent(1L, 10L, 1L, 1L, null));
     }
 
     @Test
@@ -328,6 +334,7 @@ class CommentServiceTest {
 
         // then
         assertThat(result.getParentId()).isEqualTo(1L);
+        verify(events).publishEvent(new CommentCreatedEvent(3L, 10L, 1L, 2L, 1L));
         assertThat(result.isReply()).isTrue();
     }
 }
