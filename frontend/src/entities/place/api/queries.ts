@@ -150,6 +150,8 @@ export function useDeleteSavedPlaces() {
   return useMutation({ mutationFn: (ids: string[]) => savedPlaceApi.remove(ids), onSuccess: invalidate });
 }
 
+/** 내 장소 만들기: 내 지도에 함께 저장되므로 저장 목록 · 장소 데이터를 다시 받습니다 (#312) */
 export function useCreateCustomPlace() {
-  return useMutation({ mutationFn: placeApi.createCustom });
+  const invalidate = useInvalidateSaved();
+  return useMutation({ mutationFn: placeApi.createCustom, onSuccess: invalidate });
 }

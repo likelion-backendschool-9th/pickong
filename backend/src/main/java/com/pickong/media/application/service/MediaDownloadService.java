@@ -41,7 +41,7 @@ public class MediaDownloadService implements MediaDownloadUseCase {
         this.clock = clock;
     }
 
-    /** 1. 사진 읽기 → 2. 비공개 용도이고 확인이 끝난 사진만 → 3. 그 용도의 버킷 · 유효 시간으로 서명만 계산 (R2를 부르지 않음) */
+    /** 1. 사진 읽기 → 2. 비공개 용도이고 확인이 끝난 사진만 → 3. 그 용도의 버킷 · 유효 시간으로 서명만 계산 (저장소를 부르지 않음) */
     @Override
     @Transactional(readOnly = true)
     public PrivateMediaLink privateDownloadUrl(Long mediaId) {
@@ -55,13 +55,23 @@ public class MediaDownloadService implements MediaDownloadUseCase {
     /** 1. 지금 시각을 30분 단위로 내림 → 2. key마다 그 시각으로 서명. 한 응답의 사진은 모두 같은 서명 시각 */
     @Override
     public Map<String, String> feedPhotoUrls(Collection<String> storageKeys) {
+        return windowSignedUrls(MediaPurpose.FEED, storageKeys);
+    }
+
+    /** 게시물 사진과 같은 버킷 · 같은 서명 방식 (#292) */
+    @Override
+    public Map<String, String> savedPlacePhotoUrls(Collection<String> storageKeys) {
+        return windowSignedUrls(MediaPurpose.SAVED_PLACE, storageKeys);
+    }
+
+    private Map<String, String> windowSignedUrls(MediaPurpose purpose, Collection<String> storageKeys) {
         if (storageKeys.isEmpty()) {
             return Map.of();
         }
         Instant signedAt = windowStart(clock.instant(), FEED_SIGNING_WINDOW);
         Map<String, String> urls = new LinkedHashMap<>();
         for (String key : storageKeys) {
-            urls.computeIfAbsent(key, k -> objectStoragePort.createDownloadUrl(MediaPurpose.FEED, k, signedAt).url());
+            urls.computeIfAbsent(key, k -> objectStoragePort.createDownloadUrl(purpose, k, signedAt).url());
         }
         return urls;
     }

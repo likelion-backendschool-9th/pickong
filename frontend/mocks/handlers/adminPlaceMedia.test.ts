@@ -13,6 +13,12 @@ import { adminPlaceRoutes } from "./adminPlaces.ts";
 import { adminPlaceMediaRoutes, handleAdminPlaceMedia } from "./adminPlaceMedia.ts";
 import { resetAdminPlaceMedia } from "../lib/adminPlaceMedia.ts";
 import { resetAdminPlaces } from "../lib/adminPlaces.ts";
+
+// 브라우저 canvas가 없는 테스트 환경: 압축(prepareImage)은 원본을 그대로 돌려줌 (Mock 서버의 PNG 검사를 그대로 확인)
+vi.mock("@/shared/lib/image", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/shared/lib/image")>()),
+  prepareImage: async (file: Blob) => file,
+}));
 import { createRouter } from "../router.ts";
 
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x11]);

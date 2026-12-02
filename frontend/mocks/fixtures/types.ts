@@ -94,6 +94,8 @@ export interface SavedPlaceRow {
   memo: string;
   savedAt: string;
   source: { type: "POST" | "COLLECTION" | "LINK_IMPORT" | "SEARCH" | "CUSTOM"; refId: string | null; label: string };
+  /** 내가 올린 사진 (#292). 지금은 장소당 1장. mediaId는 mock 업로드(handlers/media.ts)의 사진 id */
+  photo?: { id: string; mediaId: number; url: string; createdAt: string } | null;
 }
 
 export interface CollectionRow {
@@ -172,6 +174,8 @@ export interface ConversationRow {
   type: "DIRECT" | "GROUP";
   /** 그룹 이름 */
   title?: string;
+  /** 그룹 대표 사진 (mock 사진 id, GROUP_IMAGE). 없으면 참여자 얼굴 */
+  imageMediaId?: number;
   /** 참여 중인 사람 (들어온 순) */
   memberIds: string[];
   lastReadAt: Record<string, string>;
@@ -182,7 +186,7 @@ export interface ConversationRow {
 
 /** 그룹 안내 메시지 내용 (사람은 그때의 아이디) */
 export interface SystemEventRow {
-  event: "CREATED" | "INVITED" | "LEFT" | "RENAMED";
+  event: "CREATED" | "INVITED" | "LEFT" | "RENAMED" | "IMAGE_CHANGED" | "IMAGE_REMOVED";
   actor: { id: string; username: string };
   targets: { id: string; username: string }[];
   title: string | null;

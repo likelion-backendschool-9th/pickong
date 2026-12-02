@@ -10,6 +10,7 @@ import {
   formatHours,
   isPublicMapPlace,
   isStackedCluster,
+  placeWithDisplayPhoto,
   savedPinSwatch,
   usePlacesInBounds,
   usePinColors,
@@ -451,7 +452,8 @@ export function MyMapView({
 
       {selectedSaved && (
         <PlaceCard
-          place={selectedSaved.place}
+          // 내가 올린 사진이 있으면 기본 사진 대신 보여 줍니다 (#301)
+          place={placeWithDisplayPhoto(selectedSaved)}
           expanded={expanded}
           onToggle={() => setExpanded((v) => !v)}
           action={<PlaceSaveToggle place={selectedSaved.place} savedId={selectedSaved.id} />}

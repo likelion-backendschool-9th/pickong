@@ -42,12 +42,12 @@ class MediaDownloadServiceTest {
     }
 
     @Test
-    @DisplayName("없는 사진 · 게시물(공개) 사진 · 확인 전 사진은 404 MEDIA_NOT_FOUND")
+    @DisplayName("없는 사진 · 공개 사진(관리자 장소) · 확인 전 사진은 404 MEDIA_NOT_FOUND")
     void rejectsOthers() {
-        long feed = media(MediaStatus.UPLOADED, MediaPurpose.FEED);
+        long place = media(MediaStatus.UPLOADED, MediaPurpose.ADMIN_PLACE_IMAGE);
         long pending = media(MediaStatus.PENDING, MediaPurpose.MESSAGE);
 
-        for (long id : new long[] {999L, feed, pending}) {
+        for (long id : new long[] {999L, place, pending}) {
             assertThatThrownBy(() -> service.privateDownloadUrl(id))
                     .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
         }
@@ -76,5 +76,15 @@ class MediaDownloadServiceTest {
         Instant justBeforeNext = Instant.parse("2026-11-30T10:29:59Z");
         Instant expires = MediaDownloadService.windowStart(justBeforeNext, window).plus(Duration.ofHours(1));
         assertThat(Duration.between(justBeforeNext, expires)).isGreaterThan(Duration.ofMinutes(30));
+    }
+
+    @Test
+    @DisplayName("저장 장소 사진 (#292): 게시물 사진과 같은 30분 단위 서명, 저장 장소 용도로 서명, 같은 key는 한 번만")
+    void savedPlacePhotoUrls() {
+        Map<String, String> urls = service.savedPlacePhotoUrls(List.of("saved-places/a.webp", "saved-places/a.webp"));
+        long tenOClock = Instant.parse("2026-11-30T10:00:00Z").getEpochSecond();
+
+        assertThat(urls).containsOnly(Map.entry("saved-places/a.webp", "https://private.example/saved-places/a.webp?at=" + tenOClock));
+        assertThat(service.savedPlacePhotoUrls(List.of())).isEmpty();
     }
 }

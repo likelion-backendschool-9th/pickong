@@ -63,7 +63,7 @@
 | 상태 | 메서드 | 경로 | 비고 |
 | :---: | --- | --- | --- |
 | ✅ | POST | `/media/presigned` | 201 `{ mediaId, uploadUrl, uploadHeaders }` (#168) |
-| ✅ | POST | `/media/{mediaId}/confirm` | R2 HEAD로 크기 · 형식 확인 → UPLOADED (#168) |
+| ✅ | POST | `/media/{mediaId}/confirm` | 저장소 HEAD로 크기 · 형식 확인 → UPLOADED (#168) |
 | ☐ | DELETE | `/media/{mediaId}` | #172 |
 
 ---
@@ -92,7 +92,7 @@
 컨트롤러 ── FeedUseCase        볼 수 있는 게시물 조회 (공개 범위 검사)
      └──── FeedViewUseCase    화면용 정보 붙이기 (검사 없음)
                 └── FeedViewQueryPort ── query/FeedViewQueryAdapter (SQL)
-                       작성자 users · 사진 media_files.url · 장소 places · 반응 feed_likes · feed_bookmarks
+                       작성자 users · 사진 media_files.storage_key(서명 주소로) · 장소 places · 반응 feed_likes · feed_bookmarks
 ```
 
 - 목록이어도 **종류별로 IN 조회 한 번씩** → 쿼리 수가 게시물 수와 무관
@@ -117,7 +117,7 @@
 
 ```
 [프론트]  사진 선택 → [게시] → 본문 확인(비면 업로드 전에 막음)
-          → 사진마다: canvas 다시 그리기(EXIF 제거 · 압축) → presigned → R2에 PUT → confirm
+          → 사진마다: canvas 다시 그리기(EXIF 제거 · 압축) → presigned → 저장소에 PUT → confirm
           → POST /feeds { content, visibility, photos: [{ mediaFileId, placeId }] }
 [백엔드]  중복 400 → media 확인(소유자 전부 → 상태) → 다른 게시물 사용 409 → 장소 확인(2.4-1) → 저장
 ```
@@ -126,17 +126,19 @@
 | --- | --- |
 | 압축 (#221) | 긴 변 1440px(피드 480px × 3배), WebP 0.8(못 만들면 JPEG 0.82), 1MB 넘으면 품질 0.7 → 0.6 → 크기 0.8배씩 최대 3번, 10MB 넘으면 거절. 재시도 순서는 `encodeWithinTarget` 순수 함수로 테스트 |
 | EXIF | canvas로 다시 그리면 GPS · 기기 정보가 모두 빠짐. 회전(`imageOrientation: from-image`)은 먼저 적용 |
-| Presigned PUT (#168) | 5분, `Content-Type` · `Content-Length` · `If-None-Match: *`가 서명에 들어감 → 같은 주소로 다시 올리면 412 |
+| Presigned PUT (#168) | 5분, `Content-Type` · `Content-Length` · `If-None-Match: *`가 서명에 들어감 → 같은 주소로 다시 올리면 412 (AWS S3 · R2). **Supabase는 이 조건을 무시해 5분 안에는 같은 크기 · 종류로 덮어써짐** (12-01 확인) |
 | 저장소 PUT | 우리 API가 아니라 `http`(쿠키 · CSRF) 대신 `fetch`로 받은 헤더만. `Content-Length`는 브라우저가 채움 |
-| 확인 | R2 HEAD로 실제 크기 · 형식 비교 → 다르면 FAILED |
+| 확인 | 저장소 HEAD로 실제 크기 · 형식 비교 → 다르면 FAILED |
 | 게시물 연결 (#213) | 중복 400 `FEED_PHOTO_DUPLICATED` → `MediaAttachmentUseCase.ensureAttachable`(사진 행을 **id 순서로 잠금**, 없는 · 남의 사진 404, 실패 409, 확인 전 400) → 다른 게시물 사용 409 `FEED_PHOTO_IN_USE`(수정 중인 자기 게시물 사진은 허용) |
 | 소유자 → 상태 순서 | **모든 사진의 소유자를 먼저** 확인한 뒤 상태를 봄. 사진마다 이어서 보면 남의 사진 id가 섞였는지 응답 차이로 드러남 (#213 리뷰) |
 | DB 제약 (V25) | `feed_photos.media_file_id` → `media_files` FK(`RESTRICT`) + UNIQUE (한 사진 = 게시물 하나) |
 | V25 기존 데이터 정리 | 없는 사진 → 작성자 ≠ 사진 주인 → PENDING · FAILED → 남은 중복은 먼저 연결한 것만. **중복 정리를 맨 뒤에** 둬야 정상 연결이 지워지지 않음. 연결 행만 지우고 사진 기록은 남김 (`FeedPhotosMediaFkMigrationTest`) |
 | 작성 실패 후 재시도 (#221) | `MEDIA_*` · `FEED_PHOTO_*`면 올린 사진을 버리고 새로 올림. `FEED_PHOTO_IN_USE`는 "이미 게시됐을 수 있어요" 안내 |
-| 버킷 | **피드 · DM 따로, 둘 다 비공개로 전환 예정** (11-29). 피드 사진은 게시물 응답을 만들 때 1시간 서명 GET 주소(시간 단위로 맞춰 캐시, `next/image` 최적화 끔, #231). DM은 고정 주소 + 302(#230). 전환 전까지는 공개(r2.dev, 무작위 UUID 이름 → 추측 불가, 주소가 새면 열림) |
-| R2 권한 · CORS | 앱 키는 **객체 읽기 · 쓰기만** (버킷 설정 변경 403, 의도된 최소 권한). CORS는 대시보드에서 `localhost:3000` · `PUT, GET` · `content-type, if-none-match` 허용 (운영 도메인은 #174) |
-| 화면 표시 | `next/image`는 `MEDIA_PUBLIC_HOST`(R2 공개 주소 호스트) **하나만** 허용. `*.r2.dev`처럼 넓히면 남의 버킷 사진까지 변환해 줌 |
+| 저장소 | **Supabase Storage (S3 호환 API)**, 나중에 AWS S3로 이전(설정값만 바꿈). 버킷 `public-images`(공개, 관리자 장소 사진) · `feed-images`(비공개, 게시물) · `dm-images`(비공개, 채팅) (12-01) |
+| 게시물 사진 보기 | 게시물 응답의 `photos[].url`은 1시간 서명 GET 주소(30분 단위로 맞춰 캐시, `next/image` 최적화 끔, #231). 오래 남는 곳(채팅 게시물 카드 · 링크 미리보기)은 고정 주소 `GET /feeds/{id}/cover` → 302. DM 사진은 고정 주소 + 302(#230) |
+| 키 · CORS | S3 Access Key는 모든 버킷 · RLS를 건너뛰는 서버 전용 키(백엔드 `.env`만). CORS는 Supabase가 모든 출처를 허용해 따로 설정하지 않음 |
+| 크기 | 세 버킷 모두 최대 1MB(1,048,576바이트, 12-02 확인). 넘으면 PUT 413. 프론트 압축 목표(`TARGET_BYTES` 1MB)와 같음. 끝까지 줄여도 1MB를 넘는 사진은 413으로 실패함 |
+| 화면 표시 | `next/image`는 `MEDIA_PUBLIC_HOST`(공개 버킷 호스트)의 공개 사진 경로만 허용. 서명 주소는 `X-Amz-Signature` 쿼리로 알아보고 최적화를 건너뜀 |
 
 ### 2.4-1 사진별 장소 (#214)
 
@@ -156,11 +158,29 @@
 - 사진 없이 본문만 올리기 · 게시물 장소는 후속 (#233). `feed_places`를 그대로 둬서 바로 붙일 수 있음
 - 프론트는 아직 사진별 장소를 보내지 않음(장소 검색이 mock). 백엔드 장소 검색 연결 뒤 같이 바꿈
 
+### 2.4-2 사진 · 텍스트 항목 (#308)
+
+```
+요청      content: "게시물 본문", splitContent: true,
+          items: [{ type: PHOTO, mediaFileId: 101, placeId: "카페", caption: "라떼" },
+                  { type: NOTE, placeId: "식당", text: "웨이팅 2시간" },
+                  { type: PHOTO, mediaFileId: 102, placeId: "카페", caption: "디저트" }]
+저장      feed_photos  sort_order 0 · 2, caption       (V49)
+          feed_notes   sort_order 1, content            (V49)
+          feed_places  카페 · 식당 (항목 장소를 중복 없이)
+응답      items: [PHOTO, NOTE, PHOTO] (sort_order 순서), splitContent, photos[].caption
+```
+
+- 장소는 항목마다 붙이는 속성. 장소가 같아도 항목을 묶지 않음 (같은 장소 사진마다 본문이 다를 수 있음)
+- 사진 10장 · 텍스트 10개 따로 셈. 텍스트 글 필수. 한마디 · 텍스트 500자
+- 본문 나누기 끔 → 게시물 본문 필수, 한마디 거절 / 켬 → 게시물 본문 · 한마디 선택, 글이 하나도 없으면 400
+- 같은 본문 · 장소를 여러 사진에 쓰는 불편은 프론트의 '이전 한마디 · 장소 가져오기'(글자만 복사)로 해결
+
 ### 2.5 삭제 정책
 
 - **본인 삭제 = 하드 삭제.** 댓글 · 반응 · 사진 연결 · 장소 연결은 V4의 `ON DELETE CASCADE`. 신고는 접수 때 스냅샷으로 남음 (#185)
 - **탈퇴 회원 게시물** = 30일 유예 중 숨김, 익명화 때 `deleted_at` 소프트 삭제 (#103)
-- 하드 삭제 · 수정으로 연결이 끊긴 사진의 R2 파일 정리는 #171 (신고된 사진은 제외)
+- 하드 삭제 · 수정으로 연결이 끊긴 사진의 저장소 파일 정리는 #171 (신고된 사진은 제외)
 
 ### 2.5-1 화면 숫자 (#229)
 
@@ -201,12 +221,12 @@
 | :---: | --- | --- | --- |
 | 🔄 | #214 | **사진별 장소**: 장소 확인(404), `feed_photos.place_id` · `feed_places` FK(V38), 응답 사진별 장소 | 장소를 붙여도 저장이 안 됐음. GPS · 위치 버튼의 선행 |
 | 1 | (프론트) | 작성 화면이 사진별 장소 공개 id를 `photos`로 보내기, "장소 저장은 준비 중" 안내 제거 | 백엔드 장소 검색 연결(#148) 필요 |
-| 🔄 | #231 | 게시물 응답 사진은 1시간 서명 주소 (PR). **버킷을 끄기 전 남은 일:** `FEED`를 비공개로 바꾸는 스위치, 채팅 게시물 카드 사진 서명(팀원), 관리자 장소 사진을 다른 공개 버킷으로 | 공개 → 비공개 전환 뒤에도 예전 주소가 열림 |
+| ✅ | #231 | 게시물 응답 사진은 1시간 서명 주소. Supabase 전환과 함께 `FEED` 비공개, 채팅 게시물 카드는 `/feeds/{id}/cover`(302), 관리자 장소 사진은 `public-images`로 | 공개 → 비공개 전환 뒤에도 예전 주소가 열림 |
 | 3 | #200 | 게시물 경로 · 응답 id를 `public_id`(UUID)로 | 숫자 id 노출 · 순서 추측 |
 | 4 | #233 | 후속 모음: 본문만 올리기 · 숨김 댓글 표시 · HEIC (댓글 페이지네이션 · 나만 보기 글 수는 완료) | 다듬기 |
 | 5 | (새 이슈) | 위치 버튼(현재 위치 → 주소) · 사진 EXIF GPS 장소 추천 | 좌표 → 주소 변환 API 결정 필요. 정해지면 #122도 풀림 |
 | 6 | #179 3단계 | 저장 장소 출처 차단 조건, 프로필 차단 표시, 차단 프론트 | 차단 마무리 |
-| 7 | #171 · #172 · #182 · #174 | 사진 정리 스케줄러 · 삭제 API · 서버 이미지 처리 · 운영 R2 | #231 뒤 |
+| 7 | #171 · #172 · #182 · #174 | 사진 정리 스케줄러 · 삭제 API · 서버 이미지 처리 · 운영 저장소 설정 | #231 뒤 |
 | ⏸ | #122 | 추천 탭 지역 필터 | 핀 · GPS 장소는 좌표만 있음 → 좌표 → 지역 변환이 먼저 (5장) |
 
 ---
@@ -230,6 +250,7 @@
 | 11-30 | 사진별 장소: `photos: [{ mediaFileId, placeId }]`, 연결할 수 없는 장소는 모두 404, 내 비공개 장소는 허용, 본문만 올리기는 후속 | 사진과 장소가 한 쌍이라 순서가 어긋나지 않음, 존재 숨김 (#214) |
 | 11-30 | 차단은 양방향, 다시 차단하면 409, 차단 상대 댓글은 답글까지 숨김 | 인스타그램과 같은 방식 (#235 · #237) |
 | 11-30 | 팔로우 · 차단은 두 회원 쌍 잠금(`pg_advisory_xact_lock`) | 동시 요청에서 차단과 팔로우가 함께 남는 것을 재현 · 확인 (#235) |
+| 12-01 | **저장소를 Supabase Storage로 시작하고 나중에 AWS S3로 이전.** 버킷은 공개(`public-images`) · 게시물(`feed-images`) · 채팅(`dm-images`) 세 개, 게시물 · 채팅은 비공개 | R2 대신 Supabase를 먼저 씀. S3 호환 API라 이전은 설정값만 바꿈 |
 | 11-29 | **R2 버킷은 피드 · DM 따로, 둘 다 비공개.** DM은 #230, 피드는 사진을 1시간 서명 주소로(#231) | 공개 버킷은 팔로워 공개 · 비공개 사진이 주소만으로 보이고, 공개 → 비공개 전환 뒤에도 예전 주소가 열림. 서명은 서버 계산만이라 0원, 다시 받는 읽기 요청도 무료 한도 안 |
 
 ---

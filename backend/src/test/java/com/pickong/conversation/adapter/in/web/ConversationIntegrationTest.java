@@ -425,6 +425,34 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("공유한 사진 · 장소 모아 보기: attachment=IMAGE · PLACE로 그 첨부 메시지만, 장소는 보여 줄 수 있는 것만, 커서로 이어 봄")
+    void attachmentFilter() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long conversation = Long.parseLong(id);
+        insertMessage(conversation, jimin, "글");
+        long firstPhoto = insertImageMessage(conversation, jimin, insertMedia(jimin));
+        long publicPlace = insertPlaceMessage(conversation, me, null, insertPlace("PUBLIC"));
+        insertPlaceMessage(conversation, jimin, null, insertPlace("PRIVATE"));
+        long secondPhoto = insertImageMessage(conversation, me, insertMedia(me));
+
+        messages(me, id, "attachment=IMAGE")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].id", contains(String.valueOf(firstPhoto), String.valueOf(secondPhoto))))
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
+        messages(me, id, "attachment=image&size=1")
+                .andExpect(jsonPath("$.items[*].id", contains(String.valueOf(secondPhoto))))
+                .andExpect(jsonPath("$.nextCursor").value(String.valueOf(secondPhoto)));
+        messages(me, id, "attachment=IMAGE&size=1&cursor=" + secondPhoto)
+                .andExpect(jsonPath("$.items[*].id", contains(String.valueOf(firstPhoto))));
+        // 비공개 장소는 카드를 보여 줄 수 없어 빠짐
+        messages(me, id, "attachment=PLACE")
+                .andExpect(jsonPath("$.items[*].id", contains(String.valueOf(publicPlace))));
+
+        messages(me, id, "attachment=POST").andExpect(status().isBadRequest());
+        messages(me, id, "attachment=IMAGE&after=1").andExpect(status().isBadRequest());
+    }
+
+    @Test
     @DisplayName("장소 메시지: 내역 · 마지막 메시지에 지금 장소 정보의 카드. 지우면(soft delete) · 비공개로 바뀌면 place null")
     void placeMessage() throws Exception {
         String id = openId(me, jiminName, 201);
@@ -542,6 +570,29 @@ class ConversationIntegrationTest {
         insertPostMessage(Long.parseLong(id), jimin, null, feed);
 
         messages(me, id, "").andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("가".repeat(100)));
+    }
+
+    @Test
+    @DisplayName("게시물 본문이 없으면(본문 나누기, #308) excerpt는 항목 순서상 첫 한마디 · 텍스트 글, 둘 다 없으면 빈 문자열")
+    void postExcerptFallsBackToItems() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long feed = insertFeed(jimin, "PUBLIC", null);
+        long media = jdbc.queryForObject("INSERT INTO media_files (user_id, status, storage_key) VALUES (?, 'UPLOADED', ?) RETURNING id",
+                Long.class, jimin, "feeds/" + java.util.UUID.randomUUID() + ".jpg");
+        // 0번 사진은 본문 없음 → 1번 텍스트 글이 먼저 → 2번 한마디
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feed, media);
+        jdbc.update("INSERT INTO feed_notes (feed_id, sort_order, content) VALUES (?, 1, '텍스트 첫 줄\n둘째 줄')", feed);
+        long media2 = jdbc.queryForObject("INSERT INTO media_files (user_id, status, storage_key) VALUES (?, 'UPLOADED', ?) RETURNING id",
+                Long.class, jimin, "feeds/" + java.util.UUID.randomUUID() + ".jpg");
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, caption) VALUES (?, ?, 2, '한마디')", feed, media2);
+        insertPostMessage(Long.parseLong(id), jimin, null, feed);
+        messages(me, id, "").andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("텍스트 첫 줄"));
+
+        long empty = insertFeed(jimin, "PUBLIC", null);
+        insertPostMessage(Long.parseLong(id), jimin, null, empty);
+        // 메시지는 오래된 것부터: 첫 메시지 = 텍스트 글, 둘째 메시지 = 글이 없는 게시물
+        messages(me, id, "").andExpect(jsonPath("$.items[*].attachment.post.excerpt",
+                org.hamcrest.Matchers.containsInAnyOrder("텍스트 첫 줄", "")));
     }
 
     @Test

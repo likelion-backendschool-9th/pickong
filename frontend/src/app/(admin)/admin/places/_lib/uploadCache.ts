@@ -8,6 +8,8 @@ export interface ConfirmedAdminPlaceImage {
 export interface AdminPlaceUploadEntry {
   file: File;
   subject: string;
+  /** 실제로 올린 압축본 (prepareImage). 다시 시도할 때 같은 파일로 확인 · 전송함 */
+  upload?: Blob;
   mediaId: string;
   confirmed?: ConfirmedAdminPlaceImage;
 }

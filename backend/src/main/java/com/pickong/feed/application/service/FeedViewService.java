@@ -3,8 +3,10 @@ package com.pickong.feed.application.service;
 import com.pickong.feed.application.dto.FeedAuthor;
 import com.pickong.feed.application.dto.FeedPhotoRef;
 import com.pickong.feed.application.dto.FeedView;
+import com.pickong.feed.application.dto.FeedViewNote;
 import com.pickong.feed.application.dto.FeedViewPhoto;
 import com.pickong.feed.application.dto.FeedViewPlace;
+import com.pickong.feed.application.port.in.FeedCoverUseCase;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
 import com.pickong.feed.application.port.out.FeedViewQueryPort;
 import com.pickong.feed.domain.model.Feed;
@@ -12,12 +14,13 @@ import com.pickong.media.application.port.in.MediaDownloadUseCase;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class FeedViewService implements FeedViewUseCase {
+public class FeedViewService implements FeedViewUseCase, FeedCoverUseCase {
 
     private final FeedViewQueryPort feedViewQueryPort;
     // 게시물 사진을 1시간 서명 주소로 바꿈 (feed → media, blueprint 6.2, #231)
@@ -39,6 +42,7 @@ public class FeedViewService implements FeedViewUseCase {
         List<Long> authorIds = feeds.stream().map(Feed::getUserId).distinct().toList();
         Map<Long, FeedAuthor> authors = feedViewQueryPort.findAuthors(authorIds);
         Map<Long, List<FeedViewPhoto>> photos = signPhotos(feedViewQueryPort.findPhotos(feedIds, viewerId));
+        Map<Long, List<FeedViewNote>> notes = feedViewQueryPort.findNotes(feedIds, viewerId);
         Map<Long, List<FeedViewPlace>> places = feedViewQueryPort.findPlaces(feedIds, viewerId);
         Map<Long, Long> commentCounts = feedViewQueryPort.findCommentCounts(feedIds);
         // 비로그인이면 좋아요 · 북마크 조회 없이 전부 false
@@ -50,11 +54,25 @@ public class FeedViewService implements FeedViewUseCase {
                         feed,
                         authors.getOrDefault(feed.getUserId(), FeedAuthor.unknown()),
                         photos.getOrDefault(feed.getId(), List.of()),
+                        notes.getOrDefault(feed.getId(), List.of()),
                         places.getOrDefault(feed.getId(), List.of()),
                         commentCounts.getOrDefault(feed.getId(), 0L),
                         liked.contains(feed.getId()),
                         bookmarked.contains(feed.getId())))
                 .toList();
+    }
+
+    /** 1. 확인이 끝난 사진을 순서대로 읽음(게시물 응답과 같은 쿼리) → 2. 첫 사진만 서명 */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> coverPhotoUrl(Feed feed) {
+        List<FeedPhotoRef> photos = feedViewQueryPort.findPhotos(List.of(feed.getId()), null)
+                .getOrDefault(feed.getId(), List.of());
+        if (photos.isEmpty()) {
+            return Optional.empty();
+        }
+        String key = photos.getFirst().storageKey();
+        return Optional.ofNullable(mediaDownloadUseCase.feedPhotoUrls(List.of(key)).get(key));
     }
 
     /**
@@ -68,7 +86,7 @@ public class FeedViewService implements FeedViewUseCase {
         Map<String, String> urls = mediaDownloadUseCase.feedPhotoUrls(keys);
         Map<Long, List<FeedViewPhoto>> photos = new LinkedHashMap<>();
         refs.forEach((feedId, list) -> photos.put(feedId, list.stream()
-                .map(ref -> new FeedViewPhoto(urls.get(ref.storageKey()), ref.placePublicId()))
+                .map(ref -> new FeedViewPhoto(urls.get(ref.storageKey()), ref.placePublicId(), ref.sortOrder(), ref.caption()))
                 .toList()));
         return photos;
     }

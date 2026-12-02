@@ -37,6 +37,10 @@ public class ConversationJpaEntity {
     @Column(name = "title", length = 50)
     private String title;
 
+    /** 그룹 대표 사진 (media_files.id, 용도 GROUP_IMAGE). 없으면 NULL, DIRECT는 항상 NULL (V45) */
+    @Column(name = "image_media_id")
+    private Long imageMediaId;
+
     /** 1:1 대화방 중복 방지 키 "작은 id:큰 id". GROUP은 NULL. */
     @Column(name = "direct_key", length = 41)
     private String directKey;
@@ -55,6 +59,7 @@ public class ConversationJpaEntity {
         ConversationJpaEntity entity = new ConversationJpaEntity();
         entity.type = ConversationType.GROUP.name();
         entity.title = group.getTitle();
+        entity.imageMediaId = group.getImageMediaId();
         entity.createdBy = group.getCreatedBy();
         entity.createdAt = group.getCreatedAt();
         entity.updatedAt = group.getUpdatedAt();
@@ -66,6 +71,7 @@ public class ConversationJpaEntity {
                 .id(id)
                 .type(ConversationType.valueOf(type))
                 .title(title)
+                .imageMediaId(imageMediaId)
                 .directKey(directKey)
                 .createdBy(createdBy)
                 .createdAt(createdAt)

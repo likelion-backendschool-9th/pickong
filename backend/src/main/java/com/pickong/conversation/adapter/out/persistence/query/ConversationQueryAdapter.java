@@ -105,21 +105,27 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
 
     /**
      * 게시물 카드 컬럼 (별칭 f_). 작성자(%2$s)는 게시물을 볼 수 없어도 보여 주지만 차단 사이면 뺍니다(Java에서).
-     * 첫 사진 · 첫 줄은 볼 수 있을 때만(%3$s.readable). 첫 사진은 게시물 화면과 같이 확인이 끝난 공개 사진 중 순서가 가장 앞선 것,
+     * 첫 사진 · 첫 줄은 볼 수 있을 때만(%3$s.readable). 첫 사진은 게시물 화면과 같이 확인이 끝난 사진이 있는지만 보고,
+     * 주소는 게시물 대표 사진 주소(/feeds/{id}/cover, 302 → 서명 주소)를 씀. 게시물 사진은 비공개 저장소라 공개 주소가 없음(#231)
      * 첫 줄은 화면에 한 줄만 보여 주므로 본문의 첫 줄을 100자까지만 (본문 전체를 메시지마다 싣지 않음)
      */
     private static final String POST_COLUMNS = """
             %1$s.id AS f_id, %1$s.public_id::text AS f_public_id, %2$s.public_id AS fa_public_id, %2$s.username AS fa_username, %2$s.display_name AS fa_name,
                    %2$s.profile_image_url AS fa_image, %3$s.readable AS f_readable, %3$s.blocked AS f_blocked,
-                   CASE WHEN %3$s.readable THEN LEFT(split_part(COALESCE(%1$s.content, ''), chr(10), 1), 100) END AS f_excerpt,
-                   CASE WHEN %3$s.readable THEN (SELECT mf.url FROM feed_photos fp JOIN media_files mf ON mf.id = fp.media_file_id
+                   CASE WHEN %3$s.readable THEN LEFT(split_part(COALESCE(%1$s.content,
+                       -- 본문 나누기로 게시물 본문을 비웠으면 항목 순서상 첫 한마디 · 텍스트 글 (#308)
+                       (SELECT t.body FROM (SELECT fph.sort_order, fph.caption AS body FROM feed_photos fph
+                                             WHERE fph.feed_id = %1$s.id AND btrim(fph.caption) <> ''
+                                            UNION ALL
+                                            SELECT fn.sort_order, fn.content FROM feed_notes fn WHERE fn.feed_id = %1$s.id) t
+                         ORDER BY t.sort_order LIMIT 1), ''), chr(10), 1), 100) END AS f_excerpt,
+                   %3$s.readable AND EXISTS (SELECT 1 FROM feed_photos fp JOIN media_files mf ON mf.id = fp.media_file_id
                                          WHERE fp.feed_id = %1$s.id AND mf.status IN ('UPLOADED', 'PROCESSED')
-                                           AND mf.url IS NOT NULL
-                                         ORDER BY fp.sort_order, fp.id LIMIT 1) END AS f_image""";
+                                           AND mf.storage_key IS NOT NULL) AS f_has_photo""";
 
     /** 참여 중인 대화방 + 마지막 메시지 + 안 읽은 수. 참여자는 따로 읽어 붙입니다. 뒤에 조건과 정렬을 붙여 씁니다. */
     private static final String SELECT_SUMMARY = """
-            SELECT c.id, c.type, c.title, c.created_at AS conversation_created_at, me.joined_at, me.muted,
+            SELECT c.id, c.type, c.title, c.image_media_id, c.created_at AS conversation_created_at, me.joined_at, me.muted,
                    lm.id AS m_id, lm.sender_id AS m_sender_id, lm.type AS m_type, lm.content AS m_content,
                    CAST(lm.system_payload AS TEXT) AS m_system, lm.created_at AS m_created_at,
                    lm.attachment_type AS m_attachment,
@@ -242,6 +248,19 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                 + (beforeId == null ? "" : " AND m.id < :beforeId") + " ORDER BY m.id DESC LIMIT :limit";
         MapSqlParameterSource params = messageParams(conversationId, visibleFrom, limit).addValue("beforeId", beforeId)
                 .addValue("viewerId", viewerId);
+        return jdbc.query(sql, params, (rs, n) -> message(rs, rs.getLong("conversation_id"), viewerId));
+    }
+
+    @Override
+    public List<MessageResult> findAttachmentMessagesBefore(long viewerId, long conversationId, OffsetDateTime visibleFrom,
+                                                            AttachmentType attachment, Long beforeId, int limit) {
+        // 장소는 카드를 보여 줄 수 있는 것만 (mp는 SHAREABLE 조건으로 붙어 지웠거나 비공개면 NULL)
+        String only = attachment == AttachmentType.PLACE ? " AND m.attachment_type = 'PLACE' AND mp.id IS NOT NULL"
+                : " AND m.attachment_type = :attachment";
+        String sql = SELECT_MESSAGES + messageFilter(visibleFrom) + only
+                + (beforeId == null ? "" : " AND m.id < :beforeId") + " ORDER BY m.id DESC LIMIT :limit";
+        MapSqlParameterSource params = messageParams(conversationId, visibleFrom, limit).addValue("beforeId", beforeId)
+                .addValue("viewerId", viewerId).addValue("attachment", attachment.name());
         return jdbc.query(sql, params, (rs, n) -> message(rs, rs.getLong("conversation_id"), viewerId));
     }
 
@@ -371,7 +390,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
             // 1:1은 나간 상대도 partner로 계속 보이므로 넣습니다. 읽지 않고 나갔다면 내 메시지의 "1"이 그대로 남습니다.
             List<ReadPosition> readPositions = all.stream().filter(m -> !group || m.active())
                     .map(m -> new ReadPosition(m.user().publicId(), m.lastReadMessageId())).toList();
-            return new ConversationSummaryResult(row.id(), row.type(), row.title(), partner, groupMembers, memberCount,
+            return new ConversationSummaryResult(row.id(), row.type(), row.title(), row.imageMediaId(), partner, groupMembers,
+                    memberCount,
                     row.lastMessage(), row.unreadCount(), readPositions, row.muted(), blockedByMe, row.createdAt(),
                     row.updatedAt());
         }).toList();
@@ -381,7 +401,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
         long id = rs.getLong("id");
         MessageResult last = rs.getObject("m_id") == null ? null : message(rs, id, viewerId);
         OffsetDateTime updatedAt = last != null ? last.createdAt() : rs.getObject("joined_at", OffsetDateTime.class);
-        return new Row(id, ConversationType.valueOf(rs.getString("type")), rs.getString("title"), last,
+        return new Row(id, ConversationType.valueOf(rs.getString("type")), rs.getString("title"),
+                rs.getObject("image_media_id", Long.class), last,
                 rs.getLong("unread_count"), rs.getBoolean("muted"),
                 rs.getObject("conversation_created_at", OffsetDateTime.class), updatedAt);
     }
@@ -418,7 +439,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
         ConversationPartner author = new ConversationPartner(rs.getObject("fa_public_id", UUID.class),
                 rs.getString("fa_username"), rs.getString("fa_name"), rs.getString("fa_image"));
         SharedPost.Preview preview = rs.getBoolean("f_readable")
-                ? new SharedPost.Preview(rs.getString("f_image"), rs.getString("f_excerpt"))
+                ? new SharedPost.Preview(rs.getBoolean("f_has_photo") ? SharedPost.coverPath(rs.getString("f_public_id")) : null,
+                        rs.getString("f_excerpt"))
                 : null;
         return new SharedPost(feedId, rs.getString("f_public_id"), author, preview);
     }
@@ -434,7 +456,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
                 rs.getString("p_visibility"), rs.getString("p_description"), rs.getString("p_image"));
     }
 
-    private record Row(long id, ConversationType type, String title, MessageResult lastMessage, long unreadCount,
+    private record Row(long id, ConversationType type, String title, Long imageMediaId, MessageResult lastMessage,
+                       long unreadCount,
                        boolean muted, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
     }
 

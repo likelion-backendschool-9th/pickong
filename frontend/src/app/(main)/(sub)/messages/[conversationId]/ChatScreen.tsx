@@ -29,6 +29,7 @@ import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Avatar, ErrorState, Photo, Skeleton, Thumb } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
+import { ConversationMenu } from "../_components/ConversationMenu";
 
 /** 채팅 사진 업로드 (비공개 저장소). 엔티티끼리는 API 함수를 부르지 않아 대화 엔티티에 여기서 넘깁니다 (frontend 5장 ※2) */
 const uploadChatPhoto = (file: Blob) => uploadPhoto(file, "MESSAGE").then((photo) => photo.mediaId);
@@ -62,12 +63,12 @@ export function ChatScreen({ id }: { id: string }) {
         backHref={routes.messages()}
         title={
           isGroup && conversation ? (
-            // 그룹: 이름 · 인원을 누르면 채팅방 설정(이름 변경 · 초대 · 알림 · 나가기)
-            <Link href={routes.groupChat(conversation.id)} className="inline-flex min-w-0 items-center gap-2">
+            // 그룹: 이름 · 인원만 보여 줌. 편집 · 초대 · 알림 · 나가기는 오른쪽 ⋯ 메뉴
+            <span className="inline-flex min-w-0 items-center gap-2">
               <ConversationAvatar conversation={conversation} size={28} />
               <span className="truncate">{conversation.title}</span>
               <span className="shrink-0 text-[13px] font-normal text-ink-faint tabular-nums">{conversation.memberCount}</span>
-            </Link>
+            </span>
           ) : partner ? (
             <Link href={routes.user(partner.username)} className="inline-flex items-center gap-2">
               <Avatar src={partner.profileImageUrl} name={partner.username} size={28} />
@@ -77,6 +78,7 @@ export function ChatScreen({ id }: { id: string }) {
             "메시지"
           )
         }
+        right={conversation ? <ConversationMenu conversation={conversation} /> : undefined}
         className="border-b border-line"
       />
 
@@ -184,7 +186,16 @@ function MessageItem({
 }) {
   return (
     <li className={cn("flex items-end gap-1.5", m.isMine ? "flex-row-reverse" : "flex-row", m.status === "sending" && "opacity-60")}>
-      {!m.isMine && <span className="w-7 shrink-0">{avatar && <Avatar src={avatar.profileImageUrl} name={avatar.username} size={28} />}</span>}
+      {!m.isMine && (
+        <span className="w-7 shrink-0">
+          {/* 상대 사진을 누르면 그 회원의 프로필로 */}
+          {avatar && (
+            <Link href={routes.user(avatar.username)} aria-label={`${avatar.username} 프로필`} className="block rounded-full">
+              <Avatar src={avatar.profileImageUrl} name={avatar.username} size={28} />
+            </Link>
+          )}
+        </span>
+      )}
       <div className={cn("flex max-w-[75%] flex-col gap-1", m.isMine ? "items-end" : "items-start")}>
         {senderName && <span className="px-1 text-[12px] text-ink-sub">{senderName}</span>}
         {m.attachment && <AttachmentCard attachment={m.attachment} />}

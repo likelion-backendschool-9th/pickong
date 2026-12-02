@@ -12,13 +12,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class SavedPlaceQueryService implements SavedPlaceQueryUseCase {
 
     private final SavedPlaceQueryPort savedPlaces;
+    private final SavedPlacePhotoUrls photoUrls;
 
-    public SavedPlaceQueryService(SavedPlaceQueryPort savedPlaces) {
+    public SavedPlaceQueryService(SavedPlaceQueryPort savedPlaces, SavedPlacePhotoUrls photoUrls) {
         this.savedPlaces = savedPlaces;
+        this.photoUrls = photoUrls;
     }
 
     @Override
     public List<SavedPlaceResult> myList(long userId) {
-        return savedPlaces.findByUserId(userId);
+        return photoUrls.sign(savedPlaces.findByUserId(userId));
     }
 }

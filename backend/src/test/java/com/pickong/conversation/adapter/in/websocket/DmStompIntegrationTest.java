@@ -27,7 +27,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
@@ -87,15 +86,7 @@ class DmStompIntegrationTest {
     void tearDown() {
         sessions.forEach(s -> {
             if (s.isConnected()) {
-                try {
-                    s.disconnect();
-                } catch (MessageDeliveryException ex) {
-                    // The server can close the socket between isConnected() and the DISCONNECT send.
-                    if (!(ex.getCause() instanceof IllegalStateException closed)
-                            || !isClosedSocket(closed.getMessage())) {
-                        throw ex;
-                    }
-                }
+                s.disconnect();
             }
         });
         client.stop();
@@ -110,12 +101,6 @@ class DmStompIntegrationTest {
             jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         });
-    }
-
-    private static boolean isClosedSocket(String message) {
-        return message != null && (message.equals("Message will not be sent because the WebSocket session has been closed")
-                || (message.startsWith("The WebSocket session [")
-                && message.endsWith("has been closed and no method (apart from close()) may be called on a closed session")));
     }
 
     @Test
@@ -310,8 +295,7 @@ class DmStompIntegrationTest {
         String authorName = randomUsername();
         long author = insertUser(authorName);
         long feed = insertFeed(author, "FOLLOWERS", "팔로워에게만\n둘째 줄");
-        String photoUrl = "https://pub.example/feeds/" + UUID.randomUUID() + ".jpg";
-        insertFeedPhoto(feed, author, photoUrl);
+        insertFeedPhoto(feed, author);
         jdbc.update("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", a, author);
         Client me = connect(a);
         Client partner = connect(b);
@@ -328,8 +312,9 @@ class DmStompIntegrationTest {
         assertThat(author(mine)).containsEntry("username", authorName);
         @SuppressWarnings("unchecked")
         Map<String, Object> post = (Map<String, Object>) mine.get("post");
-        // 카드 id는 게시물 공개 id (#200)
-        assertThat(post).containsEntry("id", FeedTestIds.publicId(jdbc, feed)).containsEntry("imageUrl", photoUrl)
+        // 카드 id는 게시물 공개 id (#200). 사진은 비공개 저장소라 대표 사진 주소(302 → 서명 주소, #231)
+        String publicId = FeedTestIds.publicId(jdbc, feed);
+        assertThat(post).containsEntry("id", publicId).containsEntry("imageUrl", "/api/v1/feeds/" + publicId + "/cover")
                 .containsEntry("excerpt", "팔로워에게만");
         assertThat(jdbc.queryForObject("SELECT attachment_feed_id FROM messages WHERE id = ?", Long.class,
                 Long.parseLong((String) data.get("id")))).isEqualTo(feed);
@@ -616,11 +601,11 @@ class DmStompIntegrationTest {
     }
 
     /** 게시물 사진 (확인이 끝난 공개 사진) */
-    private void insertFeedPhoto(long feedId, long authorId, String url) {
+    private void insertFeedPhoto(long feedId, long authorId) {
         long media = jdbc.queryForObject("""
-                INSERT INTO media_files (user_id, status, purpose, storage_key, url, mime_type, size_bytes)
-                VALUES (?, 'UPLOADED', 'FEED', ?, ?, 'image/jpeg', 1024) RETURNING id
-                """, Long.class, authorId, "feeds/" + UUID.randomUUID() + ".jpg", url);
+                INSERT INTO media_files (user_id, status, purpose, storage_key, mime_type, size_bytes)
+                VALUES (?, 'UPLOADED', 'FEED', ?, 'image/jpeg', 1024) RETURNING id
+                """, Long.class, authorId, "feeds/" + UUID.randomUUID() + ".jpg");
         jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feedId, media);
     }
 

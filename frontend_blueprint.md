@@ -781,7 +781,9 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 개발 시 mock 서버(localhost:4000)를 띄우고, rewrites 대상과 `API_INTERNAL_URL`을 mock 서버로 지정합니다.
 - `BACKEND_URL`을 설정하면 기존 실제 API와 관리자 인증·장소 CRUD·사진 발급·확인을 Spring Boot로 보냅니다. `API_BASE_URL`이 Mock을 가리키면 구형 `mock-media` 경로와 장소 제보는 계속 Mock으로 전달됩니다. 백엔드 오류는 그대로 표시합니다.
 - 기본 모드에서는 관리자 발급·확인·장소 API와 바이너리 PUT, 기존 이미지 GET을 Next rewrites가 Mock으로 전달합니다. Spring에서 발급한 외부 PUT은 브라우저가 저장소로 직접 보냅니다. Next 개발 요청 로그에서 관리자 미디어 PUT 경로만 제외합니다.
-- 기본 회원 지도는 Mock입니다. `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 설정하면 `src/proxy.ts`가 지도 GET, UUID 상세 GET, 기존 `/saved-places`를 실제 API에 연결합니다. `GET /places`만 선택해 같은 경로의 장소 POST와 검색은 기존 라우팅을 따릅니다. 화면과 요청 URL은 동일합니다.
+- 기본 회원 지도는 Mock입니다. `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 설정하면 `src/proxy.ts`가 지도 GET, UUID 상세 GET을 실제 API에 연결합니다. 검색은 기존 라우팅을 따릅니다. 화면과 요청 URL은 동일합니다.
+- 내 장소 만들기(`POST /places`, #312)는 `GET /places`와 경로가 같아 rewrites로 고를 수 없어서 `src/proxy.ts`가 메서드로 골라 **`BACKEND_URL`만 설정하면** 실제 API로 보냅니다(내 지도 저장 `/saved-places`와 짝). 이때 장소 상세(`GET /places/{UUID}`)는 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 만든 장소의 상세는 Mock에서 404입니다. 같은 이유로 ① 설정 > 직접 등록한 장소(`GET /me/places`, 수정 `PATCH` · 삭제 `DELETE /places/{id}`)는 백엔드에 아직 없어 Mock이라 백엔드에서 만든 장소가 목록에 나오지 않고 ② 링크 가져오기(`/import`, Mock)의 위치 바로잡기로 만든 장소는 백엔드 UUID라 이어지는 Mock 저장 · 조회가 404입니다. 내 지도 목록(`/saved-places`)에는 나옵니다.
+- 저장 장소(`/saved-places`)와 저장 장소 사진(`/saved-places/{id}/photos/**`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#301, `MEMBER_MAP_BACKEND`와 관계없음). 이때 지도 · 검색이 Mock이면 Mock 장소 id를 저장하게 되어 백엔드가 400 · 404로 거절하므로, 실제 장소로 확인할 때는 `MEMBER_MAP_BACKEND=1`을 함께 설정합니다(`.env.local.example`).
 - `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
 - 같은 핸들러를 Vitest 컴포넌트 테스트에서도 재사용합니다.
@@ -791,7 +793,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 | `API_BASE_URL` | 브라우저의 `/api/*`를 전달할 기본 주소. 개발은 mock, 배포는 백엔드 |
 | `BACKEND_URL` | 개발 전용. 정하면 `BACKEND_PATHS`의 경로만 이 백엔드로 보냄 |
 | `API_INTERNAL_URL` | 서버 → 백엔드(또는 mock) 주소. 서버 전용 |
-| `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN` | 실제 관리자 사진 PUT에 허용하는 단일 R2 계정 HTTPS origin. 빌드 시 공급. 기본 Mock에는 필요 없음 |
+| `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT` | 실제 관리자 사진 PUT에 허용하는 저장소 S3 API 주소(Supabase: `https://프로젝트ID.storage.supabase.co/storage/v1/s3`, 백엔드 `STORAGE_ENDPOINT`와 같은 값). 빌드 시 공급. 기본 Mock에는 필요 없음 |
 | `NEXT_PUBLIC_WS_URL` | 채팅 STOMP 주소. mock `ws://localhost:4000/api/v1/ws`, 백엔드 `ws://localhost:8080/api/v1/ws`. 비우면 같은 도메인의 `/api/v1/ws`(운영, 리버스 프록시). Next rewrites를 거치지 않음 (8.8) |
 | `NEXT_PUBLIC_NAVER_MAP_CLIENT_ID` | 네이버 지도 Client ID (`ncpKeyId`, Web 서비스 URL·Dynamic Map 설정) |
 | `NEXT_PUBLIC_NAVER_MAP_STYLE_ID` | (선택) Map Style Editor My Style ID. 설정 시 GL + 커스텀 스타일 |
@@ -824,17 +826,17 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 메시지 캐시는 `MessageThread { items(오래된 순), olderCursor }`이고 `staleTime: Infinity`입니다(실시간으로 받은 메시지 · 보내는 중 말풍선을 덮어쓰지 않게). 이전 내역은 '이전 메시지 보기'로 앞에 붙입니다.
 - 조회만으로는 읽음이 되지 않으므로, 대화방이 보이는 동안 상대가 보낸 마지막 메시지까지 `PATCH /read`를 보냅니다(`useMarkReadWhileVisible`).
 - 실패한 메시지는 말풍선에 '다시 보내기'가 남고, 같은 `clientMessageId`로 다시 보냅니다(서버가 두 번 저장하지 않음). 사진은 아래 '사진 보내기', 장소 · 게시물 첨부는 백엔드가 아직 받지 않아 보내면 서버 오류 문구가 뜹니다.
-- **그룹 채팅 (#202):** 1:1과 같은 `entities/conversation`을 씁니다(`type: DIRECT | GROUP`). DM 목록에 그룹도 최근 순으로 섞여 나오고, 대화방은 같은 `ChatScreen`에서 그룹이면 말풍선마다 보낸 사람 아이디 · 사진, 안내 메시지(만들기 · 초대 · 나가기 · 이름 변경, `systemText`)를 가운데에 보여 줍니다. 방장이 없어 이름 변경 · 초대는 멤버 누구나, 내보내기 UI는 없습니다. 사람 검색 API가 없어 초대는 아이디 입력 → `GET /users/{username}`으로 확인합니다(`messages/groups/_components/UsernamePicker`). 인원(나 포함 3~10) · 이름(1~20자) 규칙 상수는 `@/entities/conversation`에 있습니다. `CONVERSATION_UPDATED`를 받으면 목록 · 상세를 다시 불러옵니다.
+- **그룹 채팅 (#202):** 1:1과 같은 `entities/conversation`을 씁니다(`type: DIRECT | GROUP`). DM 목록에 그룹도 최근 순으로 섞여 나오고, 대화방은 같은 `ChatScreen`에서 그룹이면 말풍선마다 보낸 사람 아이디 · 사진, 안내 메시지(만들기 · 초대 · 나가기 · 이름 변경, `systemText`)를 가운데에 보여 줍니다. 방장이 없어 이름 변경 · 초대는 멤버 누구나, 내보내기 UI는 없습니다. 사람 검색 API가 없어 초대는 아이디 입력 → `GET /users/{username}`으로 확인합니다(`messages/_components/UsernamePicker`, 그룹 만들기 · 초대 공용). 인원(나 포함 3~10) · 이름(1~20자) 규칙 상수는 `@/entities/conversation`에 있습니다. `CONVERSATION_UPDATED`를 받으면 목록 · 상세를 다시 불러옵니다. **대표 사진(선택, common 5.15):** 그룹 만들기와 채팅방 설정에서 `messages/groups/_components/GroupImagePicker`로 고릅니다. 사진이 없으면 누르자마자 고르고, 있으면 '사진 바꾸기 · 사진 지우기' 창을 띄웁니다. 올리기는 `_lib/uploadGroupImage`(8.9 `prepareImage` → `uploadPhoto(file, "GROUP_IMAGE")`)이고, 만들기는 '만들기'를 누를 때 올려 `imageMediaId`로 함께 보냅니다(만들기가 실패해 다시 누르면 올린 사진을 다시 씀). 설정에서는 고르면 바로 올리고 `useChangeGroupImage`로 바꿉니다. `ConversationAvatar`는 `Conversation.imageUrl`이 있으면 그 사진, 없으면 참여자 얼굴을 보여 줍니다. 대화방에서 상대 말풍선 옆 사진을 누르면 그 회원의 프로필로 갑니다(1:1 · 그룹). **대화방 메뉴:** 대화방 오른쪽 위 ≡ 버튼(`messages/_components/ConversationMenu`)을 누르면 내 프로필 메뉴처럼 오른쪽에서 패널(`SideSheet`)이 열립니다. 1:1은 채팅방 알림(스위치) · 공유한 장소 · 공유한 이미지 · 채팅방 나가기(오른쪽 아래 고정), 그룹은 여기에 채팅방 편집(설정 화면으로) · 친구 초대하기가 더해집니다. 공유한 장소 · 이미지는 최근 6개를 3×2 네모(`messages/_components/SharedTiles`)로, 없으면 "아직 공유한 장소 · 이미지가 없어요"를 보여 주고, 제목의 `>`는 모아 보기 화면(`/messages/[id]/shared`, 탭은 URL)으로 갑니다. 데이터는 `useSharedAttachments`(`GET …/messages?attachment=`, 키는 상세 아래라 새 메시지가 오면 함께 다시 불러옴)입니다. 그룹 이름을 눌러 설정으로 가던 링크는 없앴습니다. 초대 폼(`InviteForm`)과 나가기 확인 창(`LeaveConversationSheet`, 1:1은 "지금까지의 대화는 다시 볼 수 없어요")은 패널을 닫고 아래에서 올라오며, 대화방과 채팅방 설정이 함께 씁니다.
 - **읽음 표시 (#217):** 메시지마다 안 읽은 사람 수를 말풍선 옆에 숫자로(0이면 숨김). 계산은 순수 함수 `entities/conversation/readReceipts.ts`(`unreadBy` · `advanceRead`)이고, `READ_UPDATED`와 새 메시지(보낸 사람은 자기 메시지까지 읽음)로 상세 캐시의 `readPositions`를 바로 옮깁니다.
 - **차단 (#179 프로필 · #256 채팅, common 5.14):** 차단 · 해제는 프로필과 대화방 두 곳에서 써서 `features/block-user`에 둡니다. `useBlockUser(username)`가 `mutate(true | false)`로 차단 · 해제를 부르고(요청은 차단 목록 화면과 같은 `requestBlockChange`, #179의 방식 그대로: 프로필 캐시를 먼저 바꾸고(`blockState.withBlocked`) 실패하면 되돌림, 이미 원하는 상태(409 `ALREADY_BLOCKED` · 404 `BLOCK_NOT_FOUND`)는 성공으로 봄(`isAlreadyBlockState`), 끝나면 모든 캐시를 다시 불러옴), 결과는 알림으로 보여 줍니다. 차단 · 해제 모두 바로 부르지 않고 확인 창을 거칩니다: `BlockUserSheet`("정말 차단하시겠습니까?" + 차단하면 생기는 일), `UnblockUserSheet`("차단을 해제하시겠습니까?" + 해제하면 생기는 일). 안내 문구는 서버 규칙(common 5.14)과 맞춰 두므로 규칙이 바뀌면 함께 고칩니다. 프로필: 오른쪽 위 ⋯ 메뉴(`_components/BlockUser.tsx`의 `BlockMenu`, 프로필에서만 써서 라우트 안에 둠)에 '차단하기'(차단한 회원이면 '차단 해제'). 내가 차단한 회원(`User.isBlocked`)은 팔로우 · 메시지 대신 `UnblockButton`, 탭 대신 "차단한 계정이에요" 안내를 보여 주고 게시물 · 컬렉션을 요청하지 않으며, 팔로워 · 팔로잉 숫자는 목록으로 이동하지 않습니다. 대화방: 내가 차단한 상대와의 1:1(`Conversation.blockedByMe`)은 내역은 그대로 보이고, 입력창 대신 "차단한 회원이에요" 안내와 `UnblockButton`을 보여 줍니다. 상대가 나를 차단한 경우는 알리지 않으므로 입력창이 그대로이고, 보낸 메시지도 평소처럼 보내지고 '안 읽음'으로 남습니다(서버가 상대에게 숨겨 전달하지 않음). 1:1 열기 · 그룹 만들기 · 초대의 409 · 404도 서버 문구를 그대로 보여 줍니다(프로필의 '메시지' 버튼 포함). 차단 중에 주고받은 메시지(1:1 · 그룹, 차단을 풀어도 계속 숨김)와 나를 차단한 회원의 프로필(404)은 서버가 걸러 주므로 화면 처리는 없습니다. mock은 숨긴 메시지와 프로필 404를 흉내 내지 않습니다.
 - **사진 보내기 (#230, common 5.10):** 메시지 하나에 사진 1장, 글은 함께 보낼 수 있습니다.
   - 순서: 고른 사진을 `prepareImage`(8.9와 같은 압축 · EXIF 제거)로 준비 → 보내는 중 말풍선(브라우저 임시 주소로 미리보기) → 화면이 넘긴 업로드 함수(`uploadPhoto(file, "MESSAGE")`: 발급 · 저장소 PUT · 확인) → `/app/dm.send`에 `attachment: { type: "IMAGE", mediaId }`. 업로드 실패도 말풍선을 '실패'로 바꾸고, 다시 보낼 때 이미 올린 사진이면 `mediaId`를 그대로 씁니다(같은 `clientMessageId`).
   - 제한 시간: 사진 준비 · 업로드는 60초(`UPLOAD_TIMEOUT`), 서버 확인은 보낸 뒤부터 10초입니다. 업로드가 응답 없이 멈춰도 '다시 보내기'로 넘어갑니다.
   - 조합: 업로드 함수는 대화방 화면이 `useSendMessage(id, uploadImage)`로 넘깁니다. `entities/conversation`은 `entities/media`의 API 함수를 부르지 않습니다(5장 ※2).
-  - 개발 연결: 피드 연동(#227)으로 `/api/v1/media/:path*`가 `BACKEND_PATHS`에 들어가, `BACKEND_URL` 모드에서는 채팅 사진도 실제 백엔드로 올립니다. 백엔드에 채팅 버킷(`R2_MESSAGE_BUCKET`)이 없으면 채팅 사진 업로드만 503입니다. mock만으로는 끝까지 동작합니다.
+  - 개발 연결: 피드 연동(#227)으로 `/api/v1/media/:path*`가 `BACKEND_PATHS`에 들어가, `BACKEND_URL` 모드에서는 채팅 사진도 실제 백엔드로 올립니다. 백엔드에 채팅 버킷(`dm-images`) 설정이 없으면 채팅 사진 업로드만 503입니다. mock만으로는 끝까지 동작합니다.
   - 표시: 서버가 주는 `attachment.url`은 우리 API 주소(`/api/v1/…/image`, 302로 서명된 주소)라 **Next 이미지 최적화를 끕니다**(`Photo`가 `/api/` 주소는 `unoptimized`). 최적화 서버는 쿠키 없이 가져와 401이 납니다. 확정된 말풍선은 임시 주소를 해제하고 서버 주소로 바꿉니다.
 - **장소 보내기 (#236, common 5.12):** + 버튼의 장소 고르기(검색 · 저장한 장소)에서 고른 장소를 `attachment: { type: "PLACE", placeId }`로 보냅니다. 업로드가 없어 바로 보내고, 글과 함께 보낼 수 있습니다. 카드는 서버가 주는 지금 장소 정보이고, `place: null`이면 "찾을 수 없는 장소"입니다.
-  - 개발 연결: 장소 고르기 화면의 **저장한 장소**(`GET /saved-places`)는 백엔드에 구현돼 있지만 아직 `BACKEND_PATHS`에 없고, **장소 검색**(`GET /places/search`, 카카오)은 백엔드에 없습니다. 그래서 `BACKEND_URL` 모드에서 고르는 장소는 mock id(`p-momo` 등)이고, 실제 백엔드는 장소 공개 id(UUID)만 받으므로 400 `INVALID_INPUT`이 납니다. 저장 장소 경로를 `BACKEND_PATHS`에 넣으면 저장한 장소로는 끝까지 동작합니다. mock만으로는 끝까지 동작합니다.
+  - 개발 연결: 장소 고르기 화면의 **저장한 장소**(`GET /saved-places`)는 `BACKEND_PATHS`에 있어(#301) `BACKEND_URL` 모드에서 실제 백엔드로 가고, 저장한 장소로는 끝까지 동작합니다. **장소 검색**(`GET /places/search`, 카카오)은 백엔드에 없어 mock id(`p-momo` 등)를 고르게 되고, 실제 백엔드는 장소 공개 id(UUID)만 받으므로 400 `INVALID_INPUT`이 납니다. mock만으로는 끝까지 동작합니다.
 - **게시물 공유 (#241, common 5.13):** 게시물 카드의 공유 버튼 → 'DM으로 보내기' · '다른 앱으로 공유'(기기 공유 · 링크 복사) 시트. DM은 받는 사람 고르기 시트(`features/send-dm`의 `SendDmSheet`)에 `share`(첨부 · 보내는 중 카드 · 한 줄 요약)를 넘겨 `attachment: { type: "POST", postId }`로 보냅니다(업로드 없음).
   - 카드: 위에 작성자(사진 · 아이디, 누르면 프로필), 아래에 게시물(첫 사진 · 첫 줄) 또는 "볼 수 없는 게시물이에요". 서버가 보는 사람마다 `post`를 null로 주므로 프론트는 권한을 계산하지 않습니다.
 - **mock 결정 (2026-11-28):** mock 서버에 의존성 없는 최소 WebSocket · STOMP(`mocks/realtime.ts`, `ws://localhost:4000/api/v1/ws`)를 넣어 mock과 백엔드가 같은 코드로 동작합니다. `USE_MOCK` 같은 분기는 없고 주소(`NEXT_PUBLIC_WS_URL`)만 바꿉니다(8.6). mock의 보내기 규칙 · 오류 코드 · 중복 처리도 백엔드와 같습니다.
@@ -853,18 +855,40 @@ export async function getFeed(id: Id): Promise<Feed> {
            ③ POST /media/presigned { contentType, sizeBytes } → { mediaId, uploadUrl, uploadHeaders }
            ④ PUT uploadUrl (저장소에 직접, uploadHeaders 그대로. Content-Length는 브라우저가 채움)
            ⑤ POST /media/{mediaId}/confirm
-       → POST /feeds { content, visibility, mediaFileIds }
+       → POST /feeds { content, visibility, splitContent, items }
 ```
 
 - 압축: 긴 변 1440px(피드 최대 폭 480px × 고해상도 3배), WebP 0.8. 브라우저가 WebP를 못 만들면(일부 Safari는 PNG를 돌려줌) JPEG 0.82. 1MB를 넘으면 품질을 0.7 → 0.6으로 낮추고, 그래도 넘으면 긴 변을 0.8배씩 줄여 다시 시도합니다(최대 3번). 끝까지 10MB(서버 제한)를 넘으면 올리지 않습니다. 재시도 순서는 `encodeWithinTarget`(저장 함수를 받는 순수 로직)로 테스트합니다.
-- 위치: 채팅 사진(#230)이 두 번째 사용처라 승격했습니다(6장). 발급 · 저장소 PUT · 확인은 `entities/media`(`uploadPhoto(file, purpose)`, 용도 `FEED` · `MESSAGE`), 다시 그리기 · 압축은 도메인이 없는 `shared/lib/image.ts`(크기 계산은 순수 함수)입니다. 여러 장을 순서대로 올리는 `_lib/uploadPhotos.ts`는 게시물 작성에만 있어 페이지 범위에 남깁니다.
-- 보여 주기(#231): 게시물 사진 주소는 백엔드가 만든 1시간 서명 주소(`계정ID.r2.cloudflarestorage.com`, 30분 단위로 같은 주소)입니다. `Photo`는 최적화를 건너뛰어 `next/image`의 호스트 검사를 거치지 않으므로 `next.config.ts`의 `remotePatterns`에는 넣지 않습니다(넣으면 최적화 서버가 아무 R2 계정의 주소든 받아 변환함, #276 리뷰). 최적화를 건너뛰는 기준은 `shared/lib/imageSource.ts`의 `skipsImageOptimization`입니다(기기 사진 · 권한 확인 API(`/api/…`) · 저장소 서명 주소). 업로드 때 이미 줄여서 다시 줄일 필요가 없고, 주소가 바뀔 때마다 Next 서버가 다시 처리하지 않게 하려는 것입니다. 피드는 `staleTime` 30초라 화면에 다시 들어오면 새 주소를 받습니다.
+- 위치: 채팅 사진(#230)이 두 번째 사용처라 승격했습니다(6장). 발급 · 저장소 PUT · 확인은 `entities/media`(`uploadPhoto(file, purpose)`, 용도 `FEED` · `MESSAGE` · `GROUP_IMAGE` · `SAVED_PLACE`(저장 장소 사진, #301)), 다시 그리기 · 압축은 도메인이 없는 `shared/lib/image.ts`(크기 계산은 순수 함수)입니다. 여러 장을 순서대로 올리는 `_lib/uploadPhotos.ts`는 게시물 작성에만 있어 페이지 범위에 남깁니다.
+- 보여 주기(#231): 게시물 사진 주소는 백엔드가 만든 1시간 서명 주소(비공개 버킷 `feed-images`, 30분 단위로 같은 주소)입니다. `Photo`는 최적화를 건너뛰어 `next/image`의 호스트 검사를 거치지 않으므로 `next.config.ts`의 `remotePatterns`에는 넣지 않습니다(넣으면 최적화 서버가 아무 저장소의 서명 주소든 받아 변환함, #276 리뷰). 최적화를 건너뛰는 기준은 `shared/lib/imageSource.ts`의 `skipsImageOptimization`입니다(기기 사진 · 권한 확인 API(`/api/…`, 채팅 사진 · 게시물 대표 사진) · S3 서명 쿼리 `X-Amz-Signature`가 붙은 저장소 서명 주소). 저장소 종류(Supabase → AWS S3)가 바뀌어도 서명 방식이 같아서 호스트 대신 서명 쿼리로 판단합니다.
+- 채팅의 게시물 카드 사진은 바뀌지 않는 대표 사진 주소(`/api/v1/feeds/{id}/cover`, 302 → 서명 주소, common 5.13)라 대화방을 오래 열어 둬도 만료되지 않습니다. `next.config.ts`의 `BACKEND_PATHS`에 이 경로가 있습니다. 업로드 때 이미 줄여서 다시 줄일 필요가 없고, 주소가 바뀔 때마다 Next 서버가 다시 처리하지 않게 하려는 것입니다. 피드는 `staleTime` 30초라 화면에 다시 들어오면 새 주소를 받습니다.
 - 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
 - 진행 상태는 "사진 올리는 중 n/전체"로 보여 줍니다. 일부만 실패하면 성공한 사진의 `mediaId`를 기억해 두고, 다시 누르면 남은 사진만 올립니다(업로드 주소는 한 번만 쓸 수 있음).
 - 브라우저가 읽지 못하는 형식(예: Chrome의 HEIC)은 올리기 전에 안내합니다. HEIC 변환은 후속입니다.
-- 사진별 장소: 백엔드는 `photos: [{ mediaFileId, placeId }]`(장소 공개 id)를 받습니다(#214). 프론트는 장소 검색이 아직 mock이라 실제 장소 id를 보낼 수 없어서, 장소 검색 백엔드 연결 뒤 `photos`로 바꿉니다. 그전까지는 `mediaFileIds`(장소 없음)를 그대로 보냅니다.
+- 게시물 항목(#308): 게시물은 **사진 · 텍스트 항목을 순서대로** 나열하고, 장소는 항목마다 0~1개 붙이는 속성입니다(장소로 묶지 않음). 작성 화면은 사진 선택 → 항목 정리 → 본문 · 공개 범위 순서입니다.
+  - 요청 `items[]`: 사진 `{ type: "PHOTO", mediaFileId, placeId, caption }`, 텍스트 `{ type: "NOTE", placeId, text }`. 사진 10장 · 텍스트 10개는 따로 셉니다
+  - 화면 이름과 API 이름: 본문 = `content`, 한마디(사진마다 쓰는 글) = `caption`, 텍스트(사진 자리에 글이 보이는 항목) = `NOTE`, [사진마다 한마디 쓰기] = `splitContent`
+  - 본문 규칙: [사진마다 한마디 쓰기]를 끄면 본문 필수 · 한마디는 보내지 않음(`null`), 켜면 본문 · 한마디 선택이지만 본문 · 한마디 · 텍스트 중 글이 하나는 있어야 합니다. 텍스트 글은 항상 필수, 한마디 · 텍스트는 500자
+  - [이전 장소] · [이전 한마디 가져오기]는 앞 항목 값을 글자만 복사합니다(원본과 연결하지 않음). 판단은 `_lib/draft.ts`의 순수 함수(`previousPlace` · `previousCaption` · `publishError` · `toItemInputs`)로 테스트합니다
+  - 응답의 `content`는 본문을 비우면 `null`이라 변환에서 빈 문자열로 받고, 목록 한 줄 미리보기는 `previewText`(본문 → 없으면 첫 한마디 · 텍스트)를 씁니다
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
-- 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 해당 환경의 이미지 공개 호스트를 지정해 `next/image` 허용 목록에 추가합니다. 실제 R2로 올리려면 버킷 CORS에 프론트 출처 · `PUT` · `Content-Type` · `If-None-Match`를 허용해야 합니다.
+- 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 공개 버킷 호스트(Supabase: `프로젝트ID.supabase.co`, 공개 사진 경로 `/storage/v1/object/public/**`만 허용)를 지정해 `next/image` 허용 목록에 추가합니다(관리자 장소 사진). Supabase는 CORS를 모든 출처에 열어 두어 따로 설정하지 않습니다.
+- 크기: 저장소 버킷 최대 크기는 1MB(1,048,576바이트, Supabase 버킷 설정, 넘으면 PUT 413)로 압축 목표(`TARGET_BYTES`)와 같습니다. 버킷 크기를 바꾸면 압축 목표도 같이 맞춥니다.
+
+**장소 직접 추가 · 내 장소 만들기 (#312, common '내 장소 만들기'):**
+- `/places/new`: 위에서 검색해 저장하거나, 지도를 움직여 가운데 핀 위치에 **내 장소를 만듭니다**("이 위치에 내 장소 만들기" → `CustomPlaceFlow` `save` 모드 → `POST /places`). 만든 장소는 바로 내 지도에 저장되고, 사진 추가 단계(`SavedPlacePhotoStep`, 건너뛰기 가능)를 거쳐 내 지도로 이동합니다. 사진 단계 시트를 닫아도 건너뛰기와 같이 내 지도로 갑니다(입력 화면에 남으면 같은 장소를 다시 만들 수 있어서).
+- 내 장소는 항상 비공개라 입력 · 수정 화면에 공개 범위 선택이 없고(`UpdatePlaceInput`에도 없음), 사진 칸도 없습니다(사진은 만든 뒤 저장 장소 사진). 게시물에 올리면 그 게시물의 공개 범위를 따라 다른 회원에게 보입니다(common '내 장소 만들기'). 제보 코드(`CustomPlaceFlow` `report` 모드, `POST /place-submissions`)는 그대로 두었고, 제보 입구는 저장 장소 관리 쪽에 다시 둡니다(#311).
+- `CustomPlaceFlow` `save` 모드는 게시물 작성의 장소 연결(`LinkStep`)과 링크 가져오기의 위치 바로잡기(`FixLocationStep`)도 써서, 거기서 만든 장소도 내 지도에 저장됩니다. `useCreateCustomPlace`는 성공하면 저장 목록을 다시 받습니다.
+- mock `POST /places`도 항상 비공개 · 내 지도 저장 · 백엔드와 같은 오류 코드입니다(`mocks/handlers/myPlace.test.ts`).
+
+**저장 장소 사진 (#301, 백엔드 #292 · #293, common '저장 장소 사진'):**
+- 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
+- 데이터: 저장 장소 응답의 `photo: { id, url, createdAt } | null`(`SavedPlace.photo`). 별도 목록 API는 없고, `url`은 서명 주소라 저장 장소 목록을 다시 받을 때마다 새로 씁니다.
+- 위치: 업로드 · 교체 · 삭제와 편집 UI는 `features/saved-place-photo`(`SavedPlacePhotoEditor`, 저장 직후 단계 `SavedPlacePhotoStep`). 사용처가 내 지도 선택 관리(`map/_components/SavedListView`)와 장소 직접 추가(`places/new`) 두 곳이라 feature에 둡니다. API 호출은 `entities/place`의 `savedPlaceApi.addPhoto / replacePhoto / removePhoto`입니다.
+- 사진 바꾸기: 압축 · 업로드(presigned → PUT → confirm)를 먼저 하고, 사진이 있으면 **바꾸기 API(`PUT /saved-places/{id}/photos/{photoId}`) 한 번**, 없으면 등록입니다. 서버가 한 트랜잭션에서 바꾸므로 어느 단계가 실패해도 기존 사진은 남습니다(삭제 → 등록으로 나누면 등록 실패 때 기존 사진이 사라짐, #310 리뷰). 순서는 `changeSavedPlacePhoto`(API를 넘겨받는 순수 로직)로 테스트합니다. 성공 · 실패 모두 저장 목록과 장소 상세를 다시 받습니다.
+- 입구: ① 내 지도 > 목록 > **선택 관리**에서 한 곳만 골랐을 때 **사진** 버튼(여러 곳을 고르면 비활성) ② 장소 직접 추가(`/places/new`)에서 검색으로 고른 장소를 저장하거나 지도로 지정한 위치에 내 장소를 만든 뒤(#312) **사진 추가(건너뛰기 가능)** 단계. 저장 응답에 저장 장소 id가 없어 다시 받은 저장 목록에서 장소 id로 찾습니다.
+- 예전 `/places/[placeId]/photos`(최대 20장, mock `/me/places/{id}/photos`)는 삭제했고, 장소 상세의 '내 사진' 링크도 없앴습니다.
+- mock: `mocks/handlers/places.ts`의 `POST · PUT · DELETE /saved-places/:id/photos`가 백엔드와 같은 계약 · 오류 코드(201 · 200, 404 `SAVED_PLACE_NOT_FOUND` · `SAVED_PLACE_PHOTO_NOT_FOUND`, 409 `SAVED_PLACE_PHOTO_LIMIT` · `PHOTO_ALREADY_ATTACHED`, 400 `MEDIA_PURPOSE_MISMATCH`)를 씁니다(`savedPlacePhotos.test.ts`).
 
 ### 8.10 크리에이터 신청·심사 화면
 
@@ -1075,12 +1099,12 @@ frontend/mocks/
 
 PR #216 후속 수정 전에는 Mock 발급의 `mock-UUID`와 실제 관리자 쓰기 주체 `admin:${sessionKey}`의 조합이 201 응답 직후 `MEDIA_INVALID_RESPONSE`를 일으켰습니다. 발급 핸들러와 업로더를 따로 검증해 이 조합을 놓쳤습니다. 현재는 두 서버가 같은 문자열 ID 계약을 쓰고, 인증부터 사진 재조회까지 연결한 회귀 테스트가 이 경로를 검증합니다.
 
-관리자 인증·CSRF 준비 → 파일 검증 → 미디어 발급 → 응답 ID·URL·헤더 검증 → 원본 바이트 PUT → 확인 → 장소 POST 또는 PATCH → 장소 상세에서 사진 조회 순서입니다. 선택할 수 있는 파일은 JPEG·PNG·WebP 한 장, 1바이트~10 MiB입니다. 장소 쓰기는 확인된 `mediaId`를 보내고, 조회는 `imageUrl`을 읽습니다. Mock과 Spring은 이 흐름을 공유하며 PUT 목적지와 저장소 구현이 다릅니다.
+관리자 인증·CSRF 준비 → 파일 검증 → 압축(`prepareImage`: 회원 사진과 같이 긴 변 1440px · WebP 1MB 목표 · EXIF 제거, 저장소 버킷 최대 1MB) → 압축본의 형식·크기로 미디어 발급 → 응답 ID·URL·헤더 검증 → 압축본 PUT → 확인 → 장소 POST 또는 PATCH → 장소 상세에서 사진 조회 순서입니다. 선택할 수 있는 파일은 JPEG·PNG·WebP 한 장, 1바이트~10 MiB입니다(원본 기준. 올리는 것은 압축본이고, 다시 시도할 때는 업로드 캐시에 둔 같은 압축본을 씁니다). 장소 쓰기는 확인된 `mediaId`를 보내고, 조회는 `imageUrl`을 읽습니다. Mock과 Spring은 이 흐름을 공유하며 PUT 목적지와 저장소 구현이 다릅니다.
 
 | PUT 목적지 | 검증 |
 | --- | --- |
 | 동일 출처 | `/api/v1/admin/media/{mediaId}/upload`의 루트 상대 경로와 발급 ID가 정확히 일치해야 합니다. 단일 `token` 값은 base64url 43자이며, 추가 파라미터·경로 변형·인코딩을 거부합니다. Mock 서버는 토큰과 ID의 대응 및 5분 만료를 검사합니다. |
-| R2 | 설정과 정확히 일치하는 계정 HTTPS origin, `/<bucket>/admin-places/<UUID>.<jpg·png·webp>` 경로, SigV4 필수 쿼리의 구조를 검사합니다. 서명 대상 헤더에는 `host`, `content-length`, `content-type`, `if-none-match`가 포함되어야 합니다. 포트·사용자 정보·fragment, 다른 계정 및 임의 외부 호스트를 거부합니다. 암호학적 서명 검증은 R2가 수행합니다. |
+| 저장소 (S3 호환) | 설정(`NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT`)과 정확히 일치하는 HTTPS origin, 그 주소의 경로 뒤 `/<bucket>/admin-places/<UUID>.<jpg·png·webp>` 경로, SigV4 필수 쿼리의 구조(지역은 형식만)를 검사합니다. 서명 대상 헤더에는 `host`, `content-length`, `content-type`, `if-none-match`가 포함되어야 합니다. 포트·사용자 정보·fragment, 다른 프로젝트 및 임의 외부 호스트를 거부합니다. 암호학적 서명 검증은 저장소가 수행합니다. |
 
 PUT에는 검증한 주소 원문, 원본 `File`, 파일 MIME과 일치하는 `Content-Type` 및 `If-None-Match: *`만 전달합니다. 예상 외 헤더와 유효하지 않은 헤더 문자를 거부합니다. `credentials: "omit"`, `redirect: "error"`, `referrerPolicy: "no-referrer"`를 사용하며 토큰·서명 URL 원문은 로그나 검증 기록에 남기지 않습니다. 확인 응답의 ID, MIME, 크기 및 URL도 검사합니다.
 
@@ -1116,7 +1140,7 @@ PUT 응답 유실·412·5xx는 먼저 확인을 호출해 수신 여부를 확�
 
 **검증**
 
-Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합니다. 격리된 Next → Spring Boot → PostGIS에서는 등록, 같은 UUID로 좌표·카테고리 이동, 소프트 삭제 후 공개 지도 제거와 저장 참조 보존을 검증했습니다. 실제 관리자 세션과 회원 상세는 격리 HTTP에서 검증합니다. 사진 등록·교체·제거는 Next rewrite를 거치는 Mock과 Edge에서 검증했습니다. 명령, 실행 결과와 실제 R2 검증 범위는 [프론트 실행 가이드](frontend/README.md#관리자-장소-사진-검증)를 참고합니다.
+Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합니다. 격리된 Next → Spring Boot → PostGIS에서는 등록, 같은 UUID로 좌표·카테고리 이동, 소프트 삭제 후 공개 지도 제거와 저장 참조 보존을 검증했습니다. 실제 관리자 세션과 회원 상세는 격리 HTTP에서 검증합니다. 사진 등록·교체·제거는 Next rewrite를 거치는 Mock과 Edge에서 검증했습니다. 명령, 실행 결과와 실제 저장소 검증 범위는 [프론트 실행 가이드](frontend/README.md#관리자-장소-사진-검증)를 참고합니다.
 
 ---
 
@@ -1213,6 +1237,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/users/[username]/followers`, `/following` | 팔로워 · 팔로잉 | 공개 | Server + 팔로우(Client) | 1차 |
 | `/messages` | DM 대화 목록 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (사람 검색은 mock) |
 | `/messages/[conversationId]` | DM 대화방 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (첨부 보내기 미지원) |
+| `/messages/[conversationId]/shared` | 대화방에서 공유한 이미지 · 장소 모아 보기 (`?tab=images\|places`) | 로그인 | Client (무한 스크롤) | 백엔드 연동 |
 | `/notifications` | 알림 | 로그인 | Server | 3차 |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
@@ -1222,7 +1247,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/terms/consent` | 바뀐 약관 재동의 (`?next=` 동의한 뒤 돌아갈 찜콩 안 경로, 없으면 피드). 로그인 직후 서버가 보내거나, 403 `TERMS_RECONSENT_REQUIRED`를 받으면 QueryClient가 보냄. 고정 경로라 `[type]`보다 먼저 맞음 | 로그인 | Client | 1차 |
 | `/account/restore` | 탈퇴 취소. 탈퇴 유예 중(30일 안)인 회원이 로그인하면 서버가 탈퇴 취소 쿠키(10분)와 함께 보냄. 취소하면 세션을 받고 피드로, 유지하면 시작 화면으로. 쿠키가 만료되면 `/login?error=RESTORE_SESSION_EXPIRED` | 탈퇴 취소 쿠키 | Client | 1차 |
 | `/tags`, `/tags/[name]` | 내 태그 검색(`?q=`) · 태그별 장소 | 로그인 | Client | 껍데기 (보류 기능, mock만) |
-| `/places/[placeId]/photos`, `/places/[placeId]/tags` | 저장한 장소의 개인 사진 추가 · 삭제 / 개인 태그 편집 | 로그인 | Client | 껍데기 |
+| `/places/[placeId]/tags` | 저장한 장소의 개인 태그 편집 (개인 사진은 아래 '저장 장소 사진'. 예전 `/places/[placeId]/photos`는 #301에서 삭제) | 로그인 | Client | 껍데기 |
 | `/places/mine`, `/places/[placeId]/edit` | 직접 등록한 장소 목록 · 수정 · 삭제 | 로그인 | 폼(Client) | 껍데기 |
 | `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청과 결과는 실제 API. 계좌·수익은 Mock-only에서만 기존 화면이고 Mixed·Real은 미연결 안내 | 로그인 | Client | 신청·심사 연동 (8.10) |
 | `/checkout/[collectionId]` | 유료 컬렉션 카드 결제 (지금은 mock 결제창) | 로그인 | Client | 껍데기 |
@@ -1288,7 +1313,8 @@ interface SavedPlace {
   collectionIds: Id[];
   visitStatus: VisitStatus;
   memo?: string;
-  photoUrls: string[];
+  /** 내가 올린 사진 1장 (#301). 실제 정의는 entities/place/model.ts */
+  photo: { id: Id; url: string; createdAt: string } | null;
   source?: { type: 'POST' | 'COLLECTION' | 'LINK_IMPORT' | 'SEARCH'; refId?: Id; url?: string };
 }
 

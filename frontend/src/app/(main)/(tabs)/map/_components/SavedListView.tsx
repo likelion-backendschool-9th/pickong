@@ -1,11 +1,12 @@
 "use client";
 
-import { CheckCircle2, FolderInput, Trash2 } from "lucide-react";
+import { Camera, CheckCircle2, FolderInput, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useMyCollections } from "@/entities/collection";
-import { PlaceListItem, useDeleteSavedPlaces, useUpdateSavedPlaces, type SavedPlace } from "@/entities/place";
+import { PlaceListItem, placeWithDisplayPhoto, useDeleteSavedPlaces, useUpdateSavedPlaces, type SavedPlace } from "@/entities/place";
 import { CollectionPicker } from "@/features/save-place";
+import { SavedPlacePhotoEditor } from "@/features/saved-place-photo";
 import { routes } from "@/shared/config/routes";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
@@ -14,9 +15,9 @@ import { Badge, EmptyState, Notice } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
 import type { SavedPlaceFilter } from "../_lib/filterSavedPlaces";
 
-type Action = "collection" | "delete" | null;
+type Action = "collection" | "delete" | "photo" | null;
 
-/** 저장 장소 목록: 지도와 같은 데이터. 선택 관리로 컬렉션 변경 · 방문 상태 변경 · 삭제 */
+/** 저장 장소 목록: 지도와 같은 데이터. 선택 관리로 컬렉션 변경 · 방문 상태 변경 · 사진(한 곳만, #301) · 삭제 */
 export function SavedListView({
   saved,
   total,
@@ -41,6 +42,8 @@ export function SavedListView({
     setManaging(false);
     setAction(null);
   };
+  /** 사진은 한 곳씩만 다룹니다 (장소당 1장, 여러 곳 한꺼번에 올리기는 보류) */
+  const photoTarget = selected.length === 1 ? saved.find((s) => s.id === selected[0]) ?? null : null;
   const collectionNames = (ids: string[]) =>
     ids.map((id) => collections.find((c) => c.id === id)?.title).filter(Boolean).join(", ");
 
@@ -85,14 +88,14 @@ export function SavedListView({
               <div className="min-w-0 flex-1">
                 {managing ? (
                   <PlaceListItem
-                    place={s.place}
+                    place={placeWithDisplayPhoto(s)}
                     onClick={() => toggle(s.id)}
                     meta={collectionNames(s.collectionIds) || "컬렉션 없음"}
                   />
                 ) : (
                   <Link href={routes.place(s.place.id)}>
                     <PlaceListItem
-                      place={s.place}
+                      place={placeWithDisplayPhoto(s)}
                       meta={`${collectionNames(s.collectionIds) || "컬렉션 없음"} · ${s.source.label}`}
                       trailing={s.visitStatus === "VISITED" ? <Badge tone="neutral">방문 완료</Badge> : null}
                     />
@@ -106,13 +109,26 @@ export function SavedListView({
 
       {managing && (
         <div className="fixed inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-30 mx-auto w-full max-w-[480px] border-t border-line bg-bg px-4 py-3">
-          <p className="mb-2 text-[13px] font-bold">선택한 장소 {selected.length}곳</p>
-          <div className="grid grid-cols-3 gap-2">
+          <p className="mb-2 text-[13px] font-bold">
+            선택한 장소 {selected.length}곳
+            {selected.length > 1 && <span className="ml-1.5 text-[12px] font-normal text-ink-faint">사진은 한 곳만 골랐을 때 바꿀 수 있어요</span>}
+          </p>
+          <div className="grid grid-cols-4 gap-2">
             <Button size="sm" variant="secondary" disabled={!selected.length} onClick={() => setAction("collection")} icon={<FolderInput size={15} />}>
               컬렉션
             </Button>
             <Button size="sm" variant="secondary" disabled={!selected.length} loading={update.isPending} onClick={markVisited} icon={<CheckCircle2 size={15} />}>
               방문 완료
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!photoTarget}
+              onClick={() => setAction("photo")}
+              icon={<Camera size={15} />}
+              aria-label={photoTarget ? "사진" : "사진 (한 곳만 골라 주세요)"}
+            >
+              사진
             </Button>
             <Button size="sm" variant="danger" disabled={!selected.length} onClick={() => setAction("delete")} icon={<Trash2 size={15} />}>
               삭제
@@ -123,6 +139,14 @@ export function SavedListView({
 
       <BottomSheet open={action === "collection"} onClose={() => setAction(null)} title={`${selected.length}곳을 컬렉션에 추가`}>
         {action === "collection" && <MoveToCollection ids={selected} onDone={finish} />}
+      </BottomSheet>
+      <BottomSheet open={action === "photo" && !!photoTarget} onClose={() => setAction(null)} title={photoTarget ? `${photoTarget.place.name} · 내 사진` : "내 사진"}>
+        {/* 사진을 바꿔도 선택 관리는 그대로 두어, 다른 장소를 이어서 고를 수 있습니다 */}
+        {action === "photo" && photoTarget && (
+          <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">
+            <SavedPlacePhotoEditor saved={photoTarget} />
+          </div>
+        )}
       </BottomSheet>
       <BottomSheet open={action === "delete"} onClose={() => setAction(null)} title={`${selected.length}곳을 내 지도에서 삭제할까요?`}>
         {action === "delete" && <ConfirmDelete ids={selected} onDone={finish} onCancel={() => setAction(null)} />}

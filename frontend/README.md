@@ -61,7 +61,7 @@ docker compose down
 
 `compose.yml`은 프론트엔드 빌드 설정과 내부 포트만 정의하는 베이스입니다.
 로컬 포트 공개, 소스 마운트, 개발 서버 명령, mock 서비스는 `compose.override.yml`에 있습니다.
-`compose.prod.yml`은 운영 프론트 빌드에 필요한 R2 PUT origin을 전달합니다. 운영용 구성 확인과 빌드에서는 두 파일을 명시해 로컬 override를 제외합니다.
+`compose.prod.yml`은 운영 프론트 빌드에 필요한 저장소 S3 API 주소(관리자 사진 PUT)를 전달합니다. 운영용 구성 확인과 빌드에서는 두 파일을 명시해 로컬 override를 제외합니다.
 
 배포용 `runner`의 `API_BASE_URL`은 rewrites에 사용되어 **빌드 시 고정**됩니다 (기본 `http://backend:8080`).
 운영 설정 시 `build.args.API_BASE_URL`에 백엔드 서비스 주소를 지정하고 주소가 바뀌면 다시 빌드해야 합니다.
@@ -70,32 +70,34 @@ Docker Desktop에서 호스트의 mock 서버에 연결하려면 빌드할 때
 `--build-arg API_BASE_URL=http://host.docker.internal:4000`을 지정합니다.
 로컬 `.env*` 파일은 이미지에 복사하지 않습니다.
 
-### 관리자 사진 R2 PUT origin
+### 관리자 사진 저장소 주소
 
-기본 Mock 모드는 별도 origin 설정 없이 사진을 업로드합니다. 실제 R2를 쓰는 환경은 Spring의 `R2_ACCOUNT_ID`와 일치하는 계정 주소를 `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN`으로 공급합니다. 로컬 실제 연동에서는 이 값을 `frontend/.env.local`에 설정합니다.
+기본 Mock 모드는 별도 설정 없이 사진을 업로드합니다. 실제 저장소(Supabase Storage, S3 호환 API)를 쓰는 환경은 백엔드 `STORAGE_ENDPOINT`와 같은 S3 API 주소를 `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT`로 공급합니다. 로컬 실제 연동에서는 이 값을 `frontend/.env.local`에 설정합니다.
 
 ```dotenv
-NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN=https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com
+NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT=https://<프로젝트ID>.storage.supabase.co/storage/v1/s3
+MEDIA_PUBLIC_HOST=<프로젝트ID>.supabase.co
 ```
 
-`<R2_ACCOUNT_ID>`는 소문자 16진수 32자리로 바꿉니다. HTTPS origin만 설정하며 끝 슬래시, 포트, 버킷 경로, 쿼리, fragment, 사용자 정보는 허용하지 않습니다. `NEXT_PUBLIC_` 값은 브라우저에 공개되므로 자격 증명을 넣지 않습니다. 조회 URL은 Spring의 `R2_PUBLIC_BASE_URL`로 만들며, 프론트의 `MEDIA_PUBLIC_HOST`는 Next 이미지 조회에 허용할 호스트를 지정합니다.
+HTTPS 주소만 설정하며 끝 슬래시, 포트, 쿼리, fragment, 사용자 정보는 허용하지 않습니다. 경로(`/storage/v1/s3`)는 포함합니다. `NEXT_PUBLIC_` 값은 브라우저에 공개되므로 자격 증명을 넣지 않습니다. 조회 URL은 백엔드의 `STORAGE_PUBLIC_BASE_URL`로 만들며, 프론트의 `MEDIA_PUBLIC_HOST`는 Next 이미지 조회에 허용할 공개 버킷 호스트를 지정합니다.
 
-유효한 형태의 R2 PUT 주소를 받아도 설정이 누락되거나 형식이 틀리면 프론트의 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED` 오류를 표시합니다. 설정된 계정과 발급 주소가 다르면 `MEDIA_INVALID_RESPONSE`로 거부합니다. 두 경우 모두 외부 PUT을 보내기 전에 중단합니다.
+유효한 형태의 S3 PUT 주소를 받아도 설정이 누락되거나 형식이 틀리면 프론트의 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED` 오류를 표시합니다. 설정된 주소와 발급 주소가 다르면 `MEDIA_INVALID_RESPONSE`로 거부합니다. 두 경우 모두 외부 PUT을 보내기 전에 중단합니다.
 
-운영 설정 → `compose.prod.yml`의 `frontend.build.args.NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN` → `frontend/Dockerfile`의 `builder` 단계 `ARG`·`ENV` → `next build` → 브라우저 번들 순서로 전달합니다. 설정값이 없거나 비어 있으면 운영 Compose 구성 단계에서 오류를 반환합니다. 저장소 루트에서 환경값을 공급한 뒤 구성과 이미지 빌드를 확인합니다.
+운영 설정 → `compose.prod.yml`의 `frontend.build.args.NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT` → `frontend/Dockerfile`의 `builder` 단계 `ARG`·`ENV` → `next build` → 브라우저 번들 순서로 전달합니다. 설정값이 없거나 비어 있으면 운영 Compose 구성 단계에서 오류를 반환합니다. 저장소 루트에서 환경값을 공급한 뒤 구성과 이미지 빌드를 확인합니다.
 
 ```bash
 docker compose -f compose.yml -f compose.prod.yml config --quiet
 docker compose -f compose.yml -f compose.prod.yml build frontend
 ```
 
-직접 Docker 이미지로 실제 R2에 연동할 때는 `--build-arg NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN`에도 같은 값을 전달합니다. 이미 빌드된 이미지의 runner에 런타임 환경변수를 추가해도 브라우저 번들은 바뀌지 않습니다. R2 계정이 바뀌면 프론트 이미지를 다시 빌드합니다. 같은 이미지를 여러 환경에서 재사용하는 구조로 전환하는 경우 공개 origin의 런타임 공급 방식을 별도로 검토합니다.
+직접 Docker 이미지로 실제 저장소에 연동할 때는 `--build-arg NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT`에도 같은 값을 전달합니다. 이미 빌드된 이미지의 runner에 런타임 환경변수를 추가해도 브라우저 번들은 바뀌지 않습니다. 저장소(Supabase 프로젝트 또는 AWS S3)가 바뀌면 프론트 이미지를 다시 빌드합니다.
 
 ## Mock API → 실제 백엔드
 
 - 화면은 항상 `/api/v1/*`로 요청하고, `next.config.ts`의 rewrites가 `API_BASE_URL`(기본 `http://localhost:4000`, mock)로 전달합니다.
 - **백엔드에 있는 API만 백엔드로 보내기:** `.env.local`에 `BACKEND_URL=http://localhost:8080`을 넣고 `npm run dev`로 실행합니다 (`.env.local.example` 참고).
-  - `next.config.ts`의 `BACKEND_PATHS`에 있는 회원 인증·약관 API, 프로필 상단 `/api/v1/users/:username`과 컬렉션 탭 `/api/v1/users/:username/collections`, `/api/v1/admin/users/**` · `/api/v1/admin/feeds/**` · `/api/v1/admin/reports/**`가 백엔드로 가고, 나머지는 mock으로 갑니다.
+  - `next.config.ts`의 `BACKEND_PATHS`에 있는 회원 인증·약관 API, 프로필 상단 `/api/v1/users/:username`과 컬렉션 탭 `/api/v1/users/:username/collections`, 저장 장소 `/api/v1/saved-places`와 저장 장소 사진 `/api/v1/saved-places/**`(#301), `/api/v1/admin/users/**` · `/api/v1/admin/feeds/**` · `/api/v1/admin/reports/**`가 백엔드로 가고, 나머지는 mock으로 갑니다.
+  - 저장 장소는 백엔드로 가지만 지도 · 장소 검색은 mock이라, mock 장소(`p-momo` 등)를 저장하면 백엔드가 400 · 404로 거절합니다. 실제 장소로 저장 · 사진까지 확인하려면 아래 `MEMBER_MAP_BACKEND=1`을 함께 씁니다.
   - 백엔드에 새 API가 생기면 `BACKEND_PATHS`에 경로를 추가합니다.
 - 재동의 화면(`/terms/consent`)을 mock으로 보려면 `MOCK_RECONSENT=PRIVACY,MARKETING npm run dev`처럼 실행합니다. 지정한 약관이 재동의가 필요한 다음 버전(예: 1.1 → 1.2)으로 바뀐 것으로 나옵니다. 서버의 403 차단은 mock이 흉내 내지 않으므로, 차단 · 이동까지 보려면 백엔드에 `requires_reconsent = true`인 새 버전 행을 넣고 확인합니다.
   - 백엔드 실행 방법은 [`../backend/README.md`](../backend/README.md)를 봅니다. 백엔드의 `FRONTEND_BASE_URL`은 `http://localhost:3000`(기본값)이어야 로그인 후 이 화면으로 돌아옵니다.
@@ -113,7 +115,7 @@ docker compose -f compose.yml -f compose.prod.yml build frontend
 
 지도 관리의 관리자 인증, `/api/v1/admin/places`와 미디어 발급·확인 API도 `BACKEND_URL`을 설정하면 Spring Boot로 전달됩니다. 실제 사진 업로드까지 사용하는 경우 [R2 PUT origin](#관리자-사진-r2-put-origin)을 설정하고 Next를 다시 시작합니다. 활성 SUPER_ADMIN과 OPERATOR에게 쓰기 UI를 열고 CS는 조회만 제공합니다. 로컬 Mock은 `BACKEND_URL` 없이 실행합니다. 기본 포트 4000을 바꾸면 Mock에는 `MOCK_PORT`, Next에는 해당 루프백 주소를 `API_BASE_URL`로 전달합니다.
 
-기본 회원 지도·검색·등록·저장은 Mock을 사용합니다. 격리 검증에서 `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 함께 설정하면 지도 GET·UUID 상세 GET과 `/saved-places`가 실제 백엔드로 전달됩니다. 중앙 `src/proxy.ts`가 메서드와 경로를 고르며 장소 POST·검색 경로는 기존 대상을 유지합니다. 격리 모드의 실제 저장에는 실제 UUID를 사용합니다. Mock 전용 장소·컬렉션 ID는 실제 저장 API에서 지원하지 않습니다. 회원 상세는 공통 응답과 한 화면을 사용하며 백엔드가 제공하지 않는 방문 기록과 개인 기능은 생략합니다.
+기본 회원 지도·검색·등록은 Mock을 사용합니다. 저장 장소(`/saved-places`, 사진 포함)는 `BACKEND_URL`만 설정하면 `BACKEND_PATHS`로 백엔드에 갑니다(#301). 격리 검증에서 `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 함께 설정하면 지도 GET·UUID 상세 GET도 실제 백엔드로 전달됩니다. 중앙 `src/proxy.ts`가 메서드와 경로를 고릅니다. 내 장소 만들기(`POST /places`, #312)는 `BACKEND_URL`만 설정해도 백엔드로 가고, 검색 경로는 기존 대상을 유지합니다. 이렇게 만든 장소는 내 지도 목록에는 나오지만 장소 상세(`MEMBER_MAP_BACKEND` 없이) · 설정의 직접 등록한 장소(`/me/places`) · 링크 가져오기(`/import`)는 Mock이라 보이지 않거나 404입니다. 격리 모드의 실제 저장에는 실제 UUID를 사용합니다. Mock 전용 장소·컬렉션 ID는 실제 저장 API에서 지원하지 않습니다. 회원 상세는 공통 응답과 한 화면을 사용하며 백엔드가 제공하지 않는 방문 기록과 개인 기능은 생략합니다.
 
 #### 관리자 지도 브라우저 검증
 
@@ -144,11 +146,11 @@ npm run typecheck
 npm run lint
 ```
 
-두 production build는 기존 `.env.local`이 없는 별도의 로컬 작업 디렉터리에서 실행해 설정과 생성 타입을 분리합니다. 기본 Mock은 `BACKEND_URL`·`API_BASE_URL`·`MEMBER_MAP_BACKEND`와 R2 origin을 설정하지 않고 `npm run build`를 실행합니다. 아래는 실제 API 라우팅용 빌드 예시입니다. 셸의 `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN`에는 격리 환경의 계정 주소 또는 오프라인 검증용 주소를 사용합니다.
+두 production build는 기존 `.env.local`이 없는 별도의 로컬 작업 디렉터리에서 실행해 설정과 생성 타입을 분리합니다. 기본 Mock은 `BACKEND_URL`·`API_BASE_URL`·`MEMBER_MAP_BACKEND`와 저장소 주소를 설정하지 않고 `npm run build`를 실행합니다. 아래는 실제 API 라우팅용 빌드 예시입니다. 셸의 `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT`에는 격리 환경의 저장소 주소 또는 오프라인 검증용 주소를 사용합니다.
 
 ```bash
 BACKEND_URL=http://localhost:8080 MEMBER_MAP_BACKEND=1 \
-  NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN="$NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ORIGIN" npm run build
+  NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT="$NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT" npm run build
 ```
 
 **STEP 7 검증 기록 (2026-11-30)**

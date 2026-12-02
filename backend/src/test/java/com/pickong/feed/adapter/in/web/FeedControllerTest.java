@@ -59,7 +59,7 @@ class FeedControllerTest {
                 new UsernamePasswordAuthenticationToken(new LoginUser(1L), null, List.of()));
 
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new FeedController(feedUseCase, feedViewUseCase, new TestFeedAccess()))
+                .standaloneSetup(new FeedController(feedUseCase, feedViewUseCase, new TestFeedAccess(), feed -> java.util.Optional.empty()))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new CurrentUserArgumentResolver())
                 .build();

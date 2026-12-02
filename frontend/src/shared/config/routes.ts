@@ -20,7 +20,6 @@ export const routes = {
   newPlace: () => "/places/new",
   myPlaces: () => "/places/mine",
   editPlace: (id: string) => `/places/${id}/edit`,
-  placePhotos: (id: string) => `/places/${id}/photos`,
   placeTags: (id: string) => `/places/${id}/tags`,
   tags: () => "/tags",
   tag: (name: string) => `/tags/${encodeURIComponent(name)}`,
@@ -38,6 +37,8 @@ export const routes = {
   planVisits: (id: string) => `/plans/${id}/visits`,
   messages: () => "/messages",
   conversation: (id: string) => `/messages/${id}`,
+  /** 대화방에서 공유한 사진 · 장소 모아 보기 (tab은 URL에 남김) */
+  conversationShared: (id: string, tab: "images" | "places" = "images") => `/messages/${id}/shared?tab=${tab}`,
   groupChats: () => "/messages/groups",
   newGroupChat: () => "/messages/groups/new",
   groupChat: (id: string) => `/messages/groups/${id}`,

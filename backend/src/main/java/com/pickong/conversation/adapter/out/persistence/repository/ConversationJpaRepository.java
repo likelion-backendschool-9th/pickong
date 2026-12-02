@@ -41,4 +41,8 @@ public interface ConversationJpaRepository extends JpaRepository<ConversationJpa
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update ConversationJpaEntity c set c.title = :title where c.id = :id and c.type = 'GROUP'")
     int rename(@Param("id") long id, @Param("title") String title);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update ConversationJpaEntity c set c.imageMediaId = :mediaId where c.id = :id and c.type = 'GROUP'")
+    int changeImage(@Param("id") long id, @Param("mediaId") Long mediaId);
 }

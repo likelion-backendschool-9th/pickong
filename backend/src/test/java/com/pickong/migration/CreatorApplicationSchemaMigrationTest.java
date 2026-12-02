@@ -29,8 +29,8 @@ class CreatorApplicationSchemaMigrationTest {
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
             DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
 
-    private static final String BASE_VERSION = "42";
-    private static final String CREATOR_VERSION = "46";
+    private static final String LATEST_DEV_VERSION = "49";
+    private static final String CREATOR_VERSION = "50";
     private static final long MISSING_ID = Long.MAX_VALUE;
     private static final OffsetDateTime SUBMITTED_AT = OffsetDateTime.parse("2026-12-01T00:00:00Z");
     private static final OffsetDateTime REVIEWED_AT = SUBMITTED_AT.plusHours(1);
@@ -58,12 +58,12 @@ class CreatorApplicationSchemaMigrationTest {
         assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo(CREATOR_VERSION);
         assertThat(jdbc.queryForList("""
                 SELECT script FROM flyway_schema_history
-                WHERE version IN ('39', '40', ?, ?) AND success ORDER BY installed_rank
-                """, String.class, BASE_VERSION, CREATOR_VERSION)).containsExactly(
+                WHERE version IN ('39', '40', '42', ?) AND success ORDER BY installed_rank
+                """, String.class, CREATOR_VERSION)).containsExactly(
                         "V39__recount_feed_count_without_private.sql",
                         "V40__create_message_hidden_users.sql",
                         "V42__add_feed_list_cursor_indexes.sql",
-                        "V46__create_creator_application_tables.sql");
+                        "V50__create_creator_application_tables.sql");
         assertThat(jdbc.queryForList("SELECT extname FROM pg_extension", String.class)).contains("postgis");
         assertThat(jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
@@ -101,11 +101,11 @@ class CreatorApplicationSchemaMigrationTest {
     }
 
     @Test
-    void upgradesDevV42AndPreservesExistingDataReferencesAndChecksumsWhenRepeated() {
-        var base = flyway().target(BASE_VERSION).load();
+    void upgradesLatestDevAndPreservesExistingDataReferencesAndChecksumsWhenRepeated() {
+        var base = flyway().target(LATEST_DEV_VERSION).load();
         base.migrate();
         base.validate();
-        assertThat(base.info().current().getVersion().getVersion()).isEqualTo(BASE_VERSION);
+        assertThat(base.info().current().getVersion().getVersion()).isEqualTo(LATEST_DEV_VERSION);
         assertThat(jdbc.queryForObject("SELECT to_regclass('public.creator_applications') IS NULL", Boolean.class)).isTrue();
         long user = user("upgrade_member");
         long bannedUser = insertId("INSERT INTO users (username, status) VALUES ('upgrade_banned', 'BANNED') RETURNING id");

@@ -5,9 +5,16 @@ import { ApiError } from "@/shared/api/errors";
  * - 사진 자체의 문제(MEDIA_*: 없음 · 확인 전 · 실패)나 연결 문제(FEED_PHOTO_*: 중복 · 다른 게시물 사용)면 새로 올려야 됨
  *   같은 id를 다시 보내면 몇 번을 눌러도 같은 오류가 남
  * - 그 밖의 오류(네트워크, 본문 등)는 사진은 멀쩡하니 그대로 다시 씀
+ *   사진 수(FEED_PHOTO_LIMIT_EXCEEDED) · 한마디(FEED_PHOTO_CAPTION_NOT_ALLOWED, #308)도 사진 파일 문제가 아니라 그대로 씀
  */
+const KEEP_PHOTOS = new Set(["FEED_PHOTO_LIMIT_EXCEEDED", "FEED_PHOTO_CAPTION_NOT_ALLOWED"]);
+
 export function shouldReuploadAfter(error: unknown): boolean {
-  return error instanceof ApiError && (error.code.startsWith("MEDIA_") || error.code.startsWith("FEED_PHOTO_"));
+  return (
+    error instanceof ApiError &&
+    !KEEP_PHOTOS.has(error.code) &&
+    (error.code.startsWith("MEDIA_") || error.code.startsWith("FEED_PHOTO_"))
+  );
 }
 
 /**

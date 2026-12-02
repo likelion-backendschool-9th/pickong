@@ -66,7 +66,7 @@ public class AdminMediaUploadService implements AdminMediaUploadUseCase, AdminPl
             throw new BusinessException(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
         }
 
-        // R2 I/O is finished. Serialize only the state transition, and preserve any concurrent winner.
+        // Storage I/O is finished. Serialize only the state transition, and preserve any concurrent winner.
         MediaFile finished = transactions.execute(status -> {
             MediaFile current = lockOwned(adminId, mediaId);
             if (current.isConfirmed() || current.isFailed()) {

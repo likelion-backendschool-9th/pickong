@@ -6,15 +6,13 @@ import { useState } from "react";
 import { ALL_CATEGORIES, CATEGORY_LABEL, usePlaceDetail, type Place } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
-import { visibilityLabel } from "@/shared/config/visibility";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { Chip } from "@/shared/ui/controls";
 import { ErrorState, Notice, Skeleton } from "@/shared/ui/display";
-import { Field, Input, SelectTrigger, Textarea } from "@/shared/ui/form";
+import { Field, Input, Textarea } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
-import { VisibilitySheet } from "@/shared/ui/VisibilitySheet";
 import { useDeletePlace, useUpdatePlace, type UpdatePlaceInput } from "../../_api/myPlaceApi";
 
 export function EditPlaceScreen({ placeId }: { placeId: string }) {
@@ -43,10 +41,8 @@ function EditForm({ place }: { place: Place }) {
   const [value, setValue] = useState<UpdatePlaceInput>({
     name: place.name,
     category: place.category,
-    visibility: place.visibility,
     description: place.description,
   });
-  const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const set = <K extends keyof UpdatePlaceInput>(key: K, v: UpdatePlaceInput[K]) => setValue((s) => ({ ...s, [key]: v }));
 
@@ -69,9 +65,8 @@ function EditForm({ place }: { place: Place }) {
           </div>
         </div>
 
-        <Field label="공개 범위" htmlFor="place-visibility">
-          <SelectTrigger id="place-visibility" value={visibilityLabel(value.visibility)} onClick={() => setVisibilityOpen(true)} />
-        </Field>
+        {/* 내 장소는 항상 나만 봅니다. 게시물에 올리면 그 게시물의 공개 범위를 따릅니다 (#312) */}
+        <p className="text-[13px] leading-relaxed text-ink-sub">내가 만든 장소는 나만 볼 수 있어요. 게시물에 올리면 그 게시물을 볼 수 있는 사람에게 보여요.</p>
 
         <Field label="설명" htmlFor="place-desc" optional hint={`${value.description.length}/200`}>
           <Textarea
@@ -116,8 +111,6 @@ function EditForm({ place }: { place: Place }) {
           저장
         </Button>
       </BottomCta>
-
-      <VisibilitySheet open={visibilityOpen} value={value.visibility} onClose={() => setVisibilityOpen(false)} onChange={(v) => set("visibility", v)} />
 
       <BottomSheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="장소를 삭제할까요?">
         <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">

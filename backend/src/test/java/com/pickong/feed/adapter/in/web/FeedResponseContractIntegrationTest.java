@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.pickong.feed.FeedTestIds;
@@ -125,6 +127,43 @@ class FeedResponseContractIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("대표 사진: 첫 사진(sort_order)의 1시간 서명 주소로 302, 브라우저는 25분만 캐시(private), 비로그인도 전체 공개 글이면 열림")
+    void coverRedirectsToFirstPhoto() throws Exception {
+        long feed = insertFeed();
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/second.jpg"), 1);
+        insertPhoto(feed, insertMedia("UPLOADED", "https://cdn.example/first.jpg"), 0);
+        String cover = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/cover";
+
+        for (MockHttpServletRequestBuilder request : List.of(as(viewer, get(cover)), api(get(cover)))) {
+            String location = mvc.perform(request)
+                    .andExpect(status().isFound())
+                    .andExpect(header().string("Cache-Control", "max-age=1500, private"))
+                    .andReturn().getResponse().getHeader("Location");
+            assertThat(java.net.URI.create(location).getPath()).endsWith("-first.jpg");
+            assertThat(java.net.URI.create(location).getQuery()).contains("X-Amz-Expires=3600").contains("X-Amz-Signature=");
+        }
+    }
+
+    @Test
+    @DisplayName("대표 사진: 볼 수 없는 글(팔로워 공개를 팔로우하지 않은 사람)은 상세와 같이 막히고, 사진이 없으면 404 FEED_PHOTO_NOT_FOUND")
+    void coverFollowsReadableRules() throws Exception {
+        long followersOnly = jdbc.queryForObject(
+                "INSERT INTO feeds (user_id, content, visibility) VALUES (?, '본문', 'FOLLOWERS') RETURNING id", Long.class, author);
+        insertPhoto(followersOnly, insertMedia("UPLOADED", "https://cdn.example/secret.jpg"), 0);
+        String hidden = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, followersOnly);
+        int detailStatus = mvc.perform(as(viewer, get(hidden))).andReturn().getResponse().getStatus();
+        assertThat(detailStatus).isGreaterThanOrEqualTo(400);
+        mvc.perform(as(viewer, get(hidden + "/cover")))
+                .andExpect(status().is(detailStatus))
+                .andExpect(header().doesNotExist("Location"));
+
+        long noPhoto = insertFeed();
+        mvc.perform(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, noPhoto) + "/cover")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("FEED_PHOTO_NOT_FOUND"));
+    }
+
     // 서명 주소의 서명 시각 (X-Amz-Date 값)
     private static String signedAt(String url) {
         return java.util.Arrays.stream(java.net.URI.create(url).getQuery().split("&"))
@@ -133,7 +172,7 @@ class FeedResponseContractIntegrationTest {
     }
 
     @Test
-    @DisplayName("장소: 삭제된 장소와 남의 비공개 장소는 게시물 장소 · 사진 장소 모두에서 빠지고, 장소 주인에게는 보임")
+    @DisplayName("장소: 삭제된 장소만 게시물 장소 · 사진 장소에서 빠지고, 게시물에 올린 비공개 장소는 게시물 공개 범위를 따라 보임 (#312)")
     void places() throws Exception {
         long feed = insertFeed();
         long publicPlace = insertPlace("공개 카페", "PUBLIC", null, false);
@@ -150,12 +189,12 @@ class FeedResponseContractIntegrationTest {
         String body = getBody(as(viewer, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
 
         List<String> names = JsonPath.read(body, "$.places[*].name");
-        assertThat(names).containsExactly("공개 카페");
-        assertThat((String) JsonPath.read(body, "$.places[0].id")).isEqualTo(publicPlaceId);
-        // 사진 장소도 같은 기준: 볼 수 없는 장소를 붙인 사진은 placeId가 null
-        assertThat(JsonPath.<List<String>>read(body, "$.photos[*].placeId")).containsExactly(publicPlaceId, null, null);
+        assertThat(names).containsExactlyInAnyOrder("공개 카페", "남의 비공개");
+        // 사진 장소도 같은 기준: 삭제된 장소를 붙인 사진만 placeId가 null
+        assertThat(JsonPath.<List<String>>read(body, "$.photos[*].placeId"))
+                .containsExactly(publicPlaceId, null, publicIdOf(othersPrivate));
 
-        // 비공개 장소의 주인이 보면 그 장소도 보임
+        // 비공개 장소의 주인이 봐도 같음
         String ownerBody = getBody(as(author, get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
         assertThat(JsonPath.<List<String>>read(ownerBody, "$.places[*].name")).containsExactlyInAnyOrder("공개 카페", "남의 비공개");
         assertThat(JsonPath.<List<String>>read(ownerBody, "$.photos[*].placeId"))

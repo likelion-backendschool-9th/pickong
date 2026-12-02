@@ -16,6 +16,7 @@ const conversation = (readPositions: Conversation["readPositions"]): Conversatio
   id: ROOM,
   type: "GROUP",
   title: "모임",
+  imageUrl: null,
   partner: null,
   members: [],
   memberCount: readPositions.length,
