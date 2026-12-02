@@ -366,6 +366,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 사진 한 장은 게시물 하나에만 연결함. 같은 파일을 두 게시물이 쓰면 한쪽을 지울 때 다른 쪽 사진이 깨지기 때문. V25가 `feed_photos.media_file_id`에 `media_files` FK(`RESTRICT`)와 UNIQUE를 걸어 동시 요청도 DB가 막음
   - V25는 제약을 걸기 전에 예전 코드(검사 없음)로 들어갈 수 있었던 연결을 정리함: 없는 사진 → 게시물 작성자와 사진 주인이 다른 연결 → 확인 전 · 실패 사진 → 남은 중복은 먼저 연결한 것만. 중복 정리를 맨 뒤에 둬야 잘못된 '먼저 연결' 때문에 정상 연결이 지워지지 않음. 연결 행만 지우고 사진 기록은 남김 (`FeedPhotosMediaFkMigrationTest`)
   - 잠금은 게시물 저장까지 유지해야 해서 `ensureAttachable`은 부르는 쪽 트랜잭션이 필수(`MANDATORY`)
+- 게시물 항목(#308): 게시물은 **사진 · 포스트잇 항목을 순서대로 나열**하고, 장소는 항목마다 붙이는 속성임(장소로 항목을 묶지 않음)
+  - 요청 `items[{type: PHOTO|NOTE, mediaFileId, placeId, caption, text}]` + `splitContent`. 예전 `photos` · `mediaFileIds`도 사진 항목으로 받고, 셋을 함께 보내면 400
+  - 사진(`feed_photos`): 사진 1장 + 장소 0~1개 + 사진 본문 `caption`(V46). 포스트잇(`feed_notes`, V46): 사진 자리에 보이는 글(필수) + 장소 0~1개
+  - 순서: 사진 · 포스트잇이 `sort_order` 번호 하나를 나눠 씀(사진끼리 순서는 그대로라 사진만 읽는 조회는 바뀌지 않음). `feed_places`는 사진 · 포스트잇 장소를 처음 나온 순서대로 중복 없이
+  - 규칙(`Feed.replaceItems`): 사진 10장 · 포스트잇 10개 따로 셈(400 `FEED_PHOTO_LIMIT_EXCEEDED` · `FEED_NOTE_LIMIT_EXCEEDED`), 포스트잇 글 필수(400 `FEED_NOTE_CONTENT_REQUIRED`), 사진 본문 · 포스트잇 500자(400 `FEED_ITEM_TEXT_TOO_LONG`)
+  - 본문 나누기 끔: 게시물 본문 필수(400 `INVALID_INPUT`), 사진 본문은 400 `FEED_PHOTO_CAPTION_NOT_ALLOWED`. 켬: 게시물 본문 선택(비면 null), 사진 본문 선택. 다만 게시물 본문 · 사진 본문 · 포스트잇 중 글이 하나도 없으면 400 `FEED_TEXT_REQUIRED`
+  - 응답: `items[{type, url, placeId, caption, text}]`(항목 순서), `splitContent`, `photos[].caption`(사진만 보는 화면용). 포스트잇 장소는 사진별 장소와 같은 기준으로 볼 수 없으면 null
 - 파일 내용이 실제 이미지인지(디코딩), EXIF 제거, 픽셀 수 제한은 아직 서버에서 확인하지 않음. 프론트 재인코딩과 별개로 서버 측 이미지 처리에서 다룸
 - 설정: `R2_ACCOUNT_ID` · `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_BUCKET` · `R2_PUBLIC_BASE_URL`(`backend/.env.example`). 값이 없어도 앱은 시작하고 업로드 API만 503. 버킷 CORS는 PUT과 `Content-Type` · `If-None-Match` 헤더를 허용해야 함
 - 공개 방식은 8.7 #5 참고
