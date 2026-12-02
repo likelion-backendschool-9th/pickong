@@ -15,6 +15,7 @@ public class SavedPlacePhotoPersistenceAdapter implements SavedPlacePhotoPort {
     private static final String LOCK_MINE = "SELECT id FROM saved_places WHERE id = ? AND user_id = ? FOR UPDATE";
     private static final String MEDIA_ID = "SELECT media_id FROM saved_place_photos WHERE id = ? AND saved_place_id = ?";
     private static final String DELETE = "DELETE FROM saved_place_photos WHERE id = ?";
+    private static final String REPLACE_MEDIA = "UPDATE saved_place_photos SET media_id = ?, created_at = ? WHERE id = ?";
 
     private final SavedPlacePhotoJpaRepository repository;
     private final JdbcTemplate jdbc;
@@ -52,5 +53,10 @@ public class SavedPlacePhotoPersistenceAdapter implements SavedPlacePhotoPort {
     @Override
     public void delete(long photoId) {
         jdbc.update(DELETE, photoId);
+    }
+
+    @Override
+    public void replaceMedia(long photoId, long mediaId, OffsetDateTime createdAt) {
+        jdbc.update(REPLACE_MEDIA, mediaId, createdAt, photoId);
     }
 }

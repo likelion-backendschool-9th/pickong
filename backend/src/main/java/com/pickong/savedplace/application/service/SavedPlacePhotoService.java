@@ -14,7 +14,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 저장 장소 개인 사진 등록 (#292) · 삭제 (#293). 사진 파일은 media 모듈이 관리하고, 여기서는 저장 장소와 연결을 다룹니다. */
+/** 저장 장소 개인 사진 등록 (#292) · 삭제 (#293) · 바꾸기. 사진 파일은 media 모듈이 관리하고, 여기서는 저장 장소와 연결을 다룹니다. */
 @Service
 public class SavedPlacePhotoService implements SavedPlacePhotoUseCase {
 
@@ -79,5 +79,30 @@ public class SavedPlacePhotoService implements SavedPlacePhotoUseCase {
                 .orElseThrow(() -> new BusinessException(SavedPlaceErrorCode.SAVED_PLACE_PHOTO_NOT_FOUND));
         photos.delete(photoId);
         mediaDelete.deleteSavedPlacePhoto(userId, mediaId);
+    }
+
+    /**
+     * 1. 내 저장 장소 잠그기(404) → 2. 이 장소의 사진인지(404) → 3. 새 사진 확인 · 잠그기(media) → 4. 이미 붙은 사진인지(409)
+     * → 5. 연결을 새 사진으로 바꾸기 → 6. 기존 사진 기록 삭제 · 커밋 뒤 파일 삭제(media) → 7. 서명된 주소
+     * 한 트랜잭션이라 어느 단계가 실패해도 기존 연결 · 사진 기록 · 파일이 그대로 남습니다 (삭제 → 등록을 따로 부르면 등록 실패 때 기존 사진이 사라짐).
+     * 5가 6보다 먼저여야 기존 사진이 FK RESTRICT · '사용 중' 확인에 걸리지 않습니다.
+     */
+    @Override
+    @Transactional
+    public SavedPlacePhotoResult replacePhoto(long userId, long savedPlaceId, long photoId, long mediaId) {
+        if (!photos.lockMine(userId, savedPlaceId)) {
+            throw new BusinessException(SavedPlaceErrorCode.SAVED_PLACE_NOT_FOUND);
+        }
+        long oldMediaId = photos.findMediaId(savedPlaceId, photoId)
+                .orElseThrow(() -> new BusinessException(SavedPlaceErrorCode.SAVED_PLACE_PHOTO_NOT_FOUND));
+        String storageKey = mediaAttachment.ensureAttachableToSavedPlace(userId, mediaId);
+        if (photos.isAttached(mediaId)) {
+            throw new BusinessException(SavedPlaceErrorCode.PHOTO_ALREADY_ATTACHED);
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        photos.replaceMedia(photoId, mediaId, now);
+        mediaDelete.deleteSavedPlacePhoto(userId, oldMediaId);
+        String url = mediaDownload.savedPlacePhotoUrls(List.of(storageKey)).get(storageKey);
+        return new SavedPlacePhotoResult(photoId, storageKey, url, now);
     }
 }

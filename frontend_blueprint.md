@@ -879,11 +879,11 @@ export async function getFeed(id: Id): Promise<Feed> {
 **저장 장소 사진 (#301, 백엔드 #292 · #293, common '저장 장소 사진'):**
 - 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
 - 데이터: 저장 장소 응답의 `photo: { id, url, createdAt } | null`(`SavedPlace.photo`). 별도 목록 API는 없고, `url`은 서명 주소라 저장 장소 목록을 다시 받을 때마다 새로 씁니다.
-- 위치: 업로드 · 교체 · 삭제와 편집 UI는 `features/saved-place-photo`(`SavedPlacePhotoEditor`, 저장 직후 단계 `SavedPlacePhotoStep`). 사용처가 내 지도 선택 관리(`map/_components/SavedListView`)와 장소 직접 추가(`places/new`) 두 곳이라 feature에 둡니다. API 호출은 `entities/place`의 `savedPlaceApi.addPhoto / removePhoto`입니다.
-- 사진 바꾸기: 서버가 장소당 1장이라 등록이 409가 되므로 **기존 사진 삭제 → 새 사진 등록**입니다. 다만 압축 · 업로드(presigned → PUT → confirm)를 먼저 해서 업로드가 실패하면 기존 사진은 남습니다. 순서는 `changeSavedPlacePhoto`(API를 넘겨받는 순수 로직)로 테스트합니다. 성공 · 실패 모두 저장 목록과 장소 상세를 다시 받습니다.
+- 위치: 업로드 · 교체 · 삭제와 편집 UI는 `features/saved-place-photo`(`SavedPlacePhotoEditor`, 저장 직후 단계 `SavedPlacePhotoStep`). 사용처가 내 지도 선택 관리(`map/_components/SavedListView`)와 장소 직접 추가(`places/new`) 두 곳이라 feature에 둡니다. API 호출은 `entities/place`의 `savedPlaceApi.addPhoto / replacePhoto / removePhoto`입니다.
+- 사진 바꾸기: 압축 · 업로드(presigned → PUT → confirm)를 먼저 하고, 사진이 있으면 **바꾸기 API(`PUT /saved-places/{id}/photos/{photoId}`) 한 번**, 없으면 등록입니다. 서버가 한 트랜잭션에서 바꾸므로 어느 단계가 실패해도 기존 사진은 남습니다(삭제 → 등록으로 나누면 등록 실패 때 기존 사진이 사라짐, #310 리뷰). 순서는 `changeSavedPlacePhoto`(API를 넘겨받는 순수 로직)로 테스트합니다. 성공 · 실패 모두 저장 목록과 장소 상세를 다시 받습니다.
 - 입구: ① 내 지도 > 목록 > **선택 관리**에서 한 곳만 골랐을 때 **사진** 버튼(여러 곳을 고르면 비활성) ② 장소 직접 추가(`/places/new`)에서 검색으로 고른 장소를 저장하거나 지도로 지정한 위치에 내 장소를 만든 뒤(#312) **사진 추가(건너뛰기 가능)** 단계. 저장 응답에 저장 장소 id가 없어 다시 받은 저장 목록에서 장소 id로 찾습니다.
 - 예전 `/places/[placeId]/photos`(최대 20장, mock `/me/places/{id}/photos`)는 삭제했고, 장소 상세의 '내 사진' 링크도 없앴습니다.
-- mock: `mocks/handlers/places.ts`의 `POST · DELETE /saved-places/:id/photos`가 백엔드와 같은 계약 · 오류 코드(201, 404 `SAVED_PLACE_NOT_FOUND` · `SAVED_PLACE_PHOTO_NOT_FOUND`, 409 `SAVED_PLACE_PHOTO_LIMIT` · `PHOTO_ALREADY_ATTACHED`, 400 `MEDIA_PURPOSE_MISMATCH`)를 씁니다(`savedPlacePhotos.test.ts`).
+- mock: `mocks/handlers/places.ts`의 `POST · PUT · DELETE /saved-places/:id/photos`가 백엔드와 같은 계약 · 오류 코드(201 · 200, 404 `SAVED_PLACE_NOT_FOUND` · `SAVED_PLACE_PHOTO_NOT_FOUND`, 409 `SAVED_PLACE_PHOTO_LIMIT` · `PHOTO_ALREADY_ATTACHED`, 400 `MEDIA_PURPOSE_MISMATCH`)를 씁니다(`savedPlacePhotos.test.ts`).
 
 ## 9. 실제 파일 배치 예시
 

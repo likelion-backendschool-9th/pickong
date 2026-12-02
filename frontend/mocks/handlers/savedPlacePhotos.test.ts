@@ -99,7 +99,7 @@ describe("저장 장소 사진 mock", () => {
     expect([noMedia.status, noMedia.json.code]).toEqual([404, "MEDIA_NOT_FOUND"]);
   });
 
-  it("삭제: 204, photo가 null이 되고 저장소 파일도 지워져 다시 올릴 수 있다 (사진 바꾸기 = 삭제 후 등록)", async () => {
+  it("삭제: 204, photo가 null이 되고 저장소 파일도 지워져 다시 올릴 수 있다", async () => {
     const { mediaId, uploadUrl } = await upload();
     const added = await call("POST", `/api/v1/saved-places/${mySaved[0]}/photos`, { mediaId });
 
@@ -121,6 +121,48 @@ describe("저장 장소 사진 mock", () => {
 
     expect([wrongPhoto.status, wrongPhoto.json.code]).toEqual([404, "SAVED_PLACE_PHOTO_NOT_FOUND"]);
     expect([otherPlace.status, otherPlace.json.code]).toEqual([404, "SAVED_PLACE_PHOTO_NOT_FOUND"]);
+    expect([noSaved.status, noSaved.json.code]).toEqual([404, "SAVED_PLACE_NOT_FOUND"]);
+  });
+
+  it("바꾸기: 200, 같은 사진 id에 새 주소, 기존 저장소 파일은 지워진다", async () => {
+    const first = await upload();
+    const added = await call("POST", `/api/v1/saved-places/${mySaved[0]}/photos`, { mediaId: first.mediaId });
+    const second = await upload();
+
+    const replaced = await call("PUT", `/api/v1/saved-places/${mySaved[0]}/photos/${added.json.id}`, { mediaId: second.mediaId });
+
+    expect(replaced.status).toBe(200);
+    expect(replaced.json).toEqual({ id: added.json.id, url: second.uploadUrl, createdAt: expect.any(String) });
+    expect(await savedPhoto(mySaved[0])).toEqual(replaced.json);
+    expect((await fetch(`${base}${first.uploadUrl}`)).status).toBe(404);
+  });
+
+  it("바꾸기: 새 사진이 잘못되면 실패하고 기존 사진은 그대로 남는다", async () => {
+    const first = await upload();
+    const added = await call("POST", `/api/v1/saved-places/${mySaved[0]}/photos`, { mediaId: first.mediaId });
+    const path = `/api/v1/saved-places/${mySaved[0]}/photos/${added.json.id}`;
+
+    const feed = await call("PUT", path, { mediaId: (await upload("FEED")).mediaId });
+    const same = await call("PUT", path, { mediaId: first.mediaId });
+    const noMedia = await call("PUT", path, { mediaId: 999_999 });
+    const noBody = await call("PUT", path, {});
+
+    expect([feed.status, feed.json.code]).toEqual([400, "MEDIA_PURPOSE_MISMATCH"]);
+    expect([same.status, same.json.code]).toEqual([409, "PHOTO_ALREADY_ATTACHED"]);
+    expect([noMedia.status, noMedia.json.code]).toEqual([404, "MEDIA_NOT_FOUND"]);
+    expect([noBody.status, noBody.json.code]).toEqual([400, "INVALID_INPUT"]);
+    expect(await savedPhoto(mySaved[0])).toEqual(added.json);
+    expect((await fetch(`${base}${first.uploadUrl}`)).status).toBe(200);
+  });
+
+  it("바꾸기: 다른 사진 id · 없는 저장 장소는 404", async () => {
+    const added = await call("POST", `/api/v1/saved-places/${mySaved[0]}/photos`, { mediaId: (await upload()).mediaId });
+    const { mediaId } = await upload();
+
+    const wrongPhoto = await call("PUT", `/api/v1/saved-places/${mySaved[0]}/photos/sph-none`, { mediaId });
+    const noSaved = await call("PUT", `/api/v1/saved-places/sp-none/photos/${added.json.id}`, { mediaId });
+
+    expect([wrongPhoto.status, wrongPhoto.json.code]).toEqual([404, "SAVED_PLACE_PHOTO_NOT_FOUND"]);
     expect([noSaved.status, noSaved.json.code]).toEqual([404, "SAVED_PLACE_NOT_FOUND"]);
   });
 });

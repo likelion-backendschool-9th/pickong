@@ -327,7 +327,7 @@ export const placeRoutes: Route[] = [
       }
       const url = ensureSavedPlacePhoto(ME_ID, mediaId);
       if (saved.photo) {
-        throw new HttpError(409, "SAVED_PLACE_PHOTO_LIMIT", "사진은 한 장만 올릴 수 있어요. 기존 사진을 지운 뒤 다시 올려 주세요.");
+        throw new HttpError(409, "SAVED_PLACE_PHOTO_LIMIT", "사진은 한 장만 올릴 수 있어요.");
       }
       if (db.savedPlaces.some((s) => s.photo?.mediaId === mediaId)) {
         throw new HttpError(409, "PHOTO_ALREADY_ATTACHED", "이미 등록된 사진이에요.");
@@ -350,6 +350,32 @@ export const placeRoutes: Route[] = [
       saved.photo = null;
       deleteSavedPlaceMedia(mediaId);
       return undefined;
+    },
+  },
+
+  {
+    /** 내 저장 장소의 사진 바꾸기. 백엔드처럼 확인이 모두 끝난 뒤에만 바꾸므로 실패하면 기존 사진이 그대로 남습니다 */
+    method: "PUT",
+    path: "/api/v1/saved-places/:id/photos/:photoId",
+    delay: 300,
+    handler: ({ params, body }) => {
+      const saved = mySaved().find((s) => s.id === params.id);
+      if (!saved) throw new HttpError(404, "SAVED_PLACE_NOT_FOUND", "저장한 장소를 찾을 수 없어요.");
+      if (!saved.photo || saved.photo.id !== params.photoId) {
+        throw new HttpError(404, "SAVED_PLACE_PHOTO_NOT_FOUND", "사진을 찾을 수 없어요.");
+      }
+      const mediaId = body?.mediaId;
+      if (typeof mediaId !== "number" || !Number.isInteger(mediaId) || mediaId <= 0) {
+        throw new HttpError(400, "INVALID_INPUT", "사진을 선택해 주세요.");
+      }
+      const url = ensureSavedPlacePhoto(ME_ID, mediaId);
+      if (db.savedPlaces.some((s) => s.photo?.mediaId === mediaId)) {
+        throw new HttpError(409, "PHOTO_ALREADY_ATTACHED", "이미 등록된 사진이에요.");
+      }
+      const oldMediaId = saved.photo.mediaId;
+      saved.photo = { id: saved.photo.id, mediaId, url, createdAt: new Date().toISOString() };
+      deleteSavedPlaceMedia(oldMediaId);
+      return { id: saved.photo.id, url: saved.photo.url, createdAt: saved.photo.createdAt };
     },
   },
 
