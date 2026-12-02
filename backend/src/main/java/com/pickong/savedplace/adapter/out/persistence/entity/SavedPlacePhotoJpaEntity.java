@@ -12,7 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * saved_place_photos 테이블 JPA 엔티티 (V43, #292). 저장 장소에 회원이 직접 올린 사진 연결.
+ * saved_place_photos 테이블 JPA 엔티티 (V48, #292). 저장 장소에 회원이 직접 올린 사진 연결.
  * 사진 파일 자체는 media 모듈의 media_files에 있고, 여기에는 그 id(media_id)만 둡니다.
  */
 @Getter

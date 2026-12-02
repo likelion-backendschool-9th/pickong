@@ -17,7 +17,7 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
     // uk_feed_photos_media_file(media_file_id) 인덱스를 그대로 씀 (V25)
     private static final String ATTACHED_TO_FEED_SQL =
             "SELECT EXISTS (SELECT 1 FROM feed_photos WHERE media_file_id = ?)";
-    // uk_saved_place_photos_media(media_id) 인덱스를 그대로 씀 (V43)
+    // uk_saved_place_photos_media(media_id) 인덱스를 그대로 씀 (V48)
     private static final String ATTACHED_TO_SAVED_PLACE_SQL =
             "SELECT EXISTS (SELECT 1 FROM saved_place_photos WHERE media_id = ?)";
 

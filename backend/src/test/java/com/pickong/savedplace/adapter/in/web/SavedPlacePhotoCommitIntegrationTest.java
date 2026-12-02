@@ -6,9 +6,16 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.willThrow;
 
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.common.error.BusinessException;
+import com.pickong.media.application.port.in.MediaDeleteUseCase;
+import com.pickong.media.domain.MediaErrorCode;
 import com.pickong.media.domain.vo.MediaPurpose;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,12 +35,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * 저장 장소 사진에서 커밋이 필요한 동작 (#292 · #293). 테스트 트랜잭션 없이 실제로 커밋하고 끝나면 직접 지웁니다.
  * <ul>
  *   <li>사진 삭제 후 저장소 파일은 커밋된 뒤에 지움 (롤백되면 파일만 사라지는 일을 막음)</li>
+ *   <li>사진 바꾸기는 한 트랜잭션: 중간에 실패하면 기존 사진이 그대로 남고, 성공하면 기존 파일을 커밋 뒤에 지움</li>
  *   <li>저장 장소 행 · 사진 행 잠금으로 동시 요청에도 1장 제한 · 사진 중복이 지켜짐</li>
  * </ul>
  */
@@ -52,6 +61,10 @@ class SavedPlacePhotoCommitIntegrationTest {
 
     @Autowired
     SavedPlacePhotoFixtures.RecordingStorage storage;
+
+    /** 바꾸기에서 연결을 바꾼 뒤 기존 사진 삭제가 실패하는 경우를 만듦. 다른 테스트에서는 실제 동작 그대로 */
+    @MockitoSpyBean
+    MediaDeleteUseCase mediaDelete;
 
     private SavedPlacePhotoFixtures fx;
     private final List<Long> users = new ArrayList<>();
@@ -102,6 +115,40 @@ class SavedPlacePhotoCommitIntegrationTest {
     }
 
     @Test
+    @DisplayName("바꾸기: 커밋된 뒤 기존 사진의 저장소 파일만 지우고, 연결은 새 사진을 가리킴")
+    void replaceDeletesOldFileAfterCommit() throws Exception {
+        long saved = fx.savedPlace(me, place("바꾸기"));
+        long oldMedia = fx.media(me, MediaPurpose.SAVED_PLACE);
+        String oldKey = fx.storageKey(oldMedia);
+        String photoId = JsonPath.read(add(saved, oldMedia).getContentAsString(), "$.id");
+        long newMedia = fx.media(me, MediaPurpose.SAVED_PLACE);
+
+        assertThat(replace(saved, photoId, newMedia).getStatus()).isEqualTo(200);
+
+        assertThat(storage.deletedKeys).containsExactly(oldKey);
+        assertThat(fx.count("SELECT count(*) FROM saved_place_photos WHERE id = ? AND media_id = ?",
+                Long.parseLong(photoId), newMedia)).isOne();
+        assertThat(fx.count("SELECT count(*) FROM media_files WHERE id = ?", oldMedia)).isZero();
+    }
+
+    @Test
+    @DisplayName("바꾸기: 연결을 바꾼 뒤 기존 사진 삭제가 실패하면 모두 되돌아가 기존 사진 · 파일이 그대로 남음 (#310 리뷰)")
+    void replaceRollsBackWhenOldPhotoDeleteFails() throws Exception {
+        long saved = fx.savedPlace(me, place("바꾸기 실패"));
+        long oldMedia = fx.media(me, MediaPurpose.SAVED_PLACE);
+        String photoId = JsonPath.read(add(saved, oldMedia).getContentAsString(), "$.id");
+        long newMedia = fx.media(me, MediaPurpose.SAVED_PLACE);
+        willThrow(new BusinessException(MediaErrorCode.MEDIA_IN_USE)).given(mediaDelete).deleteSavedPlacePhoto(eq(me), anyLong());
+
+        assertThat(replace(saved, photoId, newMedia).getStatus()).isEqualTo(409);
+
+        assertThat(fx.count("SELECT count(*) FROM saved_place_photos WHERE id = ? AND media_id = ?",
+                Long.parseLong(photoId), oldMedia)).isOne();
+        assertThat(fx.count("SELECT count(*) FROM media_files WHERE id = ?", oldMedia)).isOne();
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
     @DisplayName("동시 등록: 같은 저장 장소에 다른 사진 두 장을 동시에 올려도 매번 한 장만 201, 나머지 409 SAVED_PLACE_PHOTO_LIMIT")
     void concurrentAddToSameSavedPlace() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
@@ -143,6 +190,13 @@ class SavedPlacePhotoCommitIntegrationTest {
 
     private MockHttpServletResponse add(long savedPlaceId, long mediaId) throws Exception {
         return mvc.perform(post("/api/v1/saved-places/" + savedPlaceId + "/photos").servletPath("/api/v1")
+                        .with(csrf()).with(authentication(member(me)))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"mediaId\":" + mediaId + "}"))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse replace(long savedPlaceId, String photoId, long mediaId) throws Exception {
+        return mvc.perform(put("/api/v1/saved-places/" + savedPlaceId + "/photos/" + photoId).servletPath("/api/v1")
                         .with(csrf()).with(authentication(member(me)))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"mediaId\":" + mediaId + "}"))
                 .andReturn().getResponse();

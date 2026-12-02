@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 사진 업로드. 로그인 필수 (SecurityConfig의 나머지 경로 규칙)
- * 흐름: POST /media/presigned → 브라우저가 R2에 직접 PUT → POST /media/{mediaId}/confirm
+ * 흐름: POST /media/presigned → 브라우저가 저장소에 직접 PUT → POST /media/{mediaId}/confirm
  */
 @Validated
 @RestController

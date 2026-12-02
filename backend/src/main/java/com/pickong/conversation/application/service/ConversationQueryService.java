@@ -57,7 +57,7 @@ public class ConversationQueryService implements ConversationQueryUseCase {
      */
     @Override
     public MessagePageResult messages(long userId, long conversationId, MessagePageQuery query) {
-        if (query.cursor() != null && query.after() != null) {
+        if (query.after() != null && (query.cursor() != null || query.attachment() != null)) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
         }
         Conversation conversation = conversations.findById(conversationId)
@@ -74,7 +74,10 @@ public class ConversationQueryService implements ConversationQueryUseCase {
             return new MessagePageResult(List.copyOf(items), hasMore ? items.getLast().id() : null);
         }
 
-        List<MessageResult> rows = queries.findMessagesBefore(userId, conversationId, visibleFrom, query.cursor(), size + 1);
+        List<MessageResult> rows = query.attachment() == null
+                ? queries.findMessagesBefore(userId, conversationId, visibleFrom, query.cursor(), size + 1)
+                : queries.findAttachmentMessagesBefore(userId, conversationId, visibleFrom, query.attachment(),
+                        query.cursor(), size + 1);
         boolean hasMore = rows.size() > size;
         List<MessageResult> items = new ArrayList<>(hasMore ? rows.subList(0, size) : rows);
         Collections.reverse(items);
@@ -93,6 +96,19 @@ public class ConversationQueryService implements ConversationQueryUseCase {
         long mediaId = queries.findImageMediaId(userId, conversationId, messageId, visibleFrom)
                 .orElseThrow(() -> new BusinessException(ConversationErrorCode.MESSAGE_NOT_FOUND));
         PrivateMediaLink link = media.privateDownloadUrl(mediaId);
+        return new MessageImageLink(link.url(), link.validFor());
+    }
+
+    /** 참여 확인 → 대표 사진 확인 → media가 서명된 주소를 만듦. 나간 사람은 새 주소를 받을 수 없습니다. */
+    @Override
+    public MessageImageLink groupImageUrl(long userId, long conversationId) {
+        Conversation conversation = conversations.findById(conversationId)
+                .orElseThrow(() -> new BusinessException(ConversationErrorCode.CONVERSATION_NOT_FOUND));
+        conversation.ensureActiveMember(userId);
+        if (conversation.getImageMediaId() == null) {
+            throw new BusinessException(ConversationErrorCode.GROUP_IMAGE_NOT_FOUND);
+        }
+        PrivateMediaLink link = media.privateDownloadUrl(conversation.getImageMediaId());
         return new MessageImageLink(link.url(), link.validFor());
     }
 
