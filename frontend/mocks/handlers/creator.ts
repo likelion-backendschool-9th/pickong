@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { CREATOR_CATEGORIES, normalizeChannelUrl, trimEdges } from "../../src/app/(main)/(sub)/creator/_lib/creator.ts";
 import { db, findUser, ME_ID } from "../db.ts";
+import { CREATOR_CATEGORIES, normalizeChannelUrl, trimEdges } from "../lib/creator.ts";
 import { HttpError, RawResponse, type Route } from "../router.ts";
 
 /* 크리에이터 신청 · 심사 · 정산 계좌 · 수익 (관리자 화면과 상태를 함께 씁니다) */
