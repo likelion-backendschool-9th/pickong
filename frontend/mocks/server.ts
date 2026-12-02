@@ -15,6 +15,7 @@ import { authRoutes } from "./handlers/auth.ts";
 import { creatorRoutes } from "./handlers/creator.ts";
 import { discoverRoutes } from "./handlers/discover.ts";
 import { notificationRoutes } from "./handlers/notifications.ts";
+import { reportRoutes } from "./handlers/reports.ts";
 import { importRoutes } from "./handlers/imports.ts";
 import { mediaRoutes } from "./handlers/media.ts";
 import { messageRoutes } from "./handlers/messages.ts";
@@ -41,6 +42,7 @@ const handle = createRouter([
   ...planRoutes,
   ...discoverRoutes,
   ...notificationRoutes,
+  ...reportRoutes,
   ...messageRoutes,
   ...accountRoutes,
   ...myPlaceRoutes,

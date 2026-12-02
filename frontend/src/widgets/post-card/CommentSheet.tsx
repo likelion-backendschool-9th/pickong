@@ -16,10 +16,12 @@ import {
   type PostComment,
 } from "@/entities/post";
 import { useMe } from "@/entities/user";
+import { ReportSheet } from "@/features/report-content";
 import { ApiError, errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatRelative } from "@/shared/lib/date";
 import { useLoadMore } from "@/shared/lib/useLoadMore";
+import { ActionMenu } from "@/shared/ui/ActionMenu";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Chip } from "@/shared/ui/controls";
 import { Avatar, Skeleton, Spinner } from "@/shared/ui/display";
@@ -354,8 +356,8 @@ function CommentItem({
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(comment.content ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const editRef = useRef<HTMLTextAreaElement>(null);
-  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const update = useUpdateComment(postId);
   const remove = useDeleteComment(postId);
 
@@ -363,9 +365,6 @@ function CommentItem({
   useEffect(() => {
     if (editing) requestAnimationFrame(() => editRef.current?.focus());
   }, [editing]);
-
-  // 삭제 확인 타이머 정리
-  useEffect(() => () => { if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current); }, []);
 
   const handleEditSave = () => {
     if (!editText.trim() || editText.trim() === comment.content) {
@@ -384,18 +383,16 @@ function CommentItem({
     );
   };
 
-  // 첫 클릭: 확인 상태로 전환 (2초 후 자동 취소)
-  // 두 번째 클릭: 실제 삭제. onDelete는 삭제 성공 후 호출 (실패 시 replyTo가 풀리지 않음)
-  const handleDeleteClick = () => {
-    if (!confirmDelete) {
-      // 이전 타이머가 남아있으면 먼저 정리
-      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-      setConfirmDelete(true);
-      confirmTimerRef.current = setTimeout(() => setConfirmDelete(false), 2000);
-      return;
-    }
-    remove.mutate(comment, { onSuccess: onDelete });
-  };
+  // ⋯ 메뉴의 '삭제' → 이름 옆에 "삭제할까요? 확인 · 취소" → 확인하면 삭제. onDelete는 삭제 성공 후 호출 (실패 시 replyTo가 풀리지 않음)
+  const handleDeleteConfirm = () => remove.mutate(comment, { onSuccess: onDelete });
+
+  // ⋯ 메뉴: 내 댓글은 수정 · 삭제, 남의 댓글은 신고. 삭제된 댓글 · 수정 중 · 삭제 확인 중에는 메뉴 없음
+  const menuItems = isMine
+    ? [
+        { label: "수정", onSelect: () => { setEditText(comment.content ?? ""); setEditing(true); } },
+        { label: "삭제", danger: true, onSelect: () => setConfirmDelete(true) },
+      ]
+    : [{ label: "신고", danger: true, onSelect: () => setReporting(true) }];
 
   return (
     <div className="flex gap-3">
@@ -408,29 +405,20 @@ function CommentItem({
             <span className="font-bold">{comment.author.username}</span>
             <span className="ml-1.5 text-[11px] text-ink-faint">{formatRelative(comment.createdAt)}</span>
           </div>
-          {/* 본인 댓글에만 수정/삭제 표시 (삭제된 댓글은 버튼 없음) */}
-          {isMine && !editing && !comment.deleted && (
-            <div className="flex items-center gap-2 text-[12px]">
-              <button type="button" onClick={() => { setEditText(comment.content ?? ""); setEditing(true); }} className="text-ink-faint">
-                수정
-              </button>
-              {confirmDelete ? (
-                <>
-                  <span className="text-ink-sub">삭제할까요?</span>
-                  <button type="button" onClick={handleDeleteClick} disabled={remove.isPending} className="font-bold text-danger">
-                    확인
-                  </button>
-                  <button type="button" onClick={() => setConfirmDelete(false)} className="text-ink-faint">
-                    취소
-                  </button>
-                </>
-              ) : (
-                <button type="button" onClick={handleDeleteClick} className="text-danger">
-                  삭제
+          {!editing && !comment.deleted &&
+            (confirmDelete ? (
+              <div className="flex items-center gap-2 text-[12px]">
+                <span className="text-ink-sub">삭제할까요?</span>
+                <button type="button" onClick={handleDeleteConfirm} disabled={remove.isPending} className="font-bold text-danger">
+                  확인
                 </button>
-              )}
-            </div>
-          )}
+                <button type="button" onClick={() => setConfirmDelete(false)} className="text-ink-faint">
+                  취소
+                </button>
+              </div>
+            ) : (
+              <ActionMenu items={menuItems} label="댓글 메뉴" className="-my-2 -mr-2" />
+            ))}
         </div>
 
         {comment.deleted ? (
@@ -468,7 +456,9 @@ function CommentItem({
             답글 달기
           </button>
         )}
+        {remove.isError && <p className="mt-1 text-[12px] text-danger">{errorMessage(remove.error)}</p>}
       </div>
+      {!isMine && <ReportSheet target={{ type: "COMMENT", id: comment.id }} open={reporting} onClose={() => setReporting(false)} />}
     </div>
   );
 }
