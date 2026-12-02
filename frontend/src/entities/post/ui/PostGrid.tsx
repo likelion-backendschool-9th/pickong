@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Layers } from "lucide-react";
 import { routes } from "@/shared/config/routes";
 import { visibilityLabel } from "@/shared/config/visibility";
-import { Photo } from "@/shared/ui/display";
 import { VisibilityIcon } from "@/shared/ui/VisibilityIcon";
-import type { Post } from "../model";
+import { countItems, type Post } from "../model";
+import { PostThumb } from "./PostThumb";
 
 /**
  * 프로필 게시물 탭: 사진 그리드.
@@ -22,7 +22,7 @@ export function PostGrid({ posts, showVisibility = false }: { posts: Post[]; sho
             className="relative aspect-square bg-fill"
             aria-label={showVisibility ? `${title} (${visibilityLabel(post.visibility)})` : title}
           >
-            <Photo src={post.photos[0].url} alt="" sizes="160px" />
+            <PostThumb post={post} className="absolute inset-0" />
             {showVisibility && (
               <VisibilityIcon
                 visibility={post.visibility}
@@ -32,7 +32,7 @@ export function PostGrid({ posts, showVisibility = false }: { posts: Post[]; sho
                 className="absolute top-1.5 left-1.5 text-white drop-shadow"
               />
             )}
-            {post.photos.length > 1 && <Layers size={16} className="absolute top-1.5 right-1.5 text-white drop-shadow" />}
+            {countItems(post) > 1 && <Layers size={16} className="absolute top-1.5 right-1.5 text-white drop-shadow" />}
           </Link>
         );
       })}

@@ -1,11 +1,10 @@
 "use client";
 
 import { useMe } from "@/entities/user";
-import type { Post } from "@/entities/post";
+import { PostThumb, type Post } from "@/entities/post";
 import { routes } from "@/shared/config/routes";
 import { visibilityLabel } from "@/shared/config/visibility";
 import { ButtonLink } from "@/shared/ui/Button";
-import { Photo } from "@/shared/ui/display";
 import { Screen, TopBar } from "@/shared/ui/layout";
 
 export function DoneStep({ post }: { post: Post }) {
@@ -13,9 +12,8 @@ export function DoneStep({ post }: { post: Post }) {
   return (
     <Screen>
       <TopBar title="게시 완료" backHref={routes.feed()} onBack={() => window.location.assign(routes.feed())} />
-      <div className="relative aspect-[13/10] w-full bg-fill">
-        <Photo src={post.photos[0].url} alt="" priority />
-      </div>
+      {/* 첫 사진, 사진 없이 텍스트만 올렸으면 첫 텍스트 (#324) */}
+      <PostThumb post={post} sizes="480px" priority className="aspect-[13/10] w-full" />
       <div className="px-5 pt-6">
         <h2 className="text-[20px] font-bold">오늘의 장소를 공유했어요</h2>
         <p className="mt-2 text-[13px] text-ink-sub">
