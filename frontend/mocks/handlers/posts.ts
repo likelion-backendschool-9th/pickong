@@ -1,4 +1,5 @@
 import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, userDto } from "../db.ts";
+import { inBounds } from "../lib/placeMap.ts";
 import { HttpError, notFound, type Route } from "../router.ts";
 import { attachablePhotoUrls } from "./media.ts";
 
@@ -37,6 +38,16 @@ const feedPosts = (tab: string, region?: string | null) => {
       return place && regions.some((r) => place.region?.startsWith(r));
     }),
   );
+};
+
+/** 백엔드 BoundingBox.isTooLarge와 같은 한도: 가로 · 세로 중 긴 변이 16km를 넘으면 거절 */
+const MAX_BOUNDS_METERS = 16_000;
+const spanMeters = (south: number, north: number, west: number, east: number) => {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const midLat = toRad((south + north) / 2);
+  const height = toRad(north - south) * 6_371_000;
+  const width = toRad(east - west) * 6_371_000 * Math.cos(midLat);
+  return Math.max(height, width);
 };
 
 type MockComment = (typeof db.comments)[number];
@@ -106,6 +117,44 @@ export const postRoutes: Route[] = [
         }
       }
       return [...byPlace.entries()].map(([placeId, postIds]) => ({
+        place: placeDto(findPlace(placeId)!),
+        postIds,
+        postCount: postIds.length,
+      }));
+    },
+  },
+  {
+    /**
+     * 지도 범위 게시물 장소 (#300, 내 지도의 ‘게시물 장소’ 층). 피드 탭과 달리 내가 볼 수 있는 모든 게시물의 장소입니다.
+     * 백엔드처럼 bbox 필수(형식이 틀리면 400 INVALID_INPUT), 한 변 16km를 넘으면 400 BOUNDS_TOO_LARGE. postIds는 최신순
+     */
+    method: "GET",
+    path: "/api/v1/feeds/places/in-bounds",
+    delay: 200,
+    handler: ({ query }) => {
+      const [west, south, east, north] = (query.get("bbox") ?? "").split(",").map(Number);
+      const valid = [west, south, east, north].every(Number.isFinite) && west <= east && south <= north &&
+        west >= -180 && east <= 180 && south >= -90 && north <= 90;
+      if (!valid) throw new HttpError(400, "INVALID_INPUT", "지도 범위를 확인해 주세요.");
+      if (spanMeters(south, north, west, east) > MAX_BOUNDS_METERS) {
+        throw new HttpError(400, "BOUNDS_TOO_LARGE", "지도를 조금 더 확대해 주세요.");
+      }
+      const bounds = { west, south, east, north };
+      const category = query.get("category");
+      const byPlace = new Map<string, string[]>();
+      const readable = db.posts
+        .filter((p) => canView(p.authorId, p.visibility))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      for (const post of readable) {
+        for (const ph of post.photos) {
+          const place = ph.placeId ? findPlace(ph.placeId) : undefined;
+          if (!place || !inBounds(place, bounds) || (category && place.category !== category)) continue;
+          const list = byPlace.get(place.id) ?? [];
+          if (!list.includes(post.id)) list.push(post.id);
+          byPlace.set(place.id, list);
+        }
+      }
+      return [...byPlace.entries()].slice(0, 500).map(([placeId, postIds]) => ({
         place: placeDto(findPlace(placeId)!),
         postIds,
         postCount: postIds.length,

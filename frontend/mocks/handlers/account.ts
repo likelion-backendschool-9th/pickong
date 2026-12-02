@@ -88,6 +88,10 @@ const notificationSettings = {
   items: { like: true, comment: true, follow: true, message: true, planReminder: true },
 };
 
+/** 지도 표시 범위 (#300, 백엔드 V50 기본값과 같음): 내 장소 + 게시물 장소 / 전체(+ SYSTEM) / 내 장소만 */
+const MAP_SCOPES: unknown[] = ["MINE_AND_FEED", "ALL", "MINE_ONLY"];
+const mapSettings = { mapScope: "MINE_AND_FEED" };
+
 let devices = [
   { id: "d-1", name: "iPhone 15", platform: "IOS", appVersion: "1.0.0", lastActiveAt: ago(0), isCurrent: true, pushEnabled: true },
   { id: "d-2", name: "Galaxy Tab S9", platform: "ANDROID", appVersion: "1.0.0", lastActiveAt: ago(3), isCurrent: false, pushEnabled: true },
@@ -168,6 +172,19 @@ export const accountRoutes: Route[] = [
         }
       }
       return notificationSettings;
+    },
+  },
+
+  // ── 지도 표시 범위 (#300) ───────────────────────────
+  { method: "GET", path: "/api/v1/me/map-settings", handler: () => mapSettings },
+  {
+    method: "PATCH",
+    path: "/api/v1/me/map-settings",
+    handler: ({ body }) => {
+      // 백엔드처럼 정확한 값만 받음 (소문자 · 숫자 · 빈 값은 400)
+      if (!MAP_SCOPES.includes(body?.mapScope)) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      mapSettings.mapScope = body.mapScope;
+      return mapSettings;
     },
   },
 
