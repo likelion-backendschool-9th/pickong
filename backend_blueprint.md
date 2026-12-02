@@ -556,6 +556,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/feeds/{feedId}/cover` | `FeedCoverUseCase.coverPhotoUrl` | 대표 사진(첫 사진) 302 → 1시간 서명 주소. 상세와 같은 공개 범위(비로그인은 전체 공개만). 사진 없음 404 `FEED_PHOTO_NOT_FOUND` |
 | GET | `/feeds/{feedId}/comments` | `CommentQueryUseCase.list` | 댓글 + 대댓글 일부 |
 | GET | `/feeds/{feedId}/comments/{commentId}/replies` | `CommentQueryUseCase.replies` | |
+| GET | `/feeds/{feedId}/comments/{commentId}` | `CommentUseCase.getThread` | 댓글 하나 (#319, 알림에서 바로 갈 때). `{ comment, reply }`: 답글이면 comment는 원래 댓글(답글 수 포함, 지웠으면 `deleted`), reply는 그 답글. 목록 · 답글 목록과 같은 기준(게시물 공개 범위, 남의 숨김, 차단 사이 작성자, 원래 댓글이 숨김 · 차단이면 답글도)으로 볼 수 없으면 404 `COMMENT_NOT_FOUND`. 다른 게시물의 댓글 번호도 404 |
 | POST · PUT · DELETE | `/feeds/{feedId}/comments/**` | `CommentCommandUseCase.write / edit / delete` | |
 | POST · DELETE | `/feeds/{feedId}/likes` | `FeedReactionUseCase.likeFeed / unlikeFeed` | |
 | POST · DELETE | `/feeds/{feedId}/comments/{commentId}/likes` | `FeedReactionUseCase.likeComment / unlikeComment` | |
