@@ -16,6 +16,7 @@ import type {
   PostRow,
   SavedPlaceRow,
   UserRow,
+  PostItemRow,
 } from "./fixtures/types.ts";
 import { follows, ME_ID, users } from "./fixtures/users.ts";
 
@@ -121,15 +122,27 @@ export function placeDto(p: PlaceRow) {
 export function postDto(p: PostRow) {
   const author = findUser(p.authorId)!;
   // 백엔드 FeedResponse와 같음 (#308 · #324): items는 사진 · 텍스트를 순서대로, 게시물 장소는 두 항목의 장소를 중복 없이
-  const items = p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
+  const items: PostItemRow[] = p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
   const placeIds = [...new Set(items.map((it) => it.placeId).filter((id): id is string => !!id))];
   return {
     id: p.id,
     author: userDto(author),
-    photos: items.flatMap((it) => (it.type === "PHOTO" ? [{ url: it.url, placeId: it.placeId, caption: it.caption }] : [])),
+    photos: items.flatMap((it) =>
+      it.type === "PHOTO"
+        ? [{ url: it.url, placeId: it.placeId, caption: it.caption, mediaFileId: p.authorId === ME_ID ? (it.mediaFileId ?? null) : null }]
+        : [],
+    ),
     items: items.map((it) =>
       it.type === "PHOTO"
-        ? { type: "PHOTO", url: it.url, placeId: it.placeId, caption: it.caption, text: null }
+        ? {
+            type: "PHOTO",
+            url: it.url,
+            placeId: it.placeId,
+            caption: it.caption,
+            text: null,
+            // 사진 id는 작성자 본인이 볼 때만 (백엔드 FeedViewService와 같음, #327). 예시 데이터는 id가 없어 null
+            mediaFileId: p.authorId === ME_ID ? (it.mediaFileId ?? null) : null,
+          }
         : { type: "NOTE", url: null, placeId: it.placeId, caption: null, text: it.text },
     ),
     places: placeIds.map((id) => placeDto(findPlace(id)!)),
