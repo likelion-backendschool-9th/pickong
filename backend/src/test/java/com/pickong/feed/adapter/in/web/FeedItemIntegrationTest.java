@@ -91,6 +91,27 @@ class FeedItemIntegrationTest {
     }
 
     @Test
+    @DisplayName("사진 id(mediaFileId)는 작성자 본인이 볼 때만 응답에 나옴, 다른 사람 · 비로그인은 null (#327)")
+    void mediaFileIdOnlyForOwner() throws Exception {
+        long photo = media(me);
+        String json = body(create(me, json("본문", false, List.of(photo(photo, null, null), note(null, "메모")))).andExpect(status().isOk()));
+        String id = JsonPath.read(json, "$.id");
+        flush();
+
+        String mine = body(mvc.perform(as(me, get("/api/v1/feeds/" + id))).andExpect(status().isOk()));
+        assertThat(((Number) JsonPath.read(mine, "$.items[0].mediaFileId")).longValue()).isEqualTo(photo);
+        assertThat(((Number) JsonPath.read(mine, "$.photos[0].mediaFileId")).longValue()).isEqualTo(photo);
+        assertThat((Object) JsonPath.read(mine, "$.items[1].mediaFileId")).isNull();
+
+        String others = body(mvc.perform(as(other, get("/api/v1/feeds/" + id))).andExpect(status().isOk()));
+        assertThat((Object) JsonPath.read(others, "$.items[0].mediaFileId")).isNull();
+        assertThat((Object) JsonPath.read(others, "$.photos[0].mediaFileId")).isNull();
+
+        String anonymous = body(mvc.perform(get("/api/v1/feeds/" + id).servletPath("/api/v1")).andExpect(status().isOk()));
+        assertThat((Object) JsonPath.read(anonymous, "$.items[0].mediaFileId")).isNull();
+    }
+
+    @Test
     @DisplayName("본문 나누기를 켜면 게시물 본문 없이 한마디만 써도 됨 (content null), 글이 하나도 없으면 400 FEED_TEXT_REQUIRED")
     void splitMakesContentOptional() throws Exception {
         String json = body(create(me, json(null, true, List.of(photo(media(me), null, "한마디")))).andExpect(status().isOk()));
