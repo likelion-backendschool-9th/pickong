@@ -21,10 +21,22 @@ export interface MapLayers {
   system: boolean;
 }
 
-/** 내 장소 핀은 늘 그리고, 게시물 장소 · SYSTEM 장소는 표시 범위에 따라 */
-export function mapLayers(scope: MapScope): MapLayers {
+/**
+ * 내 장소 핀은 늘 그리고, 게시물 장소 · SYSTEM 장소는 표시 범위에 따라.
+ * 저장한 표시 범위를 받기 전(settingsReady false)에는 두 층 모두 조회하지 않습니다.
+ * 기본값으로 먼저 조회하면 ‘내 장소만’을 저장한 회원에게도 게시물 장소 요청이 나가기 때문입니다.
+ */
+export function mapLayers(scope: MapScope, settingsReady = true): MapLayers {
+  if (!settingsReady) return { feed: false, system: false };
   return { feed: scope !== "MINE_ONLY", system: scope === "ALL" };
 }
+
+/**
+ * 저장한 표시 범위가 정해졌는지: 서버 값을 받았거나, 못 받아서 기본값으로 그리기로 한 경우(실패 안내를 띄움).
+ * 불러오는 중(placeholder)에는 false입니다.
+ */
+export const mapSettingsReady = (query: { isPlaceholderData: boolean; isError: boolean }) =>
+  !query.isPlaceholderData || query.isError;
 
 /** 내 장소만 볼 때는 검색도 내 장소 안에서만 (예전 '저장한 곳만 보기'와 같음) */
 export const searchesMineOnly = (scope: MapScope) => scope === "MINE_ONLY";

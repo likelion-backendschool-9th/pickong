@@ -5,6 +5,7 @@ import {
   MAP_SCOPE_OPTIONS,
   MAP_SETTINGS_LOAD_ERROR,
   mapLayers,
+  mapSettingsReady,
   mapSettingsSaveErrorToast,
   searchesMineOnly,
   toMapScope,
@@ -46,6 +47,25 @@ describe("mapLayers", () => {
 
   it("MINE_ONLY: 내 장소만", () => {
     expect(mapLayers("MINE_ONLY")).toEqual({ feed: false, system: false });
+  });
+
+  it("저장한 표시 범위를 받기 전에는 어느 범위든 게시물 · SYSTEM 층을 조회하지 않음", () => {
+    expect(mapLayers("MINE_AND_FEED", false)).toEqual({ feed: false, system: false });
+    expect(mapLayers("ALL", false)).toEqual({ feed: false, system: false });
+  });
+});
+
+describe("mapSettingsReady", () => {
+  it("불러오는 중(placeholder)에는 false", () => {
+    expect(mapSettingsReady({ isPlaceholderData: true, isError: false })).toBe(false);
+  });
+
+  it("서버 값을 받았으면 true", () => {
+    expect(mapSettingsReady({ isPlaceholderData: false, isError: false })).toBe(true);
+  });
+
+  it("불러오지 못했으면 기본값으로 그리기로 하고 true (실패 안내는 화면이 띄움)", () => {
+    expect(mapSettingsReady({ isPlaceholderData: true, isError: true })).toBe(true);
   });
 });
 

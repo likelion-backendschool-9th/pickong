@@ -76,6 +76,7 @@ export function MyMapView({
   category,
   focus,
   scope,
+  settingsReady,
 }: {
   /** 필터를 거친 저장 장소 */
   saved: SavedPlace[];
@@ -87,6 +88,8 @@ export function MyMapView({
   focus: Place | null;
   /** 지도 표시 범위 (#300). 내 장소만이면 게시물 · SYSTEM 장소를 조회하지 않음 */
   scope: MapScope;
+  /** 저장한 표시 범위를 받았는지. 받기 전에는 게시물 · SYSTEM 장소를 조회하지 않음 */
+  settingsReady: boolean;
 }) {
   const toast = useToast();
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
@@ -125,7 +128,7 @@ export function MyMapView({
   // 표시 범위에 없는 층은 범위를 넘기지 않아 조회하지 않습니다 (#300).
   // 게시물 장소는 묶지 않고, SYSTEM 장소는 충분히 확대했을 때만 조회합니다.
   const zoom = bootCamera?.zoom ?? DEFAULT_MAP_ZOOM;
-  const layers = mapLayers(scope);
+  const layers = mapLayers(scope, settingsReady);
   const feedQuery = useFeedPlacesInBounds(layers.feed ? bounds : null, category);
   // 줌별 SYSTEM 장소 모습: 11 이하 숨김 · 12~16 화면 격자 묶음 · 17 이상 전부 (#255)
   const systemView = layers.system && bounds ? systemPlaceView(zoom) : "hidden";
