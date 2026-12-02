@@ -101,7 +101,7 @@ class PlaceSubmissionIntegrationTest {
     void deleteCommittedRows() {
         jdbc.update("DELETE FROM admins WHERE id=?", adminId);
         for (long userId : testUsers) {
-            jdbc.update("DELETE FROM collections WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM collections WHERE owner_id = ?", userId);
             jdbc.update("DELETE FROM saved_places WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM media_files WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM feeds WHERE user_id = ?", userId);
@@ -550,7 +550,7 @@ class PlaceSubmissionIntegrationTest {
 
     private long addToCollection(long userId, long savedPlace) {
         long collectionId = jdbc.queryForObject("""
-                INSERT INTO collections (user_id, title, visibility) VALUES (?, '개인 컬렉션', 'PRIVATE') RETURNING id
+                INSERT INTO collections (owner_id, title, visibility) VALUES (?, '개인 컬렉션', 'PRIVATE') RETURNING id
                 """, Long.class, userId);
         jdbc.update("""
                 INSERT INTO collection_places (collection_id, saved_place_id, place_id, sort_order)
