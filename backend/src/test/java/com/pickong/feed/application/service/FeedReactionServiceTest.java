@@ -1,5 +1,7 @@
 package com.pickong.feed.application.service;
 
+import com.pickong.feed.domain.event.FeedLikedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.domain.FeedErrorCode;
@@ -32,6 +34,9 @@ class FeedReactionServiceTest {
     @Mock
     private RelationQueryUseCase relationQueryUseCase;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
     @InjectMocks
     private FeedReactionService feedReactionService;
 
@@ -60,6 +65,7 @@ class FeedReactionServiceTest {
 
         // then: saveLike()가 정확히 1번 호출되어야 함
         verify(feedReactionRepository).saveLike(1L, 1L);
+        verify(events).publishEvent(new FeedLikedEvent(1L, 1L, 1L));
     }
 
     @Test

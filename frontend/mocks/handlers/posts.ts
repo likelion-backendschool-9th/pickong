@@ -1,6 +1,6 @@
 import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, postPlaceIds, userDto } from "../db.ts";
 import { inBounds } from "../lib/placeMap.ts";
-import { HttpError, notFound, type Route } from "../router.ts";
+import { HttpError, notFound, redirect, type Route } from "../router.ts";
 import { attachablePhotoUrls } from "./media.ts";
 
 const postOr404 = (id: string) => {
@@ -162,6 +162,15 @@ export const postRoutes: Route[] = [
   },
   { method: "GET", path: "/api/v1/feeds/:id", handler: ({ params }) => postDto(postOr404(params.id)) },
   {
+    // 게시물 대표 사진: 첫 사진으로 302 (백엔드는 서명된 주소로 보냄). 알림 · 채팅 게시물 카드가 씀
+    method: "GET",
+    path: "/api/v1/feeds/:id/cover",
+    handler: ({ params }) => {
+      const url = postDto(postOr404(params.id)).photos[0]?.url;
+      return url ? redirect(url) : notFound("사진");
+    },
+  },
+  {
     method: "POST",
     path: "/api/v1/feeds",
     delay: 600,
@@ -291,6 +300,25 @@ export const postRoutes: Route[] = [
         .filter((c) => c.postId === params.id && !c.parentId)
         .filter((c) => !c.deleted || liveReplies(c.id).length > 0);
       return commentPage(roots, query, sort === "newest");
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/feeds/:id/comments/:commentId",
+    // 댓글 하나 (#319, 알림에서 바로 갈 때). 답글이면 원래 댓글과 함께. 지운 댓글은 답글이 남은 원래 댓글만 보임
+    handler: ({ params }) => {
+      postOr404(params.id);
+      const notFound404 = () => new HttpError(404, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다");
+      const target = db.comments.find((c) => c.id === params.commentId && c.postId === params.id);
+      if (!target) throw notFound404();
+      if (!target.parentId) {
+        if (target.deleted && liveReplies(target.id).length === 0) throw notFound404();
+        return { comment: commentDto(target), reply: null };
+      }
+      if (target.deleted) throw notFound404();
+      const parent = db.comments.find((c) => c.id === target.parentId);
+      if (!parent) throw notFound404();
+      return { comment: commentDto(parent), reply: commentDto(target) };
     },
   },
   {

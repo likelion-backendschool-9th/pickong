@@ -1,5 +1,7 @@
 package com.pickong.feed.application.service;
 
+import com.pickong.feed.domain.event.CommentLikedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.application.port.out.CommentReactionRepository;
@@ -36,6 +38,9 @@ class CommentReactionServiceTest {
     @Mock
     private RelationQueryUseCase relationQueryUseCase;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
     @InjectMocks
     private CommentReactionService commentReactionService;
 
@@ -64,6 +69,7 @@ class CommentReactionServiceTest {
         commentReactionService.likeComment(10L, 1L, 2L);
 
         verify(commentReactionRepository).saveCommentLike(1L, 2L);
+        verify(events).publishEvent(new CommentLikedEvent(1L, 1L, 2L));
     }
 
     @Test
