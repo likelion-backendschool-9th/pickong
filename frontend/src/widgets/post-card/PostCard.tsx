@@ -1,11 +1,15 @@
 "use client";
 
-import { MapPinPlus, MessageCircle, MoreHorizontal, Send, Share } from "lucide-react";
+import { Ban, MapPinPlus, MessageCircle, MoreHorizontal, Send, Share, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { PlaceInfoBar, type Place } from "@/entities/place";
 import { firstPhotoUrl, placeOfItem, type Post } from "@/entities/post";
+import { useMe } from "@/entities/user";
+import { BlockUserSheet } from "@/features/block-user";
 import { BookmarkButton } from "@/features/bookmark-post";
+import { DeletePostSheet } from "@/features/delete-post";
 import { LikeButton } from "@/features/like-post";
 import { SavePlaceSheet } from "@/features/save-place";
 import { SendDmSheet, type DmShare } from "@/features/send-dm";
@@ -25,6 +29,9 @@ type Sheet =
   | { type: "comments" }
   | { type: "share" }
   | { type: "dm" }
+  | { type: "menu" }
+  | { type: "delete" }
+  | { type: "block" }
   | null;
 
 /** DM으로 보낼 게시물 카드. 받는 사람은 자기 권한으로 보고, 볼 수 없으면 작성자만 보입니다 (common 5.13) */
@@ -58,6 +65,16 @@ export function PostCard({ post, priority, preview = false }: { post: Post; prio
   const current = post.items[index];
   const caption = current?.type === "photo" ? current.caption : null;
   const close = () => setSheet(null);
+  const { data: me } = useMe();
+  const router = useRouter();
+  const pathname = usePathname();
+  // ⋯ 메뉴 (#327): 내 글이면 삭제, 남의 글이면 작성자 차단. 작성자 공개 id와 내 공개 id(users.public_id)로 비교
+  // 메뉴는 화면에서만 나누고, 남의 글 수정 · 삭제는 백엔드가 403으로 다시 막음. 비로그인 · 미리보기는 ⋯ 숨김
+  const mine = !!me && me.id === post.author.id;
+  // 상세 화면에서 지웠으면 피드로 (목록에서는 카드가 캐시에서 빠져 사라짐)
+  const afterDelete = () => {
+    if (pathname === routes.post(post.id)) router.replace(routes.feed());
+  };
 
   /** 다른 앱으로 공유: 기기 공유 시트가 있으면 열고, 없으면 링크 복사 */
   const shareLink = async () => {
@@ -85,9 +102,17 @@ export function PostCard({ post, priority, preview = false }: { post: Post; prio
             </span>
           </span>
         </Link>
-        <button type="button" aria-label="더 보기" className="inline-flex size-10 items-center justify-center rounded-full text-ink-sub active:bg-fill">
-          <MoreHorizontal size={20} />
-        </button>
+        {me && !preview && (
+          <button
+            type="button"
+            aria-label="더 보기"
+            aria-haspopup="dialog"
+            onClick={() => setSheet({ type: "menu" })}
+            className="inline-flex size-10 items-center justify-center rounded-full text-ink-sub active:bg-fill"
+          >
+            <MoreHorizontal size={20} />
+          </button>
+        )}
       </header>
 
       {post.items.length > 0 && (
@@ -210,6 +235,29 @@ export function PostCard({ post, priority, preview = false }: { post: Post; prio
         </div>
       </BottomSheet>
       <SendDmSheet open={sheet?.type === "dm"} onClose={close} share={postShare(post)} title="게시물을 DM으로 보내기" />
+      <BottomSheet open={sheet?.type === "menu"} onClose={close} title={mine ? "내 게시물" : `${post.author.username}님의 게시물`}>
+        <div className="grid gap-1 pb-2">
+          {mine ? (
+            <button
+              type="button"
+              onClick={() => setSheet({ type: "delete" })}
+              className="flex h-12 items-center gap-3 rounded-card px-2 text-[15px] font-bold text-danger active:bg-fill"
+            >
+              <Trash2 size={20} strokeWidth={1.8} /> 삭제
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSheet({ type: "block" })}
+              className="flex h-12 items-center gap-3 rounded-card px-2 text-[15px] font-bold text-danger active:bg-fill"
+            >
+              <Ban size={20} strokeWidth={1.8} /> 작성자 차단
+            </button>
+          )}
+        </div>
+      </BottomSheet>
+      {mine && <DeletePostSheet post={post} open={sheet?.type === "delete"} onClose={close} onDeleted={afterDelete} />}
+      {!mine && <BlockUserSheet username={post.author.username} open={sheet?.type === "block"} onClose={close} />}
     </article>
   );
 }
