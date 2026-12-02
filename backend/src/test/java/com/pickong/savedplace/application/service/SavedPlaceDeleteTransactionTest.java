@@ -36,8 +36,8 @@ class SavedPlaceDeleteTransactionTest {
 
     @AfterEach
     void cleanUp() {
-        jdbc.update("DELETE FROM collection_places WHERE collection_id IN (SELECT id FROM collections WHERE user_id = ?)", user);
-        jdbc.update("DELETE FROM collections WHERE user_id = ?", user);
+        jdbc.update("DELETE FROM collection_places WHERE collection_id IN (SELECT id FROM collections WHERE owner_id = ?)", user);
+        jdbc.update("DELETE FROM collections WHERE owner_id = ?", user);
         jdbc.update("DELETE FROM saved_places WHERE user_id = ?", user);
         jdbc.update("DELETE FROM users WHERE id = ?", user);
     }
@@ -56,7 +56,7 @@ class SavedPlaceDeleteTransactionTest {
         long saved = jdbc.queryForObject(
                 "INSERT INTO saved_places (user_id, place_id, source_type) VALUES (?, ?, 'SEARCH') RETURNING id", Long.class, user, place);
         long collection = jdbc.queryForObject(
-                "INSERT INTO collections (user_id, title, place_count) VALUES (?, 'rollback', 1) RETURNING id", Long.class, user);
+                "INSERT INTO collections (owner_id, title, place_count) VALUES (?, 'rollback', 1) RETURNING id", Long.class, user);
         jdbc.update("INSERT INTO collection_places (collection_id, saved_place_id, place_id, sort_order) VALUES (?, ?, ?, 0)",
                 collection, saved, place);
 
