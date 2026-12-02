@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,7 +44,7 @@ public class FeedViewService implements FeedViewUseCase, FeedCoverUseCase {
         Map<Long, FeedAuthor> authors = feedViewQueryPort.findAuthors(authorIds);
         // 작성자 본인이 보는 게시물 id: 사진 id(mediaFileId)를 응답에 넣어 수정할 때 남길 사진을 다시 보낼 수 있게 함 (#327)
         Set<Long> mine = viewerId == null ? Set.of() : feeds.stream()
-                .filter(feed -> viewerId.equals(feed.getUserId())).map(Feed::getId).collect(java.util.stream.Collectors.toSet());
+                .filter(feed -> viewerId.equals(feed.getUserId())).map(Feed::getId).collect(Collectors.toSet());
         Map<Long, List<FeedViewPhoto>> photos = signPhotos(feedViewQueryPort.findPhotos(feedIds, viewerId), mine);
         Map<Long, List<FeedViewNote>> notes = feedViewQueryPort.findNotes(feedIds, viewerId);
         Map<Long, List<FeedViewPlace>> places = feedViewQueryPort.findPlaces(feedIds, viewerId);
