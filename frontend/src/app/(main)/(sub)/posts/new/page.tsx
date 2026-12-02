@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Skeleton } from "@/shared/ui/display";
-import { ComposeFlow } from "./_components/ComposeFlow";
+import { ComposeFlow } from "../_components/ComposeFlow";
 
 export const metadata: Metadata = { title: "게시물 올리기" };
 

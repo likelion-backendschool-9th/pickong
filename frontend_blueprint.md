@@ -891,6 +891,7 @@ export async function getFeed(id: Id): Promise<Feed> {
   - 응답의 `content`는 본문을 비우면 `null`이라 변환에서 빈 문자열로 받고, 목록 한 줄 미리보기는 `previewText`(본문 → 없으면 첫 한마디 · 텍스트)를 씁니다
   - 보여 주기(#324): 피드 카드는 `Post.items` 순서로 넘겨 봅니다. 텍스트는 사진 자리에 메모지 모양 글 카드, 사진의 한마디는 장소 바 아래, 장소 바는 지금 장면의 장소(`placeOfItem`)입니다. 항목이 없으면 넘기는 영역을, 본문이 없으면 본문 줄을 숨깁니다
   - 썸네일(그리드 · 검색 · 장소 게시물 줄 · 게시 완료)은 `PostThumb`(첫 사진, 사진이 없으면 첫 텍스트)으로만 그립니다. `photos[0]`을 바로 읽으면 텍스트만 있는 게시물에서 깨집니다
+  - 수정 · 삭제(#327): 피드 카드 ⋯ 메뉴는 작성자 공개 id와 내 공개 id를 비교해 내 글이면 수정 · 삭제, 남의 글이면 작성자 차단(신고는 #322 화면). 수정은 작성 화면(`posts/_components`, 작성 · 수정 공통이라 부모 폴더)을 `fromPost`로 원래 내용으로 채워 다시 쓰고, 원래 사진은 응답의 `mediaFileId`(작성자 본인에게만 옴)로 다시 올리지 않고 보냄. 삭제는 확인 시트(`features/delete-post`) 뒤 목록 캐시에서 빼고(`withoutPost`), 이미 지워진 글(404)도 목록에서 뺌
   - 게시 전 미리보기: 작성 중인 내용을 `toPreviewPost`로 피드 게시물 모양으로 바꿔 `PostCard preview`로 보여 줍니다. 아직 없는 게시물이라 넘겨 보기만 되고 나머지(프로필 · 장소 바 · 좋아요 · 댓글 · 공유 · 저장)는 `inert`로 막습니다
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
 - 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 공개 버킷 호스트(Supabase: `프로젝트ID.supabase.co`, 공개 사진 경로 `/storage/v1/object/public/**`만 허용)를 지정해 `next/image` 허용 목록에 추가합니다(관리자 장소 사진). Supabase는 CORS를 모든 출처에 열어 두어 따로 설정하지 않습니다.
@@ -1246,6 +1247,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/explore` | 탐색 | 공개 | Server + 버튼(Client) | 껍데기 |
 | `/map` | 나만의 지도 | 로그인 | Server prefetch + 지도(Client) | 껍데기 |
 | `/posts/new` | 게시물 작성 | 로그인 | 폼(Client) | 껍데기 |
+| `/posts/[postId]/edit` | 게시물 수정 (내 글만, #327) | 로그인 · 작성자 | 폼(Client, 작성 화면 재사용) | 연동 |
 | `/posts/[postId]` | 게시물 상세. 댓글 시트의 댓글마다 오른쪽 위 ⋯ 메뉴: 내 댓글은 수정 · 삭제(이름 옆에서 한 번 더 확인), 남의 댓글은 신고(`ReportSheet`), 삭제된 댓글은 메뉴 없음. `?comment=댓글id`(알림, #319)면 댓글 시트를 열고 그 댓글(답글이면 원래 댓글과 함께)을 맨 위에 강조 (`useCommentThread`) | 공개 | Server + 좋아요·댓글(Client) | 껍데기 |
 | `/places/[placeId]` | 장소 상세 | 공개 | Server + 찜·지도(Client) | 껍데기 |
 | `/places/custom/new` | 커스텀 장소 등록 | 로그인 | 폼 + 지도(Client) | 2차 |

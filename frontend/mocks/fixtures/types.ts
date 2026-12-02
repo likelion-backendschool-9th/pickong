@@ -61,7 +61,7 @@ export interface PlaceRow {
 
 /** 게시물 항목 (#308 · #324). 없으면(예전 예시 데이터) photos를 사진 항목으로 씀 */
 export type PostItemRow =
-  | { type: "PHOTO"; url: string; placeId: string | null; caption: string | null }
+  | { type: "PHOTO"; url: string; placeId: string | null; caption: string | null; mediaFileId?: number }
   | { type: "NOTE"; placeId: string | null; text: string };
 
 export interface PostRow {

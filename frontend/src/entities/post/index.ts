@@ -3,6 +3,7 @@ export { firstNoteText, firstPhotoUrl, itemCountLabel, placeOfItem } from "./mod
 export { postApi, type CommentSort, type CreatePostInput, type CreatePostItem, type FeedTab } from "./api/postApi";
 export {
   patchPostInCache,
+  removePostFromCache,
   postKeys,
   useAddComment,
   useComments,
@@ -10,6 +11,7 @@ export {
   useRecentReplies,
   useReplies,
   useCreatePost,
+  useUpdatePost,
   useDeleteComment,
   useFeed,
   useFeedPlaces,

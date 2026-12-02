@@ -26,11 +26,13 @@ export function previewTextOf(content: string | null, items: PostDto["items"]): 
  */
 export function toPostItems(dto: Pick<PostDto, "items" | "photos">): PostItem[] {
   if (!dto.items) {
-    return dto.photos.map((p) => ({ type: "photo", url: p.url, placeId: p.placeId, caption: null }));
+    return dto.photos.map((p) => ({ type: "photo", url: p.url, placeId: p.placeId, caption: null, mediaFileId: null }));
   }
   return dto.items.flatMap((i): PostItem[] => {
     if (i.type === "NOTE") return [{ type: "note", placeId: i.placeId, text: i.text ?? "" }];
-    return i.url ? [{ type: "photo", url: i.url, placeId: i.placeId, caption: i.caption?.trim() ? i.caption : null }] : [];
+    return i.url
+      ? [{ type: "photo", url: i.url, placeId: i.placeId, caption: i.caption?.trim() ? i.caption : null, mediaFileId: i.mediaFileId ?? null }]
+      : [];
   });
 }
 
@@ -39,6 +41,7 @@ export const toPost = (dto: PostDto): Post => ({
   author: toPostAuthor(dto.author),
   photos: dto.photos.map((p) => ({ url: p.url, placeId: p.placeId })),
   items: toPostItems(dto),
+  splitContent: dto.splitContent ?? false,
   places: dto.places.map(toPlace),
   // 본문 나누기를 켜고 비워 둔 게시물은 본문이 null (#308). 화면은 첫 줄을 잘라 쓰므로 빈 문자열로 둠
   content: dto.content ?? "",

@@ -13,7 +13,14 @@ export interface PostPhoto {
  * - 텍스트: 사진 자리에 보이는 글 카드 + 장소
  */
 export type PostItem =
-  | { type: "photo"; url: string; placeId: string | null; caption: string | null }
+  | {
+      type: "photo";
+      url: string;
+      placeId: string | null;
+      caption: string | null;
+      /** 사진 기록 id. 작성자 본인이 볼 때만 값(수정할 때 남길 사진을 다시 보냄, #327), 아니면 null */
+      mediaFileId: number | null;
+    }
   | { type: "note"; placeId: string | null; text: string };
 
 /** 게시물 작성자 요약 (화면에 아이디 · 프로필 사진 · 지역만 보여 줌) */
@@ -34,6 +41,8 @@ export interface Post {
   /** 사진들에 연결된 장소 (중복 제거, 사진 순서) */
   places: Place[];
   content: string;
+  /** 사진마다 한마디 쓰기 (splitContent, #308). 수정 화면이 그대로 이어받음 */
+  splitContent: boolean;
   /** 목록 한 줄 미리보기에 쓰는 글: 본문, 본문이 없으면(본문 나누기, #308) 항목 순서상 첫 한마디 · 텍스트 글 */
   previewText: string;
   visibility: Visibility;
