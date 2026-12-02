@@ -6,7 +6,6 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.feed.application.dto.CreateFeedCommand;
 import com.pickong.feed.application.dto.FeedCursor;
 import com.pickong.feed.application.dto.FeedPage;
-import com.pickong.feed.application.dto.FeedSectionCommand;
 import com.pickong.feed.application.dto.FeedPlaceGroup;
 import com.pickong.feed.application.dto.FeedPlaceSummary;
 import com.pickong.feed.application.dto.UpdateFeedCommand;
@@ -16,7 +15,6 @@ import com.pickong.feed.application.port.out.FeedRepository;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.feed.domain.model.FeedPhoto;
-import com.pickong.feed.domain.model.FeedSectionDraft;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.place.application.port.in.PlaceLinkUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
@@ -108,12 +106,11 @@ public class FeedService implements FeedUseCase {
     @Transactional
     public Feed createFeed(CreateFeedCommand command) {
         // userId는 Controller에서 @CurrentUser로 꺼내 command에 담아 넘어옴
-        // 0. 사진 수 → 1. 사진 확인 → 2. 카드별 장소 확인(공개 id → 내부 id) → 3. 카드 규칙 확인(Feed) → 4. 저장 (#308)
-        ensurePhotoCount(command.getMediaFileIds());
+        // 1. 사진 확인 → 2. 사진별 장소 확인(공개 id → 내부 id) → 3. 저장
         ensurePhotosAttachable(command.getUserId(), command.getMediaFileIds(), null);
-        List<FeedSectionDraft> sections = toDrafts(command.getUserId(), command.getSections());
+        List<Long> photoPlaceIds = resolvePhotoPlaces(command.getUserId(), command.getPhotoPlaceIds());
         Feed feed = Feed.create(command.getUserId(), command.getContent(), command.getVisibility(),
-                command.isSplitContent(), sections);
+                command.getMediaFileIds(), photoPlaceIds);
         Feed saved = feedRepository.save(feed);
         // 같은 트랜잭션이라 저장이 실패하면 게시물 수도 늘지 않음. 나만 보기 글은 세지 않음 (#233)
         if (saved.countsInProfile()) {
@@ -131,15 +128,14 @@ public class FeedService implements FeedUseCase {
         if (!feed.getUserId().equals(userId)) {
             throw new BusinessException(FeedErrorCode.FEED_NOT_OWNER);
         }
-        // 3. 사진 확인 (본인 글인지 먼저 봐야 남의 글에 사진 오류로 응답하지 않음). 개수부터 봐서 많으면 잠그지 않음
-        ensurePhotoCount(command.getMediaFileIds());
+        // 3. 사진 확인 (본인 글인지 먼저 봐야 남의 글에 사진 오류로 응답하지 않음)
         ensurePhotosAttachable(userId, command.getMediaFileIds(), feed);
-        // 4. 카드별 장소 확인. 수정은 카드를 통째로 다시 보내므로, 이미 붙어 있던 장소도 지금 연결할 수 있어야 됨
+        // 4. 사진별 장소 확인. 수정은 사진과 장소를 통째로 다시 보내므로, 이미 붙어 있던 장소도 지금 연결할 수 있어야 됨
         //    (그새 삭제되거나 남의 비공개가 된 장소는 빼고 다시 보내야 저장됨)
-        List<FeedSectionDraft> sections = toDrafts(userId, command.getSections());
+        List<Long> photoPlaceIds = resolvePhotoPlaces(userId, command.getPhotoPlaceIds());
         // 5. 공개 범위가 나만 보기 ↔ 그 밖으로 바뀌면 게시물 수를 맞춤 (#233). 게시물 행을 잠근 채라 동시 수정에도 한 번만 바뀜
         boolean countedBefore = feed.countsInProfile();
-        feed.update(command.getContent(), command.getVisibility(), command.isSplitContent(), sections);
+        feed.update(command.getContent(), command.getVisibility(), command.getMediaFileIds(), photoPlaceIds);
         Feed saved = feedRepository.save(feed);
         if (!countedBefore && feed.countsInProfile()) {
             userCounterUseCase.incrementFeedCount(userId);
@@ -228,17 +224,6 @@ public class FeedService implements FeedUseCase {
         return new FeedPage(result, nextCursor, hasNext);
     }
 
-    /**
-     * 사진 수 상한(게시물 전체 10장)을 사진 확인보다 먼저 봄 (#314 리뷰)
-     * 카드마다 10장까지 받을 수 있어 최대 100장이 올 수 있는데, 확인(사진 행 잠금)부터 하면 다 잠근 뒤에야 거절해서
-     * 같은 규칙을 도메인 Feed도 다시 확인함
-     */
-    private static void ensurePhotoCount(List<Long> mediaFileIds) {
-        if (mediaFileIds.size() > Feed.MAX_PHOTOS) {
-            throw new BusinessException(FeedErrorCode.FEED_PHOTO_LIMIT_EXCEEDED);
-        }
-    }
-
     // 게시물에 연결할 사진 확인: 1. 중복(400) → 2. 본인 · 업로드 확인 완료 사진인지(media, 사진 행 잠금) → 3. 다른 게시물에서 쓰는지(409)
     // 2번에서 잠근 사진 행은 이 트랜잭션이 끝날 때까지 잠겨서, 같은 사진으로 동시에 들어온 다른 요청은 3번에서 막힘
     private void ensurePhotosAttachable(Long userId, List<Long> mediaFileIds, Feed existingFeed) {
@@ -258,18 +243,6 @@ public class FeedService implements FeedUseCase {
         if (feedRepository.existsPhotoInOtherFeed(newPhotos, existingFeed == null ? null : existingFeed.getId())) {
             throw new BusinessException(FeedErrorCode.FEED_PHOTO_IN_USE);
         }
-    }
-
-    /**
-     * 요청의 카드 → 도메인 카드 (장소 공개 id만 내부 id로 바꿈, 순서 · 본문 · 사진은 그대로, #308)
-     * 장소 확인 규칙은 resolvePhotoPlaces와 같음 (없는 장소 · 삭제된 장소 · 남의 비공개 장소가 하나라도 있으면 404)
-     */
-    private List<FeedSectionDraft> toDrafts(Long userId, List<FeedSectionCommand> sections) {
-        List<Long> placeIds = resolvePhotoPlaces(userId, sections.stream().map(FeedSectionCommand::placeId).toList());
-        return java.util.stream.IntStream.range(0, sections.size())
-                .mapToObj(i -> new FeedSectionDraft(placeIds.isEmpty() ? null : placeIds.get(i),
-                        sections.get(i).content(), sections.get(i).mediaFileIds()))
-                .toList();
     }
 
     /**

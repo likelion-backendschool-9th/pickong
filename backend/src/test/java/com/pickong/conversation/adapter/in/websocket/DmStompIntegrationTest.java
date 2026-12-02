@@ -606,7 +606,7 @@ class DmStompIntegrationTest {
                 INSERT INTO media_files (user_id, status, purpose, storage_key, url, mime_type, size_bytes)
                 VALUES (?, 'UPLOADED', 'FEED', ?, ?, 'image/jpeg', 1024) RETURNING id
                 """, Long.class, authorId, "feeds/" + UUID.randomUUID() + ".jpg", url);
-        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, section_id) VALUES (?, ?, 0, ?)", feedId, media, FeedTestIds.sectionOf(jdbc, feedId));
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feedId, media);
     }
 
     private static Map<String, Object> placeBody(long conversationId, String clientMessageId, String text, UUID placeId) {

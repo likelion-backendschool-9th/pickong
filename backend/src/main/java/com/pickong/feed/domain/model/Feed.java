@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -40,42 +41,29 @@ public class Feed {
     private List<FeedPhoto> photos = new ArrayList<>();
     @Builder.Default
     private List<FeedPlace> places = new ArrayList<>();
-    /** 본문 나누기 (#308). 켜면 카드마다 본문을 쓰고 content는 카드 본문을 이어 붙인 값 */
-    private boolean splitContent;
-    /** 장소 카드 (#308). 항상 1개 이상, 사진은 photos의 sectionOrder로 카드에 연결 */
-    @Builder.Default
-    private List<FeedSection> sections = new ArrayList<>();
-
-    /** 카드 수 상한 (#308) */
-    public static final int MAX_SECTIONS = 10;
-    /** 게시물 전체 사진 수 상한 (#308) */
-    public static final int MAX_PHOTOS = 10;
-    /** 본문 나누기를 켰을 때 게시물 본문(content)에 카드 본문을 이어 붙이는 구분 (검색 · DM 카드 · 신고 스냅샷이 content를 읽음) */
-    private static final String SECTION_JOINER = "\n\n";
 
     /**
-     * 장소 카드로 게시물을 만듦 (#308). 규칙은 replaceSections
-     *
-     * @param content      본문 나누기를 껐을 때의 게시물 본문 (켰으면 무시하고 카드 본문을 이어 붙임)
-     * @param splitContent 본문 나누기
-     * @param sections     장소 카드 (1~10개, 사진은 합쳐 10장까지)
+     * @param mediaFileIds  사진 (올린 순서)
+     * @param photoPlaceIds 사진마다 붙인 장소의 내부 id. mediaFileIds와 같은 순서이고, 장소가 없는 사진은 null.
+     *                      null이거나 짧으면 남은 사진은 장소 없음. 게시물 장소(places)는 이 값들에서 중복 없이 만듦 (#214)
      */
-    public static Feed create(Long userId, String content, Visibility visibility, boolean splitContent,
-            List<FeedSectionDraft> sections) {
+    public static Feed create(Long userId, String content, Visibility visibility,
+            List<Long> mediaFileIds, List<Long> photoPlaceIds) {
         Feed feed = Feed.builder()
                 .publicId(UUID.randomUUID())
                 .userId(userId)
+                .content(content)
                 .visibility(visibility)
                 .build();
-        feed.replaceSections(content, splitContent, sections);
+        feed.replacePhotos(mediaFileIds, photoPlaceIds);
         return feed;
     }
 
-    /** 본문 · 공개 범위 · 카드를 통째로 바꿈. 인자 규칙은 create와 같음 */
-    public void update(String content, Visibility visibility, boolean splitContent, List<FeedSectionDraft> sections) {
-        // 카드 규칙을 먼저 확인하고 바꿈: 규칙에 어긋나면 공개 범위도 그대로
-        replaceSections(content, splitContent, sections);
+    /** 사진 · 사진별 장소를 통째로 바꿈. 인자 규칙은 create와 같음 */
+    public void update(String content, Visibility visibility, List<Long> mediaFileIds, List<Long> photoPlaceIds) {
+        this.content = content;
         this.visibility = visibility;
+        replacePhotos(mediaFileIds, photoPlaceIds);
     }
 
     /**
@@ -153,55 +141,16 @@ public class Feed {
         return List.copyOf(places);
     }
 
-    public List<FeedSection> getSections() {
-        return List.copyOf(sections);
-    }
-
-    /**
-     * 카드 · 사진 · 게시물 장소 · 본문을 통째로 바꿈 (#308)
-     * 1. 카드 수(1~10) · 전체 사진 수(10장) 확인
-     * → 2. 본문: 나누기를 켰으면 카드마다 본문 필수, 게시물 본문 = 카드 본문을 이어 붙인 값
-     *          껐으면 게시물 본문 필수, 카드 본문은 받지 않음
-     * → 3. 사진은 카드 순서대로 이어 번호를 매기고(sortOrder), 사진의 장소는 카드의 장소
-     * → 4. 게시물 장소(feed_places) = 카드 장소를 처음 나온 순서대로 중복 없이 (사진 없는 카드의 장소도 포함)
-     * 게시물 장소를 따로 두는 이유: 지도 · 장소 저장 등이 게시물 단위로 장소를 읽음
-     */
-    private void replaceSections(String content, boolean splitContent, List<FeedSectionDraft> drafts) {
-        if (drafts == null || drafts.isEmpty() || drafts.size() > MAX_SECTIONS) {
-            throw new BusinessException(FeedErrorCode.FEED_SECTION_COUNT_INVALID);
-        }
-        if (drafts.stream().mapToInt(d -> d.mediaFileIds().size()).sum() > MAX_PHOTOS) {
-            throw new BusinessException(FeedErrorCode.FEED_PHOTO_LIMIT_EXCEEDED);
-        }
-        if (splitContent) {
-            if (drafts.stream().anyMatch(d -> d.content() == null || d.content().isBlank())) {
-                throw new BusinessException(FeedErrorCode.FEED_SECTION_CONTENT_REQUIRED);
-            }
-            this.content = String.join(SECTION_JOINER, drafts.stream().map(FeedSectionDraft::content).toList());
-        } else {
-            if (content == null || content.isBlank()) {
-                throw new BusinessException(FeedErrorCode.FEED_CONTENT_REQUIRED);
-            }
-            if (drafts.stream().anyMatch(d -> d.content() != null)) {
-                throw new BusinessException(FeedErrorCode.FEED_SECTION_CONTENT_NOT_ALLOWED);
-            }
-            this.content = content;
-        }
-        this.splitContent = splitContent;
-
-        List<FeedSection> nextSections = new ArrayList<>();
-        List<FeedPhoto> nextPhotos = new ArrayList<>();
-        for (int order = 0; order < drafts.size(); order++) {
-            FeedSectionDraft draft = drafts.get(order);
-            nextSections.add(FeedSection.create(order, draft.placeId(), splitContent ? draft.content() : null));
-            for (Long mediaFileId : draft.mediaFileIds()) {
-                nextPhotos.add(FeedPhoto.create(mediaFileId, nextPhotos.size(), draft.placeId(), order));
-            }
-        }
-        this.sections = nextSections;
-        this.photos = nextPhotos;
-        this.places = new ArrayList<>(nextSections.stream()
-                .map(FeedSection::getPlaceId)
+    // 1. 사진마다 같은 순서의 장소를 붙임 → 2. 게시물 장소 = 사진들의 장소를 처음 나온 순서대로 중복 없이
+    // 게시물 장소(feed_places)를 따로 두는 이유: 지도 · 장소 저장 등이 게시물 단위로 장소를 읽음. 나중에 사진 없는 글의 장소도 여기에 둠 (#233)
+    private void replacePhotos(List<Long> mediaFileIds, List<Long> photoPlaceIds) {
+        List<Long> ids = mediaFileIds == null ? List.of() : mediaFileIds;
+        List<Long> placeIds = photoPlaceIds == null ? List.of() : photoPlaceIds;
+        this.photos = new ArrayList<>(IntStream.range(0, ids.size())
+                .mapToObj(i -> FeedPhoto.create(ids.get(i), i, i < placeIds.size() ? placeIds.get(i) : null))
+                .toList());
+        this.places = new ArrayList<>(this.photos.stream()
+                .map(FeedPhoto::getPlaceId)
                 .filter(Objects::nonNull)
                 .distinct()
                 .map(FeedPlace::create)

@@ -72,8 +72,7 @@ class FeedPhotosMediaFkMigrationTest {
     @Test
     @DisplayName("V25 뒤에는 없는 사진 연결(FK)과 한 사진을 두 게시물에 연결하는 것(UNIQUE)을 DB가 막는다")
     void constraintsAfterMigration() {
-        // V25의 제약만 봄. 최신까지 올리면 V44의 "사진은 카드에 속함(section_id NOT NULL)"이 먼저 걸려서 V25까지만 (#308)
-        flyway("25").migrate();
+        flyway(null).migrate();
         long writer = user("v25after");
         long photo = media(writer, "UPLOADED");
         link(feed(writer), photo);

@@ -21,9 +21,6 @@ public interface FeedViewQueryPort {
     // 주소 대신 storage key를 돌려줌. 서비스가 서명 주소로 바꿈 (#231)
     Map<Long, List<FeedPhotoRef>> findPhotos(Collection<Long> feedIds, Long viewerId);
 
-    // 장소 카드 id → 장소 공개 id (#308). 장소가 없거나 보는 사람이 볼 수 없는 카드는 빠짐
-    Map<Long, String> findSectionPlaces(Collection<Long> feedIds, Long viewerId);
-
     // 게시물 id → 연결된 장소 (삭제되지 않았고, 공개이거나 보는 사람 소유인 장소만)
     Map<Long, List<FeedViewPlace>> findPlaces(Collection<Long> feedIds, Long viewerId);
 

@@ -35,18 +35,13 @@ public class FeedPhotoJpaEntity {
     @Column(name = "place_id")
     private Long placeId;
 
-    /** 사진이 속한 장소 카드 (feed_sections.id, V44, #308) */
-    @Column(name = "section_id", nullable = false)
-    private Long sectionId;
-
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
     /** 사진 목록은 게시물 저장 때마다 지우고 다시 넣으므로 id를 넘기지 않습니다. */
-    public static FeedPhotoJpaEntity of(Long feedId, FeedPhoto photo, Long sectionId) {
+    public static FeedPhotoJpaEntity of(Long feedId, FeedPhoto photo) {
         FeedPhotoJpaEntity entity = new FeedPhotoJpaEntity();
         entity.feedId = feedId;
-        entity.sectionId = sectionId;
         entity.mediaFileId = photo.getMediaFileId();
         entity.sortOrder = photo.getSortOrder();
         entity.placeId = photo.getPlaceId();
@@ -54,9 +49,7 @@ public class FeedPhotoJpaEntity {
         return entity;
     }
 
-    /** sectionOrder: 이 사진이 속한 카드의 순서 (카드 id → 순서는 어댑터가 알려 줌) */
-    public FeedPhoto toDomain(int sectionOrder) {
-        return FeedPhoto.builder().id(id).mediaFileId(mediaFileId).sortOrder(sortOrder).placeId(placeId)
-                .sectionOrder(sectionOrder).build();
+    public FeedPhoto toDomain() {
+        return FeedPhoto.builder().id(id).mediaFileId(mediaFileId).sortOrder(sortOrder).placeId(placeId).build();
     }
 }

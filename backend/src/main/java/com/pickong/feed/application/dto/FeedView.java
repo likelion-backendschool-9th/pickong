@@ -7,7 +7,6 @@ import java.util.List;
  * 화면에 보여 줄 게시물 한 건: 게시물 + 다른 모듈 정보(작성자, 사진 주소, 장소) + 보는 사람 기준 좋아요 · 북마크 여부
  *
  * @param photos       업로드가 끝난 사진 (sort_order 순서) + 사진별 장소 (#214)
- * @param sections     장소 카드 (순서대로, 사진 · 장소 · 카드 본문, #308)
  * @param commentCount 삭제 · 숨김을 뺀 댓글과 답글 수. 보여 줄 때마다 실제로 셈 (#184)
  */
 public record FeedView(
@@ -17,6 +16,5 @@ public record FeedView(
         List<FeedViewPlace> places,
         long commentCount,
         boolean liked,
-        boolean bookmarked,
-        List<FeedViewSection> sections) {
+        boolean bookmarked) {
 }

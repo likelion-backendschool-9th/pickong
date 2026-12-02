@@ -29,19 +29,7 @@ public record FeedResponse(
         boolean sponsored,
         String sponsorName,
         OffsetDateTime createdAt,
-        OffsetDateTime updatedAt,
-        boolean splitContent,
-        List<Section> sections) {
-
-    /**
-     * 장소 카드 (#308). 사진이 없으면 화면이 본문을 포스트잇으로 그림
-     *
-     * @param placeId 카드 장소의 공개 id (places에 있는 장소). 없거나 볼 수 없으면 null
-     * @param content 카드 본문. 본문 나누기를 껐으면 null (게시물 content를 씀)
-     * @param photos  카드의 사진 (올린 순서)
-     */
-    public record Section(String placeId, String content, List<Photo> photos) {
-    }
+        OffsetDateTime updatedAt) {
 
     /** 작성자 요약. 프론트 화면은 아이디 · 프로필 사진 · 지역만 씀 */
     public record Author(String id, String username, String nickname, String profileImageUrl, String region) {
@@ -95,11 +83,6 @@ public record FeedResponse(
                 feed.isSponsored(),
                 feed.getSponsorName(),
                 feed.getCreatedAt(),
-                feed.getUpdatedAt(),
-                feed.isSplitContent(),
-                view.sections().stream()
-                        .map(section -> new Section(section.placePublicId(), section.content(),
-                                section.photos().stream().map(photo -> new Photo(photo.url(), photo.placePublicId())).toList()))
-                        .toList());
+                feed.getUpdatedAt());
     }
 }

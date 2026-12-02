@@ -15,17 +15,14 @@ public class FeedPhoto {
     private Long id;
     private Long mediaFileId;
     private int sortOrder;
-    /** 이 사진에 붙인 장소의 내부 id (places.id). 사진이 속한 카드의 장소를 그대로 씀, 없으면 null (#214, #308) */
+    /** 이 사진에 붙인 장소의 내부 id (places.id). 장소를 안 붙였으면 null (#214) */
     private Long placeId;
-    /** 사진이 속한 장소 카드의 순서 (FeedSection.sortOrder, #308) */
-    private int sectionOrder;
 
-    static FeedPhoto create(Long mediaFileId, int sortOrder, Long placeId, int sectionOrder) {
+    static FeedPhoto create(Long mediaFileId, int sortOrder, Long placeId) {
         return FeedPhoto.builder()
                 .mediaFileId(mediaFileId)
                 .sortOrder(sortOrder)
                 .placeId(placeId)
-                .sectionOrder(sectionOrder)
                 .build();
     }
 }

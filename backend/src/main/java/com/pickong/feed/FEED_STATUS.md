@@ -31,9 +31,9 @@
 | ✅ | GET | `/feeds?tab=following\|recommended&limit=&cursor=` | 로그인 필수. 커서 페이지 `{ feeds, nextCursor, hasNext }`. 공개 범위는 2.1 |
 | ☐ | GET | `/feeds?...&region=` | 추천 탭 지역 필터. **지역 저장 형식 결정 필요** (#122, 5장 결정 대기) |
 | ✅ | GET | `/feeds/places?tab=` | 피드 지도. 로그인 필수. `{ place, postIds, postCount }` (#211) |
-| 🔄 | POST | `/feeds` | `{ content, visibility, splitContent, sections: [{ placeId, content, mediaFileIds }](카드 1~10, 사진 합쳐 10장) }` (#308). 예전 `photos` · `mediaFileIds`도 받아 카드로 나눔(프론트 전환 후 제거). 사진 검증은 2.4 (#213) |
+| 🔄 | POST | `/feeds` | `{ content(필수), visibility, photos: [{ mediaFileId, placeId }](최대 10) }`. 사진 검증은 2.4 (#213), 사진별 장소는 2.4-1 (#214). 예전 `mediaFileIds`도 받음(장소 없음, 프론트 전환 후 제거) |
 | ✅ | GET | `/feeds/{feedId}` | 비로그인 허용(공유 링크). 볼 수 없으면 404 (#176) |
-| 🔄 | PUT | `/feeds/{feedId}` | 본인만. 본문 · 카드를 통째로 다시 받음. 검증은 작성과 같음 (#213 · #214 · #308) |
+| 🔄 | PUT | `/feeds/{feedId}` | 본인만. 사진 · 사진별 장소를 통째로 다시 받음. 검증은 작성과 같음 (#213 · #214) |
 | ✅ | DELETE | `/feeds/{feedId}` | 본인만, 하드 삭제, 204 (#185) |
 | ✅ | GET | `/users/{username}/feeds?limit=&cursor=` | 프로필 게시물. 비로그인 허용, 관계에 따라 공개 범위 (#186) |
 | ☐ | GET | `/me/bookmarked-feeds` | 미구현 |
@@ -101,7 +101,6 @@
 - 사진: 확인 끝난 것(`UPLOADED` · `PROCESSED`)만 `sort_order` 순서. 주소는 `storage_key`로 만든 **1시간 서명 주소**(30분 단위로 같은 주소, #231). 저장된 공개 주소(`media_files.url`)는 게시물 응답에서 안 씀
 - 장소: 삭제 제외, 비공개 장소는 그 장소 주인이 볼 때만
 - 사진별 장소 (#214): `photos[].placeId` = 그 사진에 붙인 장소. 게시물 장소와 같은 기준으로 삭제된 장소 · 남의 비공개 장소는 `null`
-- 장소 카드 (#308): `sections[] = { placeId, content, photos }`, `splitContent`. 사진 없는 카드는 화면이 본문(나누기를 켰으면 카드 본문, 껐으면 게시물 본문)을 포스트잇으로 그림. 카드 1~10개, 사진은 게시물 전체 10장, 본문 나누기를 켜면 카드마다 본문 필수 (V44 `feed_sections`)
 - 댓글 응답(`CommentResponse`, #210)도 같은 작성자 요약 + `postId`. `CommentViewUseCase`가 작성자를 한 번에 조회
 
 ### 2.3 댓글
