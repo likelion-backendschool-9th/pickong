@@ -60,7 +60,7 @@ pickong/
 | 지도 · 장소 | Kakao Maps JS SDK (프론트), Kakao 로컬 API (백엔드 프록시) | REST 키는 백엔드에만 둠 |
 | 소셜 로그인 | 카카오 · Google OAuth2 (Spring Security) | 이메일 · 아이디 + 비밀번호 로그인과 일반 회원가입은 지원하지 않음 |
 | 결제 | PG 연동 예정 (지금은 테스트 결제) | 제공자 확정 필요 |
-| AI 링크 추출 | Gemini API (`gemini-3.1-flash-lite`, 무료 플랜), 본문 수집은 Jsoup | 키는 백엔드 `GEMINI_API_KEY`에만. 실행 기록은 `import_extraction_runs`. 계약은 5.18 |
+| AI 링크 추출 | Gemini API (`gemini-3.5-flash-lite`, 무료 플랜), 본문 수집은 Jsoup | 키는 백엔드 `GEMINI_API_KEY`에만. 실행 기록은 `import_extraction_runs`. 계약은 5.18 |
 | API 문서 | springdoc OpenAPI (`/v3/api-docs`, `/swagger-ui.html`) | 프론트는 이 스펙으로 DTO 타입 생성 가능 |
 
 ---

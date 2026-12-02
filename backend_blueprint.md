@@ -1577,7 +1577,7 @@ settlement/
 ### 5.3 PlaceImport
 
 > **구현 (#333, 2026-12-02):** API 계약은 common_blueprint 5.18, 스키마는 `V53__create_place_import_tables.sql`.
-> - **LLM:** Gemini API `gemini-3.1-flash-lite`(무료 플랜). 무료 플랜은 Google 쪽이 붐빌 때 503을 자주 돌려줘서(2026-12-02 실제 발생) 붐빔은 `EXTRACTION_BUSY`로 나눠 더 오래 재시도합니다. 키는 `GEMINI_API_KEY`(없으면 앱은 뜨고 가져오기만 `EXTRACTION_UNAVAILABLE`). 단가 설정이 0이라 `cost_usd`는 0입니다.
+> - **LLM:** Gemini API `gemini-3.5-flash-lite`(무료 플랜). 처음 고른 `gemini-3.1-flash-lite`가 2026-12-02~03에 계속 503(과부하)이었고 Google도 3.5-flash-lite를 권해서 기본값을 바꿨습니다(`GEMINI_MODEL`로 바꿀 수 있음). 무료 플랜은 붐빌 때 503을 돌려줄 수 있어 붐빔은 `EXTRACTION_BUSY`로 나눠 더 오래 재시도합니다. 키는 `GEMINI_API_KEY`(없으면 앱은 뜨고 가져오기만 `EXTRACTION_UNAVAILABLE`). 단가 설정이 0이라 `cost_usd`는 0입니다.
 > - **매칭:** 우리 DB의 공개 장소만(place `PlaceSearchUseCase`). 외부 지도 API는 쓰지 않습니다. 상가 정보 CSV 적재는 별도 이슈라 지금은 매칭 대상이 적습니다.
 > - **결과 저장:** `import_jobs.result` JSONB(8.1 #5의 b안). 재시도 횟수는 DB에 남기지 않습니다.
 

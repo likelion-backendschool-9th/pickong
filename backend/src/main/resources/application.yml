@@ -144,7 +144,7 @@ pickong:
     gemini:
       # Google AI Studio 키. 없으면 앱은 뜨고 가져오기만 실패합니다 (backend/.env.example 참고)
       api-key: ${GEMINI_API_KEY:}
-      model: ${GEMINI_MODEL:gemini-3.1-flash-lite}
+      model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
       thinking-level: low
       # 무료 플랜이라 0. 유료로 바꾸면 100만 토큰당 달러 단가를 넣어 import_extraction_runs.cost_usd를 계산합니다
       input-price-per-million: 0

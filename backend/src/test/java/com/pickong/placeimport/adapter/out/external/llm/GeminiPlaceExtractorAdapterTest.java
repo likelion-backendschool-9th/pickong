@@ -79,7 +79,7 @@ class GeminiPlaceExtractorAdapterTest {
     @DisplayName("실행 기록용 정보: 제공자 · 모델 · 프롬프트 버전")
     void info() {
         assertThat(adapter("key", "0", "0").info().promptVersion()).isEqualTo("v1");
-        assertThat(adapter("key", "0", "0").info().model()).isEqualTo("gemini-3.1-flash-lite");
+        assertThat(adapter("key", "0", "0").info().model()).isEqualTo("gemini-3.5-flash-lite");
     }
 
     private GeminiPlaceExtractorAdapter adapter(String key, String inputPrice, String outputPrice) {
