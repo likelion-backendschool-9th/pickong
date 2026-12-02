@@ -35,7 +35,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * GET · POST /collections: 실제 보안 필터, JPA 저장(V51 컬럼 · CHECK 포함), 목록 SQL(CollectionQueryAdapter)을 함께 확인합니다.
+ * GET · POST /collections: 실제 보안 필터, JPA 저장(V52 컬럼 · CHECK 포함), 목록 SQL(CollectionQueryAdapter)을 함께 확인합니다.
  * 테스트마다 롤백합니다. PostGIS 컨테이너가 필요합니다.
  */
 @SpringBootTest
@@ -153,7 +153,7 @@ class CollectionIntegrationTest {
     }
 
     @Test
-    @DisplayName("DB 기본값은 ERD와 같다 (V51): 비공개 · 탐색 노출 · GREEN, 표지 · 핀 아이콘 없음")
+    @DisplayName("DB 기본값은 ERD와 같다 (V52): 비공개 · 탐색 노출 · GREEN, 표지 · 핀 아이콘 없음")
     void databaseDefaultsFollowErd() {
         long id = jdbc.queryForObject("INSERT INTO collections (owner_id, title) VALUES (?, 'raw') RETURNING id", Long.class, me);
 

@@ -4,7 +4,7 @@ import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.common.error.BusinessException;
 
 /**
- * 컬렉션 지도 핀 색. 프론트 PinColor와 같은 값이고, DB는 collections.pin_color (V51 CHECK와 같은 목록)입니다.
+ * 컬렉션 지도 핀 색. 프론트 PinColor와 같은 값이고, DB는 collections.pin_color (V52 CHECK와 같은 목록)입니다.
  */
 public enum PinColor {
     LIME,

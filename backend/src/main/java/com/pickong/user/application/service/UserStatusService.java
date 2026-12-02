@@ -6,6 +6,7 @@ import com.pickong.user.application.port.out.UserPersistencePort;
 import com.pickong.user.domain.UserErrorCode;
 import com.pickong.user.domain.event.UserStatusChangedEvent;
 import com.pickong.user.domain.model.User;
+import com.pickong.user.domain.vo.UserStatus;
 import java.time.OffsetDateTime;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,11 @@ public class UserStatusService implements UserStatusUseCase {
     @Override
     public void lock(long userId) {
         load(userId);
+    }
+
+    @Override
+    public boolean isActiveForUpdate(long userId) {
+        return load(userId).getStatus() == UserStatus.ACTIVE;
     }
 
     @Override
