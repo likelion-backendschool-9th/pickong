@@ -22,7 +22,7 @@ export function PostGrid({ posts, showVisibility = false }: { posts: Post[]; sho
             className="relative aspect-square bg-fill"
             aria-label={showVisibility ? `${title} (${visibilityLabel(post.visibility)})` : title}
           >
-            <PostThumb post={post} className="absolute inset-0" />
+            <PostThumb post={post} className="size-full" />
             {showVisibility && (
               <VisibilityIcon
                 visibility={post.visibility}
