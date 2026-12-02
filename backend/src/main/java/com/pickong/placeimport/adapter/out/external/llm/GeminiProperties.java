@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 키가 없어도 앱은 시작하고, 가져오기만 EXTRACTION_UNAVAILABLE로 실패합니다.
  *
  * @param apiKey                Google AI Studio에서 발급한 키
- * @param model                 모델 이름 (기본 gemini-3.1-flash-lite)
+ * @param model                 모델 이름 (기본 gemini-3.5-flash-lite)
  * @param baseUrl               API 주소 (기본 https://generativelanguage.googleapis.com)
  * @param timeout               응답 시간 제한 (기본 60초)
  * @param thinkingLevel         생각 정도 minimal · low · medium · high (기본 low)
@@ -30,7 +30,7 @@ public record GeminiProperties(
 
     public GeminiProperties {
         apiKey = apiKey == null ? "" : apiKey.strip();
-        model = model == null || model.isBlank() ? "gemini-3.1-flash-lite" : model.strip();
+        model = model == null || model.isBlank() ? "gemini-3.5-flash-lite" : model.strip();
         baseUrl = baseUrl == null || baseUrl.isBlank() ? "https://generativelanguage.googleapis.com" : baseUrl.strip();
         timeout = timeout == null ? Duration.ofSeconds(60) : timeout;
         thinkingLevel = thinkingLevel == null || thinkingLevel.isBlank() ? "low" : thinkingLevel.strip();
