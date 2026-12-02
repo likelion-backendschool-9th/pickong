@@ -16,7 +16,7 @@ import { PageHeader } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useMapSettings, useSaveMapSettings } from "../_api/mapSettingsApi";
 import { EMPTY_FILTER, filterSavedPlaces, type SavedPlaceFilter } from "../_lib/filterSavedPlaces";
-import { DEFAULT_MAP_SCOPE, MAP_SETTINGS_LOAD_ERROR, mapSettingsSaveErrorToast, searchesMineOnly } from "../_lib/mapScope";
+import { DEFAULT_MAP_SCOPE, MAP_SETTINGS_LOAD_ERROR, mapSettingsReady, mapSettingsSaveErrorToast, searchesMineOnly } from "../_lib/mapScope";
 import { CategoryChipEditor } from "./CategoryChipEditor";
 import { activeFilterCount, MapFilterSheet } from "./MapFilterSheet";
 import { MyMapView } from "./MyMapView";
@@ -59,7 +59,10 @@ export function MyMapScreen() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [query, setQuery] = useState("");
   // 지도 표시 범위 (#300, 계정에 저장). 예전 ‘저장한 곳만 보기’는 MINE_ONLY가 대신합니다
-  const { data: mapSettings, isError: mapSettingsFailed } = useMapSettings();
+  const mapSettingsQuery = useMapSettings();
+  const { data: mapSettings, isError: mapSettingsFailed } = mapSettingsQuery;
+  // 저장한 표시 범위를 받기 전에는 게시물 · SYSTEM 층 조회와 전체 검색을 미룹니다(‘내 장소만’ 회원에게 기본값으로 요청이 나가지 않게)
+  const settingsReady = mapSettingsReady(mapSettingsQuery);
   const saveMapSettings = useSaveMapSettings();
   const scope = mapSettings?.mapScope ?? DEFAULT_MAP_SCOPE;
   // 불러오지 못하면 기본값으로 그리므로(‘내 장소만’을 저장한 회원도) 그 사실을 알립니다
@@ -69,7 +72,7 @@ export function MyMapScreen() {
   const savedOnly = searchesMineOnly(scope);
   /** 일반 검색에서 고른 장소 (지도를 그곳으로 옮김) */
   const [picked, setPicked] = useState<Place | null>(null);
-  const searchingAll = !savedOnly && query.trim().length > 0 && !picked;
+  const searchingAll = settingsReady && !savedOnly && query.trim().length > 0 && !picked;
   const filterCount = activeFilterCount({ scope, category: filter.category });
 
   // 검색어는 ‘내 장소만’일 때만 저장 장소 필터에 씁니다.
@@ -158,7 +161,7 @@ export function MyMapScreen() {
       ) : isError ? (
         <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : view === "map" ? (
-        <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} scope={scope} />
+        <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} scope={scope} settingsReady={settingsReady} />
       ) : (
         <SavedListView saved={filtered} total={saved.length} filter={effective} onFilter={set} />
       )}
