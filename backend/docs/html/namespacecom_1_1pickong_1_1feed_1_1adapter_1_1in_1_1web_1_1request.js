@@ -1,0 +1,7 @@
+var namespacecom_1_1pickong_1_1feed_1_1adapter_1_1in_1_1web_1_1request =
+[
+    [ "CreateCommentRequest", "classcom_1_1pickong_1_1feed_1_1adapter_1_1in_1_1web_1_1request_1_1_create_comment_request.html", "classcom_1_1pickong_1_1feed_1_1adapter_1_1in_1_1web_1_1request_1_1_create_comment_request" ],
+    [ "CreateFeedRequest", "classcom_1_1pickong_1_1feed_1_1adapter_1_1in_1_1web_1_1request_1_1_create_feed_request.html", "classcom_1_1pickong_1_1feed_1_1adapter_1_1in_1_1web_1_1request_1_1_create_feed_request" ],
+    [ "UpdateCommentRequest", "classcom_1_1pickong_1_1feed_1_1adapter_1_1in_1_1web_1_1request_1_1_update_comment_request.html", "classcom_1_1pickong_1_1feed_1_1adapter_1_1in_1_1web_1_1request_1_1_update_comment_request" ],
+    [ "UpdateFeedRequest", "classcom_1_1pickong_1_1feed_1_1adapter_1_1in_1_1web_1_1request_1_1_update_feed_request.html", "classcom_1_1pickong_1_1feed_1_1adapter_1_1in_1_1web_1_1request_1_1_update_feed_request" ]
+];

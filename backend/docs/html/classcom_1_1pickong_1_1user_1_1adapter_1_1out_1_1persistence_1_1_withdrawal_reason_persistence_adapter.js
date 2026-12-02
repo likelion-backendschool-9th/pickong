@@ -1,0 +1,5 @@
+var classcom_1_1pickong_1_1user_1_1adapter_1_1out_1_1persistence_1_1_withdrawal_reason_persistence_adapter =
+[
+    [ "WithdrawalReasonPersistenceAdapter", "classcom_1_1pickong_1_1user_1_1adapter_1_1out_1_1persistence_1_1_withdrawal_reason_persistence_adapter.html#abe30ab85d475ba5809a83ed96e51d850", null ],
+    [ "save", "classcom_1_1pickong_1_1user_1_1adapter_1_1out_1_1persistence_1_1_withdrawal_reason_persistence_adapter.html#a67a194253e81ec2c2497e2a08cc4227a", null ]
+];

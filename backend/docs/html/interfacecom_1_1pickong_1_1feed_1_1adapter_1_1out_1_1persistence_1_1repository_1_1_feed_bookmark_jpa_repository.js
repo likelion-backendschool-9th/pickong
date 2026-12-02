@@ -1,0 +1,5 @@
+var interfacecom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_feed_bookmark_jpa_repository =
+[
+    [ "deleteByFeedIdAndUserId", "interfacecom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_feed_bookmark_jpa_repository.html#af5cb76f21deae05a07c076f7dc011753", null ],
+    [ "existsByFeedIdAndUserId", "interfacecom_1_1pickong_1_1feed_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_feed_bookmark_jpa_repository.html#a8092a9fa982a128a57e61553c04522c3", null ]
+];

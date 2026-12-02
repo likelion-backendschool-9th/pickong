@@ -1,0 +1,6 @@
+var interfacecom_1_1pickong_1_1social_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_follow_jpa_repository =
+[
+    [ "deleteByFollowerIdAndFolloweeId", "interfacecom_1_1pickong_1_1social_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_follow_jpa_repository.html#a97088904dc964957efaeb10a3f2d4be4", null ],
+    [ "existsByFollowerIdAndFolloweeId", "interfacecom_1_1pickong_1_1social_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_follow_jpa_repository.html#adc95d8ac68a8285f1c5ad1ba14f37552", null ],
+    [ "findFolloweeIdsByFollowerId", "interfacecom_1_1pickong_1_1social_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_follow_jpa_repository.html#a2c27fd2c818f3b1f76419d2bd717a895", null ]
+];

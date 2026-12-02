@@ -1,0 +1,8 @@
+var namespacecom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence =
+[
+    [ "entity", "namespacecom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1entity.html", "namespacecom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1entity" ],
+    [ "repository", "namespacecom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1repository.html", "namespacecom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1repository" ],
+    [ "PlacePersistenceAdapter", "classcom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1_place_persistence_adapter.html", "classcom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1_place_persistence_adapter" ],
+    [ "PlaceSubmissionPersistenceAdapter", "classcom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1_place_submission_persistence_adapter.html", "classcom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1_place_submission_persistence_adapter" ],
+    [ "SubmitterLookupAdapter", "classcom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1_submitter_lookup_adapter.html", "classcom_1_1pickong_1_1place_1_1adapter_1_1out_1_1persistence_1_1_submitter_lookup_adapter" ]
+];

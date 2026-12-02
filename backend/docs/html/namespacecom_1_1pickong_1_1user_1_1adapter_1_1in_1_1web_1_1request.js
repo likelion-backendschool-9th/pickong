@@ -1,0 +1,4 @@
+var namespacecom_1_1pickong_1_1user_1_1adapter_1_1in_1_1web_1_1request =
+[
+    [ "UpdateMeRequest", "classcom_1_1pickong_1_1user_1_1adapter_1_1in_1_1web_1_1request_1_1_update_me_request.html", "classcom_1_1pickong_1_1user_1_1adapter_1_1in_1_1web_1_1request_1_1_update_me_request" ]
+];

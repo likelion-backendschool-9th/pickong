@@ -1,0 +1,4 @@
+var interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_terms_section_jpa_repository =
+[
+    [ "findByTermsIdOrderByPositionAsc", "interfacecom_1_1pickong_1_1terms_1_1adapter_1_1out_1_1persistence_1_1repository_1_1_terms_section_jpa_repository.html#a9577655494df3530582cce418850de4f", null ]
+];
