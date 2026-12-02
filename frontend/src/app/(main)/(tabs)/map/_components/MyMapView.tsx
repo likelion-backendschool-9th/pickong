@@ -31,6 +31,7 @@ import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Badge, Skeleton, Thumb } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
 import { PlaceClusterSheet } from "../../../_components/PlaceClusterSheet";
+import { VisitToggleButton } from "./VisitToggleButton";
 import { findCluster, toClusterMarker } from "../../../_lib/clusterMarker";
 import {
   DEFAULT_MAP_ZOOM,
@@ -460,7 +461,10 @@ export function MyMapView({
           badge={selectedSaved.visitStatus === "VISITED" ? <Badge tone="neutral">방문 완료</Badge> : null}
         >
           <p className="truncate text-[12px] text-ink-faint">{selectedSaved.source.label}</p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-3">
+            <VisitToggleButton saved={selectedSaved} />
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
             <ButtonLink href={routes.newPlan([selectedSaved.place.id])} size="md">
               일정에 추가
             </ButtonLink>
