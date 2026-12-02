@@ -547,7 +547,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 - `ImportJobDto`: `{ id, source: { type: "URL" | "TEXT", value }, status, step, totalSteps: 4, failureCode, failureReason, candidates: ImportCandidateDto[] }`. `id`는 문자열(본인만 쓰는 내부 id). `source.value`는 링크 그대로, 텍스트는 앞 100자입니다.
 - `status`: `RUNNING` → `DONE` · `FAILED` · `CANCELED` 중 하나로 끝납니다. `step`은 1 수집 · 2 추출 · 3 매칭 · 4 마무리(끝)입니다. 링크 분석은 보통 몇 초 ~ 15초 걸립니다.
-- `FAILED`면 `failureCode`와 화면에 그대로 보여 줄 `failureReason`이 옵니다: `SOURCE_BLOCKED`(내부 주소 등) · `SOURCE_UNREACHABLE` · `SOURCE_NOT_FOUND`(로그인 필요 · 비공개 · 삭제) · `SOURCE_NOT_SUPPORTED`(웹페이지가 아님) · `CONTENT_EMPTY`(본문 없음) · `EXTRACTION_FAILED` · `EXTRACTION_UNAVAILABLE` · `TIMEOUT` · `UNKNOWN`. 링크 실패는 텍스트 붙여넣기로 다시 하도록 안내합니다.
+- `FAILED`면 `failureCode`와 화면에 그대로 보여 줄 `failureReason`이 옵니다: `SOURCE_BLOCKED`(내부 주소 등) · `SOURCE_UNREACHABLE` · `SOURCE_NOT_FOUND`(로그인 필요 · 비공개 · 삭제) · `SOURCE_NOT_SUPPORTED`(웹페이지가 아님) · `CONTENT_EMPTY`(본문 없음) · `EXTRACTION_BUSY`(AI 서버가 붐빔: 서버가 2 · 5 · 10초 기다리며 3번 더 시도한 뒤에도 붐빌 때) · `EXTRACTION_FAILED` · `EXTRACTION_UNAVAILABLE` · `TIMEOUT` · `UNKNOWN`. 링크 실패는 텍스트 붙여넣기로 다시 하도록 안내합니다.
 - `ImportCandidateDto`: `{ tempId, extractedName, extractedAddress, evidence, matchedPlace: PlaceDto | null, alternatives: PlaceDto[], confidence, needsReview, duplicateOf, alreadySaved }`
   - `extractedAddress`: 본문의 주소를 "시도 시군구 도로명 건물번호"로 정리한 값. 본문에 주소가 없으면 동네 이름, 그것도 없으면 null. 본문에 없는 주소는 만들지 않습니다.
   - `matchedPlace`: 자동으로 확인된 장소. **확인이 필요하면(`needsReview: true`) null**이고, `alternatives`에 비슷한 장소가 일치도 순으로 옵니다(맨 앞이 가장 비슷함, 없으면 빈 목록 → 위치 바로잡기).

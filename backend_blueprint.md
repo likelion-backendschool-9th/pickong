@@ -1577,7 +1577,7 @@ settlement/
 ### 5.3 PlaceImport
 
 > **구현 (#333, 2026-12-02):** API 계약은 common_blueprint 5.18, 스키마는 `V53__create_place_import_tables.sql`.
-> - **LLM:** Gemini API `gemini-3.1-flash-lite`(무료 플랜). 키는 `GEMINI_API_KEY`(없으면 앱은 뜨고 가져오기만 `EXTRACTION_UNAVAILABLE`). 단가 설정이 0이라 `cost_usd`는 0입니다.
+> - **LLM:** Gemini API `gemini-3.1-flash-lite`(무료 플랜). 무료 플랜은 Google 쪽이 붐빌 때 503을 자주 돌려줘서(2026-12-02 실제 발생) 붐빔은 `EXTRACTION_BUSY`로 나눠 더 오래 재시도합니다. 키는 `GEMINI_API_KEY`(없으면 앱은 뜨고 가져오기만 `EXTRACTION_UNAVAILABLE`). 단가 설정이 0이라 `cost_usd`는 0입니다.
 > - **매칭:** 우리 DB의 공개 장소만(place `PlaceSearchUseCase`). 외부 지도 API는 쓰지 않습니다. 상가 정보 CSV 적재는 별도 이슈라 지금은 매칭 대상이 적습니다.
 > - **결과 저장:** `import_jobs.result` JSONB(8.1 #5의 b안). 재시도 횟수는 DB에 남기지 않습니다.
 
@@ -1613,7 +1613,7 @@ placeimport/
 │   │   ├── ContentNormalizer.java
 │   │   ├── CandidateMatchPolicy.java      # 5.3.4
 │   │   ├── CandidateDeduplicationPolicy.java   # 같은 장소로 확인된 후보 · 확인 안 된 같은 이름 후보 합치기
-│   │   └── ImportRetryPolicy.java         # 재시도할 실패(시간 초과 · 429 · 5xx)만 1번 더
+│   │   └── ImportRetryPolicy.java         # LLM 붐빔(503 · 429)은 2 · 5 · 10초 기다리며 3번 더, 그 밖에 재시도할 실패는 1번 더
 │   └── event/ImportJobRequestedEvent.java # 모듈 내부용 (커밋 후 비동기 실행 시작)
 ├── application/
 │   ├── port/
@@ -1666,7 +1666,7 @@ ImportJobExecutionService.run(jobId)           트랜잭션 없이, 단계를 �
   ③ MATCH    step=3 저장 → 후보(최대 30)마다 PlaceSearchUseCase.searchByName(20곳) → CandidateMatchPolicy → CandidateDeduplicationPolicy
   ④ FINALIZE DONE · step=4 · result 저장
   단계 저장은 모두 "WHERE status = 'RUNNING'" → 그사이 그만두었으면 0행이라 다음 단계로 넘어가지 않음
-  실패: ImportStepException → ImportRetryPolicy가 재시도할 실패면 2초 뒤 같은 단계 한 번 더, 아니면 FAILED(사유 코드)
+  실패: ImportStepException → ImportRetryPolicy가 재시도할 실패면 기다렸다가 같은 단계를 다시(붐빔 503 · 429는 2 · 5 · 10초 뒤 최대 3번, 그 밖에는 2초 뒤 1번), 아니면 FAILED(사유 코드)
 ```
 
 | 상황 | 처리 |
