@@ -24,7 +24,7 @@ import {
   MAX_ITEM_TEXT,
   MAX_NOTES,
   previousCaption,
-  previousPlace,
+  sessionPlaces,
   type DraftItem,
 } from "../_lib/draft";
 import { PlacePickerSheet } from "./PlacePickerSheet";
@@ -33,7 +33,7 @@ import { PlacePickerSheet } from "./PlacePickerSheet";
  * 항목 편집 (#308): 사진 · 텍스트를 순서대로 보여 주고, 항목마다 장소(0~1개)와 글을 붙임
  * - 사진: 장소 + 한마디(본문 나누기를 켰을 때만, 비어도 됨)
  * - 텍스트: 사진 자리에 보이는 글(필수) + 장소. 본문 나누기와 상관없이 씀
- * - 같은 장소 · 한마디를 반복해 쓰는 불편은 [이전 장소] · [이전 한마디 가져오기]로 앞 항목 값을 글자만 복사해 해결 (원본과 연결하지 않음)
+ * - 같은 장소 · 한마디를 반복해 쓰는 불편은 [이전 장소] 드롭다운(이 게시물의 다른 항목 장소만) · [이전 한마디 가져오기](글자만 복사)로 해결
  */
 export function ItemsStep({
   items,
@@ -108,7 +108,8 @@ export function ItemsStep({
       ) : (
         <ol className="space-y-3 px-5 pt-4">
           {items.map((item, i) => {
-            const prevPlace = previousPlace(items, i);
+            // 이 게시물의 다른 항목에 붙인 장소 (작성 중인 메모리에서만, 예전 게시물 장소는 넣지 않음)
+            const prevPlaces = sessionPlaces(items, i);
             const prevCaption =
               item.kind === "photo" ? previousCaption(items, i) : null;
             return (
@@ -198,19 +199,31 @@ export function ItemsStep({
                         >
                           <MapPin size={13} /> 장소 고르기
                         </button>
-                        {prevPlace && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onChange(item.key, { place: prevPlace })
-                            }
-                            className="flex h-8 max-w-full items-center gap-1 rounded-full bg-fill px-3 text-[12px] text-ink-sub"
-                          >
-                            <Copy size={12} />{" "}
-                            <span className="truncate">
-                              이전 장소: {prevPlace.name}
-                            </span>
-                          </button>
+                        {prevPlaces.length > 0 && (
+                          // [이전 장소] 드롭다운: 휴대폰에서도 익숙한 기본 선택창. 고르면 바로 붙이고 다시 '이전 장소'로 돌아감
+                          <label className="relative flex h-8 max-w-full items-center gap-1 rounded-full bg-fill px-3 text-[12px] text-ink-sub">
+                            <Copy size={12} className="shrink-0" />
+                            <span className="truncate">이전 장소 ({prevPlaces.length})</span>
+                            <ChevronDown size={12} className="shrink-0" />
+                            <select
+                              aria-label={`${i + 1}번째 항목에 이 게시물의 이전 장소 붙이기`}
+                              value=""
+                              onChange={(e) => {
+                                const picked = prevPlaces.find((p) => p.id === e.target.value);
+                                if (picked) onChange(item.key, { place: picked });
+                              }}
+                              className="absolute inset-0 cursor-pointer opacity-0"
+                            >
+                              <option value="" disabled>
+                                이전 장소 고르기
+                              </option>
+                              {prevPlaces.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                         )}
                       </div>
                     )}

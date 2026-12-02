@@ -3,6 +3,7 @@
 import { ImagePlus } from "lucide-react";
 import { useRef, useState } from "react";
 import { cn } from "@/shared/lib/cn";
+import { Carousel } from "@/shared/ui/Carousel";
 import { Button } from "@/shared/ui/Button";
 import { Photo } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
@@ -35,14 +36,24 @@ export function SelectStep({
   onNext: (photos: DraftPhoto[]) => void;
 }) {
   const [photos, setPhotos] = useState<DraftPhoto[]>(initial);
+  // 위쪽 미리보기에서 보고 있는 사진 번호. 고른 사진이 바뀌면 범위 안으로 맞춤
+  const [preview, setPreview] = useState(Math.max(0, initial.length - 1));
+  const shown = Math.min(preview, Math.max(0, photos.length - 1));
   const fileRef = useRef<HTMLInputElement>(null);
   const orderOf = (url: string) => photos.findIndex((p) => p.url === url);
   const full = photos.length >= MAX_PHOTOS;
 
   const toggle = (url: string) => {
     const i = orderOf(url);
-    if (i >= 0) setPhotos(photos.filter((_, k) => k !== i));
-    else if (!full) setPhotos([...photos, { key: newKey("photo"), url }]);
+    if (i >= 0) {
+      setPhotos(photos.filter((_, k) => k !== i));
+      // 보던 사진보다 앞 사진을 빼면 같은 사진을 계속 보도록 한 칸 당김
+      if (i < shown) setPreview(shown - 1);
+    } else if (!full) {
+      setPhotos([...photos, { key: newKey("photo"), url }]);
+      // 새로 고른 사진을 바로 보여 줌
+      setPreview(photos.length);
+    }
   };
   const addFiles = (files: FileList | null) => {
     if (!files) return;
@@ -52,26 +63,35 @@ export function SelectStep({
       file,
     }));
     setPhotos([...photos, ...added]);
+    if (added.length) setPreview(photos.length + added.length - 1);
   };
 
   const deviceOnly = photos.filter((p) => !SAMPLE_GALLERY.includes(p.url));
   const gallery = [...deviceOnly.map((p) => p.url), ...SAMPLE_GALLERY];
-  const preview = photos.at(-1)?.url ?? null;
 
   return (
     <Screen>
       <TopBar title="사진 선택" backHref={backHref} onBack={backHref ? undefined : onBack} />
-      <div className="relative aspect-[13/10] w-full bg-fill">
-        {preview ? (
-          <Photo src={preview} alt="선택한 사진 미리보기" priority />
-        ) : (
+      {/* 고른 사진 미리보기: 이전 · 다음 버튼과 번호(2 / 3)로 넘겨 봄 */}
+      {photos.length > 0 ? (
+        <Carousel
+          className="aspect-[13/10] w-full bg-fill"
+          count={photos.length}
+          index={shown}
+          onIndexChange={setPreview}
+          label="고른 사진"
+          arrows="always"
+          renderSlide={(i) => <Photo src={photos[i].url} alt={`고른 사진 ${i + 1}`} priority={i === shown} />}
+        />
+      ) : (
+        <div className="relative aspect-[13/10] w-full bg-fill">
           <div className="flex h-full items-center justify-center px-8 text-center text-[13px] text-ink-sub">
             게시물에 넣을 사진을 골라 주세요.
             <br />
             사진마다 장소와 한마디를 따로 붙일 수 있어요.
           </div>
-        )}
-      </div>
+        </div>
+      )}
       <div className="flex items-center justify-between px-4 py-3">
         <span className="text-[14px] font-bold">최근 항목</span>
         <span className="text-[12px] text-ink-sub">

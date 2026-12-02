@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FeedPlaceDto, PostDto } from "./dto";
-import { toFeedPlace, toPost, previewTextOf } from "./mapper";
+import { toFeedPlace, toPost, toPostItems, previewTextOf } from "./mapper";
 
 /** 백엔드 FeedResponse(PR #209) 그대로의 예시. 백엔드가 더 보내는 필드(sponsored 등)는 무시함 */
 const backendPost = {
@@ -65,6 +65,27 @@ describe("toPost 본문", () => {
     expect(previewTextOf(null, [photo(null), note("메모"), photo("한마디")])).toBe("메모");
     expect(previewTextOf(" ", [photo("  "), photo("한마디")])).toBe("한마디");
     expect(previewTextOf(null, undefined)).toBe("");
+  });
+});
+
+describe("toPostItems (#324)", () => {
+  const photo = (url: string | null, caption: string | null) => ({ type: "PHOTO" as const, url, placeId: "p", caption, text: null });
+  const note = (text: string) => ({ type: "NOTE" as const, url: null, placeId: null, caption: null, text });
+
+  it("응답 items 순서 그대로 사진 · 텍스트로, 빈 한마디는 null", () => {
+    expect(toPostItems({ photos: [], items: [photo("a.jpg", "라떼"), note("메모"), photo("b.jpg", "  ")] })).toEqual([
+      { type: "photo", url: "a.jpg", placeId: "p", caption: "라떼" },
+      { type: "note", placeId: null, text: "메모" },
+      { type: "photo", url: "b.jpg", placeId: "p", caption: null },
+    ]);
+  });
+
+  it("주소가 없는 사진 항목은 뺌 (깨진 이미지 방지)", () => {
+    expect(toPostItems({ photos: [], items: [photo(null, "x"), note("메모")] })).toEqual([{ type: "note", placeId: null, text: "메모" }]);
+  });
+
+  it("items가 없는 예전 응답이면 photos를 한마디 없는 사진 항목으로", () => {
+    expect(toPostItems({ photos: [{ url: "a.jpg", placeId: null }] })).toEqual([{ type: "photo", url: "a.jpg", placeId: null, caption: null }]);
   });
 });
 

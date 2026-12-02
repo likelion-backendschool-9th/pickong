@@ -60,7 +60,8 @@ export function BottomTabBar() {
                   aria-haspopup="dialog"
                   className="flex flex-col items-center gap-0.5 text-ink-sub"
                 >
-                  <span className="flex size-9 items-center justify-center rounded-full bg-primary text-on-primary">
+                  {/* 게시물 올리기(+): 라임 바탕에 흰색 + */}
+                  <span className="flex size-9 items-center justify-center rounded-full bg-primary text-white">
                     <Plus size={22} strokeWidth={2.2} />
                   </span>
                 </button>

@@ -120,13 +120,22 @@ export function placeDto(p: PlaceRow) {
 
 export function postDto(p: PostRow) {
   const author = findUser(p.authorId)!;
-  const placeIds = [...new Set(p.photos.map((ph) => ph.placeId).filter((id): id is string => !!id))];
+  // 백엔드 FeedResponse와 같음 (#308 · #324): items는 사진 · 텍스트를 순서대로, 게시물 장소는 두 항목의 장소를 중복 없이
+  const items = p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
+  const placeIds = [...new Set(items.map((it) => it.placeId).filter((id): id is string => !!id))];
   return {
     id: p.id,
     author: userDto(author),
-    photos: p.photos.map((ph) => ({ url: ph.url, placeId: ph.placeId })),
+    photos: items.flatMap((it) => (it.type === "PHOTO" ? [{ url: it.url, placeId: it.placeId, caption: it.caption }] : [])),
+    items: items.map((it) =>
+      it.type === "PHOTO"
+        ? { type: "PHOTO", url: it.url, placeId: it.placeId, caption: it.caption, text: null }
+        : { type: "NOTE", url: null, placeId: it.placeId, caption: null, text: it.text },
+    ),
     places: placeIds.map((id) => placeDto(findPlace(id)!)),
-    content: p.content,
+    // 본문을 비운 게시물(사진마다 한마디 쓰기)은 백엔드처럼 null
+    content: p.content.trim() ? p.content : null,
+    splitContent: p.splitContent ?? false,
     visibility: p.visibility,
     likeCount: p.likeCount,
     commentCount: db.comments.filter((c) => c.postId === p.id).length,

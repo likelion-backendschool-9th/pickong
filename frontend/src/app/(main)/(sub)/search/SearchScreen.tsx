@@ -9,7 +9,8 @@ import { UserRow } from "@/entities/user";
 import { FollowButton } from "@/features/follow-user";
 import { routes } from "@/shared/config/routes";
 import { Tabs } from "@/shared/ui/controls";
-import { EmptyState, Spinner, Thumb } from "@/shared/ui/display";
+import { itemCountLabel, PostThumb } from "@/entities/post";
+import { EmptyState, Spinner } from "@/shared/ui/display";
 import { Input } from "@/shared/ui/form";
 import { TopBar } from "@/shared/ui/layout";
 import { useSearch, type SearchType } from "./_api/searchApi";
@@ -80,11 +81,11 @@ export function SearchScreen() {
             {data.items.map((p) => (
               <li key={p.id}>
                 <button type="button" onClick={() => router.push(routes.post(p.id))} className="flex w-full items-center gap-3 py-3 text-left">
-                  <Thumb src={p.photos[0].url} alt="" className="size-16" />
+                  <PostThumb post={p} sizes="64px" className="size-16 shrink-0 rounded-lg" />
                   <div className="min-w-0">
                     <p className="line-clamp-2 text-[14px] font-bold">{p.previewText.split("\n")[0]}</p>
                     <p className="mt-0.5 text-[12px] text-ink-sub">
-                      {p.author.username} · 사진 {p.photos.length} · 장소 {p.places.length}곳
+                      {p.author.username} · {itemCountLabel(p)} · 장소 {p.places.length}곳
                     </p>
                   </div>
                 </button>
