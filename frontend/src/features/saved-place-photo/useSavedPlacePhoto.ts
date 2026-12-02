@@ -8,7 +8,7 @@ const deps: PhotoChangeDeps = {
   prepare: prepareImage,
   upload: async (file) => (await uploadPhoto(file, "SAVED_PLACE")).mediaId,
   addPhoto: savedPlaceApi.addPhoto,
-  removePhoto: savedPlaceApi.removePhoto,
+  replacePhoto: savedPlaceApi.replacePhoto,
 };
 
 /** 사진이 바뀌면 저장 목록(내 지도 · 목록)과 장소 상세의 saved.photo를 다시 받습니다. 서명 주소도 새로 받습니다. */
@@ -17,12 +17,12 @@ function useInvalidatePhotos() {
   return () => Promise.all([qc.invalidateQueries({ queryKey: placeKeys.saved() }), qc.invalidateQueries({ queryKey: placeKeys.details() })]);
 }
 
-/** 내 저장 장소 사진 올리기 · 바꾸기 (있으면 지운 뒤 새로 붙임, photoChange 참고) */
+/** 내 저장 장소 사진 올리기 · 바꾸기 (있으면 한 번에 바꿈, photoChange 참고) */
 export function useChangeSavedPlacePhoto() {
   const invalidate = useInvalidatePhotos();
   return useMutation({
     mutationFn: ({ saved, file }: { saved: Pick<SavedPlace, "id" | "photo">; file: Blob }) => changeSavedPlacePhoto(saved, file, deps),
-    // 바꾸는 중 삭제만 성공하고 등록이 실패해도 화면이 서버와 같아지도록 성공 · 실패 모두 다시 받습니다.
+    // 실패해도 다른 기기에서 바뀌었을 수 있어 화면이 서버와 같아지도록 성공 · 실패 모두 다시 받습니다.
     onSettled: invalidate,
   });
 }

@@ -84,7 +84,7 @@ export const savedPlaceApi = {
   remove: (ids: string[]) => http.delete<void>("/saved-places", { ids }),
   /**
    * 내 저장 장소에 사진 붙이기 (#292). mediaId는 purpose SAVED_PLACE로 올리고 확인까지 마친 사진입니다.
-   * 지금은 장소당 1장이라 이미 있으면 409 SAVED_PLACE_PHOTO_LIMIT입니다(바꿀 때는 removePhoto 뒤 다시 올림).
+   * 지금은 장소당 1장이라 이미 있으면 409 SAVED_PLACE_PHOTO_LIMIT입니다(바꿀 때는 replacePhoto).
    */
   addPhoto: async (savedPlaceId: string, mediaId: number): Promise<SavedPlacePhoto> =>
     toSavedPlacePhoto(
@@ -93,4 +93,15 @@ export const savedPlaceApi = {
   /** 내 저장 장소의 사진 지우기 (#293). 사진 파일까지 지워집니다. */
   removePhoto: (savedPlaceId: string, photoId: string) =>
     http.delete<void>(`/saved-places/${encodeURIComponent(savedPlaceId)}/photos/${encodeURIComponent(photoId)}`),
+  /**
+   * 내 저장 장소의 사진을 새 사진으로 바꾸기. 서버가 한 트랜잭션에서 바꾸므로 실패하면 기존 사진이 그대로 남습니다.
+   * 사진 id는 그대로이고 url · createdAt이 바뀝니다.
+   */
+  replacePhoto: async (savedPlaceId: string, photoId: string, mediaId: number): Promise<SavedPlacePhoto> =>
+    toSavedPlacePhoto(
+      await http.put<SavedPlacePhotoDto>(
+        `/saved-places/${encodeURIComponent(savedPlaceId)}/photos/${encodeURIComponent(photoId)}`,
+        { mediaId },
+      ),
+    ),
 };
