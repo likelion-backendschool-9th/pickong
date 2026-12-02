@@ -467,7 +467,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 ### 5.15 크리에이터 신청과 심사 (현재 구현)
 
-이 절은 로컬 구현과 2026-12-02 검증을 기록합니다. 팀 ERD·API 명세 승인이나 배포 승인이 끝났다는 뜻은 아닙니다. 경로·오류·테이블의 세부 계약은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 화면·실행 모드는 [frontend_blueprint.md](frontend_blueprint.md) 8.10을 따릅니다. 현재 스키마 파일은 `V46__create_creator_application_tables.sql`입니다. SQL 본문은 바꾸지 않았습니다. STEP 13의 격리 DB 검증은 당시 파일명 V44에서 했습니다. V46은 확인된 파일명 충돌을 피한 후보이지, 팀의 번호 예약이나 배포 순서 합의가 아닙니다.
+이 절은 현재 구현 계약입니다. 팀 ERD·API 명세 승인이나 배포 승인이 끝났다는 뜻은 아닙니다. 경로·오류·테이블은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 화면·실행 모드는 [frontend_blueprint.md](frontend_blueprint.md) 8.10을 따릅니다. 스키마 파일은 `V50__create_creator_application_tables.sql`입니다.
 
 **구현된 범위:** 관리자 목록·대기 건수·승인·반려, 회원 신청·결과·이력·재신청, 자격 1건 생성, 역할별 심사, 제재 회원의 심사 제한, 탈퇴 회원의 목록 제외와 신청 본문 비식별화, 감사 로그, 조건부 갱신에 의한 동시 심사 방지, 화면의 동기 중복 클릭 방지.
 

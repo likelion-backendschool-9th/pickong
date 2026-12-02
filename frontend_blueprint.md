@@ -910,7 +910,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 **Mock 한계.** 경로는 위 5개와 맞춥니다. 다만 회원 주체는 고정 `ME_ID`이고 OAuth가 아닙니다. 탈퇴 fixture는 없습니다. Mock 통과를 운영 인증이나 실제 DB 검증으로 적지 않습니다.
 
-**검증.** F1 이후 단일 실행으로 TypeScript, ESLint, Vitest 106파일 625/625, production build가 통과했습니다. 그 전에 623건이 통과하고 라우팅 2건만 따로 통과한 결과와 구분합니다. STEP 14.5에서 마이그레이션 파일명만 V46으로 바꾼 뒤 같은 네 명령을 다시 한 번씩 실행했고, TypeScript, ESLint, Vitest 106파일 625/625, production build가 다시 통과했습니다. 이 실행은 F1 결과와 별개입니다. V46에서 실제 OAuth 브라우저 흐름은 다시 하지 않았습니다. 브라우저에서는 Mock 전체 흐름, fixture 관리자 심사, 실제 OAuth 회원의 신청→반려→재신청→승인, Mixed에서 5개 API가 Boot로 가는 HTTP 확인을 했습니다. 로그인한 회원의 Mixed 브라우저와 독립 Context는 하지 않았습니다. STEP 13 판정은 CONDITIONAL PASS입니다. 100개 중 PASS 80, PARTIAL 6, COVERED 12, NOT RUN 2입니다. 전체를 PASS로 쓰지 않습니다. `BACKEND_PATHS` 밖 장소 제보가 Mixed에서 Mock으로 가고 가짜 Cookie·CSRF가 닿는 문제는 남습니다. Issue #279, STEP 12 #74 PARTIAL, 프로젝트 배포 준비 BLOCKED입니다. 크리에이터 5개 API와 summary·account·earnings 차단은 이 문제의 해결이 아닙니다. TopBar hydration 경고는 공통 레이아웃의 기존 경고이고 이번 기능을 막지 않았습니다.
+`/admin`, `/creator`, `/creator/account`, `/creator/earnings`는 요청마다 `connection()`으로 서버 환경 변수를 읽습니다. Next rewrite의 `BACKEND_PATHS`는 서버 기동 설정이고, 페이지의 Mock 전용 화면 여부와는 별개입니다. Mixed에서 `BACKEND_PATHS` 밖 경로로 Cookie와 CSRF가 Mock에 갈 수 있는 공통 문제는 이 기능의 다섯 API와 summary·account·earnings 차단으로 해결되지 않습니다.
 
 ## 9. 실제 파일 배치 예시
 
