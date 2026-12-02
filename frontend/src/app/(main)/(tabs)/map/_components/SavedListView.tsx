@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, CheckCircle2, FolderInput, Trash2 } from "lucide-react";
+import { Camera, CheckCircle2, FolderInput, Trash2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useMyCollections } from "@/entities/collection";
@@ -14,6 +14,7 @@ import { CheckMark, Chip, Tabs } from "@/shared/ui/controls";
 import { Badge, EmptyState, Notice } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
 import type { SavedPlaceFilter } from "../_lib/filterSavedPlaces";
+import { bulkVisitTarget } from "../_lib/visitStatus";
 
 type Action = "collection" | "delete" | "photo" | null;
 
@@ -47,10 +48,22 @@ export function SavedListView({
   const collectionNames = (ids: string[]) =>
     ids.map((id) => collections.find((c) => c.id === id)?.title).filter(Boolean).join(", ");
 
-  const markVisited = () =>
+  // 고른 곳이 모두 방문 완료면 [방문 취소](가고 싶은 곳으로 되돌림), 아니면 [방문 완료]
+  const visitTarget = bulkVisitTarget(saved.filter((s) => selected.includes(s.id)));
+  const changeVisit = () =>
     update.mutate(
-      { ids: selected, visitStatus: "VISITED" },
-      { onSuccess: () => { toast({ message: `${selected.length}곳을 방문 완료로 표시했어요` }); finish(); } },
+      { ids: selected, visitStatus: visitTarget },
+      {
+        onSuccess: () => {
+          toast({
+            message:
+              visitTarget === "VISITED"
+                ? `${selected.length}곳을 방문 완료로 표시했어요`
+                : `${selected.length}곳을 가고 싶은 곳으로 되돌렸어요`,
+          });
+          finish();
+        },
+      },
     );
 
   return (
@@ -117,8 +130,15 @@ export function SavedListView({
             <Button size="sm" variant="secondary" disabled={!selected.length} onClick={() => setAction("collection")} icon={<FolderInput size={15} />}>
               컬렉션
             </Button>
-            <Button size="sm" variant="secondary" disabled={!selected.length} loading={update.isPending} onClick={markVisited} icon={<CheckCircle2 size={15} />}>
-              방문 완료
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!selected.length}
+              loading={update.isPending}
+              onClick={changeVisit}
+              icon={visitTarget === "VISITED" ? <CheckCircle2 size={15} /> : <Undo2 size={15} />}
+            >
+              {visitTarget === "VISITED" ? "방문 완료" : "방문 취소"}
             </Button>
             <Button
               size="sm"
