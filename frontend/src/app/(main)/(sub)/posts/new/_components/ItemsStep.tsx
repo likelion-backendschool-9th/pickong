@@ -230,7 +230,7 @@ export function ItemsStep({
                       onChange={(e) =>
                         onChange(item.key, { caption: e.target.value })
                       }
-                      placeholder="한마디 (선택)"
+                      placeholder={"한마디 (선택)\n예: 창가 자리 햇살 최고, 라떼는 꼭 드세요"}
                       className="min-h-16"
                       maxLength={MAX_ITEM_TEXT}
                     />
