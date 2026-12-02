@@ -11,7 +11,7 @@ import { ButtonLink } from "@/shared/ui/Button";
 import { Badge, ErrorState, SectionTitle, Skeleton } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 import { useCreator, useEarnings, useRefreshMeOnApproval, type CreatorApplication } from "./_api/creatorApi";
-import { CREATOR_CATEGORIES } from "./_lib/creator";
+import { CREATOR_CATEGORIES, creatorHistoryRows } from "./_lib/creator";
 
 const STATUS_LABEL: Record<CreatorApplication["status"], { label: string; tone: "lime" | "warning" | "danger" }> = {
   PENDING: { label: "심사 중", tone: "warning" },
@@ -22,10 +22,10 @@ const STATUS_LABEL: Record<CreatorApplication["status"], { label: string; tone: 
 const categoryLabel = (c: string) => CREATOR_CATEGORIES.find((x) => x.value === c)?.label ?? c;
 
 /** 크리에이터 홈: 상태별로 신청 안내 · 심사 중 · 반려 사유 · 승인 후 수익 요약을 보여 줍니다. */
-export function CreatorScreen() {
+export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) {
   const { data, isPending, isError, error, refetch } = useCreator();
   const approved = data?.status === "APPROVED";
-  const { data: earnings } = useEarnings(approved);
+  const { data: earnings } = useEarnings(mockExtras && approved);
   const refreshMe = useRefreshMeOnApproval();
 
   useEffect(() => {
@@ -63,7 +63,7 @@ export function CreatorScreen() {
                 <h2 className="text-[17px] font-bold">심사 중이에요</h2>
               </div>
               <p className="mt-2 text-[13px] leading-relaxed text-ink-sub">
-                {formatDotDate(data.application.submittedAt)}에 신청했어요. 보통 영업일 기준 3일 안에 결과를 알려 드려요.
+                {formatDotDate(data.application.submittedAt)}에 신청했어요. 결과는 이 화면에서 확인할 수 있어요.
               </p>
             </section>
           )}
@@ -82,6 +82,16 @@ export function CreatorScreen() {
             </section>
           )}
 
+          {data.status === "SUSPENDED" && (
+            <section className="rounded-card bg-danger-soft px-5 py-5">
+              <div className="flex items-center gap-2 text-danger">
+                <XCircle size={20} aria-hidden />
+                <h2 className="text-[17px] font-bold">크리에이터 자격이 정지됐어요</h2>
+              </div>
+              <p className="mt-2 text-[13px] leading-relaxed text-ink-sub">정지 중에는 다시 신청하거나 판매·정산을 진행할 수 없어요.</p>
+            </section>
+          )}
+
           {approved && (
             <>
               <section className="flex items-center gap-3 rounded-card bg-soft px-5 py-4">
@@ -92,7 +102,7 @@ export function CreatorScreen() {
                 </div>
               </section>
 
-              {earnings && (
+              {mockExtras && earnings && (
                 <section className="mt-5 grid grid-cols-2 gap-2">
                   <Stat label="정산 예정" value={formatWon(earnings.summary.scheduled)} strong />
                   <Stat label="아직 정산 전" value={formatWon(earnings.summary.unsettled)} />
@@ -101,27 +111,31 @@ export function CreatorScreen() {
                 </section>
               )}
 
-              <ul className="mt-5 divide-y divide-line rounded-card border border-line">
-                <MenuRow href={routes.creatorEarnings()} icon={<ReceiptText size={18} />} label="수익 내역" desc="판매 · 정산 내역" />
-                <MenuRow
-                  href={routes.creatorAccount()}
-                  icon={<Landmark size={18} />}
-                  label="정산 계좌"
-                  desc={data.account ? `${data.account.bank} ${data.account.accountNumberMasked}` : "계좌를 등록해야 정산받을 수 있어요"}
-                  warn={!data.account}
-                />
-              </ul>
+              {mockExtras ? (
+                <ul className="mt-5 divide-y divide-line rounded-card border border-line">
+                  <MenuRow href={routes.creatorEarnings()} icon={<ReceiptText size={18} />} label="수익 내역" desc="판매 · 정산 내역" />
+                  <MenuRow
+                    href={routes.creatorAccount()}
+                    icon={<Landmark size={18} />}
+                    label="정산 계좌"
+                    desc={data.account ? `${data.account.bank} ${data.account.accountNumberMasked}` : "계좌를 등록해야 정산받을 수 있어요"}
+                    warn={!data.account}
+                  />
+                </ul>
+              ) : (
+                <p className="mt-4 text-[13px] leading-relaxed text-ink-sub">계좌·수익·정산은 아직 연결되지 않았어요.</p>
+              )}
             </>
           )}
 
-          {data.history.length > 0 && (
+          {creatorHistoryRows(data).length > 0 && (
             <section className="mt-8">
               <SectionTitle className="mb-2">심사 결과</SectionTitle>
               <ul className="space-y-2">
-                {data.history.map((a) => (
+                {creatorHistoryRows(data).map((a) => (
                   <li key={a.id} className="rounded-card border border-line px-4 py-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[14px] font-bold">{categoryLabel(a.category)} 크리에이터 신청</span>
+                      <span className="text-[14px] font-bold">{a.category ? categoryLabel(a.category) : "크리에이터 신청"}</span>
                       <Badge tone={STATUS_LABEL[a.status].tone}>{STATUS_LABEL[a.status].label}</Badge>
                     </div>
                     <p className="mt-1 text-[12px] text-ink-sub">

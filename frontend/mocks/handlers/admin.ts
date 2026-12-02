@@ -3,12 +3,13 @@ import { excerpt } from "../lib/reportContentComparison.ts";
 import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
 import { collectionDto, db, findUser, postDto } from "../db.ts";
 import { HttpError, RawResponse, notFound, type Route } from "../router.ts";
-import { accountDto, creatorState, reviewApplication } from "./creator.ts";
+import { requireAdmin } from "./adminAuth.ts";
+import { accountDto, creatorState, pendingCreatorCount, reviewApplication, sortedApplications, type CreatorApplication } from "./creator.ts";
 import { purchaseDto } from "./payments.ts";
 
 /*
  * 관리자 화면 mock. 회원과 별개인 관리자 계정(admin)으로 들어옵니다.
- * mock은 권한 확인을 하지 않습니다. 실제 백엔드는 /api/v1/admin/**에서 관리자 토큰만 받습니다.
+ * 크리에이터 심사만 관리자 세션과 CSRF를 확인합니다. 다른 관리자 mock은 화면의 로그인 게이트에 맡기며, 이 검증을 실제 백엔드 보안과 같은 것으로 보지 않습니다.
  */
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
@@ -334,13 +335,46 @@ function contentList(type: string, q: string) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+function applicationListStatus(query: URLSearchParams) {
+  const values = query.getAll("status");
+  if (values.length > 1) throw new HttpError(400, "INVALID_INPUT", "조회 상태를 확인해 주세요.");
+  const status = values.length === 0 ? "PENDING" : values[0];
+  if (status !== "PENDING" && status !== "REVIEWED") throw new HttpError(400, "INVALID_INPUT", "조회 상태를 확인해 주세요.");
+  return status;
+}
+
+function creatorReviewable(app: CreatorApplication) {
+  if (app.status !== "PENDING") return false;
+  const user = findUser(app.userId);
+  if (!user || user.isCreator) return false;
+  const sanction = sanctionOf(app.userId);
+  return !sanction || sanction.type === "WARNING";
+}
+
+function adminApplicationDto(app: CreatorApplication) {
+  const user = findUser(app.userId);
+  return {
+    id: app.id,
+    applicant: user ? { username: user.username, nickname: user.nickname, profileImageUrl: user.profileImageUrl } : null,
+    category: app.category,
+    channelUrl: app.channelUrl,
+    intro: app.intro,
+    plan: app.plan,
+    status: app.status,
+    reviewable: creatorReviewable(app),
+    submittedAt: app.submittedAt,
+    reviewedAt: app.reviewedAt,
+    rejectReason: app.rejectReason,
+  };
+}
+
 export const adminRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/admin/summary",
     handler: () => ({
       pendingReports: reports.filter((r) => r.status === "PENDING").length,
-      pendingCreatorApplications: creatorState.applications.filter((a) => a.status === "PENDING").length,
+      pendingCreatorApplications: pendingCreatorCount(),
       pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
       scheduledSettlements: creatorState.settlements.filter((s) => s.status === "SCHEDULED").length,
       sanctionedUsers: db.users.filter((u) => sanctionOf(u.id)).length,
@@ -443,26 +477,48 @@ export const adminRoutes: Route[] = [
     },
   },
 
-  // ── 크리에이터 심사 ────────────────────────────────
-  {
-    method: "GET",
-    path: "/api/v1/admin/creator-applications",
-    handler: ({ query }) => {
-      const status = query.get("status") ?? "PENDING";
-      return creatorState.applications
-        .filter((a) => (status === "PENDING" ? a.status === "PENDING" : a.status !== "PENDING"))
-        .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
-        .map(({ userId, ...a }) => ({ ...a, applicant: userSummary(userId) }));
+  // ── 크리에이터 심사. 목록·건수는 같은 대기 집합을 쓰고, 심사는 관리자 세션과 CSRF를 확인합니다.
+  ...([
+    {
+      method: "GET",
+      path: "/api/v1/admin/creators/apply/count",
+      includeErrorStatus: true,
+      handler: () => ({ pendingCreatorApplications: pendingCreatorCount() }),
     },
-  },
-  {
-    method: "POST",
-    path: "/api/v1/admin/creator-applications/:id/review",
-    handler: ({ params, body }) => {
-      const { userId, ...a } = reviewApplication(params.id, !!body?.approve, String(body?.rejectReason ?? ""));
-      return { ...a, applicant: userSummary(userId) };
+    {
+      method: "GET",
+      path: "/api/v1/admin/creators/apply",
+      includeErrorStatus: true,
+      handler: ({ query }) => sortedApplications(applicationListStatus(query)).map(adminApplicationDto),
     },
-  },
+    {
+      method: "PATCH",
+      path: "/api/v1/admin/creators/apply/:applicationId",
+      includeErrorStatus: true,
+      handler: ({ params, body }) => {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.applicationId)) {
+          throw new HttpError(400, "INVALID_INPUT", "신청 번호를 확인해 주세요.");
+        }
+        if (typeof body?.approve !== "boolean") throw new HttpError(400, "INVALID_INPUT", "승인 여부를 확인해 주세요.");
+        const app = creatorState.applications.find((item) => item.id === params.applicationId);
+        if (!app) throw new HttpError(404, "CREATOR_APPLICATION_NOT_FOUND", "크리에이터 신청을 찾을 수 없어요.");
+        if (app.status === "PENDING" && !creatorReviewable(app)) {
+          throw new HttpError(409, "CREATOR_APPLICATION_NOT_REVIEWABLE", "현재 이 신청을 심사할 수 없어요.");
+        }
+        if (body.approve) {
+          if ("rejectReason" in body && body.rejectReason != null) {
+            throw new HttpError(400, "INVALID_INPUT", "승인에는 반려 사유를 넣을 수 없어요.");
+          }
+          reviewApplication(app.id, true, null);
+        } else if (typeof body.rejectReason !== "string" || reasonError(body.rejectReason, true)) {
+          throw new HttpError(400, "INVALID_INPUT", "반려 사유를 확인해 주세요.");
+        } else {
+          reviewApplication(app.id, false, normalizeReason(body.rejectReason));
+        }
+        return adminApplicationDto(app);
+      },
+    },
+  ] satisfies Route[]).map(requireAdmin),
 
   // ── 환불 처리 ──────────────────────────────────────
   {
