@@ -114,6 +114,18 @@ export const postRoutes: Route[] = [
   },
   { method: "GET", path: "/api/v1/feeds/:id", handler: ({ params }) => postDto(postOr404(params.id)) },
   {
+    // 게시물 삭제 (#327): 백엔드처럼 볼 수 없거나 없는 글 404 → 남의 글 403 → 하드 삭제(댓글도 같이), 204
+    method: "DELETE",
+    path: "/api/v1/feeds/:id",
+    handler: ({ params }) => {
+      const post = postOr404(params.id);
+      if (post.authorId !== ME_ID) throw new HttpError(403, "FEED_NOT_OWNER", "본인의 게시물만 삭제할 수 있습니다");
+      db.posts = db.posts.filter((p) => p.id !== post.id);
+      db.comments = db.comments.filter((c) => c.postId !== post.id);
+      return undefined;
+    },
+  },
+  {
     method: "POST",
     path: "/api/v1/feeds",
     delay: 600,
