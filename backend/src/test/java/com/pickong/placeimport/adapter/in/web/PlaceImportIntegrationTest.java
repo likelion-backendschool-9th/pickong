@@ -55,7 +55,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 링크 가져오기 (#333): 실제 보안 필터 · 마이그레이션(V52) · 장소 검색 SQL · 실행 파이프라인을 함께 확인합니다.
+ * 링크 가져오기 (#333): 실제 보안 필터 · 마이그레이션(V53) · 장소 검색 SQL · 실행 파이프라인을 함께 확인합니다.
  * 링크 수집과 LLM은 가짜를 넣어 실행 서비스를 직접 조립하고, 테스트마다 롤백합니다. 롤백하므로 커밋 뒤 비동기 실행은 일어나지 않고 실행은 직접 부릅니다.
  */
 @SpringBootTest

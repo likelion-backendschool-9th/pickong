@@ -120,13 +120,19 @@ export function ItemsStep({
                 <div className="flex gap-3">
                   {/* 사진 또는 텍스트 미리보기 */}
                   {item.kind === "photo" ? (
-                    <div className="relative size-20 shrink-0 overflow-hidden rounded-lg bg-fill">
+                    // 썸네일을 누르면 사진 선택으로 (사진 추가·변경과 같음)
+                    <button
+                      type="button"
+                      onClick={onAddPhotos}
+                      aria-label={`${i + 1}번째 사진 바꾸기`}
+                      className="relative size-20 shrink-0 overflow-hidden rounded-lg bg-fill"
+                    >
                       <Photo
                         src={item.photo.url}
                         alt={`${i + 1}번째 항목 사진`}
                         sizes="80px"
                       />
-                    </div>
+                    </button>
                   ) : (
                     <div className="flex size-20 shrink-0 items-center justify-center rounded-lg bg-warning-soft">
                       <StickyNote size={24} className="text-warning" />

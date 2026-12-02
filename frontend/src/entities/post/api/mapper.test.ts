@@ -74,9 +74,9 @@ describe("toPostItems (#324)", () => {
 
   it("응답 items 순서 그대로 사진 · 텍스트로, 빈 한마디는 null", () => {
     expect(toPostItems({ photos: [], items: [photo("a.jpg", "라떼"), note("메모"), photo("b.jpg", "  ")] })).toEqual([
-      { type: "photo", url: "a.jpg", placeId: "p", caption: "라떼" },
+      { type: "photo", url: "a.jpg", placeId: "p", caption: "라떼", mediaFileId: null },
       { type: "note", placeId: null, text: "메모" },
-      { type: "photo", url: "b.jpg", placeId: "p", caption: null },
+      { type: "photo", url: "b.jpg", placeId: "p", caption: null, mediaFileId: null },
     ]);
   });
 
@@ -85,7 +85,7 @@ describe("toPostItems (#324)", () => {
   });
 
   it("items가 없는 예전 응답이면 photos를 한마디 없는 사진 항목으로", () => {
-    expect(toPostItems({ photos: [{ url: "a.jpg", placeId: null }] })).toEqual([{ type: "photo", url: "a.jpg", placeId: null, caption: null }]);
+    expect(toPostItems({ photos: [{ url: "a.jpg", placeId: null }] })).toEqual([{ type: "photo", url: "a.jpg", placeId: null, caption: null, mediaFileId: null }]);
   });
 });
 

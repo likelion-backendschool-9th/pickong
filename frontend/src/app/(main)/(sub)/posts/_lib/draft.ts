@@ -9,6 +9,8 @@ export interface DraftPhoto {
   url: string;
   /** 기기에서 고른 원본 파일. 예시 사진은 없음 (게시할 때 url에서 읽음) */
   file?: File;
+  /** 이미 올린 사진의 id (수정할 때 원래 있던 사진, #327). 있으면 다시 올리지 않고 이 id로 보냄 */
+  mediaFileId?: number;
 }
 
 /**
@@ -162,7 +164,13 @@ export function toPreviewPost(
 ): Post {
   const items: PostItem[] = draft.items.map((i) =>
     i.kind === "photo"
-      ? { type: "photo", url: i.photo.url, placeId: i.place?.id ?? null, caption: draft.split && i.caption.trim() ? i.caption : null }
+      ? {
+          type: "photo",
+          url: i.photo.url,
+          placeId: i.place?.id ?? null,
+          caption: draft.split && i.caption.trim() ? i.caption : null,
+          mediaFileId: i.photo.mediaFileId ?? null,
+        }
       : { type: "note", placeId: i.place?.id ?? null, text: i.text.trim() },
   );
   const places = draft.items.flatMap((i) => (i.place ? [i.place] : [])).filter((p, k, all) => all.findIndex((q) => q.id === p.id) === k);
@@ -175,6 +183,7 @@ export function toPreviewPost(
     items,
     places,
     content,
+    splitContent: draft.split,
     previewText: content || firstText,
     visibility: draft.visibility,
     likeCount: 0,
@@ -183,4 +192,35 @@ export function toPreviewPost(
     isBookmarked: false,
     createdAt: new Date().toISOString(),
   };
+}
+
+/**
+ * 수정 화면의 처음 내용 (#327): 원래 게시물을 작성 화면의 초안으로 바꿈
+ * - 원래 사진은 다시 올리지 않도록 사진 id(mediaFileId)를 들고 감. 게시할 때 이 id로 그대로 보냄
+ * - 장소는 게시물 장소 목록에서 찾음. 그사이 지워졌거나 볼 수 없게 된 장소(응답에서 null)는 빈 칸
+ * - 본문 · 한마디 쓰기 · 공개 범위도 그대로
+ * 사진 id가 없는 사진이 있으면(남의 글 · 예전 응답) 수정할 수 없어 null
+ */
+export function fromPost(post: Post): { items: DraftItem[]; content: string; split: boolean; visibility: Visibility } | null {
+  if (post.items.some((i) => i.type === "photo" && i.mediaFileId == null)) return null;
+  const placeOf = (id: string | null) => (id ? (post.places.find((p) => p.id === id) ?? null) : null);
+  const items: DraftItem[] = post.items.map((i) =>
+    i.type === "photo"
+      ? {
+          kind: "photo",
+          key: newKey("photo"),
+          photo: { key: "", url: i.url, mediaFileId: i.mediaFileId as number },
+          place: placeOf(i.placeId),
+          caption: i.caption ?? "",
+        }
+      : { kind: "note", key: newKey("note"), place: placeOf(i.placeId), text: i.text },
+  );
+  // 사진 key는 항목 key와 같아야 함 (syncPhotos · 업로드 기억이 key로 사진을 찾음)
+  for (const item of items) if (item.kind === "photo") item.photo.key = item.key;
+  return { items, content: post.content, split: post.splitContent, visibility: post.visibility };
+}
+
+/** 이미 올린 사진(원래 있던 사진)의 key → 사진 id. 업로드 기억에 미리 넣어 다시 올리지 않게 함 (#327) */
+export function uploadedIdsOf(items: DraftItem[]): Map<string, number> {
+  return new Map(items.flatMap((i) => (i.kind === "photo" && i.photo.mediaFileId != null ? [[i.key, i.photo.mediaFileId] as const] : [])));
 }

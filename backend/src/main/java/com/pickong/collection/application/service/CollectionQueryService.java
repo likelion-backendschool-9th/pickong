@@ -9,6 +9,7 @@ import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.dto.UserSummary;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -30,6 +31,14 @@ public class CollectionQueryService implements CollectionQueryUseCase {
         this.userQueryUseCase = userQueryUseCase;
         this.relationQueryUseCase = relationQueryUseCase;
         this.collectionQueryPort = collectionQueryPort;
+    }
+
+    @Override
+    public UserCollectionsResult myCollections(Long userId) {
+        // 본인은 모든 공개 범위 (관계 OWNER와 같음). 표지도 본인 기준으로 고름
+        Set<Visibility> all = EnumSet.allOf(Visibility.class);
+        return new UserCollectionsResult(CollectionOwners.me(userQueryUseCase, userId), true,
+                collectionQueryPort.findByOwner(userId, all, userId));
     }
 
     @Override

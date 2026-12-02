@@ -159,6 +159,7 @@ class CreatorApplicationSchemaMigrationTest {
         var beforeIndexes = existingDevIndexes();
         assertThat(beforeIndexes).hasSize(3);
 
+        // 크리에이터 마이그레이션까지만 올림. 뒤에 다른 마이그레이션(V52 컬렉션 ERD 맞추기 등)이 생겨도 이 검증이 깨지지 않게
         var flyway = flyway().target(CREATOR_VERSION).load();
         assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
         flyway.validate();
@@ -414,7 +415,7 @@ class CreatorApplicationSchemaMigrationTest {
         return Flyway.configure().dataSource(dataSource).locations("classpath:db/migration");
     }
 
-    /** V51까지만 적용합니다. 뒤에 마이그레이션이 더 생겨도 이 테스트는 크리에이터 스키마만 확인합니다. */
+    /** 크리에이터 마이그레이션(CREATOR_VERSION)까지 적용. 최신까지 올리면 뒤에 추가되는 마이그레이션마다 버전 단정이 깨짐 */
     private Flyway migrate() {
         var flyway = flyway().target(CREATOR_VERSION).load();
         flyway.migrate();

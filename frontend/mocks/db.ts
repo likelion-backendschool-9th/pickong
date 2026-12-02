@@ -17,6 +17,7 @@ import type {
   PostRow,
   SavedPlaceRow,
   UserRow,
+  PostItemRow,
 } from "./fixtures/types.ts";
 import { follows, ME_ID, users } from "./fixtures/users.ts";
 
@@ -120,7 +121,7 @@ export function placeDto(p: PlaceRow) {
 }
 
 /** 게시물 항목(사진 · 텍스트). items가 없는 예전 mock 게시물은 사진만 */
-const postItems = (p: PostRow) =>
+const postItems = (p: PostRow): PostItemRow[] =>
   p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
 
 /**
@@ -138,10 +139,22 @@ export function postDto(p: PostRow) {
   return {
     id: p.id,
     author: userDto(author),
-    photos: items.flatMap((it) => (it.type === "PHOTO" ? [{ url: it.url, placeId: it.placeId, caption: it.caption }] : [])),
+    photos: items.flatMap((it) =>
+      it.type === "PHOTO"
+        ? [{ url: it.url, placeId: it.placeId, caption: it.caption, mediaFileId: p.authorId === ME_ID ? (it.mediaFileId ?? null) : null }]
+        : [],
+    ),
     items: items.map((it) =>
       it.type === "PHOTO"
-        ? { type: "PHOTO", url: it.url, placeId: it.placeId, caption: it.caption, text: null }
+        ? {
+            type: "PHOTO",
+            url: it.url,
+            placeId: it.placeId,
+            caption: it.caption,
+            text: null,
+            // 사진 id는 작성자 본인이 볼 때만 (백엔드 FeedViewService와 같음, #327). 예시 데이터는 id가 없어 null
+            mediaFileId: p.authorId === ME_ID ? (it.mediaFileId ?? null) : null,
+          }
         : { type: "NOTE", url: null, placeId: it.placeId, caption: null, text: it.text },
     ),
     places: placeIds.map((id) => placeDto(findPlace(id)!)),
@@ -192,7 +205,8 @@ export function collectionDto(c: CollectionRow) {
     id: c.id,
     owner: { id: owner.id, username: owner.username, nickname: owner.nickname, profileImageUrl: owner.profileImageUrl },
     title: c.title,
-    description: c.description,
+    // 백엔드는 빈 설명을 null로 저장 · 응답
+    description: c.description.trim() || null,
     coverImageUrl: c.coverImageUrl ?? firstImage,
     visibility: c.visibility,
     pinColor: c.pinColor,

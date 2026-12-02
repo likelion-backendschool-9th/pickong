@@ -629,7 +629,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ### collection
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
 | --- | --- | --- | --- |
-| GET · POST | `/collections` | `CollectionQueryUseCase.myCollections` / `CollectionCommandUseCase.create` | |
+| GET · POST | `/collections` | `CollectionQueryUseCase.myCollections` / `CollectionCommandUseCase.create` | 구현됨(#283). 둘 다 프론트 `CollectionDto`(`isMine=true`), 로그인 필요. GET: 내 컬렉션을 공개 범위와 관계없이 최신순, 삭제 · 관리자 숨김은 뺌(내 프로필 컬렉션 탭과 같은 `CollectionQueryAdapter` SQL). POST: 201, 빈 무료 컬렉션(`place_count=0`). 이름만 필수(앞뒤 공백 제거, 30자 · 설명 200자, 코드 포인트), `visibility` 기본 `PRIVATE`, `pinColor` 기본 `GREEN`(DB `pin_color`), `is_listed=true`(ERD 기본값), 빈 설명은 null. 표지는 첫 장소 사진이고, 직접 고른 표지(`cover_media_id`)는 표지 지정 작업에서 media 서명 주소와 함께 읽음. 400 `NO_TITLE` · `TITLE_TOO_LONG` · `DESCRIPTION_TOO_LONG` · `INVALID_VISIBILITY` · `INVALID_PIN_COLOR`. `price`는 판매 자격 확인(`SellerQueryUseCase`) 전까지 null만 받고 그 밖은 400 `PAID_COLLECTION_NOT_SUPPORTED`(받고 무시하면 무료로 만들어져 성공처럼 보이므로) |
 | GET | `/collections/discover` | `CollectionQueryUseCase.discover` | `is_listed`, PUBLIC |
 | GET · PUT · DELETE | `/collections/{collectionId}` | `CollectionQueryUseCase.getDetail` / `CollectionCommandUseCase.update / delete` | 권한별 노출 · 잠금 |
 | POST | `/collections/{collectionId}/items` | `CollectionCommandUseCase.addItem` | |
@@ -640,6 +640,20 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/me/purchases`, `/me/purchases/{purchaseId}` | `PurchaseQueryUseCase.myPurchases / getPurchase` | |
 | GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.openSnapshot` | 첫 열람 기록 (5.2.5) |
 | POST | `/purchases/{purchaseId}/refunds` | `PurchaseRefundUseCase.requestRefund` | 판정 후 payment 호출 |
+
+**DB 맞추기 (V52, #283):** `V19__create_collections.sql`은 이전 JPA 엔티티를 기준으로 만들어 ERD(erdcloud `collections`)와 달랐습니다. 적용된 V19는 고치지 않고 `V52__align_collections_with_erd.sql`로 맞췄습니다.
+
+| 항목 | V19 | ERD (V52 후) |
+| --- | --- | --- |
+| 소유자 | `user_id` | `owner_id` (FK → users) |
+| 제목 | `VARCHAR(100)` | `VARCHAR(50)` (넘는 기존 값은 50자로 자름). 앱 규칙은 30자 |
+| 공개 범위 | `VARCHAR(20)` 기본 `PUBLIC` | `VARCHAR(10)` 기본 `PRIVATE` |
+| 탐색 노출 | `is_listed` 기본 `FALSE` | 기본 `TRUE` |
+| 핀 | `pin_style` 기본 `LIME` | `pin_color VARCHAR(10)` 기본 `GREEN` (CHECK `LIME` · `GREEN` · `BROWN`은 ERD에 없어 프론트 값으로 둠), `pin_icon VARCHAR(30)` 추가 |
+| 표지 | `cover_image_url TEXT` | `cover_media_id` (FK → media_files). 기존 주소 값은 버림 |
+| 고정 | `is_pinned` | 없음 (삭제) |
+
+기존 행의 공개 범위 · 노출 · 핀 색 값은 바꾸지 않고 기본값만 바꿨습니다. savedplace의 `SourceVisibilitySql`은 게시물(`user_id`)과 컬렉션(`owner_id`)의 작성자 컬럼이 달라져 `feedReadableBy` · `collectionReadableBy`로 나눴습니다.
 
 ### plan
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -1363,7 +1377,7 @@ collection/
 │   ├── vo/
 │   │   ├── CollectionPrice.java            # null(무료) 또는 500~50,000 · 100원 단위
 │   │   ├── PurchaseStatus.java
-│   │   └── PinStyle.java
+│   │   └── PinColor.java                # LIME · GREEN · BROWN (DB collections.pin_color, 기본 GREEN)
 │   ├── policy/
 │   │   ├── CollectionAccessPolicy.java     # (공개 범위 허용?, 가격, 소유자?, 구매 상태) → FULL / PREVIEW(앞 2곳) / NONE
 │   │   ├── RefundWindowPolicy.java         # 환불 가능 = ACTIVE · 첫 열람 전 · 기한 내 · 정산 전. 정산 가능 = 그 반대 조건
@@ -1562,7 +1576,7 @@ settlement/
 
 ### 5.3 PlaceImport
 
-> **구현 (#333, 2026-12-02):** API 계약은 common_blueprint 5.18, 스키마는 `V52__create_place_import_tables.sql`.
+> **구현 (#333, 2026-12-02):** API 계약은 common_blueprint 5.18, 스키마는 `V53__create_place_import_tables.sql`.
 > - **LLM:** Gemini API `gemini-3.1-flash-lite`(무료 플랜). 키는 `GEMINI_API_KEY`(없으면 앱은 뜨고 가져오기만 `EXTRACTION_UNAVAILABLE`). 단가 설정이 0이라 `cost_usd`는 0입니다.
 > - **매칭:** 우리 DB의 공개 장소만(place `PlaceSearchUseCase`). 외부 지도 API는 쓰지 않습니다. 상가 정보 CSV 적재는 별도 이슈라 지금은 매칭 대상이 적습니다.
 > - **결과 저장:** `import_jobs.result` JSONB(8.1 #5의 b안). 재시도 횟수는 DB에 남기지 않습니다.
@@ -2057,7 +2071,7 @@ class ArchitectureTest {
 | 2 ★ | **일정 체류 시간:** 일정 장소 수정 API에 "체류시간", 충돌 검증에 체류 시간이 필요한데 `plan_items`에 컬럼 없음 | plan | (a) `plan_items.stay_minutes` 추가 (b) 카테고리별 기본값(설정) (c) 체류 시간 없이 이동 시간만 검증. 지금 설계는 (c) + `STAY_TIME_UNKNOWN` 경고 |
 | 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | **폐기 (#147 · #299 닫음).** 내 저장 장소를 다른 회원의 지도에 보여 주는 기능은 하지 않는다. 회원 지도의 표시 범위는 **지도 표시 범위(#300, `user_settings.map_scope` V50)** 로 구현: `MINE_AND_FEED`(기본, 내 장소 + 내가 볼 수 있는 게시물의 장소) · `ALL`(+ SYSTEM 장소) · `MINE_ONLY`(내 장소만). 공개 지도에 장소를 올리는 길은 제보뿐 |
 | 4 | **저장 장소 개인 사진:** 프론트 · mock은 `/me/places/{placeId}/photos`를 씀. ERD에 `saved_place_photos`(2026-11-20)가 추가됐지만 마이그레이션은 없음 | savedplace | **해결 (#292).** V48에서 ERD대로 `saved_place_photos(saved_place_id, media_id, position)`. UNIQUE(saved_place_id, position), UNIQUE(media_id). 경로는 `/saved-places/{savedPlaceId}/photos`. 프론트 · mock도 #301에서 이 경로로 바꾸고 예전 `/me/places/{placeId}/photos`를 없앰 |
-| 5 | ~~AI 추출 결과(후보 목록) 저장 위치 없음. 재시도 횟수 · 다음 재시도 시각도 없음~~ | placeimport | **결정 (#333, V52):** (b) `import_jobs.result JSONB`에 `{"candidates": [...]}`. 이미 저장한 장소 여부는 저장하지 않고 조회할 때 계산. 재시도는 메모리 안 1번만이라 `retry_count` 컬럼은 두지 않음 (5.3.3) |
+| 5 | ~~AI 추출 결과(후보 목록) 저장 위치 없음. 재시도 횟수 · 다음 재시도 시각도 없음~~ | placeimport | **결정 (#333, V53):** (b) `import_jobs.result JSONB`에 `{"candidates": [...]}`. 이미 저장한 장소 여부는 저장하지 않고 조회할 때 계산. 재시도는 메모리 안 1번만이라 `retry_count` 컬럼은 두지 않음 (5.3.3) |
 | 6 | 컬렉션 장소 수정 API(`PUT …/items/{itemId}`)가 있는데 `collection_places`에 바꿀 컬럼이 순서뿐 | collection | 장소별 크리에이터 설명이 필요하면 `note` 컬럼, 아니면 API 삭제 |
 | 7 | 저장 장소 개인 태그: 이전에는 보류였지만 ERD에 `saved_place_tags`(2026-11-20)가 추가됐고, 프론트 · mock은 `/me/places/{placeId}/tags`를 씀 | savedplace | 메모는 `PATCH /saved-places`의 `memo`. 태그는 ERD대로 구현(달거나 지울 때 `place_tags.count`, `user_tag_stats.score` 갱신). 태그 테이블(`tags` 등) 마이그레이션 필요 |
 | 8 ★ | **관리자와 회원 인증 분리.** `refresh_tokens.user_id`는 회원만 가리킴 | admin, auth | 관리자 전용 단일 인스턴스 세션 사용. 공유 세션과 계정 프로비저닝은 별도 협의 |

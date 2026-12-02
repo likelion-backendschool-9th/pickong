@@ -19,13 +19,14 @@ import org.springframework.stereotype.Component;
 public class CollectionQueryAdapter implements CollectionQueryPort {
 
     /**
-     * 표지를 따로 정하지 않았으면 순서상 첫 번째로 사진이 있는 장소의 사진을 씁니다 (mock과 같은 규칙).
+     * 표지는 순서상 첫 번째로 사진이 있는 장소의 사진입니다 (mock과 같은 규칙).
      * 삭제된 장소와, 남이 직접 추가한 비공개 장소의 사진은 쓰지 않습니다.
+     * <p>직접 고른 표지(cover_media_id)는 아직 정하는 API가 없어 읽지 않습니다. 표지 지정 작업에서
+     * media의 서명 주소와 함께 붙입니다 (media_files.storage_key → MediaDownloadUseCase).
      */
     private static final String SELECT_BY_OWNER = """
-            SELECT c.public_id, c.title, c.description, c.visibility, c.pin_style, c.place_count, c.price,
-                   COALESCE(c.cover_image_url, (
-                       SELECT p.image_url
+            SELECT c.public_id, c.title, c.description, c.visibility, c.pin_color, c.place_count, c.price,
+                   (   SELECT p.image_url
                          FROM collection_places cp
                          JOIN places p ON p.id = cp.place_id
                         WHERE cp.collection_id = c.id
@@ -33,9 +34,9 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                           AND p.image_url IS NOT NULL
                           AND (p.visibility = 'PUBLIC' OR p.owner_id = :viewerId)
                         ORDER BY cp.sort_order, cp.id
-                        LIMIT 1)) AS cover_image_url
+                        LIMIT 1) AS cover_image_url
               FROM collections c
-             WHERE c.user_id = :ownerId
+             WHERE c.owner_id = :ownerId
                AND c.deleted_at IS NULL
                AND c.hidden_at IS NULL
                AND c.visibility IN (:visibilities)
@@ -64,7 +65,7 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                 rs.getString("description"),
                 rs.getString("cover_image_url"),
                 Visibility.valueOf(rs.getString("visibility")),
-                rs.getString("pin_style"),
+                rs.getString("pin_color"),
                 rs.getInt("place_count"),
                 rs.getObject("price", Integer.class));
     }

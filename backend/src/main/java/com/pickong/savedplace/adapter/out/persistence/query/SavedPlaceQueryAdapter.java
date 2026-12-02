@@ -49,10 +49,10 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
               LEFT JOIN feeds f ON f.id = s.source_feed_id AND f.deleted_at IS NULL
                    AND (f.hidden_at IS NULL OR f.user_id = s.user_id) AND %1$s
               LEFT JOIN collections c ON c.id = s.source_collection_id AND c.deleted_at IS NULL
-                   AND (c.hidden_at IS NULL OR c.user_id = s.user_id) AND %2$s AND %3$s
+                   AND (c.hidden_at IS NULL OR c.owner_id = s.user_id) AND %2$s AND %3$s
              WHERE s.user_id = :userId
                AND %4$s
-            """.formatted(SourceVisibilitySql.readableBy("f", "s.user_id"), SourceVisibilitySql.readableBy("c", "s.user_id"),
+            """.formatted(SourceVisibilitySql.feedReadableBy("f", "s.user_id"), SourceVisibilitySql.collectionReadableBy("c", "s.user_id"),
                     SourceVisibilitySql.collectionUnlockedFor("c", "s.user_id"), SourceVisibilitySql.placeVisibleTo("p", "s.user_id"));
 
     /** 장소 상세(#312): 남의 비공개 장소라도 내가 볼 수 있는 게시물에 올라가 있으면 볼 수 있음 */
