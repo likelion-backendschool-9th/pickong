@@ -78,11 +78,14 @@ class FeedPlacesInBoundsIntegrationTest {
     }
 
     @Test
-    @DisplayName("차단 사이 · 숨김 · 삭제된 게시물과 삭제된 장소는 빠짐")
+    @DisplayName("차단 사이(나를 차단한 사람 · 내가 차단한 사람 양쪽) · 숨김 · 삭제된 게시물과 삭제된 장소는 빠짐")
     void excluded() throws Exception {
-        long blocked = user();
-        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", blocked, me);
-        postWithPlace(blocked, "PUBLIC", place("차단한 사람 글", "CAFE", 127.0525, 37.5446, "PUBLIC"));
+        long blocker = user();
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", blocker, me);
+        postWithPlace(blocker, "PUBLIC", place("나를 차단한 사람 글", "CAFE", 127.0525, 37.5446, "PUBLIC"));
+        long blockedByMe = user();
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, blockedByMe);
+        postWithPlace(blockedByMe, "PUBLIC", place("내가 차단한 사람 글", "CAFE", 127.0529, 37.5446, "PUBLIC"));
         String hidden = postWithPlace(stranger, "PUBLIC", place("숨긴 글", "CAFE", 127.0526, 37.5446, "PUBLIC"));
         jdbc.update("UPDATE feeds SET hidden_at = now() WHERE public_id = ?::uuid", hidden);
         String deleted = postWithPlace(stranger, "PUBLIC", place("지운 글", "CAFE", 127.0527, 37.5446, "PUBLIC"));
