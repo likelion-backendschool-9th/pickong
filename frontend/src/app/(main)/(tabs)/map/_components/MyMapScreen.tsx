@@ -14,7 +14,9 @@ import { ErrorState, Skeleton } from "@/shared/ui/display";
 import { SearchInput } from "@/shared/ui/form";
 import { PageHeader } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
+import { useMapSettings, useSaveMapSettings } from "../_api/mapSettingsApi";
 import { EMPTY_FILTER, filterSavedPlaces, type SavedPlaceFilter } from "../_lib/filterSavedPlaces";
+import { DEFAULT_MAP_SCOPE, searchesMineOnly } from "../_lib/mapScope";
 import { CategoryChipEditor } from "./CategoryChipEditor";
 import { activeFilterCount, MapFilterSheet } from "./MapFilterSheet";
 import { MyMapView } from "./MyMapView";
@@ -23,7 +25,7 @@ import { SavedListView } from "./SavedListView";
 
 /**
  * 내 지도: 일반 지도처럼 주변 장소가 보이고, 내가 저장한 곳은 초록 핀으로 따로 표시합니다.
- * 검색은 기본이 일반 장소 검색이고, 필터에서 ‘저장한 곳만’을 켜면 저장한 장소 안에서만 찾습니다.
+ * 검색은 기본이 일반 장소 검색이고, 지도 표시 범위가 ‘내 장소만’(#300)이면 저장한 장소 안에서만 찾습니다.
  * 지도를 넓게 쓰도록 상단은 3줄(제목 / 검색 + 필터 / 컬렉션)로 두고, 카테고리는 필터 패널에 있습니다.
  * 목록 보기는 저장한 장소 관리(컬렉션 · 방문 상태 · 삭제)입니다.
  */
@@ -56,13 +58,17 @@ export function MyMapScreen() {
   const [editingChips, setEditingChips] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [savedOnly, setSavedOnly] = useState(false);
+  // 지도 표시 범위 (#300, 계정에 저장). 예전 ‘저장한 곳만 보기’는 MINE_ONLY가 대신합니다
+  const { data: mapSettings } = useMapSettings();
+  const saveMapSettings = useSaveMapSettings();
+  const scope = mapSettings?.mapScope ?? DEFAULT_MAP_SCOPE;
+  const savedOnly = searchesMineOnly(scope);
   /** 일반 검색에서 고른 장소 (지도를 그곳으로 옮김) */
   const [picked, setPicked] = useState<Place | null>(null);
   const searchingAll = !savedOnly && query.trim().length > 0 && !picked;
-  const filterCount = activeFilterCount({ savedOnly, category: filter.category });
+  const filterCount = activeFilterCount({ scope, category: filter.category });
 
-  // 검색어는 ‘저장한 곳만’일 때만 저장 장소 필터에 씁니다.
+  // 검색어는 ‘내 장소만’일 때만 저장 장소 필터에 씁니다.
   const effective = useMemo(() => ({ ...filter, query: savedOnly ? query : "" }), [filter, query, savedOnly]);
   const filtered = useMemo(() => filterSavedPlaces(saved ?? [], effective), [saved, effective]);
   const savedPlaceIds = useMemo(() => new Set((saved ?? []).map((s) => s.place.id)), [saved]);
@@ -148,7 +154,7 @@ export function MyMapScreen() {
       ) : isError ? (
         <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : view === "map" ? (
-        <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} savedOnly={savedOnly} />
+        <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} scope={scope} />
       ) : (
         <SavedListView saved={filtered} total={saved.length} filter={effective} onFilter={set} />
       )}
@@ -156,10 +162,10 @@ export function MyMapScreen() {
       <MapFilterSheet
         open={filterOpen}
         onClose={() => setFilterOpen(false)}
-        value={{ savedOnly, category: filter.category }}
+        value={{ scope, category: filter.category }}
         onChange={(patch) => {
-          if (patch.savedOnly !== undefined) {
-            setSavedOnly(patch.savedOnly);
+          if (patch.scope !== undefined && patch.scope !== scope) {
+            saveMapSettings.mutate({ mapScope: patch.scope });
             setPicked(null);
           }
           if (patch.category !== undefined) set({ category: patch.category });

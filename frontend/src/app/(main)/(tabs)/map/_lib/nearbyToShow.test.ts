@@ -9,7 +9,7 @@ const cluster = { id: "c", location: { lat: 37.5, lng: 127 }, count: 12 } as unk
 const nearby: PlacesInBounds = { places: [place("a"), place("b", "SHOP"), place("saved")], clusters: [cluster] };
 
 const options = (overrides: Partial<NearbyOptions> = {}): NearbyOptions => ({
-  savedOnly: false,
+  mineOnly: false,
   savedPlaceIds: new Set(["saved"]),
   category: "ALL",
   picked: null,
@@ -20,13 +20,13 @@ const options = (overrides: Partial<NearbyOptions> = {}): NearbyOptions => ({
 const ids = (result: PlacesInBounds) => result.places.map((p) => p.id);
 
 describe("nearbyToShow", () => {
-  it("저장한 곳만 보기를 켜면 주변 장소와 묶음을 모두 뺀다", () => {
-    const result = nearbyToShow(nearby, [], options({ savedOnly: true, picked: { place: place("a"), system: false }, focus: place("x") }));
+  it("표시 범위가 내 장소만이면 게시물 · SYSTEM 장소와 묶음을 모두 뺀다", () => {
+    const result = nearbyToShow(nearby, [], options({ mineOnly: true, picked: { place: place("a"), system: false }, focus: place("x") }));
     expect(result.places).toEqual([]);
     expect(result.clusters).toEqual([]);
   });
 
-  it("끄면 저장한 장소를 뺀 주변 장소와 묶음을 보여 준다", () => {
+  it("그 밖에는 저장한 장소를 뺀 주변 장소와 묶음을 보여 준다", () => {
     const result = nearbyToShow(nearby, [], options());
     expect(ids(result)).toEqual(["a", "b"]);
     expect(result.clusters).toEqual([cluster]);
@@ -51,7 +51,7 @@ describe("nearbyToShow", () => {
     expect(ids(result)).toEqual(["a", "b", "s1", "s2"]);
     expect(result.clusters).toEqual([cluster]);
     expect(ids(nearbyToShow(nearby, system, options({ category: "SHOP" })))).toEqual(["b", "s2"]);
-    expect(nearbyToShow(nearby, system, options({ savedOnly: true })).places).toEqual([]);
+    expect(nearbyToShow(nearby, system, options({ mineOnly: true })).places).toEqual([]);
   });
 
   it("고른 장소가 SYSTEM 장소에 있으면 다시 넣지 않는다", () => {
@@ -62,7 +62,7 @@ describe("nearbyToShow", () => {
     const system = [place("s1"), place("s2", "SHOP"), place("saved")];
     expect([...nearbyToShow(nearby, system, options()).systemIds]).toEqual(["s1", "s2"]);
     expect([...nearbyToShow(nearby, system, options({ category: "SHOP" })).systemIds]).toEqual(["s2"]);
-    expect(nearbyToShow(nearby, system, options({ savedOnly: true })).systemIds.size).toBe(0);
+    expect(nearbyToShow(nearby, system, options({ mineOnly: true })).systemIds.size).toBe(0);
   });
 
   it("축소해 SYSTEM 목록에서 빠져도 고를 때 SYSTEM이던 장소는 SYSTEM으로 남긴다", () => {

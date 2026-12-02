@@ -1,8 +1,8 @@
 import type { MapPlace, Place, PlaceCategory, PlaceCluster, PlacesInBounds } from "@/entities/place";
 
 export interface NearbyOptions {
-  /** ‘저장한 곳만 보기’: 켜면 주변 장소와 묶음을 하나도 그리지 않습니다. */
-  savedOnly: boolean;
+  /** 지도 표시 범위가 ‘내 장소만’(#300): 게시물 · SYSTEM 장소와 묶음을 하나도 그리지 않습니다. */
+  mineOnly: boolean;
   /** 저장한 모든 장소 id. 저장 핀과 겹치지 않게 주변 장소에서 뺍니다. */
   savedPlaceIds: Set<string>;
   category: PlaceCategory | "ALL";
@@ -10,7 +10,7 @@ export interface NearbyOptions {
   picked: PickedPlace | null;
   /** 검색에서 고른 장소 */
   focus: Place | null;
-  /** SYSTEM 장소 묶음(숫자 원). 클러스터 단계(줌 15)에서만 있습니다. */
+  /** SYSTEM 장소 묶음(숫자 원). 클러스터 단계(줌 12~16)에서만 있습니다. */
   systemClusters?: readonly PlaceCluster[];
 }
 
@@ -56,14 +56,14 @@ export function systemPlaceView(zoom: number): SystemPlaceView {
 
 /**
  * 내 지도에 그릴 주변 장소(점)와 묶음(숫자 원). 저장 장소 핀은 따로 그립니다.
- * nearby는 SYSTEM이 아닌 장소(묶음 포함), systemPlaces는 묶지 않은 SYSTEM 장소입니다 (확대 전에는 빈 목록).
+ * nearby는 게시물 장소(#300, 묶음 없음), systemPlaces는 묶지 않은 SYSTEM 장소입니다 (확대 전 · ALL이 아니면 빈 목록).
  */
 export function nearbyToShow(
   nearby: PlacesInBounds,
   systemPlaces: readonly MapPlace[],
-  { savedOnly, savedPlaceIds, category, picked, focus, systemClusters = [] }: NearbyOptions,
+  { mineOnly, savedPlaceIds, category, picked, focus, systemClusters = [] }: NearbyOptions,
 ): NearbyToShow {
-  if (savedOnly) return NOTHING;
+  if (mineOnly) return NOTHING;
   const matches = (p: MapPlace) => !savedPlaceIds.has(p.id) && (category === "ALL" || p.category === category);
   const system = systemPlaces.filter(matches);
   const places = [...nearby.places.filter(matches), ...system];
