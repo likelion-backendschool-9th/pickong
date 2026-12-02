@@ -874,7 +874,7 @@ export async function getFeed(id: Id): Promise<Feed> {
   - 요청 `items[]`: 사진 `{ type: "PHOTO", mediaFileId, placeId, caption }`, 텍스트 `{ type: "NOTE", placeId, text }`. 사진 10장 · 텍스트 10개는 따로 셉니다
   - 화면 이름과 API 이름: 본문 = `content`, 한마디(사진마다 쓰는 글) = `caption`, 텍스트(사진 자리에 글이 보이는 항목) = `NOTE`, [사진마다 한마디 쓰기] = `splitContent`
   - 본문 규칙: [사진마다 한마디 쓰기]를 끄면 본문 필수 · 한마디는 보내지 않음(`null`), 켜면 본문 · 한마디 선택이지만 본문 · 한마디 · 텍스트 중 글이 하나는 있어야 합니다. 텍스트 글은 항상 필수, 한마디 · 텍스트는 500자
-  - [이전 장소] · [이전 한마디 가져오기]는 앞 항목 값을 글자만 복사합니다(원본과 연결하지 않음). 판단은 `_lib/draft.ts`의 순수 함수(`previousPlace` · `previousCaption` · `publishError` · `toItemInputs`)로 테스트합니다
+  - [이전 장소] 드롭다운은 **작성 중인 이 게시물**의 다른 항목에 붙인 장소만 보여 줍니다(메모리에서만 만들고 저장하지 않음, 예전 게시물 장소는 넣지 않음). [이전 한마디 가져오기]는 앞 사진 한마디를 글자만 복사합니다(원본과 연결하지 않음). 판단은 `_lib/draft.ts`의 순수 함수(`sessionPlaces` · `previousCaption` · `publishError` · `toItemInputs`)로 테스트합니다
   - 응답의 `content`는 본문을 비우면 `null`이라 변환에서 빈 문자열로 받고, 목록 한 줄 미리보기는 `previewText`(본문 → 없으면 첫 한마디 · 텍스트)를 씁니다
   - 보여 주기(#324): 피드 카드는 `Post.items` 순서로 넘겨 봅니다. 텍스트는 사진 자리에 메모지 모양 글 카드, 사진의 한마디는 장소 바 아래, 장소 바는 지금 장면의 장소(`placeOfItem`)입니다. 항목이 없으면 넘기는 영역을, 본문이 없으면 본문 줄을 숨깁니다
   - 썸네일(그리드 · 검색 · 장소 게시물 줄 · 게시 완료)은 `PostThumb`(첫 사진, 사진이 없으면 첫 텍스트)으로만 그립니다. `photos[0]`을 바로 읽으면 텍스트만 있는 게시물에서 깨집니다

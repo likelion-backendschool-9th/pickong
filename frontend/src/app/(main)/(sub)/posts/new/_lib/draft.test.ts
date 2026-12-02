@@ -7,8 +7,8 @@ import {
   noteItem,
   photoItem,
   previousCaption,
-  previousPlace,
   publishError,
+  sessionPlaces,
   summarizeItems,
   toPreviewPost,
   syncPhotos,
@@ -37,9 +37,15 @@ describe("사진 선택 반영 (syncPhotos)", () => {
 });
 
 describe("이전 장소 · 본문 가져오기", () => {
-  it("장소는 바로 앞 항목부터(텍스트 포함) 처음 나온 장소", () => {
-    expect(previousPlace(items, 2)).toBe(food);
-    expect(previousPlace(items, 0)).toBeNull();
+  it("이전 장소 목록: 이 게시물의 다른 항목 장소를 가까운 앞 항목부터 중복 없이, 자기 장소는 뺌", () => {
+    // 2번 사진: 가까운 앞 항목부터 → 식당(1번 텍스트), 카페(0번 사진). 자기 장소(카페)는 빼므로 식당만
+    expect(sessionPlaces(items, 2).map((p) => p.id)).toEqual(["food"]);
+    // 0번: 앞 항목이 없으면 뒤쪽 항목의 장소, 자기 장소(카페)는 뺌
+    expect(sessionPlaces(items, 0).map((p) => p.id)).toEqual(["food"]);
+    const three = [pItem("a", null), pItem("b", cafe), nItem("c", food, "글"), pItem("d", cafe), pItem("e", null)];
+    expect(sessionPlaces(three, 4).map((p) => p.id)).toEqual(["cafe", "food"]);
+    expect(sessionPlaces(three, 0).map((p) => p.id)).toEqual(["cafe", "food"]);
+    expect(sessionPlaces([pItem("x", null)], 0)).toEqual([]);
   });
 
   it("본문은 앞쪽 사진 중 본문이 있는 가장 가까운 사진 것 (텍스트는 건너뜀)", () => {

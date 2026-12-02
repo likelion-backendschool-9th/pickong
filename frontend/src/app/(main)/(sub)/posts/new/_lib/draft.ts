@@ -82,13 +82,20 @@ export function moveItem(items: DraftItem[], from: number, to: number): DraftIte
   return next;
 }
 
-/** [이전 장소 가져오기]: 바로 앞 항목(사진 · 텍스트)부터 거꾸로 봐서 처음 나온 장소. 없으면 null */
-export function previousPlace(items: DraftItem[], index: number): Place | null {
-  for (let i = index - 1; i >= 0; i--) {
-    const place = items[i].place;
-    if (place) return place;
-  }
-  return null;
+/**
+ * [이전 장소] 드롭다운: 지금 쓰고 있는 게시물의 다른 항목(사진 · 텍스트)에 붙인 장소를 중복 없이
+ * 순서는 바로 앞 항목부터 거꾸로(가까운 것 먼저), 그다음 뒤쪽 항목. 지금 항목에 붙인 장소는 뺌
+ * 작성 중인 항목(메모리)에서만 만들고 어디에도 저장하지 않음. 예전 게시물의 장소는 절대 넣지 않음 (#324)
+ */
+export function sessionPlaces(items: DraftItem[], index: number): Place[] {
+  const own = items[index]?.place?.id;
+  const order = [...items.slice(0, index).reverse(), ...items.slice(index + 1)];
+  const seen = new Set<string>(own ? [own] : []);
+  return order.flatMap((i) => {
+    if (!i.place || seen.has(i.place.id)) return [];
+    seen.add(i.place.id);
+    return [i.place];
+  });
 }
 
 /** [이전 한마디 가져오기]: 앞쪽 사진 중 가장 가까운, 본문이 있는 사진의 본문. 글자만 복사함(원본과 연결하지 않음) */
