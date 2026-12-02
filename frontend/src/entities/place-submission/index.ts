@@ -1,4 +1,4 @@
-export type { PlaceSubmission, PlaceSubmissionStatus, PlaceSubmissionSubmitter } from "./model";
+export type { PlaceSubmission, PlaceSubmissionStatus, PlaceSubmissionSubmitter, SubmitPlaceInput } from "./model";
 export type { PlaceSubmissionDto } from "./api/dto";
 export { toPlaceSubmission } from "./api/mapper";
 export {

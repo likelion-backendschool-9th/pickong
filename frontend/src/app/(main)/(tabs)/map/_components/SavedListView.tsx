@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, CheckCircle2, FolderInput, Trash2 } from "lucide-react";
+import { Camera, CheckCircle2, Flag, FolderInput, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useMyCollections } from "@/entities/collection";
@@ -8,8 +8,9 @@ import { PlaceListItem, placeWithDisplayPhoto, useDeleteSavedPlaces, useUpdateSa
 import { CollectionPicker } from "@/features/save-place";
 import { SavedPlacePhotoEditor } from "@/features/saved-place-photo";
 import { routes } from "@/shared/config/routes";
+import { isUuid } from "@/shared/lib/uuid";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { Button } from "@/shared/ui/Button";
+import { Button, ButtonLink } from "@/shared/ui/Button";
 import { CheckMark, Chip, Tabs } from "@/shared/ui/controls";
 import { Badge, EmptyState, Notice } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
@@ -44,6 +45,7 @@ export function SavedListView({
   };
   /** 사진은 한 곳씩만 다룹니다 (장소당 1장, 여러 곳 한꺼번에 올리기는 보류) */
   const photoTarget = selected.length === 1 ? saved.find((s) => s.id === selected[0]) ?? null : null;
+  const submitPlaceId = photoTarget?.canSubmitPlace === true && isUuid(photoTarget.place.id) ? photoTarget.place.id : null;
   const collectionNames = (ids: string[]) =>
     ids.map((id) => collections.find((c) => c.id === id)?.title).filter(Boolean).join(", ");
 
@@ -77,7 +79,7 @@ export function SavedListView({
       ) : saved.length === 0 ? (
         <EmptyState title="조건에 맞는 장소가 없어요" description="필터를 바꾸거나 검색어를 지워 보세요." />
       ) : (
-        <ul className="divide-y divide-line px-4 pb-24">
+        <ul className={managing ? "divide-y divide-line px-4 pb-40" : "divide-y divide-line px-4 pb-24"}>
           {saved.map((s) => (
             <li key={s.id} className="flex items-center gap-3">
               {managing && (
@@ -134,6 +136,16 @@ export function SavedListView({
               삭제
             </Button>
           </div>
+          {submitPlaceId ? (
+            <ButtonLink href={routes.submitPlace(submitPlaceId)} size="sm" variant="secondary" block className="mt-2" icon={<Flag size={15} />}>
+              장소 제보
+            </ButtonLink>
+          ) : (
+            <Button size="sm" variant="secondary" block className="mt-2" icon={<Flag size={15} />} disabled
+              title="제보 가능한 장소 한 곳을 선택해 주세요.">
+              장소 제보
+            </Button>
+          )}
         </div>
       )}
 
