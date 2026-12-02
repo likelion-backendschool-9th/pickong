@@ -86,8 +86,22 @@ const eslintConfig = defineConfig([
   },
   {
     // mock 서버는 앱 번들 밖의 개발 도구라 요청 본문 타입을 느슨하게 둡니다.
+    // mock은 백엔드를 대신하는 별도 서버라 프론트 코드(src)를 import하지 않습니다(타입 포함). 양방향 확인은 mocks/independence.test.ts
     files: ["mocks/**/*.ts"],
-    rules: { "@typescript-eslint/no-explicit-any": "off" },
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^@/|(^|/)src/",
+              message: "mock은 백엔드처럼 프론트 코드(src)에 의존하지 않습니다. 필요한 규칙 · 타입은 mocks 안에 둡니다.",
+            },
+          ],
+        },
+      ],
+    },
   },
   globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
 ]);
