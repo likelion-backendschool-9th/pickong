@@ -1,0 +1,48 @@
+import type { ImportJob } from "../_api/mapper";
+
+/** 링크를 읽지 못해서 실패한 경우. 본문을 직접 붙여넣으면 이어서 할 수 있습니다. */
+const LINK_FAILURES = new Set([
+  "SOURCE_BLOCKED",
+  "SOURCE_UNREACHABLE",
+  "SOURCE_NOT_FOUND",
+  "SOURCE_NOT_SUPPORTED",
+  "CONTENT_EMPTY",
+]);
+
+/**
+ * 실패한 작업 뒤 보여 줄 입력 화면. 링크를 읽지 못했거나 텍스트로 시작했으면 텍스트 입력, 아니면(분석 실패) 링크 입력으로 돌아갑니다.
+ * 문구는 서버의 failureReason을 그대로 씁니다.
+ */
+export function afterFailure(job: ImportJob): { mode: "url" | "text"; message: string } {
+  const linkProblem = job.source.type === "URL" && LINK_FAILURES.has(job.failureCode ?? "");
+  return {
+    mode: linkProblem || job.source.type === "TEXT" ? "text" : "url",
+    message: job.failureReason ?? "가져오는 중에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.",
+  };
+}
+
+/**
+ * 진행 화면의 단계 상태. job.step은 지금 진행 중인 단계(1부터, 시작 전 0)입니다.
+ * @param index 화면 단계 순서 (0부터)
+ */
+export function stepState(step: number, index: number): "done" | "active" | "todo" {
+  const active = Math.max(step, 1) - 1;
+  if (index < active) return "done";
+  return index === active ? "active" : "todo";
+}
+
+/** 진행률(%) — 끝난 단계 수 기준 */
+export const progressPercent = (step: number, total: number) =>
+  Math.round((Math.min(Math.max(step - 1, 0), total) / total) * 100);
+
+/**
+ * 저장 장소의 출처. 링크로 가져왔으면 원문 URL을 남기고(saved_places.source_url), 텍스트면 남길 주소가 없습니다.
+ */
+export function saveSource(job: ImportJob | null) {
+  const isUrl = job?.source.type === "URL";
+  return {
+    type: "LINK_IMPORT" as const,
+    refId: isUrl ? job.source.value : null,
+    label: isUrl ? "블로그 링크에서 가져옴" : "직접 입력한 텍스트에서 가져옴",
+  };
+}

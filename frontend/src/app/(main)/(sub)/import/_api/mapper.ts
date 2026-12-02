@@ -5,8 +5,12 @@ import type { ImportCandidateDto, ImportJobDto } from "./dto";
 export interface ImportCandidate {
   tempId: string;
   extractedName: string;
+  /** 본문에서 정리한 주소 또는 동네 이름. 없으면 빈 문자열 */
   extractedAddress: string;
+  evidence: string | null;
+  /** 자동으로 확인된 장소. 확인이 필요하면 null */
   matchedPlace: Place | null;
+  /** 고를 수 있는 비슷한 장소 (가장 비슷한 곳이 맨 앞) */
   alternatives: Place[];
   confidence: number;
   /** 위치가 불명확해서 사용자 확인이 필요한 후보. 자동으로 선택·저장하지 않습니다. */
@@ -20,15 +24,18 @@ export interface ImportCandidate {
 export interface ImportJob {
   id: string;
   source: { type: "URL" | "TEXT"; value: string };
-  status: "RUNNING" | "DONE" | "FAILED";
+  status: "RUNNING" | "DONE" | "FAILED" | "CANCELED";
+  /** 지금 진행 중인 단계 (1부터). 시작 전 0 */
   step: number;
   totalSteps: number;
+  failureCode: string | null;
   failureReason: string | null;
   candidates: ImportCandidate[];
 }
 
 const toCandidate = (dto: ImportCandidateDto): ImportCandidate => ({
   ...dto,
+  extractedAddress: dto.extractedAddress ?? "",
   matchedPlace: dto.matchedPlace ? toPlace(dto.matchedPlace) : null,
   alternatives: dto.alternatives.map(toPlace),
 });

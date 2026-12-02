@@ -42,9 +42,15 @@ export function FixLocationStep({
       <TopBar title="장소 위치 확인" onBack={onBack} />
       <div className="px-5 pt-2 pb-6">
         <h2 className="text-[22px] font-bold">{candidate.extractedName}</h2>
-        <p className="mt-1.5 text-[13px] text-ink-sub">원문에 주소가 없어 정확한 위치를 찾지 못했어요. 맞는 장소를 직접 선택해 주세요.</p>
+        <p className="mt-1.5 text-[13px] text-ink-sub">
+          {candidate.extractedAddress
+            ? `원문 주소: ${candidate.extractedAddress}. 맞는 장소를 직접 선택해 주세요.`
+            : "원문에 주소가 없어 정확한 위치를 찾지 못했어요. 맞는 장소를 직접 선택해 주세요."}
+        </p>
+        {candidate.evidence && <p className="mt-2 rounded-card bg-soft px-3 py-2 text-[12px] text-ink-sub">“{candidate.evidence}”</p>}
 
         <SectionTitle className="mt-6 mb-1">비슷한 장소</SectionTitle>
+        {options.length === 0 && <p className="text-[13px] text-ink-faint">지도에서 비슷한 장소를 찾지 못했어요. 검색하거나 직접 지정해 주세요.</p>}
         <div className="-mx-3">
           {options.map((p) => (
             <SelectRow
@@ -82,7 +88,7 @@ export function FixLocationStep({
       </BottomCta>
 
       <BottomSheet open={sheet === "search"} onClose={() => setSheet(null)} title="장소 검색" className="h-[85dvh]">
-        {sheet === "search" && <PlaceSearchPanel autoFocus initialQuery={candidate.extractedName.replace("노을 ", "")} onSelect={choose} />}
+        {sheet === "search" && <PlaceSearchPanel autoFocus initialQuery={candidate.extractedName} onSelect={choose} />}
       </BottomSheet>
       <BottomSheet open={sheet === "custom"} onClose={() => setSheet(null)} title="지도에서 직접 지정" className="h-[92dvh]">
         {sheet === "custom" && <CustomPlaceFlow initialName={candidate.extractedName} submitLabel="이 위치로 확인" onCreated={choose} />}

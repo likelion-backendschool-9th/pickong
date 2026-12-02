@@ -8,6 +8,7 @@ const cand = (tempId: string, p: Place | null, extra: Partial<ImportCandidate> =
   tempId,
   extractedName: tempId,
   extractedAddress: "",
+  evidence: null,
   matchedPlace: p,
   alternatives: [],
   confidence: p ? 0.9 : 0.4,

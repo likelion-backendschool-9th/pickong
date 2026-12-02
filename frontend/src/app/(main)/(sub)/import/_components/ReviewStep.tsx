@@ -5,6 +5,7 @@ import { Badge } from "@/shared/ui/display";
 import { Button } from "@/shared/ui/Button";
 import { CheckMark } from "@/shared/ui/controls";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
+import type { Place } from "@/entities/place";
 import type { ImportCandidate } from "../_api/mapper";
 import { isConfirmed, saveTargets, summarize, visibleCandidates } from "../_lib/candidateSelection";
 
@@ -71,12 +72,14 @@ export function ReviewStep({
                     </div>
                     {confirmed ? (
                       <p className="mt-0.5 text-[12px] text-ink-sub">
-                        {c.matchedPlace!.region} · {c.alreadySaved ? "새로 만들지 않고 컬렉션에 연결" : "지도 위치 확인됨"}
+                        {placeArea(c.matchedPlace!)} · {c.alreadySaved ? "새로 만들지 않고 컬렉션에 연결" : "지도 위치 확인됨"}
                       </p>
                     ) : (
                       <>
+                        {c.extractedAddress && <p className="mt-0.5 text-[12px] text-ink-sub">{c.extractedAddress}</p>}
                         <p className="mt-0.5 flex items-center gap-1 text-[12px] text-warning">
-                          <AlertTriangle size={12} /> 위치 확인 필요 · 비슷한 장소가 여러 곳 있어요
+                          <AlertTriangle size={12} /> 위치 확인 필요 ·{" "}
+                          {c.alternatives.length > 0 ? "비슷한 장소 중에서 골라 주세요" : "지도에서 찾지 못했어요"}
                         </p>
                         <button type="button" onClick={() => onFix(c.tempId)} className="mt-1.5 text-[13px] font-bold text-ink">
                           위치 확인하기 →
@@ -110,3 +113,6 @@ export function ReviewStep({
     </Screen>
   );
 }
+
+/** 동네 이름, 없으면 주소 */
+const placeArea = (place: Place) => place.region || place.address;
