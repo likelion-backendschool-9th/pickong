@@ -15,6 +15,8 @@ export interface ImportCandidateDto {
   needsReview: boolean;
   duplicateOf: string | null;
   alreadySaved: boolean;
+  /** 우리 DB에 없는 장소의 주소를 좌표로 바꾼 위치(건물 기준, 행정안전부 API). 못 바꿨으면 null */
+  geocodedLocation: { lat: number; lng: number; roadAddress: string } | null;
 }
 
 /** common_blueprint 5.18 ImportJobDto */

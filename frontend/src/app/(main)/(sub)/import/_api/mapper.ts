@@ -1,4 +1,5 @@
 import { toPlace, type Place } from "@/entities/place";
+import type { LatLng } from "@/shared/map";
 import type { ImportCandidateDto, ImportJobDto } from "./dto";
 
 /** 링크에서 추출한 장소 후보 (이 페이지에서만 사용하므로 entities가 아닌 페이지 옆에 둡니다) */
@@ -19,6 +20,11 @@ export interface ImportCandidate {
   duplicateOf: string | null;
   /** 이미 내 지도에 있는 장소 → 새로 만들지 않고 컬렉션에만 연결 */
   alreadySaved: boolean;
+  /**
+   * 우리 DB에 없는 장소의 주소로 찾은 위치. 건물 기준이라 실제 매장과 조금 다를 수 있어,
+   * 사용자가 지도에서 확인한 뒤에만 내 장소로 등록합니다. 못 찾았으면 null
+   */
+  geocodedLocation: { location: LatLng; roadAddress: string } | null;
 }
 
 export interface ImportJob {
@@ -38,6 +44,9 @@ const toCandidate = (dto: ImportCandidateDto): ImportCandidate => ({
   extractedAddress: dto.extractedAddress ?? "",
   matchedPlace: dto.matchedPlace ? toPlace(dto.matchedPlace) : null,
   alternatives: dto.alternatives.map(toPlace),
+  geocodedLocation: dto.geocodedLocation
+    ? { location: { lat: dto.geocodedLocation.lat, lng: dto.geocodedLocation.lng }, roadAddress: dto.geocodedLocation.roadAddress }
+    : null,
 });
 
 export const toImportJob = (dto: ImportJobDto): ImportJob => ({ ...dto, candidates: dto.candidates.map(toCandidate) });

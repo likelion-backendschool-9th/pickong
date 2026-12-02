@@ -79,7 +79,11 @@ export function ReviewStep({
                         {c.extractedAddress && <p className="mt-0.5 text-[12px] text-ink-sub">{c.extractedAddress}</p>}
                         <p className="mt-0.5 flex items-center gap-1 text-[12px] text-warning">
                           <AlertTriangle size={12} /> 위치 확인 필요 ·{" "}
-                          {c.alternatives.length > 0 ? "비슷한 장소 중에서 골라 주세요" : "지도에서 찾지 못했어요"}
+                          {c.geocodedLocation
+                            ? "주소로 위치를 찾았어요"
+                            : c.alternatives.length > 0
+                              ? "비슷한 장소 중에서 골라 주세요"
+                              : "지도에서 찾지 못했어요"}
                         </p>
                         <button type="button" onClick={() => onFix(c.tempId)} className="mt-1.5 text-[13px] font-bold text-ink">
                           위치 확인하기 →

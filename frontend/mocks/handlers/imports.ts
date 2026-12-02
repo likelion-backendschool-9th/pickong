@@ -7,6 +7,7 @@ import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
  * 실제로는 백엔드가 비동기로 본문을 가져와 Gemini로 장소를 뽑고 우리 DB 장소와 맞추며, 프론트는 작업 상태를 polling합니다.
  * - step은 지금 진행 중인 단계(1 수집 · 2 추출 · 3 매칭 · 4 마무리)
  * - 확인이 필요한 후보는 matchedPlace가 null이고 비슷한 장소가 alternatives에 옴
+ * - 우리 DB에 없고 주소가 있는 후보는 주소로 찾은 위치가 geocodedLocation에 옴
  * - URL에 "private" 또는 "login"이 들어 있으면 SOURCE_NOT_FOUND로 실패합니다.
  */
 const STEP_MS = 900;
@@ -29,7 +30,12 @@ function candidate(
   extractedAddress: string | null,
   evidence: string,
   matchedPlaceId: string | null,
-  opts: { confidence: number; alternatives?: string[]; duplicateOf?: string | null } = { confidence: 0.9 },
+  opts: {
+    confidence: number;
+    alternatives?: string[];
+    duplicateOf?: string | null;
+    geocodedLocation?: { lat: number; lng: number; roadAddress: string } | null;
+  } = { confidence: 0.9 },
 ) {
   const matched = matchedPlaceId ? findPlace(matchedPlaceId)! : null;
   return {
@@ -43,6 +49,7 @@ function candidate(
     needsReview: !matched,
     duplicateOf: opts.duplicateOf ?? null,
     alreadySaved: !!matched && db.savedPlaces.some((s) => s.ownerId === ME_ID && s.placeId === matched.id),
+    geocodedLocation: opts.geocodedLocation ?? null,
   };
 }
 
@@ -57,6 +64,11 @@ function buildCandidates(job: Job) {
         alternatives: ["p-forest-view", "p-noeul"],
       }),
       candidate("카페 온유", null, "온유는 다음에 또 갈래요.", "p-onyu", { confidence: 0.8, duplicateOf: onyu.tempId }),
+      // 우리 DB에 없지만 주소로 위치를 찾은 후보 (행정안전부 API, 건물 기준 좌표)
+      candidate("성수 골목 빵집", "서울 성동구 연무장길 33 1층", "골목 안쪽 빵집도 들렀어요.", null, {
+        confidence: 0,
+        geocodedLocation: { lat: 37.54332, lng: 127.05612, roadAddress: "서울특별시 성동구 연무장길 33" },
+      }),
     ];
   }
 
