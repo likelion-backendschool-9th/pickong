@@ -24,6 +24,12 @@ export const postKeys = {
   replies: (id: string, commentId: string) => [...postKeys.all, "comments", id, "replies", commentId] as const,
   /** 방금 쓴 답글 (#304 리뷰). 서버 답글 목록과 따로 두고 화면에서 맨 뒤에 붙임. 서버에서 불러오지 않는 캐시 */
   recentReplies: (id: string, commentId: string) => [...postKeys.replies(id, commentId), "recent"] as const,
+  /**
+   * 알림에서 바로 간 댓글 하나 (#319). 모양이 달라 comments(id) 밖에 두고, 댓글을 쓰거나 고치거나 지우면 다시 불러옴.
+   * commentId를 빼면 그 게시물의 것 모두
+   */
+  commentThread: (id: string, commentId?: string) =>
+    commentId ? ([...postKeys.all, "comment-thread", id, commentId] as const) : ([...postKeys.all, "comment-thread", id] as const),
 };
 
 /** 캐시 키가 답글 목록이면 그 부모 댓글 id, 최상위 댓글 목록이면 null */
@@ -71,6 +77,15 @@ export const useReplies = (id: string, commentId: string, enabled = true) =>
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled,
+  });
+
+/** 알림에서 바로 간 댓글 하나 (#319). 없거나 볼 수 없으면(404) 다시 시도하지 않음 */
+export const useCommentThread = (id: string, commentId: string | null, enabled = true) =>
+  useQuery({
+    queryKey: postKeys.commentThread(id, commentId ?? ""),
+    queryFn: () => postApi.commentThread(id, commentId!),
+    enabled: enabled && !!commentId,
+    retry: false,
   });
 
 /**
@@ -165,6 +180,7 @@ export function useAddComment(postId: string) {
         }));
       }
       patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: p.commentCount + 1 }));
+      qc.invalidateQueries({ queryKey: postKeys.commentThread(postId) });
     },
   });
 }
@@ -179,6 +195,7 @@ export function useUpdateComment(postId: string) {
       updateCommentCaches(qc, postId, (pages) =>
         mapComments(pages, (c) => (c.id === updated.id ? { ...updated, replyCount: c.replyCount } : c)),
       );
+      qc.invalidateQueries({ queryKey: postKeys.commentThread(postId) });
     },
   });
 }
@@ -197,6 +214,7 @@ export function useDeleteComment(postId: string) {
       // 백엔드는 대상 댓글 하나만 삭제해서 게시물 댓글 수는 항상 1 줄어듦
       patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: Math.max(0, p.commentCount - 1) }));
       qc.invalidateQueries({ queryKey: postKeys.comments(postId) });
+      qc.invalidateQueries({ queryKey: postKeys.commentThread(postId) });
     },
   });
 }

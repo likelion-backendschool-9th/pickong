@@ -46,12 +46,17 @@ function postShare(post: Post): DmShare {
  * 피드 카드. 사진을 넘기면 사진 아래 장소 정보도 함께 바뀝니다.
  * 사진 번호와 시트 상태를 카드가 가지고 있어서, 시트를 닫거나 저장한 뒤에도 보던 사진이 유지됩니다.
  */
-export function PostCard({ post, priority }: { post: Post; priority?: boolean }) {
+export function PostCard({ post, priority, focusCommentId }: { post: Post; priority?: boolean; focusCommentId?: string | null }) {
   const [index, setIndex] = useState(0);
-  const [sheet, setSheet] = useState<Sheet>(null);
+  // focusCommentId(알림에서 바로 간 댓글, #319)가 있으면 댓글 시트를 연 채로 시작하고, 닫으면 다음부터는 평소처럼 엶
+  const [sheet, setSheet] = useState<Sheet>(focusCommentId ? { type: "comments" } : null);
+  const [focus, setFocus] = useState(focusCommentId ?? null);
   const toast = useToast();
   const currentPlace = placeOfPhoto(post, index);
-  const close = () => setSheet(null);
+  const close = () => {
+    setSheet(null);
+    setFocus(null);
+  };
 
   /** 다른 앱으로 공유: 기기 공유 시트가 있으면 열고, 없으면 링크 복사 */
   const shareLink = async () => {
@@ -161,7 +166,13 @@ export function PostCard({ post, priority }: { post: Post; priority?: boolean })
         currentPlace={sheet?.type === "save" && sheet.single ? undefined : currentPlace}
         source={{ type: "POST", refId: post.id, label: `${post.author.username}님의 게시물에서 발견` }}
       />
-      <CommentSheet postId={post.id} count={post.commentCount} open={sheet?.type === "comments"} onClose={close} />
+      <CommentSheet
+        postId={post.id}
+        count={post.commentCount}
+        open={sheet?.type === "comments"}
+        onClose={close}
+        focusCommentId={focus}
+      />
       <BottomSheet open={sheet?.type === "share"} onClose={close} title="공유">
         <div className="grid gap-1 pb-2">
           <button

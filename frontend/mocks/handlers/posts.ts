@@ -218,6 +218,25 @@ export const postRoutes: Route[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/feeds/:id/comments/:commentId",
+    // 댓글 하나 (#319, 알림에서 바로 갈 때). 답글이면 원래 댓글과 함께. 지운 댓글은 답글이 남은 원래 댓글만 보임
+    handler: ({ params }) => {
+      postOr404(params.id);
+      const notFound404 = () => new HttpError(404, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다");
+      const target = db.comments.find((c) => c.id === params.commentId && c.postId === params.id);
+      if (!target) throw notFound404();
+      if (!target.parentId) {
+        if (target.deleted && liveReplies(target.id).length === 0) throw notFound404();
+        return { comment: commentDto(target), reply: null };
+      }
+      if (target.deleted) throw notFound404();
+      const parent = db.comments.find((c) => c.id === target.parentId);
+      if (!parent) throw notFound404();
+      return { comment: commentDto(parent), reply: commentDto(target) };
+    },
+  },
+  {
+    method: "GET",
     path: "/api/v1/feeds/:id/comments/:commentId/replies",
     // 답글 페이지(오래된순, limit 1~50). 삭제된 답글은 빠짐
     handler: ({ params, query }) => {

@@ -4,14 +4,18 @@ import { HttpError, type Route } from "../router.ts";
 
 /**
  * 앱 안 알림 (common_blueprint 5.16). mock에는 다른 사람이 없어 새 알림이 생기지 않고, 실시간 소식도 보내지 않습니다.
- * 보이는 알림은 한 사람이 있고 게시물을 볼 수 있는 것만 흉내 냅니다(차단 · 정지 · 숨김은 흉내 내지 않음).
+ * 보이는 알림은 한 사람이 있고, 게시물을 볼 수 있고, 댓글 알림이면 댓글이 지워지지 않은 것만 흉내 냅니다(차단 · 정지 · 숨김은 흉내 내지 않음).
  */
 
 const firstLine = (text: string | null) => (text === null ? null : text.split("\n")[0].slice(0, 100));
 
+const commentOf = (n: NotificationRow) =>
+  n.commentId ? db.comments.find((c) => c.id === n.commentId && !c.deleted) : undefined;
+
 const visible = () =>
   db.notifications
     .filter((n) => findUser(n.actorId))
+    .filter((n) => !n.commentId || commentOf(n))
     .filter((n) => {
       if (!n.postId) return true;
       const post = db.posts.find((p) => p.id === n.postId);
@@ -28,7 +32,7 @@ function notificationDto(n: NotificationRow) {
     actor: { id: actor.id, username: actor.username, nickname: actor.nickname, profileImageUrl: actor.profileImageUrl },
     postId: n.postId,
     commentId: n.commentId,
-    commentText: firstLine(n.commentText),
+    commentText: firstLine(commentOf(n)?.content ?? null),
     postHasPhoto: (post?.photos.length ?? 0) > 0,
     read: n.read,
     createdAt: n.createdAt,

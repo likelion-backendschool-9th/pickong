@@ -1,4 +1,4 @@
-export type { FeedPlace, Post, PostComment, PostPhoto } from "./model";
+export type { CommentThread, FeedPlace, Post, PostComment, PostPhoto } from "./model";
 export { placeOfPhoto } from "./model";
 export { postApi, type CommentSort, type CreatePostInput, type FeedTab } from "./api/postApi";
 export {
@@ -6,6 +6,7 @@ export {
   postKeys,
   useAddComment,
   useComments,
+  useCommentThread,
   useRecentReplies,
   useReplies,
   useCreatePost,

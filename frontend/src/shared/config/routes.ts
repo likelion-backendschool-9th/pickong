@@ -14,6 +14,8 @@ export const routes = {
   search: () => "/search",
   notifications: () => "/notifications",
   post: (id: string) => `/posts/${id}`,
+  /** 게시물을 열고 댓글 시트에서 그 댓글을 맨 위에 보여 줌 (알림, #319) */
+  postComment: (id: string, commentId: string) => `/posts/${id}?comment=${encodeURIComponent(commentId)}`,
   newPost: () => "/posts/new",
   map: (view?: "list") => (view ? `/map?view=${view}` : "/map"),
   place: (id: string) => `/places/${id}`,

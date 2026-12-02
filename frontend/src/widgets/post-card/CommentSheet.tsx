@@ -6,6 +6,7 @@ import {
   flattenComments,
   useAddComment,
   useComments,
+  useCommentThread,
   useDeleteComment,
   useRecentReplies,
   useReplies,
@@ -27,8 +28,21 @@ import { Avatar, Skeleton, Spinner } from "@/shared/ui/display";
  * 댓글 시트: 댓글 · 답글 보기와 작성
  * 최상위 댓글은 20개씩 무한 스크롤, 답글은 접어 두고 "답글 N개 보기"를 누르면 불러옴 (#233)
  * count: 게시물의 댓글 수 (제목에 씀. 불러온 개수가 아니라 전체 수)
+ * focusCommentId: 알림에서 바로 간 댓글 (#319). 그 댓글(답글이면 원래 댓글과 함께)을 목록 맨 위에 강조해서 보여 줌
  */
-export function CommentSheet({ postId, count, open, onClose }: { postId: string; count?: number; open: boolean; onClose: () => void }) {
+export function CommentSheet({
+  postId,
+  count,
+  open,
+  onClose,
+  focusCommentId = null,
+}: {
+  postId: string;
+  count?: number;
+  open: boolean;
+  onClose: () => void;
+  focusCommentId?: string | null;
+}) {
   // 기본은 오래된순 (입력창이 아래라 대화처럼 위 → 아래). 최신순은 칩으로 고름
   const [sort, setSort] = useState<CommentSort>("oldest");
   const query = useComments(postId, open, sort);
@@ -49,13 +63,15 @@ export function CommentSheet({ postId, count, open, onClose }: { postId: string;
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const focused = useCommentThread(postId, focusCommentId, open);
+  const pinned = focusCommentId ? (focused.data ?? null) : null;
 
-  // 시트가 열리면 슬라이드 업 애니메이션(220ms) 뒤 포커스
+  // 시트가 열리면 슬라이드 업 애니메이션(220ms) 뒤 포커스. 알림에서 댓글을 보러 왔으면 키보드를 올리지 않음
   useEffect(() => {
-    if (!open) return;
+    if (!open || focusCommentId) return;
     const id = setTimeout(() => inputRef.current?.focus(), 220);
     return () => clearTimeout(id);
-  }, [open]);
+  }, [open, focusCommentId]);
 
   // 답글 대상이 세팅되면 포커스
   useEffect(() => {
@@ -63,7 +79,8 @@ export function CommentSheet({ postId, count, open, onClose }: { postId: string;
   }, [replyTo]);
 
   // 불러온 페이지를 펼치고 같은 id는 한 번만 (방금 쓴 댓글을 맨 위에 넣어 둬서 원래 자리 페이지에서 또 올 수 있음)
-  const roots = flattenComments(query.data?.pages);
+  // 맨 위에 보여 주는 댓글은 아래 목록에서 뺌 (같은 댓글이 두 번 보이지 않게)
+  const roots = flattenComments(query.data?.pages).filter((c) => c.id !== pinned?.comment.id);
 
   /** 답글 달기 클릭: @username 삽입 + 답글 대상 세팅 */
   const handleReply = (comment: PostComment) => {
@@ -84,6 +101,49 @@ export function CommentSheet({ postId, count, open, onClose }: { postId: string;
     setReplyTo(null);
     setText("");
   };
+
+  /**
+   * 최상위 댓글 하나와 답글. highlight: 알림에서 바로 간 댓글이면 강조.
+   * pinnedReply: 알림에서 바로 간 답글. 답글을 펼치기 전에는 원래 댓글 바로 아래에 따로 보여 줌(펼치면 목록 안에 있음)
+   */
+  const renderThread = (c: PostComment, highlight = false, pinnedReply: PostComment | null = null) => (
+    <>
+      <Highlight on={highlight}>
+        <CommentItem
+          postId={postId}
+          comment={c}
+          isMine={me?.id === c.author.id}
+          onReply={() => handleReply(c)}
+          onDelete={() => { if (replyTo?.id === c.id) setReplyTo(null); }}
+        />
+      </Highlight>
+      {pinnedReply && !expanded.has(c.id) && (
+        <div className="mt-3 pl-11">
+          <Highlight on>
+            <CommentItem
+              postId={postId}
+              comment={pinnedReply}
+              isMine={me?.id === pinnedReply.author.id}
+              onReply={() => handleReply(pinnedReply)}
+              onDelete={() => { if (replyTo?.id === pinnedReply.id) setReplyTo(null); }}
+              small
+            />
+          </Highlight>
+        </div>
+      )}
+      {c.replyCount > 0 && (
+        <Replies
+          postId={postId}
+          parent={c}
+          open={expanded.has(c.id)}
+          onToggle={(show) => setOpenReplies(c.id, show)}
+          meId={me?.id}
+          onReply={handleReply}
+          onDelete={(r) => { if (replyTo?.id === r.id) setReplyTo(null); }}
+        />
+      )}
+    </>
+  );
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,36 +206,26 @@ export function CommentSheet({ postId, count, open, onClose }: { postId: string;
           최신순
         </Chip>
       </div>
+      {/* 알림에서 바로 간 댓글 (#319): 목록 맨 위에 강조. 지워졌거나 볼 수 없으면 안내만 */}
+      {focusCommentId &&
+        (focused.isPending ? (
+          <Skeleton className="mb-5 h-12" />
+        ) : focused.isError ? (
+          <p className="mb-5 rounded-lg bg-fill px-3 py-2.5 text-[12px] text-ink-sub">알림의 댓글이 지워졌거나 볼 수 없어요.</p>
+        ) : pinned ? (
+          <div className="mb-5 border-b border-line pb-5">{renderThread(pinned.comment, !pinned.reply, pinned.reply)}</div>
+        ) : null)}
       {isPending ? (
         <div className="space-y-4">
           <Skeleton className="h-12" />
           <Skeleton className="h-12" />
         </div>
-      ) : roots.length === 0 ? (
+      ) : roots.length === 0 && !pinned ? (
         <p className="py-10 text-center text-[13px] text-ink-sub">첫 댓글을 남겨 보세요.</p>
       ) : (
         <ul className="space-y-5">
           {roots.map((c) => (
-            <li key={c.id}>
-              <CommentItem
-                postId={postId}
-                comment={c}
-                isMine={me?.id === c.author.id}
-                onReply={() => handleReply(c)}
-                onDelete={() => { if (replyTo?.id === c.id) setReplyTo(null); }}
-              />
-              {c.replyCount > 0 && (
-                <Replies
-                  postId={postId}
-                  parent={c}
-                  open={expanded.has(c.id)}
-                  onToggle={(show) => setOpenReplies(c.id, show)}
-                  meId={me?.id}
-                  onReply={handleReply}
-                  onDelete={(r) => { if (replyTo?.id === r.id) setReplyTo(null); }}
-                />
-              )}
-            </li>
+            <li key={c.id}>{renderThread(c)}</li>
           ))}
         </ul>
       )}
@@ -260,6 +310,11 @@ function Replies({
       </div>
     </div>
   );
+}
+
+/** 알림에서 바로 간 댓글 강조 */
+function Highlight({ on, children }: { on: boolean; children: ReactNode }) {
+  return on ? <div className="-mx-2 rounded-lg bg-soft px-2 py-2">{children}</div> : <>{children}</>;
 }
 
 /**

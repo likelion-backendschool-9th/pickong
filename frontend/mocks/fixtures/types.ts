@@ -160,9 +160,8 @@ export interface NotificationRow {
   type: "FOLLOW" | "FEED_LIKE" | "COMMENT" | "COMMENT_REPLY" | "COMMENT_LIKE";
   actorId: string;
   postId: string | null;
+  /** mock 댓글(db.comments) id. 본문은 그 댓글에서 읽음 */
   commentId: string | null;
-  /** 댓글 본문 (화면에는 첫 줄 100자까지) */
-  commentText: string | null;
   createdAt: string;
   read: boolean;
 }

@@ -35,10 +35,17 @@ describe("알림 문구 · 이동 경로", () => {
     expect(describeNotification(n({ type: "COMMENT", ...comment }))).toEqual({
       action: "님이 회원님의 게시물에 댓글을 남겼어요.",
       detail: "“좋아요!”",
-      href: `/posts/${POST}`,
+      href: `/posts/${POST}?comment=9`,
     });
     expect(describeNotification(n({ type: "COMMENT_REPLY", ...comment })).action).toBe("님이 회원님의 댓글에 답글을 남겼어요.");
     expect(describeNotification(n({ type: "COMMENT_LIKE", ...comment })).action).toBe("님이 회원님의 댓글을 좋아해요.");
+  });
+
+  it("댓글 알림은 게시물의 그 댓글로, 댓글 id가 없으면 게시물로 간다", () => {
+    const comment = { postId: POST, commentId: "9", commentText: "답글" };
+    expect(describeNotification(n({ type: "COMMENT_REPLY", ...comment })).href).toBe(`/posts/${POST}?comment=9`);
+    expect(describeNotification(n({ type: "COMMENT_LIKE", ...comment })).href).toBe(`/posts/${POST}?comment=9`);
+    expect(describeNotification(n({ type: "COMMENT", postId: POST, commentId: null })).href).toBe(`/posts/${POST}`);
   });
 
   it("댓글 본문이 비어 있으면 둘째 줄을 보여 주지 않는다", () => {
