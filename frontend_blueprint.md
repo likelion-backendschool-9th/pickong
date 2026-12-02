@@ -320,9 +320,10 @@ pickong/
     │   │       │   ├── followers/page.tsx
     │   │       │   └── following/page.tsx
     │   │       │
-    │   │       ├── notifications/                  # (3차)
+    │   │       ├── notifications/                  # 앱 안 알림 (#319)
     │   │       │   ├── page.tsx
-    │   │       │   └── _components/NotificationList.tsx
+    │   │       │   ├── NotificationsScreen.tsx     # 목록 · 무한 스크롤 · 누르면 읽음 · 모두 읽음
+    │   │       │   └── _lib/notificationText.ts    # type → 문구 · 이동 경로 (순수 함수, 테스트 옆에)
     │   │       │
     │   │       └── settings/
     │   │           ├── page.tsx                    # 계정 · 기본 공개 범위
@@ -354,9 +355,14 @@ pickong/
     │   │   │   ├── PlaceSearchInput.tsx
     │   │   │   ├── PlaceSearchResults.tsx
     │   │   │   └── usePlaceSearch.ts
-    │   │   └── create-custom-place/        # 좌표 장소 입력. mode=report면 제보, 아니면 개인 저장
+    │   │   ├── create-custom-place/        # 좌표 장소 입력. mode=report면 제보, 아니면 개인 저장
+    │   │   │   ├── index.ts
+    │   │   │   └── CustomPlaceFlow.tsx
+    │   │   └── report-content/             # 게시물 · 댓글 신고 (POST /reports). 지금은 댓글 ⋯ 메뉴에서 씀
     │   │       ├── index.ts
-    │   │       └── CustomPlaceFlow.tsx
+    │   │       ├── ReportSheet.tsx         # 사유 고르기 + 자세한 내용(기타만 필수, 500자)
+    │   │       ├── reportApi.ts
+    │   │       └── reportRules.ts          # 사유 목록 · 내용 검사 (순수 함수, 테스트 옆에)
     │   │
     │   ├── entities/                       # ── 도메인 모델 + API 계약 + 표시 전용 UI
     │   │   ├── user/
@@ -386,6 +392,10 @@ pickong/
     │   │   │   ├── model.ts
     │   │   │   ├── api/
     │   │   │   └── ui/                     # CollectionCard.tsx
+    │   │   ├── notification/               # 앱 안 알림 (#319). 알림 화면과 홈 종 아이콘이 씀
+    │   │   │   ├── index.ts
+    │   │   │   ├── model.ts                # AppNotification, NotificationType
+    │   │   │   └── api/                    # dto · mapper · keys · notificationApi · queries · cache(읽음 반영) · realtime
     │   │   └── plan/
     │   │       ├── index.ts
     │   │       ├── model/                  # 로직이 많아서 폴더로 분리 (다른 엔티티는 model.ts 한 파일)
@@ -585,6 +595,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `FollowButton` | 프로필, 팔로워 목록, 탐색 크리에이터, 게시물 상세 | `features/follow-user` |
 | `requestBlockChange` · `withBlocked` · `isAlreadyBlockState` (차단 · 해제), `useBlockUser` · `BlockUserSheet` · `UnblockUserSheet` · `UnblockButton` (확인 창 · 버튼, #256) | 프로필 ⋯ 메뉴 · 차단 해제 버튼, 설정 차단 목록, 1:1 대화방 | `features/block-user` |
 | `LikeButton` | FeedCard, 게시물 상세 | `features/like-feed` |
+| `ReportSheet` (게시물 · 댓글 신고) | 댓글 시트의 남의 댓글 ⋯ 메뉴 (피드 · 프로필 · 게시물 상세 등 PostCard를 쓰는 모든 화면) | `features/report-content` |
 | 장소 검색 | 게시물 작성(장소 태그), 지도, 링크 추출 후보 수정 | `features/place-search` |
 | 영업시간 판정 | 장소 상세, 일정 점검 | `entities/place/businessHours.ts` |
 | 일정 계산·검증 | 일정 편집, 일정 공유 화면(2차) — 9.3 참고 | `entities/plan/model` |
@@ -783,6 +794,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 기본 모드에서는 관리자 발급·확인·장소 API와 바이너리 PUT, 기존 이미지 GET을 Next rewrites가 Mock으로 전달합니다. Spring에서 발급한 외부 PUT은 브라우저가 저장소로 직접 보냅니다. Next 개발 요청 로그에서 관리자 미디어 PUT 경로만 제외합니다.
 - 기본 회원 지도는 Mock입니다. `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 설정하면 `src/proxy.ts`가 지도 GET, UUID 상세 GET을 실제 API에 연결합니다. 검색은 기존 라우팅을 따릅니다. 화면과 요청 URL은 동일합니다.
 - 내 장소 만들기(`POST /places`, #312)는 `GET /places`와 경로가 같아 rewrites로 고를 수 없어서 `src/proxy.ts`가 메서드로 골라 **`BACKEND_URL`만 설정하면** 실제 API로 보냅니다(내 지도 저장 `/saved-places`와 짝). 이때 장소 상세(`GET /places/{UUID}`)는 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 만든 장소의 상세는 Mock에서 404입니다. 같은 이유로 ① 설정 > 직접 등록한 장소(`GET /me/places`, 수정 `PATCH` · 삭제 `DELETE /places/{id}`)는 백엔드에 아직 없어 Mock이라 백엔드에서 만든 장소가 목록에 나오지 않고 ② 링크 가져오기(`/import`, Mock)의 위치 바로잡기로 만든 장소는 백엔드 UUID라 이어지는 Mock 저장 · 조회가 404입니다. 내 지도 목록(`/saved-places`)에는 나옵니다.
+- 지도 표시 범위(#300)의 설정(`/me/map-settings`)과 게시물 장소 층(`GET /feeds/places/in-bounds`)도 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다. SYSTEM 장소 층(`GET /places?system=true`)은 위 회원 지도 규칙(`MEMBER_MAP_BACKEND`)을 따릅니다. 그래서 `MEMBER_MAP_BACKEND`가 없으면 게시물 장소를 눌러 여는 장소 상세(`GET /places/{UUID}`)는 Mock이라 404입니다.
 - 저장 장소(`/saved-places`)와 저장 장소 사진(`/saved-places/{id}/photos/**`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#301, `MEMBER_MAP_BACKEND`와 관계없음). 이때 지도 · 검색이 Mock이면 Mock 장소 id를 저장하게 되어 백엔드가 400 · 404로 거절하므로, 실제 장소로 확인할 때는 `MEMBER_MAP_BACKEND=1`을 함께 설정합니다(`.env.local.example`).
 - `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
@@ -822,12 +834,13 @@ export async function getFeed(id: Id): Promise<Feed> {
 | --- | --- | --- |
 | `shared/realtime/connection.ts` | STOMP 연결 하나(탭당). 쓰는 곳이 있으면(`acquire`) 연결하고 모두 놓으면 5초 뒤 끊음(화면 이동 중 유지). heartbeat 10초, 1초부터 두 배씩 최대 30초로 재연결, 다시 연결되면 구독 다시 맺기 · `onConnected` 알림. 끊긴 뒤 재연결 전에는 주입받은 확인 요청(probe)을 보내 401(재발급 실패) · 403(약관 재동의)이면 재연결을 멈춤 — 화면 이동은 QueryClient 공통 오류 처리가 함 (common 5.9) | 대화 · 메시지 같은 도메인 |
 | `entities/conversation/api/realtime.ts` | `useConversationRealtime()`(여러 곳에서 불러도 구독은 하나): `/user/queue/dm` · `/user/queue/errors` 구독, 이벤트를 `setQueryData`로 `conversationKeys` 캐시에 반영, probe = `GET /conversations/unread-count`(`fetchQuery`), (재)연결 · 탭 복귀 시 목록 · 안 읽은 수 · 열어 둔 대화방(`?after=`, `nextCursor`가 null이 될 때까지)을 다시 맞춤. `sendMessage()`: 보내는 중 말풍선 → `/app/dm.send` → 확인 · 오류 · 10초 초과로 확정 · 실패 | 연결 관리 |
+| `entities/notification/api/realtime.ts` | `useNotificationRealtime()`(종 아이콘 · 알림 화면, 구독은 하나): `/user/queue/notifications`의 `NOTIFICATION_CREATED`를 받으면 `notificationKeys` 전체를 다시 불러옴(소식에 내용이 없음). (재)연결 때 목록 · 안 읽은 수, 탭 복귀 때 안 읽은 수를 다시 불러옴. probe는 대화 실시간이 정하므로 정하지 않음 (common 5.16) | 연결 관리 |
 | `entities/conversation/messageList.ts` | 메시지 합치기 순수 함수: 서버 id(숫자) 순 정렬, id 중복 제거, 확인이 오면 같은 `clientMessageId`의 보내는 중 말풍선 교체, 실패 · 다시 보내기 표시 (테스트 옆에) | React · 캐시 |
 
 - `@stomp/stompjs`는 `shared/realtime/` 밖에서 import하지 않습니다 (지도 SDK와 같은 경계 규칙, 8.7).
 - 컴포넌트는 지금처럼 `useMessages` · `useSendMessage` 같은 훅만 씁니다. 이벤트를 컴포넌트에서 직접 구독하지 않습니다.
 - 보내는 중인 메시지는 `clientMessageId`로 캐시에 먼저 넣고, 같은 `clientMessageId`의 `MESSAGE_CREATED`를 받으면 확정합니다. 메시지 목록은 `id` 순으로 정렬하고 `id`로 중복을 없앱니다.
-- 연결을 켜는 곳: 하단바(`BottomTabBar`, 탭 화면 전체), 대화방(`ChatScreen`), DM 보내기 시트(`SendDmSheet`, 하단바가 없는 화면에서도 열림). 대화 목록 · 안 읽은 수 · 메시지는 더 이상 폴링하지 않습니다.
+- 연결을 켜는 곳: 하단바(`BottomTabBar`, 탭 화면 전체), 대화방(`ChatScreen`), DM 보내기 시트(`SendDmSheet`, 하단바가 없는 화면에서도 열림), 홈 종 아이콘(`feed/_components/NotificationBell`) · 알림 화면. 대화 목록 · 안 읽은 수 · 메시지는 더 이상 폴링하지 않습니다.
 - 메시지 캐시는 `MessageThread { items(오래된 순), olderCursor }`이고 `staleTime: Infinity`입니다(실시간으로 받은 메시지 · 보내는 중 말풍선을 덮어쓰지 않게). 이전 내역은 '이전 메시지 보기'로 앞에 붙입니다.
 - 조회만으로는 읽음이 되지 않으므로, 대화방이 보이는 동안 상대가 보낸 마지막 메시지까지 `PATCH /read`를 보냅니다(`useMarkReadWhileVisible`).
 - 실패한 메시지는 말풍선에 '다시 보내기'가 남고, 같은 `clientMessageId`로 다시 보냅니다(서버가 두 번 저장하지 않음). 사진은 아래 '사진 보내기', 장소 · 게시물 첨부는 백엔드가 아직 받지 않아 보내면 서버 오류 문구가 뜹니다.
@@ -874,8 +887,11 @@ export async function getFeed(id: Id): Promise<Feed> {
   - 요청 `items[]`: 사진 `{ type: "PHOTO", mediaFileId, placeId, caption }`, 텍스트 `{ type: "NOTE", placeId, text }`. 사진 10장 · 텍스트 10개는 따로 셉니다
   - 화면 이름과 API 이름: 본문 = `content`, 한마디(사진마다 쓰는 글) = `caption`, 텍스트(사진 자리에 글이 보이는 항목) = `NOTE`, [사진마다 한마디 쓰기] = `splitContent`
   - 본문 규칙: [사진마다 한마디 쓰기]를 끄면 본문 필수 · 한마디는 보내지 않음(`null`), 켜면 본문 · 한마디 선택이지만 본문 · 한마디 · 텍스트 중 글이 하나는 있어야 합니다. 텍스트 글은 항상 필수, 한마디 · 텍스트는 500자
-  - [이전 장소] · [이전 한마디 가져오기]는 앞 항목 값을 글자만 복사합니다(원본과 연결하지 않음). 판단은 `_lib/draft.ts`의 순수 함수(`previousPlace` · `previousCaption` · `publishError` · `toItemInputs`)로 테스트합니다
+  - [이전 장소] 드롭다운은 **작성 중인 이 게시물**의 다른 항목에 붙인 장소만 보여 줍니다(메모리에서만 만들고 저장하지 않음, 예전 게시물 장소는 넣지 않음). [이전 한마디 가져오기]는 앞 사진 한마디를 글자만 복사합니다(원본과 연결하지 않음). 판단은 `_lib/draft.ts`의 순수 함수(`sessionPlaces` · `previousCaption` · `publishError` · `toItemInputs`)로 테스트합니다
   - 응답의 `content`는 본문을 비우면 `null`이라 변환에서 빈 문자열로 받고, 목록 한 줄 미리보기는 `previewText`(본문 → 없으면 첫 한마디 · 텍스트)를 씁니다
+  - 보여 주기(#324): 피드 카드는 `Post.items` 순서로 넘겨 봅니다. 텍스트는 사진 자리에 메모지 모양 글 카드, 사진의 한마디는 장소 바 아래, 장소 바는 지금 장면의 장소(`placeOfItem`)입니다. 항목이 없으면 넘기는 영역을, 본문이 없으면 본문 줄을 숨깁니다
+  - 썸네일(그리드 · 검색 · 장소 게시물 줄 · 게시 완료)은 `PostThumb`(첫 사진, 사진이 없으면 첫 텍스트)으로만 그립니다. `photos[0]`을 바로 읽으면 텍스트만 있는 게시물에서 깨집니다
+  - 게시 전 미리보기: 작성 중인 내용을 `toPreviewPost`로 피드 게시물 모양으로 바꿔 `PostCard preview`로 보여 줍니다. 아직 없는 게시물이라 넘겨 보기만 되고 나머지(프로필 · 장소 바 · 좋아요 · 댓글 · 공유 · 저장)는 `inert`로 막습니다
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
 - 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 공개 버킷 호스트(Supabase: `프로젝트ID.supabase.co`, 공개 사진 경로 `/storage/v1/object/public/**`만 허용)를 지정해 `next/image` 허용 목록에 추가합니다(관리자 장소 사진). Supabase는 CORS를 모든 출처에 열어 두어 따로 설정하지 않습니다.
 - 크기: 저장소 버킷 최대 크기는 1MB(1,048,576바이트, Supabase 버킷 설정, 넘으면 PUT 413)로 압축 목표(`TARGET_BYTES`)와 같습니다. 버킷 크기를 바꾸면 압축 목표도 같이 맞춥니다.
@@ -897,7 +913,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 ### 8.10 크리에이터 신청·심사 화면
 
-백엔드 계약은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 공통 정책은 [common_blueprint.md](common_blueprint.md#516-크리에이터-신청과-심사-현재-구현)입니다. 화면 코드는 `app/(admin)/admin/creators`와 `app/(main)/(sub)/creator`에 있고, 회원 경로가 관리자 폴더를 import하지 않습니다.
+백엔드 계약은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 공통 정책은 [common_blueprint.md](common_blueprint.md#517-크리에이터-신청과-심사-현재-구현)입니다. 화면 코드는 `app/(admin)/admin/creators`와 `app/(main)/(sub)/creator`에 있고, 회원 경로가 관리자 폴더를 import하지 않습니다.
 
 **관리자.** 대기 탭은 `PENDING`, 완료 탭은 `REVIEWED`입니다. 카드 id는 신청 공개 UUID입니다. 채널·프로필·심사 시각·반려 사유가 없으면 그 줄을 만들지 않습니다. 로딩, 빈 목록, 오류를 구분합니다. 승인·반려 버튼은 세션 역할이 SUPER_ADMIN 또는 OPERATOR이고, 신청이 PENDING이며 `reviewable`이고, 요청 중이 아닐 때입니다. CS와 역할을 아직 모르거나 알 수 없는 역할은 `조회만 할 수 있어요`입니다. 역할은 맞지만 `reviewable`이 아니면 `이 신청은 지금 심사할 수 없어요`입니다. 완료 탭에는 심사 버튼이 없습니다. 승인은 `{ approve: true }`만 보냅니다. 반려는 ReasonSheet에서 사유를 정규화한 뒤 `{ approve: false, rejectReason }`를 보냅니다. 빈 값·공백·200자를 넘는 사유는 요청 전에 막습니다. 성공 토스트는 승인이 `{닉네임}님을 크리에이터로 승인했어요`, 반려가 `신청을 반려했어요`입니다. 반려 실패 시 시트와 입력은 남습니다. 별도 승인 확인창은 없습니다.
 
@@ -958,7 +974,9 @@ app/(main)/map/
 │   └── PlaceSummarySheet.tsx   # BottomSheet + PlaceCard + SavePlaceButton
 └── _lib/
     ├── filterSavedPlaces.ts    # 카테고리·방문 상태 필터 (순수 함수)
-    └── filterSavedPlaces.test.ts
+    ├── filterSavedPlaces.test.ts
+    ├── visitStatus.ts          # 방문 완료 ↔ 가고 싶은 곳 전환 (순수 함수). 장소 카드 · 선택 관리 버튼이 씀
+    └── visitStatus.test.ts
 
 shared/map/
 ├── index.ts                    # Map, MapMarker, MarkerCluster, LatLng, Bounds만 export
@@ -1228,7 +1246,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/explore` | 탐색 | 공개 | Server + 버튼(Client) | 껍데기 |
 | `/map` | 나만의 지도 | 로그인 | Server prefetch + 지도(Client) | 껍데기 |
 | `/posts/new` | 게시물 작성 | 로그인 | 폼(Client) | 껍데기 |
-| `/posts/[postId]` | 게시물 상세 | 공개 | Server + 좋아요·댓글(Client) | 껍데기 |
+| `/posts/[postId]` | 게시물 상세. 댓글 시트의 댓글마다 오른쪽 위 ⋯ 메뉴: 내 댓글은 수정 · 삭제(이름 옆에서 한 번 더 확인), 남의 댓글은 신고(`ReportSheet`), 삭제된 댓글은 메뉴 없음. `?comment=댓글id`(알림, #319)면 댓글 시트를 열고 그 댓글(답글이면 원래 댓글과 함께)을 맨 위에 강조 (`useCommentThread`) | 공개 | Server + 좋아요·댓글(Client) | 껍데기 |
 | `/places/[placeId]` | 장소 상세 | 공개 | Server + 찜·지도(Client) | 껍데기 |
 | `/places/custom/new` | 커스텀 장소 등록 | 로그인 | 폼 + 지도(Client) | 2차 |
 | `/collections` | 내 컬렉션 목록 | 로그인 | Server | 껍데기 |
@@ -1243,7 +1261,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages` | DM 대화 목록 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (사람 검색은 mock) |
 | `/messages/[conversationId]` | DM 대화방 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (첨부 보내기 미지원) |
 | `/messages/[conversationId]/shared` | 대화방에서 공유한 이미지 · 장소 모아 보기 (`?tab=images\|places`) | 로그인 | Client (무한 스크롤) | 백엔드 연동 |
-| `/notifications` | 알림 | 로그인 | Server | 3차 |
+| `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |

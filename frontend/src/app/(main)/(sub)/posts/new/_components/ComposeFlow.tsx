@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { readImage, uploadPhoto } from "@/entities/media";
 import { useCreatePost, type Post } from "@/entities/post";
 import { usePlan } from "@/entities/plan";
+import { useMe } from "@/entities/user";
 import { routes } from "@/shared/config/routes";
 import type { Visibility } from "@/shared/config/visibility";
 import { prepareImage } from "@/shared/lib/image";
@@ -16,6 +17,7 @@ import {
   removeItem,
   syncPhotos,
   toItemInputs,
+  toPreviewPost,
   updateItem,
   type DraftItem,
   type DraftPhoto,
@@ -46,11 +48,16 @@ export function ComposeFlow() {
   const visitedPlaces = fromPlan && plan ? plan.items.filter((i) => i.visited).map((i) => i.place) : [];
 
   const [step, setStep] = useState<Step>("select");
+  // 사진 선택에서 뒤로 갈 곳: 처음 · 항목 정리에서 뒤로 왔으면 피드(작성 취소), [사진 추가·변경]으로 왔으면 항목 정리
+  // 항목 수로만 정하면 항목 정리 ↔ 사진 선택을 뒤로가기로 계속 오가며 피드로 못 나감
+  const [selectReturnsToItems, setSelectReturnsToItems] = useState(false);
   const [items, setItems] = useState<DraftItem[]>([]);
   // 본문 나누기: 켜면 사진마다 한마디 (게시물 본문은 선택)
   const [split, setSplit] = useState(false);
   const [content, setContent] = useState("");
   const [visibility, setVisibility] = useState<Visibility>("PUBLIC");
+  // 미리보기 작성자 = 나 (불러오기 전이면 빈 이름)
+  const { data: me } = useMe();
   const [created, setCreated] = useState<Post | null>(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -116,8 +123,7 @@ export function ComposeFlow() {
       return (
         <SelectStep
           initial={photosOf(items)}
-          // 처음(항목이 없을 때)은 뒤로 가면 작성 취소, 항목 정리에서 왔으면 그 화면으로
-          backHref={items.length === 0 ? routes.feed() : undefined}
+          backHref={selectReturnsToItems ? undefined : routes.feed()}
           onBack={() => setStep("items")}
           onNext={(photos) => {
             setItems(syncPhotos(items, photos));
@@ -136,8 +142,14 @@ export function ComposeFlow() {
           onMove={(from, to) => setItems(moveItem(items, from, to))}
           onRemove={(key) => setItems(removeItem(items, key))}
           onAddNote={() => setItems([...items, noteItem()])}
-          onAddPhotos={() => setStep("select")}
-          onBack={() => setStep("select")}
+          onAddPhotos={() => {
+            setSelectReturnsToItems(true);
+            setStep("select");
+          }}
+          onBack={() => {
+            setSelectReturnsToItems(false);
+            setStep("select");
+          }}
           onNext={() => setStep("write")}
         />
       );
@@ -146,6 +158,16 @@ export function ComposeFlow() {
         <WriteStep
           items={items}
           split={split}
+          preview={toPreviewPost(
+            { items, content, split, visibility },
+            {
+              id: me?.id ?? "me",
+              username: me?.username ?? "",
+              nickname: me?.nickname ?? "",
+              profileImageUrl: me?.profileImageUrl ?? null,
+              region: me?.region ?? "",
+            },
+          )}
           content={content}
           onContent={setContent}
           visibility={visibility}

@@ -4,19 +4,21 @@ import { SlidersHorizontal } from "lucide-react";
 import { CATEGORY_LABEL, type PlaceCategory } from "@/entities/place";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
-import { Chip, Switch } from "@/shared/ui/controls";
+import { Chip, SelectRow } from "@/shared/ui/controls";
+import { DEFAULT_MAP_SCOPE, MAP_SCOPE_OPTIONS, type MapScope } from "../_lib/mapScope";
 
 export interface MapFilterValue {
-  savedOnly: boolean;
+  /** 지도 표시 범위 (#300, 계정에 저장) */
+  scope: MapScope;
   category: PlaceCategory | "ALL";
 }
 
-/** 적용 중인 필터 수 (필터 버튼의 ‘필터 2’ 표시) */
-export const activeFilterCount = (v: MapFilterValue) => (v.savedOnly ? 1 : 0) + (v.category !== "ALL" ? 1 : 0);
+/** 적용 중인 필터 수 (필터 버튼의 ‘필터 2’ 표시). 표시 범위는 기본값(내 장소 + 게시물 장소)이 아닐 때만 셉니다 */
+export const activeFilterCount = (v: MapFilterValue) => (v.scope !== DEFAULT_MAP_SCOPE ? 1 : 0) + (v.category !== "ALL" ? 1 : 0);
 
 /**
- * 내 지도 필터 패널: ‘저장한 곳만’ · 카테고리. 고르는 즉시 지도에 반영됩니다.
- * 상단을 가볍게 하려고 화면에서 빼서 필터 버튼 안으로 옮겼습니다.
+ * 내 지도 필터 패널: 지도 표시 범위 · 카테고리. 고르는 즉시 지도에 반영됩니다.
+ * 표시 범위(#300)는 예전 ‘저장한 곳만 보기’ 스위치를 넓힌 것으로, 계정에 저장되어 다음에 열어도 유지됩니다.
  */
 export function MapFilterSheet({
   open,
@@ -37,12 +39,21 @@ export function MapFilterSheet({
   return (
     <BottomSheet open={open} onClose={onClose} title="필터">
       <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">
-        <div className="flex items-center justify-between border-b border-line pb-3">
-          <span className="min-w-0">
-            <span className="block text-[15px] font-bold">저장한 곳만 보기</span>
-            <span className="block text-[12px] text-ink-sub">검색과 지도에 내가 저장한 장소만 보여요</span>
-          </span>
-          <Switch label="저장한 곳만 보기" hideLabel checked={value.savedOnly} onChange={(savedOnly) => onChange({ savedOnly })} className="shrink-0" />
+        <div className="border-b border-line pb-3">
+          <span className="text-[15px] font-bold">지도에 보일 장소</span>
+          <div role="radiogroup" aria-label="지도에 보일 장소" className="-mx-3 mt-1">
+            {MAP_SCOPE_OPTIONS.map((option) => (
+              <SelectRow
+                key={option.value}
+                type="radio"
+                highlight
+                checked={value.scope === option.value}
+                onToggle={() => onChange({ scope: option.value })}
+                title={option.title}
+                description={option.description}
+              />
+            ))}
+          </div>
         </div>
 
         <div className="mt-4 flex items-center justify-between">
@@ -63,7 +74,7 @@ export function MapFilterSheet({
         </div>
 
         <div className="mt-6 grid grid-cols-[auto_1fr] gap-2">
-          <Button variant="ghost" size="md" disabled={activeFilterCount(value) === 0} onClick={() => onChange({ savedOnly: false, category: "ALL" })}>
+          <Button variant="ghost" size="md" disabled={activeFilterCount(value) === 0} onClick={() => onChange({ scope: DEFAULT_MAP_SCOPE, category: "ALL" })}>
             초기화
           </Button>
           <Button size="md" onClick={onClose}>

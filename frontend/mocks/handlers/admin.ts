@@ -319,7 +319,8 @@ function contentList(type: string, q: string) {
       return {
         id: p.id,
         type: "POST" as const,
-        title: p.content.split("\n")[0],
+        // 백엔드 AdminFeedQueryAdapter와 같음 (#308): 본문이 없으면 항목 순서상 첫 한마디 · 텍스트의 첫 줄
+        title: (p.content.trim() ? p.content : (p.items ?? []).map((it) => (it.type === "NOTE" ? it.text : it.caption ?? "")).find((t) => t.trim()) ?? "").split("\n")[0],
         author: userSummary(p.authorId),
         imageUrl: dto.photos[0]?.url ?? null,
         visibility: p.visibility,

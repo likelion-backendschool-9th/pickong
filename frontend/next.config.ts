@@ -29,6 +29,8 @@ const BACKEND_PATHS = [
   "/api/v1/me/withdrawal",
   // 푸시 알림 설정. 화면의 '이벤트 · 혜택'은 위의 약관 동의(/me/agreements)로 바꿉니다
   "/api/v1/me/notification-settings",
+  // 지도 표시 범위 (#300). 게시물 장소 층(/feeds/places/in-bounds)은 아래 피드 경로와 함께 백엔드로 갑니다
+  "/api/v1/me/map-settings",
   // 저장 장소(내 지도 목록 · 저장 · 수정 · 삭제)와 저장 장소 사진 등록 · 삭제 (#292 · #293 · #301).
   // 지도 · 장소 검색은 MEMBER_MAP_BACKEND=1이 아니면 mock이라, mock 장소(p-momo 등)를 저장하면 백엔드가 거절합니다(400 · 404).
   "/api/v1/saved-places",
@@ -60,6 +62,7 @@ const BACKEND_PATHS = [
   // 피드: 목록 · 작성 · 상세(/feeds/places 지도도 이 패턴) · 좋아요 · 북마크 · 프로필 게시물 탭, 사진 업로드
   "/api/v1/feeds",
   "/api/v1/feeds/:id",
+  "/api/v1/feeds/places/in-bounds",
   // 게시물 대표 사진(302 → 서명 주소). 채팅의 게시물 카드가 씀
   "/api/v1/feeds/:id/cover",
   "/api/v1/feeds/:id/likes",
@@ -72,6 +75,11 @@ const BACKEND_PATHS = [
   // 1:1 DM (목록 · 열기 · 내역 · 읽음). 보내기 · 실시간은 rewrites를 거치지 않는 WebSocket(NEXT_PUBLIC_WS_URL)입니다.
   "/api/v1/conversations",
   "/api/v1/conversations/:path*",
+  // 앱 안 알림: 목록 · 안 읽은 수 · 읽음 (#319). 새 알림 소식은 대화와 같은 WebSocket
+  "/api/v1/notifications",
+  "/api/v1/notifications/:path*",
+  // 회원 신고 접수(게시물 · 댓글). 관리자 신고 처리는 위 /admin/reports
+  "/api/v1/reports",
   // 장소 제보 화면은 관리자 로그인이 없어 mock에 둡니다. 백엔드로 보내면 목록이 비거나 로그인으로 이동합니다.
 ];
 

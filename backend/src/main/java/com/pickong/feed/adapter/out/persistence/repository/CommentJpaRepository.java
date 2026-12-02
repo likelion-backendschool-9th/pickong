@@ -63,6 +63,15 @@ public interface CommentJpaRepository extends JpaRepository<CommentJpaEntity, Lo
             @Param("excluded") Collection<Long> excluded,
             Pageable pageable);
 
+    // 한 댓글의 답글 수. 목록(TOP_LEVEL)의 답글 수와 같은 기준 (#319 댓글 하나 조회)
+    @Query("SELECT COUNT(r) FROM CommentJpaEntity r WHERE r.parentId = :parentId " +
+            "AND r.deletedAt IS NULL AND (r.hiddenAt IS NULL OR r.userId=:viewer OR :admin=true) " +
+            "AND r.userId NOT IN :excluded")
+    long countVisibleReplies(@Param("parentId") Long parentId,
+            @Param("viewer") Long viewer,
+            @Param("admin") boolean admin,
+            @Param("excluded") Collection<Long> excluded);
+
     // 대댓글 — parentId 기준 오래된순으로 조회 (대화 흐름 유지)
     // cursor 이후(id > cursor)를 오래된순으로 조회
     @Query("SELECT c FROM CommentJpaEntity c WHERE c.parentId = :parentId " +

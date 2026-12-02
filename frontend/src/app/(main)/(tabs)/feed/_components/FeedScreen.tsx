@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, List, Map as MapIcon, Search } from "lucide-react";
+import { List, Map as MapIcon, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -15,6 +15,7 @@ import { Tabs } from "@/shared/ui/controls";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { PullToRefresh } from "@/shared/ui/PullToRefresh";
 import { FeedMap } from "./FeedMap";
+import { NotificationBell } from "./NotificationBell";
 import { RegionDropdown } from "./RegionDropdown";
 
 /**
@@ -54,10 +55,7 @@ export function FeedScreen() {
             <Link href={routes.search()} aria-label="검색" className="inline-flex size-10 items-center justify-center rounded-full text-ink active:bg-fill">
               <Search size={21} strokeWidth={1.8} />
             </Link>
-            <Link href={routes.notifications()} aria-label="알림, 새 알림 있음" className="relative inline-flex size-10 items-center justify-center rounded-full text-ink active:bg-fill">
-              <Bell size={21} strokeWidth={1.8} />
-              <span className="absolute top-[9px] right-[10px] size-[6px] rounded-full bg-primary" aria-hidden />
-            </Link>
+            <NotificationBell />
           </div>
         </div>
         <div className="flex items-center border-b border-line px-5">

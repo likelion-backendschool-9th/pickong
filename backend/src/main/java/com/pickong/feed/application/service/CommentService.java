@@ -3,15 +3,18 @@ package com.pickong.feed.application.service;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.application.dto.CommentPage;
+import com.pickong.feed.application.dto.CommentThread;
 import com.pickong.feed.application.dto.CommentSort;
 import com.pickong.feed.application.dto.CreateCommentCommand;
 import com.pickong.feed.application.dto.UpdateCommentCommand;
 import com.pickong.feed.application.port.in.CommentUseCase;
 import com.pickong.feed.application.port.out.CommentRepository;
 import com.pickong.feed.application.port.out.FeedRepository;
+import com.pickong.feed.domain.event.CommentCreatedEvent;
 import com.pickong.feed.domain.model.Comment;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,12 +26,14 @@ public class CommentService implements CommentUseCase {
     private final CommentRepository commentRepository;
     private final FeedRepository feedRepository;
     private final RelationQueryUseCase relationQueryUseCase;
+    private final ApplicationEventPublisher events;
 
     public CommentService(CommentRepository commentRepository, FeedRepository feedRepository,
-                          RelationQueryUseCase relationQueryUseCase) {
+                          RelationQueryUseCase relationQueryUseCase, ApplicationEventPublisher events) {
         this.commentRepository = commentRepository;
         this.feedRepository = feedRepository;
         this.relationQueryUseCase = relationQueryUseCase;
+        this.events = events;
     }
 
     @Override
@@ -81,6 +86,37 @@ public class CommentService implements CommentUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public CommentThread getThread(Long feedId, Long commentId, Long viewerId, boolean admin) {
+        // 목록 · 답글 목록과 같은 기준: 게시물을 볼 수 있고, 이 게시물 댓글이고, 숨김(남의 것) · 차단 사이 작성자가 아님.
+        // 어느 하나라도 아니면 모두 404 COMMENT_NOT_FOUND (다른 게시물의 댓글인지도 드러내지 않음)
+        ensureFeedReadable(feedRepository.findById(feedId), viewerId, admin);
+        List<Long> blocked = blockedAuthors(viewerId, admin);
+        Comment target = visibleIn(feedId, commentRepository.findByIdWithReplyCount(commentId, viewerId, admin, blocked),
+                viewerId, admin, blocked);
+        if (!target.isReply()) {
+            // 지운 댓글은 목록처럼 살아 있는 답글이 있을 때만 "삭제된 댓글"로 보임
+            if (target.getDeletedAt() != null && target.getReplyCount() == 0) {
+                throw new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND);
+            }
+            return new CommentThread(target, null);
+        }
+        target.ensureNotDeleted();
+        // 원래 댓글은 지워졌어도 이 답글이 살아 있으니 "삭제된 댓글"로 보임. 숨김 · 차단이면 답글까지 안 보임
+        Comment parent = visibleIn(feedId, commentRepository.findByIdWithReplyCount(target.getParentId(), viewerId, admin, blocked),
+                viewerId, admin, blocked);
+        return new CommentThread(parent, target);
+    }
+
+    private static Comment visibleIn(Long feedId, Comment comment, Long viewerId, boolean admin, List<Long> blocked) {
+        if (!comment.getFeedId().equals(feedId) || blocked.contains(comment.getUserId())) {
+            throw new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND);
+        }
+        comment.ensureReadable(viewerId, admin);
+        return comment;
+    }
+
+    @Override
     @Transactional
     public Comment createComment(Long feedId, CreateCommentCommand command) {
         // 볼 수 없거나 숨김인 게시물이면 FEED_NOT_FOUND (공개 범위 포함)
@@ -88,8 +124,9 @@ public class CommentService implements CommentUseCase {
         feed.ensureAcceptsInteraction(relationQueryUseCase.relationOf(command.getUserId(), feed.getUserId()));
 
         // 대댓글인 경우 부모 댓글 검증
+        Comment parent = null;
         if (command.getParentId() != null) {
-            Comment parent = commentRepository.findById(command.getParentId());
+            parent = commentRepository.findById(command.getParentId());
             // 대댓글에 답글 금지 (최대 2단계)
             if (parent.isReply()) {
                 throw new BusinessException(FeedErrorCode.COMMENT_REPLY_DEPTH_EXCEEDED);
@@ -105,7 +142,10 @@ public class CommentService implements CommentUseCase {
             if (parent.getHiddenAt() != null) throw new BusinessException(FeedErrorCode.COMMENT_HIDDEN);
         }
         Comment comment = Comment.create(feedId, command.getUserId(), command.getParentId(), command.getContent());
-        return commentRepository.save(comment);
+        Comment saved = commentRepository.save(comment);
+        events.publishEvent(new CommentCreatedEvent(saved.getId(), feedId, feed.getUserId(), command.getUserId(),
+                parent == null ? null : parent.getUserId()));
+        return saved;
     }
 
     @Override

@@ -1,5 +1,6 @@
-import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, userDto } from "../db.ts";
-import { HttpError, notFound, type Route } from "../router.ts";
+import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, postPlaceIds, userDto } from "../db.ts";
+import { inBounds } from "../lib/placeMap.ts";
+import { HttpError, notFound, redirect, type Route } from "../router.ts";
 import { attachablePhotoUrls } from "./media.ts";
 
 const postOr404 = (id: string) => {
@@ -31,12 +32,21 @@ const feedPosts = (tab: string, region?: string | null) => {
   if (regions.length === 0) return posts;
 
   return posts.filter((p) =>
-    p.photos.some((ph) => {
-      if (!ph.placeId) return false;
-      const place = findPlace(ph.placeId);
+    postPlaceIds(p).some((placeId) => {
+      const place = findPlace(placeId);
       return place && regions.some((r) => place.region?.startsWith(r));
     }),
   );
+};
+
+/** 백엔드 BoundingBox.isTooLarge와 같은 한도: 가로 · 세로 중 긴 변이 16km를 넘으면 거절 */
+const MAX_BOUNDS_METERS = 16_000;
+const spanMeters = (south: number, north: number, west: number, east: number) => {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const midLat = toRad((south + north) / 2);
+  const height = toRad(north - south) * 6_371_000;
+  const width = toRad(east - west) * 6_371_000 * Math.cos(midLat);
+  return Math.max(height, width);
 };
 
 type MockComment = (typeof db.comments)[number];
@@ -98,11 +108,10 @@ export const postRoutes: Route[] = [
     handler: ({ query }) => {
       const byPlace = new Map<string, string[]>();
       for (const post of feedPosts(query.get("tab") ?? "following", query.get("region"))) {
-        for (const ph of post.photos) {
-          if (!ph.placeId) continue;
-          const list = byPlace.get(ph.placeId) ?? [];
-          if (!list.includes(post.id)) list.push(post.id);
-          byPlace.set(ph.placeId, list);
+        for (const placeId of postPlaceIds(post)) {
+          const list = byPlace.get(placeId) ?? [];
+          list.push(post.id);
+          byPlace.set(placeId, list);
         }
       }
       return [...byPlace.entries()].map(([placeId, postIds]) => ({
@@ -112,7 +121,55 @@ export const postRoutes: Route[] = [
       }));
     },
   },
+  {
+    /**
+     * 지도 범위 게시물 장소 (#300, 내 지도의 ‘게시물 장소’ 층). 피드 탭과 달리 내가 볼 수 있는 모든 게시물의 장소입니다.
+     * 백엔드처럼 bbox 필수(형식이 틀리면 400 INVALID_INPUT), 한 변 16km를 넘으면 400 BOUNDS_TOO_LARGE. postIds는 최신순
+     */
+    method: "GET",
+    path: "/api/v1/feeds/places/in-bounds",
+    delay: 200,
+    handler: ({ query }) => {
+      const [west, south, east, north] = (query.get("bbox") ?? "").split(",").map(Number);
+      const valid = [west, south, east, north].every(Number.isFinite) && west <= east && south <= north &&
+        west >= -180 && east <= 180 && south >= -90 && north <= 90;
+      if (!valid) throw new HttpError(400, "INVALID_INPUT", "지도 범위를 확인해 주세요.");
+      if (spanMeters(south, north, west, east) > MAX_BOUNDS_METERS) {
+        throw new HttpError(400, "BOUNDS_TOO_LARGE", "지도를 조금 더 확대해 주세요.");
+      }
+      const bounds = { west, south, east, north };
+      const category = query.get("category");
+      const byPlace = new Map<string, string[]>();
+      const readable = db.posts
+        .filter((p) => canView(p.authorId, p.visibility))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      for (const post of readable) {
+        // 사진 · 텍스트 항목의 장소 모두 (백엔드처럼 feed_places 기준)
+        for (const placeId of postPlaceIds(post)) {
+          const place = findPlace(placeId);
+          if (!place || !inBounds(place, bounds) || (category && place.category !== category)) continue;
+          const list = byPlace.get(place.id) ?? [];
+          list.push(post.id);
+          byPlace.set(place.id, list);
+        }
+      }
+      return [...byPlace.entries()].slice(0, 500).map(([placeId, postIds]) => ({
+        place: placeDto(findPlace(placeId)!),
+        postIds,
+        postCount: postIds.length,
+      }));
+    },
+  },
   { method: "GET", path: "/api/v1/feeds/:id", handler: ({ params }) => postDto(postOr404(params.id)) },
+  {
+    // 게시물 대표 사진: 첫 사진으로 302 (백엔드는 서명된 주소로 보냄). 알림 · 채팅 게시물 카드가 씀
+    method: "GET",
+    path: "/api/v1/feeds/:id/cover",
+    handler: ({ params }) => {
+      const url = postDto(postOr404(params.id)).photos[0]?.url;
+      return url ? redirect(url) : notFound("사진");
+    },
+  },
   {
     method: "POST",
     path: "/api/v1/feeds",
@@ -164,11 +221,19 @@ export const postRoutes: Route[] = [
       if (db.posts.some((p) => p.photos.some((ph) => urls.includes(ph.url)))) {
         throw new HttpError(409, "FEED_PHOTO_IN_USE", "이미 다른 게시물에 올린 사진이에요. 사진을 새로 올려 주세요.");
       }
+      // 항목을 보낸 순서대로 저장 (#324): 사진은 올린 순서의 주소 · 장소 · 한마디(나누기를 켰을 때만), 텍스트는 글 · 장소
+      let photoIndex = 0;
+      const rowItems = items.map((it) =>
+        it.type === "PHOTO"
+          ? { type: "PHOTO" as const, url: urls[photoIndex++], placeId: it.placeId ?? null, caption: split && !blank(it.caption) ? String(it.caption) : null }
+          : { type: "NOTE" as const, placeId: it.placeId ?? null, text: String(it.text).trim() },
+      );
       const post = {
         id: nextId("post"),
         authorId: ME_ID,
-        // 사진마다 장소 (#214 · #308). 한마디 · 텍스트는 mock에 아직 저장하지 않음 (피드 보여 주기 PR에서)
         photos: urls.map((url, i) => ({ url, placeId: photoItems[i]?.placeId ?? null })),
+        items: rowItems,
+        splitContent: split,
         content: String(body.content ?? ""),
         visibility: body.visibility ?? "PUBLIC",
         likeCount: 0,
@@ -235,6 +300,25 @@ export const postRoutes: Route[] = [
         .filter((c) => c.postId === params.id && !c.parentId)
         .filter((c) => !c.deleted || liveReplies(c.id).length > 0);
       return commentPage(roots, query, sort === "newest");
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/feeds/:id/comments/:commentId",
+    // 댓글 하나 (#319, 알림에서 바로 갈 때). 답글이면 원래 댓글과 함께. 지운 댓글은 답글이 남은 원래 댓글만 보임
+    handler: ({ params }) => {
+      postOr404(params.id);
+      const notFound404 = () => new HttpError(404, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다");
+      const target = db.comments.find((c) => c.id === params.commentId && c.postId === params.id);
+      if (!target) throw notFound404();
+      if (!target.parentId) {
+        if (target.deleted && liveReplies(target.id).length === 0) throw notFound404();
+        return { comment: commentDto(target), reply: null };
+      }
+      if (target.deleted) throw notFound404();
+      const parent = db.comments.find((c) => c.id === target.parentId);
+      if (!parent) throw notFound404();
+      return { comment: commentDto(parent), reply: commentDto(target) };
     },
   },
   {
