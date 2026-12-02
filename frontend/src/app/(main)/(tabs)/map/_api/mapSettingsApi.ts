@@ -23,7 +23,11 @@ export const useMapSettings = () =>
     placeholderData: { mapScope: DEFAULT_MAP_SCOPE },
   });
 
-/** 고르는 즉시 지도에 반영하고(낙관적), 실패하면 되돌립니다. 잘못된 값은 400 INVALID_INPUT */
+/**
+ * 고르는 즉시 지도에 반영하고(낙관적), 실패하면 되돌립니다. 잘못된 값은 400 INVALID_INPUT.
+ * 설정을 불러오지 못해 되돌릴 값이 없으면, 저장하지 않은 값이 남지 않게 조회를 처음 상태로 돌려 다시 불러옵니다.
+ * 실패 안내(토스트)는 화면이 합니다.
+ */
 export function useSaveMapSettings() {
   const qc = useQueryClient();
   return useMutation({
@@ -36,6 +40,7 @@ export function useSaveMapSettings() {
     },
     onError: (_error, _settings, context) => {
       if (context?.previous) qc.setQueryData(mapSettingsKey, context.previous);
+      else void qc.resetQueries({ queryKey: mapSettingsKey });
     },
     onSuccess: (saved) => qc.setQueryData(mapSettingsKey, saved),
   });

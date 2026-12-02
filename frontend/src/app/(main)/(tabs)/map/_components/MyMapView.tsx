@@ -47,7 +47,7 @@ import {
 } from "../../../_lib/mapSession";
 import { findBuilding, markerToHighlight, toBuildingMarker } from "../_lib/buildingMarker";
 import { buildingOf, COMPLEX_BUILDING_LABEL, groupComplexBuildings, type ComplexBuilding } from "../_lib/complexBuildings";
-import { mapLayers, type MapScope } from "../_lib/mapScope";
+import { layerLoadErrorMessage, mapLayers, type MapScope } from "../_lib/mapScope";
 import { nearbyToShow, systemPlaceView, type PickedPlace } from "../_lib/nearbyToShow";
 import { ComplexBuildingSheet } from "./ComplexBuildingSheet";
 import { PinColorSheet } from "./PinColorSheet";
@@ -134,6 +134,8 @@ export function MyMapView({
     system: true,
     cluster: systemView === "cluster",
   });
+  // 조회 실패: 실패한 층은 빈 목록으로 그리고(내 장소 핀은 그대로) 지도 위에 안내 + 다시 시도
+  const layerError = layerLoadErrorMessage({ feed: feedQuery.isError, system: systemQuery.isError });
   const feedPlaces = feedQuery.data;
   const feedInBounds = useMemo(() => ({ places: feedPlaces.map((fp) => fp.place), clusters: [] }), [feedPlaces]);
   const systemInBounds = systemQuery.data;
@@ -420,9 +422,9 @@ export function MyMapView({
         userLocation={userLocation}
         caption={undefined}
       >
-        {(feedQuery.isError || systemQuery.isError) && (
+        {layerError && (
           <div role="alert" className="absolute inset-x-12 top-3 z-10 flex items-center justify-between gap-2 rounded-card bg-bg px-3 py-2 text-[12px] text-ink-sub">
-            주변 장소를 불러오지 못했어요.
+            {layerError}
             <button type="button" className="font-medium text-primary-deep" onClick={() => {
               if (feedQuery.isError) void feedQuery.refetch();
               if (systemQuery.isError) void systemQuery.refetch();

@@ -33,3 +33,27 @@ export const searchesMineOnly = (scope: MapScope) => scope === "MINE_ONLY";
 export function toMapScope(value: unknown): MapScope {
   return value === "MINE_AND_FEED" || value === "ALL" || value === "MINE_ONLY" ? value : DEFAULT_MAP_SCOPE;
 }
+
+/**
+ * 지도 위 장소 조회 실패 안내. 실패한 층에 따라 문구를 나눕니다(기본 표시 범위에서는 게시물 장소만 조회함).
+ * 실패한 층이 없으면 null
+ */
+export function layerLoadErrorMessage(failed: { feed: boolean; system: boolean }): string | null {
+  if (failed.feed && failed.system) return "게시물 장소와 기본 장소를 불러오지 못했어요.";
+  if (failed.feed) return "게시물 장소를 불러오지 못했어요.";
+  if (failed.system) return "기본 장소를 불러오지 못했어요.";
+  return null;
+}
+
+const DEFAULT_SCOPE_TITLE = MAP_SCOPE_OPTIONS.find((o) => o.value === DEFAULT_MAP_SCOPE)?.title ?? "";
+
+/** 저장한 표시 범위를 불러오지 못해 기본값으로 그릴 때의 안내 (‘내 장소만’을 저장한 회원도 기본값으로 보이므로 알립니다) */
+export const MAP_SETTINGS_LOAD_ERROR = {
+  message: "지도 표시 범위를 불러오지 못했어요",
+  detail: `기본값(${DEFAULT_SCOPE_TITLE})으로 보여 드려요. 필터에서 다시 고를 수 있어요.`,
+} as const;
+
+/** 표시 범위 저장 실패 안내. 고른 값은 되돌아가므로 그 사실을 함께 알립니다 */
+export function mapSettingsSaveErrorToast(reason: string) {
+  return { message: "지도 표시 범위를 저장하지 못했어요", detail: `${reason} 이전 설정으로 되돌렸어요.` };
+}

@@ -16,7 +16,7 @@ import { PageHeader } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useMapSettings, useSaveMapSettings } from "../_api/mapSettingsApi";
 import { EMPTY_FILTER, filterSavedPlaces, type SavedPlaceFilter } from "../_lib/filterSavedPlaces";
-import { DEFAULT_MAP_SCOPE, searchesMineOnly } from "../_lib/mapScope";
+import { DEFAULT_MAP_SCOPE, MAP_SETTINGS_LOAD_ERROR, mapSettingsSaveErrorToast, searchesMineOnly } from "../_lib/mapScope";
 import { CategoryChipEditor } from "./CategoryChipEditor";
 import { activeFilterCount, MapFilterSheet } from "./MapFilterSheet";
 import { MyMapView } from "./MyMapView";
@@ -59,9 +59,13 @@ export function MyMapScreen() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [query, setQuery] = useState("");
   // 지도 표시 범위 (#300, 계정에 저장). 예전 ‘저장한 곳만 보기’는 MINE_ONLY가 대신합니다
-  const { data: mapSettings } = useMapSettings();
+  const { data: mapSettings, isError: mapSettingsFailed } = useMapSettings();
   const saveMapSettings = useSaveMapSettings();
   const scope = mapSettings?.mapScope ?? DEFAULT_MAP_SCOPE;
+  // 불러오지 못하면 기본값으로 그리므로(‘내 장소만’을 저장한 회원도) 그 사실을 알립니다
+  useEffect(() => {
+    if (mapSettingsFailed) toast(MAP_SETTINGS_LOAD_ERROR);
+  }, [mapSettingsFailed, toast]);
   const savedOnly = searchesMineOnly(scope);
   /** 일반 검색에서 고른 장소 (지도를 그곳으로 옮김) */
   const [picked, setPicked] = useState<Place | null>(null);
@@ -165,7 +169,10 @@ export function MyMapScreen() {
         value={{ scope, category: filter.category }}
         onChange={(patch) => {
           if (patch.scope !== undefined && patch.scope !== scope) {
-            saveMapSettings.mutate({ mapScope: patch.scope });
+            saveMapSettings.mutate(
+              { mapScope: patch.scope },
+              { onError: (saveError) => toast(mapSettingsSaveErrorToast(errorMessage(saveError))) },
+            );
             setPicked(null);
           }
           if (patch.category !== undefined) set({ category: patch.category });
