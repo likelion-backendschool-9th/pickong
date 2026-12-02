@@ -165,91 +165,91 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
     ];
   };
 
-  const screen = (() => {
-  switch (step) {
-    case "select":
-      return (
-        <SelectStep
-          initial={photosOf(items)}
-          // [사진 추가·변경]으로 왔으면 항목 정리로, 아니면 나가기(바뀐 게 있으면 물어봄)
-          onBack={
-            selectReturnsToItems
-              ? () => {
-                  setPicking(null);
-                  setStep("items");
-                }
-              : requestExit
-          }
-          onChange={setPicking}
-          onNext={(photos) => {
-            setPicking(null);
-            setItems(syncPhotos(items, photos));
-            setStep("items");
-          }}
-        />
-      );
-    case "items":
-      return (
-        <ItemsStep
-          items={items}
-          split={split}
-          recent={recentFor}
-          onSplit={setSplit}
-          onChange={(key, patch) => setItems(updateItem(items, key, patch))}
-          onMove={(from, to) => setItems(moveItem(items, from, to))}
-          onRemove={(key) => setItems(removeItem(items, key))}
-          onAddNote={() => setItems([...items, noteItem()])}
-          onAddPhotos={() => {
-            setSelectReturnsToItems(true);
-            setStep("select");
-          }}
-          onBack={() => {
-            // 수정은 항목 정리부터 시작하므로 뒤로가기 = 게시물로 돌아감
-            if (editing) {
-              requestExit();
-              return;
+  const renderStep = () => {
+    switch (step) {
+      case "select":
+        return (
+          <SelectStep
+            initial={photosOf(items)}
+            // [사진 추가·변경]으로 왔으면 항목 정리로, 아니면 나가기(바뀐 게 있으면 물어봄)
+            onBack={
+              selectReturnsToItems
+                ? () => {
+                    setPicking(null);
+                    setStep("items");
+                  }
+                : requestExit
             }
-            setSelectReturnsToItems(false);
-            setStep("select");
-          }}
-          onNext={() => setStep("write")}
-        />
-      );
-    case "write":
-      return (
-        <WriteStep
-          items={items}
-          split={split}
-          preview={toPreviewPost(
-            { items, content, split, visibility },
-            {
-              id: me?.id ?? "me",
-              username: me?.username ?? "",
-              nickname: me?.nickname ?? "",
-              profileImageUrl: me?.profileImageUrl ?? null,
-              region: me?.region ?? "",
-            },
-          )}
-          content={content}
-          onContent={setContent}
-          visibility={visibility}
-          onVisibility={setVisibility}
-          onBack={() => setStep("items")}
-          onPublish={publish}
-          submitLabel={editing ? "수정 완료" : "게시하기"}
-          publishing={uploading || save.isPending}
-          progress={progress}
-          error={uploadError ?? publishError(save.error)}
-        />
-      );
-    case "done":
-      return created ? <DoneStep post={created} /> : null;
-  }
-  })();
+            onChange={setPicking}
+            onNext={(photos) => {
+              setPicking(null);
+              setItems(syncPhotos(items, photos));
+              setStep("items");
+            }}
+          />
+        );
+      case "items":
+        return (
+          <ItemsStep
+            items={items}
+            split={split}
+            recent={recentFor}
+            onSplit={setSplit}
+            onChange={(key, patch) => setItems(updateItem(items, key, patch))}
+            onMove={(from, to) => setItems(moveItem(items, from, to))}
+            onRemove={(key) => setItems(removeItem(items, key))}
+            onAddNote={() => setItems([...items, noteItem()])}
+            onAddPhotos={() => {
+              setSelectReturnsToItems(true);
+              setStep("select");
+            }}
+            onBack={() => {
+              // 수정은 항목 정리부터 시작하므로 뒤로가기 = 게시물로 돌아감
+              if (editing) {
+                requestExit();
+                return;
+              }
+              setSelectReturnsToItems(false);
+              setStep("select");
+            }}
+            onNext={() => setStep("write")}
+          />
+        );
+      case "write":
+        return (
+          <WriteStep
+            items={items}
+            split={split}
+            preview={toPreviewPost(
+              { items, content, split, visibility },
+              {
+                id: me?.id ?? "me",
+                username: me?.username ?? "",
+                nickname: me?.nickname ?? "",
+                profileImageUrl: me?.profileImageUrl ?? null,
+                region: me?.region ?? "",
+              },
+            )}
+            content={content}
+            onContent={setContent}
+            visibility={visibility}
+            onVisibility={setVisibility}
+            onBack={() => setStep("items")}
+            onPublish={publish}
+            submitLabel={editing ? "수정 완료" : "게시하기"}
+            publishing={uploading || save.isPending}
+            progress={progress}
+            error={uploadError ?? publishError(save.error)}
+          />
+        );
+      case "done":
+        return created ? <DoneStep post={created} /> : null;
+    }
+  };
 
   return (
     <>
-      {screen}
+      {renderStep()}
       <BottomSheet
         open={leaving}
         onClose={() => setLeaving(false)}
