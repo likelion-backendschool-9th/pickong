@@ -130,6 +130,26 @@ pickong:
         batch-size: 100
         max-per-run: 1000
 
+  # AI 링크 가져오기 (#333, blueprint 5.3). 제한 · 보관 값의 기본은 PlaceImportProperties에 있고, 바꿀 값만 여기에 둡니다.
+  place-import:
+    # 회원당 동시에 진행할 수 있는 작업 수 · 하루(한국 시간 0시 기준) 요청 수. 같은 링크 결과를 재사용한 요청은 세지 않음
+    max-running-per-user: 2
+    daily-limit-per-user: 30
+    # 같은 링크의 결과를 재사용하는 기간 · 진행 중인데 이만큼 바뀌지 않으면 실패로 정리 · 끝난 작업 보관 기간
+    cache-ttl: 24h
+    stale-after: 3m
+    retention: 30d
+    # 보관 기간이 지난 작업 삭제: 매일 04:40(한국 시간)
+    cleanup-cron: "0 40 4 * * *"
+    gemini:
+      # Google AI Studio 키. 없으면 앱은 뜨고 가져오기만 실패합니다 (backend/.env.example 참고)
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-3.1-flash-lite}
+      thinking-level: low
+      # 무료 플랜이라 0. 유료로 바꾸면 100만 토큰당 달러 단가를 넣어 import_extraction_runs.cost_usd를 계산합니다
+      input-price-per-million: 0
+      output-price-per-million: 0
+
 server:
   port: 8080
   servlet:
