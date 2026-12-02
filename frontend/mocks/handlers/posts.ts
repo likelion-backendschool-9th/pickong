@@ -143,6 +143,10 @@ export const postRoutes: Route[] = [
       if (!split && photoItems.some((it) => !blank(it.caption))) {
         throw new HttpError(400, "FEED_PHOTO_CAPTION_NOT_ALLOWED", "사진마다 한마디 쓰기를 켜야 한마디를 쓸 수 있어요.");
       }
+      // 한마디 · 텍스트 500자 (백엔드 Feed.MAX_ITEM_TEXT, 코드 포인트 기준)
+      if (items.some((it) => [...String((it.type === "NOTE" ? it.text : it.caption) ?? "")].length > 500)) {
+        throw new HttpError(400, "FEED_ITEM_TEXT_TOO_LONG", "한마디와 텍스트는 500자까지 쓸 수 있어요.");
+      }
       if (blank(body?.content) && items.every((it) => blank(it.type === "NOTE" ? it.text : it.caption))) {
         throw new HttpError(400, "FEED_TEXT_REQUIRED", "본문이나 한마디, 텍스트 중 하나는 써 주세요.");
       }
