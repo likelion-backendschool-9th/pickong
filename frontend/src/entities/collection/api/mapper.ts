@@ -11,6 +11,8 @@ export const toCollection = (dto: CollectionDto): Collection => ({
   coverImageUrl: dto.coverImageUrl,
   visibility: dto.visibility,
   pinColor: dto.pinColor,
+  pinIcon: dto.pinIcon ?? null,
+  isListed: dto.isListed ?? true,
   placeCount: dto.placeCount,
   isMine: dto.isMine,
   price: dto.price ?? null,

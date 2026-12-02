@@ -197,6 +197,8 @@ export function collectionDto(c: CollectionRow) {
     coverImageUrl: c.coverImageUrl ?? firstImage,
     visibility: c.visibility,
     pinColor: c.pinColor,
+    pinIcon: c.pinIcon ?? null,
+    isListed: c.isListed ?? true,
     placeCount: placeIds.length,
     isMine: c.ownerId === ME_ID,
     price: c.price ?? null,
