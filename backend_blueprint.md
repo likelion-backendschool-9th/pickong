@@ -367,6 +367,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 사진 한 장은 게시물 하나에만 연결함. 같은 파일을 두 게시물이 쓰면 한쪽을 지울 때 다른 쪽 사진이 깨지기 때문. V25가 `feed_photos.media_file_id`에 `media_files` FK(`RESTRICT`)와 UNIQUE를 걸어 동시 요청도 DB가 막음
   - V25는 제약을 걸기 전에 예전 코드(검사 없음)로 들어갈 수 있었던 연결을 정리함: 없는 사진 → 게시물 작성자와 사진 주인이 다른 연결 → 확인 전 · 실패 사진 → 남은 중복은 먼저 연결한 것만. 중복 정리를 맨 뒤에 둬야 잘못된 '먼저 연결' 때문에 정상 연결이 지워지지 않음. 연결 행만 지우고 사진 기록은 남김 (`FeedPhotosMediaFkMigrationTest`)
   - 잠금은 게시물 저장까지 유지해야 해서 `ensureAttachable`은 부르는 쪽 트랜잭션이 필수(`MANDATORY`)
+- 게시물 항목(#308): 게시물은 **사진 · 텍스트 항목을 순서대로 나열**하고, 장소는 항목마다 붙이는 속성임(장소로 항목을 묶지 않음)
+  - 요청 `items[{type: PHOTO|NOTE, mediaFileId, placeId, caption, text}]` + `splitContent`. 예전 `photos` · `mediaFileIds`도 사진 항목으로 받고, 셋을 함께 보내면 400
+  - 사진(`feed_photos`): 사진 1장 + 장소 0~1개 + 한마디 `caption`(V49). 텍스트(`feed_notes`, V49): 사진 자리에 보이는 글(필수) + 장소 0~1개
+  - 순서: 사진 · 텍스트가 `sort_order` 번호 하나를 나눠 씀(사진끼리 순서는 그대로라 사진만 읽는 조회는 바뀌지 않음). `feed_places`는 사진 · 텍스트 장소를 처음 나온 순서대로 중복 없이
+  - 규칙(`Feed.replaceItems`): 사진 10장 · 텍스트 10개 따로 셈(400 `FEED_PHOTO_LIMIT_EXCEEDED` · `FEED_NOTE_LIMIT_EXCEEDED`), 텍스트 글 필수(400 `FEED_NOTE_CONTENT_REQUIRED`), 한마디 · 텍스트 500자(400 `FEED_ITEM_TEXT_TOO_LONG`)
+  - 본문 나누기 끔: 게시물 본문 필수(400 `INVALID_INPUT`), 한마디는 400 `FEED_PHOTO_CAPTION_NOT_ALLOWED`. 켬: 게시물 본문 선택(비면 null), 한마디 선택. 다만 게시물 본문 · 한마디 · 텍스트 중 글이 하나도 없으면 400 `FEED_TEXT_REQUIRED`
+  - 응답: `items[{type, url, placeId, caption, text}]`(항목 순서), `splitContent`, `photos[].caption`(사진만 보는 화면용). 텍스트 장소는 사진별 장소와 같은 기준으로 볼 수 없으면 null
 - 파일 내용이 실제 이미지인지(디코딩), EXIF 제거, 픽셀 수 제한은 아직 서버에서 확인하지 않음. 프론트 재인코딩과 별개로 서버 측 이미지 처리에서 다룸
 - 설정: `STORAGE_ENDPOINT` · `STORAGE_REGION` · `STORAGE_ACCESS_KEY_ID` · `STORAGE_SECRET_ACCESS_KEY` · `STORAGE_PUBLIC_BASE_URL`, 버킷 이름 `STORAGE_PUBLIC_BUCKET` · `STORAGE_FEED_BUCKET` · `STORAGE_DM_BUCKET`(기본 `public-images` · `feed-images` · `dm-images`, `backend/.env.example`). 값이 없어도 앱은 시작하고 업로드 API만 503. 저장소 어댑터(`adapter/out/external/storage/S3StorageAdapter`)는 S3 호환 API만 써서 Supabase → AWS S3 이전은 설정값만 바꿈(주소에 경로가 있어도 됨: Supabase `/storage/v1/s3`). Supabase는 CORS를 모든 출처에 열어 둠
 - 공개 방식은 8.7 #5 참고

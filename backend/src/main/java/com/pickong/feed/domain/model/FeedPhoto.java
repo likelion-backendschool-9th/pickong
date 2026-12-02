@@ -17,12 +17,16 @@ public class FeedPhoto {
     private int sortOrder;
     /** 이 사진에 붙인 장소의 내부 id (places.id). 장소를 안 붙였으면 null (#214) */
     private Long placeId;
+    /** 한마디 (#308). 본문 나누기를 켰을 때만 있고, 비었으면 null */
+    private String caption;
 
-    static FeedPhoto create(Long mediaFileId, int sortOrder, Long placeId) {
+    /** sortOrder는 사진 · 텍스트를 합친 항목 순서 (#308) */
+    static FeedPhoto create(Long mediaFileId, int sortOrder, Long placeId, String caption) {
         return FeedPhoto.builder()
                 .mediaFileId(mediaFileId)
                 .sortOrder(sortOrder)
                 .placeId(placeId)
+                .caption(caption)
                 .build();
     }
 }
