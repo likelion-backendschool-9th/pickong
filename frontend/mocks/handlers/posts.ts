@@ -102,6 +102,9 @@ function postContent(body: any, existing?: PostRow) {
     // 장소 id 형식(백엔드는 UUID가 아니면 @Pattern 400)은 보지 않음: mock 장소 id(p-onyu 등)가 UUID가 아니라서. 없는 장소는 아래에서 404
     const items: ItemInput[] = Array.isArray(body?.items)
       ? body.items
+      : Array.isArray(body?.photos)
+      ? // 예전 형식 photos[{ mediaFileId, placeId }]도 사진 항목으로 (#214, 백엔드 FeedItemInputs와 같음, #330 리뷰)
+        body.photos.map((ph: { mediaFileId?: unknown; placeId?: string | null }) => ({ type: "PHOTO", mediaFileId: ph?.mediaFileId, placeId: ph?.placeId ?? null }))
       : (Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : []).map((id: unknown) => ({ type: "PHOTO", mediaFileId: id }));
     const split = body?.splitContent === true;
     const blank = (v: unknown) => !String(v ?? "").trim();

@@ -41,3 +41,15 @@ describe("게시물 수정 mock", () => {
     expect(status(() => update.handler(ctx({ content: "x", visibility: "PUBLIC" }, "no-such-post")))).toBe(404);
   });
 });
+
+describe("게시물 작성 mock 예전 형식 (#330 리뷰)", () => {
+  it("photos[{ mediaFileId, placeId }]도 사진 항목으로 바꿔 받음 (형식이 틀리면 백엔드처럼 400)", () => {
+    const create = postRoutes.find((r) => r.method === "POST" && r.path === "/api/v1/feeds")!;
+    const ctx: Ctx = { params: {}, query: new URLSearchParams(), body: { content: "본문", visibility: "PUBLIC", photos: [{ mediaFileId: "x", placeId: null }] }, headers: {}, cookies: {} };
+    // 사진 id가 숫자가 아니면 items로 보낸 것과 같은 확인(400)을 거침 = photos를 사진 항목으로 읽었다는 뜻
+    expect(() => create.handler(ctx)).toThrowError(HttpError);
+    const empty = create.handler({ ...ctx, body: { content: "본문", visibility: "PUBLIC", photos: [] } }) as { id: string; items: unknown[] };
+    expect(empty.items).toEqual([]);
+    db.posts = db.posts.filter((p) => p.id !== empty.id);
+  });
+});
