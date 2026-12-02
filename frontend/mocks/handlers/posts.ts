@@ -164,11 +164,19 @@ export const postRoutes: Route[] = [
       if (db.posts.some((p) => p.photos.some((ph) => urls.includes(ph.url)))) {
         throw new HttpError(409, "FEED_PHOTO_IN_USE", "이미 다른 게시물에 올린 사진이에요. 사진을 새로 올려 주세요.");
       }
+      // 항목을 보낸 순서대로 저장 (#324): 사진은 올린 순서의 주소 · 장소 · 한마디(나누기를 켰을 때만), 텍스트는 글 · 장소
+      let photoIndex = 0;
+      const rowItems = items.map((it) =>
+        it.type === "PHOTO"
+          ? { type: "PHOTO" as const, url: urls[photoIndex++], placeId: it.placeId ?? null, caption: split && !blank(it.caption) ? String(it.caption) : null }
+          : { type: "NOTE" as const, placeId: it.placeId ?? null, text: String(it.text).trim() },
+      );
       const post = {
         id: nextId("post"),
         authorId: ME_ID,
-        // 사진마다 장소 (#214 · #308). 한마디 · 텍스트는 mock에 아직 저장하지 않음 (피드 보여 주기 PR에서)
         photos: urls.map((url, i) => ({ url, placeId: photoItems[i]?.placeId ?? null })),
+        items: rowItems,
+        splitContent: split,
         content: String(body.content ?? ""),
         visibility: body.visibility ?? "PUBLIC",
         likeCount: 0,

@@ -11,6 +11,8 @@ interface CarouselProps {
   renderSlide: (index: number) => ReactNode;
   className?: string;
   label?: string;
+  /** 이전 · 다음 버튼: hover는 마우스를 올렸을 때만(피드 기본), always는 늘 보임(터치에서도 눌러 넘길 때) */
+  arrows?: "hover" | "always";
 }
 
 /** 드래그로 넘길 때 기준: 폭의 20% 이상 끌거나, 빠르게 튕기면 다음 사진 */
@@ -22,7 +24,8 @@ const FLICK_VELOCITY = 0.4; // px/ms
  * index는 부모가 가지고 있어서, 시트를 열고 닫아도 보고 있던 사진이 유지됩니다.
  * 터치는 브라우저 기본 스크롤 스냅으로 넘기고, 마우스는 끌어서(드래그) 넘길 수 있습니다.
  */
-export function Carousel({ count, index, onIndexChange, renderSlide, className, label = "사진" }: CarouselProps) {
+export function Carousel({ count, index, onIndexChange, renderSlide, className, label = "사진", arrows = "hover" }: CarouselProps) {
+  const arrowShow = arrows === "always" ? "flex" : "hidden group-hover:flex";
   const ref = useRef<HTMLDivElement>(null);
   const settling = useRef(false);
   const drag = useRef<{ x: number; left: number; time: number; from: number; moved: boolean } | null>(null);
@@ -143,7 +146,7 @@ export function Carousel({ count, index, onIndexChange, renderSlide, className, 
               type="button"
               aria-label="이전 사진"
               onClick={() => go(index - 1)}
-              className="absolute top-1/2 left-2 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-ink group-hover:flex"
+              className={cn("absolute top-1/2 left-2 size-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-ink", arrowShow)}
             >
               <ChevronLeft size={18} />
             </button>
@@ -153,7 +156,7 @@ export function Carousel({ count, index, onIndexChange, renderSlide, className, 
               type="button"
               aria-label="다음 사진"
               onClick={() => go(index + 1)}
-              className="absolute top-1/2 right-2 hidden size-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-ink group-hover:flex"
+              className={cn("absolute top-1/2 right-2 size-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-ink", arrowShow)}
             >
               <ChevronRight size={18} />
             </button>
