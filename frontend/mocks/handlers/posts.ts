@@ -1,4 +1,5 @@
-import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, userDto } from "../db.ts";
+import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, postPlaceIds, userDto } from "../db.ts";
+import { inBounds } from "../lib/placeMap.ts";
 import { HttpError, notFound, redirect, type Route } from "../router.ts";
 import { attachablePhotoUrls } from "./media.ts";
 
@@ -31,12 +32,21 @@ const feedPosts = (tab: string, region?: string | null) => {
   if (regions.length === 0) return posts;
 
   return posts.filter((p) =>
-    p.photos.some((ph) => {
-      if (!ph.placeId) return false;
-      const place = findPlace(ph.placeId);
+    postPlaceIds(p).some((placeId) => {
+      const place = findPlace(placeId);
       return place && regions.some((r) => place.region?.startsWith(r));
     }),
   );
+};
+
+/** 백엔드 BoundingBox.isTooLarge와 같은 한도: 가로 · 세로 중 긴 변이 16km를 넘으면 거절 */
+const MAX_BOUNDS_METERS = 16_000;
+const spanMeters = (south: number, north: number, west: number, east: number) => {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const midLat = toRad((south + north) / 2);
+  const height = toRad(north - south) * 6_371_000;
+  const width = toRad(east - west) * 6_371_000 * Math.cos(midLat);
+  return Math.max(height, width);
 };
 
 type MockComment = (typeof db.comments)[number];
@@ -98,14 +108,52 @@ export const postRoutes: Route[] = [
     handler: ({ query }) => {
       const byPlace = new Map<string, string[]>();
       for (const post of feedPosts(query.get("tab") ?? "following", query.get("region"))) {
-        for (const ph of post.photos) {
-          if (!ph.placeId) continue;
-          const list = byPlace.get(ph.placeId) ?? [];
-          if (!list.includes(post.id)) list.push(post.id);
-          byPlace.set(ph.placeId, list);
+        for (const placeId of postPlaceIds(post)) {
+          const list = byPlace.get(placeId) ?? [];
+          list.push(post.id);
+          byPlace.set(placeId, list);
         }
       }
       return [...byPlace.entries()].map(([placeId, postIds]) => ({
+        place: placeDto(findPlace(placeId)!),
+        postIds,
+        postCount: postIds.length,
+      }));
+    },
+  },
+  {
+    /**
+     * 지도 범위 게시물 장소 (#300, 내 지도의 ‘게시물 장소’ 층). 피드 탭과 달리 내가 볼 수 있는 모든 게시물의 장소입니다.
+     * 백엔드처럼 bbox 필수(형식이 틀리면 400 INVALID_INPUT), 한 변 16km를 넘으면 400 BOUNDS_TOO_LARGE. postIds는 최신순
+     */
+    method: "GET",
+    path: "/api/v1/feeds/places/in-bounds",
+    delay: 200,
+    handler: ({ query }) => {
+      const [west, south, east, north] = (query.get("bbox") ?? "").split(",").map(Number);
+      const valid = [west, south, east, north].every(Number.isFinite) && west <= east && south <= north &&
+        west >= -180 && east <= 180 && south >= -90 && north <= 90;
+      if (!valid) throw new HttpError(400, "INVALID_INPUT", "지도 범위를 확인해 주세요.");
+      if (spanMeters(south, north, west, east) > MAX_BOUNDS_METERS) {
+        throw new HttpError(400, "BOUNDS_TOO_LARGE", "지도를 조금 더 확대해 주세요.");
+      }
+      const bounds = { west, south, east, north };
+      const category = query.get("category");
+      const byPlace = new Map<string, string[]>();
+      const readable = db.posts
+        .filter((p) => canView(p.authorId, p.visibility))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      for (const post of readable) {
+        // 사진 · 텍스트 항목의 장소 모두 (백엔드처럼 feed_places 기준)
+        for (const placeId of postPlaceIds(post)) {
+          const place = findPlace(placeId);
+          if (!place || !inBounds(place, bounds) || (category && place.category !== category)) continue;
+          const list = byPlace.get(place.id) ?? [];
+          list.push(post.id);
+          byPlace.set(place.id, list);
+        }
+      }
+      return [...byPlace.entries()].slice(0, 500).map(([placeId, postIds]) => ({
         place: placeDto(findPlace(placeId)!),
         postIds,
         postCount: postIds.length,
@@ -118,7 +166,7 @@ export const postRoutes: Route[] = [
     method: "GET",
     path: "/api/v1/feeds/:id/cover",
     handler: ({ params }) => {
-      const url = postOr404(params.id).photos[0]?.url;
+      const url = postDto(postOr404(params.id)).photos[0]?.url;
       return url ? redirect(url) : notFound("사진");
     },
   },
@@ -127,27 +175,65 @@ export const postRoutes: Route[] = [
     path: "/api/v1/feeds",
     delay: 600,
     handler: ({ body }) => {
-      // 백엔드 CreateFeedRequest와 같음: 업로드 · 확인을 마친 사진 id(mediaFileIds, 최대 10장)
-      // 확인 순서도 백엔드와 같음: 개수 · null(400) → 중복(400) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
-      // 본문은 백엔드처럼 필수 (@NotBlank → 400 INVALID_INPUT)
-      if (!String(body?.content ?? "").trim()) throw new HttpError(400, "INVALID_INPUT", "내용은 필수입니다.");
-      const ids: unknown[] = Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : [];
-      if (ids.length > 10 || ids.some((id) => typeof id !== "number")) {
+      // 백엔드 CreateFeedRequest와 같음 (#308): items[{ type: PHOTO|NOTE, mediaFileId, placeId, caption, text }] + splitContent
+      // 예전 mediaFileIds(장소 없음)도 받음. 확인 순서: 본문(400) → 개수 · 텍스트 글 · 한마디(400) → 중복(400) → 장소(404) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
+      type ItemInput = { type?: string; mediaFileId?: unknown; placeId?: string | null; caption?: string | null; text?: string | null };
+      // 백엔드처럼 입력 형식은 하나만 (items · photos · mediaFileIds를 함께 보내면 400), 예전 mediaFileIds는 10장까지(@Size, 400 INVALID_INPUT)
+      if ([body?.items, body?.photos, body?.mediaFileIds].filter((v) => v != null).length > 1) {
+        throw new HttpError(400, "INVALID_INPUT", "items · photos · mediaFileIds는 함께 보낼 수 없어요.");
+      }
+      if (Array.isArray(body?.mediaFileIds) && body.mediaFileIds.length > 10) {
         throw new HttpError(400, "INVALID_INPUT", "사진은 10장까지 올릴 수 있어요.");
       }
+      // 장소 id 형식(백엔드는 UUID가 아니면 @Pattern 400)은 보지 않음: mock 장소 id(p-onyu 등)가 UUID가 아니라서. 없는 장소는 아래에서 404
+      const items: ItemInput[] = Array.isArray(body?.items)
+        ? body.items
+        : (Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : []).map((id: unknown) => ({ type: "PHOTO", mediaFileId: id }));
+      const split = body?.splitContent === true;
+      const blank = (v: unknown) => !String(v ?? "").trim();
+      if (!split && blank(body?.content)) throw new HttpError(400, "INVALID_INPUT", "내용은 필수입니다.");
+      const photoItems = items.filter((it) => it.type === "PHOTO");
+      const noteItems = items.filter((it) => it.type === "NOTE");
+      if (photoItems.length > 10) throw new HttpError(400, "FEED_PHOTO_LIMIT_EXCEEDED", "사진은 10장까지 올릴 수 있어요.");
+      if (noteItems.length > 10) throw new HttpError(400, "FEED_NOTE_LIMIT_EXCEEDED", "텍스트는 10개까지 넣을 수 있어요.");
+      if (noteItems.some((it) => blank(it.text))) throw new HttpError(400, "FEED_NOTE_CONTENT_REQUIRED", "텍스트 내용을 써 주세요.");
+      if (!split && photoItems.some((it) => !blank(it.caption))) {
+        throw new HttpError(400, "FEED_PHOTO_CAPTION_NOT_ALLOWED", "사진마다 한마디 쓰기를 켜야 한마디를 쓸 수 있어요.");
+      }
+      // 한마디 · 텍스트 500자 (백엔드 Feed.MAX_ITEM_TEXT, 코드 포인트 기준)
+      if (items.some((it) => [...String((it.type === "NOTE" ? it.text : it.caption) ?? "")].length > 500)) {
+        throw new HttpError(400, "FEED_ITEM_TEXT_TOO_LONG", "한마디와 텍스트는 500자까지 쓸 수 있어요.");
+      }
+      if (blank(body?.content) && items.every((it) => blank(it.type === "NOTE" ? it.text : it.caption))) {
+        throw new HttpError(400, "FEED_TEXT_REQUIRED", "본문이나 한마디, 텍스트 중 하나는 써 주세요.");
+      }
+      const ids = photoItems.map((it) => it.mediaFileId);
+      if (ids.some((id) => typeof id !== "number")) throw new HttpError(400, "INVALID_INPUT", "사진 id가 올바르지 않아요.");
       const mediaFileIds = ids as number[];
       if (new Set(mediaFileIds).size !== mediaFileIds.length) {
         throw new HttpError(400, "FEED_PHOTO_DUPLICATED", "같은 사진을 두 번 올릴 수 없어요.");
+      }
+      // 장소: 없는 장소면 백엔드처럼 404 (사진 · 텍스트 모두)
+      for (const it of items) {
+        if (it.placeId && !findPlace(it.placeId)) throw new HttpError(404, "PLACE_NOT_FOUND", "장소를 찾을 수 없습니다");
       }
       const urls = attachablePhotoUrls(ME_ID, mediaFileIds);
       if (db.posts.some((p) => p.photos.some((ph) => urls.includes(ph.url)))) {
         throw new HttpError(409, "FEED_PHOTO_IN_USE", "이미 다른 게시물에 올린 사진이에요. 사진을 새로 올려 주세요.");
       }
+      // 항목을 보낸 순서대로 저장 (#324): 사진은 올린 순서의 주소 · 장소 · 한마디(나누기를 켰을 때만), 텍스트는 글 · 장소
+      let photoIndex = 0;
+      const rowItems = items.map((it) =>
+        it.type === "PHOTO"
+          ? { type: "PHOTO" as const, url: urls[photoIndex++], placeId: it.placeId ?? null, caption: split && !blank(it.caption) ? String(it.caption) : null }
+          : { type: "NOTE" as const, placeId: it.placeId ?? null, text: String(it.text).trim() },
+      );
       const post = {
         id: nextId("post"),
         authorId: ME_ID,
-        // 사진별 장소는 백엔드가 아직 받지 않아 비워 둠 (#214)
-        photos: urls.map((url) => ({ url, placeId: null })),
+        photos: urls.map((url, i) => ({ url, placeId: photoItems[i]?.placeId ?? null })),
+        items: rowItems,
+        splitContent: split,
         content: String(body.content ?? ""),
         visibility: body.visibility ?? "PUBLIC",
         likeCount: 0,

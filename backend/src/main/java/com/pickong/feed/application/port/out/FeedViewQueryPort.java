@@ -2,6 +2,7 @@ package com.pickong.feed.application.port.out;
 
 import com.pickong.feed.application.dto.FeedAuthor;
 import com.pickong.feed.application.dto.FeedPhotoRef;
+import com.pickong.feed.application.dto.FeedViewNote;
 import com.pickong.feed.application.dto.FeedViewPlace;
 import java.util.Collection;
 import java.util.List;
@@ -20,6 +21,8 @@ public interface FeedViewQueryPort {
     // 게시물 id → 업로드가 끝난 사진 (sort_order 순서) + 사진별 장소 공개 id (보는 사람이 볼 수 있는 장소만, 아니면 null)
     // 주소 대신 storage key를 돌려줌. 서비스가 서명 주소로 바꿈 (#231)
     Map<Long, List<FeedPhotoRef>> findPhotos(Collection<Long> feedIds, Long viewerId);
+    // 게시물 id → 텍스트 (sort_order 순서) + 장소 공개 id (사진별 장소와 같은 기준, #308)
+    Map<Long, List<FeedViewNote>> findNotes(Collection<Long> feedIds, Long viewerId);
 
     // 게시물 id → 연결된 장소 (삭제되지 않았고, 공개이거나 보는 사람 소유인 장소만)
     Map<Long, List<FeedViewPlace>> findPlaces(Collection<Long> feedIds, Long viewerId);

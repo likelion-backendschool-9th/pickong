@@ -76,6 +76,14 @@ export type VisitStatus = "WANT_TO_GO" | "VISITED";
 
 export type SavedPlaceSourceType = "POST" | "COLLECTION" | "LINK_IMPORT" | "SEARCH" | "CUSTOM";
 
+/** 저장한 장소에 내가 올린 사진 (#292). 장소 기본 사진(place.imageUrl)과 별개입니다. */
+export interface SavedPlacePhoto {
+  id: string;
+  /** 서명된 주소라 몇십 분 뒤 만료됩니다. 저장해 두지 말고 저장 장소 응답에서 새로 받습니다. */
+  url: string;
+  createdAt: string;
+}
+
 export interface SavedPlace {
   id: string;
   place: Place;
@@ -84,6 +92,8 @@ export interface SavedPlace {
   memo: string;
   savedAt: string;
   source: { type: SavedPlaceSourceType; refId: string | null; label: string };
+  /** 내가 올린 사진. 없으면 null. 지금은 장소당 1장입니다 (여러 장으로 늘리면 목록으로 바꿈) */
+  photo: SavedPlacePhoto | null;
 }
 
 export interface PlaceDetail {

@@ -102,7 +102,7 @@ class FeedPhotoPlaceIntegrationTest {
     }
 
     @Test
-    @DisplayName("내 비공개 장소는 공개 글에 붙일 수 있고, 다른 사람에게는 그 장소가 안 보임 (placeId null)")
+    @DisplayName("내 비공개 장소(내 장소)를 공개 글에 붙이면 게시물 공개 범위를 따라 다른 사람에게도 그 장소가 보임 (#312)")
     void ownPrivatePlace() throws Exception {
         long mine = insertPlace("PRIVATE", me, false);
 
@@ -114,8 +114,8 @@ class FeedPhotoPlaceIntegrationTest {
         String mySight = body(as(me, get("/api/v1/feeds/" + feed)));
         String otherSight = body(as(other, get("/api/v1/feeds/" + feed)));
         assertThat(JsonPath.<List<String>>read(mySight, "$.photos[*].placeId")).containsExactly(publicIdOf(mine));
-        assertThat(JsonPath.<List<String>>read(otherSight, "$.photos[*].placeId")).containsExactly((String) null);
-        assertThat(JsonPath.<List<Object>>read(otherSight, "$.places")).isEmpty();
+        assertThat(JsonPath.<List<String>>read(otherSight, "$.photos[*].placeId")).containsExactly(publicIdOf(mine));
+        assertThat(JsonPath.<List<String>>read(otherSight, "$.places[*].id")).containsExactly(publicIdOf(mine));
     }
 
     @Test

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Info, Link2, LocateFixed, MapPinPlus, Settings } from "lucide-react";
+import { ChevronDown, ChevronUp, Images, Info, Link2, LocateFixed, MapPinPlus, Settings } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
@@ -10,6 +10,7 @@ import {
   formatHours,
   isPublicMapPlace,
   isStackedCluster,
+  placeWithDisplayPhoto,
   savedPinSwatch,
   usePlacesInBounds,
   usePinColors,
@@ -20,6 +21,7 @@ import {
   type PlaceCluster,
   type SavedPlace,
 } from "@/entities/place";
+import { useFeedPlacesInBounds } from "@/entities/post";
 import { PlaceSaveToggle, SavePlaceButton } from "@/features/save-place";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
@@ -45,11 +47,14 @@ import {
 } from "../../../_lib/mapSession";
 import { findBuilding, markerToHighlight, toBuildingMarker } from "../_lib/buildingMarker";
 import { buildingOf, COMPLEX_BUILDING_LABEL, groupComplexBuildings, type ComplexBuilding } from "../_lib/complexBuildings";
+import { layerLoadErrorMessage, mapLayers, type MapScope } from "../_lib/mapScope";
 import { nearbyToShow, systemPlaceView, type PickedPlace } from "../_lib/nearbyToShow";
 import { ComplexBuildingSheet } from "./ComplexBuildingSheet";
 import { PinColorSheet } from "./PinColorSheet";
 
 const POI = "poi:";
+/** 게시물 장소 핀 (#300): 사진 아이콘 원. 내 장소(번호 핀) · SYSTEM 장소(카테고리 색)와 구분합니다 */
+const FEED_PLACE_PIN = { colorToken: "--color-ink-sub", icon: Images } as const;
 
 /** 범례에 색 점으로 보여 줄 카테고리 (지금 데이터가 가장 많은 순) */
 const LEGEND_CATEGORIES: PlaceCategory[] = ["RESTAURANT", "CAFE", "SHOP"];
@@ -57,9 +62,11 @@ const LEGEND_CATEGORIES: PlaceCategory[] = ["RESTAURANT", "CAFE", "SHOP"];
 type FocusRequest = { key: string; position: LatLng; keepZoom?: boolean; bounds?: LatLngBounds } | null;
 
 /**
- * 내 지도 (지도 우선형): 주변 장소는 작은 점(많으면 숫자 원으로 묶음), 내가 저장한 곳은 초록 핀.
- * 출처가 SYSTEM인 장소는 묶지 않고, 기본 줌(15) 이상일 때만 점으로 보여 줍니다.
- * ‘저장한 곳만 보기’를 켜면 주변 장소를 조회하지 않고 저장한 곳만 그립니다.
+ * 내 지도 (지도 우선형). 그리는 핀은 지도 표시 범위(#300)를 따릅니다.
+ * - 내 장소(찜콩한 장소): 늘 번호 핀 (방문 상태별 색)
+ * - 게시물 장소(내가 볼 수 있는 게시물에 올라간 장소): MINE_AND_FEED · ALL에서 사진 아이콘 원
+ * - SYSTEM 장소: ALL에서만, 줌 규칙(12 이상, 12~16 묶음)에 따라 카테고리 색 원
+ * 내 장소와 겹치는 게시물 · SYSTEM 장소는 내 장소 핀으로만 그립니다.
  * 세션 최초 진입 때만 GPS로 중심을 잡고, 이후 재진입은 마지막 카메라(중심·줌)를 복원합니다.
  * 장소를 누르면 지도가 그 핀으로 옮겨지고(카드에 가리지 않게), 아래에 작은 요약 카드가 뜹니다.
  */
@@ -68,7 +75,8 @@ export function MyMapView({
   savedPlaceIds,
   category,
   focus,
-  savedOnly,
+  scope,
+  settingsReady,
 }: {
   /** 필터를 거친 저장 장소 */
   saved: SavedPlace[];
@@ -78,8 +86,10 @@ export function MyMapView({
   category: PlaceCategory | "ALL";
   /** 검색에서 고른 장소: 그곳으로 이동하고 선택 */
   focus: Place | null;
-  /** ‘저장한 곳만 보기’: 주변 장소 · 묶음을 숨기고 조회도 하지 않음 */
-  savedOnly: boolean;
+  /** 지도 표시 범위 (#300). 내 장소만이면 게시물 · SYSTEM 장소를 조회하지 않음 */
+  scope: MapScope;
+  /** 저장한 표시 범위를 받았는지. 받기 전에는 게시물 · SYSTEM 장소를 조회하지 않음 */
+  settingsReady: boolean;
 }) {
   const toast = useToast();
   const [bounds, setBounds] = useState<LatLngBounds | null>(null);
@@ -115,22 +125,25 @@ export function MyMapView({
   const [gpsBootError, setGpsBootError] = useState<string | null>(null);
   const [gpsBootRetrying, setGpsBootRetrying] = useState(false);
 
-  // 저장한 곳만 볼 때는 범위를 넘기지 않아 주변 장소를 조회하지 않습니다.
-  // SYSTEM이 아닌 장소는 묶어서, SYSTEM 장소는 충분히 확대했을 때만 묶지 않고 따로 조회합니다.
+  // 표시 범위에 없는 층은 범위를 넘기지 않아 조회하지 않습니다 (#300).
+  // 게시물 장소는 묶지 않고, SYSTEM 장소는 충분히 확대했을 때만 조회합니다.
   const zoom = bootCamera?.zoom ?? DEFAULT_MAP_ZOOM;
-  const nearbyBounds = savedOnly ? null : bounds;
-  const nearbyQuery = usePlacesInBounds(nearbyBounds, category, { system: false });
+  const layers = mapLayers(scope, settingsReady);
+  const feedQuery = useFeedPlacesInBounds(layers.feed ? bounds : null, category);
   // 줌별 SYSTEM 장소 모습: 11 이하 숨김 · 12~16 화면 격자 묶음 · 17 이상 전부 (#255)
-  const systemView = nearbyBounds ? systemPlaceView(zoom) : "hidden";
+  const systemView = layers.system && bounds ? systemPlaceView(zoom) : "hidden";
   const systemEnabled = systemView !== "hidden";
-  const systemQuery = usePlacesInBounds(systemEnabled ? nearbyBounds : null, category, {
+  const systemQuery = usePlacesInBounds(systemEnabled ? bounds : null, category, {
     system: true,
     cluster: systemView === "cluster",
   });
-  const nearbyInBounds = nearbyQuery.data;
+  // 조회 실패: 실패한 층은 빈 목록으로 그리고(내 장소 핀은 그대로) 지도 위에 안내 + 다시 시도
+  const layerError = layerLoadErrorMessage({ feed: feedQuery.isError, system: systemQuery.isError });
+  const feedPlaces = feedQuery.data;
+  const feedInBounds = useMemo(() => ({ places: feedPlaces.map((fp) => fp.place), clusters: [] }), [feedPlaces]);
   const systemInBounds = systemQuery.data;
   /** 장소를 가져온 쿼리의 조회 결과 버전 */
-  const versionOf = (system: boolean) => (system ? systemQuery.dataUpdatedAt : nearbyQuery.dataUpdatedAt);
+  const versionOf = (system: boolean) => (system ? systemQuery.dataUpdatedAt : feedQuery.dataUpdatedAt);
   /**
    * 고른 장소를 계속 그릴지. 공개 지도 장소는 그 장소를 가져온 쿼리가 다시 불러오면 버립니다(새 목록에 있으면 거기서 그려짐).
    * 축소해 SYSTEM 쿼리가 꺼진 동안에는 비교할 새 목록이 없으므로 고른 SYSTEM 장소를 그대로 둡니다.
@@ -218,15 +231,15 @@ export function MyMapView({
 
   const nearby = useMemo(
     () =>
-      nearbyToShow(nearbyInBounds, systemInBounds.places, {
-        savedOnly,
+      nearbyToShow(feedInBounds, systemInBounds.places, {
+        mineOnly: scope === "MINE_ONLY",
         savedPlaceIds,
         category,
         picked: pickedPoi,
         focus,
         systemClusters: systemInBounds.clusters,
       }),
-    [nearbyInBounds, systemInBounds, savedOnly, savedPlaceIds, category, pickedPoi, focus],
+    [feedInBounds, systemInBounds, scope, savedPlaceIds, category, pickedPoi, focus],
   );
   const pois = nearby.places;
   // 주소와 좌표가 모두 같은 장소들은 복합 건물 하나로 그립니다 (확대해도 나뉘지 않으므로)
@@ -236,11 +249,11 @@ export function MyMapView({
   const markers = useMemo<MapMarker[]>(
     () => [
       ...nearby.clusters.map(toClusterMarker),
-      // SYSTEM 장소는 카테고리 색 · 아이콘 원, 그 밖의 주변 장소는 작은 점
+      // SYSTEM 장소는 카테고리 색 · 아이콘 원, 게시물 장소는 사진 아이콘 원 (#300)
       ...complex.singles.map((p): MapMarker =>
         nearby.systemIds.has(p.id)
           ? { id: POI + p.id, position: p.location, title: p.name, tone: "place", appearance: categoryPin(p.category, pinColors.system) }
-          : { id: POI + p.id, position: p.location, title: p.name, tone: "poi" },
+          : { id: POI + p.id, position: p.location, title: p.name, tone: "place", appearance: FEED_PLACE_PIN },
       ),
       // 복합 건물: 둥근 사각형 + 건물 아이콘, 배지는 장소 수
       ...complex.buildings.map(toBuildingMarker),
@@ -412,11 +425,11 @@ export function MyMapView({
         userLocation={userLocation}
         caption={undefined}
       >
-        {!savedOnly && (nearbyQuery.isError || systemQuery.isError) && (
+        {layerError && (
           <div role="alert" className="absolute inset-x-12 top-3 z-10 flex items-center justify-between gap-2 rounded-card bg-bg px-3 py-2 text-[12px] text-ink-sub">
-            주변 장소를 불러오지 못했어요.
+            {layerError}
             <button type="button" className="font-medium text-primary-deep" onClick={() => {
-              if (nearbyQuery.isError) void nearbyQuery.refetch();
+              if (feedQuery.isError) void feedQuery.refetch();
               if (systemQuery.isError) void systemQuery.refetch();
             }}>다시 시도</button>
           </div>
@@ -451,7 +464,8 @@ export function MyMapView({
 
       {selectedSaved && (
         <PlaceCard
-          place={selectedSaved.place}
+          // 내가 올린 사진이 있으면 기본 사진 대신 보여 줍니다 (#301)
+          place={placeWithDisplayPhoto(selectedSaved)}
           expanded={expanded}
           onToggle={() => setExpanded((v) => !v)}
           action={<PlaceSaveToggle place={selectedSaved.place} savedId={selectedSaved.id} />}

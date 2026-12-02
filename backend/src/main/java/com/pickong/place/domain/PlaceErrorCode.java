@@ -23,6 +23,10 @@ public enum PlaceErrorCode implements ErrorCode {
     BOUNDS_TOO_LARGE(400, "지도를 조금 더 확대해 주세요."),
     REJECT_REASON_REQUIRED(400, "반려 사유를 입력해 주세요."),
     REJECT_REASON_TOO_LONG(400, "반려 사유는 200자까지 쓸 수 있어요."),
+    /** 내 장소 만들기(#312): 장소 이름이 너무 김 (CustomPlaceService.NAME_MAX) */
+    NAME_TOO_LONG(400, "장소 이름은 40자까지 쓸 수 있어요."),
+    /** 내 장소 만들기(#312): place_categories에 없는 카테고리 */
+    INVALID_CATEGORY(400, "카테고리를 다시 선택해 주세요."),
     /** 핀 색 설정의 키가 빠졌거나, 모르는 방문 상태 · 카테고리 · 색이 있음 */
     INVALID_PIN_COLORS(400, "핀 색 설정을 확인해 주세요.");
 

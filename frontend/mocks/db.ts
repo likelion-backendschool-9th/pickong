@@ -119,15 +119,35 @@ export function placeDto(p: PlaceRow) {
   };
 }
 
+/** 게시물 항목(사진 · 텍스트). items가 없는 예전 mock 게시물은 사진만 */
+const postItems = (p: PostRow) =>
+  p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
+
+/**
+ * 게시물에 올린 장소 id (항목 순서, 중복 없음). 백엔드 feed_places처럼 사진 · 텍스트 항목의 장소를 모두 셉니다.
+ * 게시물 응답 · 지역 필터 · 피드 지도 · 지도 범위 게시물 장소가 모두 이 기준을 씁니다
+ */
+export const postPlaceIds = (p: PostRow) =>
+  [...new Set(postItems(p).map((it) => it.placeId).filter((id): id is string => !!id))];
+
 export function postDto(p: PostRow) {
   const author = findUser(p.authorId)!;
-  const placeIds = [...new Set(p.photos.map((ph) => ph.placeId).filter((id): id is string => !!id))];
+  // 백엔드 FeedResponse와 같음 (#308 · #324): items는 사진 · 텍스트를 순서대로, 게시물 장소는 두 항목의 장소를 중복 없이
+  const items = postItems(p);
+  const placeIds = postPlaceIds(p);
   return {
     id: p.id,
     author: userDto(author),
-    photos: p.photos.map((ph) => ({ url: ph.url, placeId: ph.placeId })),
+    photos: items.flatMap((it) => (it.type === "PHOTO" ? [{ url: it.url, placeId: it.placeId, caption: it.caption }] : [])),
+    items: items.map((it) =>
+      it.type === "PHOTO"
+        ? { type: "PHOTO", url: it.url, placeId: it.placeId, caption: it.caption, text: null }
+        : { type: "NOTE", url: null, placeId: it.placeId, caption: null, text: it.text },
+    ),
     places: placeIds.map((id) => placeDto(findPlace(id)!)),
-    content: p.content,
+    // 본문을 비운 게시물(사진마다 한마디 쓰기)은 백엔드처럼 null
+    content: p.content.trim() ? p.content : null,
+    splitContent: p.splitContent ?? false,
     visibility: p.visibility,
     likeCount: p.likeCount,
     commentCount: db.comments.filter((c) => c.postId === p.id).length,
@@ -146,6 +166,8 @@ export function savedPlaceDto(s: SavedPlaceRow) {
     memo: s.memo,
     savedAt: s.savedAt,
     source: s.source,
+    // 백엔드는 서명된 주소, mock은 mock 저장소 주소
+    photo: s.photo ? { id: s.photo.id, url: s.photo.url, createdAt: s.photo.createdAt } : null,
   };
 }
 

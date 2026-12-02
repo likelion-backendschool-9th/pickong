@@ -1,10 +1,10 @@
 "use client";
 
-import { Camera, ChevronRight, Hash, MapPin, Pencil, Quote } from "lucide-react";
+import { ChevronRight, Hash, MapPin, Pencil, Quote } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useMyCollections } from "@/entities/collection";
-import { categoryLabel, usePlaceDetail } from "@/entities/place";
+import { categoryLabel, displayPhoto, usePlaceDetail } from "@/entities/place";
 import { PlaceSaveToggle, SavePlaceSheet } from "@/features/save-place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -14,7 +14,7 @@ import { ButtonLink } from "@/shared/ui/Button";
 import { Chip } from "@/shared/ui/controls";
 import { Badge, ErrorState, Photo, SectionTitle, Skeleton, Thumb } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
-import { usePlacePhotos, usePlaceTags } from "./_api/myRecordApi";
+import { usePlaceTags } from "./_api/myRecordApi";
 
 function displayedTime(minutes: number) {
   if (minutes === 1440) return "24:00";
@@ -32,6 +32,8 @@ export function PlaceDetailScreen({ id }: { id: string }) {
   if (isError) return <ErrorState message={errorMessage(error)} />;
 
   const { place, saved, discoveredFrom, visits } = data;
+  // 내가 올린 사진이 있으면 장소 기본 사진 대신 보여 줍니다 (#301)
+  const hero = displayPhoto({ photo: saved?.photo ?? null, place });
   const inCollections = saved?.collectionIds.map((cid) => collections.find((c) => c.id === cid)?.title).filter(Boolean) ?? [];
 
   return (
@@ -47,9 +49,9 @@ export function PlaceDetailScreen({ id }: { id: string }) {
           )
         }
       />
-      {place.imageUrl && (
+      {hero && (
         <div className="relative aspect-[16/10] w-full bg-fill">
-          <Photo src={place.imageUrl} alt={place.name} priority />
+          <Photo src={hero.url} alt={place.name} priority />
         </div>
       )}
       <div className="px-5 pt-4 pb-6">
@@ -134,18 +136,11 @@ export function PlaceDetailScreen({ id }: { id: string }) {
   );
 }
 
-/** 저장한 장소에 남긴 나만의 기록: 사진 · 태그 */
+/** 저장한 장소에 남긴 나만의 기록: 태그. 내 사진은 맨 위 사진으로 보여 주고, 올리기 · 바꾸기는 내 지도 선택 관리에서 합니다 (#301) */
 function MyRecord({ placeId }: { placeId: string }) {
-  const { data: photos = [] } = usePlacePhotos(placeId);
   const { data: tags = [] } = usePlaceTags(placeId);
   return (
     <div className="mt-4 divide-y divide-line rounded-card border border-line">
-      <Link href={routes.placePhotos(placeId)} className="flex items-center gap-3 px-4 py-3">
-        <Camera size={17} className="shrink-0 text-primary-deep" aria-hidden />
-        <span className="min-w-0 flex-1 text-[14px] font-bold">내 사진</span>
-        <span className="text-[13px] text-ink-sub">{photos.length ? `${photos.length}장` : "추가하기"}</span>
-        <ChevronRight size={16} className="text-ink-faint" />
-      </Link>
       <Link href={routes.placeTags(placeId)} className="flex items-center gap-3 px-4 py-3">
         <Hash size={17} className="shrink-0 text-primary-deep" aria-hidden />
         <span className="shrink-0 text-[14px] font-bold">내 태그</span>

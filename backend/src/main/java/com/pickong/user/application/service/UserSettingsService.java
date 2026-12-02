@@ -1,5 +1,6 @@
 package com.pickong.user.application.service;
 
+import com.pickong.user.application.dto.MapSettings;
 import com.pickong.user.application.dto.NotificationSettings;
 import com.pickong.user.application.port.in.UserSettingsUseCase;
 import com.pickong.user.application.port.out.UserSettingsPersistencePort;
@@ -29,6 +30,19 @@ public class UserSettingsService implements UserSettingsUseCase {
     @Transactional
     public NotificationSettings updateNotificationSettings(Long userId, NotificationSettings settings) {
         settingsPersistencePort.saveNotificationSettings(userId, settings, OffsetDateTime.now(clock));
+        return settings;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MapSettings getMapSettings(Long userId) {
+        return settingsPersistencePort.findMapSettings(userId).orElse(MapSettings.DEFAULT);
+    }
+
+    @Override
+    @Transactional
+    public MapSettings updateMapSettings(Long userId, MapSettings settings) {
+        settingsPersistencePort.saveMapSettings(userId, settings, OffsetDateTime.now(clock));
         return settings;
     }
 }
