@@ -29,7 +29,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.PathVariable;
 
+import com.pickong.common.domain.BoundingBox;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
 import com.pickong.common.security.AdminPrincipal;
@@ -133,6 +135,28 @@ public class FeedController {
             @RequestParam @NotNull String tab,
             @CurrentUser LoginUser user) {
         return feedUseCase.getFeedPlaces(tab, user.userId()).stream()
+                .map(FeedPlaceResponse::from)
+                .toList();
+    }
+
+    /**
+     * GET /api/v1/feeds/places/in-bounds?bbox=서,남,동,북&category= — 지도 범위 게시물 장소 (#300, 지도탭 표시 범위의 '게시물 장소').
+     * 내가 볼 수 있는 모든 게시물(내 글 + 차단 사이가 아닌 회원의 PUBLIC + 팔로우한 사람의 FOLLOWERS)에 올라간 장소 중 화면 범위 안의 것.
+     * 응답 모양은 피드 지도(GET /feeds/places)와 같음. 로그인 필수.
+     * bbox가 없거나 형식이 틀리면 400 INVALID_INPUT, 한 변이 16km를 넘으면 400 BOUNDS_TOO_LARGE
+     */
+    @GetMapping("/places/in-bounds")
+    public List<FeedPlaceResponse> getFeedPlacesInBounds(
+            @RequestParam(required = false) String bbox,
+            @RequestParam(required = false) String category,
+            @CurrentUser LoginUser user) {
+        BoundingBox box;
+        try {
+            box = BoundingBox.parse(bbox);
+        } catch (IllegalArgumentException invalid) {
+            throw new BusinessException(CommonErrorCode.INVALID_INPUT);
+        }
+        return feedUseCase.getFeedPlacesInBounds(user.userId(), box, category).stream()
                 .map(FeedPlaceResponse::from)
                 .toList();
     }

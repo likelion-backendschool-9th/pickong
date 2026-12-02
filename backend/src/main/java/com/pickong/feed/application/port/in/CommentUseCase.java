@@ -1,6 +1,7 @@
 package com.pickong.feed.application.port.in;
 
 import com.pickong.feed.application.dto.CommentPage;
+import com.pickong.feed.application.dto.CommentThread;
 import com.pickong.feed.application.dto.CommentSort;
 import com.pickong.feed.application.dto.CreateCommentCommand;
 import com.pickong.feed.application.dto.UpdateCommentCommand;
@@ -19,6 +20,11 @@ public interface CommentUseCase {
     CommentPage getReplies(Long feedId, Long commentId, Long cursor, int limit);
 
     CommentPage getReplies(Long feedId, Long commentId, Long cursor, int limit, Long viewerId, boolean admin);
+
+    /**
+     * 댓글 하나를 그 자리(답글이면 원래 댓글과 함께)로 읽습니다 (#319). 목록과 같은 기준으로 볼 수 없으면 404 COMMENT_NOT_FOUND.
+     */
+    CommentThread getThread(Long feedId, Long commentId, Long viewerId, boolean admin);
 
     Comment createComment(Long feedId, CreateCommentCommand command);
 

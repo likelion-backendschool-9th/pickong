@@ -36,7 +36,7 @@ public class SavedPlaceTargetLookupAdapter implements SavedPlaceTargetLookupPort
                AND f.deleted_at IS NULL
                AND f.hidden_at IS NULL
                AND %s
-            """.formatted(SourceVisibilitySql.readableBy("f", ":userId"));
+            """.formatted(SourceVisibilitySql.feedReadableBy("f", ":userId"));
 
     private static final String FEED_PLACE_IDS = "SELECT fp.place_id FROM feed_places fp WHERE fp.feed_id = :id";
 
@@ -50,7 +50,7 @@ public class SavedPlaceTargetLookupAdapter implements SavedPlaceTargetLookupPort
                AND %s
                AND %s
             """.formatted(SourceVisibilitySql.collectionUnlockedFor("c", ":userId"),
-                    SourceVisibilitySql.readableBy("c", ":userId"));
+                    SourceVisibilitySql.collectionReadableBy("c", ":userId"));
 
     private static final String COLLECTION_PLACE_IDS =
             "SELECT cp.place_id FROM collection_places cp WHERE cp.collection_id = :id";

@@ -171,8 +171,10 @@ export const userRoutes: Route[] = [
     path: "/api/v1/users/:username/collections",
     handler: ({ params }) => {
       const user = userOr404(params.username);
+      // 백엔드처럼 만든 시각 최신순
       return db.collections
         .filter((c) => c.ownerId === user.id && canView(c.ownerId, c.visibility))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map(collectionDto);
     },
   },

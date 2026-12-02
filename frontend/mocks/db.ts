@@ -4,8 +4,9 @@
  */
 import { collections, savedPlaces } from "./fixtures/collections.ts";
 import { conversations, messages } from "./fixtures/messages.ts";
+import { notifications } from "./fixtures/notifications.ts";
 import { places } from "./fixtures/places.ts";
-import { notifications, plans } from "./fixtures/plans.ts";
+import { plans } from "./fixtures/plans.ts";
 import { comments, posts } from "./fixtures/posts.ts";
 import { storePlaces } from "./fixtures/storePlaces.ts";
 import type {
@@ -16,6 +17,7 @@ import type {
   PostRow,
   SavedPlaceRow,
   UserRow,
+  PostItemRow,
 } from "./fixtures/types.ts";
 import { follows, ME_ID, users } from "./fixtures/users.ts";
 
@@ -118,18 +120,41 @@ export function placeDto(p: PlaceRow) {
   };
 }
 
+/** 게시물 항목(사진 · 텍스트). items가 없는 예전 mock 게시물은 사진만 */
+const postItems = (p: PostRow): PostItemRow[] =>
+  p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
+
+/**
+ * 게시물에 올린 장소 id (항목 순서, 중복 없음). 백엔드 feed_places처럼 사진 · 텍스트 항목의 장소를 모두 셉니다.
+ * 게시물 응답 · 지역 필터 · 피드 지도 · 지도 범위 게시물 장소가 모두 이 기준을 씁니다
+ */
+export const postPlaceIds = (p: PostRow) =>
+  [...new Set(postItems(p).map((it) => it.placeId).filter((id): id is string => !!id))];
+
 export function postDto(p: PostRow) {
   const author = findUser(p.authorId)!;
   // 백엔드 FeedResponse와 같음 (#308 · #324): items는 사진 · 텍스트를 순서대로, 게시물 장소는 두 항목의 장소를 중복 없이
-  const items = p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
-  const placeIds = [...new Set(items.map((it) => it.placeId).filter((id): id is string => !!id))];
+  const items = postItems(p);
+  const placeIds = postPlaceIds(p);
   return {
     id: p.id,
     author: userDto(author),
-    photos: items.flatMap((it) => (it.type === "PHOTO" ? [{ url: it.url, placeId: it.placeId, caption: it.caption }] : [])),
+    photos: items.flatMap((it) =>
+      it.type === "PHOTO"
+        ? [{ url: it.url, placeId: it.placeId, caption: it.caption, mediaFileId: p.authorId === ME_ID ? (it.mediaFileId ?? null) : null }]
+        : [],
+    ),
     items: items.map((it) =>
       it.type === "PHOTO"
-        ? { type: "PHOTO", url: it.url, placeId: it.placeId, caption: it.caption, text: null }
+        ? {
+            type: "PHOTO",
+            url: it.url,
+            placeId: it.placeId,
+            caption: it.caption,
+            text: null,
+            // 사진 id는 작성자 본인이 볼 때만 (백엔드 FeedViewService와 같음, #327). 예시 데이터는 id가 없어 null
+            mediaFileId: p.authorId === ME_ID ? (it.mediaFileId ?? null) : null,
+          }
         : { type: "NOTE", url: null, placeId: it.placeId, caption: null, text: it.text },
     ),
     places: placeIds.map((id) => placeDto(findPlace(id)!)),
@@ -180,7 +205,8 @@ export function collectionDto(c: CollectionRow) {
     id: c.id,
     owner: { id: owner.id, username: owner.username, nickname: owner.nickname, profileImageUrl: owner.profileImageUrl },
     title: c.title,
-    description: c.description,
+    // 백엔드는 빈 설명을 null로 저장 · 응답
+    description: c.description.trim() || null,
     coverImageUrl: c.coverImageUrl ?? firstImage,
     visibility: c.visibility,
     pinColor: c.pinColor,

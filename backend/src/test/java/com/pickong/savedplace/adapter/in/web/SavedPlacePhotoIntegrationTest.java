@@ -209,7 +209,7 @@ class SavedPlacePhotoIntegrationTest {
     // ── 삭제 (#293) ─────────────────────────────────────────
 
     @Test
-    @DisplayName("삭제: 204, 연결과 사진 기록이 모두 지워지고 같은 장소에 새 사진을 다시 올릴 수 있음")
+    @DisplayName("삭제: 204, 연결이 지워지고 같은 장소에 새 사진을 다시 올릴 수 있음 (기록 · 파일은 커밋 뒤, SavedPlacePhotoCommitIntegrationTest)")
     void removePhoto() throws Exception {
         long media = fx.media(me, MediaPurpose.SAVED_PLACE);
         String photoId = photoIdOf(add(me, mySaved, media));
@@ -218,7 +218,6 @@ class SavedPlacePhotoIntegrationTest {
         entityManager.flush();
 
         assertThat(fx.count("SELECT count(*) FROM saved_place_photos WHERE saved_place_id = ?", mySaved)).isZero();
-        assertThat(fx.count("SELECT count(*) FROM media_files WHERE id = ?", media)).isZero();
         add(me, mySaved, fx.media(me, MediaPurpose.SAVED_PLACE)).andExpect(status().isCreated());
     }
 
@@ -270,7 +269,7 @@ class SavedPlacePhotoIntegrationTest {
     // ── 바꾸기 ─────────────────────────────────────────────
 
     @Test
-    @DisplayName("바꾸기: 200, 같은 사진 id · 순서 0에 새 사진(서명 주소)으로 바뀌고 기존 사진 기록은 지워짐")
+    @DisplayName("바꾸기: 200, 같은 사진 id · 순서 0에 새 사진(서명 주소)으로 바뀜 (기존 사진 기록 · 파일은 커밋 뒤, SavedPlacePhotoCommitIntegrationTest)")
     void replacePhoto() throws Exception {
         long oldMedia = fx.media(me, MediaPurpose.SAVED_PLACE);
         String photoId = photoIdOf(add(me, mySaved, oldMedia));
@@ -286,7 +285,6 @@ class SavedPlacePhotoIntegrationTest {
         assertThat(fx.count("SELECT count(*) FROM saved_place_photos WHERE id = ? AND saved_place_id = ? AND media_id = ? AND position = 0",
                 Long.parseLong(photoId), mySaved, newMedia)).isOne();
         assertThat(fx.count("SELECT count(*) FROM saved_place_photos WHERE saved_place_id = ?", mySaved)).isOne();
-        assertThat(fx.count("SELECT count(*) FROM media_files WHERE id = ?", oldMedia)).isZero();
         mvc.perform(asMember(me, get("/api/v1/places/" + fx.placePublicId(place))))
                 .andExpect(jsonPath("$.saved.photo.url").value(containsString(fx.storageKey(newMedia))));
     }

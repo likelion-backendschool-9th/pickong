@@ -1,5 +1,7 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import type { Post, PostComment } from "../model";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
+import { isPlaceBoundsQueryAllowed, placeBoundsCacheKey, quantizePlaceBounds, type PlaceCategory } from "@/entities/place";
+import type { LatLngBounds } from "@/shared/lib/geo";
+import type { FeedPlace, Post, PostComment } from "../model";
 import {
   appendComment,
   changeReplyCount,
@@ -8,12 +10,15 @@ import {
   prependComment,
   type CommentPage,
 } from "../commentUtils";
+import { withoutPost } from "../postCache";
 import { postApi, type CommentSort, type FeedTab } from "./postApi";
 
 export const postKeys = {
   all: ["posts"] as const,
   feed: (tab: FeedTab, region?: string) => [...postKeys.all, "feed", tab, region ?? ""] as const,
   feedPlaces: (tab: FeedTab, region?: string) => [...postKeys.all, "feed-places", tab, region ?? ""] as const,
+  feedPlacesInBounds: (boundsKey: string, category: PlaceCategory | "ALL") =>
+    [...postKeys.all, "feed-places-in-bounds", boundsKey, category] as const,
   detail: (id: string) => [...postKeys.all, "detail", id] as const,
   byUser: (username: string) => [...postKeys.all, "user", username] as const,
   placesByUser: (username: string) => [...postKeys.all, "user-places", username] as const,
@@ -24,6 +29,12 @@ export const postKeys = {
   replies: (id: string, commentId: string) => [...postKeys.all, "comments", id, "replies", commentId] as const,
   /** 방금 쓴 답글 (#304 리뷰). 서버 답글 목록과 따로 두고 화면에서 맨 뒤에 붙임. 서버에서 불러오지 않는 캐시 */
   recentReplies: (id: string, commentId: string) => [...postKeys.replies(id, commentId), "recent"] as const,
+  /**
+   * 알림에서 바로 간 댓글 하나 (#319). 모양이 달라 comments(id) 밖에 두고, 댓글을 쓰거나 고치거나 지우면 다시 불러옴.
+   * commentId를 빼면 그 게시물의 것 모두
+   */
+  commentThread: (id: string, commentId?: string) =>
+    commentId ? ([...postKeys.all, "comment-thread", id, commentId] as const) : ([...postKeys.all, "comment-thread", id] as const),
 };
 
 /** 캐시 키가 답글 목록이면 그 부모 댓글 id, 최상위 댓글 목록이면 null */
@@ -41,6 +52,28 @@ export const useFeed = (tab: FeedTab, region?: string) =>
 /** 피드 지도의 장소: 피드 탭과 같은 기준의 게시물에 연결된 장소 */
 export const useFeedPlaces = (tab: FeedTab, region?: string) =>
   useQuery({ queryKey: postKeys.feedPlaces(tab, region), queryFn: () => postApi.feedPlaces(tab, region) });
+const NO_FEED_PLACES: FeedPlace[] = [];
+
+/**
+ * 지도 범위 게시물 장소 (#300). bounds가 null이거나 너무 넓으면 조회하지 않고 빈 목록입니다(장소 지도 조회와 같은 범위 · 캐시 규칙).
+ * 화면을 조금 움직여도 같은 캐시를 쓰도록 범위를 양자화합니다.
+ */
+export function useFeedPlacesInBounds(bounds: LatLngBounds | null, category: PlaceCategory | "ALL" = "ALL") {
+  const allowed = !!bounds && isPlaceBoundsQueryAllowed(bounds);
+  const quantized = allowed && bounds ? quantizePlaceBounds(bounds) : null;
+  const key = quantized ? placeBoundsCacheKey(quantized) : "none";
+  const result = useQuery({
+    queryKey: postKeys.feedPlacesInBounds(key, category),
+    queryFn: ({ signal }) => postApi.feedPlacesInBounds(quantized!, category === "ALL" ? null : category, signal),
+    enabled: !!quantized,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  // 광역 · 꺼진 구간에서는 이전 동네 핀을 그대로 두지 않습니다.
+  return { ...result, data: quantized ? (result.data ?? NO_FEED_PLACES) : NO_FEED_PLACES };
+}
+
 export const usePost = (id: string) => useQuery({ queryKey: postKeys.detail(id), queryFn: () => postApi.get(id) });
 /** 프로필 게시물 탭 · 방문 기록 (무한 스크롤). 캐시 모양이 useFeed와 같아 patchPostInCache가 좋아요 · 북마크를 그대로 반영함 */
 export const useUserPosts = (username: string) =>
@@ -71,6 +104,15 @@ export const useReplies = (id: string, commentId: string, enabled = true) =>
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled,
+  });
+
+/** 알림에서 바로 간 댓글 하나 (#319). 없거나 볼 수 없으면(404) 다시 시도하지 않음 */
+export const useCommentThread = (id: string, commentId: string | null, enabled = true) =>
+  useQuery({
+    queryKey: postKeys.commentThread(id, commentId ?? ""),
+    queryFn: () => postApi.commentThread(id, commentId!),
+    enabled: enabled && !!commentId,
+    retry: false,
   });
 
 /**
@@ -137,6 +179,30 @@ export function patchPostInCache(qc: QueryClient, id: string, patch: (post: Post
   });
 }
 
+/**
+ * 지운 게시물을 캐시에서 빼기 (#327): 피드 · 프로필 목록에서 빼고 단건 캐시는 지움(다시 불러오면 404라서)
+ * 장소 묶음(지도) 캐시는 게시물 id만 들고 있어 모양이 달라서 다시 불러오게 함
+ */
+export function removePostFromCache(qc: QueryClient, id: string) {
+  qc.setQueriesData({ queryKey: postKeys.all }, (data: unknown) => withoutPost(data, id));
+  qc.removeQueries({ queryKey: postKeys.detail(id) });
+  qc.removeQueries({ queryKey: postKeys.comments(id) });
+  qc.invalidateQueries({ queryKey: [...postKeys.all, "feed-places"] });
+  qc.invalidateQueries({ queryKey: [...postKeys.all, "user-places"] });
+}
+
+/** 게시물 수정 (#327): 성공하면 단건 캐시를 새 내용으로 바꾸고 목록은 다시 불러옴(순서 · 장소 · 미리보기 글이 바뀔 수 있어서) */
+export function useUpdatePost(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof postApi.update>[1]) => postApi.update(id, input),
+    onSuccess: (post) => {
+      qc.setQueryData(postKeys.detail(id), post);
+      qc.invalidateQueries({ queryKey: postKeys.all, predicate: (q) => q.queryKey[1] !== "detail" });
+    },
+  });
+}
+
 export function useCreatePost() {
   const qc = useQueryClient();
   return useMutation({
@@ -165,6 +231,7 @@ export function useAddComment(postId: string) {
         }));
       }
       patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: p.commentCount + 1 }));
+      qc.invalidateQueries({ queryKey: postKeys.commentThread(postId) });
     },
   });
 }
@@ -179,6 +246,7 @@ export function useUpdateComment(postId: string) {
       updateCommentCaches(qc, postId, (pages) =>
         mapComments(pages, (c) => (c.id === updated.id ? { ...updated, replyCount: c.replyCount } : c)),
       );
+      qc.invalidateQueries({ queryKey: postKeys.commentThread(postId) });
     },
   });
 }
@@ -197,6 +265,7 @@ export function useDeleteComment(postId: string) {
       // 백엔드는 대상 댓글 하나만 삭제해서 게시물 댓글 수는 항상 1 줄어듦
       patchPostInCache(qc, postId, (p) => ({ ...p, commentCount: Math.max(0, p.commentCount - 1) }));
       qc.invalidateQueries({ queryKey: postKeys.comments(postId) });
+      qc.invalidateQueries({ queryKey: postKeys.commentThread(postId) });
     },
   });
 }

@@ -1,7 +1,10 @@
+import type { PlaceCategory } from "@/entities/place";
 import { http } from "@/shared/api/http";
 import type { Visibility } from "@/shared/config/visibility";
-import type { CommentDto, CommentPageDto, FeedPageDto, FeedPlaceDto, PostDto } from "./dto";
+import type { LatLngBounds } from "@/shared/lib/geo";
+import type { CommentDto, CommentPageDto, CommentThreadDto, FeedPageDto, FeedPlaceDto, PostDto } from "./dto";
 import type { CommentPage } from "../commentUtils";
+import type { CommentThread } from "../model";
 import { toComment, toFeedPlace, toPost } from "./mapper";
 
 export type FeedTab = "following" | "recommended";
@@ -47,6 +50,17 @@ export const postApi = {
   },
   feedPlaces: async (tab: FeedTab, region?: string) =>
     (await http.get<FeedPlaceDto[]>("/feeds/places", { query: region ? { tab, region } : { tab } })).map(toFeedPlace),
+  /**
+   * 지도 범위 게시물 장소 (#300, 지도탭 표시 범위의 '게시물 장소'): 내가 볼 수 있는 모든 게시물에 올라간 장소 중 화면 범위 안의 것.
+   * 같은 장소는 한 번만, 그 장소가 올라간 게시물 id와 함께. 피드 지도(feedPlaces)와 같은 모양입니다.
+   */
+  feedPlacesInBounds: async (b: LatLngBounds, category: PlaceCategory | null, signal?: AbortSignal) =>
+    (
+      await http.get<FeedPlaceDto[]>("/feeds/places/in-bounds", {
+        query: { bbox: [b.west, b.south, b.east, b.north].join(","), ...(category && { category }) },
+        signal,
+      })
+    ).map(toFeedPlace),
   get: async (id: string) => toPost(await http.get<PostDto>(`/feeds/${id}`)),
   /** 프로필 게시물 탭 · 방문 기록 (커서 페이지, 무한 스크롤). 피드 목록과 같은 { items, nextCursor } 모양 */
   byUser: async (username: string, cursor?: string) => {
@@ -59,6 +73,10 @@ export const postApi = {
   placesByUser: async (username: string) =>
     (await http.get<FeedPlaceDto[]>(`/users/${username}/places`)).map(toFeedPlace),
   create: async (input: CreatePostInput) => toPost(await http.post<PostDto>("/feeds", input)),
+  /** 게시물 수정 (#327). 작성과 같은 본문을 통째로 다시 보냄. 원래 사진은 mediaFileId로(다시 올리지 않음). 남의 글 403, 없는 글 404 */
+  update: async (id: string, input: CreatePostInput) => toPost(await http.put<PostDto>(`/feeds/${id}`, input)),
+  /** 게시물 삭제 (#327). 본인 글만, 204(본문 없음). 남의 글 403, 볼 수 없거나 없는 글 404. 하드 삭제라 댓글 · 반응도 같이 지워짐 */
+  remove: async (id: string) => http.delete<void>(`/feeds/${id}`),
   // 좋아요·북마크: 백엔드가 201/204 반환 (응답 본문 없음). UI는 optimistic update로 처리
   like: async (id: string) => http.post<void>(`/feeds/${id}/likes`),
   unlike: async (id: string) => http.delete<void>(`/feeds/${id}/likes`),
@@ -78,6 +96,11 @@ export const postApi = {
       query: { limit: COMMENT_PAGE_SIZE, cursor },
     });
     return toCommentPage(page);
+  },
+  /** 댓글 하나 (#319). 답글이면 원래 댓글과 함께. 볼 수 없으면 404 COMMENT_NOT_FOUND */
+  commentThread: async (id: string, commentId: string): Promise<CommentThread> => {
+    const dto = await http.get<CommentThreadDto>(`/feeds/${id}/comments/${encodeURIComponent(commentId)}`);
+    return { comment: toComment(dto.comment), reply: dto.reply ? toComment(dto.reply) : null };
   },
   addComment: async (id: string, input: { content: string; parentId: string | null }) =>
     toComment(await http.post<CommentDto>(`/feeds/${id}/comments`, input)),

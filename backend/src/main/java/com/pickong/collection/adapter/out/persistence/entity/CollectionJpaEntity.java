@@ -1,5 +1,8 @@
 package com.pickong.collection.adapter.out.persistence.entity;
 
+import com.pickong.collection.domain.model.Collection;
+import com.pickong.collection.domain.vo.PinColor;
+import com.pickong.common.domain.Visibility;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -9,7 +12,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
- * collections 테이블 JPA 엔티티.
+ * collections 테이블 JPA 엔티티 (V52, ERD와 같은 컬럼).
  * 사용자가 만든 장소 컬렉션을 저장한다.
  */
 @Getter
@@ -25,32 +28,33 @@ public class CollectionJpaEntity {
     @Column(name = "public_id", nullable = false, unique = true, updatable = false)
     private UUID publicId;
 
-    @Column(name = "user_id", nullable = false)
-    private Long userId;
+    @Column(name = "owner_id", nullable = false, updatable = false)
+    private Long ownerId;
 
-    @Column(name = "title", nullable = false)
+    @Column(name = "title", nullable = false, length = 50)
     private String title;
 
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
     /** 공개 범위. 값 목록: PUBLIC, FOLLOWERS, PRIVATE */
-    @Column(name = "visibility", nullable = false, length = 20)
+    @Column(name = "visibility", nullable = false, length = 10)
     private String visibility;
 
     /** 탐색 화면에 노출 여부. */
     @Column(name = "is_listed", nullable = false)
     private boolean isListed;
 
-    @Column(name = "is_pinned", nullable = false)
-    private boolean isPinned;
+    /** 핀 색. PinColor VO. */
+    @Column(name = "pin_color", nullable = false, length = 10)
+    private String pinColor;
 
-    /** 핀 스타일. PinStyle VO. */
-    @Column(name = "pin_style")
-    private String pinStyle;
+    @Column(name = "pin_icon", length = 30)
+    private String pinIcon;
 
-    @Column(name = "cover_image_url")
-    private String coverImageUrl;
+    /** 표지 사진(media_files.id). 없으면 첫 장소 이미지. */
+    @Column(name = "cover_media_id")
+    private Long coverMediaId;
 
     /**
      * 가격. NULL = 무료. 500~50,000, 100원 단위.
@@ -74,4 +78,48 @@ public class CollectionJpaEntity {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    /** 새 컬렉션 저장용. 구성 장소는 collection_places에 따로 저장합니다. */
+    public static CollectionJpaEntity from(Collection collection) {
+        CollectionJpaEntity entity = new CollectionJpaEntity();
+        entity.id = collection.getId();
+        entity.publicId = collection.getPublicId();
+        entity.ownerId = collection.getOwnerId();
+        entity.title = collection.getTitle();
+        entity.description = collection.getDescription();
+        entity.visibility = collection.getVisibility().name();
+        entity.isListed = collection.isListed();
+        entity.pinColor = collection.getPinColor().name();
+        entity.pinIcon = collection.getPinIcon();
+        entity.coverMediaId = collection.getCoverMediaId();
+        entity.price = collection.getPrice();
+        entity.placeCount = collection.getPlaceCount();
+        entity.hiddenAt = collection.getHiddenAt();
+        entity.deletedAt = collection.getDeletedAt();
+        entity.createdAt = collection.getCreatedAt();
+        entity.updatedAt = collection.getUpdatedAt();
+        return entity;
+    }
+
+    /** 구성 장소 없이 컬렉션 값만 옮깁니다. */
+    public Collection toDomain() {
+        return Collection.builder()
+                .id(id)
+                .publicId(publicId)
+                .ownerId(ownerId)
+                .title(title)
+                .description(description)
+                .visibility(Visibility.valueOf(visibility))
+                .listed(isListed)
+                .pinColor(PinColor.valueOf(pinColor))
+                .pinIcon(pinIcon)
+                .coverMediaId(coverMediaId)
+                .price(price)
+                .placeCount(placeCount)
+                .hiddenAt(hiddenAt)
+                .deletedAt(deletedAt)
+                .createdAt(createdAt)
+                .updatedAt(updatedAt)
+                .build();
+    }
 }

@@ -22,7 +22,7 @@ class MediaDeleteServiceTest {
     private final MediaUploadServiceTest.FakeMediaPersistence persistence = new MediaUploadServiceTest.FakeMediaPersistence();
     private final MediaUploadServiceTest.FakeObjectStorage storage = new MediaUploadServiceTest.FakeObjectStorage();
     private final Set<Long> attached = new HashSet<>();
-    private final MediaDeleteService service = new MediaDeleteService(persistence, new MediaUsageQueryPort() {
+    private final MediaUsageQueryPort usage = new MediaUsageQueryPort() {
         @Override
         public boolean isAttachedToFeed(long mediaId) {
             return attached.contains(mediaId);
@@ -32,7 +32,10 @@ class MediaDeleteServiceTest {
         public boolean isAttachedToSavedPlace(long mediaId) {
             return attached.contains(mediaId);
         }
-    }, storage);
+    };
+    // 트랜잭션이 없으면 커밋 뒤 작업이 바로 돕니다
+    private final MediaDeleteService service = new MediaDeleteService(persistence, usage, storage,
+            new OrphanSavedPlacePhotoDeleter(persistence, usage, storage));
 
     private long media(long owner, MediaStatus status, MediaPurpose purpose) {
         return persistence.save(MediaFile.builder().userId(owner).status(status).purpose(purpose)
@@ -99,6 +102,17 @@ class MediaDeleteServiceTest {
 
         assertThat(persistence.findById(id)).isEmpty();
         assertThat(storage.deletedKeys).containsExactly(key);
+    }
+
+    @Test
+    @DisplayName("저장 장소 사진: 저장소 파일 삭제가 실패하면 기록을 남겨 정리 스케줄러(#307)가 다시 지울 수 있게 함 (오류는 밖으로 내지 않음)")
+    void savedPlacePhotoKeepsRecordWhenFileDeleteFails() {
+        long id = media(ME, MediaStatus.UPLOADED, MediaPurpose.SAVED_PLACE);
+        storage.failDelete = true;
+
+        service.deleteSavedPlacePhoto(ME, id);
+
+        assertThat(persistence.findById(id)).isPresent();
     }
 
     @Test

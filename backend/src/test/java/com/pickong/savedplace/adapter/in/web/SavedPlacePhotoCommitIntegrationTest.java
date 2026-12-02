@@ -15,8 +15,10 @@ import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.error.BusinessException;
 import com.pickong.media.application.port.in.MediaDeleteUseCase;
+import com.pickong.media.application.port.out.OrphanMediaQueryPort;
 import com.pickong.media.domain.MediaErrorCode;
 import com.pickong.media.domain.vo.MediaPurpose;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -41,7 +43,7 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * 저장 장소 사진에서 커밋이 필요한 동작 (#292 · #293). 테스트 트랜잭션 없이 실제로 커밋하고 끝나면 직접 지웁니다.
  * <ul>
- *   <li>사진 삭제 후 저장소 파일은 커밋된 뒤에 지움 (롤백되면 파일만 사라지는 일을 막음)</li>
+ *   <li>사진 삭제 · 바꾸기 후 저장소 파일 → 기록은 커밋된 뒤에 지움. 파일 삭제가 실패하면 기록이 남아 정리 스케줄러가 다시 지움</li>
  *   <li>사진 바꾸기는 한 트랜잭션: 중간에 실패하면 기존 사진이 그대로 남고, 성공하면 기존 파일을 커밋 뒤에 지움</li>
  *   <li>저장 장소 행 · 사진 행 잠금으로 동시 요청에도 1장 제한 · 사진 중복이 지켜짐</li>
  * </ul>
@@ -65,6 +67,10 @@ class SavedPlacePhotoCommitIntegrationTest {
     /** 바꾸기에서 연결을 바꾼 뒤 기존 사진 삭제가 실패하는 경우를 만듦. 다른 테스트에서는 실제 동작 그대로 */
     @MockitoSpyBean
     MediaDeleteUseCase mediaDelete;
+
+    /** 남은 기록이 정리 스케줄러가 고르는 대상인지 확인 */
+    @Autowired
+    OrphanMediaQueryPort cleanup;
 
     private SavedPlacePhotoFixtures fx;
     private final List<Long> users = new ArrayList<>();
@@ -101,7 +107,7 @@ class SavedPlacePhotoCommitIntegrationTest {
     }
 
     @Test
-    @DisplayName("삭제: 저장소 파일 삭제가 실패해도 204이고 연결 · 기록은 지워짐 (남은 파일은 정리 스케줄러 #307)")
+    @DisplayName("삭제: 저장소 파일 삭제가 실패해도 204, 연결은 지워지고 기록은 남아 정리 스케줄러(#307)가 다시 지움")
     void storageFailureDoesNotFailDelete() throws Exception {
         long saved = fx.savedPlace(me, place("파일 삭제 실패"));
         long media = fx.media(me, MediaPurpose.SAVED_PLACE);
@@ -111,7 +117,26 @@ class SavedPlacePhotoCommitIntegrationTest {
         assertThat(remove(saved, photoId).getStatus()).isEqualTo(204);
 
         assertThat(fx.count("SELECT count(*) FROM saved_place_photos WHERE saved_place_id = ?", saved)).isZero();
-        assertThat(fx.count("SELECT count(*) FROM media_files WHERE id = ?", media)).isZero();
+        assertThat(fx.count("SELECT count(*) FROM media_files WHERE id = ?", media)).isOne();
+        assertThat(cleanup.findOrphanSavedPlaceMediaIds(OffsetDateTime.now().plusDays(1), 0, 1000)).contains(media);
+    }
+
+    @Test
+    @DisplayName("바꾸기: 커밋 뒤 기존 파일 삭제가 실패해도 200, 기존 사진 기록이 남아 정리 스케줄러(#307) 대상이 됨 (#310 리뷰)")
+    void replaceKeepsOldRecordWhenFileDeleteFails() throws Exception {
+        long saved = fx.savedPlace(me, place("바꾸기 파일 실패"));
+        long oldMedia = fx.media(me, MediaPurpose.SAVED_PLACE);
+        String photoId = JsonPath.read(add(saved, oldMedia).getContentAsString(), "$.id");
+        long newMedia = fx.media(me, MediaPurpose.SAVED_PLACE);
+        storage.failDelete = true;
+
+        assertThat(replace(saved, photoId, newMedia).getStatus()).isEqualTo(200);
+
+        assertThat(fx.count("SELECT count(*) FROM saved_place_photos WHERE id = ? AND media_id = ?",
+                Long.parseLong(photoId), newMedia)).isOne();
+        assertThat(fx.count("SELECT count(*) FROM media_files WHERE id = ?", oldMedia)).isOne();
+        assertThat(cleanup.findOrphanSavedPlaceMediaIds(OffsetDateTime.now().plusDays(1), 0, 1000))
+                .contains(oldMedia).doesNotContain(newMedia);
     }
 
     @Test

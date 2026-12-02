@@ -21,7 +21,17 @@ export interface PostDto {
   /** 게시물 본문. 본문 나누기를 켜고 비워 두면 null (#308) */
   content: string | null;
   /** 사진 · 텍스트를 보여 줄 순서대로 (#308). 예전 응답 · mock에는 없을 수 있음 */
-  items?: { type: "PHOTO" | "NOTE"; url: string | null; placeId: string | null; caption: string | null; text: string | null }[];
+  items?: {
+    type: "PHOTO" | "NOTE";
+    url: string | null;
+    placeId: string | null;
+    caption: string | null;
+    text: string | null;
+    /** 작성자 본인이 볼 때만 값 (#327) */
+    mediaFileId?: number | null;
+  }[];
+  /** 사진마다 한마디 쓰기 (#308). 예전 응답 · mock에는 없을 수 있음 */
+  splitContent?: boolean;
   visibility: Visibility;
   likeCount: number;
   commentCount: number;
@@ -42,6 +52,12 @@ export interface CommentDto {
   /** 살아 있는 답글 수 (최상위 댓글만 의미 있음). 0보다 크면 답글 페이지를 불러옴 */
   replyCount?: number;
   createdAt: string;
+}
+
+/** 댓글 하나 (#319). 찾는 댓글이 답글이면 comment는 원래 댓글, reply는 그 답글 */
+export interface CommentThreadDto {
+  comment: CommentDto;
+  reply: CommentDto | null;
 }
 
 /** 댓글 · 답글 커서 페이지. 백엔드 CommentPageResponse: comments, nextCursor(Long), hasNext */

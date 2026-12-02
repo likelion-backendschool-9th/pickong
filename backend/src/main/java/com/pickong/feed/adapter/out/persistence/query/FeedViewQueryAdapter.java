@@ -36,7 +36,7 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
     // 게시물에 올린 장소는 게시물의 공개 범위를 따름(#312). 장소 자체는 비공개(내 장소)여도, 이 쿼리는 이미 볼 수 있다고 확인된
     // 게시물만 받으므로 장소의 visibility는 보지 않음. 게시물을 볼 수 없으면 게시물째로 안 보임
     private static final String PHOTOS_SQL = """
-            SELECT fp.feed_id, mf.storage_key, p.public_id::text AS place_public_id, fp.sort_order, fp.caption
+            SELECT fp.feed_id, mf.storage_key, p.public_id::text AS place_public_id, fp.sort_order, fp.caption, fp.media_file_id
             FROM feed_photos fp
             JOIN media_files mf ON mf.id = fp.media_file_id
             LEFT JOIN places p ON p.id = fp.place_id
@@ -120,7 +120,7 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
         jdbc.query(PHOTOS_SQL, params, rs -> {
             photos.computeIfAbsent(rs.getLong("feed_id"), id -> new ArrayList<>())
                     .add(new FeedPhotoRef(rs.getString("storage_key"), rs.getString("place_public_id"),
-                            rs.getInt("sort_order"), rs.getString("caption")));
+                            rs.getInt("sort_order"), rs.getString("caption"), rs.getLong("media_file_id")));
         });
         return photos;
     }

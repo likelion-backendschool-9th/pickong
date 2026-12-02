@@ -22,6 +22,9 @@ public interface CommentRepository {
 
     Comment findById(Long commentId);
 
+    // 댓글 하나 + 목록과 같은 기준의 답글 수 (excludedAuthorIds의 답글은 세지 않음). 없으면 COMMENT_NOT_FOUND
+    Comment findByIdWithReplyCount(Long commentId, Long viewerId, boolean admin, Collection<Long> excludedAuthorIds);
+
     Comment findByIdForUpdate(Long commentId);
 
     boolean updateHiddenAt(long commentId, OffsetDateTime previous, OffsetDateTime hiddenAt, OffsetDateTime now);

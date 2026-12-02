@@ -15,7 +15,7 @@ import {
   placeDto,
   savedPlaceDto,
 } from "../db.ts";
-import type { SavedPlaceRow } from "../fixtures/types.ts";
+import type { CollectionRow, SavedPlaceRow } from "../fixtures/types.ts";
 import { PLACE_CATEGORIES } from "../lib/placeCategories.ts";
 import { currentUserId } from "./auth.ts";
 import { canSubmitPlace } from "./placeSubmissions.ts";
@@ -73,6 +73,15 @@ const collectionOr404 = (id: string) => {
 const PREVIEW_COUNT = 2;
 const PRICE_MIN = 500;
 const PRICE_MAX = 50000;
+/** 백엔드 Collection.MAX_TITLE_LENGTH · MAX_DESCRIPTION_LENGTH와 같음 (글자 = 코드 포인트) */
+const COLLECTION_TITLE_MAX = 30;
+const COLLECTION_DESCRIPTION_MAX = 200;
+const VISIBILITIES: unknown[] = ["PUBLIC", "FOLLOWERS", "PRIVATE"];
+/** 백엔드 PinColor와 같은 값. 정하지 않으면 GREEN (ERD 기본값) */
+const PIN_COLORS: unknown[] = ["LIME", "GREEN", "BROWN"];
+
+/** 백엔드 컬렉션 목록과 같은 순서: 만든 시각 최신순 */
+const newestFirst = (rows: CollectionRow[]) => [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
 /**
  * 가격 검사: 크리에이터의 전체 공개 컬렉션만 유료로 설정할 수 있습니다.
@@ -383,29 +392,46 @@ export const placeRoutes: Route[] = [
 
   // ── 컬렉션 ──────────────────────────────────────────
   {
+    /** 내 컬렉션: 백엔드처럼 공개 범위와 관계없이 최신순 */
     method: "GET",
     path: "/api/v1/collections",
-    handler: () => db.collections.filter((c) => c.ownerId === ME_ID).map(collectionDto),
+    handler: () => newestFirst(db.collections.filter((c) => c.ownerId === ME_ID)).map(collectionDto),
   },
   {
+    /**
+     * 컬렉션 만들기: 백엔드 POST /collections와 같은 검증 · 오류 코드 · 기본값(ERD), 201.
+     * 다른 점 하나: 백엔드는 크리에이터 판매 자격 확인이 생기기 전까지 price를 400 PAID_COLLECTION_NOT_SUPPORTED로
+     * 거절하지만, mock은 유료 컬렉션 화면을 만들 수 있게 크리에이터 규칙(parsePrice)을 그대로 둡니다.
+     */
     method: "POST",
     path: "/api/v1/collections",
     handler: ({ body }) => {
       const title = String(body?.title ?? "").trim();
       if (!title) throw new HttpError(400, "NO_TITLE", "컬렉션 이름을 입력해 주세요.");
-      const row = {
+      if ([...title].length > COLLECTION_TITLE_MAX) {
+        throw new HttpError(400, "TITLE_TOO_LONG", "컬렉션 이름은 30자까지 쓸 수 있어요.");
+      }
+      const description = String(body.description ?? "").trim();
+      if ([...description].length > COLLECTION_DESCRIPTION_MAX) {
+        throw new HttpError(400, "DESCRIPTION_TOO_LONG", "설명은 200자까지 쓸 수 있어요.");
+      }
+      const visibility = body.visibility ?? "PRIVATE";
+      if (!VISIBILITIES.includes(visibility)) throw new HttpError(400, "INVALID_VISIBILITY", "공개 범위를 확인해 주세요.");
+      const pinColor = body.pinColor ?? "GREEN";
+      if (!PIN_COLORS.includes(pinColor)) throw new HttpError(400, "INVALID_PIN_COLOR", "핀 색을 확인해 주세요.");
+      const row: CollectionRow = {
         id: nextId("c"),
         ownerId: ME_ID,
         title,
-        description: String(body.description ?? ""),
+        description,
         coverImageUrl: null,
-        visibility: body.visibility ?? "PRIVATE",
-        pinColor: body.pinColor ?? "LIME",
+        visibility,
+        pinColor,
         createdAt: new Date().toISOString(),
-        price: parsePrice(body.price, body.visibility ?? "PRIVATE"),
+        price: parsePrice(body.price, visibility),
       };
       db.collections.push(row);
-      return collectionDto(row);
+      return new RawResponse(201, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(collectionDto(row)));
     },
   },
   {
