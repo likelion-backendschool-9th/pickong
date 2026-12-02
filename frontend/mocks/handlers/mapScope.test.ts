@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { canView, db, findPlace } from "../db.ts";
+import { canView, db, findPlace, postPlaceIds } from "../db.ts";
 import { createRouter } from "../router.ts";
 import { accountRoutes } from "./account.ts";
 import { postRoutes } from "./posts.ts";
@@ -58,13 +58,36 @@ describe("지도 표시 범위 mock", () => {
     expect(res.status).toBe(200);
     const found = res.json.find((fp: { place: { id: string } }) => fp.place.id === place.id);
     const expected = readable
-      .filter((p) => p.photos.some((ph) => ph.placeId === place.id))
+      .filter((p) => postPlaceIds(p).includes(place.id))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((p) => p.id);
     expect(found).toEqual({ place: expect.objectContaining({ id: place.id }), postIds: expected, postCount: expected.length });
     for (const fp of res.json as { place: { lat: number; lng: number } }[]) {
       expect(Math.abs(fp.place.lat - place.lat)).toBeLessThanOrEqual(0.01);
       expect(Math.abs(fp.place.lng - place.lng)).toBeLessThanOrEqual(0.01);
+    }
+  });
+
+  it("텍스트(NOTE) 항목에만 붙인 장소도 게시물 장소로 셈 (백엔드 feed_places처럼), 피드 지도도 같음", async () => {
+    const place = db.places.find((p) => p.visibility === "PUBLIC")!;
+    const created = await call("POST", "/api/v1/feeds", {
+      content: "텍스트만 있는 글",
+      visibility: "PUBLIC",
+      items: [{ type: "NOTE", placeId: place.id, text: "여기 좋아요" }],
+    });
+    expect(created.status).toBe(200);
+    const postId = created.json.id as string;
+    try {
+      const bbox = [place.lng - 0.001, place.lat - 0.001, place.lng + 0.001, place.lat + 0.001].join(",");
+      const inBounds = await call("GET", `/api/v1/feeds/places/in-bounds?bbox=${bbox}`);
+      const found = inBounds.json.find((fp: { place: { id: string } }) => fp.place.id === place.id);
+      expect(found?.postIds).toContain(postId);
+
+      const feedMap = await call("GET", "/api/v1/feeds/places?tab=following");
+      const onFeedMap = feedMap.json.find((fp: { place: { id: string } }) => fp.place.id === place.id);
+      expect(onFeedMap?.postIds).toContain(postId);
+    } finally {
+      db.posts = db.posts.filter((p) => p.id !== postId);
     }
   });
 

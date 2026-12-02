@@ -1,4 +1,4 @@
-import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, userDto } from "../db.ts";
+import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, postPlaceIds, userDto } from "../db.ts";
 import { inBounds } from "../lib/placeMap.ts";
 import { HttpError, notFound, type Route } from "../router.ts";
 import { attachablePhotoUrls } from "./media.ts";
@@ -32,9 +32,8 @@ const feedPosts = (tab: string, region?: string | null) => {
   if (regions.length === 0) return posts;
 
   return posts.filter((p) =>
-    p.photos.some((ph) => {
-      if (!ph.placeId) return false;
-      const place = findPlace(ph.placeId);
+    postPlaceIds(p).some((placeId) => {
+      const place = findPlace(placeId);
       return place && regions.some((r) => place.region?.startsWith(r));
     }),
   );
@@ -109,11 +108,10 @@ export const postRoutes: Route[] = [
     handler: ({ query }) => {
       const byPlace = new Map<string, string[]>();
       for (const post of feedPosts(query.get("tab") ?? "following", query.get("region"))) {
-        for (const ph of post.photos) {
-          if (!ph.placeId) continue;
-          const list = byPlace.get(ph.placeId) ?? [];
-          if (!list.includes(post.id)) list.push(post.id);
-          byPlace.set(ph.placeId, list);
+        for (const placeId of postPlaceIds(post)) {
+          const list = byPlace.get(placeId) ?? [];
+          list.push(post.id);
+          byPlace.set(placeId, list);
         }
       }
       return [...byPlace.entries()].map(([placeId, postIds]) => ({
@@ -146,11 +144,12 @@ export const postRoutes: Route[] = [
         .filter((p) => canView(p.authorId, p.visibility))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       for (const post of readable) {
-        for (const ph of post.photos) {
-          const place = ph.placeId ? findPlace(ph.placeId) : undefined;
+        // 사진 · 텍스트 항목의 장소 모두 (백엔드처럼 feed_places 기준)
+        for (const placeId of postPlaceIds(post)) {
+          const place = findPlace(placeId);
           if (!place || !inBounds(place, bounds) || (category && place.category !== category)) continue;
           const list = byPlace.get(place.id) ?? [];
-          if (!list.includes(post.id)) list.push(post.id);
+          list.push(post.id);
           byPlace.set(place.id, list);
         }
       }
