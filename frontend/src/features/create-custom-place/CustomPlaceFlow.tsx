@@ -22,6 +22,8 @@ type FlowBase = {
   location?: LatLng;
   /** 위치를 바깥에서 고른 경우 ‘좌표 다시 선택’을 눌렀을 때 */
   onRepick?: () => void;
+  /** 설명 칸을 숨김. 게시물 작성처럼 글을 이미 따로 받는 곳에서 씀 (#308). 사진 칸은 원래 제보 모드에만 있음(#313) */
+  hideDetails?: boolean;
 };
 
 type CustomPlaceFlowProps = FlowBase &
@@ -51,6 +53,7 @@ export function CustomPlaceFlow({
   extra,
   location,
   onRepick,
+  hideDetails = false,
   ...modeProps
 }: CustomPlaceFlowProps) {
   const [step, setStep] = useState<"pick" | "form">(location ? "form" : "pick");
@@ -98,6 +101,7 @@ export function CustomPlaceFlow({
     initialName,
     submitLabel: submitLabel ?? (reporting ? "제보하기" : "내 지도에 저장"),
     extra,
+    hideDetails,
   };
 
   if (modeProps.mode === "report") {
@@ -112,6 +116,7 @@ function DetailsForm({
   initialName,
   submitLabel,
   extra,
+  hideDetails,
   ...action
 }: {
   location: LatLng;
@@ -119,6 +124,7 @@ function DetailsForm({
   initialName: string;
   submitLabel: string;
   extra?: ReactNode;
+  hideDetails: boolean;
 } & (
   | { mode: "save"; onCreated: (place: Place) => void | Promise<void> }
   | { mode: "report"; onSubmitted: (submission: PlaceSubmission) => void | Promise<void> }
@@ -179,9 +185,12 @@ function DetailsForm({
           </button>
         </div>
       </Field>
-      <Field label="설명" htmlFor="cp-desc" optional>
-        <Textarea id="cp-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="나무 사이로 햇살이 들어오는 자리" className="min-h-20" maxLength={200} />
-      </Field>
+      {/* 설명은 장소 자체의 소개. 게시물 작성에서는 숨김(글을 따로 받음, #308). 사진 칸은 제보 모드에만 있음(#313) */}
+      {!hideDetails && (
+        <Field label="설명" htmlFor="cp-desc" optional>
+          <Textarea id="cp-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="나무 사이로 햇살이 들어오는 자리" className="min-h-20" maxLength={200} />
+        </Field>
+      )}
       {action.mode === "report" && (
       <Field label="사진" optional>
         <input

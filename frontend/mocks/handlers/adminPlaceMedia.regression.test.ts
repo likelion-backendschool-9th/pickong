@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AdminMediaConfirmationDto, AdminMediaTicketDto } from "@/app/(admin)/admin/places/_api/dto";
+import type { AdminMediaConfirmationDto, AdminMediaTicketDto } from "../fixtures/types.ts";
 import { resetAdminPlaceMedia } from "../lib/adminPlaceMedia.ts";
 import { resetAdminPlaces } from "../lib/adminPlaces.ts";
 import { createRouter } from "../router.ts";

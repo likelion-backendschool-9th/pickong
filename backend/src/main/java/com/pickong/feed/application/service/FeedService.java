@@ -4,6 +4,7 @@ import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
 import com.pickong.feed.application.dto.CreateFeedCommand;
+import com.pickong.feed.application.dto.FeedItemInput;
 import com.pickong.feed.application.dto.FeedCursor;
 import com.pickong.feed.application.dto.FeedPage;
 import com.pickong.feed.application.dto.FeedPlaceGroup;
@@ -14,6 +15,7 @@ import com.pickong.feed.application.port.out.FeedPlaceQueryPort;
 import com.pickong.feed.application.port.out.FeedRepository;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.domain.model.Feed;
+import com.pickong.feed.domain.model.FeedItemDraft;
 import com.pickong.feed.domain.model.FeedPhoto;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.place.application.port.in.PlaceLinkUseCase;
@@ -107,11 +109,11 @@ public class FeedService implements FeedUseCase {
     @Transactional
     public Feed createFeed(CreateFeedCommand command) {
         // userId는 Controller에서 @CurrentUser로 꺼내 command에 담아 넘어옴
-        // 1. 사진 확인 → 2. 사진별 장소 확인(공개 id → 내부 id) → 3. 저장
+        // 1. 사진 확인 → 2. 항목(사진 · 텍스트)별 장소 확인(공개 id → 내부 id) → 3. 본문 · 항목 확인(도메인) → 4. 저장
         ensurePhotosAttachable(command.getUserId(), command.getMediaFileIds(), null);
-        List<Long> photoPlaceIds = resolvePhotoPlaces(command.getUserId(), command.getPhotoPlaceIds());
+        List<FeedItemDraft> items = toDrafts(command.getUserId(), command.getItems());
         Feed feed = Feed.create(command.getUserId(), command.getContent(), command.getVisibility(),
-                command.getMediaFileIds(), photoPlaceIds);
+                command.isSplitContent(), items);
         Feed saved = feedRepository.save(feed);
         // 같은 트랜잭션이라 저장이 실패하면 게시물 수도 늘지 않음. 나만 보기 글은 세지 않음 (#233)
         if (saved.countsInProfile()) {
@@ -131,12 +133,12 @@ public class FeedService implements FeedUseCase {
         }
         // 3. 사진 확인 (본인 글인지 먼저 봐야 남의 글에 사진 오류로 응답하지 않음)
         ensurePhotosAttachable(userId, command.getMediaFileIds(), feed);
-        // 4. 사진별 장소 확인. 수정은 사진과 장소를 통째로 다시 보내므로, 이미 붙어 있던 장소도 지금 연결할 수 있어야 됨
+        // 4. 항목별 장소 확인. 수정은 항목과 장소를 통째로 다시 보내므로, 이미 붙어 있던 장소도 지금 연결할 수 있어야 됨
         //    (그새 삭제되거나 남의 비공개가 된 장소는 빼고 다시 보내야 저장됨)
-        List<Long> photoPlaceIds = resolvePhotoPlaces(userId, command.getPhotoPlaceIds());
+        List<FeedItemDraft> items = toDrafts(userId, command.getItems());
         // 5. 공개 범위가 나만 보기 ↔ 그 밖으로 바뀌면 게시물 수를 맞춤 (#233). 게시물 행을 잠근 채라 동시 수정에도 한 번만 바뀜
         boolean countedBefore = feed.countsInProfile();
-        feed.update(command.getContent(), command.getVisibility(), command.getMediaFileIds(), photoPlaceIds);
+        feed.update(command.getContent(), command.getVisibility(), command.isSplitContent(), items);
         Feed saved = feedRepository.save(feed);
         if (!countedBefore && feed.countsInProfile()) {
             userCounterUseCase.incrementFeedCount(userId);
@@ -264,16 +266,18 @@ public class FeedService implements FeedUseCase {
     }
 
     /**
-     * 사진별 장소 공개 id → 같은 순서의 내부 id (장소 없는 사진은 null)
-     * 1. 붙인 장소만 모아 place in-port로 한 번에 확인 (없는 장소 · 삭제된 장소 · 남의 비공개 장소가 하나라도 있으면 404)
-     * → 2. 사진 순서대로 내부 id로 바꿈. 같은 장소를 여러 사진에 붙여도 됨 (게시물 장소에는 한 번만)
+     * 요청 항목 → 도메인 항목 (장소 공개 id → 내부 id, 장소 없는 항목은 null) (#214 · #308)
+     * 1. 사진 · 텍스트에 붙인 장소를 모아 place in-port로 한 번에 확인 (없는 장소 · 삭제된 장소 · 남의 비공개 장소가 하나라도 있으면 404)
+     * → 2. 항목 순서대로 바꿈. 같은 장소를 여러 항목에 붙여도 됨 (게시물 장소에는 한 번만)
      */
-    private List<Long> resolvePhotoPlaces(Long userId, List<UUID> photoPlaceIds) {
-        if (photoPlaceIds == null || photoPlaceIds.isEmpty()) {
+    private List<FeedItemDraft> toDrafts(Long userId, List<FeedItemInput> items) {
+        if (items == null || items.isEmpty()) {
             return List.of();
         }
-        List<UUID> linked = photoPlaceIds.stream().filter(Objects::nonNull).toList();
-        Map<UUID, Long> internal = placeLinkUseCase.resolveLinkable(userId, linked);
-        return photoPlaceIds.stream().map(id -> id == null ? null : internal.get(id)).toList();
+        List<UUID> linked = items.stream().map(FeedItemInput::placeId).filter(Objects::nonNull).distinct().toList();
+        Map<UUID, Long> internal = linked.isEmpty() ? Map.of() : placeLinkUseCase.resolveLinkable(userId, linked);
+        return items.stream()
+                .map(i -> new FeedItemDraft(i.type(), i.mediaFileId(), i.placeId() == null ? null : internal.get(i.placeId()), i.text()))
+                .toList();
     }
 }

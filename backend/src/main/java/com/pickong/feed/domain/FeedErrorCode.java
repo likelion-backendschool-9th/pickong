@@ -20,6 +20,16 @@ public enum FeedErrorCode implements ErrorCode {
     FEED_PHOTO_DUPLICATED(400, "같은 사진을 두 번 올릴 수 없어요."),
     // 사진 한 장은 게시물 하나에만 연결함 (한 게시물을 지우면 다른 게시물의 사진이 깨지지 않게)
     FEED_PHOTO_IN_USE(409, "이미 다른 게시물에 올린 사진이에요. 사진을 새로 올려 주세요."),
+    // 게시물 항목 (#308): 사진 10장 · 텍스트 10개까지, 따로 셈
+    FEED_PHOTO_LIMIT_EXCEEDED(400, "사진은 10장까지 올릴 수 있어요."),
+    FEED_NOTE_LIMIT_EXCEEDED(400, "텍스트는 10개까지 넣을 수 있어요."),
+    // 텍스트는 글이 곧 내용이라 비울 수 없음
+    FEED_NOTE_CONTENT_REQUIRED(400, "텍스트 내용을 써 주세요."),
+    // 한마디는 본문 나누기를 켰을 때만 받음. 끈 채 보내면 말없이 버리지 않고 거절함
+    FEED_PHOTO_CAPTION_NOT_ALLOWED(400, "사진마다 한마디 쓰기를 켜야 한마디를 쓸 수 있어요."),
+    // 본문 나누기를 켜면 게시물 본문은 선택이지만, 게시물 본문 · 한마디 · 텍스트 중 글이 하나는 있어야 함
+    FEED_TEXT_REQUIRED(400, "본문이나 한마디, 텍스트 중 하나는 써 주세요."),
+    FEED_ITEM_TEXT_TOO_LONG(400, "한마디와 텍스트는 500자까지 쓸 수 있어요."),
     // 대표 사진 주소(GET /feeds/{id}/cover)를 열었는데 확인이 끝난 사진이 없음
     FEED_PHOTO_NOT_FOUND(404, "게시물 사진을 찾을 수 없습니다"),
     COMMENT_NOT_FOUND(404, "댓글을 찾을 수 없습니다"),

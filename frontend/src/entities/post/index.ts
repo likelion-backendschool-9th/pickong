@@ -1,6 +1,6 @@
 export type { FeedPlace, Post, PostComment, PostPhoto } from "./model";
 export { placeOfPhoto } from "./model";
-export { postApi, type CommentSort, type CreatePostInput, type FeedTab } from "./api/postApi";
+export { postApi, type CommentSort, type CreatePostInput, type CreatePostItem, type FeedTab } from "./api/postApi";
 export {
   patchPostInCache,
   postKeys,

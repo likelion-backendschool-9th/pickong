@@ -44,6 +44,7 @@
 16. **지도 SDK 전역(`naver.maps`, `kakao.maps` 등)은 `shared/map/{provider}/` 밖에서 사용하지 않습니다.**
 17. **색상은 `app/globals.css`의 `@theme` 토큰 이름으로만 사용하고, hex 값을 컴포넌트에 직접 쓰지 않습니다.**
 18. **Mock 분기(`USE_MOCK`)를 코드에 넣지 않습니다.** mock과 실제 API 전환은 환경변수로만 합니다.
+19. **mock 서버와 프론트 코드(`src`)는 서로 import하지 않습니다(타입 포함).** mock은 백엔드처럼 독립된 서버이고 다른 것은 데이터뿐입니다. 필요한 규칙 · 타입은 `mocks` 안에 둡니다(`frontend_blueprint.md` 8.6).
 
 ### 이름 규칙
 

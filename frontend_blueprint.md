@@ -460,7 +460,7 @@ pickong/
 | `entities/*/api/queries.ts` | TanStack Query의 query key + `queryOptions`. **커스텀 훅으로 감싸지 않음** |
 | `entities/*/ui` | props를 받아 그리기만 하는 컴포넌트. 데이터 조회·변경 금지. 행동 버튼은 `actions` 같은 slot으로 받음 |
 | `shared/map/naver` | 네이버 SDK 로딩, 좌표 변환, 실제 지도 구현 |
-| `mocks/` | 개발·테스트용 가짜 API. `src` 밖에 있어서 앱 번들에 포함되지 않음 |
+| `mocks/` | 개발·테스트용 가짜 API. `src` 밖에 있어서 앱 번들에 포함되지 않음. **`src`와 서로 import하지 않음**(8.6) |
 
 ### 왜 이 계층들만 쓰는가
 
@@ -787,7 +787,12 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 저장 장소(`/saved-places`)와 저장 장소 사진(`/saved-places/{id}/photos/**`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#301, `MEMBER_MAP_BACKEND`와 관계없음). 이때 지도 · 검색이 Mock이면 Mock 장소 id를 저장하게 되어 백엔드가 400 · 404로 거절하므로, 실제 장소로 확인할 때는 `MEMBER_MAP_BACKEND=1`을 함께 설정합니다(`.env.local.example`).
 - `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
-- 같은 핸들러를 Vitest 컴포넌트 테스트에서도 재사용합니다.
+- **mock과 프론트 코드는 서로 의존하지 않습니다.** mock은 백엔드를 대신하는 별도 서버라 백엔드와 다른 것은 내부 데이터뿐입니다. 그래서 백엔드처럼 `src`의 함수 · 타입 · 상수를 import하지 않고(타입 포함), `src`도 `mocks`를 import하지 않습니다.
+  - mock에 필요한 검사 규칙 · 목록 · DTO 타입은 백엔드가 자기 코드로 갖듯 `mocks` 안에 둡니다(예: `mocks/lib/adminPlaceRules.ts`, `mocks/lib/reason.ts`, `mocks/fixtures/types.ts`). 화면의 입력 검사와 같은 규칙이어도 서버 쪽 검사로 따로 둡니다.
+  - 서버가 만드는 응답 로직(예: 신고 대상 미리보기 `mocks/lib/reportTarget.ts`, 본문 비교 `reportContentComparison.ts`)은 `src`가 아니라 mock에 둡니다. 프론트는 응답을 그대로 보여 줍니다.
+  - mock 테스트는 다른 mock 테스트처럼 HTTP로 직접 부르고, 프론트 API 함수 테스트는 `fetch`를 고정 응답으로 바꿔 확인합니다. 둘을 이어 붙이는 테스트는 두지 않습니다.
+  - mock 컨테이너는 `frontend/mocks`만 연결해서 돕니다(`compose.override.yml`). mock이 `src`를 불러오면 `src`가 쓰는 패키지(예: `lucide-react`)가 없어 시작하지 못합니다(2026-12-02).
+  - `mocks/independence.test.ts`가 양방향 import를, ESLint(`mocks/**`의 `no-restricted-imports`)가 mock → `src` import를 막습니다.
 
 | 환경변수 | 용도 |
 | --- | --- |
@@ -856,7 +861,7 @@ export async function getFeed(id: Id): Promise<Feed> {
            ③ POST /media/presigned { contentType, sizeBytes } → { mediaId, uploadUrl, uploadHeaders }
            ④ PUT uploadUrl (저장소에 직접, uploadHeaders 그대로. Content-Length는 브라우저가 채움)
            ⑤ POST /media/{mediaId}/confirm
-       → POST /feeds { content, visibility, mediaFileIds }
+       → POST /feeds { content, visibility, splitContent, items }
 ```
 
 - 압축: 긴 변 1440px(피드 최대 폭 480px × 고해상도 3배), WebP 0.8. 브라우저가 WebP를 못 만들면(일부 Safari는 PNG를 돌려줌) JPEG 0.82. 1MB를 넘으면 품질을 0.7 → 0.6으로 낮추고, 그래도 넘으면 긴 변을 0.8배씩 줄여 다시 시도합니다(최대 3번). 끝까지 10MB(서버 제한)를 넘으면 올리지 않습니다. 재시도 순서는 `encodeWithinTarget`(저장 함수를 받는 순수 로직)로 테스트합니다.
@@ -866,7 +871,12 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
 - 진행 상태는 "사진 올리는 중 n/전체"로 보여 줍니다. 일부만 실패하면 성공한 사진의 `mediaId`를 기억해 두고, 다시 누르면 남은 사진만 올립니다(업로드 주소는 한 번만 쓸 수 있음).
 - 브라우저가 읽지 못하는 형식(예: Chrome의 HEIC)은 올리기 전에 안내합니다. HEIC 변환은 후속입니다.
-- 사진별 장소: 백엔드는 `photos: [{ mediaFileId, placeId }]`(장소 공개 id)를 받습니다(#214). 프론트는 장소 검색이 아직 mock이라 실제 장소 id를 보낼 수 없어서, 장소 검색 백엔드 연결 뒤 `photos`로 바꿉니다. 그전까지는 `mediaFileIds`(장소 없음)를 그대로 보냅니다.
+- 게시물 항목(#308): 게시물은 **사진 · 텍스트 항목을 순서대로** 나열하고, 장소는 항목마다 0~1개 붙이는 속성입니다(장소로 묶지 않음). 작성 화면은 사진 선택 → 항목 정리 → 본문 · 공개 범위 순서입니다.
+  - 요청 `items[]`: 사진 `{ type: "PHOTO", mediaFileId, placeId, caption }`, 텍스트 `{ type: "NOTE", placeId, text }`. 사진 10장 · 텍스트 10개는 따로 셉니다
+  - 화면 이름과 API 이름: 본문 = `content`, 한마디(사진마다 쓰는 글) = `caption`, 텍스트(사진 자리에 글이 보이는 항목) = `NOTE`, [사진마다 한마디 쓰기] = `splitContent`
+  - 본문 규칙: [사진마다 한마디 쓰기]를 끄면 본문 필수 · 한마디는 보내지 않음(`null`), 켜면 본문 · 한마디 선택이지만 본문 · 한마디 · 텍스트 중 글이 하나는 있어야 합니다. 텍스트 글은 항상 필수, 한마디 · 텍스트는 500자
+  - [이전 장소] · [이전 한마디 가져오기]는 앞 항목 값을 글자만 복사합니다(원본과 연결하지 않음). 판단은 `_lib/draft.ts`의 순수 함수(`previousPlace` · `previousCaption` · `publishError` · `toItemInputs`)로 테스트합니다
+  - 응답의 `content`는 본문을 비우면 `null`이라 변환에서 빈 문자열로 받고, 목록 한 줄 미리보기는 `previewText`(본문 → 없으면 첫 한마디 · 텍스트)를 씁니다
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
 - 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 공개 버킷 호스트(Supabase: `프로젝트ID.supabase.co`, 공개 사진 경로 `/storage/v1/object/public/**`만 허용)를 지정해 `next/image` 허용 목록에 추가합니다(관리자 장소 사진). Supabase는 CORS를 모든 출처에 열어 두어 따로 설정하지 않습니다.
 - 크기: 저장소 버킷 최대 크기는 1MB(1,048,576바이트, Supabase 버킷 설정, 넘으면 PUT 413)로 압축 목표(`TARGET_BYTES`)와 같습니다. 버킷 크기를 바꾸면 압축 목표도 같이 맞춥니다.
