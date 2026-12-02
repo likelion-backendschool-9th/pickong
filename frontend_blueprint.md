@@ -892,7 +892,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 ### 8.10 크리에이터 신청·심사 화면
 
-백엔드 계약은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 공통 정책은 [common_blueprint.md](common_blueprint.md#515-크리에이터-신청과-심사-현재-구현)입니다. 화면 코드는 `app/(admin)/admin/creators`와 `app/(main)/(sub)/creator`에 있고, 회원 경로가 관리자 폴더를 import하지 않습니다.
+백엔드 계약은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 공통 정책은 [common_blueprint.md](common_blueprint.md#516-크리에이터-신청과-심사-현재-구현)입니다. 화면 코드는 `app/(admin)/admin/creators`와 `app/(main)/(sub)/creator`에 있고, 회원 경로가 관리자 폴더를 import하지 않습니다.
 
 **관리자.** 대기 탭은 `PENDING`, 완료 탭은 `REVIEWED`입니다. 카드 id는 신청 공개 UUID입니다. 채널·프로필·심사 시각·반려 사유가 없으면 그 줄을 만들지 않습니다. 로딩, 빈 목록, 오류를 구분합니다. 승인·반려 버튼은 세션 역할이 SUPER_ADMIN 또는 OPERATOR이고, 신청이 PENDING이며 `reviewable`이고, 요청 중이 아닐 때입니다. CS와 역할을 아직 모르거나 알 수 없는 역할은 `조회만 할 수 있어요`입니다. 역할은 맞지만 `reviewable`이 아니면 `이 신청은 지금 심사할 수 없어요`입니다. 완료 탭에는 심사 버튼이 없습니다. 승인은 `{ approve: true }`만 보냅니다. 반려는 ReasonSheet에서 사유를 정규화한 뒤 `{ approve: false, rejectReason }`를 보냅니다. 빈 값·공백·200자를 넘는 사유는 요청 전에 막습니다. 성공 토스트는 승인이 `{닉네임}님을 크리에이터로 승인했어요`, 반려가 `신청을 반려했어요`입니다. 반려 실패 시 시트와 입력은 남습니다. 별도 승인 확인창은 없습니다.
 

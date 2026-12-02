@@ -792,7 +792,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 
 #### 크리에이터 신청·심사 구현 현황
 
-공통 정책은 [common_blueprint.md 5.15](common_blueprint.md#515-크리에이터-신청과-심사-현재-구현)입니다. 팀 명세 승인으로 읽지 않습니다. 서블릿 컨텍스트가 `/api/v1`이므로 아래 경로 앞에 그 prefix가 붙습니다.
+공통 정책은 [common_blueprint.md 5.16](common_blueprint.md#516-크리에이터-신청과-심사-현재-구현)입니다. 팀 명세 승인으로 읽지 않습니다. 서블릿 컨텍스트가 `/api/v1`이므로 아래 경로 앞에 그 prefix가 붙습니다.
 
 컨트롤러는 `creator/adapter/in/web/CreatorController`, `creator/adapter/in/web/admin/AdminCreatorApplicationController`입니다. 신청·심사는 `CreatorApplicationService`가 `CreatorUseCase`와 `CreatorReviewUseCase`를 구현합니다. 조회는 `AdminCreatorApplicationQueryAdapter`, 저장은 `CreatorApplicationPersistenceAdapter`와 `CreatorQualificationPersistenceAdapter`입니다. 탈퇴 완료 이벤트는 `CreatorWithdrawalListener`가 받습니다.
 
