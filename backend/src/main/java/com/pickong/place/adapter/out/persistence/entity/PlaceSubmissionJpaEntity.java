@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -29,6 +30,9 @@ public class PlaceSubmissionJpaEntity {
 
     @Column(name = "submitter_user_id", nullable = false)
     private Long submitterUserId;
+
+    @Column(name = "source_place_public_id")
+    private UUID sourcePlacePublicId;
 
     @Column(name = "name", nullable = false)
     private String name;
