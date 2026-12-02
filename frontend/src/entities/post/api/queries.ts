@@ -150,6 +150,18 @@ export function removePostFromCache(qc: QueryClient, id: string) {
   qc.invalidateQueries({ queryKey: [...postKeys.all, "user-places"] });
 }
 
+/** 게시물 수정 (#327): 성공하면 단건 캐시를 새 내용으로 바꾸고 목록은 다시 불러옴(순서 · 장소 · 미리보기 글이 바뀔 수 있어서) */
+export function useUpdatePost(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof postApi.update>[1]) => postApi.update(id, input),
+    onSuccess: (post) => {
+      qc.setQueryData(postKeys.detail(id), post);
+      qc.invalidateQueries({ queryKey: postKeys.all, predicate: (q) => q.queryKey[1] !== "detail" });
+    },
+  });
+}
+
 export function useCreatePost() {
   const qc = useQueryClient();
   return useMutation({

@@ -15,6 +15,7 @@ export const routes = {
   notifications: () => "/notifications",
   post: (id: string) => `/posts/${id}`,
   newPost: () => "/posts/new",
+  editPost: (id: string) => `/posts/${id}/edit`,
   map: (view?: "list") => (view ? `/map?view=${view}` : "/map"),
   place: (id: string) => `/places/${id}`,
   newPlace: () => "/places/new",

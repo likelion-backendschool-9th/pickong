@@ -10,6 +10,7 @@ export {
   useRecentReplies,
   useReplies,
   useCreatePost,
+  useUpdatePost,
   useDeleteComment,
   useFeed,
   useFeedPlaces,

@@ -59,6 +59,8 @@ export const postApi = {
   placesByUser: async (username: string) =>
     (await http.get<FeedPlaceDto[]>(`/users/${username}/places`)).map(toFeedPlace),
   create: async (input: CreatePostInput) => toPost(await http.post<PostDto>("/feeds", input)),
+  /** 게시물 수정 (#327). 작성과 같은 본문을 통째로 다시 보냄. 원래 사진은 mediaFileId로(다시 올리지 않음). 남의 글 403, 없는 글 404 */
+  update: async (id: string, input: CreatePostInput) => toPost(await http.put<PostDto>(`/feeds/${id}`, input)),
   /** 게시물 삭제 (#327). 본인 글만, 204(본문 없음). 남의 글 403, 볼 수 없거나 없는 글 404. 하드 삭제라 댓글 · 반응도 같이 지워짐 */
   remove: async (id: string) => http.delete<void>(`/feeds/${id}`),
   // 좋아요·북마크: 백엔드가 201/204 반환 (응답 본문 없음). UI는 optimistic update로 처리
