@@ -1,8 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adminPlaceApi } from "../../src/app/(admin)/admin/places/_api/adminPlaceApi.ts";
-import { ApiError } from "../../src/shared/api/errors.ts";
 import { ADMIN_PLACE_IDS } from "../fixtures/adminPlaces.ts";
 import { adminPlaceRoutes } from "../handlers/adminPlaces.ts";
 import { placeSubmissionRoutes } from "../handlers/placeSubmissions.ts";
@@ -310,29 +308,27 @@ describe("관리자 장소 Mock API", () => {
     expect((await call(base, "GET", `/api/v1/admin/places/${id}`)).status).toBe(404);
   });
 
-  it("adminPlaceApi가 같은 Mock 핸들러를 사용한다", async () => {
+  it("API 계약대로 목록 → 등록 → 사진 연결(mediaId) → 삭제가 이어진다", async () => {
     const accountId = "mock-operator";
     await up(adminPlaceRoutes.map((route) => ({
       ...route, handler: (ctx) => route.handler({ ...ctx, adminAccountId: accountId }),
     })));
     resetAdminPlaceMedia();
-    const native = globalThis.fetch.bind(globalThis);
-    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      return native(url.startsWith("/api/") ? `${base}${url}` : input, init);
-    });
-    const listed = await adminPlaceApi.list();
-    expect(listed.some((place) => place.id === ADMIN_PLACE_IDS.systemHours && place.imageUrl === "/images/photos/cafe.jpg")).toBe(true);
-    const created = await adminPlaceApi.create({
+    const listed = await call(base, "GET", "/api/v1/admin/places");
+    expect(listed.json.some((place: { id: string; imageUrl: string | null }) =>
+      place.id === ADMIN_PLACE_IDS.systemHours && place.imageUrl === "/images/photos/cafe.jpg")).toBe(true);
+    const created = await call(base, "POST", "/api/v1/admin/places", {
       name: " API 카페 ",
       address: "서울",
       category: "CAFE",
-      location: { lat: 37.5, lng: 127 },
+      lat: 37.5,
+      lng: 127,
       businessHours: [{ dayOfWeek: 1, closed: false, openTime: 540, closeTime: 1320 }],
       hoursExceptions: [],
     });
-    expect(created.sourceType).toBe("SYSTEM");
-    expect(created.name).toBe("API 카페");
+    expect(created.status).toBe(201);
+    expect(created.json.sourceType).toBe("SYSTEM");
+    expect(created.json.name).toBe("API 카페");
     const bytes = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC",
       "base64",
@@ -341,12 +337,12 @@ describe("관리자 장소 Mock API", () => {
     const token = new URL(uploadUrl, base).searchParams.get("token") ?? "";
     putAdminPlaceMedia({ mediaId, token, contentType: "image/png", ifNoneMatch: "*" }, bytes);
     const photo = confirmAdminPlaceMedia(accountId, mediaId);
-    const updated = await adminPlaceApi.update(created.id, { photo: { action: "set", mediaId } });
-    expect(updated.imageUrl).toBe(photo.url);
-    expect(updated.businessHours).toHaveLength(1);
-    await adminPlaceApi.remove(created.id);
-    await expect(adminPlaceApi.detail(created.id)).rejects.toBeInstanceOf(ApiError);
-    await expect(adminPlaceApi.detail(created.id)).rejects.toMatchObject({ status: 404, code: "PLACE_NOT_FOUND" });
+    const updated = await call(base, "PATCH", `/api/v1/admin/places/${created.json.id}`, { mediaId });
+    expect(updated.json.imageUrl).toBe(photo.url);
+    expect(updated.json.businessHours).toHaveLength(1);
+    expect((await call(base, "DELETE", `/api/v1/admin/places/${created.json.id}`)).status).toBe(204);
+    const gone = await call(base, "GET", `/api/v1/admin/places/${created.json.id}`);
+    expect([gone.status, gone.json.code]).toEqual([404, "PLACE_NOT_FOUND"]);
   });
 
   it("테스트를 다시 시작하면 fixture로 돌아간다", async () => {

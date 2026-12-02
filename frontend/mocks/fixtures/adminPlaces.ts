@@ -1,4 +1,4 @@
-import type { AdminPlaceBusinessHoursDto, AdminPlaceHoursExceptionDto } from "../../src/app/(admin)/admin/places/_api/dto.ts";
+import type { AdminPlaceBusinessHoursDto, AdminPlaceHoursExceptionDto } from "./types.ts";
 
 /**
  * 관리자 지도 Mock 전용 장소.

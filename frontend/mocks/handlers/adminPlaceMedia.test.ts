@@ -1,24 +1,14 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adminPlaceApi } from "@/app/(admin)/admin/places/_api/adminPlaceApi";
-import { uploadAdminPlaceImage } from "@/app/(admin)/admin/places/_api/adminPlaceUpload";
-import type { AdminMediaTicketDto } from "@/app/(admin)/admin/places/_api/dto";
-import { toAdminPlaceCreateRequest } from "@/app/(admin)/admin/places/_api/mapper";
-import { adminPlaceWriteSubject } from "@/app/(admin)/admin/places/_lib/writeAccess";
-import { http } from "@/shared/api/http";
 import { db } from "../db.ts";
+import type { AdminMediaTicketDto } from "../fixtures/types.ts";
 import { adminAuthRoutes, requireAdmin } from "./adminAuth.ts";
 import { adminPlaceRoutes } from "./adminPlaces.ts";
 import { adminPlaceMediaRoutes, handleAdminPlaceMedia } from "./adminPlaceMedia.ts";
 import { resetAdminPlaceMedia } from "../lib/adminPlaceMedia.ts";
 import { resetAdminPlaces } from "../lib/adminPlaces.ts";
 
-// 브라우저 canvas가 없는 테스트 환경: 압축(prepareImage)은 원본을 그대로 돌려줌 (Mock 서버의 PNG 검사를 그대로 확인)
-vi.mock("@/shared/lib/image", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/shared/lib/image")>()),
-  prepareImage: async (file: Blob) => file,
-}));
 import { createRouter } from "../router.ts";
 
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x11]);
@@ -78,85 +68,44 @@ describe("관리자 장소 Mock 사진", () => {
     return { headers, sessionHeaders };
   }
 
-  it("로그인한 관리자 세션에서 대표 사진을 올리고 등록한 장소에서 다시 조회한다", async () => {
+  it("로그인한 관리자 세션에서 발급 → PUT → 확인 → 장소 등록 → 조회 → 사진 받기가 이어진다", async () => {
     await up();
-    const nativeFetch = globalThis.fetch;
-    const cookies = new Map<string, string>();
-    const requests: { method: string; path: string; status: number }[] = [];
-    const putOptions: { credentials: RequestCredentials | undefined; sentCookie: boolean }[] = [];
-    const presignedPath = "/api/v1/admin/media/presigned";
-    let issued: { mediaId: string; uploadPath: string; uploadHeaders: Record<string, string> } | undefined;
+    const admin = await adminHeaders();
 
-    vi.stubGlobal("document", {
-      get cookie() { return cookies.get("XSRF-TOKEN") ?? ""; },
+    const presigned = await fetch(`${base}/api/v1/admin/media/presigned`, {
+      method: "POST", headers: admin.headers, body: JSON.stringify({ contentType: "image/png", sizeBytes: tinyPng.length }),
     });
-    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
-      const url = new URL(input, base);
-      if (url.origin !== base) throw new Error("Mock 테스트는 루프백 요청만 허용합니다.");
-      const headers = new Headers(init?.headers);
-      if (init?.credentials === "include" && cookies.size) {
-        headers.set("Cookie", [...cookies.values()].join("; "));
-      }
-      const method = init?.method ?? "GET";
-      if (method === "PUT") putOptions.push({ credentials: init?.credentials, sentCookie: headers.has("Cookie") });
-      const response = await nativeFetch(url, { ...init, headers, redirect: "error" });
-      for (const setCookie of response.headers.getSetCookie()) {
-        const pair = setCookie.split(";", 1)[0];
-        cookies.set(pair.split("=", 1)[0], pair);
-      }
-      requests.push({ method, path: url.pathname, status: response.status });
-      if (url.pathname === presignedPath && response.status === 201) {
-        const { mediaId, uploadUrl, uploadHeaders } = await response.clone().json() as AdminMediaTicketDto;
-        issued = { mediaId, uploadPath: new URL(uploadUrl, base).pathname, uploadHeaders };
-      }
-      return response;
+    expect(presigned.status).toBe(201);
+    const ticket = await presigned.json() as AdminMediaTicketDto;
+    expect(ticket.uploadHeaders).toEqual({ "Content-Type": "image/png", "If-None-Match": "*" });
+
+    // 저장소 PUT은 우리 API가 아니라 쿠키 없이 보냄
+    const put = await fetch(new URL(ticket.uploadUrl, base), { method: "PUT", headers: ticket.uploadHeaders, body: new Uint8Array(tinyPng) });
+    expect(put.status).toBe(200);
+    const confirmed = await fetch(`${base}/api/v1/admin/media/${encodeURIComponent(ticket.mediaId)}/confirm`, {
+      method: "POST", headers: admin.sessionHeaders,
     });
+    expect(confirmed.status).toBe(200);
+    const image = await confirmed.json();
+    expect(image).toMatchObject({ mediaId: ticket.mediaId, contentType: "image/png", sizeBytes: tinyPng.length });
 
-    await http.get("/admin/auth/csrf");
-    await http.post("/admin/auth/login", { username: "mock-operator", password: "mock-admin" });
-    try {
-      const session = await http.get<{ role: string; sessionKey: string }>("/admin/auth/me");
-      const subject = adminPlaceWriteSubject(session);
-      expect(session.role).toBe("OPERATOR");
-      if (!subject) throw new Error("로그인한 운영자의 쓰기 주체가 없습니다.");
-      expect(subject === `admin:${session.sessionKey}`).toBe(true);
+    const created = await fetch(`${base}/api/v1/admin/places`, {
+      method: "POST",
+      headers: admin.headers,
+      body: JSON.stringify({
+        name: "Mock 사진 업로드 장소", address: "서울", category: "CAFE", lat: 37.5, lng: 127,
+        businessHours: [], hoursExceptions: [], mediaId: ticket.mediaId,
+      }),
+    });
+    expect(created.status).toBe(201);
+    const place = await created.json();
+    expect(place.imageUrl).toBe(image.url);
+    const detail = await fetch(`${base}/api/v1/admin/places/${encodeURIComponent(place.id)}`, { headers: admin.sessionHeaders });
+    expect((await detail.json()).imageUrl).toBe(image.url);
 
-      const file = new File([new Uint8Array(tinyPng)], "place.png", { type: "image/png" });
-      const stages = vi.fn();
-      const image = await uploadAdminPlaceImage(file, subject, { current: null }, stages);
-      const place = await adminPlaceApi.create({
-        name: "Mock 사진 업로드 장소",
-        address: "서울",
-        category: "CAFE",
-        location: { lat: 37.5, lng: 127 },
-        businessHours: [],
-        hoursExceptions: [],
-        photo: { action: "set", mediaId: image.mediaId },
-      });
-      if (!issued) throw new Error("미디어 발급 응답이 없습니다.");
-      expect(issued.uploadHeaders).toEqual({ "Content-Type": "image/png", "If-None-Match": "*" });
-      expect(image).toMatchObject({ mediaId: issued.mediaId, contentType: file.type, sizeBytes: file.size });
-      expect(place.imageUrl).toBe(image.url);
-      expect((await adminPlaceApi.detail(place.id)).imageUrl).toBe(image.url);
-      const photo = await fetch(image.url, { credentials: "omit" });
-      expect(photo.headers.get("Content-Type")).toBe(file.type);
-      expect(Buffer.from(await photo.arrayBuffer())).toEqual(tinyPng);
-      expect(stages.mock.calls.flat()).toEqual(["presign", "put", "confirm"]);
-      expect(putOptions).toEqual([{ credentials: "omit", sentCookie: false }]);
-      expect(requests).toEqual([
-        { method: "GET", path: "/api/v1/admin/auth/csrf", status: 204 },
-        { method: "POST", path: "/api/v1/admin/auth/login", status: 200 },
-        { method: "GET", path: "/api/v1/admin/auth/me", status: 200 },
-        { method: "POST", path: presignedPath, status: 201 },
-        { method: "PUT", path: issued.uploadPath, status: 200 },
-        { method: "POST", path: `/api/v1/admin/media/${encodeURIComponent(issued.mediaId)}/confirm`, status: 200 },
-        { method: "POST", path: "/api/v1/admin/places", status: 201 },
-        { method: "GET", path: `/api/v1/admin/places/${encodeURIComponent(place.id)}`, status: 200 },
-        { method: "GET", path: new URL(image.url, base).pathname, status: 200 },
-      ]);
-    } finally {
-      await http.post("/admin/auth/logout");
-    }
+    const photo = await fetch(new URL(image.url, base));
+    expect(photo.headers.get("Content-Type")).toBe("image/png");
+    expect(Buffer.from(await photo.arrayBuffer())).toEqual(tinyPng);
   });
 
   async function upload(body: Buffer, type: string, extra?: HeadersInit) {
@@ -245,11 +194,12 @@ describe("관리자 장소 Mock 사진", () => {
     const uploaded = await confirmed.json();
     expect(await (await confirm()).json()).toEqual(uploaded);
     expect(uploaded.mediaId).toBe(ticket.mediaId);
-    const body = toAdminPlaceCreateRequest({
+    const body = {
       name: "  관리자 등록 테스트 카페  ",
       address: " 서울 성동구 성수동 ",
       category: "CAFE",
-      location: { lat: 37.5445, lng: 127.056 },
+      lat: 37.5445,
+      lng: 127.056,
       businessHours: [
         { dayOfWeek: 1, closed: false, openTime: 540, closeTime: 1320 },
         { dayOfWeek: 0, closed: true, openTime: 0, closeTime: 0 },
@@ -257,13 +207,8 @@ describe("관리자 장소 Mock 사진", () => {
         { dayOfWeek: 5, closed: false, openTime: 1080, closeTime: 1560 },
       ],
       hoursExceptions: [{ exceptionDate: "2026-12-25", closed: true, openTime: null, closeTime: null, note: "크리스마스 휴무" }],
-      photo: { action: "set", mediaId: uploaded.mediaId },
-    });
-    expect(body).not.toHaveProperty("sourceType");
-    expect(body).not.toHaveProperty("visibility");
-    expect(body).not.toHaveProperty("imageUrl");
-    expect(JSON.stringify(body)).not.toContain("blob:");
-    expect(JSON.stringify(body)).not.toContain("data:");
+      mediaId: uploaded.mediaId as string,
+    };
     const before = await (await fetch(`${base}/api/v1/admin/places`, { headers: admin.headers })).json();
     const foreignLink = await fetch(`${base}/api/v1/admin/places`, {
       method: "POST", headers: other.headers, body: JSON.stringify(body),

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { issueAdminPlaceMedia, resetAdminPlaceMedia } from "../../../../../../mocks/lib/adminPlaceMedia.ts";
 import { adminPlaceApi } from "./adminPlaceApi";
 import { uploadAdminPlaceImage } from "./adminPlaceUpload";
 import type { AdminPlaceUploadCache } from "../_lib/uploadCache";
@@ -52,10 +51,8 @@ afterEach(() => {
   prepareImage.mockClear();
 });
 
-describe("관리자 사진 Mock 발급 계약", () => {
-  afterEach(resetAdminPlaceMedia);
-
-  it("관리자 쓰기 주체로 Mock 발급 응답의 PUT과 confirm을 처리합니다", async () => {
+describe("같은 출처 업로드 주소(로컬 mock 서버)의 발급 응답", () => {
+  it("관리자 쓰기 주체로 같은 출처 업로드 주소의 PUT과 confirm을 처리합니다", async () => {
     vi.stubEnv(endpointSetting, undefined);
     const bytes = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC",
@@ -65,7 +62,12 @@ describe("관리자 사진 Mock 발급 계약", () => {
     const subject = adminPlaceWriteSubject({ role: "OPERATOR", sessionKey: "session-key" });
     if (!subject) throw new Error("운영자의 쓰기 주체가 없습니다.");
 
-    const mockTicket = issueAdminPlaceMedia("mock-operator", photo.type, BigInt(photo.size));
+    // 업로드 주소 설정이 없을 때 서버(로컬 mock)가 주는 같은 출처 발급 응답
+    const mockTicket = {
+      mediaId: "1",
+      uploadUrl: `/api/v1/admin/media/1/upload?token=${"a".repeat(43)}`,
+      uploadHeaders: { "Content-Type": photo.type, "If-None-Match": "*" },
+    };
     const result = {
       mediaId: mockTicket.mediaId, url: "/images/place.png", contentType: photo.type, sizeBytes: photo.size,
     };

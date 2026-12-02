@@ -1,6 +1,6 @@
-import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../../src/app/(admin)/admin/reports/_lib/reportTargetPreview.ts";
-import { excerpt } from "../../src/app/(admin)/admin/reports/_lib/reportContentComparison.ts";
-import { normalizeReason, reasonError } from "../../src/app/(admin)/admin/_lib/reason.ts";
+import { normalizeReason, reasonError } from "../lib/reason.ts";
+import { excerpt } from "../lib/reportContentComparison.ts";
+import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
 import { collectionDto, db, findUser, postDto } from "../db.ts";
 import { HttpError, RawResponse, notFound, type Route } from "../router.ts";
 import { requireAdmin } from "./adminAuth.ts";
