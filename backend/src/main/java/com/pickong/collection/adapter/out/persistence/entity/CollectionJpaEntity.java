@@ -12,7 +12,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
- * collections 테이블 JPA 엔티티 (V51, ERD와 같은 컬럼).
+ * collections 테이블 JPA 엔티티 (V52, ERD와 같은 컬럼).
  * 사용자가 만든 장소 컬렉션을 저장한다.
  */
 @Getter

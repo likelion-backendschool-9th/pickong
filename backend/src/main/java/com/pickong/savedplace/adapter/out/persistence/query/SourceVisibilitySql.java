@@ -22,7 +22,7 @@ final class SourceVisibilitySql {
         return readableBy(alias, "user_id", viewer);
     }
 
-    /** 컬렉션(collections, 소유자 owner_id — V51)을 {@code viewer}가 볼 수 있는지. 규칙은 {@link #readableBy(String, String, String)} */
+    /** 컬렉션(collections, 소유자 owner_id — V52)을 {@code viewer}가 볼 수 있는지. 규칙은 {@link #readableBy(String, String, String)} */
     static String collectionReadableBy(String alias, String viewer) {
         return readableBy(alias, "owner_id", viewer);
     }

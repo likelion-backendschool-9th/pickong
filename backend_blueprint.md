@@ -639,9 +639,9 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.openSnapshot` | 첫 열람 기록 (5.2.5) |
 | POST | `/purchases/{purchaseId}/refunds` | `PurchaseRefundUseCase.requestRefund` | 판정 후 payment 호출 |
 
-**DB 맞추기 (V51, #283):** `V19__create_collections.sql`은 이전 JPA 엔티티를 기준으로 만들어 ERD(erdcloud `collections`)와 달랐습니다. 적용된 V19는 고치지 않고 `V51__align_collections_with_erd.sql`로 맞췄습니다.
+**DB 맞추기 (V52, #283):** `V19__create_collections.sql`은 이전 JPA 엔티티를 기준으로 만들어 ERD(erdcloud `collections`)와 달랐습니다. 적용된 V19는 고치지 않고 `V52__align_collections_with_erd.sql`로 맞췄습니다.
 
-| 항목 | V19 | ERD (V51 후) |
+| 항목 | V19 | ERD (V52 후) |
 | --- | --- | --- |
 | 소유자 | `user_id` | `owner_id` (FK → users) |
 | 제목 | `VARCHAR(100)` | `VARCHAR(50)` (넘는 기존 값은 50자로 자름). 앱 규칙은 30자 |
