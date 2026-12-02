@@ -23,7 +23,7 @@ export interface Post {
   /** 사진들에 연결된 장소 (중복 제거, 사진 순서) */
   places: Place[];
   content: string;
-  /** 목록 한 줄 미리보기에 쓰는 글: 본문, 본문이 없으면(본문 나누기, #308) 항목 순서상 첫 사진 본문 · 포스트잇 글 */
+  /** 목록 한 줄 미리보기에 쓰는 글: 본문, 본문이 없으면(본문 나누기, #308) 항목 순서상 첫 한마디 · 텍스트 글 */
   previewText: string;
   visibility: Visibility;
   likeCount: number;

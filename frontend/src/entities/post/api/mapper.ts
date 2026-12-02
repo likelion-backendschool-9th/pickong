@@ -12,7 +12,7 @@ export const toPostAuthor = (dto: PostAuthorDto): PostAuthor => ({
 
 /**
  * 목록 한 줄 미리보기 글 (#308, 백엔드 채팅 카드 · 관리자 목록과 같은 규칙)
- * 1. 게시물 본문 → 2. 없으면 항목 순서상 첫 사진 본문 · 포스트잇 글 → 3. 둘 다 없으면 빈 문자열
+ * 1. 게시물 본문 → 2. 없으면 항목 순서상 첫 한마디 · 텍스트 글 → 3. 둘 다 없으면 빈 문자열
  */
 export function previewTextOf(content: string | null, items: PostDto["items"]): string {
   if (content?.trim()) return content;

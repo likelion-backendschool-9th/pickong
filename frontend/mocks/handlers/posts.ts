@@ -119,7 +119,7 @@ export const postRoutes: Route[] = [
     delay: 600,
     handler: ({ body }) => {
       // 백엔드 CreateFeedRequest와 같음 (#308): items[{ type: PHOTO|NOTE, mediaFileId, placeId, caption, text }] + splitContent
-      // 예전 mediaFileIds(장소 없음)도 받음. 확인 순서: 본문(400) → 개수 · 포스트잇 글 · 사진 본문(400) → 중복(400) → 장소(404) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
+      // 예전 mediaFileIds(장소 없음)도 받음. 확인 순서: 본문(400) → 개수 · 텍스트 글 · 한마디(400) → 중복(400) → 장소(404) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
       type ItemInput = { type?: string; mediaFileId?: unknown; placeId?: string | null; caption?: string | null; text?: string | null };
       const items: ItemInput[] = Array.isArray(body?.items)
         ? body.items
@@ -130,13 +130,13 @@ export const postRoutes: Route[] = [
       const photoItems = items.filter((it) => it.type === "PHOTO");
       const noteItems = items.filter((it) => it.type === "NOTE");
       if (photoItems.length > 10) throw new HttpError(400, "FEED_PHOTO_LIMIT_EXCEEDED", "사진은 10장까지 올릴 수 있어요.");
-      if (noteItems.length > 10) throw new HttpError(400, "FEED_NOTE_LIMIT_EXCEEDED", "포스트잇은 10개까지 넣을 수 있어요.");
-      if (noteItems.some((it) => blank(it.text))) throw new HttpError(400, "FEED_NOTE_CONTENT_REQUIRED", "포스트잇 내용을 써 주세요.");
+      if (noteItems.length > 10) throw new HttpError(400, "FEED_NOTE_LIMIT_EXCEEDED", "텍스트는 10개까지 넣을 수 있어요.");
+      if (noteItems.some((it) => blank(it.text))) throw new HttpError(400, "FEED_NOTE_CONTENT_REQUIRED", "텍스트 내용을 써 주세요.");
       if (!split && photoItems.some((it) => !blank(it.caption))) {
-        throw new HttpError(400, "FEED_PHOTO_CAPTION_NOT_ALLOWED", "본문 나누기를 켜야 사진 본문을 쓸 수 있어요.");
+        throw new HttpError(400, "FEED_PHOTO_CAPTION_NOT_ALLOWED", "사진마다 한마디 쓰기를 켜야 한마디를 쓸 수 있어요.");
       }
       if (blank(body?.content) && items.every((it) => blank(it.type === "NOTE" ? it.text : it.caption))) {
-        throw new HttpError(400, "FEED_TEXT_REQUIRED", "본문이나 사진 본문, 포스트잇 중 하나는 써 주세요.");
+        throw new HttpError(400, "FEED_TEXT_REQUIRED", "본문이나 한마디, 텍스트 중 하나는 써 주세요.");
       }
       const ids = photoItems.map((it) => it.mediaFileId);
       if (ids.some((id) => typeof id !== "number")) throw new HttpError(400, "INVALID_INPUT", "사진 id가 올바르지 않아요.");
@@ -144,7 +144,7 @@ export const postRoutes: Route[] = [
       if (new Set(mediaFileIds).size !== mediaFileIds.length) {
         throw new HttpError(400, "FEED_PHOTO_DUPLICATED", "같은 사진을 두 번 올릴 수 없어요.");
       }
-      // 장소: 없는 장소면 백엔드처럼 404 (사진 · 포스트잇 모두)
+      // 장소: 없는 장소면 백엔드처럼 404 (사진 · 텍스트 모두)
       for (const it of items) {
         if (it.placeId && !findPlace(it.placeId)) throw new HttpError(404, "PLACE_NOT_FOUND", "장소를 찾을 수 없습니다");
       }
@@ -155,7 +155,7 @@ export const postRoutes: Route[] = [
       const post = {
         id: nextId("post"),
         authorId: ME_ID,
-        // 사진마다 장소 (#214 · #308). 사진 본문 · 포스트잇은 mock에 아직 저장하지 않음 (피드 보여 주기 PR에서)
+        // 사진마다 장소 (#214 · #308). 한마디 · 텍스트는 mock에 아직 저장하지 않음 (피드 보여 주기 PR에서)
         photos: urls.map((url, i) => ({ url, placeId: photoItems[i]?.placeId ?? null })),
         content: String(body.content ?? ""),
         visibility: body.visibility ?? "PUBLIC",

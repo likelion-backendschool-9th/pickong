@@ -23,11 +23,11 @@ const photo = (key: string): DraftPhoto => ({ key, url: `/p/${key}.jpg` });
 const pItem = (key: string, p: Place | null, caption = ""): DraftItem => ({ ...photoItem(photo(key)), place: p, caption }) as DraftItem;
 const nItem = (key: string, p: Place | null, text: string): DraftItem => ({ kind: "note", key, place: p, text });
 
-// 카페 사진 → 식당 포스트잇 → 카페 사진(본문 없음)
+// 카페 사진 → 식당 텍스트 → 카페 사진(본문 없음)
 const items = [pItem("1", cafe, "라떼"), nItem("n", food, "웨이팅 2시간"), pItem("2", cafe)];
 
 describe("사진 선택 반영 (syncPhotos)", () => {
-  it("남긴 사진은 장소 · 본문 그대로, 뺀 사진은 지우고, 새 사진은 끝에. 포스트잇은 그대로", () => {
+  it("남긴 사진은 장소 · 본문 그대로, 뺀 사진은 지우고, 새 사진은 끝에. 텍스트는 그대로", () => {
     const next = syncPhotos(items, [photo("2"), photo("3")]);
     expect(next.map((i) => i.key)).toEqual(["n", "2", "3"]);
     expect(next[1]).toMatchObject({ place: cafe });
@@ -35,12 +35,12 @@ describe("사진 선택 반영 (syncPhotos)", () => {
 });
 
 describe("이전 장소 · 본문 가져오기", () => {
-  it("장소는 바로 앞 항목부터(포스트잇 포함) 처음 나온 장소", () => {
+  it("장소는 바로 앞 항목부터(텍스트 포함) 처음 나온 장소", () => {
     expect(previousPlace(items, 2)).toBe(food);
     expect(previousPlace(items, 0)).toBeNull();
   });
 
-  it("본문은 앞쪽 사진 중 본문이 있는 가장 가까운 사진 것 (포스트잇은 건너뜀)", () => {
+  it("본문은 앞쪽 사진 중 본문이 있는 가장 가까운 사진 것 (텍스트는 건너뜀)", () => {
     expect(previousCaption(items, 2)).toBe("라떼");
     expect(previousCaption(items, 1)).toBe("라떼");
     expect(previousCaption(items, 0)).toBeNull();
@@ -59,16 +59,16 @@ describe("publishError", () => {
     expect(publishError("본문", false, items)).toBeNull();
   });
 
-  it("본문 나누기 켬: 게시물 본문 없이 사진 본문 · 포스트잇만 있어도 됨, 글이 하나도 없으면 안 됨", () => {
-    expect(publishError("", true, [pItem("1", null, "사진 본문")])).toBeNull();
+  it("본문 나누기 켬: 게시물 본문 없이 한마디 · 텍스트만 있어도 됨, 글이 하나도 없으면 안 됨", () => {
+    expect(publishError("", true, [pItem("1", null, "한마디")])).toBeNull();
     expect(publishError("", true, [nItem("n", null, "메모")])).toBeNull();
-    expect(publishError("", true, [pItem("1", null)])).toBe("본문이나 사진 본문, 포스트잇 중 하나는 써 주세요.");
+    expect(publishError("", true, [pItem("1", null)])).toBe("본문이나 한마디, 텍스트 중 하나는 써 주세요.");
   });
 
-  it("포스트잇 글 필수, 사진 본문 · 포스트잇 500자", () => {
-    expect(publishError("본문", false, [nItem("n", null, " ")])).toBe("포스트잇 내용을 써 주세요.");
+  it("텍스트 글 필수, 한마디 · 텍스트 500자", () => {
+    expect(publishError("본문", false, [nItem("n", null, " ")])).toBe("텍스트 내용을 써 주세요.");
     expect(publishError("본문", false, [nItem("n", null, "가".repeat(501))])).toContain("500자");
-    // 본문 나누기를 끄면 사진 본문은 보내지 않으므로 길이도 보지 않음
+    // 본문 나누기를 끄면 한마디는 보내지 않으므로 길이도 보지 않음
     expect(publishError("본문", false, [pItem("1", null, "가".repeat(501))])).toBeNull();
   });
 });
@@ -79,7 +79,7 @@ describe("toItemInputs", () => {
     ["2", 102],
   ]);
 
-  it("항목 순서 그대로, 사진은 사진 id · 장소 · 본문(빈 칸 null), 포스트잇은 글 · 장소", () => {
+  it("항목 순서 그대로, 사진은 사진 id · 장소 · 본문(빈 칸 null), 텍스트는 글 · 장소", () => {
     expect(toItemInputs(items, ids, true)).toEqual([
       { type: "PHOTO", mediaFileId: 101, placeId: "cafe", caption: "라떼" },
       { type: "NOTE", placeId: "food", text: "웨이팅 2시간" },
@@ -87,7 +87,7 @@ describe("toItemInputs", () => {
     ]);
   });
 
-  it("본문 나누기를 끄면 써 둔 사진 본문도 보내지 않음 (백엔드가 거절함)", () => {
+  it("본문 나누기를 끄면 써 둔 한마디도 보내지 않음 (백엔드가 거절함)", () => {
     expect(toItemInputs(items, ids, false).map((i) => (i.type === "PHOTO" ? i.caption : "note"))).toEqual([null, "note", null]);
   });
 });
@@ -98,6 +98,6 @@ describe("기타", () => {
     expect(moveItem(items, 0, -1)).toBe(items);
     expect(new Set(Array.from({ length: 30 }, () => newKey("x"))).size).toBe(30);
     expect(noteItem().kind).toBe("note");
-    expect(summarizeItems(items)).toBe("사진 2 · 포스트잇 1 · 장소 2곳");
+    expect(summarizeItems(items)).toBe("사진 2 · 텍스트 1 · 장소 2곳");
   });
 });

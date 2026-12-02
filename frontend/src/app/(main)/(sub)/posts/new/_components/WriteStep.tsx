@@ -12,7 +12,7 @@ import { photosOf, publishError, summarizeItems, type DraftItem } from "../_lib/
 
 /**
  * 게시물 본문 · 공개 범위 → 게시 (#308)
- * 게시물 본문은 사진 본문 · 포스트잇과 따로 저장되는 전체 설명글. 본문 나누기를 끄면 필수, 켜면 선택
+ * 게시물 본문은 한마디 · 텍스트와 따로 저장되는 전체 설명글. 본문 나누기를 끄면 필수, 켜면 선택
  */
 export function WriteStep({
   items,
@@ -71,7 +71,7 @@ export function WriteStep({
           label="게시물 본문"
           htmlFor="post-content"
           optional={split}
-          hint={touched && !split && !content.trim() ? "본문을 입력해 주세요." : split ? "사진 본문을 썼다면 비워 둬도 돼요." : undefined}
+          hint={touched && !split && !content.trim() ? "본문을 입력해 주세요." : split ? "한마디를 썼다면 비워 둬도 돼요." : undefined}
         >
           <Textarea
             id="post-content"

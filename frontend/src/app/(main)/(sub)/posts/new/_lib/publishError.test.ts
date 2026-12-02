@@ -9,7 +9,7 @@ describe("shouldReuploadAfter", () => {
     expect(shouldReuploadAfter(new ApiError(400, "FEED_PHOTO_DUPLICATED", ""))).toBe(true);
   });
 
-  it("사진 수 · 사진 본문 오류는 사진 파일 문제가 아니라 올린 사진을 그대로 씀 (#308)", () => {
+  it("사진 수 · 한마디 오류는 사진 파일 문제가 아니라 올린 사진을 그대로 씀 (#308)", () => {
     expect(shouldReuploadAfter(new ApiError(400, "FEED_PHOTO_LIMIT_EXCEEDED", ""))).toBe(false);
     expect(shouldReuploadAfter(new ApiError(400, "FEED_PHOTO_CAPTION_NOT_ALLOWED", ""))).toBe(false);
   });

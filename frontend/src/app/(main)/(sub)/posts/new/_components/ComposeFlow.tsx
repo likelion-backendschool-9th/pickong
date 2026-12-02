@@ -36,8 +36,8 @@ async function uploadDraftPhoto(photo: DraftPhoto): Promise<number> {
 }
 
 /**
- * 게시물 작성 (#308): 사진 선택 → 항목 정리(사진마다 장소 · 사진 본문, 포스트잇) → 게시물 본문 · 공개 범위 → 게시 완료
- * 게시물은 사진 · 포스트잇 항목을 순서대로 나열하고, 장소는 항목마다 붙이는 속성 (장소로 묶지 않음)
+ * 게시물 작성 (#308): 사진 선택 → 항목 정리(사진마다 장소 · 한마디, 텍스트) → 게시물 본문 · 공개 범위 → 게시 완료
+ * 게시물은 사진 · 텍스트 항목을 순서대로 나열하고, 장소는 항목마다 붙이는 속성 (장소로 묶지 않음)
  */
 export function ComposeFlow() {
   const params = useSearchParams();
@@ -47,7 +47,7 @@ export function ComposeFlow() {
 
   const [step, setStep] = useState<Step>("select");
   const [items, setItems] = useState<DraftItem[]>([]);
-  // 본문 나누기: 켜면 사진마다 사진 본문 (게시물 본문은 선택)
+  // 본문 나누기: 켜면 사진마다 한마디 (게시물 본문은 선택)
   const [split, setSplit] = useState(false);
   const [content, setContent] = useState("");
   const [visibility, setVisibility] = useState<Visibility>("PUBLIC");

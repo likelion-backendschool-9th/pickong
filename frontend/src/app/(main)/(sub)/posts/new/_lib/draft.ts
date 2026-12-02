@@ -10,7 +10,7 @@ export interface DraftPhoto {
 }
 
 /**
- * 게시물 항목 하나 (#308). 게시물은 사진 · 포스트잇을 이 순서대로 나열함
+ * 게시물 항목 하나 (#308). 게시물은 사진 · 텍스트를 이 순서대로 나열함
  * 장소는 항목마다 0~1개 붙이는 속성이고, 장소가 같아도 묶지 않음
  */
 export type DraftItem =
@@ -22,7 +22,7 @@ export type DraftItemInput =
   | { type: "PHOTO"; mediaFileId: number; placeId: string | null; caption: string | null }
   | { type: "NOTE"; placeId: string | null; text: string };
 
-/** 사진 10장 · 포스트잇 10개 따로 셈, 사진 본문 · 포스트잇 500자 (백엔드 Feed.MAX_PHOTOS · MAX_NOTES · MAX_ITEM_TEXT) */
+/** 사진 10장 · 텍스트 10개 따로 셈, 한마디 · 텍스트 500자 (백엔드 Feed.MAX_PHOTOS · MAX_NOTES · MAX_ITEM_TEXT) */
 export const MAX_PHOTOS = 10;
 export const MAX_NOTES = 10;
 export const MAX_ITEM_TEXT = 500;
@@ -52,7 +52,7 @@ export function countOf(items: DraftItem[], kind: DraftItem["kind"]): number {
 
 /**
  * 사진 선택 결과를 항목에 반영: 고른 사진은 남기고(장소 · 본문 그대로), 빠진 사진은 지우고, 새 사진은 끝에 붙임
- * 포스트잇은 그대로 둠
+ * 텍스트는 그대로 둠
  */
 export function syncPhotos(items: DraftItem[], photos: DraftPhoto[]): DraftItem[] {
   const keep = new Set(photos.map((p) => p.key));
@@ -82,7 +82,7 @@ export function moveItem(items: DraftItem[], from: number, to: number): DraftIte
   return next;
 }
 
-/** [이전 장소 가져오기]: 바로 앞 항목(사진 · 포스트잇)부터 거꾸로 봐서 처음 나온 장소. 없으면 null */
+/** [이전 장소 가져오기]: 바로 앞 항목(사진 · 텍스트)부터 거꾸로 봐서 처음 나온 장소. 없으면 null */
 export function previousPlace(items: DraftItem[], index: number): Place | null {
   for (let i = index - 1; i >= 0; i--) {
     const place = items[i].place;
@@ -91,7 +91,7 @@ export function previousPlace(items: DraftItem[], index: number): Place | null {
   return null;
 }
 
-/** [이전 사진 본문 가져오기]: 앞쪽 사진 중 가장 가까운, 본문이 있는 사진의 본문. 글자만 복사함(원본과 연결하지 않음) */
+/** [이전 한마디 가져오기]: 앞쪽 사진 중 가장 가까운, 본문이 있는 사진의 본문. 글자만 복사함(원본과 연결하지 않음) */
 export function previousCaption(items: DraftItem[], index: number): string | null {
   for (let i = index - 1; i >= 0; i--) {
     const item = items[i];
@@ -102,21 +102,21 @@ export function previousCaption(items: DraftItem[], index: number): string | nul
 
 /**
  * 게시 전 확인 (백엔드 규칙과 같음). 문제없으면 null
- * 1. 포스트잇 글 필수 → 2. 사진 본문 · 포스트잇 500자
- * → 3. 본문: 나누기를 끄면 게시물 본문 필수, 켜면 게시물 본문 · 사진 본문 · 포스트잇 중 글이 하나는 있어야 함
+ * 1. 텍스트 글 필수 → 2. 한마디 · 텍스트 500자
+ * → 3. 본문: 나누기를 끄면 게시물 본문 필수, 켜면 게시물 본문 · 한마디 · 텍스트 중 글이 하나는 있어야 함
  */
 export function publishError(content: string, split: boolean, items: DraftItem[]): string | null {
-  if (items.some((i) => i.kind === "note" && !i.text.trim())) return "포스트잇 내용을 써 주세요.";
+  if (items.some((i) => i.kind === "note" && !i.text.trim())) return "텍스트 내용을 써 주세요.";
   if (items.some((i) => [...(i.kind === "note" ? i.text : split ? i.caption : "")].length > MAX_ITEM_TEXT)) {
-    return `사진 본문과 포스트잇은 ${MAX_ITEM_TEXT}자까지 쓸 수 있어요.`;
+    return `한마디와 텍스트는 ${MAX_ITEM_TEXT}자까지 쓸 수 있어요.`;
   }
   if (!split) return content.trim() ? null : "본문을 입력해 주세요.";
   const anyText = content.trim() || items.some((i) => (i.kind === "note" ? i.text : i.caption).trim());
-  return anyText ? null : "본문이나 사진 본문, 포스트잇 중 하나는 써 주세요.";
+  return anyText ? null : "본문이나 한마디, 텍스트 중 하나는 써 주세요.";
 }
 
 /**
- * 게시할 때 보낼 항목 (#308). 사진 본문은 본문 나누기를 켰을 때만 보내고(끄면 null, 백엔드가 거절하므로), 빈 본문도 null
+ * 게시할 때 보낼 항목 (#308). 한마디는 본문 나누기를 켰을 때만 보내고(끄면 null, 백엔드가 거절하므로), 빈 본문도 null
  *
  * @param mediaIds 사진 key → 올린 사진 id
  */
@@ -133,8 +133,8 @@ export function toItemInputs(items: DraftItem[], mediaIds: Map<string, number>, 
   );
 }
 
-/** "사진 3 · 포스트잇 1 · 장소 2곳" — 본문 화면의 항목 요약 */
+/** "사진 3 · 텍스트 1 · 장소 2곳" — 본문 화면의 항목 요약 */
 export function summarizeItems(items: DraftItem[]): string {
   const places = new Set(items.flatMap((i) => (i.place ? [i.place.id] : []))).size;
-  return [`사진 ${countOf(items, "photo")}`, `포스트잇 ${countOf(items, "note")}`, `장소 ${places}곳`].join(" · ");
+  return [`사진 ${countOf(items, "photo")}`, `텍스트 ${countOf(items, "note")}`, `장소 ${places}곳`].join(" · ");
 }

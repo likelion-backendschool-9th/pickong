@@ -20,7 +20,7 @@ const SAMPLE_GALLERY = [
 /**
  * 사진 선택 (#308): 게시물에 넣을 사진을 고른 순서대로 (최대 10장)
  * 처음 들어올 때와 항목 편집에서 [사진 추가]로 다시 들어올 때 같이 씀. 다시 들어오면 이미 고른 사진이 선택된 채로 보임
- * 사진 없이 포스트잇 · 글만 올려도 되므로 [사진 없이 넘어가기]가 있음
+ * 사진 없이 텍스트 · 글만 올려도 되므로 [사진 없이 넘어가기]가 있음
  */
 export function SelectStep({
   initial,
@@ -68,7 +68,7 @@ export function SelectStep({
           <div className="flex h-full items-center justify-center px-8 text-center text-[13px] text-ink-sub">
             게시물에 넣을 사진을 골라 주세요.
             <br />
-            사진마다 장소와 사진 본문을 따로 붙일 수 있어요.
+            사진마다 장소와 한마디를 따로 붙일 수 있어요.
           </div>
         )}
       </div>

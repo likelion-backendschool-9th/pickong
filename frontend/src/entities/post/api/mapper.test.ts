@@ -58,12 +58,12 @@ describe("toPost 본문", () => {
     expect(toPost({ ...backendPost, content: null } as Parameters<typeof toPost>[0]).content).toBe("");
   });
 
-  it("미리보기 글: 본문 → 없으면 항목 순서상 첫 사진 본문 · 포스트잇 글 → 둘 다 없으면 빈 문자열", () => {
+  it("미리보기 글: 본문 → 없으면 항목 순서상 첫 한마디 · 텍스트 글 → 둘 다 없으면 빈 문자열", () => {
     const photo = (caption: string | null) => ({ type: "PHOTO" as const, url: "u", placeId: null, caption, text: null });
     const note = (text: string) => ({ type: "NOTE" as const, url: null, placeId: null, caption: null, text });
     expect(previewTextOf("본문", [note("메모")])).toBe("본문");
-    expect(previewTextOf(null, [photo(null), note("메모"), photo("사진 본문")])).toBe("메모");
-    expect(previewTextOf(" ", [photo("  "), photo("사진 본문")])).toBe("사진 본문");
+    expect(previewTextOf(null, [photo(null), note("메모"), photo("한마디")])).toBe("메모");
+    expect(previewTextOf(" ", [photo("  "), photo("한마디")])).toBe("한마디");
     expect(previewTextOf(null, undefined)).toBe("");
   });
 });

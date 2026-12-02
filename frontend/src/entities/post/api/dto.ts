@@ -20,7 +20,7 @@ export interface PostDto {
   places: PlaceDto[];
   /** 게시물 본문. 본문 나누기를 켜고 비워 두면 null (#308) */
   content: string | null;
-  /** 사진 · 포스트잇을 보여 줄 순서대로 (#308). 예전 응답 · mock에는 없을 수 있음 */
+  /** 사진 · 텍스트를 보여 줄 순서대로 (#308). 예전 응답 · mock에는 없을 수 있음 */
   items?: { type: "PHOTO" | "NOTE"; url: string | null; placeId: string | null; caption: string | null; text: string | null }[];
   visibility: Visibility;
   likeCount: number;
