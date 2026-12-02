@@ -1,5 +1,7 @@
+import type { PlaceCategory } from "@/entities/place";
 import { http } from "@/shared/api/http";
 import type { Visibility } from "@/shared/config/visibility";
+import type { LatLngBounds } from "@/shared/lib/geo";
 import type { CommentDto, CommentPageDto, FeedPageDto, FeedPlaceDto, PostDto } from "./dto";
 import type { CommentPage } from "../commentUtils";
 import { toComment, toFeedPlace, toPost } from "./mapper";
@@ -9,11 +11,21 @@ export type FeedTab = "following" | "recommended";
 /** 최상위 댓글 정렬 (백엔드 #225). 답글은 항상 오래된순 */
 export type CommentSort = "oldest" | "newest";
 
-/** 게시물 작성 요청. 백엔드 CreateFeedRequest 계약 (사진은 업로드 · 확인을 마친 mediaId, 최대 10장) */
+/**
+ * 게시물 작성 요청. 백엔드 CreateFeedRequest 계약
+ * items: 사진 · 텍스트를 보여 줄 순서대로 (#308). 사진은 업로드 · 확인을 마친 mediaId + 장소 + 한마디, 텍스트는 글 + 장소
+ * 장소는 항목마다 0~1개. 사진 10장 · 텍스트 10개 따로 셈
+ * splitContent(본문 나누기): 끄면 content 필수 · 한마디는 null, 켜면 content · 한마디 선택(글이 하나는 있어야 함)
+ */
+export type CreatePostItem =
+  | { type: "PHOTO"; mediaFileId: number; placeId: string | null; caption: string | null }
+  | { type: "NOTE"; placeId: string | null; text: string };
+
 export interface CreatePostInput {
-  content: string;
+  content: string | null;
   visibility: Visibility;
-  mediaFileIds: number[];
+  splitContent?: boolean;
+  items?: CreatePostItem[];
 }
 
 
@@ -37,6 +49,17 @@ export const postApi = {
   },
   feedPlaces: async (tab: FeedTab, region?: string) =>
     (await http.get<FeedPlaceDto[]>("/feeds/places", { query: region ? { tab, region } : { tab } })).map(toFeedPlace),
+  /**
+   * 지도 범위 게시물 장소 (#300, 지도탭 표시 범위의 '게시물 장소'): 내가 볼 수 있는 모든 게시물에 올라간 장소 중 화면 범위 안의 것.
+   * 같은 장소는 한 번만, 그 장소가 올라간 게시물 id와 함께. 피드 지도(feedPlaces)와 같은 모양입니다.
+   */
+  feedPlacesInBounds: async (b: LatLngBounds, category: PlaceCategory | null, signal?: AbortSignal) =>
+    (
+      await http.get<FeedPlaceDto[]>("/feeds/places/in-bounds", {
+        query: { bbox: [b.west, b.south, b.east, b.north].join(","), ...(category && { category }) },
+        signal,
+      })
+    ).map(toFeedPlace),
   get: async (id: string) => toPost(await http.get<PostDto>(`/feeds/${id}`)),
   /** 프로필 게시물 탭 · 방문 기록 (커서 페이지, 무한 스크롤). 피드 목록과 같은 { items, nextCursor } 모양 */
   byUser: async (username: string, cursor?: string) => {

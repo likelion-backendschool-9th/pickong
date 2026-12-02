@@ -29,6 +29,12 @@ const BACKEND_PATHS = [
   "/api/v1/me/withdrawal",
   // 푸시 알림 설정. 화면의 '이벤트 · 혜택'은 위의 약관 동의(/me/agreements)로 바꿉니다
   "/api/v1/me/notification-settings",
+  // 지도 표시 범위 (#300). 게시물 장소 층(/feeds/places/in-bounds)은 아래 피드 경로와 함께 백엔드로 갑니다
+  "/api/v1/me/map-settings",
+  // 저장 장소(내 지도 목록 · 저장 · 수정 · 삭제)와 저장 장소 사진 등록 · 삭제 (#292 · #293 · #301).
+  // 지도 · 장소 검색은 MEMBER_MAP_BACKEND=1이 아니면 mock이라, mock 장소(p-momo 등)를 저장하면 백엔드가 거절합니다(400 · 404).
+  "/api/v1/saved-places",
+  "/api/v1/saved-places/:path*",
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
   "/api/v1/admin/reports/:path*",
@@ -50,6 +56,7 @@ const BACKEND_PATHS = [
   // 피드: 목록 · 작성 · 상세(/feeds/places 지도도 이 패턴) · 좋아요 · 북마크 · 프로필 게시물 탭, 사진 업로드
   "/api/v1/feeds",
   "/api/v1/feeds/:id",
+  "/api/v1/feeds/places/in-bounds",
   // 게시물 대표 사진(302 → 서명 주소). 채팅의 게시물 카드가 씀
   "/api/v1/feeds/:id/cover",
   "/api/v1/feeds/:id/likes",

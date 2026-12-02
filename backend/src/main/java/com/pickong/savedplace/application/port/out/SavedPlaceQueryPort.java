@@ -16,4 +16,10 @@ public interface SavedPlaceQueryPort {
     List<SavedPlaceResult> findByUserIdAndIds(long userId, Collection<Long> ids);
 
     Optional<SavedPlaceResult> findByUserIdAndPlace(long userId, UUID placeId);
+
+    /**
+     * 이 장소가 회원이 볼 수 있는 게시물에 올라가 있는지 (#312). 내 장소(비공개)는 게시물에 올리면 그 게시물의 공개 범위를 따라
+     * 다른 회원도 볼 수 있습니다. 게시물 공개 범위 · 차단 · 삭제 · 숨김 기준은 저장 출처 게시물과 같습니다.
+     */
+    boolean isPlaceOnReadableFeed(long userId, UUID placeId);
 }

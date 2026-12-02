@@ -369,7 +369,37 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | `weeklyHours` · `hoursExceptions` | 정기·날짜별 영업시간 배열. 정보가 없으면 각각 `[]` |
 | `visits` · `discoveredFrom` · `relatedPostCount` · `isOwner` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
 
-백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·PRIVATE·소프트 삭제 404를 반환합니다. 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
+백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·볼 수 없는 PRIVATE·소프트 삭제 404를 반환합니다. 내가 만든 PRIVATE 장소(내 장소)와, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200입니다(#312). 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
+
+**내 장소 만들기 (#312)**
+
+장소 직접 추가(`/places/new`)에서 지도로 지정한 위치에 내 장소를 만들고 내 지도에 저장합니다. 제보와는 별개입니다(공개 지도에 올리는 길은 저장 장소 관리 쪽의 제보, #311).
+
+| 요청 | 본문 | 응답 |
+| --- | --- | --- |
+| `POST /places` | `{ name, lat, lng, category, description }` | 201 `PlaceDto` + `savedPlaceId` |
+
+- 내 장소는 **항상 비공개**(`visibility: "PRIVATE"`, `isCustom: true`)로 만들어지고, 만들기 · 수정 모두 공개 범위를 고르지 않습니다(보내도 무시).
+- **게시물에 올리면 그 게시물의 공개 범위를 따릅니다.** 공개 게시물이면 모두, 팔로워 공개면 팔로워, 나만 보기면 작성자만 게시물 · 장소 상세에서 그 장소를 보고 내 지도에 저장할 수 있습니다. 게시물이 지워지거나 숨겨지거나 차단 사이면 다시 안 보이고, 저장해 둔 회원의 목록에서도 빠집니다.
+- 공개 지도(회원 지도 · 검색)에 올리는 길은 제보뿐입니다. `places.visibility`의 `PUBLIC`은 SYSTEM 장소에만 쓰이며, 컬럼은 조회 조건이 쓰고 있어 남겨 둡니다(backend_blueprint 8.3 #6).
+- 사진은 `imageUrl`로 받지 않고, 만든 뒤 저장 장소 사진(`POST /saved-places/{savedPlaceId}/photos`)으로 올립니다.
+- 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
+- 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
+
+**저장 장소 사진 (#292)**
+
+내가 저장한 장소(SYSTEM 장소 포함)에 기본 사진과 별개로 내 사진을 둡니다. 지금은 장소당 1장입니다.
+
+| 요청 | 본문 | 응답 |
+| --- | --- | --- |
+| `POST /saved-places/{savedPlaceId}/photos` | `{ mediaId }` (`POST /media/presigned`에 `purpose: "SAVED_PLACE"`로 올리고 확인을 마친 사진) | 201 `{ id, url, createdAt }` |
+| `DELETE /saved-places/{savedPlaceId}/photos/{photoId}` | 없음 | 204. 사진 파일까지 지움 |
+| `PUT /saved-places/{savedPlaceId}/photos/{photoId}` | `{ mediaId }` (새 사진, 올리는 방법은 등록과 같음) | 200 `{ id, url, createdAt }`. 사진 id는 그대로이고 `url` · `createdAt`이 바뀜. 실패하면 기존 사진이 그대로 남고, 성공하면 기존 사진 파일을 지움 |
+| 저장 장소 응답(`GET` · `PATCH /saved-places`, `GET /places/{placeId}`의 `saved`) | — | `photo: { id, url, createdAt } \| null` |
+
+`url`은 서명된 주소라 응답마다 새로 받습니다. 오류는 404 `SAVED_PLACE_NOT_FOUND`(없거나 남의 저장 장소), 사진 확인 오류(404 `MEDIA_NOT_FOUND` · 400 `MEDIA_NOT_UPLOADED` · 400 `MEDIA_PURPOSE_MISMATCH` · 409 `MEDIA_UPLOAD_FAILED`), 409 `SAVED_PLACE_PHOTO_LIMIT`(이미 사진이 있음), 409 `PHOTO_ALREADY_ATTACHED`, 삭제 · 바꿀 사진이 없거나 그 저장 장소의 사진이 아니면 404 `SAVED_PLACE_PHOTO_NOT_FOUND`입니다(#293). 바꾸기에서 지금 사진과 같은 사진을 보내도 409 `PHOTO_ALREADY_ATTACHED`입니다.
+
+화면(#301): 내 지도 > 선택 관리에서 한 곳을 골라 사진 올리기 · 바꾸기 · 삭제, 장소 직접 추가에서 검색한 장소를 저장한 뒤 사진 추가(건너뛰기 가능). 화면은 내 사진을 먼저, 없으면 장소 기본 사진을 보여 줍니다. 사진 바꾸기는 업로드 → `PUT`(바꾸기) 한 번입니다. 삭제 → 등록으로 나누면 등록이 실패할 때 기존 사진이 이미 지워져 있어서, 서버가 한 트랜잭션에서 바꿉니다(#310 리뷰).
 
 ### 5.12 채팅 장소 (장소 참조, #236)
 
@@ -473,7 +503,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 | 개념 | API 경로 | DB 테이블 | 백엔드 모듈 | 프론트 |
 | --- | --- | --- | --- | --- |
-| 게시물 | `/feeds` | `feeds`, `feed_photos`, `feed_places` | `feed` | `entities/feed` |
+| 게시물 | `/feeds` | `feeds`, `feed_photos`, `feed_notes`, `feed_places` | `feed` | `entities/feed` |
 | 댓글 · 좋아요 · 북마크 | `/feeds/{feedId}/comments`, `/likes`, `/bookmarks` | `comments`, `feed_likes`, `comment_likes`, `feed_bookmarks` | `feed` | `features/like-feed` 등 |
 | 장소 | `/places` | `places` (+ 영업시간·외부 참조) | `place` | `entities/place` |
 | 저장 장소 (찜) | `/saved-places` | `saved_places` | `savedplace` | `entities/place` (`SavedPlace`) |
@@ -504,7 +534,6 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 | --- | --- | --- |
 | 태그 (검색·인기·태그별 게시물/장소·내 태그 통계) | `/api/v1/tags/**`, `GET /api/v1/me/tag-stats` | `tags`, `feed_tags`, `place_tags`, `user_tag_stats` |
 | 디바이스 등록·삭제 (푸시 토큰) | `POST /api/v1/me/devices`, `DELETE /api/v1/me/devices/{deviceId}` | `user_devices` |
-| 지도 공개 범위 | `GET·PATCH /api/v1/me/map-settings` | (전용 컬럼 없음) |
 | AI 일정 추천 | `POST /api/v1/plans/recommendations` | — |
 | 일정 자동 점검 | — | 부록 A.7 |
 
@@ -595,8 +624,13 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - [껍데기] 저장한 장소를 개인 지도에 핀으로 표시 (1차)
 - [껍데기] 내 지도는 일반 지도처럼 주변 장소를 함께 보여 주고, 저장한 곳만 초록 핀으로 구분 (`GET /api/places?bbox=서,남,동,북`). 저장하지 않은 장소를 누르면 바로 찜콩
   - 주변 장소가 많으면 숫자 원으로 묶음. 누르면 그 범위로 확대하고, 같은 건물처럼 확대해도 나뉘지 않으면 장소 목록을 보여 줌 (`GET /api/places?bbox=…&cluster=false`)
-  - 출처가 `SYSTEM`인 장소는 묶지 않고, 기본 줌(15) 이상일 때만 점으로 보여 줌 (`GET /api/places?bbox=…&cluster=false&system=true`). 묶음은 `SYSTEM`이 아닌 장소만 셈 (`system=false`)
-- [껍데기] 내 지도 검색: 기본은 일반 장소 검색(결과를 누르면 지도에서 보여 줌), ‘저장한 곳만 보기’를 켜면 검색은 저장 장소 안에서만 하고, 지도에도 주변 장소 · 묶음 없이 저장한 곳만 표시 (주변 장소 `GET /api/places`도 조회하지 않음)
+  - 출처가 `SYSTEM`인 장소는 줌 12~16에서 격자 묶음, 17 이상에서 낱개로 보여 줌 (`GET /api/places?bbox=…&system=true`, `cluster=false`). 표시 범위가 `ALL`일 때만
+- [완료] **지도 표시 범위 (#300):** 내 지도에 그릴 핀의 종류를 회원이 고르고 계정에 저장. 예전 ‘저장한 곳만 보기’ 스위치를 대신함 (지도 공개 범위 #147 · #299는 폐기. 그 기능은 남이 내 핀을 보는 범위였고, 이 기능은 내가 내 지도에서 볼 범위)
+  - `MINE_AND_FEED`(기본): 내 장소 + 게시물 장소 · `ALL`: 내 장소 + 게시물 장소 + `SYSTEM` 장소 · `MINE_ONLY`: 내 장소만 (검색도 저장한 장소 안에서만)
+  - 내 장소 = 찜콩한 모든 장소(직접 만든 장소 · SYSTEM 장소 · 게시물 · 링크 가져오기에서 저장한 장소). 게시물 장소 = 내가 볼 수 있는 모든 게시물(내 글 전부, 남의 전체 공개, 팔로우한 사람의 팔로워 공개. 차단 · 삭제 · 숨김 제외)에 올라간 장소. 내 장소와 겹치면 내 장소 핀으로만 그림. 출처가 `SYSTEM`이 아니고 게시물에도 없는 장소(예전 카카오 · 남의 내 장소)는 그리지 않음
+  - API: `GET /api/v1/me/map-settings` → `{ mapScope }`(저장한 적이 없으면 `MINE_AND_FEED`) · `PATCH /api/v1/me/map-settings` `{ mapScope }` → 저장한 값. 세 값 중 하나가 정확히 아니면(소문자 · 숫자 · 빠짐) 400 `INVALID_INPUT`
+  - API: `GET /api/v1/feeds/places/in-bounds?bbox=서,남,동,북&category=` → `[{ place, postIds, postCount }]`(피드 지도 `/feeds/places`와 같은 모양, 장소별로 묶고 `postIds`는 최신순, 최대 500곳). 로그인 필수. `bbox`가 없거나 틀리면 400 `INVALID_INPUT`, 한 변이 16km를 넘으면 400 `BOUNDS_TOO_LARGE`
+- [껍데기] 내 지도 검색: 기본은 일반 장소 검색(결과를 누르면 지도에서 보여 줌), 표시 범위가 ‘내 장소만’이면 검색은 저장 장소 안에서만 하고, 지도에도 게시물 · SYSTEM 장소 없이 저장한 곳만 표시 (`GET /feeds/places/in-bounds` · `GET /api/places`도 조회하지 않음)
   - 카카오 지도 연결 후에는 지도 자체의 장소 표시 · 키워드 검색을 쓰고, 저장 핀만 올립니다
 - [껍데기] 지역별 · 주제별 컬렉션 생성 (예: 성수동 숨겨진 카페, 제주도 노을 명소) (1차)
 - [껍데기] 지도 · 컬렉션 공개 범위 설정 (1차)

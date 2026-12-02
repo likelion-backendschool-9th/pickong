@@ -1,18 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { placeKeys, toPlace, type Place, type PlaceCategory, type PlaceDto } from "@/entities/place";
 import { http } from "@/shared/api/http";
-import type { Visibility } from "@/shared/config/visibility";
 
 /* 직접 등록한 장소 관리: 목록 · 수정 · 삭제 */
 
-export interface MyPlace extends Place {
-  photoCount: number;
-}
+/** 내가 직접 등록한 장소. 개인 사진은 장소가 아니라 저장 장소의 photo입니다 (#301) */
+export type MyPlace = Place;
 
+/** 내 장소 수정. 공개 범위는 없습니다: 내 장소는 항상 나만 보고, 게시물에 올리면 그 게시물의 공개 범위를 따릅니다 (#312) */
 export interface UpdatePlaceInput {
   name: string;
   category: PlaceCategory;
-  visibility: Visibility;
   description: string;
 }
 
@@ -21,8 +19,7 @@ const myPlacesKey = ["me", "places"] as const;
 export const useMyPlaces = () =>
   useQuery({
     queryKey: myPlacesKey,
-    queryFn: async () =>
-      (await http.get<(PlaceDto & { photoCount: number })[]>("/me/places")).map((dto) => ({ ...toPlace(dto), photoCount: dto.photoCount })),
+    queryFn: async () => (await http.get<PlaceDto[]>("/me/places")).map(toPlace),
   });
 
 export function useUpdatePlace(id: string) {

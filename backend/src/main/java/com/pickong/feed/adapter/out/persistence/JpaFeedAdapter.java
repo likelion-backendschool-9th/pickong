@@ -6,13 +6,16 @@ import java.time.ZoneOffset;
 import com.pickong.feed.application.dto.FeedCursor;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.adapter.out.persistence.entity.FeedJpaEntity;
+import com.pickong.feed.adapter.out.persistence.entity.FeedNoteJpaEntity;
 import com.pickong.feed.adapter.out.persistence.entity.FeedPhotoJpaEntity;
 import com.pickong.feed.adapter.out.persistence.entity.FeedPlaceJpaEntity;
 import com.pickong.feed.adapter.out.persistence.repository.FeedJpaRepository;
+import com.pickong.feed.adapter.out.persistence.repository.FeedNoteJpaRepository;
 import com.pickong.feed.adapter.out.persistence.repository.FeedPhotoJpaRepository;
 import com.pickong.feed.adapter.out.persistence.repository.FeedPlaceJpaRepository;
 import com.pickong.feed.application.port.out.FeedRepository;
 import com.pickong.feed.domain.model.Feed;
+import com.pickong.feed.domain.model.FeedNote;
 import com.pickong.feed.domain.model.FeedPhoto;
 import com.pickong.feed.domain.model.FeedPlace;
 import com.pickong.common.domain.Visibility;
@@ -43,13 +46,16 @@ public class JpaFeedAdapter implements FeedRepository {
     private final FeedJpaRepository feedJpaRepository;
     private final FeedPhotoJpaRepository feedPhotoJpaRepository;
     private final FeedPlaceJpaRepository feedPlaceJpaRepository;
+    private final FeedNoteJpaRepository feedNoteJpaRepository;
 
     public JpaFeedAdapter(FeedJpaRepository feedJpaRepository,
             FeedPhotoJpaRepository feedPhotoJpaRepository,
-            FeedPlaceJpaRepository feedPlaceJpaRepository) {
+            FeedPlaceJpaRepository feedPlaceJpaRepository,
+            FeedNoteJpaRepository feedNoteJpaRepository) {
         this.feedJpaRepository = feedJpaRepository;
         this.feedPhotoJpaRepository = feedPhotoJpaRepository;
         this.feedPlaceJpaRepository = feedPlaceJpaRepository;
+        this.feedNoteJpaRepository = feedNoteJpaRepository;
     }
 
     @Override
@@ -59,19 +65,24 @@ public class JpaFeedAdapter implements FeedRepository {
         Long feedId = saved.getId();
 
         feedPhotoJpaRepository.deleteAllByFeedId(feedId);
+        feedNoteJpaRepository.deleteAllByFeedId(feedId);
         feedPlaceJpaRepository.deleteAllByFeedId(feedId);
-        // IDENTITY 삽입보다 기존 관계 삭제를 먼저 반영해 같은 장소 재등록의 UNIQUE 충돌을 막습니다.
+        // IDENTITY 삽입보다 기존 관계 삭제를 먼저 반영해 같은 장소 · 같은 텍스트 순서 재등록의 UNIQUE 충돌을 막습니다.
         feedJpaRepository.flush();
         List<FeedPhoto> photos = feedPhotoJpaRepository.saveAll(feed.getPhotos().stream()
                 .map(photo -> FeedPhotoJpaEntity.of(feedId, photo))
                 .toList())
                 .stream().map(FeedPhotoJpaEntity::toDomain).toList();
+        List<FeedNote> notes = feedNoteJpaRepository.saveAll(feed.getNotes().stream()
+                .map(note -> FeedNoteJpaEntity.of(feedId, note))
+                .toList())
+                .stream().map(FeedNoteJpaEntity::toDomain).toList();
         List<FeedPlace> places = feedPlaceJpaRepository.saveAll(feed.getPlaces().stream()
                 .map(place -> FeedPlaceJpaEntity.of(feedId, place))
                 .toList())
                 .stream().map(FeedPlaceJpaEntity::toDomain).toList();
 
-        return saved.toDomain(photos, places);
+        return saved.toDomain(photos, notes, places);
     }
 
     @Override
@@ -147,6 +158,7 @@ public class JpaFeedAdapter implements FeedRepository {
             throw new BusinessException(FeedErrorCode.FEED_NOT_FOUND);
         }
         feedPhotoJpaRepository.deleteAllByFeedId(feedId);
+        feedNoteJpaRepository.deleteAllByFeedId(feedId);
         feedPlaceJpaRepository.deleteAllByFeedId(feedId);
         feedJpaRepository.deleteById(feedId);
     }
@@ -198,12 +210,16 @@ public class JpaFeedAdapter implements FeedRepository {
         Map<Long, List<FeedPhoto>> photos = feedPhotoJpaRepository.findAllByFeedIdInOrderBySortOrder(feedIds).stream()
                 .collect(Collectors.groupingBy(FeedPhotoJpaEntity::getFeedId,
                         Collectors.mapping(FeedPhotoJpaEntity::toDomain, Collectors.toList())));
+        Map<Long, List<FeedNote>> notes = feedNoteJpaRepository.findAllByFeedIdInOrderBySortOrder(feedIds).stream()
+                .collect(Collectors.groupingBy(FeedNoteJpaEntity::getFeedId,
+                        Collectors.mapping(FeedNoteJpaEntity::toDomain, Collectors.toList())));
         Map<Long, List<FeedPlace>> places = feedPlaceJpaRepository.findAllByFeedIdIn(feedIds).stream()
                 .collect(Collectors.groupingBy(FeedPlaceJpaEntity::getFeedId,
                         Collectors.mapping(FeedPlaceJpaEntity::toDomain, Collectors.toList())));
         return feeds.stream()
                 .map(feed -> feed.toDomain(
                         photos.getOrDefault(feed.getId(), List.of()),
+                        notes.getOrDefault(feed.getId(), List.of()),
                         places.getOrDefault(feed.getId(), List.of())))
                 .toList();
     }

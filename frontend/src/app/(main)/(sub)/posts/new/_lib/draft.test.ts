@@ -1,25 +1,145 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "@/entities/place";
-import { movePhoto, summarizePhotoPlaces, uniqueDraftPlaces, type DraftPhoto } from "./draft";
+import {
+  hasCaptions,
+  moveItem,
+  newKey,
+  noteItem,
+  photoItem,
+  previousCaption,
+  publishError,
+  sessionPlaces,
+  summarizeItems,
+  toPreviewPost,
+  syncPhotos,
+  toItemInputs,
+  updateItem,
+  type DraftItem,
+  type DraftPhoto,
+} from "./draft";
 
-const place = (id: string, name: string) => ({ id, name }) as Place;
-const onyu = place("onyu", "카페 온유");
-const momo = place("momo", "소품샵 모모");
-const photos: DraftPhoto[] = [
-  { key: "1", url: "", place: onyu },
-  { key: "2", url: "", place: momo },
-  { key: "3", url: "", place: momo },
-  { key: "4", url: "", place: null },
-];
+const place = (id: string) => ({ id, name: id }) as Place;
+const cafe = place("cafe");
+const food = place("food");
+const photo = (key: string): DraftPhoto => ({ key, url: `/p/${key}.jpg` });
+const pItem = (key: string, p: Place | null, caption = ""): DraftItem => ({ ...photoItem(photo(key)), place: p, caption }) as DraftItem;
+const nItem = (key: string, p: Place | null, text: string): DraftItem => ({ kind: "note", key, place: p, text });
 
-describe("게시물 초안", () => {
-  it("사진별 장소 연결 상태를 묶어서 요약한다", () => {
-    expect(summarizePhotoPlaces(photos)).toBe("1 카페 온유 · 2,3 소품샵 모모 · 4 없음");
+// 카페 사진 → 식당 텍스트 → 카페 사진(본문 없음)
+const items = [pItem("1", cafe, "라떼"), nItem("n", food, "웨이팅 2시간"), pItem("2", cafe)];
+
+describe("사진 선택 반영 (syncPhotos)", () => {
+  it("남긴 사진은 장소 · 본문 그대로, 뺀 사진은 지우고, 새 사진은 끝에. 텍스트는 그대로", () => {
+    const next = syncPhotos(items, [photo("2"), photo("3")]);
+    expect(next.map((i) => i.key)).toEqual(["n", "2", "3"]);
+    expect(next[1]).toMatchObject({ place: cafe });
   });
-  it("연결 장소는 중복 없이 센다", () => {
-    expect(uniqueDraftPlaces(photos).map((p) => p.id)).toEqual(["onyu", "momo"]);
+});
+
+describe("이전 장소 · 본문 가져오기", () => {
+  it("이전 장소 목록: 이 게시물의 다른 항목 장소를 가까운 앞 항목부터 중복 없이, 자기 장소는 뺌", () => {
+    // 2번 사진: 가까운 앞 항목부터 → 식당(1번 텍스트), 카페(0번 사진). 자기 장소(카페)는 빼므로 식당만
+    expect(sessionPlaces(items, 2).map((p) => p.id)).toEqual(["food"]);
+    // 0번: 앞 항목이 없으면 뒤쪽 항목의 장소, 자기 장소(카페)는 뺌
+    expect(sessionPlaces(items, 0).map((p) => p.id)).toEqual(["food"]);
+    const three = [pItem("a", null), pItem("b", cafe), nItem("c", food, "글"), pItem("d", cafe), pItem("e", null)];
+    expect(sessionPlaces(three, 4).map((p) => p.id)).toEqual(["cafe", "food"]);
+    expect(sessionPlaces(three, 0).map((p) => p.id)).toEqual(["cafe", "food"]);
+    expect(sessionPlaces([pItem("x", null)], 0)).toEqual([]);
   });
-  it("사진 순서를 바꾸면 연결된 장소도 함께 움직인다", () => {
-    expect(movePhoto(photos, 3, 0).map((p) => p.place?.id ?? null)).toEqual([null, "onyu", "momo", "momo"]);
+
+  it("본문은 앞쪽 사진 중 본문이 있는 가장 가까운 사진 것 (텍스트는 건너뜀)", () => {
+    expect(previousCaption(items, 2)).toBe("라떼");
+    expect(previousCaption(items, 1)).toBe("라떼");
+    expect(previousCaption(items, 0)).toBeNull();
+  });
+
+  it("가져온 본문은 글자만 복사라 고쳐도 원본이 바뀌지 않음", () => {
+    const copied = updateItem(items, "2", { caption: `${previousCaption(items, 2)} 두 번째` });
+    expect(copied[0]).toMatchObject({ caption: "라떼" });
+    expect(copied[2]).toMatchObject({ caption: "라떼 두 번째" });
+  });
+});
+
+describe("publishError", () => {
+  it("본문 나누기 끔: 게시물 본문 필수", () => {
+    expect(publishError(" ", false, items)).toBe("본문을 입력해 주세요.");
+    expect(publishError("본문", false, items)).toBeNull();
+  });
+
+  it("본문 나누기 켬: 게시물 본문 없이 한마디 · 텍스트만 있어도 됨, 글이 하나도 없으면 안 됨", () => {
+    expect(publishError("", true, [pItem("1", null, "한마디")])).toBeNull();
+    expect(publishError("", true, [nItem("n", null, "메모")])).toBeNull();
+    expect(publishError("", true, [pItem("1", null)])).toBe("본문이나 한마디, 텍스트 중 하나는 써 주세요.");
+  });
+
+  it("텍스트 글 필수, 한마디 · 텍스트 500자", () => {
+    expect(publishError("본문", false, [nItem("n", null, " ")])).toBe("텍스트 내용을 써 주세요.");
+    expect(publishError("본문", false, [nItem("n", null, "가".repeat(501))])).toContain("500자");
+    // 본문 나누기를 끄면 한마디는 보내지 않으므로 길이도 보지 않음
+    expect(publishError("본문", false, [pItem("1", null, "가".repeat(501))])).toBeNull();
+  });
+});
+
+describe("toItemInputs", () => {
+  const ids = new Map([
+    ["1", 101],
+    ["2", 102],
+  ]);
+
+  it("항목 순서 그대로, 사진은 사진 id · 장소 · 본문(빈 칸 null), 텍스트는 글 · 장소", () => {
+    expect(toItemInputs(items, ids, true)).toEqual([
+      { type: "PHOTO", mediaFileId: 101, placeId: "cafe", caption: "라떼" },
+      { type: "NOTE", placeId: "food", text: "웨이팅 2시간" },
+      { type: "PHOTO", mediaFileId: 102, placeId: "cafe", caption: null },
+    ]);
+  });
+
+  it("본문 나누기를 끄면 써 둔 한마디도 보내지 않음 (백엔드가 거절함)", () => {
+    expect(toItemInputs(items, ids, false).map((i) => (i.type === "PHOTO" ? i.caption : "note"))).toEqual([null, "note", null]);
+  });
+});
+
+describe("hasCaptions", () => {
+  it("써 둔 한마디가 하나라도 있으면 true (공백뿐이면 없는 것, 텍스트는 세지 않음)", () => {
+    expect(hasCaptions(items)).toBe(true);
+    expect(hasCaptions([pItem("1", null, "  "), nItem("n", null, "글")])).toBe(false);
+  });
+});
+
+describe("기타", () => {
+  it("순서 바꾸기 · key는 매번 다름 · 요약", () => {
+    expect(moveItem(items, 2, 0).map((i) => i.key)).toEqual(["2", "1", "n"]);
+    expect(moveItem(items, 0, -1)).toBe(items);
+    expect(new Set(Array.from({ length: 30 }, () => newKey("x"))).size).toBe(30);
+    expect(noteItem().kind).toBe("note");
+    expect(summarizeItems(items)).toBe("사진 2 · 텍스트 1 · 장소 2곳");
+  });
+});
+
+describe("toPreviewPost (#324)", () => {
+  const me = { id: "u1", username: "me", nickname: "me", profileImageUrl: null, region: "성수동" };
+
+  it("항목 순서 · 장소 · 한마디를 피드 게시물 모양으로, 게시물 장소는 중복 없이", () => {
+    const post = toPreviewPost({ items, content: "본문", split: true, visibility: "PUBLIC" }, me);
+    expect(post.items).toEqual([
+      { type: "photo", url: "/p/1.jpg", placeId: "cafe", caption: "라떼" },
+      { type: "note", placeId: "food", text: "웨이팅 2시간" },
+      { type: "photo", url: "/p/2.jpg", placeId: "cafe", caption: null },
+    ]);
+    expect(post.places.map((p) => p.id)).toEqual(["cafe", "food"]);
+    expect(post.photos.map((p) => p.url)).toEqual(["/p/1.jpg", "/p/2.jpg"]);
+    expect(post.author).toBe(me);
+  });
+
+  it("[사진마다 한마디 쓰기]를 끄면 써 둔 한마디도 보이지 않음 (게시할 때처럼)", () => {
+    const post = toPreviewPost({ items, content: "본문", split: false, visibility: "PUBLIC" }, me);
+    expect(post.items.flatMap((i) => (i.type === "photo" ? [i.caption] : []))).toEqual([null, null]);
+  });
+
+  it("본문이 없으면 빈 문자열, 목록 미리보기 글은 첫 한마디 · 텍스트", () => {
+    const post = toPreviewPost({ items, content: "  ", split: true, visibility: "PUBLIC" }, me);
+    expect(post.content).toBe("");
+    expect(post.previewText).toBe("라떼");
   });
 });

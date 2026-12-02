@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ADMIN_PLACE_MEDIA_ID_MAX, ADMIN_PLACE_PHOTO_MAX_BYTES } from "../../src/app/(admin)/admin/places/_lib/models.ts";
+import { ADMIN_PLACE_MEDIA_ID_MAX, ADMIN_PLACE_PHOTO_MAX_BYTES } from "../lib/adminPlaceRules.ts";
 import { adminPlaceMedia, adminPlaceMediaUrl, adminPlacePutSize, confirmAdminPlaceMedia, issueAdminPlaceMedia, putAdminPlaceMedia, saveAdminPlaceMedia } from "../lib/adminPlaceMedia.ts";
 import { HttpError, parseCookies, RawResponse, type Route } from "../router.ts";
 import { requireAdminWrite } from "./adminAuth.ts";

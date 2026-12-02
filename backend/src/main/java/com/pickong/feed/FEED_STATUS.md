@@ -158,6 +158,24 @@
 - 사진 없이 본문만 올리기 · 게시물 장소는 후속 (#233). `feed_places`를 그대로 둬서 바로 붙일 수 있음
 - 프론트는 아직 사진별 장소를 보내지 않음(장소 검색이 mock). 백엔드 장소 검색 연결 뒤 같이 바꿈
 
+### 2.4-2 사진 · 텍스트 항목 (#308)
+
+```
+요청      content: "게시물 본문", splitContent: true,
+          items: [{ type: PHOTO, mediaFileId: 101, placeId: "카페", caption: "라떼" },
+                  { type: NOTE, placeId: "식당", text: "웨이팅 2시간" },
+                  { type: PHOTO, mediaFileId: 102, placeId: "카페", caption: "디저트" }]
+저장      feed_photos  sort_order 0 · 2, caption       (V49)
+          feed_notes   sort_order 1, content            (V49)
+          feed_places  카페 · 식당 (항목 장소를 중복 없이)
+응답      items: [PHOTO, NOTE, PHOTO] (sort_order 순서), splitContent, photos[].caption
+```
+
+- 장소는 항목마다 붙이는 속성. 장소가 같아도 항목을 묶지 않음 (같은 장소 사진마다 본문이 다를 수 있음)
+- 사진 10장 · 텍스트 10개 따로 셈. 텍스트 글 필수. 한마디 · 텍스트 500자
+- 본문 나누기 끔 → 게시물 본문 필수, 한마디 거절 / 켬 → 게시물 본문 · 한마디 선택, 글이 하나도 없으면 400
+- 같은 본문 · 장소를 여러 사진에 쓰는 불편은 프론트의 '이전 한마디 · 장소 가져오기'(글자만 복사)로 해결
+
 ### 2.5 삭제 정책
 
 - **본인 삭제 = 하드 삭제.** 댓글 · 반응 · 사진 연결 · 장소 연결은 V4의 `ON DELETE CASCADE`. 신고는 접수 때 스냅샷으로 남음 (#185)
