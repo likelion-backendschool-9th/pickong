@@ -1,5 +1,6 @@
 import type { Place } from "@/entities/place";
-import type { CreatePostItem } from "@/entities/post";
+import type { CreatePostItem, Post, PostAuthor, PostItem } from "@/entities/post";
+import type { Visibility } from "@/shared/config/visibility";
 
 /** 고른 사진 한 장 */
 export interface DraftPhoto {
@@ -141,4 +142,38 @@ export function hasCaptions(items: DraftItem[]): boolean {
 export function summarizeItems(items: DraftItem[]): string {
   const places = new Set(items.flatMap((i) => (i.place ? [i.place.id] : []))).size;
   return [`사진 ${countOf(items, "photo")}`, `텍스트 ${countOf(items, "note")}`, `장소 ${places}곳`].join(" · ");
+}
+
+/**
+ * 게시 전 미리보기 (#324): 작성 중인 내용을 피드 게시물 모양으로 바꿈. 피드 카드(PostCard)를 그대로 써서 실제 피드처럼 보여 줌
+ * 게시할 때 보낼 값과 같은 규칙: 한마디는 [사진마다 한마디 쓰기]를 켰을 때만, 빈 글은 없음, 게시물 장소는 항목 장소를 중복 없이
+ * 사진 주소는 아직 올리기 전이라 기기 미리보기 주소(blob:)나 예시 사진 주소를 씀
+ */
+export function toPreviewPost(
+  draft: { items: DraftItem[]; content: string; split: boolean; visibility: Visibility },
+  author: PostAuthor,
+): Post {
+  const items: PostItem[] = draft.items.map((i) =>
+    i.kind === "photo"
+      ? { type: "photo", url: i.photo.url, placeId: i.place?.id ?? null, caption: draft.split && i.caption.trim() ? i.caption : null }
+      : { type: "note", placeId: i.place?.id ?? null, text: i.text.trim() },
+  );
+  const places = draft.items.flatMap((i) => (i.place ? [i.place] : [])).filter((p, k, all) => all.findIndex((q) => q.id === p.id) === k);
+  const content = draft.content.trim() ? draft.content : "";
+  const firstText = items.map((i) => (i.type === "note" ? i.text : (i.caption ?? ""))).find((t) => t.trim()) ?? "";
+  return {
+    id: "preview",
+    author,
+    photos: items.flatMap((i) => (i.type === "photo" ? [{ url: i.url, placeId: i.placeId }] : [])),
+    items,
+    places,
+    content,
+    previewText: content || firstText,
+    visibility: draft.visibility,
+    likeCount: 0,
+    commentCount: 0,
+    isLiked: false,
+    isBookmarked: false,
+    createdAt: new Date().toISOString(),
+  };
 }

@@ -1,4 +1,4 @@
-export type { FeedPlace, Post, PostComment, PostItem, PostPhoto } from "./model";
+export type { FeedPlace, Post, PostAuthor, PostComment, PostItem, PostPhoto } from "./model";
 export { firstNoteText, firstPhotoUrl, placeOfItem, placeOfPhoto } from "./model";
 export { postApi, type CommentSort, type CreatePostInput, type CreatePostItem, type FeedTab } from "./api/postApi";
 export {

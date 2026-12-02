@@ -10,6 +10,7 @@ import {
   previousPlace,
   publishError,
   summarizeItems,
+  toPreviewPost,
   syncPhotos,
   toItemInputs,
   updateItem,
@@ -107,5 +108,32 @@ describe("기타", () => {
     expect(new Set(Array.from({ length: 30 }, () => newKey("x"))).size).toBe(30);
     expect(noteItem().kind).toBe("note");
     expect(summarizeItems(items)).toBe("사진 2 · 텍스트 1 · 장소 2곳");
+  });
+});
+
+describe("toPreviewPost (#324)", () => {
+  const me = { id: "u1", username: "me", nickname: "me", profileImageUrl: null, region: "성수동" };
+
+  it("항목 순서 · 장소 · 한마디를 피드 게시물 모양으로, 게시물 장소는 중복 없이", () => {
+    const post = toPreviewPost({ items, content: "본문", split: true, visibility: "PUBLIC" }, me);
+    expect(post.items).toEqual([
+      { type: "photo", url: "/p/1.jpg", placeId: "cafe", caption: "라떼" },
+      { type: "note", placeId: "food", text: "웨이팅 2시간" },
+      { type: "photo", url: "/p/2.jpg", placeId: "cafe", caption: null },
+    ]);
+    expect(post.places.map((p) => p.id)).toEqual(["cafe", "food"]);
+    expect(post.photos.map((p) => p.url)).toEqual(["/p/1.jpg", "/p/2.jpg"]);
+    expect(post.author).toBe(me);
+  });
+
+  it("[사진마다 한마디 쓰기]를 끄면 써 둔 한마디도 보이지 않음 (게시할 때처럼)", () => {
+    const post = toPreviewPost({ items, content: "본문", split: false, visibility: "PUBLIC" }, me);
+    expect(post.items.flatMap((i) => (i.type === "photo" ? [i.caption] : []))).toEqual([null, null]);
+  });
+
+  it("본문이 없으면 빈 문자열, 목록 미리보기 글은 첫 한마디 · 텍스트", () => {
+    const post = toPreviewPost({ items, content: "  ", split: true, visibility: "PUBLIC" }, me);
+    expect(post.content).toBe("");
+    expect(post.previewText).toBe("라떼");
   });
 });
