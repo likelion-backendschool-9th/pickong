@@ -11,15 +11,18 @@ export type CommentSort = "oldest" | "newest";
 
 /**
  * 게시물 작성 요청. 백엔드 CreateFeedRequest 계약
- * sections: 게시물의 장소 순서대로 장소 · 사진(업로드 · 확인을 마친 mediaId) · 장소 본문 (#308).
- * 장소 최대 10곳, 사진은 합쳐 10장. 사진도 장소도 없으면 보내지 않음(본문만)
- * splitContent(장소마다 본문 다르게): 켜면 content는 보내지 않고(null) 장소마다 본문 필수. 끄면 content 필수, 장소 본문은 null
+ * items: 사진 · 포스트잇을 보여 줄 순서대로 (#308). 사진은 업로드 · 확인을 마친 mediaId + 장소 + 사진 본문, 포스트잇은 글 + 장소
+ * 장소는 항목마다 0~1개. 사진 10장 · 포스트잇 10개 따로 셈
+ * splitContent(본문 나누기): 끄면 content 필수 · 사진 본문은 null, 켜면 content · 사진 본문 선택(글이 하나는 있어야 함)
  */
 export interface CreatePostInput {
   content: string | null;
   visibility: Visibility;
   splitContent?: boolean;
-  sections?: { placeId: string | null; content: string | null; mediaFileIds: number[] }[];
+  items?: (
+    | { type: "PHOTO"; mediaFileId: number; placeId: string | null; caption: string | null }
+    | { type: "NOTE"; placeId: string | null; text: string }
+  )[];
 }
 
 

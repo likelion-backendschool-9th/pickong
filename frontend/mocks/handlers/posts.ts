@@ -118,42 +118,35 @@ export const postRoutes: Route[] = [
     path: "/api/v1/feeds",
     delay: 600,
     handler: ({ body }) => {
-      // 백엔드 CreateFeedRequest와 같음 (#308): sections[{ placeId, content, mediaFileIds }](장소 10곳, 사진 합쳐 10장)
-      // 예전 mediaFileIds(장소 없음)도 받음. 확인 순서: 개수 · null(400) → 중복(400) → 장소(404) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
-      type SectionInput = { placeId?: string | null; content?: string | null; mediaFileIds?: unknown[] };
-      const sections: SectionInput[] | null = Array.isArray(body?.sections) ? body.sections : null;
-      // 본문: 백엔드처럼 나누기를 끄면 게시물 본문 필수 · 장소 본문 거절, 켜면 게시물 본문 거절 · 장소 본문 모두 필수 (400)
+      // 백엔드 CreateFeedRequest와 같음 (#308): items[{ type: PHOTO|NOTE, mediaFileId, placeId, caption, text }] + splitContent
+      // 예전 mediaFileIds(장소 없음)도 받음. 확인 순서: 본문(400) → 개수 · 포스트잇 글 · 사진 본문(400) → 중복(400) → 장소(404) → 사진 확인(404 · 409 · 400) → 다른 게시물 사용(409)
+      type ItemInput = { type?: string; mediaFileId?: unknown; placeId?: string | null; caption?: string | null; text?: string | null };
+      const items: ItemInput[] = Array.isArray(body?.items)
+        ? body.items
+        : (Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : []).map((id: unknown) => ({ type: "PHOTO", mediaFileId: id }));
       const split = body?.splitContent === true;
-      if (split) {
-        if (body?.content != null) throw new HttpError(400, "INVALID_INPUT", "본문 나누기를 켜면 content는 보내지 않아요. 카드마다 본문을 써 주세요.");
-        if (!sections?.every((sec) => String(sec.content ?? "").trim())) {
-          throw new HttpError(400, "FEED_SECTION_CONTENT_REQUIRED", "본문 나누기를 켜면 카드마다 본문을 써 주세요.");
-        }
-      } else {
-        if (!String(body?.content ?? "").trim()) throw new HttpError(400, "INVALID_INPUT", "내용은 필수입니다.");
-        if (sections?.some((sec) => sec.content != null)) {
-          throw new HttpError(400, "FEED_SECTION_CONTENT_NOT_ALLOWED", "본문 나누기를 끄면 카드 본문은 보내지 않아요.");
-        }
+      const blank = (v: unknown) => !String(v ?? "").trim();
+      if (!split && blank(body?.content)) throw new HttpError(400, "INVALID_INPUT", "내용은 필수입니다.");
+      const photoItems = items.filter((it) => it.type === "PHOTO");
+      const noteItems = items.filter((it) => it.type === "NOTE");
+      if (photoItems.length > 10) throw new HttpError(400, "FEED_PHOTO_LIMIT_EXCEEDED", "사진은 10장까지 올릴 수 있어요.");
+      if (noteItems.length > 10) throw new HttpError(400, "FEED_NOTE_LIMIT_EXCEEDED", "포스트잇은 10개까지 넣을 수 있어요.");
+      if (noteItems.some((it) => blank(it.text))) throw new HttpError(400, "FEED_NOTE_CONTENT_REQUIRED", "포스트잇 내용을 써 주세요.");
+      if (!split && photoItems.some((it) => !blank(it.caption))) {
+        throw new HttpError(400, "FEED_PHOTO_CAPTION_NOT_ALLOWED", "본문 나누기를 켜야 사진 본문을 쓸 수 있어요.");
       }
-      if (sections && (sections.length < 1 || sections.length > 10)) {
-        throw new HttpError(400, "INVALID_INPUT", "장소 카드는 1개 이상 10개까지 만들 수 있어요.");
+      if (blank(body?.content) && items.every((it) => blank(it.type === "NOTE" ? it.text : it.caption))) {
+        throw new HttpError(400, "FEED_TEXT_REQUIRED", "본문이나 사진 본문, 포스트잇 중 하나는 써 주세요.");
       }
-      const ids: unknown[] = sections
-        ? sections.flatMap((sec) => (Array.isArray(sec.mediaFileIds) ? sec.mediaFileIds : []))
-        : Array.isArray(body?.mediaFileIds) ? body.mediaFileIds : [];
-      if (ids.length > 10 || ids.some((id) => typeof id !== "number")) {
-        throw new HttpError(400, "FEED_PHOTO_LIMIT_EXCEEDED", "사진은 게시물 전체에서 10장까지 올릴 수 있어요.");
-      }
+      const ids = photoItems.map((it) => it.mediaFileId);
+      if (ids.some((id) => typeof id !== "number")) throw new HttpError(400, "INVALID_INPUT", "사진 id가 올바르지 않아요.");
       const mediaFileIds = ids as number[];
       if (new Set(mediaFileIds).size !== mediaFileIds.length) {
         throw new HttpError(400, "FEED_PHOTO_DUPLICATED", "같은 사진을 두 번 올릴 수 없어요.");
       }
-      // 장소: 없는 장소면 백엔드처럼 404 (사진마다 그 사진이 속한 장소를 붙임)
-      const photoPlaceIds: (string | null)[] = sections
-        ? sections.flatMap((sec) => (Array.isArray(sec.mediaFileIds) ? sec.mediaFileIds : []).map(() => sec.placeId ?? null))
-        : mediaFileIds.map(() => null);
-      for (const placeId of sections?.map((sec) => sec.placeId ?? null) ?? []) {
-        if (placeId && !findPlace(placeId)) throw new HttpError(404, "PLACE_NOT_FOUND", "장소를 찾을 수 없습니다");
+      // 장소: 없는 장소면 백엔드처럼 404 (사진 · 포스트잇 모두)
+      for (const it of items) {
+        if (it.placeId && !findPlace(it.placeId)) throw new HttpError(404, "PLACE_NOT_FOUND", "장소를 찾을 수 없습니다");
       }
       const urls = attachablePhotoUrls(ME_ID, mediaFileIds);
       if (db.posts.some((p) => p.photos.some((ph) => urls.includes(ph.url)))) {
@@ -162,10 +155,9 @@ export const postRoutes: Route[] = [
       const post = {
         id: nextId("post"),
         authorId: ME_ID,
-        // 사진마다 그 사진이 속한 장소 (#308). 사진 없는 장소 · 장소별 한마디는 mock에 아직 저장하지 않음 (보여 주기 PR에서)
-        photos: urls.map((url, i) => ({ url, placeId: photoPlaceIds[i] ?? null })),
-        // 나누기를 켜면 백엔드처럼 장소 본문을 빈 줄로 이어 게시물 본문으로
-        content: split ? (sections ?? []).map((sec) => String(sec.content).trim()).join("\n\n") : String(body.content ?? ""),
+        // 사진마다 장소 (#214 · #308). 사진 본문 · 포스트잇은 mock에 아직 저장하지 않음 (피드 보여 주기 PR에서)
+        photos: urls.map((url, i) => ({ url, placeId: photoItems[i]?.placeId ?? null })),
+        content: String(body.content ?? ""),
         visibility: body.visibility ?? "PUBLIC",
         likeCount: 0,
         likedByMe: false,
