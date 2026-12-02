@@ -368,7 +368,22 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | `weeklyHours` · `hoursExceptions` | 정기·날짜별 영업시간 배열. 정보가 없으면 각각 `[]` |
 | `visits` · `discoveredFrom` · `relatedPostCount` · `isOwner` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
 
-백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·PRIVATE·소프트 삭제 404를 반환합니다. 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
+백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·볼 수 없는 PRIVATE·소프트 삭제 404를 반환합니다. 내가 만든 PRIVATE 장소(내 장소)와, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200입니다(#312). 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
+
+**내 장소 만들기 (#312)**
+
+장소 직접 추가(`/places/new`)에서 지도로 지정한 위치에 내 장소를 만들고 내 지도에 저장합니다. 제보와는 별개입니다(공개 지도에 올리는 길은 저장 장소 관리 쪽의 제보, #311).
+
+| 요청 | 본문 | 응답 |
+| --- | --- | --- |
+| `POST /places` | `{ name, lat, lng, category, description }` | 201 `PlaceDto` + `savedPlaceId` |
+
+- 내 장소는 **항상 비공개**(`visibility: "PRIVATE"`, `isCustom: true`)로 만들어지고, 만들기 · 수정 모두 공개 범위를 고르지 않습니다(보내도 무시).
+- **게시물에 올리면 그 게시물의 공개 범위를 따릅니다.** 공개 게시물이면 모두, 팔로워 공개면 팔로워, 나만 보기면 작성자만 게시물 · 장소 상세에서 그 장소를 보고 내 지도에 저장할 수 있습니다. 게시물이 지워지거나 숨겨지거나 차단 사이면 다시 안 보이고, 저장해 둔 회원의 목록에서도 빠집니다.
+- 공개 지도(회원 지도 · 검색)에 올리는 길은 제보뿐입니다. `places.visibility`의 `PUBLIC`은 SYSTEM 장소에만 쓰이며, 컬럼은 조회 조건이 쓰고 있어 남겨 둡니다(backend_blueprint 8.3 #6).
+- 사진은 `imageUrl`로 받지 않고, 만든 뒤 저장 장소 사진(`POST /saved-places/{savedPlaceId}/photos`)으로 올립니다.
+- 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
+- 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
 
 **저장 장소 사진 (#292)**
 
@@ -487,7 +502,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 | --- | --- | --- |
 | 태그 (검색·인기·태그별 게시물/장소·내 태그 통계) | `/api/v1/tags/**`, `GET /api/v1/me/tag-stats` | `tags`, `feed_tags`, `place_tags`, `user_tag_stats` |
 | 디바이스 등록·삭제 (푸시 토큰) | `POST /api/v1/me/devices`, `DELETE /api/v1/me/devices/{deviceId}` | `user_devices` |
-| 지도 공개 범위 | `GET·PATCH /api/v1/me/map-settings` | (전용 컬럼 없음) |
+| 지도 공개 범위 | `GET·PATCH /api/v1/me/map-settings` | **폐기**(#147 · #299 닫음). 대신 회원 지도의 표시 범위 세 가지(게시물 장소 + SYSTEM + 내 장소 / SYSTEM + 내 장소 / 내 장소만, ERD `map_scope`)를 정함. 아직 구현 전 |
 | 알림 전체 읽음 | `POST /api/v1/notifications/read-all` | `notifications` |
 | AI 일정 추천 | `POST /api/v1/plans/recommendations` | — |
 | 일정 자동 점검 | — | 부록 A.7 |

@@ -4,7 +4,6 @@ import { HttpError, notFound, type Route } from "../router.ts";
 /* 개인 태그 · 직접 등록 장소 관리 (mock 메모리 상태). 장소별 개인 사진은 handlers/places.ts의 저장 장소 사진 */
 
 const CATEGORIES = ["CAFE", "RESTAURANT", "PHOTO_SPOT", "SHOP", "EXHIBITION", "STREET", "PARK", "ATTRACTION", "STATION", "ETC"];
-const VISIBILITIES = ["PUBLIC", "FOLLOWERS", "PRIVATE"];
 
 const mySaved = () => db.savedPlaces.filter((s) => s.ownerId === ME_ID);
 const mySavedOr400 = (placeId: string) => {
@@ -107,10 +106,7 @@ export const myPlaceRoutes: Route[] = [
         if (!CATEGORIES.includes(body.category)) throw new HttpError(400, "INVALID_INPUT", "카테고리를 확인해 주세요.");
         place.category = body.category;
       }
-      if (body?.visibility !== undefined) {
-        if (!VISIBILITIES.includes(body.visibility)) throw new HttpError(400, "INVALID_INPUT", "공개 범위를 확인해 주세요.");
-        place.visibility = body.visibility;
-      }
+      // 공개 범위는 바꾸지 않습니다: 내 장소는 항상 비공개이고, 게시물에 올리면 그 게시물의 공개 범위를 따릅니다 (#312)
       if (body?.description !== undefined) place.description = String(body.description).slice(0, 200);
       return placeDto(place);
     },

@@ -7,6 +7,7 @@ import {
   findPlace,
   findUser,
   hasPurchased,
+  isBlocking,
   isLockedCollection,
   ME_ID,
   nextId,
@@ -19,9 +20,22 @@ import { clusterPlaces, inBounds, listPlaces } from "../lib/placeMap.ts";
 import { searchPlaces } from "../lib/placeSearch.ts";
 import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
 
+/**
+ * 내가 볼 수 있는 게시물에 올라간 장소인지 (#312, 백엔드 SourceVisibilitySql.placeOnReadableFeed와 같은 기준).
+ * 내 장소는 기본 비공개지만 게시물에 올리면 그 게시물의 공개 범위를 따릅니다. 차단 사이(양방향)면 작성자 본인 글이 아닌 한 못 봅니다.
+ */
+const onReadablePost = (placeId: string) =>
+  db.posts.some(
+    (post) =>
+      post.photos.some((ph) => ph.placeId === placeId)
+      && (post.authorId === ME_ID
+        || (!isBlocking(ME_ID, post.authorId) && !isBlocking(post.authorId, ME_ID) && canView(post.authorId, post.visibility))),
+  );
+
+/** 상세 · 저장 대상: 공개 장소, 내가 만든 장소, 또는 내가 볼 수 있는 게시물에 올라간 장소 */
 const placeOr404 = (id: string) => {
   const place = findPlace(id);
-  if (!place || !canView(place.ownerId ?? "", place.visibility)) return notFound("장소");
+  if (!place || !(canView(place.ownerId ?? "", place.visibility) || onReadablePost(place.id))) return notFound("장소");
   return place;
 };
 
@@ -40,6 +54,11 @@ function weeklyHours(hours: { open: string; close: string; closedDays: number[] 
 }
 
 const mySaved = () => db.savedPlaces.filter((s) => s.ownerId === ME_ID);
+
+/** 내 장소에 쓸 수 있는 카테고리 (백엔드 place_categories와 같은 코드) */
+const CUSTOM_PLACE_CATEGORIES = new Set([
+  "CAFE", "RESTAURANT", "PHOTO_SPOT", "SHOP", "EXHIBITION", "STREET", "PARK", "ATTRACTION", "STATION", "ETC",
+]);
 
 /** 백엔드처럼 새로 만든 것은 201 */
 const json201 = (data: unknown) =>
@@ -157,15 +176,26 @@ export const placeRoutes: Route[] = [
     },
   },
   {
-    /** 지도에서 좌표를 직접 지정한 개인 장소. 기본값은 비공개 */
+    /**
+     * 내 장소 만들기 (#312, 백엔드 MyPlaceController와 같은 계약). 지도에서 지정한 위치에 내 장소를 만들고 내 지도에 저장합니다.
+     * 내 장소는 항상 비공개이고(visibility · imageUrl은 받지 않음), 응답은 PlaceDto + savedPlaceId입니다.
+     */
     method: "POST",
     path: "/api/v1/places",
     delay: 400,
     handler: ({ body }) => {
       const name = String(body?.name ?? "").trim();
-      if (!name) throw new HttpError(400, "NO_NAME", "장소 이름을 입력해 주세요.");
-      if (typeof body?.lat !== "number" || typeof body?.lng !== "number") {
-        throw new HttpError(400, "NO_LOCATION", "위치를 지정해 주세요.");
+      if (!name) throw new HttpError(400, "SUBMISSION_NAME_REQUIRED", "장소 이름을 입력해 주세요.");
+      if ([...name].length > 40) throw new HttpError(400, "NAME_TOO_LONG", "장소 이름은 40자까지 쓸 수 있어요.");
+      const category = typeof body?.category === "string" ? body.category.trim() : "";
+      if (!category) throw new HttpError(400, "CATEGORY_REQUIRED", "카테고리를 선택해 주세요.");
+      if (!CUSTOM_PLACE_CATEGORIES.has(category)) throw new HttpError(400, "INVALID_CATEGORY", "카테고리를 다시 선택해 주세요.");
+      const description = String(body?.description ?? "").trim();
+      if ([...description].length > 200) throw new HttpError(400, "DESCRIPTION_TOO_LONG", "설명은 200자까지 쓸 수 있어요.");
+      const { lat, lng } = body ?? {};
+      if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)
+          || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        throw new HttpError(400, "INVALID_COORDINATES", "위치를 지정해 주세요.");
       }
       const nearest = [...db.places]
         .filter((p) => !p.isCustom)
@@ -177,16 +207,28 @@ export const placeRoutes: Route[] = [
         region: nearest?.region ?? "",
         lat: body.lat,
         lng: body.lng,
-        category: body.category ?? "ETC",
+        category,
         isCustom: true,
         ownerId: ME_ID,
-        visibility: body.visibility ?? "PRIVATE",
-        description: String(body.description ?? ""),
-        imageUrl: body.imageUrl ?? null,
+        // 내 장소는 항상 비공개 (공개 지도에 올리는 길은 제보)
+        visibility: "PRIVATE" as const,
+        description,
+        imageUrl: null,
         businessHours: null,
       };
       db.places.push(place);
-      return placeDto(place);
+      const saved: SavedPlaceRow = {
+        id: nextId("sp"),
+        ownerId: ME_ID,
+        placeId: place.id,
+        collectionIds: [],
+        visitStatus: "WANT_TO_GO",
+        memo: "",
+        savedAt: new Date().toISOString(),
+        source: { type: "CUSTOM", refId: null, label: "직접 등록한 장소" },
+      };
+      db.savedPlaces.push(saved);
+      return json201({ ...placeDto(place), savedPlaceId: saved.id });
     },
   },
 

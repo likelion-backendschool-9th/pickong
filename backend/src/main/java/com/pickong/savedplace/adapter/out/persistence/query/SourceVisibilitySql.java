@@ -37,6 +37,34 @@ final class SourceVisibilitySql {
     }
 
     /**
+     * 장소가 {@code viewer}가 볼 수 있는 게시물에 올라가 있는지 (#312).
+     * 내 장소(CUSTOM)는 기본 비공개지만, 게시물에 올리면 그 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE)를 따라 보입니다.
+     * 게시물 장소(feed_places)와 사진별 장소(feed_photos.place_id) 둘 다 봅니다. 삭제된 게시물과
+     * 숨김 게시물(작성자 제외)은 빼고, 공개 범위 · 차단은 {@link #readableBy}와 같습니다.
+     *
+     * @param placeAlias places 테이블 별칭
+     * @param viewer     보는 회원 id의 SQL 식
+     */
+    static String placeOnReadableFeed(String placeAlias, String viewer) {
+        return """
+                EXISTS (SELECT 1 FROM feeds vf
+                         WHERE vf.deleted_at IS NULL
+                           AND (vf.hidden_at IS NULL OR vf.user_id = %2$s)
+                           AND (EXISTS (SELECT 1 FROM feed_places vfp WHERE vfp.feed_id = vf.id AND vfp.place_id = %1$s.id)
+                                OR EXISTS (SELECT 1 FROM feed_photos vfh WHERE vfh.feed_id = vf.id AND vfh.place_id = %1$s.id))
+                           AND %3$s)""".formatted(placeAlias, viewer, readableBy("vf", viewer));
+    }
+
+    /**
+     * 회원이 볼 수 있는 장소 (#312): 삭제되지 않았고, 공개 장소이거나 · 내가 만든 장소이거나 · 내가 볼 수 있는 게시물에 올라간 장소.
+     * 지도 저장 대상 확인 · 내 저장 목록 · 장소 상세가 같은 기준을 씁니다.
+     */
+    static String placeVisibleTo(String placeAlias, String viewer) {
+        return "(%1$s.deleted_at IS NULL AND (%1$s.visibility = 'PUBLIC' OR %1$s.owner_id = %2$s OR %3$s))"
+                .formatted(placeAlias, viewer, placeOnReadableFeed(placeAlias, viewer));
+    }
+
+    /**
      * 유료 컬렉션({@code price})은 구매 기록(collection_purchases)이 생기기 전까지 작성자만 엽니다.
      * 연결할 때와 refId를 내보낼 때 같은 기준이라, 무료였다가 유료로 바뀐 컬렉션도 refId를 감춥니다.
      *

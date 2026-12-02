@@ -80,17 +80,22 @@ final class SavedPlacePhotoFixtures {
         return jdbc.queryForObject(sql, Long.class, args);
     }
 
-    /** 이 회원들이 만든 행을 FK 순서대로 지웁니다 (트랜잭션 없이 커밋하는 테스트용) */
+    /**
+     * 이 회원들이 만든 행을 FK 순서대로 지웁니다 (트랜잭션 없이 커밋하는 테스트용).
+     * 저장 장소 → 장소(회원이 만든 내 장소는 users를 가리킴) → 사진 · 약관 동의 → 회원 순서입니다.
+     */
     void cleanUp(List<Long> userIds, List<Long> placeIds) {
         for (long userId : userIds) {
             jdbc.update("DELETE FROM saved_place_photos WHERE saved_place_id IN (SELECT id FROM saved_places WHERE user_id = ?)", userId);
             jdbc.update("DELETE FROM saved_places WHERE user_id = ?", userId);
-            jdbc.update("DELETE FROM media_files WHERE user_id = ?", userId);
-            jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", userId);
-            jdbc.update("DELETE FROM users WHERE id = ?", userId);
         }
         for (long placeId : placeIds) {
             jdbc.update("DELETE FROM places WHERE id = ?", placeId);
+        }
+        for (long userId : userIds) {
+            jdbc.update("DELETE FROM media_files WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM users WHERE id = ?", userId);
         }
     }
 

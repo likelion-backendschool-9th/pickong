@@ -781,7 +781,8 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 개발 시 mock 서버(localhost:4000)를 띄우고, rewrites 대상과 `API_INTERNAL_URL`을 mock 서버로 지정합니다.
 - `BACKEND_URL`을 설정하면 기존 실제 API와 관리자 인증·장소 CRUD·사진 발급·확인을 Spring Boot로 보냅니다. `API_BASE_URL`이 Mock을 가리키면 구형 `mock-media` 경로와 장소 제보는 계속 Mock으로 전달됩니다. 백엔드 오류는 그대로 표시합니다.
 - 기본 모드에서는 관리자 발급·확인·장소 API와 바이너리 PUT, 기존 이미지 GET을 Next rewrites가 Mock으로 전달합니다. Spring에서 발급한 외부 PUT은 브라우저가 저장소로 직접 보냅니다. Next 개발 요청 로그에서 관리자 미디어 PUT 경로만 제외합니다.
-- 기본 회원 지도는 Mock입니다. `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 설정하면 `src/proxy.ts`가 지도 GET, UUID 상세 GET을 실제 API에 연결합니다. `GET /places`만 선택해 같은 경로의 장소 POST와 검색은 기존 라우팅을 따릅니다. 화면과 요청 URL은 동일합니다.
+- 기본 회원 지도는 Mock입니다. `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 설정하면 `src/proxy.ts`가 지도 GET, UUID 상세 GET을 실제 API에 연결합니다. 검색은 기존 라우팅을 따릅니다. 화면과 요청 URL은 동일합니다.
+- 내 장소 만들기(`POST /places`, #312)는 `GET /places`와 경로가 같아 rewrites로 고를 수 없어서 `src/proxy.ts`가 메서드로 골라 **`BACKEND_URL`만 설정하면** 실제 API로 보냅니다(내 지도 저장 `/saved-places`와 짝). 이때 장소 상세(`GET /places/{UUID}`)는 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 만든 장소의 상세는 Mock에서 404입니다. 같은 이유로 ① 설정 > 직접 등록한 장소(`GET /me/places`, 수정 `PATCH` · 삭제 `DELETE /places/{id}`)는 백엔드에 아직 없어 Mock이라 백엔드에서 만든 장소가 목록에 나오지 않고 ② 링크 가져오기(`/import`, Mock)의 위치 바로잡기로 만든 장소는 백엔드 UUID라 이어지는 Mock 저장 · 조회가 404입니다. 내 지도 목록(`/saved-places`)에는 나옵니다.
 - 저장 장소(`/saved-places`)와 저장 장소 사진(`/saved-places/{id}/photos/**`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#301, `MEMBER_MAP_BACKEND`와 관계없음). 이때 지도 · 검색이 Mock이면 Mock 장소 id를 저장하게 되어 백엔드가 400 · 404로 거절하므로, 실제 장소로 확인할 때는 `MEMBER_MAP_BACKEND=1`을 함께 설정합니다(`.env.local.example`).
 - `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
@@ -869,12 +870,18 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 공개 버킷 호스트(Supabase: `프로젝트ID.supabase.co`, 공개 사진 경로 `/storage/v1/object/public/**`만 허용)를 지정해 `next/image` 허용 목록에 추가합니다(관리자 장소 사진). Supabase는 CORS를 모든 출처에 열어 두어 따로 설정하지 않습니다.
 - 크기: 저장소 버킷 최대 크기는 1MB(1,048,576바이트, Supabase 버킷 설정, 넘으면 PUT 413)로 압축 목표(`TARGET_BYTES`)와 같습니다. 버킷 크기를 바꾸면 압축 목표도 같이 맞춥니다.
 
+**장소 직접 추가 · 내 장소 만들기 (#312, common '내 장소 만들기'):**
+- `/places/new`: 위에서 검색해 저장하거나, 지도를 움직여 가운데 핀 위치에 **내 장소를 만듭니다**("이 위치에 내 장소 만들기" → `CustomPlaceFlow` `save` 모드 → `POST /places`). 만든 장소는 바로 내 지도에 저장되고, 사진 추가 단계(`SavedPlacePhotoStep`, 건너뛰기 가능)를 거쳐 내 지도로 이동합니다. 사진 단계 시트를 닫아도 건너뛰기와 같이 내 지도로 갑니다(입력 화면에 남으면 같은 장소를 다시 만들 수 있어서).
+- 내 장소는 항상 비공개라 입력 · 수정 화면에 공개 범위 선택이 없고(`UpdatePlaceInput`에도 없음), 사진 칸도 없습니다(사진은 만든 뒤 저장 장소 사진). 게시물에 올리면 그 게시물의 공개 범위를 따라 다른 회원에게 보입니다(common '내 장소 만들기'). 제보 코드(`CustomPlaceFlow` `report` 모드, `POST /place-submissions`)는 그대로 두었고, 제보 입구는 저장 장소 관리 쪽에 다시 둡니다(#311).
+- `CustomPlaceFlow` `save` 모드는 게시물 작성의 장소 연결(`LinkStep`)과 링크 가져오기의 위치 바로잡기(`FixLocationStep`)도 써서, 거기서 만든 장소도 내 지도에 저장됩니다. `useCreateCustomPlace`는 성공하면 저장 목록을 다시 받습니다.
+- mock `POST /places`도 항상 비공개 · 내 지도 저장 · 백엔드와 같은 오류 코드입니다(`mocks/handlers/myPlace.test.ts`).
+
 **저장 장소 사진 (#301, 백엔드 #292 · #293, common '저장 장소 사진'):**
 - 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
 - 데이터: 저장 장소 응답의 `photo: { id, url, createdAt } | null`(`SavedPlace.photo`). 별도 목록 API는 없고, `url`은 서명 주소라 저장 장소 목록을 다시 받을 때마다 새로 씁니다.
 - 위치: 업로드 · 교체 · 삭제와 편집 UI는 `features/saved-place-photo`(`SavedPlacePhotoEditor`, 저장 직후 단계 `SavedPlacePhotoStep`). 사용처가 내 지도 선택 관리(`map/_components/SavedListView`)와 장소 직접 추가(`places/new`) 두 곳이라 feature에 둡니다. API 호출은 `entities/place`의 `savedPlaceApi.addPhoto / replacePhoto / removePhoto`입니다.
 - 사진 바꾸기: 압축 · 업로드(presigned → PUT → confirm)를 먼저 하고, 사진이 있으면 **바꾸기 API(`PUT /saved-places/{id}/photos/{photoId}`) 한 번**, 없으면 등록입니다. 서버가 한 트랜잭션에서 바꾸므로 어느 단계가 실패해도 기존 사진은 남습니다(삭제 → 등록으로 나누면 등록 실패 때 기존 사진이 사라짐, #310 리뷰). 순서는 `changeSavedPlacePhoto`(API를 넘겨받는 순수 로직)로 테스트합니다. 성공 · 실패 모두 저장 목록과 장소 상세를 다시 받습니다.
-- 입구: ① 내 지도 > 목록 > **선택 관리**에서 한 곳만 골랐을 때 **사진** 버튼(여러 곳을 고르면 비활성) ② 장소 직접 추가(`/places/new`)에서 검색으로 고른 장소를 저장한 뒤 **사진 추가(건너뛰기 가능)** 단계. 저장 응답에 저장 장소 id가 없어 다시 받은 저장 목록에서 장소 id로 찾습니다. 지도 핀 제보는 저장 장소가 아니라 사진 단계가 없습니다.
+- 입구: ① 내 지도 > 목록 > **선택 관리**에서 한 곳만 골랐을 때 **사진** 버튼(여러 곳을 고르면 비활성) ② 장소 직접 추가(`/places/new`)에서 검색으로 고른 장소를 저장하거나 지도로 지정한 위치에 내 장소를 만든 뒤(#312) **사진 추가(건너뛰기 가능)** 단계. 저장 응답에 저장 장소 id가 없어 다시 받은 저장 목록에서 장소 id로 찾습니다.
 - 예전 `/places/[placeId]/photos`(최대 20장, mock `/me/places/{id}/photos`)는 삭제했고, 장소 상세의 '내 사진' 링크도 없앴습니다.
 - mock: `mocks/handlers/places.ts`의 `POST · PUT · DELETE /saved-places/:id/photos`가 백엔드와 같은 계약 · 오류 코드(201 · 200, 404 `SAVED_PLACE_NOT_FOUND` · `SAVED_PLACE_PHOTO_NOT_FOUND`, 409 `SAVED_PLACE_PHOTO_LIMIT` · `PHOTO_ALREADY_ATTACHED`, 400 `MEDIA_PURPOSE_MISMATCH`)를 씁니다(`savedPlacePhotos.test.ts`).
 

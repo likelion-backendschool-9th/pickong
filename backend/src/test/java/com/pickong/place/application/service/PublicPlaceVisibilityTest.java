@@ -112,6 +112,11 @@ class PublicPlaceVisibilityTest {
         }
 
         @Override
+        public boolean categoryExists(String code) {
+            throw new UnsupportedOperationException("이 테스트는 내 장소 만들기를 쓰지 않음");
+        }
+
+        @Override
         public List<Place> findAll() {
             return List.copyOf(rows);
         }

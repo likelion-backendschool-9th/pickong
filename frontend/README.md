@@ -115,7 +115,7 @@ docker compose -f compose.yml -f compose.prod.yml build frontend
 
 지도 관리의 관리자 인증, `/api/v1/admin/places`와 미디어 발급·확인 API도 `BACKEND_URL`을 설정하면 Spring Boot로 전달됩니다. 실제 사진 업로드까지 사용하는 경우 [R2 PUT origin](#관리자-사진-r2-put-origin)을 설정하고 Next를 다시 시작합니다. 활성 SUPER_ADMIN과 OPERATOR에게 쓰기 UI를 열고 CS는 조회만 제공합니다. 로컬 Mock은 `BACKEND_URL` 없이 실행합니다. 기본 포트 4000을 바꾸면 Mock에는 `MOCK_PORT`, Next에는 해당 루프백 주소를 `API_BASE_URL`로 전달합니다.
 
-기본 회원 지도·검색·등록은 Mock을 사용합니다. 저장 장소(`/saved-places`, 사진 포함)는 `BACKEND_URL`만 설정하면 `BACKEND_PATHS`로 백엔드에 갑니다(#301). 격리 검증에서 `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 함께 설정하면 지도 GET·UUID 상세 GET도 실제 백엔드로 전달됩니다. 중앙 `src/proxy.ts`가 메서드와 경로를 고르며 장소 POST·검색 경로는 기존 대상을 유지합니다. 격리 모드의 실제 저장에는 실제 UUID를 사용합니다. Mock 전용 장소·컬렉션 ID는 실제 저장 API에서 지원하지 않습니다. 회원 상세는 공통 응답과 한 화면을 사용하며 백엔드가 제공하지 않는 방문 기록과 개인 기능은 생략합니다.
+기본 회원 지도·검색·등록은 Mock을 사용합니다. 저장 장소(`/saved-places`, 사진 포함)는 `BACKEND_URL`만 설정하면 `BACKEND_PATHS`로 백엔드에 갑니다(#301). 격리 검증에서 `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 함께 설정하면 지도 GET·UUID 상세 GET도 실제 백엔드로 전달됩니다. 중앙 `src/proxy.ts`가 메서드와 경로를 고릅니다. 내 장소 만들기(`POST /places`, #312)는 `BACKEND_URL`만 설정해도 백엔드로 가고, 검색 경로는 기존 대상을 유지합니다. 이렇게 만든 장소는 내 지도 목록에는 나오지만 장소 상세(`MEMBER_MAP_BACKEND` 없이) · 설정의 직접 등록한 장소(`/me/places`) · 링크 가져오기(`/import`)는 Mock이라 보이지 않거나 404입니다. 격리 모드의 실제 저장에는 실제 UUID를 사용합니다. Mock 전용 장소·컬렉션 ID는 실제 저장 API에서 지원하지 않습니다. 회원 상세는 공통 응답과 한 화면을 사용하며 백엔드가 제공하지 않는 방문 기록과 개인 기능은 생략합니다.
 
 #### 관리자 지도 브라우저 검증
 
