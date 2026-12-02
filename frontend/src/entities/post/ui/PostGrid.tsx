@@ -14,7 +14,7 @@ export function PostGrid({ posts, showVisibility = false }: { posts: Post[]; sho
   return (
     <div className="grid grid-cols-3 gap-0.5">
       {posts.map((post) => {
-        const title = post.content.split("\n")[0];
+        const title = post.previewText.split("\n")[0];
         return (
           <Link
             key={post.id}

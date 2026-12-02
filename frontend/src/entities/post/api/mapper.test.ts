@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FeedPlaceDto, PostDto } from "./dto";
-import { toFeedPlace, toPost } from "./mapper";
+import { toFeedPlace, toPost, previewTextOf } from "./mapper";
 
 /** 백엔드 FeedResponse(PR #209) 그대로의 예시. 백엔드가 더 보내는 필드(sponsored 등)는 무시함 */
 const backendPost = {
@@ -56,6 +56,15 @@ describe("toPost (백엔드 FeedResponse)", () => {
 describe("toPost 본문", () => {
   it("본문 나누기를 켜고 비워 둔 게시물(content null)은 빈 문자열로 둔다 (#308, 카드가 첫 줄을 잘라 씀)", () => {
     expect(toPost({ ...backendPost, content: null } as Parameters<typeof toPost>[0]).content).toBe("");
+  });
+
+  it("미리보기 글: 본문 → 없으면 항목 순서상 첫 사진 본문 · 포스트잇 글 → 둘 다 없으면 빈 문자열", () => {
+    const photo = (caption: string | null) => ({ type: "PHOTO" as const, url: "u", placeId: null, caption, text: null });
+    const note = (text: string) => ({ type: "NOTE" as const, url: null, placeId: null, caption: null, text });
+    expect(previewTextOf("본문", [note("메모")])).toBe("본문");
+    expect(previewTextOf(null, [photo(null), note("메모"), photo("사진 본문")])).toBe("메모");
+    expect(previewTextOf(" ", [photo("  "), photo("사진 본문")])).toBe("사진 본문");
+    expect(previewTextOf(null, undefined)).toBe("");
   });
 });
 
