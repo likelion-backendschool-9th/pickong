@@ -11,6 +11,8 @@ import java.util.List;
  *
  * @param id 저장 장소 id. 본인만 쓰는 값이라 내부 id를 문자열로 보냅니다.
  * @param collectionIds 컬렉션 테이블이 아직 없어 항상 빈 목록입니다.
+ * @param photo 내가 올린 사진 (#292). 없으면 null. 장소 기본 사진(place.imageUrl)과 별개이고, 화면은 내 사진을 먼저 보여 줍니다.
+ *              지금은 장소당 1장입니다 (여러 장으로 늘리면 photos 목록으로 바꿈)
  */
 public record SavedPlaceResponse(
         String id,
@@ -19,7 +21,8 @@ public record SavedPlaceResponse(
         String visitStatus,
         String memo,
         OffsetDateTime savedAt,
-        SourceResponse source) {
+        SourceResponse source,
+        SavedPlacePhotoResponse photo) {
 
     public static SavedPlaceResponse from(SavedPlaceResult result) {
         return new SavedPlaceResponse(
@@ -29,7 +32,8 @@ public record SavedPlaceResponse(
                 result.visitStatus(),
                 result.memo(),
                 result.savedAt(),
-                SourceResponse.from(result.source(), result.sourceRefId(), result.sourceLabel()));
+                SourceResponse.from(result.source(), result.sourceRefId(), result.sourceLabel()),
+                result.photo() == null ? null : SavedPlacePhotoResponse.from(result.photo()));
     }
 
     /**

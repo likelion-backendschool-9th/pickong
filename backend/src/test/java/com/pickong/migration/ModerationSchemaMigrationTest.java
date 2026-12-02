@@ -77,7 +77,7 @@ class ModerationSchemaMigrationTest {
         assertThat(flyway(null).migrate().migrationsExecuted).isEqualTo(pending);
         flyway(null).validate();
 
-        // 이전부터 있던 컬럼의 값이 그대로인지 봄. 뒤 마이그레이션이 컬럼을 더하는 것(예: V46 feeds.split_content)은 이 테스트의 관심이 아님
+        // 이전부터 있던 컬럼의 값이 그대로인지 봄. 뒤 마이그레이션이 컬럼을 더하는 것(예: V49 feeds.split_content)은 이 테스트의 관심이 아님
         before.forEach((table, data) -> assertThat(columnsOf(data, rows(table))).as(table + " 전체 컬럼 보존").isEqualTo(data));
         assertThat(index("ux_reports_pending_reporter_target")).isEqualTo(pendingIndex);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM admins", Long.class)).isZero();

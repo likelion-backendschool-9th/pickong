@@ -13,7 +13,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * feed_notes 테이블 JPA 엔티티 (V46, #308). 게시물의 텍스트 항목을 저장함
+ * feed_notes 테이블 JPA 엔티티 (V49, #308). 게시물의 텍스트 항목을 저장함
  */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

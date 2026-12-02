@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 게시물 항목(사진 · 텍스트, #308)을 실제 API와 DB(V46)로 확인함
+ * 게시물 항목(사진 · 텍스트, #308)을 실제 API와 DB(V49)로 확인함
  * 작성 · 응답 순서 · 본문 나누기 · 텍스트 장소 · 수정 · 삭제 · 입력 오류
  */
 @SpringBootTest

@@ -94,6 +94,12 @@ public class PlacePersistenceAdapter implements PlacePersistencePort {
     }
 
     @Override
+    public boolean categoryExists(String code) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM place_categories WHERE code = ?)", Boolean.class, code));
+    }
+
+    @Override
     public List<Place> findAll() {
         return jdbc.query(SELECT_PUBLIC + " ORDER BY id", (rs, rowNum) -> toPlace(rs));
     }

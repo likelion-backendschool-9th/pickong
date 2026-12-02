@@ -43,7 +43,7 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
                     WHERE (ub.blocker_id = :viewerId AND ub.blocked_id = f.user_id)
                        OR (ub.blocker_id = f.user_id AND ub.blocked_id = :viewerId)))
               AND p.deleted_at IS NULL
-              AND p.visibility = 'PUBLIC'
+              -- 게시물에 올린 장소는 게시물의 공개 범위를 따름 (#312). 장소의 visibility는 보지 않음
               AND p.location IS NOT NULL
             ORDER BY f.created_at DESC, f.public_id DESC
             LIMIT 500
@@ -67,7 +67,7 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
             WHERE f.deleted_at IS NULL
               AND f.hidden_at IS NULL
               AND p.deleted_at IS NULL
-              AND p.visibility = 'PUBLIC'
+              -- 게시물에 올린 장소는 게시물의 공개 범위를 따름 (#312). 장소의 visibility는 보지 않음
               AND p.location IS NOT NULL
               -- 팔로잉 탭과 같은 기준: 내 글 전부 + 팔로우한 사람의 PUBLIC, FOLLOWERS
               -- 차단하면 서로의 팔로우가 끊기지만(#179), 혹시 팔로우가 남아 있어도 차단 사이인 회원의 글은 뺌 (추천 지도와 같은 조건)

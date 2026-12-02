@@ -37,7 +37,7 @@ public class FeedJpaEntity {
     @Column(name = "content", columnDefinition = "TEXT")
     private String content;
 
-    /** 본문 나누기 (V46, #308) */
+    /** 본문 나누기 (V49, #308) */
     @Column(name = "split_content", nullable = false)
     private boolean splitContent;
 

@@ -165,8 +165,8 @@
           items: [{ type: PHOTO, mediaFileId: 101, placeId: "카페", caption: "라떼" },
                   { type: NOTE, placeId: "식당", text: "웨이팅 2시간" },
                   { type: PHOTO, mediaFileId: 102, placeId: "카페", caption: "디저트" }]
-저장      feed_photos  sort_order 0 · 2, caption       (V46)
-          feed_notes   sort_order 1, content            (V46)
+저장      feed_photos  sort_order 0 · 2, caption       (V49)
+          feed_notes   sort_order 1, content            (V49)
           feed_places  카페 · 식당 (항목 장소를 중복 없이)
 응답      items: [PHOTO, NOTE, PHOTO] (sort_order 순서), splitContent, photos[].caption
 ```

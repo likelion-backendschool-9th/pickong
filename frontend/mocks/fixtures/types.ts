@@ -94,6 +94,8 @@ export interface SavedPlaceRow {
   memo: string;
   savedAt: string;
   source: { type: "POST" | "COLLECTION" | "LINK_IMPORT" | "SEARCH" | "CUSTOM"; refId: string | null; label: string };
+  /** 내가 올린 사진 (#292). 지금은 장소당 1장. mediaId는 mock 업로드(handlers/media.ts)의 사진 id */
+  photo?: { id: string; mediaId: number; url: string; createdAt: string } | null;
 }
 
 export interface CollectionRow {
