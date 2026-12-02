@@ -573,6 +573,29 @@ class ConversationIntegrationTest {
     }
 
     @Test
+    @DisplayName("게시물 본문이 없으면(본문 나누기, #308) excerpt는 항목 순서상 첫 사진 본문 · 포스트잇 글, 둘 다 없으면 빈 문자열")
+    void postExcerptFallsBackToItems() throws Exception {
+        String id = openId(me, jiminName, 201);
+        long feed = insertFeed(jimin, "PUBLIC", null);
+        long media = jdbc.queryForObject("INSERT INTO media_files (user_id, status, storage_key) VALUES (?, 'UPLOADED', ?) RETURNING id",
+                Long.class, jimin, "feeds/" + java.util.UUID.randomUUID() + ".jpg");
+        // 0번 사진은 본문 없음 → 1번 포스트잇 글이 먼저 → 2번 사진 본문
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feed, media);
+        jdbc.update("INSERT INTO feed_notes (feed_id, sort_order, content) VALUES (?, 1, '포스트잇 첫 줄\n둘째 줄')", feed);
+        long media2 = jdbc.queryForObject("INSERT INTO media_files (user_id, status, storage_key) VALUES (?, 'UPLOADED', ?) RETURNING id",
+                Long.class, jimin, "feeds/" + java.util.UUID.randomUUID() + ".jpg");
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, caption) VALUES (?, ?, 2, '사진 본문')", feed, media2);
+        insertPostMessage(Long.parseLong(id), jimin, null, feed);
+        messages(me, id, "").andExpect(jsonPath("$.items[0].attachment.post.excerpt").value("포스트잇 첫 줄"));
+
+        long empty = insertFeed(jimin, "PUBLIC", null);
+        insertPostMessage(Long.parseLong(id), jimin, null, empty);
+        // 메시지는 오래된 것부터: 첫 메시지 = 포스트잇 글, 둘째 메시지 = 글이 없는 게시물
+        messages(me, id, "").andExpect(jsonPath("$.items[*].attachment.post.excerpt",
+                org.hamcrest.Matchers.containsInAnyOrder("포스트잇 첫 줄", "")));
+    }
+
+    @Test
     @DisplayName("게시물 카드: 작성자는 숨김 · 나만 보기 글도 보고, 다른 사람은 숨긴 전체 공개 글을 못 봄")
     void postHiddenAndPrivate() throws Exception {
         String id = openId(me, jiminName, 201);

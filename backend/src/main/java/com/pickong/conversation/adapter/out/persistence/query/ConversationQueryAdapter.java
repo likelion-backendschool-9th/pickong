@@ -112,7 +112,13 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
     private static final String POST_COLUMNS = """
             %1$s.id AS f_id, %1$s.public_id::text AS f_public_id, %2$s.public_id AS fa_public_id, %2$s.username AS fa_username, %2$s.display_name AS fa_name,
                    %2$s.profile_image_url AS fa_image, %3$s.readable AS f_readable, %3$s.blocked AS f_blocked,
-                   CASE WHEN %3$s.readable THEN LEFT(split_part(COALESCE(%1$s.content, ''), chr(10), 1), 100) END AS f_excerpt,
+                   CASE WHEN %3$s.readable THEN LEFT(split_part(COALESCE(%1$s.content,
+                       -- 본문 나누기로 게시물 본문을 비웠으면 항목 순서상 첫 사진 본문 · 포스트잇 글 (#308)
+                       (SELECT t.body FROM (SELECT fph.sort_order, fph.caption AS body FROM feed_photos fph
+                                             WHERE fph.feed_id = %1$s.id AND btrim(fph.caption) <> ''
+                                            UNION ALL
+                                            SELECT fn.sort_order, fn.content FROM feed_notes fn WHERE fn.feed_id = %1$s.id) t
+                         ORDER BY t.sort_order LIMIT 1), ''), chr(10), 1), 100) END AS f_excerpt,
                    %3$s.readable AND EXISTS (SELECT 1 FROM feed_photos fp JOIN media_files mf ON mf.id = fp.media_file_id
                                          WHERE fp.feed_id = %1$s.id AND mf.status IN ('UPLOADED', 'PROCESSED')
                                            AND mf.storage_key IS NOT NULL) AS f_has_photo""";
