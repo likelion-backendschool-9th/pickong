@@ -21,7 +21,17 @@ export interface PostDto {
   /** 게시물 본문. 본문 나누기를 켜고 비워 두면 null (#308) */
   content: string | null;
   /** 사진 · 텍스트를 보여 줄 순서대로 (#308). 예전 응답 · mock에는 없을 수 있음 */
-  items?: { type: "PHOTO" | "NOTE"; url: string | null; placeId: string | null; caption: string | null; text: string | null }[];
+  items?: {
+    type: "PHOTO" | "NOTE";
+    url: string | null;
+    placeId: string | null;
+    caption: string | null;
+    text: string | null;
+    /** 작성자 본인이 볼 때만 값 (#327) */
+    mediaFileId?: number | null;
+  }[];
+  /** 사진마다 한마디 쓰기 (#308). 예전 응답 · mock에는 없을 수 있음 */
+  splitContent?: boolean;
   visibility: Visibility;
   likeCount: number;
   commentCount: number;

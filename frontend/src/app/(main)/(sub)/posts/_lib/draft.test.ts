@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "@/entities/place";
+import type { Post } from "@/entities/post";
 import {
+  fromPost,
   hasCaptions,
   moveItem,
   newKey,
@@ -14,6 +16,7 @@ import {
   syncPhotos,
   toItemInputs,
   updateItem,
+  uploadedIdsOf,
   type DraftItem,
   type DraftPhoto,
 } from "./draft";
@@ -123,9 +126,9 @@ describe("toPreviewPost (#324)", () => {
   it("항목 순서 · 장소 · 한마디를 피드 게시물 모양으로, 게시물 장소는 중복 없이", () => {
     const post = toPreviewPost({ items, content: "본문", split: true, visibility: "PUBLIC" }, me);
     expect(post.items).toEqual([
-      { type: "photo", url: "/p/1.jpg", placeId: "cafe", caption: "라떼" },
+      { type: "photo", url: "/p/1.jpg", placeId: "cafe", caption: "라떼", mediaFileId: null },
       { type: "note", placeId: "food", text: "웨이팅 2시간" },
-      { type: "photo", url: "/p/2.jpg", placeId: "cafe", caption: null },
+      { type: "photo", url: "/p/2.jpg", placeId: "cafe", caption: null, mediaFileId: null },
     ]);
     expect(post.places.map((p) => p.id)).toEqual(["cafe", "food"]);
     expect(post.photos.map((p) => p.url)).toEqual(["/p/1.jpg", "/p/2.jpg"]);
@@ -141,5 +144,41 @@ describe("toPreviewPost (#324)", () => {
     const post = toPreviewPost({ items, content: "  ", split: true, visibility: "PUBLIC" }, me);
     expect(post.content).toBe("");
     expect(post.previewText).toBe("라떼");
+  });
+});
+
+describe("fromPost · uploadedIdsOf (#327 수정)", () => {
+  const original = {
+    id: "post-1",
+    items: [
+      { type: "photo", url: "https://s/a.jpg", placeId: "cafe", caption: "라떼", mediaFileId: 101 },
+      { type: "note", placeId: "gone", text: "웨이팅" },
+      { type: "photo", url: "https://s/b.jpg", placeId: null, caption: null, mediaFileId: 102 },
+    ],
+    places: [cafe],
+    content: "본문",
+    splitContent: true,
+    visibility: "FOLLOWERS",
+  } as unknown as Post;
+
+  it("항목 순서 · 장소 · 한마디 · 본문 · 공개 범위를 초안으로, 볼 수 없게 된 장소는 빈 칸", () => {
+    const draft = fromPost(original)!;
+    expect(draft.items.map((i) => i.kind)).toEqual(["photo", "note", "photo"]);
+    expect(draft.items[0]).toMatchObject({ place: cafe, caption: "라떼", photo: { url: "https://s/a.jpg", mediaFileId: 101 } });
+    expect(draft.items[1]).toMatchObject({ place: null, text: "웨이팅" });
+    expect(draft.items[2]).toMatchObject({ caption: "" });
+    expect(draft).toMatchObject({ content: "본문", split: true, visibility: "FOLLOWERS" });
+    // 사진 key = 항목 key (업로드 기억 · syncPhotos가 key로 찾음)
+    for (const i of draft.items) if (i.kind === "photo") expect(i.photo.key).toBe(i.key);
+  });
+
+  it("원래 사진은 업로드 기억에 미리 넣어 다시 올리지 않음", () => {
+    const draft = fromPost(original)!;
+    expect([...uploadedIdsOf(draft.items).values()]).toEqual([101, 102]);
+  });
+
+  it("사진 id가 없는 사진이 있으면(남의 글 · 예전 응답) 수정할 수 없어 null", () => {
+    const noId = { ...original, items: [{ type: "photo", url: "u", placeId: null, caption: null, mediaFileId: null }] } as unknown as Post;
+    expect(fromPost(noId)).toBeNull();
   });
 });
