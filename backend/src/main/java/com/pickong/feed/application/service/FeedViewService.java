@@ -3,6 +3,7 @@ package com.pickong.feed.application.service;
 import com.pickong.feed.application.dto.FeedAuthor;
 import com.pickong.feed.application.dto.FeedPhotoRef;
 import com.pickong.feed.application.dto.FeedView;
+import com.pickong.feed.application.dto.FeedViewNote;
 import com.pickong.feed.application.dto.FeedViewPhoto;
 import com.pickong.feed.application.dto.FeedViewPlace;
 import com.pickong.feed.application.port.in.FeedViewUseCase;
@@ -39,6 +40,7 @@ public class FeedViewService implements FeedViewUseCase {
         List<Long> authorIds = feeds.stream().map(Feed::getUserId).distinct().toList();
         Map<Long, FeedAuthor> authors = feedViewQueryPort.findAuthors(authorIds);
         Map<Long, List<FeedViewPhoto>> photos = signPhotos(feedViewQueryPort.findPhotos(feedIds, viewerId));
+        Map<Long, List<FeedViewNote>> notes = feedViewQueryPort.findNotes(feedIds, viewerId);
         Map<Long, List<FeedViewPlace>> places = feedViewQueryPort.findPlaces(feedIds, viewerId);
         Map<Long, Long> commentCounts = feedViewQueryPort.findCommentCounts(feedIds);
         // 비로그인이면 좋아요 · 북마크 조회 없이 전부 false
@@ -50,6 +52,7 @@ public class FeedViewService implements FeedViewUseCase {
                         feed,
                         authors.getOrDefault(feed.getUserId(), FeedAuthor.unknown()),
                         photos.getOrDefault(feed.getId(), List.of()),
+                        notes.getOrDefault(feed.getId(), List.of()),
                         places.getOrDefault(feed.getId(), List.of()),
                         commentCounts.getOrDefault(feed.getId(), 0L),
                         liked.contains(feed.getId()),
@@ -68,7 +71,7 @@ public class FeedViewService implements FeedViewUseCase {
         Map<String, String> urls = mediaDownloadUseCase.feedPhotoUrls(keys);
         Map<Long, List<FeedViewPhoto>> photos = new LinkedHashMap<>();
         refs.forEach((feedId, list) -> photos.put(feedId, list.stream()
-                .map(ref -> new FeedViewPhoto(urls.get(ref.storageKey()), ref.placePublicId()))
+                .map(ref -> new FeedViewPhoto(urls.get(ref.storageKey()), ref.placePublicId(), ref.sortOrder(), ref.caption()))
                 .toList()));
         return photos;
     }

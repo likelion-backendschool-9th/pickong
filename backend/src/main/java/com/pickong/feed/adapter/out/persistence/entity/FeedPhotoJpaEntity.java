@@ -35,6 +35,10 @@ public class FeedPhotoJpaEntity {
     @Column(name = "place_id")
     private Long placeId;
 
+    /** 사진 본문 (V46, #308). 본문 나누기를 켰을 때만 있음 */
+    @Column(name = "caption", columnDefinition = "TEXT")
+    private String caption;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -45,11 +49,12 @@ public class FeedPhotoJpaEntity {
         entity.mediaFileId = photo.getMediaFileId();
         entity.sortOrder = photo.getSortOrder();
         entity.placeId = photo.getPlaceId();
+        entity.caption = photo.getCaption();
         entity.createdAt = OffsetDateTime.now();
         return entity;
     }
 
     public FeedPhoto toDomain() {
-        return FeedPhoto.builder().id(id).mediaFileId(mediaFileId).sortOrder(sortOrder).placeId(placeId).build();
+        return FeedPhoto.builder().id(id).mediaFileId(mediaFileId).sortOrder(sortOrder).placeId(placeId).caption(caption).build();
     }
 }

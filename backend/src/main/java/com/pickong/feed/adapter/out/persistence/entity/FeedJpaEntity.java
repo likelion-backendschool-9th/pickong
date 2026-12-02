@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 
 import com.pickong.common.domain.Visibility;
 import com.pickong.feed.domain.model.Feed;
+import com.pickong.feed.domain.model.FeedNote;
 import com.pickong.feed.domain.model.FeedPhoto;
 import com.pickong.feed.domain.model.FeedPlace;
 import java.util.List;
@@ -35,6 +36,10 @@ public class FeedJpaEntity {
 
     @Column(name = "content", columnDefinition = "TEXT")
     private String content;
+
+    /** 본문 나누기 (V46, #308) */
+    @Column(name = "split_content", nullable = false)
+    private boolean splitContent;
 
     /** 공개 범위. 값 목록: PUBLIC, FOLLOWERS, PRIVATE */
     @Column(name = "visibility", nullable = false, length = 20)
@@ -75,6 +80,7 @@ public class FeedJpaEntity {
         entity.publicId = feed.getPublicId();
         entity.userId = feed.getUserId();
         entity.content = feed.getContent();
+        entity.splitContent = feed.isSplitContent();
         entity.visibility = feed.getVisibility().name();
         entity.likeCount = feed.getLikeCount();
         entity.commentCount = feed.getCommentCount();
@@ -88,12 +94,13 @@ public class FeedJpaEntity {
         return entity;
     }
 
-    public Feed toDomain(List<FeedPhoto> photos, List<FeedPlace> places) {
+    public Feed toDomain(List<FeedPhoto> photos, List<FeedNote> notes, List<FeedPlace> places) {
         return Feed.builder()
                 .id(id)
                 .publicId(publicId)
                 .userId(userId)
                 .content(content)
+                .splitContent(splitContent)
                 .visibility(Visibility.valueOf(visibility))
                 .likeCount(likeCount)
                 .commentCount(commentCount)
@@ -105,6 +112,7 @@ public class FeedJpaEntity {
                 .createdAt(createdAt)
                 .updatedAt(updatedAt)
                 .photos(photos)
+                .notes(notes)
                 .places(places)
                 .build();
     }

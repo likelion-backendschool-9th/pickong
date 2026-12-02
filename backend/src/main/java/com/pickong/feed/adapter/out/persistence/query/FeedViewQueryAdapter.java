@@ -2,6 +2,7 @@ package com.pickong.feed.adapter.out.persistence.query;
 
 import com.pickong.feed.application.dto.FeedAuthor;
 import com.pickong.feed.application.dto.FeedPhotoRef;
+import com.pickong.feed.application.dto.FeedViewNote;
 import com.pickong.feed.application.dto.FeedViewPlace;
 import com.pickong.feed.application.port.out.FeedViewQueryPort;
 import java.util.ArrayList;
@@ -34,7 +35,7 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
     // 사진별 장소(#214)는 게시물 장소와 같은 기준으로 보여 줌: 삭제된 장소는 빼고, 비공개 장소는 그 장소의 주인에게만 (아니면 null)
     // 비로그인(null)이면 공개 장소만 (null은 타입을 알 수 없어 BIGINT로 지정)
     private static final String PHOTOS_SQL = """
-            SELECT fp.feed_id, mf.storage_key, p.public_id::text AS place_public_id
+            SELECT fp.feed_id, mf.storage_key, p.public_id::text AS place_public_id, fp.sort_order, fp.caption
             FROM feed_photos fp
             JOIN media_files mf ON mf.id = fp.media_file_id
             LEFT JOIN places p ON p.id = fp.place_id
@@ -44,6 +45,17 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
               AND mf.status IN ('UPLOADED', 'PROCESSED')
               AND mf.storage_key IS NOT NULL
             ORDER BY fp.feed_id, fp.sort_order, fp.id
+            """;
+
+    // 포스트잇 (#308). 장소는 사진별 장소와 같은 기준: 삭제된 장소는 빼고, 비공개 장소는 그 장소의 주인에게만 (아니면 null)
+    private static final String NOTES_SQL = """
+            SELECT fn.feed_id, fn.sort_order, fn.content, p.public_id::text AS place_public_id
+            FROM feed_notes fn
+            LEFT JOIN places p ON p.id = fn.place_id
+                 AND p.deleted_at IS NULL
+                 AND (p.visibility = 'PUBLIC' OR p.owner_id = CAST(:viewerId AS BIGINT))
+            WHERE fn.feed_id IN (:ids)
+            ORDER BY fn.feed_id, fn.sort_order
             """;
 
     // 삭제된 장소는 빼고, 비공개 장소는 그 장소의 주인이 볼 때만 보여 줌 (피드 지도 쿼리와 같은 기준 + 주인 예외)
@@ -109,9 +121,24 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
         MapSqlParameterSource params = new MapSqlParameterSource("ids", feedIds).addValue("viewerId", viewerId);
         jdbc.query(PHOTOS_SQL, params, rs -> {
             photos.computeIfAbsent(rs.getLong("feed_id"), id -> new ArrayList<>())
-                    .add(new FeedPhotoRef(rs.getString("storage_key"), rs.getString("place_public_id")));
+                    .add(new FeedPhotoRef(rs.getString("storage_key"), rs.getString("place_public_id"),
+                            rs.getInt("sort_order"), rs.getString("caption")));
         });
         return photos;
+    }
+
+    @Override
+    public Map<Long, List<FeedViewNote>> findNotes(Collection<Long> feedIds, Long viewerId) {
+        if (feedIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<FeedViewNote>> notes = new LinkedHashMap<>();
+        MapSqlParameterSource params = new MapSqlParameterSource("ids", feedIds).addValue("viewerId", viewerId);
+        jdbc.query(NOTES_SQL, params, rs -> {
+            notes.computeIfAbsent(rs.getLong("feed_id"), id -> new ArrayList<>())
+                    .add(new FeedViewNote(rs.getInt("sort_order"), rs.getString("place_public_id"), rs.getString("content")));
+        });
+        return notes;
     }
 
     @Override
