@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, MapPinPlus, MessageCircle, MoreHorizontal, Pencil, Send, Share, Trash2 } from "lucide-react";
+import { Ban, Flag, MapPinPlus, MessageCircle, MoreHorizontal, Pencil, Send, Share, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,6 +10,7 @@ import { useMe } from "@/entities/user";
 import { BlockUserSheet } from "@/features/block-user";
 import { BookmarkButton } from "@/features/bookmark-post";
 import { DeletePostSheet } from "@/features/delete-post";
+import { ReportSheet } from "@/features/report-content";
 import { LikeButton } from "@/features/like-post";
 import { SavePlaceSheet } from "@/features/save-place";
 import { SendDmSheet, type DmShare } from "@/features/send-dm";
@@ -32,6 +33,7 @@ type Sheet =
   | { type: "menu" }
   | { type: "delete" }
   | { type: "block" }
+  | { type: "report" }
   | null;
 
 /** DM으로 보낼 게시물 카드. 받는 사람은 자기 권한으로 보고, 볼 수 없으면 작성자만 보입니다 (common 5.13) */
@@ -83,7 +85,7 @@ export function PostCard({
   const { data: me } = useMe();
   const router = useRouter();
   const pathname = usePathname();
-  // ⋯ 메뉴 (#327): 내 글이면 수정 · 삭제, 남의 글이면 작성자 차단. 작성자 공개 id와 내 공개 id(users.public_id)로 비교
+  // ⋯ 메뉴 (#327): 내 글이면 수정 · 삭제, 남의 글이면 신고 · 작성자 차단. 작성자 공개 id와 내 공개 id(users.public_id)로 비교
   // 메뉴는 화면에서만 나누고, 남의 글 수정 · 삭제는 백엔드가 403으로 다시 막음. 비로그인 · 미리보기는 ⋯ 숨김
   const mine = !!me && me.id === post.author.id;
   // 상세 화면에서 지웠으면 피드로 (목록에서는 카드가 캐시에서 빠져 사라짐)
@@ -279,6 +281,14 @@ export function PostCard({
               </button>
             </>
           ) : (
+            <>
+            <button
+              type="button"
+              onClick={() => setSheet({ type: "report" })}
+              className="flex h-12 items-center gap-3 rounded-card px-2 text-[15px] font-bold active:bg-fill"
+            >
+              <Flag size={20} strokeWidth={1.8} /> 신고
+            </button>
             <button
               type="button"
               onClick={() => setSheet({ type: "block" })}
@@ -286,10 +296,12 @@ export function PostCard({
             >
               <Ban size={20} strokeWidth={1.8} /> 작성자 차단
             </button>
+            </>
           )}
         </div>
       </BottomSheet>
       {mine && <DeletePostSheet post={post} open={sheet?.type === "delete"} onClose={close} onDeleted={afterDelete} />}
+      {!mine && <ReportSheet target={{ type: "POST", id: post.id }} open={sheet?.type === "report"} onClose={close} />}
       {!mine && <BlockUserSheet username={post.author.username} open={sheet?.type === "block"} onClose={close} />}
     </article>
   );
