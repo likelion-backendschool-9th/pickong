@@ -25,7 +25,7 @@ public class NotificationJpaEntity {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    /** 알림 종류. 값 목록: FEED_LIKE, COMMENT, FOLLOW, COLLECTION_PURCHASE 등 */
+    /** 알림 종류 (NotificationType, V47 CHECK) */
     @Column(name = "type", nullable = false, length = 40)
     private String type;
 

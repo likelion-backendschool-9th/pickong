@@ -770,9 +770,20 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 ### notification
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
-| GET | `/notifications` | `NotificationUseCase.list` |
+| GET | `/notifications` | `NotificationUseCase.list` (커서, size 1~50) |
 | GET | `/notifications/unread-count` | `NotificationUseCase.unreadCount` |
-| PATCH | `/notifications/{notificationId}/read` | `NotificationUseCase.markRead` |
+| PATCH | `/notifications/{notificationId}/read` | `NotificationUseCase.markRead` (204, 남의 알림 404) |
+| POST | `/notifications/read-all` | `NotificationUseCase.markAllRead` (204) |
+
+> **앱 안 알림 구현 (#319, API 계약은 common 5.16):**
+> - **저장:** `notifications`(V47). 받는 사람 · 종류 · 한 사람 · 대상(`target_type` FEED | COMMENT, `target_id`, FK 없음) · 읽음만 두고 **문구 · 링크는 저장하지 않습니다**(8.2 #12). 조회할 때 대상을 읽어 `postId` · `commentId` · `commentText`를 싣고 문구는 프론트가 만듭니다. 팔로우 · 좋아요는 부분 UNIQUE(`ux_notifications_once`, 팔로우는 대상이 NULL이라 `NULLS NOT DISTINCT`) + `INSERT … ON CONFLICT DO NOTHING` 한 문장이라, 취소 후 다시 하거나 동시에 와도 하나만 남습니다.
+> - **만들기:** feed · social이 저장 직후 이벤트를 발행하고(6.4), notification의 `SocialNotificationListener` · `FeedNotificationListener`가 커밋 후(`AFTER_COMMIT`) 받아 `AfterCommitNotifier`로 **새 트랜잭션(REQUIRES_NEW)**에서 저장합니다. 실패하면 로그만 남겨 원래 요청(팔로우 · 좋아요 · 댓글)은 성공으로 끝납니다. 누구에게 무엇을 알릴지(답글이면 원래 댓글 작성자에게 `COMMENT_REPLY` + 게시물 작성자에게 `COMMENT`, 같은 사람이면 하나만)는 리스너가, 나에게 한 일 거르기는 `NotificationService.notify`가 합니다. 서버가 커밋 직후 중단되면 그 알림은 빠질 수 있습니다(알림은 유실을 허용, 6.4).
+> - **보이는 알림:** 목록 · 안 읽은 수가 같은 SQL 조건(`NotificationQueryAdapter.FROM_VISIBLE`)을 씁니다. 한 사람 ACTIVE, 받는 사람과 차단 사이가 아님, 대상 댓글 · 게시물이 지워지거나 숨겨지지 않음, 받는 사람이 게시물을 볼 수 있음(게시물 공개 규칙과 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**). 저장할 때가 아니라 볼 때 판단해서, 차단을 풀거나 팔로우하면 다시 보입니다.
+> - **실시간:** 저장한 트랜잭션이 커밋되면 `StompNotificationPushAdapter`가 `UserPushRelay`로 `/user/queue/notifications`에 `NOTIFICATION_CREATED`만 보냅니다. 보일지는 조회 때 정해져서 내용은 싣지 않습니다.
+> - **수신 설정:** `user_settings`(#100)는 푸시용 값이라 앱 안 알림 저장에는 쓰지 않습니다. 푸시 발송을 만들 때 `UserSettingsUseCase`로 읽습니다.
+> - **탈퇴:** `NotificationWithdrawalListener`가 `UserWithdrawnEvent`(동기 · 같은 트랜잭션)를 받아 그 회원이 받은 알림 · 한 일의 알림을 지웁니다.
+> - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 일정 · 구매 · 크리에이터 알림, 오래된 알림 정리, 푸시 발송은 남았습니다.
+> - **테스트:** `NotificationServiceTest`, HTTP(`NotificationIntegrationTest`: 모양 · 커서 · 보이는 조건 · 읽음 · 중복), 이벤트 흐름(`NotificationEventIntegrationTest`: 실제 커밋 후 생성 · 탈퇴 정리).
 
 ### moderation · creator · settlement · payment (관리자 API 포함)
 | 메서드 | 경로 | 모듈 | 입력 포트 · 메서드 |
@@ -1011,14 +1022,18 @@ backend/src/main/java/com/pickong/
 ├── placeimport/                              # → 5.3
 ├── conversation/                             # → 5.4
 │
-├── notification/                             # 2단계: domain 모델 없음
+├── notification/                             # 2단계: domain 모델 없음 (#319)
+│   ├── domain/NotificationErrorCode.java
 │   ├── application/
-│   │   ├── port/in/NotificationUseCase.java  # 목록 · 안 읽은 수 · 읽음 · 생성(리스너용)
-│   │   └── port/out/NotificationPersistencePort.java
+│   │   ├── dto/                              # NotificationType, NotificationTargetType, NewNotification, NotificationResult · Page
+│   │   ├── port/in/NotificationUseCase.java  # 목록 · 안 읽은 수 · 읽음 · 전체 읽음 · 생성(리스너용) · 탈퇴 정리
+│   │   └── port/out/                         # NotificationPersistencePort, NotificationQueryPort, NotificationPushPort
 │   └── adapter/
 │       ├── in/web/NotificationController.java
-│       └── in/event/                         # SocialNotificationListener, FeedNotificationListener,
-│                                             # CollectionNotificationListener, CreatorNotificationListener
+│       ├── in/event/                         # SocialNotificationListener, FeedNotificationListener, AfterCommitNotifier,
+│       │                                     # NotificationWithdrawalListener (후속: Collection · Creator 리스너)
+│       ├── out/persistence/                  # NotificationPersistenceAdapter, query/NotificationQueryAdapter
+│       └── out/websocket/StompNotificationPushAdapter.java
 │
 ├── moderation/                               # 회원 접수·신고 처리·사용자 조회·제재·해제 구현
 │   ├── domain/
@@ -1625,7 +1640,7 @@ conversation/
 │   │   ├── DirectKey.java                  # "작은id:큰id" — 1:1 대화방 중복 방지 키
 │   │   ├── ConversationType.java
 │   │   └── MessageAttachment.java          # POST | PLACE | IMAGE + 대상 id
-│   └── event/MessageSentEvent.java         # notification용 (DM 알림을 만들지는 미정)
+│   └── event/MessageSentEvent.java         # notification용 (메시지는 알림 목록에 넣지 않기로 함, #319)
 ├── application/
 │   ├── port/
 │   │   ├── in/
@@ -1821,14 +1836,14 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | --- | --- | --- | --- | --- |
 | `UserWithdrawnEvent` | user | 익명화 저장 직전 (30일 뒤 예약 작업) | auth (소셜 연결 · 토큰 삭제), feed (게시물 삭제), 회원 개인 데이터를 가진 모듈 (삭제) | **동기, 같은 트랜잭션** (하나라도 실패하면 익명화도 되돌아가 다음 날 다시 처리) |
 | `UserStatusChangedEvent` | user | 정지 · 영구 정지 · 해제 저장 후 | auth (기간·영구 정지 시 전체 Refresh Token 폐기), notification | 커밋 후 |
-| `UserFollowedEvent` | social | 팔로우 저장 후 | notification | 커밋 후 |
-| `FeedLikedEvent`, `CommentCreatedEvent`, `CommentLikedEvent` | feed | 저장 후 | notification | 커밋 후 |
+| `UserFollowedEvent` | social | 팔로우 저장 후 | notification | 커밋 후 (#319 구현) |
+| `FeedLikedEvent`, `CommentCreatedEvent`, `CommentLikedEvent` | feed | 저장 후 | notification | 커밋 후 (#319 구현). 댓글 이벤트에 답글이면 원래 댓글 작성자 id |
 | `SavedPlaceDeletingEvent` | savedplace | **삭제 직전** (FK 때문에 구성 장소를 먼저 지움) | collection | 동기, 같은 트랜잭션 |
 | `SavedPlaceCollectionsChangedEvent` | savedplace | 저장 · 수정 직후 (요청에 컬렉션 필드가 있을 때) | collection | 동기, 같은 트랜잭션. 컬렉션 소유자 검증 실패면 저장도 롤백 (8.1 #13) |
 | `CollectionPurchasedEvent`, `PurchaseRefundedEvent` | collection | 구매 생성 · 환불 반영 후 | notification | 커밋 후 |
 | `CreatorApprovedEvent`, `CreatorRejectedEvent` | creator | 상태 변경 후 | notification | 커밋 후 |
 | `CreatorSuspendedEvent` | creator | 박탈 후 | collection (정책 미정), notification | 커밋 후 |
-| `MessageSentEvent` | conversation | 저장 후 | notification (DM 알림 여부 미정) | 커밋 후 |
+| `MessageSentEvent` | conversation | 저장 후 | 없음 (메시지는 알림 목록에 넣지 않음, #319. 푸시를 만들 때 다시 정함) | 커밋 후 |
 | `ImportJobRequestedEvent` | placeimport | 작업 저장 후 | placeimport 자신 | 커밋 후 + `@Async` |
 | `MediaUploadedEvent` | media | 업로드 확인 후 | media 자신 | 커밋 후 + `@Async` |
 
@@ -1973,7 +1988,7 @@ class ArchitectureTest {
 | 9 | `users.name`, `phone_number` | 어느 API에서 받는지, 필요한 개인정보인지 |
 | 10 | `refresh_tokens.user_agent`, `ip_address` | 로그인 기기 목록 API를 만들지 (없으면 감사용) |
 | 11 | `admins.last_login_at` | 관리자 세션 발급과 분리. 운영 로그인 감사 정책 협의 |
-| 12 | `notifications.detail`, `link` | 알림 종류별 문구 · 링크 생성 규칙 |
+| 12 | ~~`notifications.detail`, `link`~~ | 해결(#319): 컬럼을 만들지 않고 프론트가 `type` · 대상으로 문구 · 링크를 만듦 (common 5.16) |
 
 ### 8.3 도메인 책임이 불분명한 데이터
 
