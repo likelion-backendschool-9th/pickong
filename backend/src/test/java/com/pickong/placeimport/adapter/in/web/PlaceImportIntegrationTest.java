@@ -251,6 +251,27 @@ class PlaceImportIntegrationTest {
     }
 
     @Test
+    @DisplayName("LLM 서버가 붐비면 3번 더 기다렸다가 시도하고, 그래도 붐비면 EXTRACTION_BUSY + 붐빔 문구")
+    void extractionBusy() throws Exception {
+        ImportStepException busy = new ImportStepException(ImportFailure.EXTRACTION_BUSY);
+        when(extractor.extract(anyString()))
+                .thenThrow(busy, busy, busy)
+                .thenReturn(outcome(new ExtractedCandidate(onyuName, null, null, null)));
+        String recovered = startAndRun(me, "{\"text\": \"성수동 카페 온유에 다녀왔어요\"}");
+        job(me, recovered).andExpect(jsonPath("$.status").value("DONE"));
+        verify(extractor, times(4)).extract(anyString());
+
+        when(extractor.extract(anyString())).thenThrow(busy);
+        String failed = startAndRun(me, "{\"text\": \"망원동 국수집에 다녀왔어요 맛있었어요\"}");
+        job(me, failed)
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.failureCode").value("EXTRACTION_BUSY"))
+                .andExpect(jsonPath("$.failureReason").value(ImportFailure.EXTRACTION_BUSY.message()));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM import_extraction_runs WHERE import_job_id = ?",
+                Integer.class, Long.parseLong(failed))).isEqualTo(4);
+    }
+
+    @Test
     @DisplayName("본문이 거의 없으면 LLM을 부르지 않고 CONTENT_EMPTY")
     void emptyContent() throws Exception {
         when(fetcher.fetch(any())).thenReturn(new FetchedContent(null, "로그인", BLOG));
