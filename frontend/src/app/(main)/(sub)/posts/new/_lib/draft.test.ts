@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "@/entities/place";
 import {
+  hasCaptions,
   moveItem,
   newKey,
   noteItem,
@@ -89,6 +90,13 @@ describe("toItemInputs", () => {
 
   it("본문 나누기를 끄면 써 둔 한마디도 보내지 않음 (백엔드가 거절함)", () => {
     expect(toItemInputs(items, ids, false).map((i) => (i.type === "PHOTO" ? i.caption : "note"))).toEqual([null, "note", null]);
+  });
+});
+
+describe("hasCaptions", () => {
+  it("써 둔 한마디가 하나라도 있으면 true (공백뿐이면 없는 것, 텍스트는 세지 않음)", () => {
+    expect(hasCaptions(items)).toBe(true);
+    expect(hasCaptions([pItem("1", null, "  "), nItem("n", null, "글")])).toBe(false);
   });
 });
 

@@ -1,4 +1,5 @@
 import type { Place } from "@/entities/place";
+import type { CreatePostItem } from "@/entities/post";
 
 /** 고른 사진 한 장 */
 export interface DraftPhoto {
@@ -17,10 +18,8 @@ export type DraftItem =
   | { kind: "photo"; key: string; photo: DraftPhoto; place: Place | null; caption: string }
   | { kind: "note"; key: string; place: Place | null; text: string };
 
-/** 백엔드에 보낼 항목 하나 (CreateFeedRequest.items[]) */
-export type DraftItemInput =
-  | { type: "PHOTO"; mediaFileId: number; placeId: string | null; caption: string | null }
-  | { type: "NOTE"; placeId: string | null; text: string };
+/** 백엔드에 보낼 항목 하나 (CreateFeedRequest.items[]). 게시 요청 타입을 그대로 써서 계약이 바뀌면 함께 따라감 */
+export type DraftItemInput = CreatePostItem;
 
 /** 사진 10장 · 텍스트 10개 따로 셈, 한마디 · 텍스트 500자 (백엔드 Feed.MAX_PHOTOS · MAX_NOTES · MAX_ITEM_TEXT) */
 export const MAX_PHOTOS = 10;
@@ -131,6 +130,11 @@ export function toItemInputs(items: DraftItem[], mediaIds: Map<string, number>, 
         }
       : { type: "NOTE", placeId: i.place?.id ?? null, text: i.text.trim() },
   );
+}
+
+/** 써 둔 한마디가 있는지. [사진마다 한마디 쓰기]를 끌 때 숨겨지고 안 보내진다고 먼저 알림 */
+export function hasCaptions(items: DraftItem[]): boolean {
+  return items.some((i) => i.kind === "photo" && i.caption.trim() !== "");
 }
 
 /** "사진 3 · 텍스트 1 · 장소 2곳" — 본문 화면의 항목 요약 */

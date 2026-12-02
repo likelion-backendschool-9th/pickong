@@ -15,14 +15,15 @@ export type CommentSort = "oldest" | "newest";
  * 장소는 항목마다 0~1개. 사진 10장 · 텍스트 10개 따로 셈
  * splitContent(본문 나누기): 끄면 content 필수 · 한마디는 null, 켜면 content · 한마디 선택(글이 하나는 있어야 함)
  */
+export type CreatePostItem =
+  | { type: "PHOTO"; mediaFileId: number; placeId: string | null; caption: string | null }
+  | { type: "NOTE"; placeId: string | null; text: string };
+
 export interface CreatePostInput {
   content: string | null;
   visibility: Visibility;
   splitContent?: boolean;
-  items?: (
-    | { type: "PHOTO"; mediaFileId: number; placeId: string | null; caption: string | null }
-    | { type: "NOTE"; placeId: string | null; text: string }
-  )[];
+  items?: CreatePostItem[];
 }
 
 

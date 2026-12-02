@@ -13,12 +13,14 @@ import {
 import { useState } from "react";
 import type { Place } from "@/entities/place";
 import { cn } from "@/shared/lib/cn";
+import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { Photo } from "@/shared/ui/display";
 import { Textarea } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import {
   countOf,
+  hasCaptions,
   MAX_ITEM_TEXT,
   MAX_NOTES,
   previousCaption,
@@ -64,6 +66,12 @@ export function ItemsStep({
 }) {
   // 장소를 고르는 항목 key (시트가 열린 동안)
   const [picking, setPicking] = useState<string | null>(null);
+  // 써 둔 한마디가 있는데 [사진마다 한마디 쓰기]를 끄려 하면 먼저 물어봄 (말없이 숨기지 않게)
+  const [confirmOff, setConfirmOff] = useState(false);
+  const toggleSplit = (on: boolean) => {
+    if (!on && hasCaptions(items)) setConfirmOff(true);
+    else onSplit(on);
+  };
   const photoCount = countOf(items, "photo");
   const noteCount = countOf(items, "note");
 
@@ -75,7 +83,7 @@ export function ItemsStep({
           <input
             type="checkbox"
             checked={split}
-            onChange={(e) => onSplit(e.target.checked)}
+            onChange={(e) => toggleSplit(e.target.checked)}
             className="mt-0.5 size-4 accent-primary-deep"
           />
           <span>
@@ -282,6 +290,31 @@ export function ItemsStep({
           다음 · 게시물 본문
         </Button>
       </BottomCta>
+
+      <BottomSheet
+        open={confirmOff}
+        onClose={() => setConfirmOff(false)}
+        title="한마디 쓰기를 끌까요?"
+        description="써 둔 한마디는 화면에서 숨겨지고 게시할 때 올라가지 않아요. 다시 켜면 그대로 돌아와요."
+        footer={
+          <div className="flex flex-col gap-2">
+            <Button
+              block
+              onClick={() => {
+                setConfirmOff(false);
+                onSplit(false);
+              }}
+            >
+              끄기
+            </Button>
+            <Button variant="outline" block onClick={() => setConfirmOff(false)}>
+              취소
+            </Button>
+          </div>
+        }
+      >
+        {null}
+      </BottomSheet>
 
       <PlacePickerSheet
         open={picking !== null}
