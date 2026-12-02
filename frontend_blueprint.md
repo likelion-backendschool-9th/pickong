@@ -891,6 +891,7 @@ export async function getFeed(id: Id): Promise<Feed> {
   - 응답의 `content`는 본문을 비우면 `null`이라 변환에서 빈 문자열로 받고, 목록 한 줄 미리보기는 `previewText`(본문 → 없으면 첫 한마디 · 텍스트)를 씁니다
   - 보여 주기(#324): 피드 카드는 `Post.items` 순서로 넘겨 봅니다. 텍스트는 사진 자리에 메모지 모양 글 카드, 사진의 한마디는 장소 바 아래, 장소 바는 지금 장면의 장소(`placeOfItem`)입니다. 항목이 없으면 넘기는 영역을, 본문이 없으면 본문 줄을 숨깁니다
   - 썸네일(그리드 · 검색 · 장소 게시물 줄 · 게시 완료)은 `PostThumb`(첫 사진, 사진이 없으면 첫 텍스트)으로만 그립니다. `photos[0]`을 바로 읽으면 텍스트만 있는 게시물에서 깨집니다
+  - 수정 · 삭제(#327): 피드 카드 ⋯ 메뉴는 작성자 공개 id와 내 공개 id를 비교해 내 글이면 수정 · 삭제, 남의 글이면 작성자 차단(신고는 #322 화면). 수정은 작성 화면(`posts/_components`, 작성 · 수정 공통이라 부모 폴더)을 `fromPost`로 원래 내용으로 채워 다시 쓰고, 원래 사진은 응답의 `mediaFileId`(작성자 본인에게만 옴)로 다시 올리지 않고 보냄. 삭제는 확인 시트(`features/delete-post`) 뒤 목록 캐시에서 빼고(`withoutPost`), 이미 지워진 글(404)도 목록에서 뺌
   - 게시 전 미리보기: 작성 중인 내용을 `toPreviewPost`로 피드 게시물 모양으로 바꿔 `PostCard preview`로 보여 줍니다. 아직 없는 게시물이라 넘겨 보기만 되고 나머지(프로필 · 장소 바 · 좋아요 · 댓글 · 공유 · 저장)는 `inert`로 막습니다
 - mock: `mocks/handlers/media.ts`가 같은 계약 · 오류 코드로 발급 · 확인하고, 저장소는 같은 출처의 `/api/v1/mock-storage/{key}`입니다(`USE_MOCK` 분기 없음).
 - 표시: 개발·운영 모두 `MEDIA_PUBLIC_HOST`에 공개 버킷 호스트(Supabase: `프로젝트ID.supabase.co`, 공개 사진 경로 `/storage/v1/object/public/**`만 허용)를 지정해 `next/image` 허용 목록에 추가합니다(관리자 장소 사진). Supabase는 CORS를 모든 출처에 열어 두어 따로 설정하지 않습니다.
@@ -910,6 +911,28 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 입구: ① 내 지도 > 목록 > **선택 관리**에서 한 곳만 골랐을 때 **사진** 버튼(여러 곳을 고르면 비활성) ② 장소 직접 추가(`/places/new`)에서 검색으로 고른 장소를 저장하거나 지도로 지정한 위치에 내 장소를 만든 뒤(#312) **사진 추가(건너뛰기 가능)** 단계. 저장 응답에 저장 장소 id가 없어 다시 받은 저장 목록에서 장소 id로 찾습니다.
 - 예전 `/places/[placeId]/photos`(최대 20장, mock `/me/places/{id}/photos`)는 삭제했고, 장소 상세의 '내 사진' 링크도 없앴습니다.
 - mock: `mocks/handlers/places.ts`의 `POST · PUT · DELETE /saved-places/:id/photos`가 백엔드와 같은 계약 · 오류 코드(201 · 200, 404 `SAVED_PLACE_NOT_FOUND` · `SAVED_PLACE_PHOTO_NOT_FOUND`, 409 `SAVED_PLACE_PHOTO_LIMIT` · `PHOTO_ALREADY_ATTACHED`, 400 `MEDIA_PURPOSE_MISMATCH`)를 씁니다(`savedPlacePhotos.test.ts`).
+
+### 8.10 크리에이터 신청·심사 화면
+
+백엔드 계약은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 공통 정책은 [common_blueprint.md](common_blueprint.md#517-크리에이터-신청과-심사-현재-구현)입니다. 화면 코드는 `app/(admin)/admin/creators`와 `app/(main)/(sub)/creator`에 있고, 회원 경로가 관리자 폴더를 import하지 않습니다.
+
+**관리자.** 대기 탭은 `PENDING`, 완료 탭은 `REVIEWED`입니다. 카드 id는 신청 공개 UUID입니다. 채널·프로필·심사 시각·반려 사유가 없으면 그 줄을 만들지 않습니다. 로딩, 빈 목록, 오류를 구분합니다. 승인·반려 버튼은 세션 역할이 SUPER_ADMIN 또는 OPERATOR이고, 신청이 PENDING이며 `reviewable`이고, 요청 중이 아닐 때입니다. CS와 역할을 아직 모르거나 알 수 없는 역할은 `조회만 할 수 있어요`입니다. 역할은 맞지만 `reviewable`이 아니면 `이 신청은 지금 심사할 수 없어요`입니다. 완료 탭에는 심사 버튼이 없습니다. 승인은 `{ approve: true }`만 보냅니다. 반려는 ReasonSheet에서 사유를 정규화한 뒤 `{ approve: false, rejectReason }`를 보냅니다. 빈 값·공백·200자를 넘는 사유는 요청 전에 막습니다. 성공 토스트는 승인이 `{닉네임}님을 크리에이터로 승인했어요`, 반려가 `신청을 반려했어요`입니다. 반려 실패 시 시트와 입력은 남습니다. 별도 승인 확인창은 없습니다.
+
+**대시보드.** 크리에이터 배지는 `GET /admin/creators/apply/count`만 사용합니다. 실패하면 `확인 불가`이고 0으로 바꾸지 않습니다. 0이면 배지를 숨깁니다. `mockOnlyApi()`일 때만 `useAdminSummary(true)`로 기존 합계를 냅니다. Mixed·Real은 summary 조회를 끄고 다른 메뉴 건수를 `미연동`으로 두며, 환불·정산이 섞인 합계를 만들지 않습니다. 메뉴 링크는 유지합니다.
+
+**회원.** `NONE`은 신청 안내와 버튼, `PENDING`은 심사 중, `REJECTED`는 사유와 재신청, `APPROVED`는 활동 중이고 추가 신청이 없습니다. `SUSPENDED`는 정지 안내와 신청 제한입니다. 조회 실패를 NONE으로 바꾸지 않습니다. 신청 폼은 분야, 소개 10자, 활동 계획, 선택 채널을 검사합니다. 빈 채널은 null입니다. 운영 정책 확인은 화면 체크이고 백엔드 약관 재동의(`TERMS_RECONSENT_REQUIRED`)와 다릅니다. 재신청 폼은 이전 소개·계획·분야를 채우지만 POST는 새 회차를 만듭니다. 이력 표시는 최신 회차를 상태 카드에 두고, 같은 id를 이력 목록에서 빼서 두 번 그리지 않습니다.
+
+**미연결.** `mockOnlyApi()`가 아니면 `/creator/account`와 `/creator/earnings`는 등록 폼과 수익 화면을 마운트하지 않고 미연결 문구만 보여 줍니다. 승인 회원 화면의 자동 호출도 `GET /me/creator`뿐입니다. `account`가 null인 것은 오류가 아닙니다. Mock-only에서는 기존 계좌·수익 Mock을 유지하고, 그때의 account 객체를 실제 API의 null과 같다고 보지 않습니다.
+
+**캐시.** 공통 QueryClient의 `staleTime` 30초와 `refetchOnWindowFocus: false`는 바꾸지 않습니다. 크리에이터 목록·count·본인 조회만 `staleTime: 0`, `refetchOnWindowFocus: true`입니다. 관리자 키는 `creatorReviewKey`(`["admin","creator-applications"]`와 상태, count)입니다. 회원 키는 `creatorKey = ["me","creator"]`입니다. 심사 성공과 404·409는 목록과 count를 무효화합니다. 회원 신청 성공과 409는 본인 조회를 무효화합니다. mutation을 자동으로 다시 보내지 않습니다. 관리자 401은 `/admin/`이라 회원 토큰을 재발급하지 않습니다. 관리자 로그아웃은 `["admin"]`만 지우고, 회원 로그아웃은 QueryClient를 비웁니다.
+
+**중복 클릭.** `isPending`이 그려지기 전에 같은 클릭이 PATCH를 두 번 보내 200 다음 409가 났고, DB 자격은 1건이었습니다. `claimSubmit`이 진행 중 ref를 동기적으로 잡아 두 번째 호출을 거절합니다. 관리자는 `admin/creators/creatorReview.ts`, 회원은 `creator/_lib/creator.ts`에 각각 있고 `onSettled`에서 풉니다. 실제 회원 E2E에서 신청·재신청·승인 모두 클릭 2회에 요청 1회, 불필요한 409는 없었습니다.
+
+**실행 모드.** Mock-only는 `BACKEND_URL`이 없고 `API_BASE_URL` 포트가 4000일 때입니다. 4000이 아닌 Mock은 Mock-only로 보지 않습니다. Mixed는 `BACKEND_URL`이 있고 `API_BASE_URL`이 Mock일 때, `next.config.ts`의 `BACKEND_PATHS`만 Boot로 갑니다. 크리에이터 경로는 count, 목록, `apply/:applicationId`, `POST /api/v1/creators/apply`, 정확한 `GET /api/v1/me/creator`입니다. count가 `:applicationId`보다 앞입니다. `/api/v1/admin/:path*`, `/api/v1/me/creator/:path*`, `/api/v1/creators/:path*` 같은 와일드카드는 쓰지 않습니다. 클라이언트 `http`가 `/api/v1`을 붙입니다. 실제 오류를 Mock 성공으로 바꾸지 않습니다. `src/proxy.ts`는 Mixed·Real에서 `/api/v1/admin/summary`, `/api/v1/me/creator/account`, `/api/v1/me/creator/earnings`를 메서드와 상관없이 404 `{ status, code: "NOT_FOUND", message: "아직 연결되지 않은 기능이에요." }`로 끊습니다. `Set-Cookie`는 없고 Mock으로 넘기지 않습니다.
+
+**Mock 한계.** 경로는 위 5개와 맞춥니다. 다만 회원 주체는 고정 `ME_ID`이고 OAuth가 아닙니다. 탈퇴 fixture는 없습니다. Mock 통과를 운영 인증이나 실제 DB 검증으로 적지 않습니다.
+
+`/admin`, `/creator`, `/creator/account`, `/creator/earnings`는 요청마다 `connection()`으로 서버 환경 변수를 읽습니다. Next rewrite의 `BACKEND_PATHS`는 서버 기동 설정이고, 페이지의 Mock 전용 화면 여부와는 별개입니다. Mixed에서 `BACKEND_PATHS` 밖 경로로 Cookie와 CSRF가 Mock에 갈 수 있는 공통 문제는 이 기능의 다섯 API와 summary·account·earnings 차단으로 해결되지 않습니다.
 
 ## 9. 실제 파일 배치 예시
 
@@ -1224,6 +1247,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/explore` | 탐색 | 공개 | Server + 버튼(Client) | 껍데기 |
 | `/map` | 나만의 지도 | 로그인 | Server prefetch + 지도(Client) | 껍데기 |
 | `/posts/new` | 게시물 작성 | 로그인 | 폼(Client) | 껍데기 |
+| `/posts/[postId]/edit` | 게시물 수정 (내 글만, #327) | 로그인 · 작성자 | 폼(Client, 작성 화면 재사용) | 연동 |
 | `/posts/[postId]` | 게시물 상세. 댓글 시트의 댓글마다 오른쪽 위 ⋯ 메뉴: 내 댓글은 수정 · 삭제(이름 옆에서 한 번 더 확인), 남의 댓글은 신고(`ReportSheet`), 삭제된 댓글은 메뉴 없음. `?comment=댓글id`(알림, #319)면 댓글 시트를 열고 그 댓글(답글이면 원래 댓글과 함께)을 맨 위에 강조 (`useCommentThread`) | 공개 | Server + 좋아요·댓글(Client) | 껍데기 |
 | `/places/[placeId]` | 장소 상세 | 공개 | Server + 찜·지도(Client) | 껍데기 |
 | `/places/custom/new` | 커스텀 장소 등록 | 로그인 | 폼 + 지도(Client) | 2차 |
@@ -1250,11 +1274,12 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/tags`, `/tags/[name]` | 내 태그 검색(`?q=`) · 태그별 장소 | 로그인 | Client | 껍데기 (보류 기능, mock만) |
 | `/places/[placeId]/tags` | 저장한 장소의 개인 태그 편집 (개인 사진은 아래 '저장 장소 사진'. 예전 `/places/[placeId]/photos`는 #301에서 삭제) | 로그인 | Client | 껍데기 |
 | `/places/mine`, `/places/[placeId]/edit` | 직접 등록한 장소 목록 · 수정 · 삭제 | 로그인 | 폼(Client) | 껍데기 |
-| `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈(심사 결과) · 신청 · 정산 계좌 · 수익 내역 | 로그인 | Client | 껍데기 |
+| `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청과 결과는 실제 API. 계좌·수익은 Mock-only에서만 기존 화면이고 Mixed·Real은 미연결 안내 | 로그인 | Client | 신청·심사 연동 (8.10) |
 | `/checkout/[collectionId]` | 유료 컬렉션 카드 결제 (지금은 mock 결제창) | 로그인 | Client | 껍데기 |
 | `/purchases`, `/purchases/[purchaseId]/refund` | 구매 내역 · 환불 신청 | 로그인 | Client | 껍데기 |
 | `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(아이디로 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
-| `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다 | 관리자 세션 | Client | 껍데기 |
+| `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다. 크리에이터 대기 건수는 count API. Mock-only만 summary 합계를 쓰고 Mixed·Real은 미연동 | 관리자 세션 | Client | count 연동 (8.10) |
+| `/admin/creators` | 크리에이터 심사. 대기·완료 탭, 공개 UUID 카드, 승인·반려 | 관리자 세션 | Client | 실제 API (8.10) |
 | `/admin/places` | 지도 관리 목록. 이름·주소 검색과 카테고리·출처 필터(`q` · `category` · `source`)는 화면에서 거르고 URL에 둡니다 | 관리자 세션 | Client | 껍데기 |
 | `/admin/places/new` | SYSTEM 장소 등록. 성공·취소는 검색 조건 없는 목록으로 | 관리자 세션 | 폼 + 지도(Client) | 껍데기 |
 | `/admin/places/[placeId]` | 장소 상세. `placeId`는 공개 UUID. 수정은 같은 주소의 `?mode=edit`이고 별도 `/edit`는 없습니다. 상세·수정에서 목록으로 돌아올 때 `q` · `category` · `source`를 유지합니다 | 관리자 세션 | Client | 껍데기 |

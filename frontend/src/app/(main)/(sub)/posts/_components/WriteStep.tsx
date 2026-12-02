@@ -33,6 +33,7 @@ export function WriteStep({
   onVisibility,
   onBack,
   onPublish,
+  submitLabel = "게시하기",
   publishing,
   progress,
   error,
@@ -47,6 +48,8 @@ export function WriteStep({
   onVisibility: (v: Visibility) => void;
   onBack: () => void;
   onPublish: () => void;
+  /** 게시 버튼 글자. 수정 화면은 "수정 완료" (#327) */
+  submitLabel?: string;
   publishing: boolean;
   /** 사진 업로드 진행 (올리는 중일 때만) */
   progress: { done: number; total: number } | null;
@@ -153,7 +156,7 @@ export function WriteStep({
               ? `사진 올리는 중 ${progress.done + 1}/${progress.total}`
               : error
                 ? "다시 시도"
-                : "게시하기"}
+                : submitLabel}
           </Button>
         </div>
       </BottomCta>
@@ -180,7 +183,7 @@ export function WriteStep({
                   onPublish();
                 }}
               >
-                게시하기
+                {submitLabel}
               </Button>
             </div>
           </div>

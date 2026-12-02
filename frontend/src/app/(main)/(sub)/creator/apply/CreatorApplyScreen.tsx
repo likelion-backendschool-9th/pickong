@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
@@ -11,25 +11,31 @@ import { Field, Input, Textarea } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useApplyCreator, useCreator, type CreatorCategory } from "../_api/creatorApi";
-import { CREATOR_CATEGORIES, INTRO_MIN, channelUrlError, introError } from "../_lib/creator";
+import { claimSubmit } from "@/shared/lib/claimSubmit";
+import { CREATOR_CATEGORIES, INTRO_MIN, applyPayload, channelUrlError, introError, planError, trimEdges } from "../_lib/creator";
 
 export function CreatorApplyScreen() {
   const { data, isPending, isError, error } = useCreator();
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
-  if (data.status === "APPROVED" || data.status === "PENDING") {
+  if (data.status === "APPROVED" || data.status === "SUSPENDED" || data.status === "PENDING") {
+    const message = data.status === "PENDING"
+      ? "심사 중인 신청이 있어요. 결과는 크리에이터 화면에서 확인할 수 있어요."
+      : data.status === "SUSPENDED"
+        ? "크리에이터 자격이 정지되어 다시 신청할 수 없어요."
+        : "이미 크리에이터로 활동 중이에요.";
     return (
       <Screen>
         <TopBar title="크리에이터 신청" backHref={routes.creator()} />
-        <ErrorState message={data.status === "APPROVED" ? "이미 크리에이터로 활동 중이에요." : "심사 중인 신청이 있어요. 결과가 나오면 알려 드릴게요."} />
+        <ErrorState message={message} />
       </Screen>
     );
   }
   return <ApplyForm previous={data.application} />;
 }
 
-function ApplyForm({ previous }: { previous: { category: CreatorCategory; channelUrl: string; intro: string; plan: string } | null }) {
+function ApplyForm({ previous }: { previous: { category: CreatorCategory | null; channelUrl: string | null; intro: string | null; plan: string | null } | null }) {
   const router = useRouter();
   const toast = useToast();
   const apply = useApplyCreator();
@@ -40,24 +46,29 @@ function ApplyForm({ previous }: { previous: { category: CreatorCategory; channe
   const [plan, setPlan] = useState(previous?.plan ?? "");
   const [agreed, setAgreed] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const submitting = useRef(false);
 
   const errors = {
     category: !category ? "활동 분야를 골라 주세요." : null,
     channelUrl: channelUrlError(channelUrl),
     intro: introError(intro),
-    plan: !plan.trim() ? "만들고 싶은 컬렉션을 적어 주세요." : null,
+    plan: planError(plan),
   };
   const show = (k: keyof typeof errors) => (submitted ? errors[k] : null);
 
   const submit = () => {
     setSubmitted(true);
-    if (Object.values(errors).some(Boolean) || !agreed || !category) return;
+    const payload = applyPayload({ category, channelUrl, intro, plan });
+    if (!payload || !claimSubmit(submitting, !apply.isPending && agreed)) return;
     apply.mutate(
-      { category, channelUrl: channelUrl.trim(), intro: intro.trim(), plan: plan.trim() },
+      payload,
       {
         onSuccess: () => {
-          toast({ message: "크리에이터 신청을 보냈어요", detail: "심사 결과는 알림으로 알려 드려요" });
+          toast({ message: "크리에이터 신청을 보냈어요", detail: "심사 결과는 크리에이터 화면에서 확인할 수 있어요" });
           router.replace(routes.creator());
+        },
+        onSettled: () => {
+          submitting.current = false;
         },
       },
     );
@@ -84,7 +95,7 @@ function ApplyForm({ previous }: { previous: { category: CreatorCategory; channe
           {show("category") && <p className="mt-2 text-[12px] text-danger">{show("category")}</p>}
         </div>
 
-        <Field label="소개" htmlFor="creator-intro" error={show("intro")} hint={`${intro.trim().length}자 · ${INTRO_MIN}자 이상`}>
+        <Field label="소개" htmlFor="creator-intro" error={show("intro")} hint={`${trimEdges(intro).length}자 · ${INTRO_MIN}자 이상`}>
           <Textarea
             id="creator-intro"
             value={intro}
@@ -113,7 +124,7 @@ function ApplyForm({ previous }: { previous: { category: CreatorCategory; channe
         {apply.isError && <Notice tone="danger">{errorMessage(apply.error)}</Notice>}
       </div>
       <BottomCta>
-        <Button block loading={apply.isPending} onClick={submit}>
+        <Button block loading={apply.isPending} disabled={apply.isPending} onClick={submit}>
           신청하기
         </Button>
       </BottomCta>

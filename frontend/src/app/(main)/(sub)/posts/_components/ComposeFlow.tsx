@@ -1,15 +1,17 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { readImage, uploadPhoto } from "@/entities/media";
-import { useCreatePost, type Post } from "@/entities/post";
+import { useCreatePost, useUpdatePost, type Post } from "@/entities/post";
 import { usePlan } from "@/entities/plan";
 import { useMe } from "@/entities/user";
 import { routes } from "@/shared/config/routes";
 import type { Visibility } from "@/shared/config/visibility";
 import { prepareImage } from "@/shared/lib/image";
+import { useToast } from "@/shared/ui/Toast";
 import {
+  fromPost,
   moveItem,
   noteItem,
   photosOf,
@@ -18,6 +20,7 @@ import {
   syncPhotos,
   toItemInputs,
   toPreviewPost,
+  uploadedIdsOf,
   updateItem,
   type DraftItem,
   type DraftPhoto,
@@ -40,31 +43,42 @@ async function uploadDraftPhoto(photo: DraftPhoto): Promise<number> {
 /**
  * 게시물 작성 (#308): 사진 선택 → 항목 정리(사진마다 장소 · 한마디, 텍스트) → 게시물 본문 · 공개 범위 → 게시 완료
  * 게시물은 사진 · 텍스트 항목을 순서대로 나열하고, 장소는 항목마다 붙이는 속성 (장소로 묶지 않음)
+ *
+ * editing이 있으면 수정 (#327): 원래 내용으로 채운 항목 정리부터 시작하고, 원래 사진은 다시 올리지 않고 사진 id로 보냄
+ * 저장하면 게시물 화면으로 돌아가고, 나가면(뒤로가기) 게시물 화면으로
  */
-export function ComposeFlow() {
+export function ComposeFlow({ editing }: { editing?: Post } = {}) {
   const params = useSearchParams();
   const fromPlan = params.get("fromPlan");
   const { data: plan } = usePlan(fromPlan ?? "");
   const visitedPlaces = fromPlan && plan ? plan.items.filter((i) => i.visited).map((i) => i.place) : [];
 
-  const [step, setStep] = useState<Step>("select");
+  // 수정이면 원래 내용 (사진 id가 없어 수정할 수 없는 게시물은 부르는 쪽이 먼저 막음)
+  const [initial] = useState(() => (editing ? fromPost(editing) : null));
+  const router = useRouter();
+  const toast = useToast();
+  // 나가면 갈 곳: 작성은 피드, 수정은 그 게시물
+  const exitHref = editing ? routes.post(editing.id) : routes.feed();
+  const [step, setStep] = useState<Step>(initial ? "items" : "select");
   // 사진 선택에서 뒤로 갈 곳: 처음 · 항목 정리에서 뒤로 왔으면 피드(작성 취소), [사진 추가·변경]으로 왔으면 항목 정리
   // 항목 수로만 정하면 항목 정리 ↔ 사진 선택을 뒤로가기로 계속 오가며 피드로 못 나감
   const [selectReturnsToItems, setSelectReturnsToItems] = useState(false);
-  const [items, setItems] = useState<DraftItem[]>([]);
+  const [items, setItems] = useState<DraftItem[]>(initial?.items ?? []);
   // 본문 나누기: 켜면 사진마다 한마디 (게시물 본문은 선택)
-  const [split, setSplit] = useState(false);
-  const [content, setContent] = useState("");
-  const [visibility, setVisibility] = useState<Visibility>("PUBLIC");
+  const [split, setSplit] = useState(initial?.split ?? false);
+  const [content, setContent] = useState(initial?.content ?? "");
+  const [visibility, setVisibility] = useState<Visibility>(initial?.visibility ?? "PUBLIC");
   // 미리보기 작성자 = 나 (불러오기 전이면 빈 이름)
   const { data: me } = useMe();
   const [created, setCreated] = useState<Post | null>(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [uploadError, setUploadError] = useState<unknown>(null);
-  // 이미 올린 사진(key → mediaId). 일부만 실패하고 다시 누르면 나머지만 올림
-  const uploaded = useRef(new Map<string, number>());
+  // 이미 올린 사진(key → mediaId). 일부만 실패하고 다시 누르면 나머지만 올림. 수정이면 원래 사진을 미리 넣어 다시 올리지 않음
+  const uploaded = useRef(initial ? uploadedIdsOf(initial.items) : new Map<string, number>());
   const create = useCreatePost();
+  const update = useUpdatePost(editing?.id ?? "");
+  const save = editing ? update : create;
 
   // 0. 글 확인 → 1. 사진 업로드(항목 순서대로) → 2. 게시물 작성(항목). 업로드 중 · 작성 중에는 버튼이 로딩이라 두 번 눌리지 않음
   // 글을 업로드보다 먼저 봐야 사진을 다 올린 뒤에 백엔드 400으로 실패하지 않음
@@ -82,7 +96,7 @@ export function ComposeFlow() {
     } finally {
       setUploading(false);
     }
-    create.mutate(
+    save.mutate(
       {
         // 본문 나누기를 켜고 비워 두면 게시물 본문 없이 보냄
         content: content.trim() ? content : null,
@@ -93,12 +107,18 @@ export function ComposeFlow() {
       {
         onSuccess: (post) => {
           uploaded.current.clear();
+          if (editing) {
+            toast({ message: "게시물을 수정했어요" });
+            router.replace(routes.post(editing.id));
+            return;
+          }
           setCreated(post);
           setStep("done");
         },
         // 사진 · 사진 연결 오류면 다음에 새로 올리게 기억을 비움 (같은 id로는 같은 오류만 반복됨)
+        // 수정의 원래 사진은 파일이 없어 다시 올릴 수 없으므로 원래 사진 id는 남김
         onError: (error) => {
-          if (shouldReuploadAfter(error)) uploaded.current.clear();
+          if (shouldReuploadAfter(error)) uploaded.current = uploadedIdsOf(items);
         },
       },
     );
@@ -123,7 +143,7 @@ export function ComposeFlow() {
       return (
         <SelectStep
           initial={photosOf(items)}
-          backHref={selectReturnsToItems ? undefined : routes.feed()}
+          backHref={selectReturnsToItems ? undefined : exitHref}
           onBack={() => setStep("items")}
           onNext={(photos) => {
             setItems(syncPhotos(items, photos));
@@ -147,6 +167,11 @@ export function ComposeFlow() {
             setStep("select");
           }}
           onBack={() => {
+            // 수정은 항목 정리부터 시작하므로 뒤로가기 = 게시물로 돌아감
+            if (editing) {
+              router.replace(exitHref);
+              return;
+            }
             setSelectReturnsToItems(false);
             setStep("select");
           }}
@@ -174,9 +199,10 @@ export function ComposeFlow() {
           onVisibility={setVisibility}
           onBack={() => setStep("items")}
           onPublish={publish}
-          publishing={uploading || create.isPending}
+          submitLabel={editing ? "수정 완료" : "게시하기"}
+          publishing={uploading || save.isPending}
           progress={progress}
-          error={uploadError ?? publishError(create.error)}
+          error={uploadError ?? publishError(save.error)}
         />
       );
     case "done":
