@@ -63,7 +63,7 @@ class UserCollectionIntegrationTest {
         long publicOne = insertCollection(me, "공개", "PUBLIC", "2026-11-01T00:00:00Z");
         insertCollection(me, "팔로워", "FOLLOWERS", "2026-11-02T00:00:00Z");
         insertCollection(me, "비공개", "PRIVATE", "2026-11-03T00:00:00Z");
-        jdbc.update("UPDATE collections SET description = '카페 모음', pin_style = 'GREEN', place_count = 3 WHERE id = ?", publicOne);
+        jdbc.update("UPDATE collections SET description = '카페 모음', pin_color = 'GREEN', place_count = 3 WHERE id = ?", publicOne);
         String publicId = jdbc.queryForObject("SELECT CAST(public_id AS TEXT) FROM collections WHERE id = ?", String.class, publicOne);
         String myPublicId = jdbc.queryForObject("SELECT CAST(public_id AS TEXT) FROM users WHERE id = ?", String.class, me);
 
@@ -141,11 +141,9 @@ class UserCollectionIntegrationTest {
     }
 
     @Test
-    @DisplayName("표지: 정해 둔 표지가 우선이고, 없으면 순서상 첫 번째로 사진이 있는 장소의 사진 (삭제된 장소는 건너뜀)")
+    @DisplayName("표지: 순서상 첫 번째로 사진이 있는 장소의 사진 (삭제된 장소는 건너뜀), 장소가 없으면 null")
     void coverImage() throws Exception {
-        long withCover = insertCollection(me, "표지 있음", "PUBLIC", "2026-11-01T00:00:00Z");
-        jdbc.update("UPDATE collections SET cover_image_url = 'https://img/cover.jpg' WHERE id = ?", withCover);
-        addPlace(withCover, me, insertPlace("장소", "https://img/place.jpg", "PUBLIC", null), 0);
+        insertCollection(me, "빈 컬렉션", "PUBLIC", "2026-11-01T00:00:00Z");
 
         long fromPlace = insertCollection(me, "장소 사진", "PUBLIC", "2026-11-02T00:00:00Z");
         long deletedPlace = insertPlace("삭제된 장소", "https://img/deleted.jpg", "PUBLIC", null);
@@ -158,7 +156,7 @@ class UserCollectionIntegrationTest {
         list(me, myName)
                 .andExpect(jsonPath("$[0].title").value("장소 사진"))
                 .andExpect(jsonPath("$[0].coverImageUrl").value("https://img/first.jpg"))
-                .andExpect(jsonPath("$[1].coverImageUrl").value("https://img/cover.jpg"));
+                .andExpect(jsonPath("$[1].coverImageUrl").value(nullValue()));
     }
 
     @Test
@@ -241,7 +239,7 @@ class UserCollectionIntegrationTest {
 
     private long insertCollection(long ownerId, String title, String visibility, String createdAt) {
         return jdbc.queryForObject("""
-                INSERT INTO collections (user_id, title, visibility, created_at, updated_at)
+                INSERT INTO collections (owner_id, title, visibility, created_at, updated_at)
                 VALUES (?, ?, ?, ?::timestamptz, ?::timestamptz) RETURNING id
                 """, Long.class, ownerId, title, visibility, createdAt, createdAt);
     }

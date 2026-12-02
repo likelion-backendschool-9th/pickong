@@ -9,7 +9,7 @@ import java.util.UUID;
  * 컬렉션 카드. 프론트 CollectionDto와 같은 모양입니다.
  *
  * @param id          컬렉션 public_id
- * @param pinColor    지도 핀 색 (DB pin_style)
+ * @param pinColor    지도 핀 색 (DB pin_color)
  * @param isPurchased 구매 테이블이 아직 없어 항상 false
  * @param isLocked    유료인데 내 것이 아니고 사지 않았으면 true (장소는 미리보기만)
  */
@@ -41,7 +41,7 @@ public record CollectionResponse(
     public static CollectionResponse of(CollectionSummary c, UserSummary owner, boolean mine) {
         boolean purchased = false;
         return new CollectionResponse(c.publicId(), Owner.from(owner), c.title(), c.description(), c.coverImageUrl(),
-                c.visibility(), c.pinStyle(), c.placeCount(), mine, c.price(), purchased,
+                c.visibility(), c.pinColor(), c.placeCount(), mine, c.price(), purchased,
                 c.price() != null && !mine && !purchased);
     }
 }

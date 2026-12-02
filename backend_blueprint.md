@@ -627,7 +627,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ### collection
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
 | --- | --- | --- | --- |
-| GET · POST | `/collections` | `CollectionQueryUseCase.myCollections` / `CollectionCommandUseCase.create` | |
+| GET · POST | `/collections` | `CollectionQueryUseCase.myCollections` / `CollectionCommandUseCase.create` | 구현됨(#283). 둘 다 프론트 `CollectionDto`(`isMine=true`), 로그인 필요. GET: 내 컬렉션을 공개 범위와 관계없이 최신순, 삭제 · 관리자 숨김은 뺌(내 프로필 컬렉션 탭과 같은 `CollectionQueryAdapter` SQL). POST: 201, 빈 무료 컬렉션(`place_count=0`). 이름만 필수(앞뒤 공백 제거, 30자 · 설명 200자, 코드 포인트), `visibility` 기본 `PRIVATE`, `pinColor` 기본 `GREEN`(DB `pin_color`), `is_listed=true`(ERD 기본값), 빈 설명은 null. 표지는 첫 장소 사진이고, 직접 고른 표지(`cover_media_id`)는 표지 지정 작업에서 media 서명 주소와 함께 읽음. 400 `NO_TITLE` · `TITLE_TOO_LONG` · `DESCRIPTION_TOO_LONG` · `INVALID_VISIBILITY` · `INVALID_PIN_COLOR`. `price`는 판매 자격 확인(`SellerQueryUseCase`) 전까지 null만 받고 그 밖은 400 `PAID_COLLECTION_NOT_SUPPORTED`(받고 무시하면 무료로 만들어져 성공처럼 보이므로) |
 | GET | `/collections/discover` | `CollectionQueryUseCase.discover` | `is_listed`, PUBLIC |
 | GET · PUT · DELETE | `/collections/{collectionId}` | `CollectionQueryUseCase.getDetail` / `CollectionCommandUseCase.update / delete` | 권한별 노출 · 잠금 |
 | POST | `/collections/{collectionId}/items` | `CollectionCommandUseCase.addItem` | |
@@ -638,6 +638,20 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/me/purchases`, `/me/purchases/{purchaseId}` | `PurchaseQueryUseCase.myPurchases / getPurchase` | |
 | GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.openSnapshot` | 첫 열람 기록 (5.2.5) |
 | POST | `/purchases/{purchaseId}/refunds` | `PurchaseRefundUseCase.requestRefund` | 판정 후 payment 호출 |
+
+**DB 맞추기 (V52, #283):** `V19__create_collections.sql`은 이전 JPA 엔티티를 기준으로 만들어 ERD(erdcloud `collections`)와 달랐습니다. 적용된 V19는 고치지 않고 `V52__align_collections_with_erd.sql`로 맞췄습니다.
+
+| 항목 | V19 | ERD (V52 후) |
+| --- | --- | --- |
+| 소유자 | `user_id` | `owner_id` (FK → users) |
+| 제목 | `VARCHAR(100)` | `VARCHAR(50)` (넘는 기존 값은 50자로 자름). 앱 규칙은 30자 |
+| 공개 범위 | `VARCHAR(20)` 기본 `PUBLIC` | `VARCHAR(10)` 기본 `PRIVATE` |
+| 탐색 노출 | `is_listed` 기본 `FALSE` | 기본 `TRUE` |
+| 핀 | `pin_style` 기본 `LIME` | `pin_color VARCHAR(10)` 기본 `GREEN` (CHECK `LIME` · `GREEN` · `BROWN`은 ERD에 없어 프론트 값으로 둠), `pin_icon VARCHAR(30)` 추가 |
+| 표지 | `cover_image_url TEXT` | `cover_media_id` (FK → media_files). 기존 주소 값은 버림 |
+| 고정 | `is_pinned` | 없음 (삭제) |
+
+기존 행의 공개 범위 · 노출 · 핀 색 값은 바꾸지 않고 기본값만 바꿨습니다. savedplace의 `SourceVisibilitySql`은 게시물(`user_id`)과 컬렉션(`owner_id`)의 작성자 컬럼이 달라져 `feedReadableBy` · `collectionReadableBy`로 나눴습니다.
 
 ### plan
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -1361,7 +1375,7 @@ collection/
 │   ├── vo/
 │   │   ├── CollectionPrice.java            # null(무료) 또는 500~50,000 · 100원 단위
 │   │   ├── PurchaseStatus.java
-│   │   └── PinStyle.java
+│   │   └── PinColor.java                # LIME · GREEN · BROWN (DB collections.pin_color, 기본 GREEN)
 │   ├── policy/
 │   │   ├── CollectionAccessPolicy.java     # (공개 범위 허용?, 가격, 소유자?, 구매 상태) → FULL / PREVIEW(앞 2곳) / NONE
 │   │   ├── RefundWindowPolicy.java         # 환불 가능 = ACTIVE · 첫 열람 전 · 기한 내 · 정산 전. 정산 가능 = 그 반대 조건

@@ -692,7 +692,7 @@ class SavedPlaceCommandIntegrationTest {
     }
 
     private Ref insertCollection(long ownerId) {
-        return jdbc.queryForObject("INSERT INTO collections (user_id, title) VALUES (?, 'saved-place-test') RETURNING id, public_id",
+        return jdbc.queryForObject("INSERT INTO collections (owner_id, title, visibility) VALUES (?, 'saved-place-test', 'PUBLIC') RETURNING id, public_id",
                 (rs, n) -> new Ref(rs.getLong("id"), rs.getObject("public_id", UUID.class)), ownerId);
     }
 
