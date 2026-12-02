@@ -8,6 +8,7 @@ import {
   prependComment,
   type CommentPage,
 } from "../commentUtils";
+import { withoutPost } from "../postCache";
 import { postApi, type CommentSort, type FeedTab } from "./postApi";
 
 export const postKeys = {
@@ -135,6 +136,18 @@ export function patchPostInCache(qc: QueryClient, id: string, patch: (post: Post
     if (!data) return data;
     return patch(data);
   });
+}
+
+/**
+ * 지운 게시물을 캐시에서 빼기 (#327): 피드 · 프로필 목록에서 빼고 단건 캐시는 지움(다시 불러오면 404라서)
+ * 장소 묶음(지도) 캐시는 게시물 id만 들고 있어 모양이 달라서 다시 불러오게 함
+ */
+export function removePostFromCache(qc: QueryClient, id: string) {
+  qc.setQueriesData({ queryKey: postKeys.all }, (data: unknown) => withoutPost(data, id));
+  qc.removeQueries({ queryKey: postKeys.detail(id) });
+  qc.removeQueries({ queryKey: postKeys.comments(id) });
+  qc.invalidateQueries({ queryKey: [...postKeys.all, "feed-places"] });
+  qc.invalidateQueries({ queryKey: [...postKeys.all, "user-places"] });
 }
 
 export function useCreatePost() {
