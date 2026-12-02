@@ -952,7 +952,9 @@ app/(main)/map/
 │   └── PlaceSummarySheet.tsx   # BottomSheet + PlaceCard + SavePlaceButton
 └── _lib/
     ├── filterSavedPlaces.ts    # 카테고리·방문 상태 필터 (순수 함수)
-    └── filterSavedPlaces.test.ts
+    ├── filterSavedPlaces.test.ts
+    ├── visitStatus.ts          # 방문 완료 ↔ 가고 싶은 곳 전환 (순수 함수). 장소 카드 · 선택 관리 버튼이 씀
+    └── visitStatus.test.ts
 
 shared/map/
 ├── index.ts                    # Map, MapMarker, MarkerCluster, LatLng, Bounds만 export
