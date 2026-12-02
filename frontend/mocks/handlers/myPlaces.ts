@@ -1,11 +1,9 @@
-import { db, findPlace, ME_ID, nextId, placeDto, savedPlaceDto } from "../db.ts";
+import { db, findPlace, ME_ID, placeDto, savedPlaceDto } from "../db.ts";
 import { HttpError, notFound, type Route } from "../router.ts";
 
-/* 개인 태그 · 장소별 개인 사진 · 직접 등록 장소 관리 (mock 메모리 상태) */
+/* 개인 태그 · 직접 등록 장소 관리 (mock 메모리 상태). 장소별 개인 사진은 handlers/places.ts의 저장 장소 사진 */
 
-const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const CATEGORIES = ["CAFE", "RESTAURANT", "PHOTO_SPOT", "SHOP", "EXHIBITION", "STREET", "PARK", "ATTRACTION", "STATION", "ETC"];
-const VISIBILITIES = ["PUBLIC", "FOLLOWERS", "PRIVATE"];
 
 const mySaved = () => db.savedPlaces.filter((s) => s.ownerId === ME_ID);
 const mySavedOr400 = (placeId: string) => {
@@ -31,13 +29,6 @@ const tagsByPlace: Record<string, string[]> = {
   "p-my-alley": ["사진", "노을"],
   "p-my-bench": ["노을", "산책"],
 };
-
-/** 장소별 개인 사진. 업로드 API 전까지 새로 추가한 사진은 브라우저 임시 URL입니다. */
-let photos = [
-  { id: "ph-1", placeId: "p-onyu", url: "/images/photos/cafe.jpg", createdAt: ago(5) },
-  { id: "ph-2", placeId: "p-onyu", url: "/images/photos/shop.jpg", createdAt: ago(2) },
-  { id: "ph-3", placeId: "p-yeonmu", url: "/images/photos/street.jpg", createdAt: ago(9) },
-];
 
 const normTag = (t: string) => t.replace(/^#/, "").replace(/\s+/g, "").trim();
 
@@ -88,39 +79,7 @@ export const myPlaceRoutes: Route[] = [
     },
   },
 
-  // ── 장소별 개인 사진 ────────────────────────────────
-  {
-    method: "GET",
-    path: "/api/v1/me/places/:id/photos",
-    handler: ({ params }) =>
-      photos.filter((p) => p.placeId === params.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-  },
-  {
-    method: "POST",
-    path: "/api/v1/me/places/:id/photos",
-    delay: 400,
-    handler: ({ params, body }) => {
-      mySavedOr400(params.id);
-      const urls: unknown = body?.urls;
-      if (!Array.isArray(urls) || urls.length === 0) throw new HttpError(400, "INVALID_INPUT", "추가할 사진을 골라 주세요.");
-      if (photos.filter((p) => p.placeId === params.id).length + urls.length > 20) {
-        throw new HttpError(400, "TOO_MANY_PHOTOS", "장소마다 사진은 20장까지 남길 수 있어요.");
-      }
-      const created = urls.map((url) => ({ id: nextId("ph"), placeId: params.id, url: String(url), createdAt: new Date().toISOString() }));
-      photos = [...created, ...photos];
-      return created;
-    },
-  },
-  {
-    method: "DELETE",
-    path: "/api/v1/me/places/:id/photos",
-    handler: ({ params, body }) => {
-      const ids: unknown = body?.photoIds;
-      if (!Array.isArray(ids)) throw new HttpError(400, "INVALID_INPUT", "삭제할 사진을 골라 주세요.");
-      photos = photos.filter((p) => !(p.placeId === params.id && ids.includes(p.id)));
-      return undefined;
-    },
-  },
+  // 장소별 개인 사진은 저장 장소 사진(/saved-places/:id/photos, handlers/places.ts)으로 옮겼습니다 (#301)
 
   // ── 직접 등록 장소 관리 ─────────────────────────────
   {
@@ -129,7 +88,7 @@ export const myPlaceRoutes: Route[] = [
     handler: () =>
       db.places
         .filter((p) => p.isCustom && p.ownerId === ME_ID)
-        .map((p) => ({ ...placeDto(p), photoCount: photos.filter((ph) => ph.placeId === p.id).length })),
+        .map(placeDto),
   },
   {
     method: "PATCH",
@@ -147,23 +106,19 @@ export const myPlaceRoutes: Route[] = [
         if (!CATEGORIES.includes(body.category)) throw new HttpError(400, "INVALID_INPUT", "카테고리를 확인해 주세요.");
         place.category = body.category;
       }
-      if (body?.visibility !== undefined) {
-        if (!VISIBILITIES.includes(body.visibility)) throw new HttpError(400, "INVALID_INPUT", "공개 범위를 확인해 주세요.");
-        place.visibility = body.visibility;
-      }
+      // 공개 범위는 바꾸지 않습니다: 내 장소는 항상 비공개이고, 게시물에 올리면 그 게시물의 공개 범위를 따릅니다 (#312)
       if (body?.description !== undefined) place.description = String(body.description).slice(0, 200);
       return placeDto(place);
     },
   },
   {
-    /** 직접 등록한 장소 삭제: 내 지도 저장 · 개인 사진 · 태그도 함께 지웁니다. */
+    /** 직접 등록한 장소 삭제: 내 지도 저장(과 저장 장소 사진 연결) · 태그도 함께 지웁니다. */
     method: "DELETE",
     path: "/api/v1/places/:id",
     handler: ({ params }) => {
       const place = myCustomPlaceOr404(params.id);
       db.places = db.places.filter((p) => p.id !== place.id);
       db.savedPlaces = db.savedPlaces.filter((s) => s.placeId !== place.id);
-      photos = photos.filter((p) => p.placeId !== place.id);
       delete tagsByPlace[place.id];
       return undefined;
     },

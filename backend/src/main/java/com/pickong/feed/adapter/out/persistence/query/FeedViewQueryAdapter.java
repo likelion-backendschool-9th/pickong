@@ -31,22 +31,22 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
             """;
 
     // 확인(confirm)이 끝나 공개 주소가 저장된 사진만 (UPLOADED, 서버 처리 후 PROCESSED). 업로드 중(PENDING) · 실패(FAILED) 사진은 깨진 이미지로 보이므로 뺌
-    // 사진별 장소(#214)는 게시물 장소와 같은 기준으로 보여 줌: 삭제된 장소는 빼고, 비공개 장소는 그 장소의 주인에게만 (아니면 null)
-    // 비로그인(null)이면 공개 장소만 (null은 타입을 알 수 없어 BIGINT로 지정)
+    // 사진별 장소(#214)는 게시물 장소와 같은 기준으로 보여 줌: 삭제된 장소만 뺌 (null)
+    // 게시물에 올린 장소는 게시물의 공개 범위를 따름(#312). 장소 자체는 비공개(내 장소)여도, 이 쿼리는 이미 볼 수 있다고 확인된
+    // 게시물만 받으므로 장소의 visibility는 보지 않음. 게시물을 볼 수 없으면 게시물째로 안 보임
     private static final String PHOTOS_SQL = """
             SELECT fp.feed_id, mf.storage_key, p.public_id::text AS place_public_id
             FROM feed_photos fp
             JOIN media_files mf ON mf.id = fp.media_file_id
             LEFT JOIN places p ON p.id = fp.place_id
                  AND p.deleted_at IS NULL
-                 AND (p.visibility = 'PUBLIC' OR p.owner_id = CAST(:viewerId AS BIGINT))
             WHERE fp.feed_id IN (:ids)
               AND mf.status IN ('UPLOADED', 'PROCESSED')
               AND mf.storage_key IS NOT NULL
             ORDER BY fp.feed_id, fp.sort_order, fp.id
             """;
 
-    // 삭제된 장소는 빼고, 비공개 장소는 그 장소의 주인이 볼 때만 보여 줌 (피드 지도 쿼리와 같은 기준 + 주인 예외)
+    // 삭제된 장소만 뺌. 게시물에 올린 장소는 게시물의 공개 범위를 따라 비공개(내 장소)여도 보여 줌 (#312, 사진별 장소와 같은 기준)
     private static final String PLACES_SQL = """
             SELECT fpl.feed_id,
                    p.public_id::text AS public_id, p.name, p.address, p.region,
@@ -56,7 +56,6 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
             JOIN places p ON p.id = fpl.place_id
             WHERE fpl.feed_id IN (:ids)
               AND p.deleted_at IS NULL
-              AND (p.visibility = 'PUBLIC' OR p.owner_id = CAST(:viewerId AS BIGINT))
             ORDER BY fpl.feed_id, fpl.id
             """;
 

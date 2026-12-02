@@ -5,13 +5,11 @@ import { useRef, useState, type ReactNode } from "react";
 import { CATEGORY_LABEL, FILTER_CATEGORIES, useCreateCustomPlace, type Place, type PlaceCategory } from "@/entities/place";
 import { useSubmitPlace, type PlaceSubmission } from "@/entities/place-submission";
 import { errorMessage } from "@/shared/api/errors";
-import { visibilityLabel, type Visibility } from "@/shared/config/visibility";
 import { MapView, type LatLng } from "@/shared/map";
 import { Button } from "@/shared/ui/Button";
 import { Chip } from "@/shared/ui/controls";
 import { Notice, Photo } from "@/shared/ui/display";
-import { Field, Input, SelectTrigger, Textarea } from "@/shared/ui/form";
-import { VisibilitySheet } from "@/shared/ui/VisibilitySheet";
+import { Field, Input, Textarea } from "@/shared/ui/form";
 
 const DEFAULT_CENTER: LatLng = { lat: 37.5446, lng: 127.0525 };
 
@@ -31,7 +29,10 @@ type FlowBase = {
 type CustomPlaceFlowProps = FlowBase &
   (
     | {
-        /** 바로 장소를 만들고 내 지도 등에 연결합니다. */
+        /**
+         * 내 장소를 바로 만들고 내 지도에 저장합니다 (POST /places, #312). 내 장소는 항상 비공개라 공개 범위를 고르지 않고,
+         * 사진은 만든 뒤 저장 장소 사진(features/saved-place-photo)으로 올립니다.
+         */
         mode?: "save";
         onCreated: (place: Place) => void | Promise<void>;
       }
@@ -43,8 +44,8 @@ type CustomPlaceFlowProps = FlowBase &
   );
 
 /**
- * 미등록 장소 직접 추가: 지도에서 좌표 확정 → 이름·설명·사진 입력.
- * save는 곧바로 장소를 만들고, report는 관리자 심사 제보만 접수합니다.
+ * 미등록 장소 직접 추가: 지도에서 좌표 확정 → 이름 · 설명 · 카테고리 입력.
+ * save는 곧바로 내 장소(비공개)를 만들어 내 지도에 저장하고, report는 관리자 심사 제보만 접수합니다(제보만 사진 칸이 있음).
  */
 export function CustomPlaceFlow({
   initialName = "",
@@ -133,9 +134,7 @@ function DetailsForm({
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<PlaceCategory>("ETC");
-  const [visibility, setVisibility] = useState<Visibility>("PRIVATE");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const pending = action.mode === "report" ? report : create;
@@ -155,8 +154,9 @@ function DetailsForm({
       });
       return;
     }
+    // 내 장소는 공개 범위 · 사진 주소를 보내지 않습니다 (항상 비공개, 사진은 만든 뒤 저장 장소 사진으로)
     create.mutate(
-      { ...input, visibility },
+      { name: input.name, lat: input.lat, lng: input.lng, description: input.description, category: input.category },
       {
         onSuccess: async (place) => {
           setFinishing(true);
@@ -185,37 +185,37 @@ function DetailsForm({
           </button>
         </div>
       </Field>
-      {/* 설명 · 사진은 장소 자체의 소개 · 대표 사진. 게시물 작성에서는 숨김(사진 · 본문을 따로 받음) */}
+      {/* 설명은 장소 자체의 소개. 게시물 작성에서는 숨김(글을 따로 받음, #308). 사진 칸은 제보 모드에만 있음(#313) */}
       {!hideDetails && (
-        <>
-          <Field label="설명" htmlFor="cp-desc" optional>
-            <Textarea id="cp-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="나무 사이로 햇살이 들어오는 자리" className="min-h-20" maxLength={200} />
-          </Field>
-          <Field label="사진" optional>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) setImageUrl(URL.createObjectURL(file));
-              }}
-            />
-            {imageUrl ? (
-              <div className="relative size-24 overflow-hidden rounded-card">
-                <Photo src={imageUrl} alt="선택한 사진" sizes="96px" />
-                <button type="button" aria-label="사진 삭제" onClick={() => setImageUrl(null)} className="absolute top-1 right-1 rounded-full bg-black/50 p-0.5 text-white">
-                  <X size={14} />
-                </button>
-              </div>
-            ) : (
-              <button type="button" onClick={() => fileRef.current?.click()} className="flex size-24 flex-col items-center justify-center gap-1 rounded-card border border-dashed border-line text-[12px] text-ink-sub">
-                <ImagePlus size={20} /> 사진 추가
-              </button>
-            )}
-          </Field>
-        </>
+        <Field label="설명" htmlFor="cp-desc" optional>
+          <Textarea id="cp-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="나무 사이로 햇살이 들어오는 자리" className="min-h-20" maxLength={200} />
+        </Field>
+      )}
+      {action.mode === "report" && (
+      <Field label="사진" optional>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) setImageUrl(URL.createObjectURL(file));
+          }}
+        />
+        {imageUrl ? (
+          <div className="relative size-24 overflow-hidden rounded-card">
+            <Photo src={imageUrl} alt="선택한 사진" sizes="96px" />
+            <button type="button" aria-label="사진 삭제" onClick={() => setImageUrl(null)} className="absolute top-1 right-1 rounded-full bg-black/50 p-0.5 text-white">
+              <X size={14} />
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => fileRef.current?.click()} className="flex size-24 flex-col items-center justify-center gap-1 rounded-card border border-dashed border-line text-[12px] text-ink-sub">
+            <ImagePlus size={20} /> 사진 추가
+          </button>
+        )}
+      </Field>
       )}
       <Field label="카테고리">
         <div className="flex flex-wrap gap-1.5">
@@ -226,10 +226,11 @@ function DetailsForm({
           ))}
         </div>
       </Field>
+      {/* 장소 직접 추가 · 게시물 장소 연결 · 링크 가져오기가 함께 쓰는 입력이라, 만든 장소가 어떻게 되는지 여기서 알려 줍니다 (#312) */}
       {action.mode === "save" && (
-        <Field label="공개 범위" htmlFor="cp-vis" hint="직접 지정한 장소는 기본적으로 나만 볼 수 있어요.">
-          <SelectTrigger id="cp-vis" value={visibilityLabel(visibility)} onClick={() => setVisibilityOpen(true)} />
-        </Field>
+        <p className="text-[13px] leading-relaxed text-ink-sub">
+          만든 장소는 내 지도에 저장되고 나만 볼 수 있어요. 게시물에 올리면 그 게시물을 볼 수 있는 사람에게 보여요.
+        </p>
       )}
       {extra}
       {action.mode === "report" && <p className="text-[13px] leading-relaxed text-ink-sub">관리자 검토 후 승인되면 지도에 표시됩니다.</p>}
@@ -237,7 +238,6 @@ function DetailsForm({
       <Button block onClick={submit} disabled={!name.trim()} loading={pending.isPending || finishing}>
         {submitLabel}
       </Button>
-      {action.mode === "save" && <VisibilitySheet open={visibilityOpen} value={visibility} onClose={() => setVisibilityOpen(false)} onChange={setVisibility} />}
     </div>
   );
 }

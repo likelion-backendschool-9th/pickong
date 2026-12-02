@@ -1,6 +1,6 @@
-import type { MapPlace, Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace } from "../model";
+import type { MapPlace, Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace, SavedPlacePhoto } from "../model";
 import { normalizeSavedPinColors, normalizeSystemPinColors, type PinColors } from "../pinColors";
-import type { PinColorsDto, PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, PublicMapPlaceDto, SavedPlaceDto } from "./dto";
+import type { PinColorsDto, PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, PublicMapPlaceDto, SavedPlaceDto, SavedPlacePhotoDto } from "./dto";
 
 export const toPlace = (dto: PlaceDto): Place => ({
   id: dto.id,
@@ -42,7 +42,10 @@ export const toSavedPlace = (dto: SavedPlaceDto): SavedPlace => ({
   memo: dto.memo ?? "",
   savedAt: dto.savedAt,
   source: dto.source,
+  photo: dto.photo ? toSavedPlacePhoto(dto.photo) : null,
 });
+
+export const toSavedPlacePhoto = ({ id, url, createdAt }: SavedPlacePhotoDto): SavedPlacePhoto => ({ id, url, createdAt });
 
 export const toPlaceDetail = (dto: PlaceDetailDto): PlaceDetail => ({
   place: {
