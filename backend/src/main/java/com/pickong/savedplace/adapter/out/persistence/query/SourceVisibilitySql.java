@@ -17,30 +17,41 @@ final class SourceVisibilitySql {
     private SourceVisibilitySql() {
     }
 
+    /** 게시물(feeds, 작성자 user_id)을 {@code viewer}가 볼 수 있는지. 규칙은 {@link #readableBy(String, String, String)} */
+    static String feedReadableBy(String alias, String viewer) {
+        return readableBy(alias, "user_id", viewer);
+    }
+
+    /** 컬렉션(collections, 소유자 owner_id — V51)을 {@code viewer}가 볼 수 있는지. 규칙은 {@link #readableBy(String, String, String)} */
+    static String collectionReadableBy(String alias, String viewer) {
+        return readableBy(alias, "owner_id", viewer);
+    }
+
     /**
-     * {@code alias}의 visibility · user_id를 {@code viewer}(SQL 식) 기준으로 판단합니다.
+     * {@code alias}의 visibility · 작성자(소유자)를 {@code viewer}(SQL 식) 기준으로 판단합니다.
      *
-     * @param alias  feeds · collections 테이블 별칭
-     * @param viewer 보는 회원 id의 SQL 식 (예: {@code :userId}, {@code s.user_id})
+     * @param alias       feeds · collections 테이블 별칭
+     * @param ownerColumn 작성자 컬럼 (feeds.user_id, collections.owner_id)
+     * @param viewer      보는 회원 id의 SQL 식 (예: {@code :userId}, {@code s.user_id})
      */
-    static String readableBy(String alias, String viewer) {
+    private static String readableBy(String alias, String ownerColumn, String viewer) {
         // 1. 본인 것 → 2. 차단 사이가 아니고 공개 범위가 맞으면 (PUBLIC, 팔로워인 FOLLOWERS)
         return """
-                (%1$s.user_id = %2$s
+                (%1$s.%3$s = %2$s
                  OR (NOT EXISTS (SELECT 1 FROM user_blocks ub
-                                 WHERE (ub.blocker_id = %2$s AND ub.blocked_id = %1$s.user_id)
-                                    OR (ub.blocker_id = %1$s.user_id AND ub.blocked_id = %2$s))
+                                 WHERE (ub.blocker_id = %2$s AND ub.blocked_id = %1$s.%3$s)
+                                    OR (ub.blocker_id = %1$s.%3$s AND ub.blocked_id = %2$s))
                      AND (%1$s.visibility = 'PUBLIC'
                           OR (%1$s.visibility = 'FOLLOWERS'
-                              AND EXISTS (SELECT 1 FROM follows fw WHERE fw.follower_id = %2$s AND fw.followee_id = %1$s.user_id)))))"""
-                .formatted(alias, viewer);
+                              AND EXISTS (SELECT 1 FROM follows fw WHERE fw.follower_id = %2$s AND fw.followee_id = %1$s.%3$s)))))"""
+                .formatted(alias, viewer, ownerColumn);
     }
 
     /**
      * 장소가 {@code viewer}가 볼 수 있는 게시물에 올라가 있는지 (#312).
      * 내 장소(CUSTOM)는 기본 비공개지만, 게시물에 올리면 그 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE)를 따라 보입니다.
      * 게시물 장소(feed_places)와 사진별 장소(feed_photos.place_id) 둘 다 봅니다. 삭제된 게시물과
-     * 숨김 게시물(작성자 제외)은 빼고, 공개 범위 · 차단은 {@link #readableBy}와 같습니다.
+     * 숨김 게시물(작성자 제외)은 빼고, 공개 범위 · 차단은 {@link #feedReadableBy}와 같습니다.
      *
      * @param placeAlias places 테이블 별칭
      * @param viewer     보는 회원 id의 SQL 식
@@ -52,7 +63,7 @@ final class SourceVisibilitySql {
                            AND (vf.hidden_at IS NULL OR vf.user_id = %2$s)
                            AND (EXISTS (SELECT 1 FROM feed_places vfp WHERE vfp.feed_id = vf.id AND vfp.place_id = %1$s.id)
                                 OR EXISTS (SELECT 1 FROM feed_photos vfh WHERE vfh.feed_id = vf.id AND vfh.place_id = %1$s.id))
-                           AND %3$s)""".formatted(placeAlias, viewer, readableBy("vf", viewer));
+                           AND %3$s)""".formatted(placeAlias, viewer, feedReadableBy("vf", viewer));
     }
 
     /**
@@ -72,6 +83,6 @@ final class SourceVisibilitySql {
      * @param viewer 보는 회원 id의 SQL 식
      */
     static String collectionUnlockedFor(String alias, String viewer) {
-        return "(%1$s.price IS NULL OR %1$s.user_id = %2$s)".formatted(alias, viewer);
+        return "(%1$s.price IS NULL OR %1$s.owner_id = %2$s)".formatted(alias, viewer);
     }
 }

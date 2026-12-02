@@ -700,7 +700,7 @@ class AdminPlaceMutationIntegrationTest {
                 Long.class, member, place);
         long feed = jdbc.queryForObject("INSERT INTO feeds(user_id) VALUES (?) RETURNING id", Long.class, member);
         jdbc.update("INSERT INTO feed_places(feed_id,place_id) VALUES (?,?)", feed, place);
-        long collection = jdbc.queryForObject("INSERT INTO collections(user_id,title) VALUES (?,'Test') RETURNING id",
+        long collection = jdbc.queryForObject("INSERT INTO collections(owner_id,title) VALUES (?,'Test') RETURNING id",
                 Long.class, member);
         jdbc.update("INSERT INTO collection_places(collection_id,saved_place_id,place_id,sort_order) VALUES (?,?,?,0)",
                 collection, saved, place);
