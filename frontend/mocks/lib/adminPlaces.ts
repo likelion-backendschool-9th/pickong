@@ -1,12 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { AdminPlaceBusinessHoursDto, AdminPlaceDetailDto, AdminPlaceHoursExceptionDto, AdminPlaceSummaryDto } from "../../src/app/(admin)/admin/places/_api/dto.ts";
-import { validateBusinessHours, validateHoursExceptions } from "../../src/app/(admin)/admin/places/_lib/businessHours.ts";
-import type { AdminPlaceExceptionInput, AdminPlaceHourInput } from "../../src/app/(admin)/admin/places/_lib/models.ts";
-import { normalizeAdminPlaceText } from "../../src/app/(admin)/admin/places/_lib/text.ts";
-import { ALL_CATEGORIES } from "../../src/entities/place/categories.ts";
 import { adminPlaceFixtures, type AdminPlaceRecord } from "../fixtures/adminPlaces.ts";
+import type { AdminPlaceBusinessHoursDto, AdminPlaceDetailDto, AdminPlaceHoursExceptionDto, AdminPlaceSummaryDto } from "../fixtures/types.ts";
 import { HttpError } from "../router.ts";
 import { adminPlaceMedia, adminPlaceMediaUrl, confirmedAdminPlaceMedia } from "./adminPlaceMedia.ts";
+import { businessHoursError, hoursExceptionsError, normalizeAdminPlaceText, PLACE_CATEGORIES, type ExceptionInput, type HourInput } from "./adminPlaceRules.ts";
 
 /**
  * 관리자 장소 Mock 저장소.
@@ -95,7 +92,7 @@ function textIssue(value: unknown, message: string): string {
 function categoryOf(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) invalid("장소 타입을 선택해 주세요.");
   const category = value.trim();
-  if (!(ALL_CATEGORIES as readonly string[]).includes(category)) invalid("지원하지 않는 장소 타입이에요.");
+  if (!(PLACE_CATEGORIES as readonly string[]).includes(category)) invalid("지원하지 않는 장소 타입이에요.");
   return category;
 }
 
@@ -112,7 +109,7 @@ function coordinate(lat: unknown, lng: unknown) {
   };
 }
 
-function hourInput(value: unknown): AdminPlaceHourInput {
+function hourInput(value: unknown): HourInput {
   if (!isRecord(value)) invalid("영업시간을 확인해 주세요.");
   return {
     dayOfWeek: typeof value.dayOfWeek === "number" ? value.dayOfWeek : null,
@@ -122,7 +119,7 @@ function hourInput(value: unknown): AdminPlaceHourInput {
   };
 }
 
-function exceptionInput(value: unknown): AdminPlaceExceptionInput {
+function exceptionInput(value: unknown): ExceptionInput {
   if (!isRecord(value) || typeof value.exceptionDate !== "string") invalid("날짜를 확인해 주세요.");
   if (value.note != null && typeof value.note !== "string") invalid("예외 영업 메모를 확인해 주세요.");
   return {
@@ -137,8 +134,8 @@ function exceptionInput(value: unknown): AdminPlaceExceptionInput {
 function hoursFrom(value: unknown): AdminPlaceBusinessHoursDto[] {
   if (!Array.isArray(value)) invalid("영업시간을 확인해 주세요.");
   const inputs = value.map(hourInput);
-  const issue = validateBusinessHours(inputs)[0];
-  if (issue) invalid(issue.message);
+  const issue = businessHoursError(inputs);
+  if (issue) invalid(issue);
   return inputs.map((row) =>
     row.closed
       ? { dayOfWeek: row.dayOfWeek as number, openTime: 0, closeTime: 0, closed: true }
@@ -149,8 +146,8 @@ function hoursFrom(value: unknown): AdminPlaceBusinessHoursDto[] {
 function exceptionsFrom(value: unknown): AdminPlaceHoursExceptionDto[] {
   if (!Array.isArray(value)) invalid("예외 영업시간을 확인해 주세요.");
   const inputs = value.map(exceptionInput);
-  const issue = validateHoursExceptions(inputs)[0];
-  if (issue) invalid(issue.message);
+  const issue = hoursExceptionsError(inputs);
+  if (issue) invalid(issue);
   return inputs.map((row) => {
     const note = normalizeAdminPlaceText(row.note);
     if (row.closed) {

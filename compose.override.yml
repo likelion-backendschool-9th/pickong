@@ -27,9 +27,8 @@ services:
     ports:
       - "127.0.0.1:4000:4000"
     volumes:
+      # mock은 백엔드처럼 독립된 서버라 프론트 코드(src)를 연결하지 않습니다 (frontend_blueprint 8.6)
       - ./frontend/mocks:/app/mocks:ro
-      # 일부 핸들러가 src의 순수 함수(신고 미리보기 등)를 import합니다.
-      - ./frontend/src:/app/src:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/me').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 5s

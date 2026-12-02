@@ -460,7 +460,7 @@ pickong/
 | `entities/*/api/queries.ts` | TanStack Query의 query key + `queryOptions`. **커스텀 훅으로 감싸지 않음** |
 | `entities/*/ui` | props를 받아 그리기만 하는 컴포넌트. 데이터 조회·변경 금지. 행동 버튼은 `actions` 같은 slot으로 받음 |
 | `shared/map/naver` | 네이버 SDK 로딩, 좌표 변환, 실제 지도 구현 |
-| `mocks/` | 개발·테스트용 가짜 API. `src` 밖에 있어서 앱 번들에 포함되지 않음 |
+| `mocks/` | 개발·테스트용 가짜 API. `src` 밖에 있어서 앱 번들에 포함되지 않음. **`src`와 서로 import하지 않음**(8.6) |
 
 ### 왜 이 계층들만 쓰는가
 
@@ -786,7 +786,12 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 저장 장소(`/saved-places`)와 저장 장소 사진(`/saved-places/{id}/photos/**`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#301, `MEMBER_MAP_BACKEND`와 관계없음). 이때 지도 · 검색이 Mock이면 Mock 장소 id를 저장하게 되어 백엔드가 400 · 404로 거절하므로, 실제 장소로 확인할 때는 `MEMBER_MAP_BACKEND=1`을 함께 설정합니다(`.env.local.example`).
 - `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
-- 같은 핸들러를 Vitest 컴포넌트 테스트에서도 재사용합니다.
+- **mock과 프론트 코드는 서로 의존하지 않습니다.** mock은 백엔드를 대신하는 별도 서버라 백엔드와 다른 것은 내부 데이터뿐입니다. 그래서 백엔드처럼 `src`의 함수 · 타입 · 상수를 import하지 않고(타입 포함), `src`도 `mocks`를 import하지 않습니다.
+  - mock에 필요한 검사 규칙 · 목록 · DTO 타입은 백엔드가 자기 코드로 갖듯 `mocks` 안에 둡니다(예: `mocks/lib/adminPlaceRules.ts`, `mocks/lib/reason.ts`, `mocks/fixtures/types.ts`). 화면의 입력 검사와 같은 규칙이어도 서버 쪽 검사로 따로 둡니다.
+  - 서버가 만드는 응답 로직(예: 신고 대상 미리보기 `mocks/lib/reportTarget.ts`, 본문 비교 `reportContentComparison.ts`)은 `src`가 아니라 mock에 둡니다. 프론트는 응답을 그대로 보여 줍니다.
+  - mock 테스트는 다른 mock 테스트처럼 HTTP로 직접 부르고, 프론트 API 함수 테스트는 `fetch`를 고정 응답으로 바꿔 확인합니다. 둘을 이어 붙이는 테스트는 두지 않습니다.
+  - mock 컨테이너는 `frontend/mocks`만 연결해서 돕니다(`compose.override.yml`). mock이 `src`를 불러오면 `src`가 쓰는 패키지(예: `lucide-react`)가 없어 시작하지 못합니다(2026-12-02).
+  - `mocks/independence.test.ts`가 양방향 import를, ESLint(`mocks/**`의 `no-restricted-imports`)가 mock → `src` import를 막습니다.
 
 | 환경변수 | 용도 |
 | --- | --- |

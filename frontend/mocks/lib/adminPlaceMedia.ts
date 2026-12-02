@@ -5,7 +5,7 @@ import {
   ADMIN_PLACE_PHOTO_MIME_TYPES,
   isAdminPlaceMediaId,
   type AdminPlacePhotoMimeType,
-} from "../../src/app/(admin)/admin/places/_lib/models.ts";
+} from "./adminPlaceRules.ts";
 import { HttpError } from "../router.ts";
 
 const MAX_ID = BigInt(ADMIN_PLACE_MEDIA_ID_MAX);

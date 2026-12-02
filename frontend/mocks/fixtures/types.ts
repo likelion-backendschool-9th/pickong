@@ -217,3 +217,50 @@ export interface MessageRow {
   attachment: MessageAttachmentRow | null;
   createdAt: string;
 }
+
+// ── 관리자 장소 (/admin/places, placeId는 places.public_id UUID) ──────────
+
+export interface AdminPlaceBusinessHoursDto {
+  dayOfWeek: number;
+  openTime: number;
+  closeTime: number;
+  closed: boolean;
+}
+
+export interface AdminPlaceHoursExceptionDto {
+  exceptionDate: string;
+  closed: boolean;
+  openTime: number | null;
+  closeTime: number | null;
+  note: string | null;
+}
+
+export interface AdminPlaceSummaryDto {
+  id: string;
+  name: string;
+  address: string | null;
+  category: string | null;
+  sourceType: string;
+  imageUrl: string | null;
+}
+
+export interface AdminPlaceDetailDto extends AdminPlaceSummaryDto {
+  visibility: string | null;
+  lat: number;
+  lng: number;
+  businessHours: AdminPlaceBusinessHoursDto[];
+  hoursExceptions: AdminPlaceHoursExceptionDto[];
+}
+
+export interface AdminMediaTicketDto {
+  mediaId: string;
+  uploadUrl: string;
+  uploadHeaders: Record<string, string>;
+}
+
+export interface AdminMediaConfirmationDto {
+  mediaId: string;
+  url: string;
+  contentType: string;
+  sizeBytes: number;
+}

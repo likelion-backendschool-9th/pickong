@@ -84,6 +84,7 @@ describe("등록·수정 요청", () => {
     expect(body).not.toHaveProperty("sourceType");
     expect(body).not.toHaveProperty("visibility");
     expect(body).not.toHaveProperty("imageUrl");
+    expect(JSON.stringify(body)).not.toMatch(/blob:|data:/);
     expect(toAdminPlaceCreateRequest(form())).not.toHaveProperty("mediaId");
   });
 
