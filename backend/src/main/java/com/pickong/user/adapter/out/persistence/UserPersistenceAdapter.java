@@ -120,8 +120,9 @@ public class UserPersistenceAdapter implements UserPersistencePort {
     }
 
     @Override
-    public List<Long> findWithdrawalIdsRequestedBefore(OffsetDateTime threshold) {
-        return userJpaRepository.findWithdrawalIdsRequestedBefore(threshold);
+    public List<Long> findWithdrawalIdsRequestedBefore(OffsetDateTime threshold, long afterId, int limit) {
+        return userJpaRepository.findWithdrawalIdsRequestedBefore(threshold, afterId,
+                org.springframework.data.domain.PageRequest.of(0, limit));
     }
 
     /** UNIQUE 위반을 어느 값이 겹쳤는지에 따라 오류 코드로 바꿉니다. 모르는 위반은 그대로 둡니다(500). */

@@ -3,6 +3,7 @@ package com.pickong.user.adapter.in.scheduler;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.user.application.port.in.UserWithdrawalUseCase;
 import com.pickong.user.domain.event.UserWithdrawnEvent;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -48,6 +49,9 @@ class WithdrawalAnonymizationSchedulerTest {
 
     @Autowired
     WithdrawalAnonymizationScheduler scheduler;
+
+    @Autowired
+    UserWithdrawalUseCase withdrawals;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -170,5 +174,19 @@ class WithdrawalAnonymizationSchedulerTest {
 
         assertThat(row(due).get("status")).as("다음 실행에서 다시 처리").isEqualTo("WITHDRAWN");
         assertThat(count("user_social_accounts", due)).isZero();
+    }
+
+    @Test
+    @DisplayName("대상을 나눠 읽어도 한 번 실행에서 모두 처리하고, 실패한 회원이 앞에 남아도 다음 회원으로 넘어간다")
+    void processesAllDueAcrossBatches() {
+        long due3 = user("dain", "WITHDRAWN_PENDING", "now() - interval '35 days'");
+        FailingSubscriber.failFor = due;
+
+        new WithdrawalAnonymizationScheduler(withdrawals, 1).run();
+
+        assertThat(row(due).get("status")).as("실패한 회원은 탈퇴 중으로 남음").isEqualTo("WITHDRAWN_PENDING");
+        assertThat(row(due2).get("status")).isEqualTo("WITHDRAWN");
+        assertThat(row(due3).get("status")).isEqualTo("WITHDRAWN");
+        assertThat(row(inGrace).get("status")).isEqualTo("WITHDRAWN_PENDING");
     }
 }
