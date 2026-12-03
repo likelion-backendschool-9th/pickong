@@ -1,3 +1,4 @@
+import { ALLEY_PLACE_ID } from "./places.ts";
 import type { CollectionRow, SavedPlaceRow } from "./types.ts";
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
@@ -110,7 +111,7 @@ export const savedPlaces: SavedPlaceRow[] = [
     source: { type: "POST", refId: "post-4", label: "yujin님의 게시물에서 발견" },
   }),
 
-  saved("sp-10", "u-seoyeon", "p-my-alley", ["c-photo"], {
+  saved("sp-10", "u-seoyeon", ALLEY_PLACE_ID, ["c-photo"], {
     source: { type: "CUSTOM", refId: null, label: "직접 등록한 장소" },
   }),
   saved("sp-11", "u-seoyeon", "p-my-bench", [], {

@@ -31,7 +31,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** 보내는 조건 (common 5.20) */
+/** 보내는 조건 (common 5.21) */
 @ExtendWith(MockitoExtension.class)
 class PushServiceTest {
 

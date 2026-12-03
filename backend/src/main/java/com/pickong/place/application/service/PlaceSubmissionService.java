@@ -1,6 +1,7 @@
 package com.pickong.place.application.service;
 
 import com.pickong.common.domain.GeoPoint;
+import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
 import com.pickong.place.application.dto.PlaceSubmissionView;
 import com.pickong.place.application.dto.SubmitPlaceCommand;
@@ -16,6 +17,7 @@ import com.pickong.place.domain.vo.PlaceSourceType;
 import com.pickong.place.domain.vo.PlaceSubmissionStatus;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -45,17 +47,23 @@ public class PlaceSubmissionService implements PlaceSubmissionUseCase {
     @Override
     @Transactional
     public PlaceSubmissionView submit(SubmitPlaceCommand command) {
+        var source = places.findSubmissionSourceForShare(command.submitterUserId(), command.sourcePlaceId())
+                .orElseThrow(() -> new BusinessException(PlaceErrorCode.PLACE_NOT_FOUND));
         PlaceSubmission submission = PlaceSubmission.submit(
-                command.submitterUserId(),
-                command.name(),
-                command.address(),
-                command.category(),
-                command.description(),
-                command.imageUrl(),
-                coordinates(command.latitude(), command.longitude()),
+                command.submitterUserId(), command.sourcePlaceId(), command.name(), source.address(),
+                command.category(), command.description(), null, coordinates(source.latitude(), source.longitude()),
                 OffsetDateTime.now(clock));
-        PlaceSubmission saved = submissions.save(submission);
+        if (!places.categoryExists(submission.getCategory())) {
+            throw new BusinessException(PlaceErrorCode.INVALID_CATEGORY);
+        }
+        PlaceSubmission saved = submissions.save(submission)
+                .orElseThrow(() -> new BusinessException(PlaceErrorCode.PLACE_SUBMISSION_ALREADY_EXISTS));
         return new PlaceSubmissionView(saved, submitter(saved.getSubmitterUserId()), null);
+    }
+
+    @Override
+    public Set<UUID> findEligibleSourceIds(long ownerId, Collection<UUID> publicIds) {
+        return publicIds.isEmpty() ? Set.of() : submissions.findEligibleSourceIds(ownerId, publicIds);
     }
 
     @Override
@@ -136,13 +144,17 @@ public class PlaceSubmissionService implements PlaceSubmissionUseCase {
                 .category(submission.getCategory())
                 .description(submission.getDescription())
                 .imageUrl(submission.getImageUrl())
-                .sourceType(PlaceSourceType.CUSTOM)
+                .sourceType(PlaceSourceType.SYSTEM)
+                .visibility(Visibility.PUBLIC)
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
     }
 
-    private static GeoPoint coordinates(double latitude, double longitude) {
+    private static GeoPoint coordinates(Double latitude, Double longitude) {
+        if (latitude == null || longitude == null || !Double.isFinite(latitude) || !Double.isFinite(longitude)) {
+            throw new BusinessException(PlaceErrorCode.INVALID_COORDINATES);
+        }
         try {
             return new GeoPoint(latitude, longitude);
         } catch (IllegalArgumentException exception) {

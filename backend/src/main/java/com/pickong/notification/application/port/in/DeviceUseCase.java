@@ -3,7 +3,7 @@ package com.pickong.notification.application.port.in;
 import com.pickong.notification.application.dto.DeviceResult;
 import java.util.List;
 
-/** 푸시를 받는 내 기기 (common 5.20). 모두 내 기기만 다룹니다. */
+/** 푸시를 받는 내 기기 (common 5.21). 모두 내 기기만 다룹니다. */
 public interface DeviceUseCase {
 
     /** 한 회원이 등록할 수 있는 기기 수. 넘으면 가장 오래 쓰지 않은 기기를 지움 */
