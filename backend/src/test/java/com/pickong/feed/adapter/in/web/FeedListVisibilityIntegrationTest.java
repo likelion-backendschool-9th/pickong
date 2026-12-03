@@ -103,6 +103,41 @@ class FeedListVisibilityIntegrationTest {
     }
 
     @Test
+    @DisplayName("작성자가 활동 중이 아니면(정지 · 탈퇴 유예 등, #103) 팔로잉 · 추천 탭, 지도, 상세, 남의 프로필에서 빠짐")
+    void inactiveAuthorIsHidden() throws Exception {
+        String followeePublic = FeedTestIds.publicId(jdbc, feedId("followee-PUBLIC"));
+        for (String status : List.of("SUSPENDED", "BANNED", "WITHDRAWN_PENDING", "WITHDRAWN")) {
+            jdbc.update("UPDATE users SET status = ? WHERE id = ?", status, followee);
+
+            assertThat(contents(as(me, get("/api/v1/feeds").param("tab", "following").param("limit", "50"))))
+                    .as(status).containsExactlyInAnyOrder("me-PUBLIC", "me-FOLLOWERS", "me-PRIVATE");
+            assertThat(contents(as(stranger, get("/api/v1/feeds").param("tab", "recommended").param("limit", "50"))))
+                    .as(status).doesNotContain("followee-PUBLIC");
+            assertThat(placeFeedIds(as(me, get("/api/v1/feeds/places").param("tab", "following"))))
+                    .as(status).doesNotContainAnyElementsOf(feedIds("followee-PUBLIC", "followee-FOLLOWERS"));
+            mvc.perform(as(me, get("/api/v1/feeds/" + followeePublic))).andExpect(status().isNotFound());
+            mvc.perform(api(get("/api/v1/feeds/" + followeePublic))).andExpect(status().isNotFound());
+            mvc.perform(as(me, get("/api/v1/users/" + followeeName + "/feeds").param("limit", "50")))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    @DisplayName("활동 중이 아니어도 작성자 본인은 자기 글을 상세로 보고, 다시 활동 중이 되면 남에게도 바로 다시 보임 (#103)")
+    void inactiveAuthorSeesOwnAndReturns() throws Exception {
+        String followeePublic = FeedTestIds.publicId(jdbc, feedId("followee-PUBLIC"));
+        jdbc.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", followee);
+
+        mvc.perform(as(followee, get("/api/v1/feeds/" + followeePublic))).andExpect(status().isOk());
+
+        jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", followee);
+
+        mvc.perform(as(me, get("/api/v1/feeds/" + followeePublic))).andExpect(status().isOk());
+        assertThat(contents(as(me, get("/api/v1/feeds").param("tab", "following").param("limit", "50"))))
+                .contains("followee-PUBLIC", "followee-FOLLOWERS");
+    }
+
+    @Test
     @DisplayName("프로필 피드: 본인 전체, 팔로워 PUBLIC과 FOLLOWERS, 그 외와 비로그인 PUBLIC")
     void profileFeed() throws Exception {
         String path = "/api/v1/users/" + followeeName + "/feeds";
