@@ -10,7 +10,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.pickong.collection.application.dto.AddCollectionPlacesCommand;
 import com.pickong.collection.application.dto.CollectionDetailSource;
+import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
@@ -31,6 +33,7 @@ import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -43,7 +46,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** 컬렉션 만들기 · 수정 · 삭제 서비스: 거절 순서, 403 · 404 구분, 저장 호출, 수정하면서 장소 빼기 */
+/** 컬렉션 만들기 · 수정 · 삭제 · 장소 담기 서비스: 거절 순서, 403 · 404 구분, 저장 호출, 수정하면서 장소 빼기 */
 @ExtendWith(MockitoExtension.class)
 class CollectionCommandServiceTest {
 
@@ -276,6 +279,120 @@ class CollectionCommandServiceTest {
             service.update(update(OWNER_ID, null, null, List.of("bad")));
 
             verify(collectionQueryPort).findItemIds(anyLong(), any());
+            verifyNoInteractions(collectionPlaceCommandPort);
+        }
+    }
+
+    @Nested
+    @DisplayName("장소 담기")
+    class AddPlaces {
+
+        private final UUID first = UUID.randomUUID();
+        private final UUID second = UUID.randomUUID();
+
+        private AddCollectionPlacesCommand add(long userId, List<String> placeIds) {
+            return new AddCollectionPlacesCommand(userId, PUBLIC_ID.toString(), placeIds);
+        }
+
+        @Test
+        @DisplayName("빈 목록 · 100곳 초과 · 형식이 틀린 id는 컬렉션을 읽기 전에 400")
+        void rejectsBeforeLoading() {
+            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, null)))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.NO_PLACE_SELECTED);
+            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of())))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.NO_PLACE_SELECTED);
+            List<String> tooMany = IntStream.rangeClosed(0, CollectionCommandService.MAX_PLACES_PER_ADD)
+                    .mapToObj(i -> UUID.randomUUID().toString()).toList();
+            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, tooMany)))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.TOO_MANY_PLACES);
+            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString(), "bad"))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.PLACE_NOT_SAVED);
+            verifyNoInteractions(collectionPersistencePort, collectionPlaceCommandPort);
+        }
+
+        @Test
+        @DisplayName("중복을 뺀 100곳까지는 받는다")
+        void acceptsDuplicatesUpToLimit() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
+            given(collectionQueryPort.findSavedPlaces(OWNER_ID, Set.of(first)))
+                    .willReturn(List.of(new CollectionPlaceSource(first, 30L, 300L)));
+            detailFound(OWNER_ID);
+            List<String> repeated = IntStream.rangeClosed(0, CollectionCommandService.MAX_PLACES_PER_ADD)
+                    .mapToObj(i -> first.toString()).toList();
+
+            service.addPlaces(add(OWNER_ID, repeated));
+
+            verify(collectionPlaceCommandPort).addItems(1L, List.of(new CollectionPlaceSource(first, 30L, 300L)));
+        }
+
+        @Test
+        @DisplayName("소유자: 보낸 순서대로 담고, 응답은 담은 뒤 다시 읽은 카드")
+        void ownerAddsInRequestOrder() {
+            Collection collection = stored(Visibility.PRIVATE, null);
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID)).willReturn(Optional.of(collection));
+            CollectionPlaceSource firstSaved = new CollectionPlaceSource(first, 10L, 100L);
+            CollectionPlaceSource secondSaved = new CollectionPlaceSource(second, 20L, 200L);
+            // 조회 결과의 순서와 관계없이 요청 순서를 지킴
+            given(collectionQueryPort.findSavedPlaces(OWNER_ID, Set.of(first, second)))
+                    .willReturn(List.of(firstSaved, secondSaved));
+            detailFound(OWNER_ID);
+
+            CollectionResult result = service.addPlaces(add(OWNER_ID, List.of(second.toString(), first.toString())));
+
+            InOrder order = inOrder(collectionPlaceCommandPort, collectionQueryPort);
+            order.verify(collectionPlaceCommandPort).addItems(1L, List.of(secondSaved, firstSaved));
+            order.verify(collectionQueryPort).findDetail(PUBLIC_ID, OWNER_ID);
+            assertThat(result.mine()).isTrue();
+            verify(collectionPersistencePort, never()).update(any());
+            verifyNoInteractions(relationQueryUseCase);
+        }
+
+        @Test
+        @DisplayName("저장하지 않은 장소가 하나라도 섞이면 400 PLACE_NOT_SAVED, 아무것도 담지 않음")
+        void rejectsUnsavedPlace() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
+            given(collectionQueryPort.findSavedPlaces(OWNER_ID, Set.of(first, second)))
+                    .willReturn(List.of(new CollectionPlaceSource(first, 10L, 100L)));
+
+            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString(), second.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.PLACE_NOT_SAVED);
+            verifyNoInteractions(collectionPlaceCommandPort);
+        }
+
+        @Test
+        @DisplayName("소유자라도 관리자 숨김이면 400 COLLECTION_HIDDEN, 저장 장소도 읽지 않음")
+        void hiddenCannotAdd() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PUBLIC, CREATED)));
+
+            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_HIDDEN);
+            verify(collectionQueryPort, never()).findSavedPlaces(anyLong(), any());
+            verifyNoInteractions(collectionPlaceCommandPort);
+        }
+
+        @Test
+        @DisplayName("남의 컬렉션: 볼 수 있으면 403, 볼 수 없으면 404, 없으면 404 — 모두 담지 않음")
+        void othersAndMissing() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PUBLIC, null)));
+            detailFound(OTHER_ID);
+            given(relationQueryUseCase.relationOf(OTHER_ID, OWNER_ID)).willReturn(ViewerRelation.OTHER);
+            assertThatThrownBy(() -> service.addPlaces(add(OTHER_ID, List.of(first.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_OWNER);
+
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
+            assertThatThrownBy(() -> service.addPlaces(add(OTHER_ID, List.of(first.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
+
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID)).willReturn(Optional.empty());
+            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
+
+            verify(collectionQueryPort, never()).findSavedPlaces(anyLong(), any());
             verifyNoInteractions(collectionPlaceCommandPort);
         }
     }
