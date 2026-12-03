@@ -139,6 +139,29 @@ class FeedPhotoCleanupIntegrationTest {
     }
 
     @Test
+    @DisplayName("처리되지 않은 신고라도 접수 후 90일이 지나면 증거 사진을 더 보존하지 않음 (#362 보관 기간)")
+    void evidenceRetentionEndsAfter90Days() {
+        long kept = media(MediaPurpose.FEED, "UPLOADED", hoursAgo(24 * 100));
+        long expired = media(MediaPurpose.FEED, "UPLOADED", hoursAgo(24 * 100));
+        long recentReport = jdbc.queryForObject("""
+                INSERT INTO reports (reporter_id, target_type, target_id, reason, snapshot, created_at)
+                VALUES (?, 'FEED', 1, 'ABUSE', '증거', now() - interval '89 days') RETURNING id
+                """, Long.class, me);
+        long oldReport = jdbc.queryForObject("""
+                INSERT INTO reports (reporter_id, target_type, target_id, reason, snapshot, created_at)
+                VALUES (?, 'FEED', 2, 'ABUSE', '증거', now() - interval '91 days') RETURNING id
+                """, Long.class, me);
+        jdbc.update("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, 1), (?, ?, 1)",
+                recentReport, kept, oldReport, expired);
+
+        CleanupResult result = cleanup.cleanUp();
+
+        assertThat(result.deleted()).isOne();
+        assertThat(exists(kept)).isTrue();
+        assertThat(exists(expired)).isFalse();
+    }
+
+    @Test
     @DisplayName("게시물을 지워 연결이 CASCADE로 끊긴 사진과 수정에서 뺀 사진은 다음 정리에서 지움")
     void deletesAfterFeedDeletedOrPhotoRemoved() {
         long deletedFeedPhoto = media(MediaPurpose.FEED, "UPLOADED", hoursAgo(72));

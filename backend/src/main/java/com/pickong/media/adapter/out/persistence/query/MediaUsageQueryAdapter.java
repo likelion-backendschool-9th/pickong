@@ -26,9 +26,11 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
             "SELECT EXISTS (SELECT 1 FROM collections WHERE cover_media_id = ?)";
 
     // 처리 대기 신고의 증거 사진 (#362). ix_report_media_media_file(media_file_id) 인덱스 사용 (V56)
+    // 보관은 신고 접수 후 90일까지: 처리되지 않은 신고가 쌓여도 사진이 영원히 남지 않게 함 (개인정보 보관 기간과 같게)
     private static final String PENDING_REPORT_EVIDENCE_SQL = """
             SELECT EXISTS (SELECT 1 FROM report_media rm JOIN reports r ON r.id = rm.report_id
-                            WHERE rm.media_file_id = ? AND r.status = 'PENDING')
+                            WHERE rm.media_file_id = ? AND r.status = 'PENDING'
+                              AND r.created_at > now() - interval '90 days')
             """;
 
     // 정리 스케줄러(#307): 연결 없는 저장 장소 사진. uk_saved_place_photos_media(media_id) 인덱스로 연결 여부를 확인
@@ -55,7 +57,8 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
                AND NOT EXISTS (SELECT 1 FROM feed_photos fp WHERE fp.media_file_id = mf.id)
                AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.cover_media_id = mf.id)
                AND NOT EXISTS (SELECT 1 FROM report_media rm JOIN reports r ON r.id = rm.report_id
-                                WHERE rm.media_file_id = mf.id AND r.status = 'PENDING')
+                                WHERE rm.media_file_id = mf.id AND r.status = 'PENDING'
+                              AND r.created_at > now() - interval '90 days')
              ORDER BY mf.id
              LIMIT ?
             """;
