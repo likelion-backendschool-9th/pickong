@@ -94,6 +94,7 @@ export interface SavedPlace {
   source: { type: SavedPlaceSourceType; refId: string | null; label: string };
   /** 내가 올린 사진. 없으면 null. 지금은 장소당 1장입니다 (여러 장으로 늘리면 목록으로 바꿈) */
   photo: SavedPlacePhoto | null;
+  canSubmitPlace: boolean;
 }
 
 export interface PlaceDetail {

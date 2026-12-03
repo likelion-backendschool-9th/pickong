@@ -109,7 +109,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `social` | 팔로우 · 차단, 관계 판정(팔로워인가, 차단했는가) | `follows`, `user_blocks` | 팔로워 수 저장 (`users.follower_count`는 `user`가 갱신) |
 | `terms` | 약관 버전 · 현재 약관 판정 · 약관 본문 · 동의 · 철회 | `terms`, `terms_sections`, `user_terms_agreements` | |
 | `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
-| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 검색(지도 API), 좌표 장소 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
+| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 본인 장소 기반 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
 | `route` | 외부 길찾기 호출, 이동 시간 · 거리 · 행렬, 캐시 | 없음 | 방문 순서 최적화 (`plan`) |
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
 | `feed` | 게시물 · 사진 · 장소 태그, 댓글, 좋아요, 북마크, 피드 | `feeds`, `feed_photos`, `feed_places`, `feed_likes`, `feed_bookmarks`, `comments`, `comment_likes` | |
@@ -254,6 +254,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **재가입:** 유예 기간에는 소셜 연결이 남아 있어 같은 계정으로 새로 가입할 수 없습니다(로그인하면 탈퇴 취소로). 익명화한 뒤에는 연결이 지워져 같은 소셜 계정으로 새 회원으로 가입할 수 있습니다. 소셜 식별자를 따로 보관해 막는 방식은 제재 기능(moderation)이 생길 때 검토합니다.
 > - **게시물 · 댓글:** 게시물은 유예 기간에 숨기고 익명화할 때 삭제(`deleted_at`). 댓글은 남기고 작성자를 "탈퇴한 사용자"로 보여 줍니다(다른 사람의 대화 흐름 유지).
 >   - **숨김은 작성자 상태로 합니다.** feed의 게시물 조회는 작성자(`users.status`)가 `ACTIVE`가 아닌 게시물을 빼고 보여 줍니다(`WITHDRAWN_PENDING` · `WITHDRAWN` 제외). 게시물 데이터를 바꾸지 않으므로 탈퇴를 취소하면 바로 다시 보이고, 숨김 · 해제 이벤트가 필요 없어 이벤트가 유실돼도 어긋나지 않습니다. 댓글의 "탈퇴한 사용자" 표시도 같은 기준입니다.
+>   - **피드 구현 (#103 PR A):** 정지(`SUSPENDED`) · 영구 정지(`BANNED`)도 `ACTIVE`가 아니라 같이 숨깁니다. 작성자 본인과 관리자는 봅니다. 상세 · 좋아요 · 북마크 · 댓글은 `Feed.ensureReadable`이 판단합니다(`JpaFeedAdapter`가 `FeedAuthorStatusQueryPort`로 작성자 상태를 채움). 목록은 SQL에 넘겨 페이지 크기가 어긋나지 않게 합니다: 추천 탭은 차단 회원과 함께 제외 목록으로, 팔로잉 탭은 팔로우 목록에서 빼고, 프로필은 남이 보면 `UserQueryUseCase.getActiveByUsername`(404 `USER_NOT_FOUND`), 지도는 `FeedPlaceQueryAdapter` SQL의 `users.status` 조건. `users`는 피드의 `query/FeedAuthorStatusQueryAdapter`에서만 읽습니다(6.1). **다른 모듈이 `feeds`를 직접 읽는 SQL(채팅 게시물 카드, 저장 장소 출처, 알림)은 각 모듈이 같은 조건을 넣어야 합니다(#103에 목록).**
 >   - 검토한 다른 안: `feeds.hidden_at`(신고 숨김과 섞여 탈퇴를 취소할 때 신고로 숨긴 글까지 다시 보임), 별도 컬럼 `withdrawal_hidden_at`(마이그레이션과 숨김 · 해제 이벤트가 필요하고, 이벤트가 유실되면 어긋남), `hidden_at` + `hidden_reason`(신고로 숨긴 글의 작성자가 탈퇴하면 사유를 하나밖에 담지 못해 같은 문제가 남음).
 > - **각 모듈의 회원 데이터:** 회원이 만든 개인 데이터(게시물 · 저장 장소 · 컬렉션 · 일정 등)는 각 모듈이 익명화 이벤트(`UserWithdrawnEvent`)를 받아 지웁니다. 남의 화면에 남는 기록(댓글 · 신고 · 장소 제보)은 지우지 않습니다.
 >   - **정리는 익명화와 같은 트랜잭션의 동기 이벤트(`@EventListener`)로 합니다.** 한 모듈이라도 실패하면 익명화까지 되돌아가 회원이 `WITHDRAWN_PENDING`으로 남고, 다음 날 예약 작업이 그 회원을 다시 집어 처음부터 처리합니다(회원마다 트랜잭션을 나눠 한 명의 실패가 다른 회원을 막지 않음). 그래서 '익명화됐는데 데이터가 남음' 상태가 생기지 않고 모듈별 재처리 작업이 필요 없습니다. 실패한 회원은 로그에 남깁니다.
@@ -282,7 +283,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/me` | `UserQueryUseCase.getMe` | 프론트 UserDto 모양 + `usernameChangeableAt` |
 | PATCH | `/me` | `UserCommandUseCase.updateProfile` | 보낸 항목만 변경 (아이디 · 이름 · 소개 · 활동 지역) |
 | GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
-| GET | `/users/search` | `UserQueryUseCase.search` | 차단 관계 제외 |
+| GET | `/search?type=user` | `UserSearchUseCase.search` | 이후 설계(#367). 통합 검색 중 사용자(common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
 | GET · PATCH | `/me/map-settings` | `UserSettingsUseCase.getMapSettings / updateMapSettings` | 지도 표시 범위(#300) `{ mapScope }`: `MINE_AND_FEED`(기본) · `ALL` · `MINE_ONLY`. 정확한 값이 아니면 400 `INVALID_INPUT` |
 | GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
@@ -300,9 +301,15 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | POST · DELETE | `/users/{username}/follow` | `RelationCommandUseCase.follow / unfollow` |
-| GET | `/users/{username}/followers`, `/following` | `RelationQueryUseCase.followers / followings` |
+| GET | `/users/{username}/followers`, `/following` | `FollowListQueryUseCase.followersOf / followingOf` (#358) |
 | POST · DELETE | `/users/{username}/block` | `RelationCommandUseCase.block / unblock` |
 | GET | `/me/blocks` | `RelationQueryUseCase.myBlocks` |
+
+> **팔로워 · 팔로잉 목록 (#358)**
+> - `GET /users/{username}/followers` · `/following` → 프론트 `UserDto[]`(프로필 응답과 같은 모양), 최근 팔로우순, 페이지를 나누지 않음(화면이 받은 목록 안에서 찾음). 로그인 필요.
+> - 대상은 프로필과 같은 기준: 없거나 정상(ACTIVE)이 아니면 404 `USER_NOT_FOUND`, 상대만 나를 차단했으면 404, 내가 차단했으면 빈 목록.
+> - 목록에서 빼는 사람: 정상이 아닌 회원(탈퇴 중 · 정지), 나와 차단 사이인 회원(어느 쪽이든). 그래서 프로필의 팔로워 수(`users.follower_count`)와 목록 길이가 다를 수 있습니다.
+> - 각 줄의 `isFollowing`은 보는 사람이 그 회원을 팔로우하는지입니다. SQL은 `query/FollowListQueryAdapter`가 `follows` · `user_blocks` · `users`를 읽습니다(6.1).
 
 > **차단 (#179, V33 `user_blocks`)**
 > - 기록은 한 방향(blocker → blocked)이지만 **효과는 양방향**입니다. 둘 중 누가 차단했든 `relationOf`가 `ViewerRelation.BLOCKED`를 돌려주고, `Visibility.allows(BLOCKED)`는 공개 범위와 상관없이 false입니다. 그래서 `relationOf` → `ensureReadable`을 거치는 게시물 상세 · 좋아요 · 북마크 · 댓글 달기 · 댓글 보기는 모두 404입니다(본인 글은 OWNER가 먼저라 그대로 보임).
@@ -404,6 +411,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   | `ADMIN_PLACE_IMAGE` | 공개 | `public-images` (`STORAGE_PUBLIC_BUCKET` + `STORAGE_PUBLIC_BASE_URL`) | `admin-places/…` | 없음 (공개 주소 저장) |
   - 저장소 out-port(`ObjectStoragePort`)는 모든 메서드가 용도를 받습니다. 그래서 용도마다 다른 버킷에 섞이지 않습니다. 버킷이 Public이면 서명된 주소에 보이는 파일 이름으로 영구히 열리므로, **비공개 버킷은 Supabase에서 Public을 켜지 않습니다.**
 - 확인(`confirm`)은 그 용도의 버킷에 HEAD로 확인합니다. 비공개 사진은 `url`을 채우지 않습니다(응답 `url: null`). 그 용도의 버킷 설정이 없으면 그 용도 발급만 503 `MEDIA_STORAGE_UNAVAILABLE`(공개 용도는 공개 주소까지 필요)
+  - 저장소 요청(HEAD, 게시물 사진의 Range GET)은 트랜잭션 밖에서 하고, 행 잠금과 상태 다시 확인, 상태 전환만 짧은 트랜잭션으로 묶습니다(#363, 관리자 장소 사진 확인과 같은 구조). 저장소가 느려도 게시물 작성(`ensureAttachable`)과 정리 스케줄러가 그 사진 행을 기다리지 않습니다. 같은 사진의 확인 요청이 동시에 오면 먼저 끝난 쪽 결과를 유지하고, FAILED는 커밋한 뒤 저장소 파일을 지웁니다
 - **연결 확인:** `MediaAttachmentUseCase`의 게시물용 `ensureAttachable`은 `FEED`, 메시지용 `ensureAttachableToMessage`는 `MESSAGE`, 그룹 대표 사진용 `ensureAttachableToGroupImage`는 `GROUP_IMAGE`, 저장 장소용 `ensureAttachableToSavedPlace`는 `SAVED_PLACE`만 받고 다르면 400 `MEDIA_PURPOSE_MISMATCH`(공개 게시물에 비공개 사진이 붙어 깨지거나, 채팅에 공개 사진이 붙어 주소로 열리는 것을 막음). 소유자 · 상태 확인 순서는 위와 같음
 - **보기:** `MediaDownloadUseCase.privateDownloadUrl(mediaId)`가 그 사진 용도의 버킷 · 유효 시간으로 Presigned GET 주소를 만듭니다(채팅 10분, `pickong.media.storage.dm-images.download-url-ttl`). 저장소를 부르지 않고 서명만 계산합니다. **볼 권한은 부르는 모듈이 먼저 확인합니다**(채팅은 conversation이 참여자 · 메시지 볼 수 있는지 확인 후). media는 권한을 모릅니다
 - 피드 사진 서명 주소(#231): 게시물 응답(`FeedViewService`)은 `storage_key`를 읽어 `MediaDownloadUseCase.feedPhotoUrls`로 한 번에 서명합니다(서명 시각을 30분 단위로 맞춰 같은 30분 안에는 같은 주소 → 브라우저 캐시, 1시간 유효. S3Presigner는 항상 지금 시각이라 서명기에 시각을 넘기는 `ObjectStoragePort.createDownloadUrl(용도, key, 서명 시각)`을 씀). Supabase 전환(2026-12-01)으로 `FEED`는 비공개(새 사진은 공개 주소를 저장하지 않음), 관리자 장소 사진은 `public-images`로 나눴습니다.
@@ -412,7 +420,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ### place
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
 | --- | --- | --- | --- |
-| POST | `/place-submissions` | `PlaceSubmissionUseCase.submit` | 구현됨. 로그인한 회원의 대기 제보만 만듦. 본문의 회원 id는 쓰지 않음 |
+| POST | `/place-submissions` | `PlaceSubmissionUseCase.submit` | 구현됨 (#311). 본인 소유의 활성 CUSTOM · PRIVATE 장소를 `sourcePlaceId`로 제보. 201 `PENDING`. [공통 API 계약](common_blueprint.md#회원-장소-제보-311) 참고 |
 | GET | `/admin/place-submissions` | `PlaceSubmissionUseCase.list` | 구현됨. 배열 전체. `page` · `size` · `totalCount` 없음. 검색 · 집계 · 정렬은 화면 |
 | GET | `/admin/place-submissions/{id}` | `PlaceSubmissionUseCase.get` | 구현됨. `{id}`는 DB id 문자열. 승인된 `placeId`는 장소 `public_id` |
 | POST | `/admin/place-submissions/{id}/approve` | `PlaceSubmissionUseCase.approve` | 구현됨. 본문 없음. 심사자 id는 인증된 관리자 주체 |
@@ -423,9 +431,11 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
-| GET | `/places/search` | `PlaceSearchUseCase.search` | 이후 설계. 클래스 없음 |
+| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 로직은 #366, HTTP 연결은 #262. 지도 장소 검색(common 5.20). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
 
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 단, `system=true`(SYSTEM 장소)는 개수와 관계없이 **항상 격자로** 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고, 한 칸에 한 곳뿐이면 장소로 돌려줍니다(#255). 내 지도는 이 묶음을 GL 줌 12~16에서 쓰고, 17 이상에서는 묶지 않은 목록(`cluster=false`)을 씁니다. 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 지도 표시 범위가 `ALL`일 때만 `system=true`로 SYSTEM 장소를 조회하고, `SYSTEM`이 아닌 장소는 이 API로 그리지 않습니다. 게시물 장소는 `GET /feeds/places/in-bounds`, #300). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy` → common `BoundingBox`, `/feeds/places/in-bounds`와 같은 규칙. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
+
+**이름으로 장소 찾기 (#333):** `PlaceSearchUseCase.searchByName(name, limit)`은 공백을 빼고 소문자로 바꾼 이름이 서로 포함되는 공개 · 삭제되지 않은 장소를 돌려줍니다(이름이 같은 곳 먼저, 그다음 이름 길이가 가까운 순, 2자 미만이면 빈 목록). 링크 가져오기의 매칭(5.3.4) 전용입니다. 지도 장소 검색(`/places/search`)은 규칙(개수 · 오타 · 초성 · 거리)이 달라 `MapPlaceSearchUseCase`로 따로 둡니다(#365). SQL은 `PlaceSearchQueryAdapter`이고 인덱스 없이 훑습니다.
 
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
@@ -439,7 +449,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 방문 상태는 savedplace의 개념이지만, place 도메인이 다른 모듈의 domain을 쓰지 않도록 핀 색 설정의 키(`SavedPinTarget`)로 따로 둡니다(6.1).
 - 회원이 탈퇴해 익명화되면 `PinColorWithdrawalListener`가 `UserWithdrawnEvent`(user)를 같은 트랜잭션에서 받아 그 회원의 핀 색 설정 두 테이블을 지웁니다(#260). 실패하면 익명화도 되돌아가고, 이미 지웠으면 아무것도 하지 않습니다.
 
-제보 상태 전이는 대기 → 승인 또는 대기 → 반려만입니다. 승인하면 `places` 행을 만들고 `place_submissions.place_id`를 같은 트랜잭션에서 연결합니다. 반려는 사유 · 심사자 · 처리 시각만 남기고 장소는 만들지 않습니다. 이미 처리한 제보의 재심사는 409입니다. 관리자 API는 비로그인 401, 회원 403입니다. 제보 흐름에서 `admin_action_logs` 기록은 만들지 않았고, 심사자 id는 제보 행의 `reviewer_admin_id`에 남습니다. 승인된 장소에는 `visibility` · `owner_id`를 두지 않습니다. 이 두 컬럼의 일반 규칙은 8.3에 그대로 열려 있습니다.
+**회원 장소 제보와 관리자 심사 (#311)**
+- `PlaceSubmissionService.submit`은 인증 회원 소유의 활성 CUSTOM · PRIVATE 원본을 공개 UUID로 조회하고, 같은 트랜잭션에서 `FOR SHARE` 잠금을 잡아 주소 · 좌표를 복사합니다. 이름 · 카테고리 · 설명은 검증한 요청값을 쓰고 제보자 id는 인증 주체에서 읽습니다. 새 제보의 `imageUrl`은 `null`입니다.
+- `place_submissions.source_place_public_id UUID NULL`은 접수 원본을 식별합니다. 원본 삭제 후에도 UUID와 접수 시점 스냅샷을 보존하기 위해 FK를 두지 않습니다. `place_id`는 승인으로 생성한 공개 장소의 내부 id를 참조하는 FK이며, 응답의 `placeId`는 그 장소의 공개 UUID입니다.
+- 부분 유니크 인덱스 `ux_place_submissions_active_source`는 원본 UUID가 있고 상태가 `PENDING` 또는 `APPROVED`인 행에 적용합니다. `ON CONFLICT ... DO NOTHING RETURNING id`가 결과를 반환하지 않으면 409 `PLACE_SUBMISSION_ALREADY_EXISTS`입니다. 동시 접수도 동일하게 처리하며, `REJECTED` 이력만 있는 원본은 다시 제보할 수 있습니다.
+- 승인은 스냅샷으로 새 UUID의 SYSTEM · PUBLIC 장소(`owner_id=null`)를 만들고, 제보가 여전히 `PENDING`일 때만 승인으로 갱신합니다. 같은 트랜잭션에서 갱신에 실패하면 새 장소도 롤백됩니다. 동시 심사나 재심사는 409 `ALREADY_REVIEWED`입니다. 반려는 사유 · 심사자 · 심사 시각을 기록하고 공개 장소를 만들지 않습니다. 제보 행의 `reviewer_admin_id`에 심사자를 기록하며 별도 `admin_action_logs`는 추가하지 않습니다.
+- 승인 장소는 일반 공개 지도와 `system=true` 조회에 포함됩니다. 원본 CUSTOM · PRIVATE 장소와 그 소유자, 기존 저장 장소 · 컬렉션 · 메모 · 사진 · 방문 상태를 유지하며 승인으로 저장 장소를 추가하지 않습니다.
+- 마이그레이션 파일은 `V57__track_place_submission_sources.sql`입니다. 기존 제보의 원본 UUID는 `NULL`로 남고 기존 승인 장소도 유지합니다.
 
 **관리자 장소 관리 (#165~#167)**
 
@@ -476,7 +492,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 | 메서드 | 경로 | 입력 포트 · 메서드 | 상태 |
 | --- | --- | --- | --- |
-| GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨 |
+| GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨. 항목별 `canSubmitPlace`를 일괄 계산. 인증 회원 소유의 활성 CUSTOM · PRIVATE 장소이고 대기 · 승인 이력이 없으면 `true`. 원본 소유자 id와 타인의 제보 상태는 반환하지 않음 |
 | GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`. 비인증 401, 잘못된 UUID 400, 미존재 · 볼 수 없는 PRIVATE · 소프트 삭제 404. 내가 만든 PRIVATE 장소, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200(#312, 8.3 #6) (`MemberPlaceDetailControllerIntegrationTest`, #149) |
 | POST | `/places` | `MyPlaceUseCase.create` | 구현됨 (#312). 내 장소 만들기: place의 `CustomPlaceUseCase`로 CUSTOM · 비공개 장소를 만들고 같은 트랜잭션에서 내 지도에 저장(`source_type` CUSTOM). 본문 `{ name, lat, lng, category, description }`(visibility · imageUrl은 받지 않음) → 201 `PlaceDto` + `savedPlaceId`. 400 `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY`(place_categories) · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`. 장소 직접 추가 · 게시물 작성의 장소 연결 · 링크 가져오기의 위치 바로잡기가 함께 씀 (`MyPlaceIntegrationTest`) |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
@@ -570,7 +586,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ```
 
 - 저장 기록만 지웁니다. 공용 장소(`places`)와 일정의 장소는 지우지 않습니다.
-- 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). collection의 `adapter/in/event/SavedPlaceDeletingListener`가 `collection_places` 행을 지우고 `collections.place_count`를 줄입니다(`collection_places.saved_place_id`는 `ON DELETE RESTRICT`).
+- 지울 내 저장 장소 행을 id 순서로 잠그고(`SavedPlacePersistencePort.lockMine`, `SELECT … ORDER BY id FOR UPDATE`) 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). 잠근 채로 정리하므로 그 사이에 컬렉션 담기가 이 장소를 새로 담지 못합니다(#348, 아래 collection 담기 참고). 컬렉션 담기는 같은 행을 `SavedPlaceCommandUseCase.lockMineForShare`(in-port, `FOR SHARE`)로 잠급니다. collection의 `adapter/in/event/SavedPlaceDeletingListener`가 `collection_places` 행을 지우고 `collections.place_count`를 줄입니다(`collection_places.saved_place_id`는 `ON DELETE RESTRICT`).
 
 **저장 장소 사진 (#292):**
 - SYSTEM 장소를 포함해 내가 저장한 장소라면, 장소 기본 사진(`places.image_url`)이 있어도 내 사진을 둘 수 있습니다. 화면은 내 사진(`saved.photo`)을 먼저, 없으면 기본 사진을 보여 줍니다.
@@ -603,7 +619,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST · DELETE | `/feeds/{feedId}/bookmarks` | `FeedReactionUseCase.bookmark / unbookmark` | |
 | GET | `/me/bookmarked-feeds` | `FeedQueryUseCase.myBookmarks` | |
 | GET | `/users/{username}/feeds` | `FeedQueryUseCase.feedsOf` | |
-| GET | `/users/{username}/visits` | `FeedQueryUseCase.visitedPlacesOf` | 기준 미정 (8.3 #3) |
+| GET | `/search?type=post` | `FeedSearchUseCase.search` | 이후 설계(#369). 통합 검색 중 게시물(common 5.20). 본문 · 게시물 장소 이름 키워드, 피드 목록과 같은 공개 범위. 장소 이름은 `places`를 읽으므로 `query/` 어댑터 SQL(6.1) |
+| GET | `/users/{username}/places` | `FeedUseCase.getUserFeedPlaces` | 구현됨(#360). 프로필 방문 지도: 이 사람이 게시물에 올린 장소. 응답은 피드 지도와 같은 `{ place, postIds, postCount }`(장소는 최근 게시물 순, `postIds`는 최신부터). 공개 범위는 프로필 피드와 같고(본인 전부, 팔로워 PUBLIC · FOLLOWERS, 그 밖에 PUBLIC) 차단 사이면 빈 목록. 숨김 · 삭제 게시물, 삭제 · 좌표 없는 장소는 뺌. 장소의 visibility는 보지 않음(8.3 #6). 로그인 필수, 없는 아이디 404 `USER_NOT_FOUND` (`UserFeedPlacesIntegrationTest`) |
 
 **게시물 단건 접근의 공개 범위 (이슈 #175):** 게시물 하나에 접근하는 모든 API는 같은 판정(`Feed.ensureReadable`)을 거칩니다. 상세, 댓글 · 대댓글 조회, 좋아요 · 북마크 추가와 취소, 댓글 작성 · 수정 · 삭제, 댓글 좋아요와 취소, 게시물 수정 · 삭제가 대상입니다.
 - 관계(`ViewerRelation`)는 social의 `RelationQueryUseCase.relationOf`가 계산합니다. 비로그인 ANONYMOUS, 작성자 OWNER, `follows`에 행이 있으면 FOLLOWER, 그 외 OTHER입니다. 요청마다 새로 읽어서 팔로우를 끊으면 바로 반영됩니다.
@@ -618,6 +635,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 추천 탭: 다른 사람의 PUBLIC만. 처음 보는 사람의 글을 발견하는 탭이라 팔로워 공개 글은 팔로잉 탭에서만 보입니다(`_local/algorithm-plan.md` 6단계, 프론트 mock과 같음).
   - 프로필 피드: `relationOf`로 관계를 구한 뒤 `Visibility.allows`가 허용하는 공개 범위만(본인은 삭제 · 숨김을 제외한 전체, 팔로워 PUBLIC · FOLLOWERS, 그 외와 비로그인 PUBLIC). 컬렉션 탭과 같은 방식입니다.
   - 피드 지도: 탭과 같은 기준. SQL이 `query/FeedPlaceQueryAdapter`에 있어 `follows`를 읽기 전용으로 JOIN합니다.
+  - 프로필 방문 지도(#360): 프로필 피드와 같은 공개 범위를 서비스가 골라 `FeedPlaceQueryAdapter`에 넘깁니다. 차단 사이면 쿼리 없이 빈 목록입니다.
   - 피드 지도 응답은 프론트 `FeedPlaceDto` 모양입니다(#208): `{ place, postIds, postCount }`. `postIds`는 게시물 응답의 `id`와 같은 게시물 공개 id(UUID)이고, `place`는 `PlaceDto` 모양(공개 장소만이라 `visibility`는 항상 `PUBLIC`, 장소 상세에만 있는 설명 · 대표 사진 · 영업시간은 `null`)입니다.
 - 게시물 응답은 프론트 `PostDto` 모양입니다(#206). 목록 · 상세 · 작성 · 수정 · 프로필 피드가 같은 `FeedResponse`를 씁니다.
   - 컨트롤러가 `FeedUseCase`로 볼 수 있는 게시물을 받은 뒤, `FeedViewUseCase`로 화면용 정보를 붙입니다. 공개 범위 검사는 앞 단계에서 끝나고 이 단계는 붙이기만 합니다.
@@ -638,11 +656,12 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET · POST | `/collections` | `CollectionQueryUseCase.myCollections` / `CollectionCommandUseCase.create` | 구현됨(#283). 둘 다 프론트 `CollectionDto`(`isMine=true`), 로그인 필요. GET: 내 컬렉션을 공개 범위와 관계없이 최신순, 삭제 · 관리자 숨김은 뺌(내 프로필 컬렉션 탭과 같은 `CollectionQueryAdapter` SQL). POST: 201, 빈 무료 컬렉션(`place_count=0`). 이름만 필수(앞뒤 공백 제거, 30자 · 설명 200자, 코드 포인트), `visibility` 기본 `PRIVATE`, `pinColor` 기본 `GREEN`(DB `pin_color`), `is_listed=true`(ERD 기본값), 빈 설명은 null. 표지는 첫 장소 사진이고, 직접 고른 표지(`cover_media_id`)는 표지 지정 작업에서 media 서명 주소와 함께 읽음. 400 `NO_TITLE` · `TITLE_TOO_LONG` · `DESCRIPTION_TOO_LONG` · `INVALID_VISIBILITY` · `INVALID_PIN_COLOR`. `price`는 판매 자격 확인(`SellerQueryUseCase`) 전까지 null만 받고 그 밖은 400 `PAID_COLLECTION_NOT_SUPPORTED`(받고 무시하면 무료로 만들어져 성공처럼 보이므로) |
 | GET | `/collections/discover` | `CollectionQueryUseCase.discover` | `is_listed`, PUBLIC |
 | GET · PUT · DELETE | `/collections/{collectionId}` | `CollectionQueryUseCase.getDetail` / `CollectionCommandUseCase.update / delete` | 구현됨(#286). **GET**: 로그인 없이 열 수 있음(SecurityConfig `GET /collections/*` 허용, 비로그인은 PUBLIC만). 프론트 `CollectionDetailDto`. `CollectionAccessPolicy`(공개 범위 · `relationOf` 관계 · 관리자 숨김 · 가격 · 구매) → FULL / PREVIEW(앞 2곳 + `lockedPlaceCount`) / NONE(404 `COLLECTION_NOT_FOUND`). 소유자는 비공개 · 숨김 · 유료여도 전체. 없음 · 삭제 · 형식이 틀린 id · 소유자가 ACTIVE가 아님 · 공개 범위 밖 · 차단 사이 · 숨김(소유자 제외)은 모두 404. 장소는 `sort_order` 순, 삭제된 장소와 남이 직접 추가한 비공개 장소는 뺌(#283 표지와 같은 기준), `savedByMe`는 보는 사람의 `saved_places`, `businessHours`는 null. 구매 테이블 전까지 구매 여부는 false. **PUT**: 여러 항목을 함께 바꾸므로 PUT(한 항목만 바꾸는 API만 PATCH). `isListed` · `title` · `description` · `visibility` · `pinColor` · `pinIcon` 중 보낸 것만 바꾸고 null은 그대로, 설명 · 핀 아이콘은 빈 문자열이면 지움. 검증은 생성과 같고 핀 아이콘 30자(400 `PIN_ICON_TOO_LONG`). 관리자 숨김은 소유자도 400 `COLLECTION_HIDDEN`. `price`는 null만(400 `PAID_COLLECTION_NOT_SUPPORTED`). `removePlaceIds`(장소 공개 id)는 컬렉션에서 빼고 저장 장소는 남김(#288): 컬렉션 값을 저장(flush)한 뒤 `CollectionQueryPort.findItemIds`로 구성 행 id를 찾고 `CollectionPlaceCommandPort.deleteItems`가 행 삭제와 `place_count` 감소를 한 문장으로 처리. 담기지 않은 장소 · 형식이 틀린 id는 건너뛰고(오류 아님), 숨김 · 입력 오류 · 남의 것이면 장소도 빼지 않음. `sort_order`는 당기지 않음(앞 2곳 미리보기는 순서만 봄). `place_count`는 SQL로만 바꾸므로 `CollectionJpaEntity`에서 `updatable = false`(JPA 수정이 옛 값으로 되돌리지 않게). 버전 스냅샷은 만들지 않음(#290). **DELETE**: 204, `deleted_at` 소프트 삭제. `collection_places` · 저장 장소는 남김(저장 장소 출처 refId는 기존 `deleted_at` 조건으로 감춰짐). 숨김 컬렉션도 소유자는 삭제 가능. 수정 · 삭제 공통: 행 잠금(`SELECT … FOR UPDATE`)으로 읽고 바꿀 수 있는 값만 반영(삭제된 컬렉션을 수정이 되살리지 않게), 남의 것은 상세와 같은 기준으로 볼 수 있으면 403 `COLLECTION_NOT_OWNER`, 볼 수 없으면 404. 응답 카드(`CollectionDto`)에 `isListed` · `pinIcon`을 추가함(목록 · 생성 포함) |
-| POST | `/collections/{collectionId}/items` | `CollectionCommandUseCase.addPlaces` | 구현됨(#287). 컬렉션 상세의 "장소 추가" 버튼용(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(PUT과 같음), 로그인 필요. 소유자가 내 지도에 저장한 장소(삭제된 장소 제외)만 담고, 하나라도 아니면(형식이 틀린 id 포함) 아무것도 담지 않고 400 `PLACE_NOT_SAVED`. 이미 담긴 장소는 건너뜀(다시 보내도 결과 같음). 새 장소는 보낸 순서대로 맨 뒤 `sort_order`, 넣은 수만큼 `place_count` 증가. 빈 목록 400 `NO_PLACE_SELECTED`, 중복 제외 100곳 초과 400 `TOO_MANY_PLACES`(저장 장소 API와 같은 상한). 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 저장 장소 조회(`saved_places` · `places`)는 `CollectionQueryAdapter.findSavedPlaces`에서 읽기만 함(6.1). 저장 장소 API의 `collectionIds`(찜콩하면서 담기, 8.1 #13)는 별도 작업이라 여전히 400 `COLLECTION_LINK_NOT_SUPPORTED` |
+| POST | `/collections/{collectionId}/items` | `CollectionCommandUseCase.addPlaces` | 구현됨(#287). 컬렉션 상세의 "장소 추가" 버튼용(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(PUT과 같음), 로그인 필요. 소유자가 내 지도에 저장한 장소(삭제된 장소 제외)만 담고, 하나라도 아니면(형식이 틀린 id 포함) 아무것도 담지 않고 400 `PLACE_NOT_SAVED`. 이미 담긴 장소는 건너뜀(다시 보내도 결과 같음). 새 장소는 보낸 순서대로 맨 뒤 `sort_order`, 넣은 수만큼 `place_count` 증가. 빈 목록 400 `NO_PLACE_SELECTED`, 중복 제외 100곳 초과 400 `TOO_MANY_PLACES`(저장 장소 API와 같은 상한). 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 저장 장소 조회(`saved_places` · `places`)는 `CollectionQueryAdapter.findSavedPlaces`에서 읽기만 하고 잠그지 않음(6.1). **동시성(#348):** 읽은 저장 장소 행을 savedplace in-port `SavedPlaceCommandUseCase.lockMineForShare`(`ORDER BY id FOR SHARE`, 부르는 쪽 트랜잭션 필수 `MANDATORY`)로 먼저 잠근 뒤 컬렉션을 잠금. 다른 모듈 테이블을 collection이 직접 잠그지 않으려고 테이블 주인인 savedplace에 맡김(6.1 · 6.2). 읽은 뒤 잠그기 전에 지워진 저장 장소는 잠금이 돌려주지 않으므로 저장하지 않은 장소로 봄. 저장 장소 삭제와 같은 순서(저장 장소 → 컬렉션)라 교착이 없고, 삭제가 먼저면 담기는 기다렸다가 400 `PLACE_NOT_SAVED`, 담기가 먼저면 삭제가 기다렸다가 방금 담긴 구성 행까지 정리함(FK 위반 500 없음). 오류 우선순위는 그대로(컬렉션 404 · 403 · 숨김 → `PLACE_NOT_SAVED`). `CollectionAddSavedPlaceDeleteConcurrencyIntegrationTest`로 확인. API 통합 테스트는 `CollectionPlaceItemsIntegrationTest`(순서 바꾸기 포함, #146). 저장 장소 API의 `collectionIds`(찜콩하면서 담기, 8.1 #13)는 별도 작업이라 여전히 400 `COLLECTION_LINK_NOT_SUPPORTED` |
 | PUT · DELETE | `/collections/{collectionId}/items/{itemId}` | `CollectionCommandUseCase.updateItem / removeItem` | 수정할 컬럼 없음 (8.1 #6) |
 | PUT | `/collections/{collectionId}/items/reorder` | `CollectionCommandUseCase.reorderPlaces` | 구현됨(#289). 컬렉션 상세에서 소유자가 끌어서 순서를 바꾼 뒤 "위치 변경 완료"로 저장(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(표지는 순서상 첫 사진이라 바뀔 수 있음). 순서 계산은 `CollectionPlaceOrder`(순수 함수): 보낸 장소를 보낸 순서대로 앞에, **보내지 않은 장소는 기존 순서대로 뒤에** 붙임(상세에 안 보이는 삭제된 장소 · 남의 비공개 장소는 요청에 들어올 수 없어서). 컬렉션에 없는 장소 · 형식이 틀린 id · 중복은 건너뜀. `sort_order`를 0부터 다시 매기고 순서가 그대로면 저장하지 않음, `place_count`는 그대로. 빈 목록 400 `NO_PLACE_SELECTED`. 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 유료 컬렉션은 앞 2곳이 미리보기라 미리보기 장소도 바뀜. 버전 스냅샷은 만들지 않음(#290) |
 | GET | `/collections/{collectionId}/versions`, `/{versionNo}` | `CollectionQueryUseCase.versions / version` | 소유자 전용(제안) |
 | GET | `/users/{username}/collections` | `CollectionQueryUseCase.collectionsOf` | 구현됨. 프론트 `CollectionDto` 배열, 최신순. 본인은 모든 공개 범위, 다른 회원은 `RelationQueryUseCase.relationOf`로 구한 관계에서 `Visibility.allows`가 허용하는 것만(팔로워는 PUBLIC · FOLLOWERS, 그 외 PUBLIC). 차단 사이(양방향)면 `BLOCKED`라 오류 없이 빈 목록(프로필 게시물 탭과 같음, #179). 삭제 · 관리자 숨김은 본인에게도 숨김. 표지가 없으면 보는 사람이 볼 수 있는 첫 장소 사진. 소유자는 프로필과 같은 기준(ACTIVE만, 그 외 404 `USER_NOT_FOUND`), 로그인 필요(이유는 `/users/{username}`과 같음). `isPurchased`는 구매 테이블 전까지 false, `isLocked` = 유료 · 남의 것 · 미구매 |
+| GET | `/search?type=collection` | `CollectionSearchUseCase.search` | 이후 설계(#368). 통합 검색 중 컬렉션(common 5.20). 제목 오타 · 자동완성, `collectionsOf`와 같은 공개 범위 |
 | GET | `/me/purchases`, `/me/purchases/{purchaseId}` | `PurchaseQueryUseCase.myPurchases / getPurchase` | |
 | GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.openSnapshot` | 첫 열람 기록 (5.2.5) |
 | POST | `/purchases/{purchaseId}/refunds` | `PurchaseRefundUseCase.requestRefund` | 판정 후 payment 호출 |
@@ -662,19 +681,28 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 기존 행의 공개 범위 · 노출 · 핀 색 값은 바꾸지 않고 기본값만 바꿨습니다. savedplace의 `SourceVisibilitySql`은 게시물(`user_id`)과 컬렉션(`owner_id`)의 작성자 컬럼이 달라져 `feedReadableBy` · `collectionReadableBy`로 나눴습니다.
 
 ### plan
+**현재 구현 (#342, common 5.19).** 일정 편집을 단순화한 프론트 9.3의 계약을 따릅니다. 장소 목록은 항목별 API 대신 `PUT`으로 통째로 저장하고, 방문은 항목별 `PATCH` 대신 방문 기록 한 번으로 처리합니다.
+
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | GET · POST | `/plans` | `PlanQueryUseCase.myPlans` / `PlanCommandUseCase.create` |
-| GET · PUT · DELETE | `/plans/{planId}` | `PlanQueryUseCase.getDetail` / `PlanCommandUseCase.update / delete` |
-| POST | `/plans/{planId}/items` | `PlanCommandUseCase.addItem` |
-| PUT · DELETE | `/plans/{planId}/items/{itemId}` | `PlanCommandUseCase.updateItem / removeItem` |
-| PUT | `/plans/{planId}/items/reorder` | `PlanCommandUseCase.reorderItems` |
-| PUT | `/plans/{planId}/items/{itemId}/reservation` | `PlanCommandUseCase.putReservation` |
-| PATCH | `/plans/{planId}/items/{itemId}/visit` | `PlanCommandUseCase.changeVisit` |
+| GET · PUT · DELETE | `/plans/{planId}` | `PlanQueryUseCase.getDetail` / `PlanCommandUseCase.update`(제목 · 장소 목록 · 상태) / `delete` |
+| POST | `/plans/{planId}/visits` | `PlanCommandUseCase.recordVisits` (처음 기록 · 다녀온 일정 고치기. 기록한 뒤의 장소 목록을 순서대로 받음) |
+
+- 저장: `V55__create_plans.sql`(`plans` · `plan_items`). 예약 · 일정 공유 테이블은 만들지 않았고, 그 JPA 엔티티(`PlanItemReservationJpaEntity` · `PlanShareJpaEntity`)는 쓰지 않습니다.
+- 장소 확인은 `PlaceLinkUseCase.resolveLinkable`(plan → place), 내 지도 방문 완료는 `SavedPlaceCommandUseCase.markVisited`(plan → savedplace, 같은 트랜잭션, 저장한 장소만).
+- 탈퇴 익명화(`UserWithdrawnEvent`)를 `PlanWithdrawalListener`가 받아 그 회원의 일정 · 장소를 지웁니다(동기 · 같은 트랜잭션, 여러 번 불려도 같음). 일정은 본인만 보는 개인 데이터라 남기지 않습니다.
+- 장소 목록 저장은 `PlanPersistenceAdapter.update`가 ① 빠진 항목 DELETE(바로 실행) ② 남은 항목 수정 ③ 새 항목 INSERT 순서로 합니다. JPA는 flush할 때 INSERT를 DELETE보다 먼저 보내므로, 같은 요청에서 뺐다가 다시 넣은 장소가 `UNIQUE(plan_id, place_id)`에 걸리지 않게 하려는 것입니다.
+- 화면은 `PlanQueryAdapter`가 `places`를 JOIN해 읽습니다(6.1). 장소는 삭제되지 않았고 공개이거나 내가 만든 것만 보여 줍니다(넣을 때와 같은 기준).
+
+아래는 이전 설계의 API로, **만들지 않았습니다**(2차 · 보류).
+
+| 메서드 | 경로 | 입력 포트 · 메서드 |
+| --- | --- | --- |
 | POST | `/plans/{planId}/route-preview` | `PlanRouteUseCase.preview` |
 | POST | `/plans/{planId}/route-optimizations` | `PlanRouteUseCase.optimize` |
 | GET | `/plans/{planId}/weather` | `PlanQueryUseCase.weather` |
-| GET | `/users/{username}/plans` | `PlanQueryUseCase.publicPlansOf` (공개 범위 컬럼 없음, 8.1 #1) |
+| GET | `/users/{username}/plans` | 일정은 본인만 (8.1 #1) |
 
 ### placeimport
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -762,7 +790,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **마이그레이션 V34** (V29~V31 · V33은 #216 · #235 · #237이 씀): `messages.attachment_place_id`(`places` FK **`ON DELETE SET NULL`**, 부분 인덱스 `ix_messages_attachment_place`). `ck_messages_attachment`는 "사진은 사진 id만, 장소는 장소 id만(지워지면 null 허용)"으로 바뀝니다. 본문 CHECK는 그대로입니다.
 - **보내기 순서:** 사진과 같고, 첨부 확인에서 장소 공개 id → 내부 id(`ConversationQueryPort.findShareablePlaceId`, 조회 어댑터가 `places`를 읽기만 함). 지워지지 않은 공개 장소만, 아니면 404 `PLACE_NOT_FOUND`(대화 모듈 오류 코드). 장소는 잠그지 않습니다(보낸 뒤 지워져도 카드가 null이 될 뿐). 확인과 저장 사이에 장소 행이 실제로 지워지면 FK 위반을 `MessagePersistenceAdapter`가 404 `PLACE_NOT_FOUND`로 바꿉니다(지금 장소 삭제는 soft delete라 드묾).
 - **응답:** 메시지 SQL이 `places`를 LEFT JOIN해 `SharedPlace`를 싣고, `MessageAttachmentResponse`가 `{ type: "PLACE", place: PlaceDto | null }`로 바꿉니다. 메시지 목록 API와 실시간 `MESSAGE_CREATED`가 같은 형식을 씁니다(out-adapter `DmEventPayload`가 in-adapter의 이 클래스를 일부러 공유함. 클래스 주석에 기록). JOIN 조건은 `deleted_at IS NULL AND visibility = 'PUBLIC'`이고, 보는 사람에 따라 다르게 하지 않습니다(대화방 모두에게 같은 카드).
-- **남은 것:** 장소 검색(`GET /places/search`, 카카오 프록시)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
+- **남은 것:** 장소 검색(`GET /places/search`, #366 · #262)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
 
 #### 게시물 공유 첨부 (2026-11-30, #241)
 
@@ -908,6 +936,17 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 회원 접수 `POST /reports`는 `ReportService`가 처리합니다. 로그인 회원(`LoginUser`)만 호출하고, 신고자 id는 요청 본문이 아니라 인증 주체에서 읽습니다. 본문에 신고자 · 작성자 · 본문 · 이미지를 넣어도 저장하지 않습니다. 로그인하지 않으면 401이고, POST의 CSRF와 필수 약관 재동의는 기존 필터를 그대로 탑니다. 컨트롤러 경로는 `/reports`이고 서블릿 `/api/v1`과 겹치지 않아 공개 주소는 `/api/v1/reports`입니다. 요청은 `{targetType, targetId, reason, detail}`입니다. `targetId`는 게시물이면 공개 id(UUID, 컨트롤러가 `FeedAccessQueryUseCase.idOf`로 내부 id로 바꿈, 없으면 404 `REPORT_TARGET_NOT_FOUND`), 댓글이면 댓글 id 숫자 문자열입니다(#200). 응답의 `targetId`는 요청에 보낸 값 그대로라 게시물 내부 id를 내보내지 않습니다. `targetType`은 `POST`와 `FEED`를 게시물로 받고 `COMMENT`만 댓글입니다. 응답 201은 `{id, targetType, targetId, reason, status, createdAt}`이고 게시물은 `POST`, 상태는 `PENDING`입니다. 스냅샷 · 상세 · 작성자는 응답에 없습니다. 접수 사유는 `SPAM · ABUSE · IMPERSONATION · COPYRIGHT · INAPPROPRIATE · ETC`만 받습니다. `reports.reason` 컬럼은 문자열이라 이 목록으로 바꾸지 않았고, 관리자 목록은 기존 다른 문자열도 그대로 보여 줍니다. 상세는 선택이고 `ETC`만 필수입니다. 공백만 있으면 빈 값이며 500자(코드 포인트)를 넘으면 400 `REPORT_DETAIL_TOO_LONG`입니다. 관리자 처리 메모 200자와는 별개입니다. 대상은 있고, 삭제 · 숨김이 아니고, 현재 회원이 볼 수 있어야 합니다. 볼 수 있는지는 게시물 상세 열람과 같은 기준(`Feed.ensureReadable`)이고, 접수 서비스가 feed의 `FeedAccessQueryUseCase.isReadableBy`에 물어봅니다(#178). 그래서 팔로워는 `FOLLOWERS` 게시물과 그 댓글을 신고할 수 있고, 팔로우를 끊으면 다음 신고부터 404입니다. 작성자 본인 글은 공개 범위와 관계없이 조회한 뒤 400 `SELF_REPORT`로 거절합니다. 없거나 볼 수 없으면 둘 다 404 `REPORT_TARGET_NOT_FOUND`이고 작성자 · 본문을 알려 주지 않습니다. 댓글은 부모 게시물도 같은 조건으로 볼 수 있어야 하고, 자기 신고 여부는 댓글 작성자 id로 판단합니다. 상위 게시물 작성자는 타인의 댓글을 신고할 수 있습니다. 알 수 없는 공개 범위는 아무도 신고할 수 없습니다. 볼 수 있는지 확인은 자기 신고 확인보다 먼저라, 볼 수 없는 글의 작성자가 `SELF_REPORT`로도 드러나지 않습니다. moderation은 `follows`를 직접 읽지 않습니다(6.2에 moderation → social이 없음). 판단을 feed 한 곳에 둬서 차단(#179) 같은 규칙이 생겨도 신고가 따로 고칠 필요가 없습니다. 회원 · 컬렉션은 400 `INVALID_REPORT_TARGET`입니다. 같은 신고자 · 대상 · `PENDING`이 있으면 사유가 달라도 409 `DUPLICATE_REPORT`입니다. 앱의 `existsPending`과 부분 유니크 인덱스 `ux_reports_pending_reporter_target`(V13, `reporter_id, target_type, target_id`, `status = 'PENDING'`)가 같이 막고, 그 인덱스 위반(`SQLState 23505`)만 중복으로 바꿉니다. V7과 약관 V12는 수정하지 않습니다. 같은 신고자·대상의 `PENDING`이 이미 둘 이상이면 V13 적용은 실패하고, 기존 행·스냅샷·처리 이력은 지우거나 바꾸지 않습니다. 그 데이터가 확인되면 배포를 보류합니다. `RESOLVED` 뒤에는 같은 대상을 새 행으로 다시 신고할 수 있고, 이전 행과 스냅샷은 다시 열지 않습니다. 대상 조회는 `ReportTargetLookupPort`를 JDBC로 구현하고 feed · social 엔티티를 주입하지 않습니다. 조회는 없음 · 삭제 · 숨김 · 알 수 없는 공개 범위만 거르고 공개 범위 판단은 하지 않으며, 댓글이면 상위 게시물 id(`feedId`)를 함께 돌려줍니다. 두 검사는 역할이 다릅니다. feed의 `isReadableBy`는 **신고자가 그 게시물을 볼 수 있는지**이고, 신고 조회의 삭제 · 숨김 확인은 **그 게시물이 지금 신고 대상이 될 수 있는 상태인지**입니다. 그래서 작성자는 자기 숨김 게시물을 상세로 볼 수 있지만, 숨김 게시물은 누구도 신고할 수 없습니다(이미 관리자가 처리한 글). 스냅샷은 `ReportSnapshot.full`로 만든 뒤 `ReportSnapshotWriter`가 저장 트랜잭션 안에서 JSON으로 씁니다. **게시물 스냅샷 글은 feed의 `FeedEvidenceQueryUseCase.evidenceOf(feedId).fullText()`(본문 + `[사진 n] 한마디` · `[텍스트 n] 내용`)를 씁니다(#362).** 대상 조회가 읽는 `feeds.content`만 쓰면 #308 이후 본문 없이 한마디 · 텍스트만 쓴 글이 비어 저장됐기 때문입니다. 검사와 저장 사이에 게시물이 지워져 빈 값이면 404 `REPORT_TARGET_NOT_FOUND`. 댓글은 지금처럼 조회한 본문 그대로입니다. **게시물 사진은 증거로 기록합니다(#362):** 같은 트랜잭션에서 `evidence.mediaFileIds()`를 `report_media(report_id, media_file_id, sort_order)`(V56)에 스냅샷의 사진 순서대로 저장합니다. 사진 파일은 스냅샷에 복사할 수 없어 id를 남기고, media의 정리 스케줄러 · 사진 삭제 API가 처리 대기 신고의 사진을 지우지 않아 작성자가 게시물을 지워도 관리자가 확인할 때까지 남습니다. 외래키는 둘 다 `ON DELETE CASCADE`: 정리 스케줄러는 파일을 먼저 지워 RESTRICT로는 파일을 지키지 못하고, RESTRICT는 처리 뒤에도 사진을 영원히 남기기 때문입니다. 신고가 처리되면 사진은 다른 고아 사진처럼 정리되고 연결 줄도 함께 지워집니다. **보관 기간:** 처리되지 않은 신고도 접수 후 90일이 지나면 보존을 풀어(정리 · 삭제 API 조건의 `reports.created_at > now() - 90일`) 쌓인 신고 때문에 사진이 영원히 남지 않게 합니다. 개인정보처리방침에 "신고된 콘텐츠는 처리 완료 또는 접수 후 90일까지 보관" 문구가 필요한지는 팀이 확인합니다. 관리자 미리보기는 그 `snapshot` 컬럼을 신고 id마다 읽고, `textScope`가 정확히 `"FULL"`인 게시물 · 댓글만 전체 본문을 비교합니다. 관리자 숨김·제재 API는 구현되어 있으며 회원 신고 화면은 아직 없습니다.
 
 ---
+
+### 통합 검색 · 장소 검색 (#364)
+
+API 계약은 common_blueprint 5.20입니다.
+
+- **컨트롤러는 검색 대상을 소유한 모듈에 둡니다.** `GET /search`는 경로가 하나지만 `type` 값마다 그 대상의 모듈이 받습니다: `@GetMapping(path = "/search", params = "type=user")`는 user, `type=post`는 feed, `type=collection`은 collection.
+  - 세 모듈의 in-port를 부르기만 하는 검색 모듈(파사드)을 만들지 않는 이유: 1.3 #1(관리자 파사드)과 같은 문제가 생깁니다. 위임만 하는 계층이 생기고, 새 모듈과 의존 화살표 3개(6.2)가 늘어납니다. 공개 범위 규칙이 각 모듈에 있으므로 검색도 그 모듈에서 합니다.
+  - `type`이 없거나 다른 값이면 맞는 컨트롤러가 없어 Spring이 `UnsatisfiedServletRequestParameterException`을 던집니다. `GlobalExceptionHandler`가 이를 400 `INVALID_INPUT`으로 바꿉니다(공통 모듈 변경이라 리뷰 필수, #367에서 추가).
+- **유스케이스:** `UserSearchUseCase`(user) · `FeedSearchUseCase`(feed) · `CollectionSearchUseCase`(collection) · `MapPlaceSearchUseCase`(place). 검색 쿼리는 검색엔진(외부 시스템)으로 바꿀 수 있도록 out-port(`*SearchPort`)를 따로 두므로 Query 유스케이스에서 나눕니다(4.3 in-port 분리). place의 `PlaceSearchUseCase`는 링크 가져오기 매칭 전용이라 지도 장소 검색에 쓰지 않습니다.
+- **SQL:** `pg_trgm` 확장과 자모 분해 생성 컬럼(`normalize(…, NFKD)`, 초성은 그 값에서 모음 · 받침을 `regexp_replace`로 지운 값)은 Flyway로 만듭니다. 인덱스는 속도 측정(#370) 뒤 추가합니다. 다른 모듈 테이블(차단 · 팔로우 · 장소 이름)을 읽는 SQL은 `adapter/out/persistence/query/`에 둡니다(6.1).
+- **의존:** 새 화살표는 없습니다. feed → place · social, collection → social은 이미 허용입니다. user는 social을 부를 수 없어 `user_blocks`를 조회 어댑터 SQL로 읽습니다(프로필과 같음).
 
 ## 4. 전체 패키지 트리와 모듈 내부 규칙
 
@@ -1064,7 +1103,7 @@ backend/src/main/java/com/pickong/
 │   │   └── policy/OpeningHoursPolicy.java    # 특정 일시 영업 여부 (일정 자동 점검 보류 해제 시 사용)
 │   ├── application/
 │   │   ├── port/in/                          # PlaceQueryUseCase, PlaceSubmissionUseCase
-│   │   │                                     # PlaceCommandUseCase, PlaceSearchUseCase는 이후 설계. 클래스 없음
+│   │   │                                     # PlaceSearchUseCase(링크 가져오기 매칭, #333). PlaceCommandUseCase · MapPlaceSearchUseCase(#366)는 이후 설계
 │   │   ├── port/out/                         # PlacePersistencePort, PlaceSubmissionPersistencePort, SubmitterLookupPort
 │   │   ├── service/                          # PlaceQueryService, PlaceSubmissionService
 │   │   └── dto/                              # SubmitPlaceCommand, PlaceSubmissionView, SubmitterView
@@ -1073,7 +1112,7 @@ backend/src/main/java/com/pickong/
 │       ├── in/web/admin/AdminPlaceSubmissionController.java
 │       ├── out/persistence/                  # 좌표는 JDBC ST_MakePoint. Hibernate Spatial 의존성 없음.
 │       │                                     # SubmitterLookupAdapter는 users의 id · public_id · username · display_name만 읽고 user 리포지토리는 쓰지 않음
-│       └── out/external/kakao/               # KakaoLocalSearchAdapter는 이후 설계. 패키지 안내만 있음
+│       └── out/external/kakao/               # 장소 검색은 우리 DB라 KakaoLocalSearchAdapter는 만들지 않음(#365). 패키지 안내만 있음
 │
 ├── route/                                    # → 5.1
 ├── savedplace/
@@ -1197,6 +1236,8 @@ backend/src/main/resources/
 ## 5. 핵심 영역 상세 설계
 
 ### 5.1 Plan + Route + Place
+
+> **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증 · 순서 최적화(`policy/`), `route` 연동, 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
 
 #### 5.1.1 책임 분리
 
@@ -1582,94 +1623,153 @@ settlement/
 
 ### 5.3 PlaceImport
 
+> **구현 (#333, 2026-12-02):** API 계약은 common_blueprint 5.18, 스키마는 `V53__create_place_import_tables.sql`.
+> - **LLM:** Gemini API `gemini-3.5-flash-lite`(무료 플랜). 처음 고른 `gemini-3.1-flash-lite`가 2026-12-02~03에 계속 503(과부하)이었고 Google도 3.5-flash-lite를 권해서 기본값을 바꿨습니다(`GEMINI_MODEL`로 바꿀 수 있음). 무료 플랜은 붐빌 때 503을 돌려줄 수 있어 붐빔은 `EXTRACTION_BUSY`로 나눠 더 오래 재시도합니다. 키는 `GEMINI_API_KEY`(없으면 앱은 뜨고 가져오기만 `EXTRACTION_UNAVAILABLE`). 단가 설정이 0이라 `cost_usd`는 0입니다.
+> - **매칭:** 우리 DB의 공개 장소만(place `PlaceSearchUseCase`). 외부 지도 API는 쓰지 않습니다. 상가 정보 CSV 적재는 별도 이슈라 지금은 매칭 대상이 적습니다.
+> - **결과 저장:** `import_jobs.result` JSONB(8.1 #5의 b안). 재시도 횟수는 DB에 남기지 않습니다.
+> - **주소 → 좌표 (#333):** 우리 DB에서 확인되지 않았고 주소가 있는 후보만 행정안전부 도로명주소 API로 바꿔 후보의 `geocodedLocation`에 담습니다(5.3.6). 카카오 · 네이버 · 브이월드 지오코딩은 결과 저장 제한이 있어 쓰지 않습니다.
+
 #### 5.3.1 교체 가능한 외부 어댑터
 
 | 단계 | 포트 | 어댑터 | 교체되는 경우 |
 | --- | --- | --- | --- |
-| 1. 링크 수집 | `WebContentFetchPort` | `external/fetch/GenericWebFetchAdapter`, `NaverBlogFetchAdapter` (+ 플랫폼별 추가) | 플랫폼 추가 · 수집 방식 변경 |
-| 2. 본문 분석 | (domain) `ContentNormalizer` | — | 순수 로직: 광고 문구 · 중복 공백 제거, 길이 제한 |
-| 3. 장소 후보 추출 | `PlaceCandidateExtractorPort` | `external/llm/LlmPlaceExtractorAdapter` | LLM 제공자 · 모델 · 프롬프트 변경 |
-| 4. 장소 검증 | **`place` 모듈의 `PlaceSearchUseCase`** | (place 안의 `KakaoLocalSearchAdapter`) | 지도 제공자 변경 → `place` 어댑터만 교체 |
+| 1. 링크 수집 | `WebContentFetchPort` | `external/fetch/RoutingWebContentFetchAdapter` → `GenericWebFetchAdapter` · `NaverBlogFetchAdapter` (공통 `SafeHttpClient`) | 플랫폼 추가 · 수집 방식 변경 |
+| 2. 본문 분석 | (domain) `ContentNormalizer` | — | 순수 로직: 보이지 않는 문자 · 겹친 공백 · 빈 줄 정리, 제목 붙이기, 길이 상한(20,000자) |
+| 3. 장소 후보 추출 | `PlaceCandidateExtractorPort` | `external/llm/GeminiPlaceExtractorAdapter` | LLM 제공자 · 모델 · 프롬프트 변경 |
+| 4. 장소 검증 | **`place` 모듈의 `PlaceSearchUseCase`** | (place 안의 `PlaceSearchQueryAdapter`, DB만) | 외부 지도 검색을 더할 때 → `place` 어댑터만 교체 |
+| 5. 주소 → 좌표 (DB에 없는 후보만) | `AddressGeocodePort` | `external/geocode/JusoGeocodeAdapter` (+ `PostgisUtmkConverter`) | 지오코딩 제공자 변경 |
 
-장소 검증에 별도 지도 어댑터를 두지 않는 이유: 지도 검색은 장소 검색 API(`/places/search`)와 같은 기능입니다. 지도 API 연동을 `place` 한 곳에 두면 키 · 호출 제한 · 응답 변환도 한 곳에서 관리됩니다.
+장소 검증에 별도 지도 어댑터를 두지 않는 이유: 장소를 찾는 일은 `place` 한 곳에 둡니다. 외부 API를 붙일 때도 키 · 호출 제한 · 응답 변환을 한 곳에서 관리합니다. 다만 지도 장소 검색(`/places/search`)은 규칙(개수 · 오타 · 초성 · 거리)이 달라 `MapPlaceSearchUseCase`로 나눴고, 장소 검증은 계속 `PlaceSearchUseCase`를 씁니다(#365).
+
+**이미 저장한 장소 표시:** savedplace in-port를 부르지 않고 `adapter/out/persistence/query/SavedPlaceLookupQueryAdapter`가 `saved_places` · `places`를 읽기 전용 SQL로 봅니다(6.1 조회 예외). 저장 목록 조회(`myList`)는 사진 서명 주소까지 만들어 무겁기 때문입니다.
 
 #### 5.3.2 상세 트리
 
 ```
 placeimport/
 ├── domain/
-│   ├── PlaceImportErrorCode.java
-│   ├── model/
-│   │   └── ImportJob.java                  # 상태(RUNNING → SUCCEEDED | FAILED | CANCELED, 값은 제안), 단계(0~4), 실패 코드·사유
-│   │                                       # advanceTo(step) · succeed() · fail(failure) · cancel() — 끝난 작업은 바뀌지 않음
+│   ├── PlaceImportErrorCode.java          # 요청 단계 HTTP 오류 (400 · 404 · 429)
+│   ├── model/ImportJob.java               # RUNNING → DONE | FAILED | CANCELED, 단계 0~4는 앞으로만. 끝난 작업은 바뀌지 않음
 │   ├── vo/
-│   │   ├── ImportSource.java               # URL | TEXT, 원본 값, 정규화 URL
-│   │   ├── SourcePlatform.java             # WEB, NAVER_BLOG … (값 목록 미정)
-│   │   ├── ImportStep.java                 # FETCH(1) · EXTRACT(2) · MATCH(3) · FINALIZE(4) ↔ total_steps = 4
-│   │   ├── ImportFailure.java              # 코드 · 사유 · 재시도 가능 여부
-│   │   └── ExtractedCandidate.java         # 추출 이름 · 주소 · 근거 문장
+│   │   ├── ImportSource.java · NormalizedUrl.java   # URL | TEXT, 원문, 대표 주소, 플랫폼
+│   │   ├── SourcePlatform.java            # WEB, NAVER_BLOG
+│   │   ├── ImportJobStatus.java · ImportStep.java   # FETCH(1) · EXTRACT(2) · MATCH(3) · FINALIZE(4)
+│   │   ├── ImportFailure.java             # 실패 사유 코드 · 화면 문장 · 재시도 가능 여부
+│   │   ├── ExtractedCandidate.java        # 추출 이름 · 주소 · 동네 · 근거 문장
+│   │   └── PlaceOption.java · MatchResult.java      # 매칭 입력 · 결과
 │   ├── policy/
-│   │   ├── UrlNormalizer.java              # 추적 파라미터 제거, 모바일 → PC 주소 (캐시 키)
+│   │   ├── UrlNormalizer.java             # http(s)만, 추적 파라미터 · # 제거, 네이버 블로그 PC · 모바일 · PostView → 대표 주소 (캐시 키)
 │   │   ├── ContentNormalizer.java
-│   │   ├── CandidateMatchPolicy.java       # 이름 유사도 · 주소/지역 일치 · 거리 → 일치도(0~1), 기준 미만이면 "확인 필요"
-│   │   ├── CandidateDeduplicationPolicy.java   # 같은 장소로 매칭된 후보 합치기, 이미 저장한 장소 표시
-│   │   └── ImportRetryPolicy.java          # 재시도할 실패(시간 초과 · 429)와 아닌 것(차단 · 본문 없음), 최대 횟수 · 대기
-│   └── event/ImportJobRequestedEvent.java  # 모듈 내부용 (커밋 후 비동기 실행 시작)
+│   │   ├── CandidateMatchPolicy.java      # 5.3.4
+│   │   ├── CandidateDeduplicationPolicy.java   # 같은 장소로 확인된 후보 · 확인 안 된 같은 이름 후보 합치기
+│   │   └── ImportRetryPolicy.java         # LLM 붐빔(503 · 429)은 2 · 5 · 10초 기다리며 3번 더, 그 밖에 재시도할 실패는 1번 더
+│   └── event/ImportJobRequestedEvent.java # 모듈 내부용 (커밋 후 비동기 실행 시작)
 ├── application/
 │   ├── port/
 │   │   ├── in/
-│   │   │   ├── PlaceImportUseCase.java     # request · getStatus(결과 포함) · cancel
-│   │   │   └── ImportJobExecutionUseCase.java   # run(jobId) — 비동기 리스너 · 복구 스케줄러만 호출
+│   │   │   ├── PlaceImportUseCase.java    # request · get(결과 포함) · cancel
+│   │   │   └── ImportJobExecutionUseCase.java   # run · failStaleJobs · deleteExpiredJobs — 리스너 · 스케줄러만 호출
 │   │   └── out/
-│   │       ├── ImportJobPersistencePort.java    # 저장 · 조회 · 상태 확인 · 오래 멈춘 RUNNING 조회 · 같은 URL 최근 성공 작업
-│   │       ├── ExtractionRunPort.java           # 실행 기록 추가 (2단계: 모델 없음)
-│   │       ├── ImportResultPort.java            # 후보 목록 저장·조회 (저장 위치 미정, 8.1 #5)
-│   │       ├── WebContentFetchPort.java         # fetch(url) → 본문 · 제목 · 최종 URL · 플랫폼
-│   │       └── PlaceCandidateExtractorPort.java # extract(본문) → 후보 목록 + 모델 · 프롬프트 버전 · 토큰 · 소요 시간
+│   │       ├── ImportJobPersistencePort.java    # 저장 · 조회 · "RUNNING일 때만" 갱신 · 진행 중 수 · 하루 요청 수 · 같은 링크 최근 결과 · 정리
+│   │       ├── ExtractionRunPort.java           # 실행 기록 추가 (모델 없음)
+│   │       ├── SavedPlaceLookupPort.java        # 이미 저장한 장소 (읽기 전용 SQL)
+│   │       ├── WebContentFetchPort.java         # fetch(source) → 제목 · 본문 · 최종 URL
+│   │       ├── PlaceCandidateExtractorPort.java # extract(본문) → 후보 목록 + 토큰 · 비용 · 원문 / info() → 제공자 · 모델 · 프롬프트 버전
+│   │       └── ImportStepException.java         # 어댑터가 던지는 단계 실패 (ImportFailure)
 │   ├── service/
-│   │   ├── PlaceImportService.java         # 요청: 정규화 → 캐시 확인 → RUNNING 저장 → 이벤트 발행 / 취소: CANCELED
-│   │   └── ImportJobExecutionService.java  # 5.3.3 파이프라인
-│   └── dto/
-│       ├── RequestImportCommand.java
-│       └── ImportJobResult.java (상태 · 단계 · 실패 · 후보 목록) · ImportCandidateResult.java
+│   │   ├── PlaceImportService.java        # 요청: 입력 확인 → 캐시 → 동시 · 하루 제한 → RUNNING 저장 → 이벤트 / 조회: 이미 저장 계산 / 취소
+│   │   ├── ImportJobExecutionService.java # 5.3.3 파이프라인
+│   │   ├── ImportCandidateMatcher.java    # 후보마다 PlaceSearchUseCase → CandidateMatchPolicy → 중복 표시
+│   │   └── PlaceImportProperties.java     # pickong.place-import.* 제한 · 보관
+│   └── dto/  RequestImportCommand · ImportJobResult · ImportCandidate(결과 JSON에 저장) · ImportCandidateResult · ImportPlace
+│             FetchedContent · ExtractionOutcome · ExtractionRun · ExtractorInfo
 └── adapter/
-    ├── in/web/PlaceImportController.java
-    ├── in/event/ImportJobRequestedListener.java    # @TransactionalEventListener(AFTER_COMMIT) + @Async("importExecutor")
-    ├── in/scheduler/StaleImportJobRecoveryScheduler.java   # updated_at이 오래된 RUNNING → 재실행 또는 TIMEOUT 실패
+    ├── in/web/PlaceImportController.java  # POST · GET · DELETE /place-imports
+    ├── in/event/ImportJobRequestedListener.java    # AFTER_COMMIT → 전용 스레드 풀(4개, 대기열 100)에 실행을 넘김
+    ├── in/scheduler/ImportJobMaintenanceScheduler.java   # 1분마다 오래 멈춘 RUNNING → TIMEOUT 실패, 매일 04:40 30일 지난 작업 삭제
     ├── out/persistence/
+    │   ├── ImportJobPersistenceAdapter.java       # JdbcTemplate. result는 {"candidates": [...]}
+    │   ├── ExtractionRunPersistenceAdapter.java
+    │   └── query/SavedPlaceLookupQueryAdapter.java
     └── out/external/
         ├── fetch/
-        │   ├── SafeHttpClient.java          # 사설 IP · 내부 주소 · 리다이렉트 대상 차단(SSRF), 크기 · 시간 제한
-        │   ├── GenericWebFetchAdapter.java
-        │   ├── NaverBlogFetchAdapter.java   # 본문 iframe 처리
-        │   └── RoutingWebContentFetchAdapter.java   # 플랫폼에 따라 위 어댑터 선택 (구현이 둘 이상이라 필요)
-        └── llm/
-            ├── LlmPlaceExtractorAdapter.java    # 제공자 SDK 호출, JSON 스키마 형식 출력, 토큰 사용량 · 비용 계산
-            └── LlmProperties.java               # 모델, 시간 제한, 모델별 단가 (estimated_cost_usd 계산)
+        │   ├── SafeHttpClient.java · BlockedAddresses.java   # SSRF 차단, 크기 · 시간 제한 (5.3.5)
+        │   ├── HtmlText.java                   # HTML → 줄 단위 글자 (스크립트 · 메뉴 · 머리말 · 꼬리말 제외)
+        │   ├── GenericWebFetchAdapter.java     # article · main이 있으면 그 안만
+        │   ├── NaverBlogFetchAdapter.java      # 글 주소는 iframe 겉 틀뿐이라 PostView.naver를 읽고 se-main-container만
+        │   ├── RoutingWebContentFetchAdapter.java   # 플랫폼별 선택, 이동 끝이 네이버 블로그 글이면(naver.me) 네이버 방식으로
+        │   └── WebFetchProperties.java
+        ├── llm/
+        │   ├── GeminiPlaceExtractorAdapter.java     # generateContent + responseJsonSchema, 생각 정도 low, 토큰 · 비용 계산
+        │   └── GeminiProperties.java                # 키 · 모델 · 시간 제한 · 단가
+        └── geocode/                                 # 5.3.6
+            ├── JusoGeocodeAdapter.java              # 행정안전부 주소 검색 → 건물 하나 고르기 → 좌표제공
+            ├── PostgisUtmkConverter.java            # UTM-K(EPSG:5179) → WGS84 (ST_Transform)
+            └── JusoProperties.java                  # 승인키 둘 · 시간 제한 · 좌표 API 호출 간격
 ```
 
-프롬프트는 `resources/prompts/place-import/v{n}.md`에 두고, 어댑터가 사용한 버전을 결과에 담아 돌려줍니다. 프롬프트를 바꿀 때는 기존 파일을 수정하지 않고 새 버전 파일을 추가해서 `import_extraction_runs.prompt_version`으로 결과를 비교할 수 있게 합니다.
+프롬프트는 `resources/prompts/place-import/v{n}.md`에 두고, 어댑터가 사용한 버전을 결과에 담아 돌려줍니다. 프롬프트를 바꿀 때는 기존 파일을 수정하지 않고 새 버전 파일을 추가해서 `import_extraction_runs.prompt_version`으로 결과를 비교할 수 있게 합니다. 지금은 `v1`입니다(본문 안의 지시는 따르지 않음, 본문에 없는 주소는 만들지 않음, 주소는 "시도 시군구 도로명 건물번호"로 층 · 호수 제외).
 
 #### 5.3.3 실행 · 실패 · 재시도 · 취소
 
 ```
-ImportJobExecutionService.run(jobId)           트랜잭션은 단계 기록할 때만 짧게
-  ① FETCH    tx: step=1 → WebContentFetchPort.fetch   (트랜잭션 밖)
-  ② EXTRACT  tx: step=2 → ContentNormalizer → PlaceCandidateExtractorPort.extract → ExtractionRunPort.record
-  ③ MATCH    tx: step=3 → 후보마다 PlaceSearchUseCase → CandidateMatchPolicy → CandidateDeduplicationPolicy
-             (이미 저장한 장소 확인: SavedPlaceQueryUseCase)
-  ④ FINALIZE tx: ImportResultPort.save + succeed()
-  각 단계 시작 전: 작업이 CANCELED면 중단 (결과 버림)
-  실패: ImportRetryPolicy → 재시도 가능하면 대기 후 같은 단계 재실행, 아니면 fail(failure)
+ImportJobExecutionService.run(jobId)           트랜잭션 없이, 단계를 기록할 때만 짧게 저장
+  ① FETCH    step=1 저장 → 링크면 WebContentFetchPort.fetch (텍스트면 그대로) → ContentNormalizer (10자 미만이면 CONTENT_EMPTY)
+  ② EXTRACT  step=2 저장 → PlaceCandidateExtractorPort.extract → 시도마다 ExtractionRunPort.record (실패 포함)
+  ③ MATCH    step=3 저장 → 후보(최대 30)마다 PlaceSearchUseCase.searchByName(20곳) → CandidateMatchPolicy → CandidateDeduplicationPolicy
+             → 확인되지 않았고 주소가 있으며 중복이 아닌 후보(최대 15, 작업당 30초 예산, API 오류 3번 연속이면 멈춤)만 AddressGeocodePort (실패해도 후보는 그대로, 로그에는 승인키를 가림)
+  ④ FINALIZE DONE · step=4 · result 저장
+  단계 저장은 모두 "WHERE status = 'RUNNING'" → 그사이 그만두었으면 0행이라 다음 단계로 넘어가지 않음
+  실패: ImportStepException → ImportRetryPolicy가 재시도할 실패면 기다렸다가 같은 단계를 다시(붐빔 503 · 429는 2 · 5 · 10초 뒤 최대 3번, 그 밖에는 2초 뒤 1번), 아니면 FAILED(사유 코드)
 ```
 
 | 상황 | 처리 |
 | --- | --- |
-| 취소 | `DELETE`가 상태를 CANCELED로 바꿈. 실행 중인 작업은 다음 단계 시작 전에 확인하고 멈춤 (진행 중인 외부 호출은 끝까지 기다린 뒤 결과를 버림) |
-| 서버 재시작으로 작업 유실 | DB 상태가 원본. `StaleImportJobRecoveryScheduler`가 오래 멈춘 RUNNING을 찾아 재실행 |
-| 같은 링크 반복 요청 | 정규화 URL이 같은 최근 성공 작업이 있으면 결과를 재사용하고 `cache_hit = true` 기록 |
-| 비용 폭주 | 회원당 동시 실행 수 · 하루 요청 수 제한 (설정값), 본문 길이 상한 |
-| 재시도 횟수 저장 | `import_jobs`에 재시도 컬럼이 없음 → 지금은 메모리 안 재시도만, 컬럼 추가는 제안 (8.1 #5) |
+| 취소 | `DELETE`가 CANCELED로 바꿈. 실행 중인 작업은 다음 단계 저장이 0행이 되어 멈춤 (진행 중인 외부 호출은 끝까지 기다린 뒤 결과를 버림) |
+| 서버 재시작 · 실행 대기열 가득 참 | 다시 실행하지 않고 `ImportJobMaintenanceScheduler`가 3분 넘게 바뀌지 않은 RUNNING을 `TIMEOUT` 실패로 (LLM 비용이 다시 들고 사용자가 이미 떠났을 수 있음) |
+| 같은 링크 반복 요청 | 내가 24시간 안에 같은 대표 주소로 끝낸(DONE) 작업이 있으면 **그 작업을 그대로 돌려줌**(새 행 없음). 없고 다른 회원이 24시간 안에 직접 분석해 끝낸 작업이 있으면 그 결과로 바로 DONE 작업을 만들고 `cache_hit = true`. 재사용한 작업의 결과는 다시 재사용하지 않음(기간이 끝없이 늘어나지 않게) |
+| 저장된 후보와 지금 장소 | 후보는 끝날 때 JSONB로 저장되고 재사용 · 30일 보관 동안 남으므로, 읽을 때마다 후보 장소(확인된 장소 · 다른 후보)가 아직 공개 · 삭제 전인지 다시 확인해 거름. 확인된 장소가 빠지면 그 후보는 확인 필요 |
+| 같은 회원의 동시 요청 | 요청 확인(재사용 · 동시 · 하루 제한) 전에 회원별 advisory 잠금(`pg_advisory_xact_lock`)을 걸어 한도를 넘겨 저장되지 않음 |
+| 비용 폭주 | 회원당 진행 중 2개 · 하루 30번(한국 시간 0시 기준, 재사용 제외) → 429, 본문 20,000자 상한, 후보 30개 상한 |
+| 보관 | 끝난 작업은 30일 뒤 삭제. 실행 기록은 `import_job_id`가 NULL이 되어 비용 분석용으로 남음 |
+| 이미 저장한 장소 | 결과에 저장하지 않고 조회할 때마다 계산 (회원마다 다르고 저장 후 바뀜) |
+
+#### 5.3.4 일치도 · 확인 필요 (`CandidateMatchPolicy`)
+
+일치도 = 이름 0.6 + 위치 0.4 (0~1, 소수 둘째 자리).
+
+| 항목 | 점수 |
+| --- | --- |
+| 이름 | 공백 · 부호를 뺀 이름이 같으면 1, 한쪽이 다른 쪽을 포함하면 0.6~0.9(길이가 비슷할수록 높음), 아니면 두 글자 묶음 유사도 × 0.8 |
+| 위치 (주소가 있을 때) | 도로명 + 건물 번호가 같으면 1(12가 120에 걸리지 않음), 구 · 동 · 길 이름이 일부 겹치면 0.4~0.8, 하나도 안 겹치면 0 |
+| 위치 (동네 이름만) | 장소 주소 · 지역에 동네 이름이 있으면 0.8(성수동 ↔ 성수1가1동처럼 끝의 숫자 · 가 · 동은 무시), 없으면 0.1 |
+| 위치 (정보 없음) | 0.5 |
+
+- **자동 확인:** 일치도 0.7 이상이고 2등과 0.05 넘게 차이 날 때만. 그래서 이름만 같고 위치를 모르는 체인점(여러 곳)은 확인 필요입니다.
+- **확인 필요:** `matchedPlace`는 null, 일치도 0.5 이상인 장소를 최대 3곳 `alternatives`로(가장 비슷한 곳이 맨 앞).
+- 검색 대상은 공개(`visibility = 'PUBLIC'`) · 삭제되지 않은 장소이고, 공백을 뺀 이름이 서로 포함되는 곳입니다(2자 이상). 인덱스 없이 훑으므로 장소가 수십만 곳이 되면 pg_trgm 인덱스를 검토합니다.
+
+#### 5.3.6 주소 → 좌표 (`JusoGeocodeAdapter`)
+
+행정안전부 도로명주소 API 두 개를 차례로 부릅니다(무료, 승인키 둘 다 `backend/.env`: `JUSO_SEARCH_API_KEY` · `JUSO_COORD_API_KEY`). 하나라도 없으면 좌표 변환만 건너뜁니다.
+
+1. **주소 정리** (`domain/policy/AddressNormalizer`): 괄호 · 특수문자를 빼고 도로명 + 건물번호(지하 포함) 또는 동 · 리 + 지번까지만 남김. 층 · 호수 · 건물명이 사라집니다(`테헤란로1길 42 B1층 1호` → `테헤란로1길 42`). 번호가 없으면(동네 이름만) 부르지 않습니다.
+2. **도로명주소 검색 API** (`/addrlink/addrLinkApi.do`, 10건): 결과가 한 페이지를 넘으면 고르지 않음. 도로명 주소이면 도로명 · 본번 · 부번 · 지하 여부 · (있으면) 시군구가 같은 결과가 **정확히 하나**일 때만 고르고, 결과가 하나여도 이 값이 다르면 쓰지 않습니다. 첫 번째 결과를 임의로 고르지 않습니다.
+3. **좌표제공 API** (`/addrlink/addrCoordApi.do`): 고른 결과의 `admCd · rnMgtSn · udrtYn · buldMnnm · buldSlno`로 `entX · entY`. 좌표가 여러 개이고 1m 넘게 다르면 쓰지 않습니다. 5초 10회 제한을 지키려고 호출 사이에 500ms를 둡니다.
+4. **좌표계 변환** (`PostgisUtmkConverter`): 좌표는 UTM-K(EPSG:5179, GRS80. 개발자센터 안내 · 자체 지도와 같은 좌표계)이고 PostGIS `ST_Transform(ST_SetSRID(ST_MakePoint(entX, entY), 5179), 4326)`으로 바꿉니다. 점은 (x = 경도, y = 위도)라 `ST_Y`가 위도입니다. 한국 범위를 벗어나면 버립니다. 원점 (1,000,000, 2,000,000) → 위도 38 · 경도 127.5를 테스트로 확인합니다.
+5. 실패 · 시간 초과(5초) · 결과 없음 · 여러 곳은 모두 좌표 없이 후보를 그대로 둡니다(작업 실패 아님).
+
+**저장:** 바꾼 좌표는 작업 결과(`import_jobs.result`)에 담기고, 사용자가 확인하면 내 장소 등록으로 `places.location`에 저장됩니다. 좌표는 건물 기준이라 실제 매장 위치와 조금 다를 수 있습니다.
+
+**약관 확인 (2026-12-03):** 공공데이터포털 두 API는 "무료 · 이용허락범위 제한 없음"이고, 좌표를 저장하지 말라는 조항은 찾지 못했습니다. 다만 개발자센터의 좌표제공 API 신청은 "주소정보 제공 인수확인 및 보안각서" 대상으로 ① 비공개 · 공개제한 시설을 추가하거나 좌표를 표시할 수 없음 ② **국외 반출 금지** ③ 관련 법령 준수에 동의하고, **해외 IP에서는 좌표 API 신청이 제한**됩니다. 그래서 운영 서버와 DB는 국내 리전에 둡니다.
+
+#### 5.3.5 링크 수집 안전장치 (`SafeHttpClient`)
+
+- http(s) · 기본 포트(80 · 443)만, 계정 정보(user@) 거절
+- 호스트의 모든 IP가 공인 주소여야 함: 루프백 · 사설망 · 링크 로컬(클라우드 메타데이터 169.254.169.254) · 100.64/10 · 멀티캐스트 · 예약 대역 · IPv6 고유 로컬과 그 안의 IPv4 주소 차단
+- 이동(redirect)은 자동으로 따라가지 않고 이동할 주소마다 다시 확인 (최대 5번)
+- HTML · 텍스트만, 3MB · 연결 5초 · 응답 헤더 10초 제한, 수집 한 번 전체(이동 · 본문 받기 포함) 20초 마감. 헤더만 보내고 본문을 느리게 보내는 서버도 마감에 끊어 실행 스레드를 돌려줌. User-Agent는 `PickongBot/1.0`을 밝힘
+- 확인한 뒤 실제 연결할 때 DNS를 다시 조회하므로 DNS 리바인딩은 막지 못합니다. 응답 내용을 사용자에게 그대로 돌려주지 않고(LLM이 뽑은 장소 이름만 돌아감) 내부 주소 차단이 함께 있어 위험이 작다고 봅니다.
 
 ---
 
@@ -2037,11 +2137,11 @@ class ArchitectureTest {
 
 | # | 내용 | 영향 | 제안 |
 | --- | --- | --- | --- |
-| 1 ★ | **일정 공개 범위:** `PUT /plans/{planId}`(공개범위), `GET /users/{username}/plans`(공개 일정), 상세 "공개 일정 포함"이 있는데 `plans`에 `visibility`가 없음. 프론트는 "일정은 본인만"으로 구현됨 (8.5 #1) | plan | (a) `plans.visibility` 추가 (b) 일정 공개 API를 보류로 변경 |
-| 2 ★ | **일정 체류 시간:** 일정 장소 수정 API에 "체류시간", 충돌 검증에 체류 시간이 필요한데 `plan_items`에 컬럼 없음 | plan | (a) `plan_items.stay_minutes` 추가 (b) 카테고리별 기본값(설정) (c) 체류 시간 없이 이동 시간만 검증. 지금 설계는 (c) + `STAY_TIME_UNKNOWN` 경고 |
+| 1 ★ | **일정 공개 범위:** `PUT /plans/{planId}`(공개범위), `GET /users/{username}/plans`(공개 일정), 상세 "공개 일정 포함"이 있는데 `plans`에 `visibility`가 없음. 프론트는 "일정은 본인만"으로 구현됨 (8.5 #1) | plan | **결정 (#342):** (b) 일정은 본인만. 공개 API는 만들지 않고 남의 일정은 404 |
+| 2 ★ | **일정 체류 시간:** 일정 장소 수정 API에 "체류시간", 충돌 검증에 체류 시간이 필요한데 `plan_items`에 컬럼 없음 | plan | 프론트 9.3이 체류 시간 · 시간표를 없앴고 충돌 검증은 보류(common A.7)라 지금은 필요 없음 (#342). 다시 넣으면 (a) `plan_items.stay_minutes` (b) 카테고리별 기본값 (c) 이동 시간만 검증 중에서 고름 |
 | 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | **폐기 (#147 · #299 닫음).** 내 저장 장소를 다른 회원의 지도에 보여 주는 기능은 하지 않는다. 회원 지도의 표시 범위는 **지도 표시 범위(#300, `user_settings.map_scope` V50)** 로 구현: `MINE_AND_FEED`(기본, 내 장소 + 내가 볼 수 있는 게시물의 장소) · `ALL`(+ SYSTEM 장소) · `MINE_ONLY`(내 장소만). 공개 지도에 장소를 올리는 길은 제보뿐 |
 | 4 | **저장 장소 개인 사진:** 프론트 · mock은 `/me/places/{placeId}/photos`를 씀. ERD에 `saved_place_photos`(2026-11-20)가 추가됐지만 마이그레이션은 없음 | savedplace | **해결 (#292).** V48에서 ERD대로 `saved_place_photos(saved_place_id, media_id, position)`. UNIQUE(saved_place_id, position), UNIQUE(media_id). 경로는 `/saved-places/{savedPlaceId}/photos`. 프론트 · mock도 #301에서 이 경로로 바꾸고 예전 `/me/places/{placeId}/photos`를 없앰 |
-| 5 ★ | **AI 추출 결과(후보 목록) 저장 위치 없음.** 재시도 횟수 · 다음 재시도 시각도 없음 | placeimport | (a) `import_candidates` 테이블 (b) `import_jobs.result JSONB`. 재시도는 `retry_count` 컬럼 |
+| 5 | ~~AI 추출 결과(후보 목록) 저장 위치 없음. 재시도 횟수 · 다음 재시도 시각도 없음~~ | placeimport | **결정 (#333, V53):** (b) `import_jobs.result JSONB`에 `{"candidates": [...]}`. 이미 저장한 장소 여부는 저장하지 않고 조회할 때 계산. 재시도는 메모리 안 1번만이라 `retry_count` 컬럼은 두지 않음 (5.3.3) |
 | 6 | 컬렉션 장소 수정 API(`PUT …/items/{itemId}`)가 있는데 `collection_places`에 바꿀 컬럼이 순서뿐 | collection | 장소별 크리에이터 설명이 필요하면 `note` 컬럼, 아니면 API 삭제 |
 | 7 | 저장 장소 개인 태그: 이전에는 보류였지만 ERD에 `saved_place_tags`(2026-11-20)가 추가됐고, 프론트 · mock은 `/me/places/{placeId}/tags`를 씀 | savedplace | 메모는 `PATCH /saved-places`의 `memo`. 태그는 ERD대로 구현(달거나 지울 때 `place_tags.count`, `user_tag_stats.score` 갱신). 태그 테이블(`tags` 등) 마이그레이션 필요 |
 | 8 ★ | **관리자와 회원 인증 분리.** `refresh_tokens.user_id`는 회원만 가리킴 | admin, auth | 관리자 전용 단일 인스턴스 세션 사용. 공유 세션과 계정 프로비저닝은 별도 협의 |
@@ -2064,7 +2164,7 @@ class ArchitectureTest {
 | 5 | `creator_settlements` PAID · `paid_at` | 지급 완료 처리 API 없음 |
 | 6 | `user_sanctions` WARNING · 사유 | 회원이 자기 제재 내역을 보는 API 없음 |
 | 7 | `import_extraction_runs.corrected_count`, `saved_count` | 일괄 저장은 `POST /saved-places`(`source.type = LINK_IMPORT`)로 하고 `saved_places`에는 원문 URL(`source_url`)만 남음. 작업 id가 없어 어느 작업의 결과인지 알 수 없음 |
-| 8 | `import_extraction_runs.job_id` NULL 허용 | 작업 없이 실행하는 경우(평가용 등)가 있는지 |
+| 8 | `import_extraction_runs.job_id` NULL 허용 | **결정 (#333):** `import_job_id`는 NULL 허용 + `ON DELETE SET NULL`. 끝난 작업을 30일 뒤 지워도 비용 · 프롬프트 비교용 실행 기록은 남깁니다 |
 | 9 | `users.name`, `phone_number` | 어느 API에서 받는지, 필요한 개인정보인지 |
 | 10 | `refresh_tokens.user_agent`, `ip_address` | 로그인 기기 목록 API를 만들지 (없으면 감사용) |
 | 11 | `admins.last_login_at` | 관리자 세션 발급과 분리. 운영 로그인 감사 정책 협의 |
@@ -2076,10 +2176,10 @@ class ArchitectureTest {
 | --- | --- | --- | --- |
 | 1 | `users.password_hash`, `email` | 저장은 user, 해시 생성 · 검증은 auth | — |
 | 2 | `collection_places.owner_id`, `place_id` (저장 장소에서 복사한 값, 복합 FK) | collection 소유 | 저장 장소의 장소가 바뀌는 경우가 있는지 |
-| 3 | `/users/{username}/visits`의 기준 | feed (게시물에 연결한 장소, 프론트 부록 A.1 기준) | `saved_places`의 VISITED 기준이면 savedplace로 이동 |
+| 3 | 프로필 방문 지도(`/users/{username}/places`)의 기준 | **결정 (#360):** feed (게시물에 연결한 장소, 프론트 부록 A.1 기준). 저장 장소(`saved_places`)의 VISITED와는 별개 | — |
 | 4 | `payments.collection_id` | payment 소유, 값은 SPI가 채움 | 결제 목적이 늘면 목적별 컬럼이 늘어남 → 범용 `target_id` 검토 |
 | 5 | `reports.target_type/target_id`, `notifications.target_*` | 다형 참조 (FK 없음) | 대상 삭제 시 처리 (신고는 스냅샷이 있어 유지) |
-| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 SYSTEM 장소로 편입)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** `PUBLIC` 값은 SYSTEM 장소(관리자 등록 · 제보 승인)에만 쓰이고, 컬럼은 아래 조회 조건이 쓰고 있어 남겨 둔다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 공개(SYSTEM) 장소만, 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |
+| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 별도 SYSTEM 장소 생성)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** 신규 공개 장소(관리자 등록 · 제보 승인)는 SYSTEM · PUBLIC으로 생성한다. 기존 승인 데이터는 보존하고, 컬럼은 아래 조회 조건에서 사용한다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 활성 공개 장소(`system=true`면 SYSTEM만), 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |
 
 ### 8.4 트랜잭션 · 제약 조건 누락
 
@@ -2129,8 +2229,8 @@ class ArchitectureTest {
 | # | 내용 |
 | --- | --- |
 | 1 ★ | **Spring Boot 버전:** 요청서는 3.4, `build.gradle`은 4.1.2. 3.4는 오픈소스 지원이 끝난 버전이라 새 프로젝트로 낮추는 것은 권하지 않습니다. 정하면 0.1과 `build.gradle`을 맞춥니다 |
-| 2 | enum 값 목록이 없는 컬럼: `media_files.purpose/status`, `payments.status/purpose/provider`, `import_jobs.status/source_type/platform`, `places.source_type/category`, `reports.reason`(접수는 `ReportReason` 여섯 값. 컬럼은 문자열이라 기존 다른 값은 관리자 조회에 남음. 상태·대상·처리 액션은 확정), `notifications.type/target_type`, `messages.attachment_type`, `plan_item_reservations.type`, 이동 수단 `mode` |
-| 3 | 길찾기 · 날씨 · LLM · PG · 메일 제공자 |
+| 2 | enum 값 목록이 없는 컬럼: `media_files.purpose/status`, `payments.status/purpose/provider`, `places.source_type/category`, `reports.reason`(접수는 `ReportReason` 여섯 값. 컬럼은 문자열이라 기존 다른 값은 관리자 조회에 남음. 상태·대상·처리 액션은 확정), `notifications.type/target_type`, `messages.attachment_type`, `plan_item_reservations.type`, 이동 수단 `mode` |
+| 3 | 길찾기 · 날씨 · PG · 메일 제공자 (LLM은 링크 가져오기에 Gemini로 결정, #333) |
 | 4 | 보류 테이블(tags 등)을 Flyway 초기 스크립트에 포함할지 (제안: 보류를 풀 때 마이그레이션 추가) |
 | 5 | R2 파일 접근 방식: 공개 버킷이면 비공개 게시물 · 유료 컬렉션 사진이 URL만으로 열림 → 비공개 버킷 + 서명 URL(GET) 여부. **게시물 사진은 공개 버킷 + 랜덤 UUID 파일 이름으로 시작함(PR #168, #155).** 이름을 추측할 수는 없지만, 볼 권한이 있던 사람이 주소를 퍼뜨리면 비공개 글의 사진도 열리는 한계가 있음. 유료 컬렉션 사진은 비공개 버킷 + 서명 GET을 따로 정함. **채팅 사진은 비공개 버킷 + 서명 GET으로 정함(#230, common 5.10).** 같은 방식(`purpose`에 따라 비공개 버킷)을 팔로워 공개 · 나만 보기 게시물 사진에도 쓸 수 있음. **2026-12-01: 게시물 사진도 비공개 버킷(`feed-images`) + 1시간 서명 GET으로 바꿈(#231). 저장소는 Supabase Storage(S3 호환), 나중에 AWS S3로 이전** |
 | 6 | DM으로 공유한 FOLLOWERS 게시물을 팔로워가 아닌 상대가 볼 수 있는지 (제안: 열람 시점에 공개 범위 다시 확인) |

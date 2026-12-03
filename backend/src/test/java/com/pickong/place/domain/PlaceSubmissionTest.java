@@ -38,7 +38,7 @@ class PlaceSubmissionTest {
     void submitRejectsInvalidText() {
         assertError(() -> submit("  ", "설명", null), PlaceErrorCode.SUBMISSION_NAME_REQUIRED);
         assertError(
-                () -> PlaceSubmission.submit(1L, "책방", null, " ", null, null, LOCATION, NOW),
+                () -> PlaceSubmission.submit(1L, null, "책방", null, " ", null, null, LOCATION, NOW),
                 PlaceErrorCode.CATEGORY_REQUIRED);
         assertError(() -> submit("책방", "가".repeat(201), null), PlaceErrorCode.DESCRIPTION_TOO_LONG);
     }
@@ -47,7 +47,7 @@ class PlaceSubmissionTest {
     @DisplayName("좌표가 없으면 접수와 승인이 거절된다. 범위 밖 좌표는 GeoPoint가 받지 않는다")
     void locationRequired() {
         assertError(
-                () -> PlaceSubmission.submit(1L, "책방", null, "SHOP", null, null, null, NOW),
+                () -> PlaceSubmission.submit(1L, null, "책방", null, "SHOP", null, null, null, NOW),
                 PlaceErrorCode.SUBMISSION_NO_LOCATION);
         assertThatThrownBy(() -> new GeoPoint(91, 0)).isInstanceOf(IllegalArgumentException.class);
 
@@ -111,7 +111,7 @@ class PlaceSubmissionTest {
     }
 
     private static PlaceSubmission submit(String name, String description, String imageUrl) {
-        return PlaceSubmission.submit(1L, name, "서울 마포구", "SHOP", description, imageUrl, LOCATION, NOW);
+        return PlaceSubmission.submit(1L, null, name, "서울 마포구", "SHOP", description, imageUrl, LOCATION, NOW);
     }
 
     private static void assertError(ThrowingCallable executable, PlaceErrorCode code) {

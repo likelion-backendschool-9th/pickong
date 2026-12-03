@@ -3,6 +3,7 @@ package com.pickong.feed.adapter.out.persistence.query;
 import com.pickong.common.domain.BoundingBox;
 import com.pickong.feed.application.dto.FeedPlaceSummary;
 import com.pickong.feed.application.port.out.FeedPlaceQueryPort;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -36,6 +37,8 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
             WHERE f.deleted_at IS NULL
               AND f.hidden_at IS NULL
               AND f.visibility = 'PUBLIC'
+              -- 추천 탭과 같게 활동 중이 아닌 작성자(탈퇴 유예 · 탈퇴 · 정지 · 영구 정지)의 글은 뺌 (#103). users는 query/ 아래 읽기 전용 SQL이라 허용 (blueprint 6.1)
+              AND EXISTS (SELECT 1 FROM users u WHERE u.id = f.user_id AND u.status = 'ACTIVE')
               -- 추천 탭과 같게 내 글은 뺌. 비로그인(null)이면 PUBLIC 전체 (null은 타입을 알 수 없어 BIGINT로 지정)
               AND (CAST(:viewerId AS BIGINT) IS NULL OR f.user_id <> :viewerId)
               -- 추천 탭과 같게 차단 사이(양방향)인 회원의 글도 뺌. user_blocks는 social 모듈 테이블이지만 query/ 아래 읽기 전용 SQL이라 허용 (blueprint 6.1)
@@ -77,9 +80,11 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
                     WHERE (ub.blocker_id = :userId AND ub.blocked_id = f.user_id)
                        OR (ub.blocker_id = f.user_id AND ub.blocked_id = :userId))
               -- follows는 social 모듈 테이블이지만 query/ 아래 읽기 전용 SQL이라 JOIN 허용 (blueprint 6.1)
+              -- 활동 중이 아닌 작성자의 글은 뺌, 내 글은 내 상태와 관계없이 (#103)
               AND (f.user_id = :userId
                    OR (f.visibility IN ('PUBLIC', 'FOLLOWERS')
-                       AND f.user_id IN (SELECT fw.followee_id FROM follows fw WHERE fw.follower_id = :userId)))
+                       AND f.user_id IN (SELECT fw.followee_id FROM follows fw WHERE fw.follower_id = :userId)
+                       AND EXISTS (SELECT 1 FROM users u WHERE u.id = f.user_id AND u.status = 'ACTIVE')))
             ORDER BY f.created_at DESC, f.public_id DESC
             LIMIT 500
             """;
@@ -112,14 +117,46 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
               AND ST_X(p.location::geometry) BETWEEN :west AND :east
               AND ST_Y(p.location::geometry) BETWEEN :south AND :north
               AND (CAST(:category AS varchar) IS NULL OR p.category = :category)
+              -- 활동 중이 아닌 작성자의 글은 뺌, 내 글은 내 상태와 관계없이 (#103)
               AND (f.user_id = :viewerId
-                   OR (NOT EXISTS (
+                   OR (EXISTS (SELECT 1 FROM users u WHERE u.id = f.user_id AND u.status = 'ACTIVE')
+                       AND NOT EXISTS (
                           SELECT 1 FROM user_blocks ub
                           WHERE (ub.blocker_id = :viewerId AND ub.blocked_id = f.user_id)
                              OR (ub.blocker_id = f.user_id AND ub.blocked_id = :viewerId))
                        AND (f.visibility = 'PUBLIC'
                             OR (f.visibility = 'FOLLOWERS'
                                 AND EXISTS (SELECT 1 FROM follows fw WHERE fw.follower_id = :viewerId AND fw.followee_id = f.user_id)))))
+            ORDER BY f.created_at DESC, f.public_id DESC
+            LIMIT :limit
+            """;
+
+    /**
+     * 프로필 방문 지도 (#360). 공개 범위는 프로필 게시물 탭과 같게 서비스가 보는 사람과의 관계로 골라 넘깁니다
+     * (차단 사이면 서비스가 쿼리 없이 빈 목록).
+     */
+    private static final String OWNER_SQL = """
+            SELECT
+                p.id              AS place_id,
+                p.public_id::text AS place_public_id,
+                p.name            AS place_name,
+                p.address         AS place_address,
+                p.region          AS place_region,
+                ST_Y(p.location::geometry) AS lat,
+                ST_X(p.location::geometry) AS lng,
+                p.category        AS category,
+                p.source_type     AS source_type,
+                f.public_id::text AS feed_public_id
+            FROM feeds f
+            JOIN feed_places fp ON fp.feed_id = f.id
+            JOIN places p       ON p.id = fp.place_id
+            WHERE f.user_id = :ownerId
+              AND f.visibility IN (:visibilities)
+              AND f.deleted_at IS NULL
+              AND f.hidden_at IS NULL
+              AND p.deleted_at IS NULL
+              -- 게시물에 올린 장소는 게시물의 공개 범위를 따름 (#312). 장소의 visibility는 보지 않음
+              AND p.location IS NOT NULL
             ORDER BY f.created_at DESC, f.public_id DESC
             LIMIT :limit
             """;
@@ -147,6 +184,13 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
                 .addValue("east", box.east()).addValue("north", box.north())
                 .addValue("category", category).addValue("limit", limit);
         return jdbc.query(READABLE_IN_BOUNDS_SQL, params, rowMapper());
+    }
+
+    @Override
+    public List<FeedPlaceSummary> findOwnerFeedPlaces(long ownerId, Collection<String> visibilities, int limit) {
+        MapSqlParameterSource params = new MapSqlParameterSource("ownerId", ownerId)
+                .addValue("visibilities", visibilities).addValue("limit", limit);
+        return jdbc.query(OWNER_SQL, params, rowMapper());
     }
 
     private RowMapper<FeedPlaceSummary> rowMapper() {

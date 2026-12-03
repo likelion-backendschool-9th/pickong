@@ -11,6 +11,7 @@ public enum PlaceErrorCode implements ErrorCode {
     PLACE_NOT_MANAGEABLE(409, "이 장소는 관리자 지도에서 수정하거나 삭제할 수 없어요."),
     PLACE_IMAGE_ALREADY_LINKED(409, "이미 다른 장소에 연결된 사진이에요."),
     PLACE_SUBMISSION_NOT_FOUND(404, "제보를 찾을 수 없어요."),
+    PLACE_SUBMISSION_ALREADY_EXISTS(409, "이미 제보한 장소예요."),
     /** 대기 상태가 아닌 제보를 다시 승인하거나 반려함 */
     ALREADY_REVIEWED(409, "이미 처리한 제보예요."),
     SUBMISSION_NAME_REQUIRED(400, "장소 이름을 입력해 주세요."),

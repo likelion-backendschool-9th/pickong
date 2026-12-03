@@ -125,6 +125,39 @@ describe("http: Access Token 재발급", () => {
   });
 });
 
+describe("http: expectedStatus", () => {
+  it("기대 상태와 같으면 본문을 반환한다", async () => {
+    stubFetch({ "/api/v1/items": [() => json(201, { id: "1" })] });
+    await expect(http.post("/items", { name: "a" }, { expectedStatus: 201 })).resolves.toEqual({ id: "1" });
+  });
+
+  it("기대와 다른 성공 상태는 UNEXPECTED_STATUS와 일반 문구를 던진다", async () => {
+    stubFetch({ "/api/v1/items": [() => json(200, { id: "1" })] });
+    const error = await http.post("/items", {}, { expectedStatus: 201 }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      name: "ApiError", status: 200, code: "UNEXPECTED_STATUS",
+      message: "응답을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.",
+    });
+    expect((error as ApiError).message).not.toContain("접수");
+  });
+
+  it("기대 상태가 있어도 4xx·5xx는 서버 code와 message를 유지한다", async () => {
+    stubFetch({
+      "/api/v1/items": [
+        () => json(409, { code: "CONFLICT", message: "이미 있어요." }),
+        () => json(500, { code: "INTERNAL_ERROR", message: "서버 오류" }),
+      ],
+    });
+    await expect(http.post("/items", {}, { expectedStatus: 201 })).rejects.toMatchObject({
+      status: 409, code: "CONFLICT", message: "이미 있어요.",
+    });
+    await expect(http.post("/items", {}, { expectedStatus: 201 })).rejects.toMatchObject({
+      status: 500, code: "INTERNAL_ERROR", message: "서버 오류",
+    });
+  });
+});
+
 describe("http: CSRF 헤더", () => {
   it("쓰기 요청에는 XSRF-TOKEN 쿠키 값을 X-XSRF-TOKEN 헤더로 보내고, GET에는 보내지 않는다", async () => {
     stubCookies("pickong_theme=dark; XSRF-TOKEN=abc%3D123");

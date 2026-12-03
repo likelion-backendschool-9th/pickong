@@ -92,7 +92,10 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                AND p.public_id IN (:placePublicIds)
             """;
 
-    /** 담을 장소: 소유자의 저장 장소이고 삭제되지 않은 장소 (saved_places · places 읽기만) */
+    /**
+     * 담을 장소: 소유자의 저장 장소이고 삭제되지 않은 장소 (saved_places · places 읽기만, 6.1).
+     * 잠그지 않습니다. 저장 장소 잠금은 서비스가 savedplace in-port({@code lockMineForShare})로 따로 겁니다(#348).
+     */
     private static final String SELECT_SAVED_PLACES = """
             SELECT p.public_id, s.id AS saved_place_id, p.id AS place_id
               FROM saved_places s

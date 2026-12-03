@@ -1,0 +1,157 @@
+package com.pickong.plan.application.service;
+
+import com.pickong.common.error.BusinessException;
+import com.pickong.place.application.port.in.PlaceLinkUseCase;
+import com.pickong.plan.application.dto.CreatePlanCommand;
+import com.pickong.plan.application.dto.PlanItemInput;
+import com.pickong.plan.application.dto.PlanResult;
+import com.pickong.plan.application.dto.RecordVisitsCommand;
+import com.pickong.plan.application.dto.UpdatePlanCommand;
+import com.pickong.plan.application.dto.VisitInput;
+import com.pickong.plan.application.port.in.PlanCommandUseCase;
+import com.pickong.plan.application.port.out.PlanPersistencePort;
+import com.pickong.plan.application.port.out.PlanQueryPort;
+import com.pickong.plan.domain.PlanErrorCode;
+import com.pickong.plan.domain.model.Plan;
+import com.pickong.plan.domain.vo.PlanItemDraft;
+import com.pickong.plan.domain.vo.PlanStatus;
+import com.pickong.plan.domain.vo.VisitDraft;
+import com.pickong.savedplace.application.port.in.SavedPlaceCommandUseCase;
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 일정 만들기 · 고치기 · 삭제 · 방문 기록.
+ * <p>장소는 공개 장소이거나 내가 만든 장소만 넣을 수 있습니다 (plan → place, PlaceLinkUseCase).
+ * 방문 기록에서 처음 다녀온 곳이 된 장소는 내 지도에 저장된 경우 '방문 완료'로 바꿉니다 (plan → savedplace).
+ * 일정에서 빼도 내 지도의 방문 표시는 되돌리지 않습니다 (내 지도에서 직접 취소).
+ */
+@Service
+@Transactional
+public class PlanCommandService implements PlanCommandUseCase {
+
+    private final PlanPersistencePort planPersistencePort;
+    private final PlanQueryPort planQueryPort;
+    private final PlaceLinkUseCase placeLinkUseCase;
+    private final SavedPlaceCommandUseCase savedPlaceCommandUseCase;
+    private final Clock clock;
+
+    public PlanCommandService(PlanPersistencePort planPersistencePort, PlanQueryPort planQueryPort,
+            PlaceLinkUseCase placeLinkUseCase, SavedPlaceCommandUseCase savedPlaceCommandUseCase, Clock clock) {
+        this.planPersistencePort = planPersistencePort;
+        this.planQueryPort = planQueryPort;
+        this.placeLinkUseCase = placeLinkUseCase;
+        this.savedPlaceCommandUseCase = savedPlaceCommandUseCase;
+        this.clock = clock;
+    }
+
+    @Override
+    public PlanResult create(CreatePlanCommand command) {
+        List<PlanItemDraft> drafts = drafts(command.userId(), command.items() == null ? List.of() : command.items());
+        Plan plan = planPersistencePort.create(Plan.create(command.userId(), command.title(), PlanInputs.date(command.date()),
+                command.region(), command.memo(), drafts, now()));
+        return reload(command.userId(), plan.getPublicId());
+    }
+
+    @Override
+    public PlanResult update(UpdatePlanCommand command) {
+        // 1. 입력 형식부터 확인 (일정을 잠그기 전에)
+        PlanStatus status = command.status() == null ? null : PlanInputs.status(command.status());
+        List<PlanItemDraft> drafts = command.items() == null ? null : drafts(command.userId(), command.items());
+
+        // 2. 잠그고 읽기 → 내 것인지 → 바꾸기. 장소를 먼저 바꿔야 '계획 완료'의 빈 일정 확인이 새 목록 기준입니다.
+        Plan plan = loadMineForUpdate(command.userId(), command.planId());
+        OffsetDateTime now = now();
+        if (command.title() != null) {
+            plan.rename(command.title(), now);
+        }
+        if (drafts != null) {
+            plan.replaceItems(drafts, now);
+        }
+        if (status != null) {
+            plan.changeStatus(status, now);
+        }
+        planPersistencePort.update(plan);
+        return reload(command.userId(), plan.getPublicId());
+    }
+
+    @Override
+    public void delete(long userId, String planId) {
+        Plan plan = loadMineForUpdate(userId, planId);
+        planPersistencePort.delete(plan.getId());
+    }
+
+    @Override
+    public PlanResult recordVisits(RecordVisitsCommand command) {
+        List<VisitInput> items = command.items();
+        if (items.size() > Plan.MAX_ITEMS) {
+            throw new BusinessException(PlanErrorCode.TOO_MANY_PLAN_ITEMS);
+        }
+        List<UUID> placeIds = items.stream().map(item -> PlanInputs.placeId(item.placeId())).toList();
+        List<Long> itemIds = items.stream().map(item -> PlanInputs.visitItemId(item.id())).toList();
+        Map<UUID, Long> internal = resolve(command.userId(), placeIds);
+        List<VisitDraft> drafts = IntStream.range(0, items.size())
+                .mapToObj(i -> new VisitDraft(itemIds.get(i), internal.get(placeIds.get(i)), items.get(i).visited()))
+                .toList();
+
+        Plan plan = loadMineForUpdate(command.userId(), command.planId());
+        List<Long> newlyVisited = plan.recordVisits(drafts, now());
+        planPersistencePort.update(plan);
+        savedPlaceCommandUseCase.markVisited(command.userId(), newlyVisited);
+        return reload(command.userId(), plan.getPublicId());
+    }
+
+    @Override
+    public void deleteAllOf(long userId) {
+        planPersistencePort.deleteAllOf(userId);
+    }
+
+    /**
+     * 남의 일정은 있다는 사실도 드러내지 않고 404입니다 (일정은 본인만 볼 수 있음).
+     * 화면에 보이지 않게 된 항목은 여기서 빼서 고치는 규칙이 화면과 같은 목록을 기준으로 하고, 저장할 때 함께 지워집니다.
+     */
+    private Plan loadMineForUpdate(long userId, String planId) {
+        Plan plan = planPersistencePort.findForUpdate(PlanInputs.planId(planId))
+                .orElseThrow(() -> new BusinessException(PlanErrorCode.PLAN_NOT_FOUND));
+        if (!plan.isOwnedBy(userId)) {
+            throw new BusinessException(PlanErrorCode.PLAN_NOT_FOUND);
+        }
+        plan.dropItems(planQueryPort.findHiddenItemIds(plan.getId(), userId));
+        return plan;
+    }
+
+    private List<PlanItemDraft> drafts(long userId, List<PlanItemInput> items) {
+        if (items.size() > Plan.MAX_ITEMS) {
+            throw new BusinessException(PlanErrorCode.TOO_MANY_PLAN_ITEMS);
+        }
+        List<UUID> placeIds = items.stream().map(item -> PlanInputs.placeId(item.placeId())).toList();
+        Map<UUID, Long> internal = resolve(userId, placeIds);
+        return IntStream.range(0, items.size())
+                .mapToObj(i -> new PlanItemDraft(PlanInputs.existingItemId(items.get(i).id()),
+                        internal.get(placeIds.get(i)), PlanInputs.fixedTime(items.get(i).fixedTime())))
+                .toList();
+    }
+
+    /** 하나라도 넣을 수 없는 장소면 전부 404 PLACE_NOT_FOUND (place 모듈) */
+    private Map<UUID, Long> resolve(long userId, List<UUID> placeIds) {
+        Set<UUID> distinct = new LinkedHashSet<>(placeIds);
+        return distinct.isEmpty() ? Map.of() : placeLinkUseCase.resolveLinkable(userId, distinct);
+    }
+
+    private PlanResult reload(long userId, UUID publicId) {
+        return planQueryPort.findByUserIdAndPublicId(userId, publicId)
+                .orElseThrow(() -> new IllegalStateException("방금 저장한 일정을 읽지 못했습니다: " + publicId));
+    }
+
+    private OffsetDateTime now() {
+        return OffsetDateTime.now(clock);
+    }
+}

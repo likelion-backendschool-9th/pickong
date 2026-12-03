@@ -6,7 +6,6 @@ import com.pickong.common.security.LoginUser;
 import com.pickong.common.web.CurrentUserArgumentResolver;
 import com.pickong.social.application.port.in.RelationCommandUseCase;
 import com.pickong.social.domain.SocialErrorCode;
-import com.pickong.user.domain.UserErrorCode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,7 +78,7 @@ class SocialControllerTest {
 
     @Test
     void follow_존재하지않는사용자_404반환() throws Exception {
-        willThrow(new BusinessException(UserErrorCode.USER_NOT_FOUND))
+        willThrow(new BusinessException(SocialErrorCode.USER_NOT_FOUND))
                 .given(relationCommandUseCase).follow(LOGIN_USER_ID, "nobody");
 
         mockMvc.perform(post("/users/nobody/follow"))

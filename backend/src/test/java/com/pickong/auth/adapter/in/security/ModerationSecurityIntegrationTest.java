@@ -136,8 +136,8 @@ class ModerationSecurityIntegrationTest {
         mvc.perform(api(get("/api/v1/me")).cookie(access)).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         mvc.perform(api(post("/api/v1/feeds")).cookie(access).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
-        // 비회원 공개 조회는 허용하지만, 숨김 콘텐츠 작성자 권한은 더 이상 얻지 못합니다.
-        mvc.perform(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, publicFeed))).cookie(access)).andExpect(status().isOk());
+        // 정지 · 영구 정지 회원의 게시물은 공개 글이어도 남에게 숨김 (#103). 옛 토큰은 비회원으로 처리돼 작성자 권한도 없음
+        mvc.perform(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, publicFeed))).cookie(access)).andExpect(status().isNotFound());
         mvc.perform(api(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, hiddenFeed))).cookie(access)).andExpect(status().isNotFound());
         assertThat(login.loginWithSocial(social)).isInstanceOf(SocialLoginResult.Unavailable.class);
         assertCode(() -> tokens.issue(userId), "ACCOUNT_UNAVAILABLE");

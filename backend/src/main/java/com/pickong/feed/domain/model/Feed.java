@@ -45,6 +45,12 @@ public class Feed {
     private List<FeedNote> notes = new ArrayList<>();
     @Builder.Default
     private List<FeedPlace> places = new ArrayList<>();
+    /**
+     * 작성자가 활동 중(ACTIVE)인지 (#103). 저장하지 않는 값이고 조회할 때 작성자 상태로 채움.
+     * 탈퇴 유예 · 탈퇴 · 정지 · 영구 정지면 false → 남에게 숨김 (작성자 본인과 관리자는 봄)
+     */
+    @Builder.Default
+    private boolean authorActive = true;
 
     /** 사진 · 텍스트 수 상한 (따로 셈, #308) */
     public static final int MAX_PHOTOS = 10;
@@ -75,7 +81,8 @@ public class Feed {
 
     /**
      * 이 게시물을 볼 수 있는지 판정함. 볼 수 없으면 모두 같은 404라서 게시물이 있는지 알 수 없음
-     * 1. 삭제됨 → 404 → 2. 관리자는 통과 → 3. 숨김 글은 작성자만 → 4. 공개 범위(Visibility.allows)
+     * 1. 삭제됨 → 404 → 2. 관리자는 통과 → 3. 숨김 글은 작성자만 → 4. 활동 중이 아닌 작성자(#103)의 글은 작성자만
+     * → 5. 공개 범위(Visibility.allows)
      * relation이 null이면 가장 낮은 권한인 ANONYMOUS로 판정함
      */
     public void ensureReadable(ViewerRelation relation, boolean admin) {
@@ -87,6 +94,10 @@ public class Feed {
         }
         ViewerRelation viewer = relation == null ? ViewerRelation.ANONYMOUS : relation;
         if (hiddenAt != null && viewer != ViewerRelation.OWNER) {
+            throw new BusinessException(FeedErrorCode.FEED_NOT_FOUND);
+        }
+        // 탈퇴 유예 · 탈퇴 · 정지 · 영구 정지 회원의 글은 남에게 없는 글처럼 404 (#103, 작성자 본인은 봄)
+        if (!authorActive && viewer != ViewerRelation.OWNER) {
             throw new BusinessException(FeedErrorCode.FEED_NOT_FOUND);
         }
         if (visibility == null || !visibility.allows(viewer)) {
@@ -130,6 +141,11 @@ public class Feed {
 
     private static boolean reasonSpace(int codePoint) {
         return Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) || codePoint == 0x85;
+    }
+
+    /** 조회할 때 작성자가 활동 중이 아님을 표시 (#103, JpaFeedAdapter가 작성자 상태로 채움) */
+    public void markAuthorInactive() {
+        this.authorActive = false;
     }
 
     public List<FeedPhoto> getPhotos() {

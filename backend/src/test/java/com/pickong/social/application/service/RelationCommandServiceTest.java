@@ -8,7 +8,6 @@ import com.pickong.social.application.port.out.RelationRepository;
 import com.pickong.social.domain.SocialErrorCode;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.out.UserPersistencePort;
-import com.pickong.user.domain.UserErrorCode;
 import com.pickong.user.domain.model.User;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -62,7 +61,7 @@ class RelationCommandServiceTest {
 
         assertThatThrownBy(() -> relationCommandService.follow(1L, "nobody"))
                 .isInstanceOf(BusinessException.class)
-                .hasMessage(UserErrorCode.USER_NOT_FOUND.getMessage());
+                .hasMessage(SocialErrorCode.USER_NOT_FOUND.getMessage());
     }
 
     @Test
@@ -104,7 +103,7 @@ class RelationCommandServiceTest {
 
         assertThatThrownBy(() -> relationCommandService.unfollow(1L, "nobody"))
                 .isInstanceOf(BusinessException.class)
-                .hasMessage(UserErrorCode.USER_NOT_FOUND.getMessage());
+                .hasMessage(SocialErrorCode.USER_NOT_FOUND.getMessage());
     }
 
     @Test
