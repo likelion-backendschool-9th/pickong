@@ -974,6 +974,8 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 개발 중 푸시가 안 오면 먼저 `chrome://gcm-internals`의 Connection State를 봅니다. `CONNECTED`가 아니면 FCM이 접수해도 브라우저에 오지 않으며, Chrome을 완전히 다시 시작하면 풀립니다(2026-12-03 확인).
 - **로그아웃**(설정 메뉴 · 약관 재동의 화면)은 먼저 이 기기를 등록 해제하고 기억한 id를 지웁니다. 실패해도 로그아웃은 계속합니다.
 - 디바이스 관리 화면은 **푸시를 받는 기기 목록**입니다(로그인 세션 목록이 아님). 기기별 켬/끔과 '목록에서 빼기'만 있고, 다른 기기 로그아웃은 세션 관리 기능으로 따로 만듭니다.
+  - **이 기기를 목록에서 빼면** 등록 id를 지우고 `localStorage`에 뺀 표시(`pickong.pushOptedOut`)를 남겨, 알림 권한이 남아 있어도 `PushDeviceSync` · 카드가 자동으로 다시 등록하지 않습니다. '이 기기' 카드에서 다시 켜면 표시를 지웁니다. 로그아웃은 등록만 해제하고 표시는 남기지 않습니다(다음에 로그인한 계정은 자동 등록).
+  - **다른 기기를 빼면** 서버에 해제 상태가 없어, 그 기기에서 권한을 허용한 채 앱을 다시 열면 다시 등록됩니다. 확인 시트가 이를 안내하고, 계속 받지 않으려면 스위치(기기별 끔)를 쓰라고 합니다.
 - 앱 아이콘(192 · 512px PNG)은 아직 없어 매니페스트는 파비콘만 씁니다. 디자인이 정해지면 `public/icons`에 넣고 `manifest.ts`에 추가합니다.
 - mock(`mocks/handlers/account.ts`)도 5.21과 같은 계약이고(`devices.test.ts`), `BACKEND_URL`을 정하면 `/me/devices`는 `BACKEND_PATHS`로 백엔드에 갑니다. 실제로 푸시를 받으려면 백엔드에 `FIREBASE_CREDENTIALS`가 있어야 합니다.
 

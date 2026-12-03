@@ -23,7 +23,7 @@ export interface NotificationSettings {
   items: Record<NotificationItem, boolean>;
 }
 
-/** 푸시를 받는 기기 (common 5.20). '이 기기'인지는 서버가 모르므로 화면이 thisDeviceId()와 비교합니다 */
+/** 푸시를 받는 기기 (common 5.21). '이 기기'인지는 서버가 모르므로 화면이 thisDeviceId()와 비교합니다 */
 export interface Device {
   id: string;
   name: string;

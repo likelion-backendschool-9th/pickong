@@ -28,3 +28,26 @@ export function forgetThisDevice() {
     /* 없으면 그대로 */
   }
 }
+
+/**
+ * 사용자가 기기 목록에서 이 브라우저를 뺐다는 표시. 알림 권한은 브라우저에 남아 있으므로,
+ * 이 표시가 있으면 앱을 열 때 자동으로 다시 등록하지 않습니다. '이 기기' 카드에서 다시 켜면 지웁니다.
+ */
+const OPT_OUT_KEY = "pickong.pushOptedOut";
+
+export function isPushOptedOut(): boolean {
+  try {
+    return localStorage.getItem(OPT_OUT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setPushOptedOut(optedOut: boolean) {
+  try {
+    if (optedOut) localStorage.setItem(OPT_OUT_KEY, "1");
+    else localStorage.removeItem(OPT_OUT_KEY);
+  } catch {
+    /* 저장소를 쓸 수 없으면 기억하지 못함 */
+  }
+}

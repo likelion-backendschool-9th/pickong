@@ -2,7 +2,7 @@
 
 import { Globe, Smartphone, Tablet } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
-import { forgetThisDevice, thisDeviceId } from "@/features/push-device";
+import { optOutThisDevice, thisDeviceId } from "@/features/push-device";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatRelative } from "@/shared/lib/date";
@@ -22,7 +22,7 @@ const PLATFORM: Record<Device["platform"], { label: string; icon: typeof Smartph
 
 const noop = () => () => {};
 
-/** 푸시를 받는 기기 목록: 기기별 푸시 켬/끔, 목록에서 빼기(등록 해제) (common 5.20) */
+/** 푸시를 받는 기기 목록: 기기별 푸시 켬/끔, 목록에서 빼기(등록 해제) (common 5.21) */
 export function DevicesScreen() {
   const { data, isPending, isError, error, refetch } = useDevices();
   const update = useUpdateDevice();
@@ -82,7 +82,16 @@ export function DevicesScreen() {
         {target && (
           <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">
             <p className="text-[14px] text-ink-sub">
-              <b className="text-ink">{target.name}</b>로는 더 이상 푸시 알림을 보내지 않아요. 그 기기에서 다시 알림을 켜면 다시 받을 수 있어요.
+              {target.id === currentId ? (
+                <>
+                  <b className="text-ink">이 기기</b>로는 더 이상 푸시 알림을 보내지 않아요. 알림 설정의 ‘이 기기’ 카드에서 다시 켜면 받을 수 있어요.
+                </>
+              ) : (
+                <>
+                  <b className="text-ink">{target.name}</b>로는 지금부터 푸시 알림을 보내지 않아요. 다만 그 기기에서 알림을 허용한 채 Pickong을 다시 열면
+                  다시 등록돼요. 계속 받지 않으려면 빼는 대신 스위치를 꺼 주세요.
+                </>
+              )}
             </p>
             {remove.isError && <Notice tone="danger" className="mt-3">{errorMessage(remove.error)}</Notice>}
             <div className="mt-5 grid grid-cols-2 gap-2">
@@ -96,8 +105,8 @@ export function DevicesScreen() {
                 onClick={() =>
                   remove.mutate(target.id, {
                     onSuccess: () => {
-                      // 이 브라우저를 뺐으면 기억한 등록 id도 지움 (다시 켜면 새로 등록)
-                      if (target.id === currentId) forgetThisDevice();
+                      // 이 브라우저를 뺐으면 기억한 등록 id를 지우고, 앱을 열 때 자동으로 다시 등록하지 않게 함 ('이 기기' 카드에서 다시 켜면 새로 등록)
+                      if (target.id === currentId) optOutThisDevice();
                       toast({ message: `${target.name}을 목록에서 뺐어요` });
                       setTarget(null);
                     },
