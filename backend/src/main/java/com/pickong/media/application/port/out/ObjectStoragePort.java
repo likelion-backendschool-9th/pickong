@@ -30,7 +30,13 @@ public interface ObjectStoragePort {
     /** 저장소에 key 파일이 있으면 크기와 종류를 돌려줌, 없으면 빈 값 */
     Optional<StoredObject> findObject(MediaPurpose purpose, String key);
 
-    /** Reads a bounded byte range of the object version identified by its HEAD ETag. */
+    /** 한 번에 읽을 수 있는 최대 바이트 수 (JPEG 앞부분에서 가로, 세로를 찾을 때 64KB까지, #182) */
+    int MAX_RANGE_BYTES = 64 * 1024;
+
+    /**
+     * Reads a bounded byte range of the object version identified by its HEAD ETag.
+     * length는 1 이상 {@link #MAX_RANGE_BYTES} 이하. 파일이 없으면 빈 값, HEAD 뒤에 바뀌었으면(ETag 불일치) 저장소 오류(런타임 예외)입니다.
+     */
     Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length);
 
     /** 저장소에서 key 파일을 지움, 이미 없어도 오류를 내지 않음. 네트워크나 권한 오류면 런타임 예외를 냄 */

@@ -31,6 +31,11 @@ class OrphanSavedPlacePhotoDeleterTest {
         public boolean isAttachedToSavedPlace(long mediaId) {
             return attached.contains(mediaId);
         }
+
+        @Override
+        public boolean isCollectionCover(long mediaId) {
+            return false;
+        }
     };
     private final OrphanSavedPlacePhotoDeleter deleter = new OrphanSavedPlacePhotoDeleter(persistence, usage, storage);
 
