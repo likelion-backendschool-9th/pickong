@@ -12,10 +12,12 @@ import com.pickong.placeimport.domain.policy.CandidateMatchPolicy;
 import com.pickong.placeimport.domain.vo.ExtractedCandidate;
 import com.pickong.placeimport.domain.vo.MatchResult;
 import com.pickong.placeimport.domain.vo.PlaceOption;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,12 +37,26 @@ class ImportCandidateMatcher {
     /** 작업 하나에서 좌표로 바꿀 최대 후보 수 (좌표 API 호출 한도를 지키고 작업이 너무 길어지지 않게) */
     static final int MAX_GEOCODES = 15;
 
+    /** 작업 하나의 좌표 변환 전체 시간 예산. 넘으면 남은 후보는 좌표 없이 둡니다(작업이 오래 멈춘 작업 정리 시간에 걸리지 않게). */
+    static final Duration GEOCODE_BUDGET = Duration.ofSeconds(30);
+
+    /** 좌표 변환이 이만큼 연속으로 실패(API 오류 · 시간 초과)하면 API가 안 되는 것으로 보고 남은 후보는 건너뜁니다. */
+    static final int MAX_CONSECUTIVE_FAILURES = 3;
+
     private final PlaceSearchUseCase places;
     private final AddressGeocodePort geocoder;
+    private final Duration geocodeBudget;
+    private final LongSupplier nanoTime;
 
     ImportCandidateMatcher(PlaceSearchUseCase places, AddressGeocodePort geocoder) {
+        this(places, geocoder, GEOCODE_BUDGET, System::nanoTime);
+    }
+
+    ImportCandidateMatcher(PlaceSearchUseCase places, AddressGeocodePort geocoder, Duration geocodeBudget, LongSupplier nanoTime) {
         this.places = places;
         this.geocoder = geocoder;
+        this.geocodeBudget = geocodeBudget;
+        this.nanoTime = nanoTime;
     }
 
     List<ImportCandidate> match(List<ExtractedCandidate> extracted) {
@@ -63,13 +79,20 @@ class ImportCandidateMatcher {
 
         List<ImportCandidate> result = new ArrayList<>(matched.size());
         int geocoded = 0;
+        int consecutiveFailures = 0;
+        long deadline = nanoTime.getAsLong() + geocodeBudget.toNanos();
         for (int i = 0; i < matched.size(); i++) {
             Matched m = matched.get(i);
             MatchResult r = m.result();
             GeocodedLocation location = null;
-            if (r.needsReview() && duplicates.get(i) == null && m.candidate().address() != null && geocoded < MAX_GEOCODES) {
+            boolean wanted = r.needsReview() && duplicates.get(i) == null && m.candidate().address() != null;
+            boolean canCall = geocoded < MAX_GEOCODES && consecutiveFailures < MAX_CONSECUTIVE_FAILURES
+                    && nanoTime.getAsLong() < deadline;
+            if (wanted && canCall) {
                 geocoded++;
-                location = geocode(m.candidate().address());
+                Geocoded g = geocode(m.candidate().address());
+                location = g.location();
+                consecutiveFailures = g.failed() ? consecutiveFailures + 1 : 0;
             }
             result.add(new ImportCandidate(
                     m.tempId(),
@@ -86,18 +109,26 @@ class ImportCandidateMatcher {
         return result;
     }
 
-    private GeocodedLocation geocode(String address) {
+    /** failed: API가 안 됨(예외 · UNAVAILABLE). 못 찾음 · 여러 곳은 실패로 세지 않습니다. */
+    private Geocoded geocode(String address) {
         GeocodeResult result;
         try {
             result = geocoder.geocode(address);
         } catch (RuntimeException e) {
             // 좌표는 덤이라 실패해도 후보는 그대로 두고 사용자가 지도에서 직접 지정합니다.
-            log.warn("주소 좌표 변환 실패", e);
-            return null;
+            // 예외 메시지에 외부 API 요청 주소(키 포함)가 들어갈 수 있어 종류만 남깁니다.
+            log.warn("주소 좌표 변환 실패: {}", e.getClass().getSimpleName());
+            return new Geocoded(null, true);
         }
-        return result != null && result.status() == GeocodeResult.Status.FOUND
-                ? new GeocodedLocation(result.point().latitude(), result.point().longitude(), result.roadAddress())
-                : null;
+        if (result == null || result.status() == GeocodeResult.Status.UNAVAILABLE) {
+            return new Geocoded(null, true);
+        }
+        return result.status() == GeocodeResult.Status.FOUND
+                ? new Geocoded(new GeocodedLocation(result.point().latitude(), result.point().longitude(), result.roadAddress()), false)
+                : new Geocoded(null, false);
+    }
+
+    private record Geocoded(GeocodedLocation location, boolean failed) {
     }
 
     private record Matched(String tempId, ExtractedCandidate candidate, MatchResult result, Map<String, ImportPlace> places) {

@@ -1677,7 +1677,7 @@ ImportJobExecutionService.run(jobId)           트랜잭션 없이, 단계를 �
   ① FETCH    step=1 저장 → 링크면 WebContentFetchPort.fetch (텍스트면 그대로) → ContentNormalizer (10자 미만이면 CONTENT_EMPTY)
   ② EXTRACT  step=2 저장 → PlaceCandidateExtractorPort.extract → 시도마다 ExtractionRunPort.record (실패 포함)
   ③ MATCH    step=3 저장 → 후보(최대 30)마다 PlaceSearchUseCase.searchByName(20곳) → CandidateMatchPolicy → CandidateDeduplicationPolicy
-             → 확인되지 않았고 주소가 있으며 중복이 아닌 후보(최대 15)만 AddressGeocodePort (실패해도 후보는 그대로)
+             → 확인되지 않았고 주소가 있으며 중복이 아닌 후보(최대 15, 작업당 30초 예산, API 오류 3번 연속이면 멈춤)만 AddressGeocodePort (실패해도 후보는 그대로, 로그에는 승인키를 가림)
   ④ FINALIZE DONE · step=4 · result 저장
   단계 저장은 모두 "WHERE status = 'RUNNING'" → 그사이 그만두었으면 0행이라 다음 단계로 넘어가지 않음
   실패: ImportStepException → ImportRetryPolicy가 재시도할 실패면 기다렸다가 같은 단계를 다시(붐빔 503 · 429는 2 · 5 · 10초 뒤 최대 3번, 그 밖에는 2초 뒤 1번), 아니면 FAILED(사유 코드)
