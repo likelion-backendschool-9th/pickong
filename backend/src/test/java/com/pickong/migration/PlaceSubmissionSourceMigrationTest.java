@@ -14,7 +14,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V49부터 V52(dev)를 거쳐 V54으로 업그레이드하면서 기존 데이터를 보존합니다. */
+/** V49부터 V52(dev)를 거쳐 V53으로 업그레이드하면서 기존 데이터를 보존합니다. */
 @Testcontainers
 class PlaceSubmissionSourceMigrationTest {
 
@@ -57,9 +57,9 @@ class PlaceSubmissionSourceMigrationTest {
                 VALUES (?, ?, 'VISITED', '이전 메모', 'CUSTOM') RETURNING id
                 """, Long.class, userId, privatePlaceId);
 
-        Flyway withSourceTracking = Flyway.configure().dataSource(dataSource).target("54").load();
+        Flyway withSourceTracking = Flyway.configure().dataSource(dataSource).target("53").load();
         withSourceTracking.migrate();
-        assertThat(withSourceTracking.info().current().getVersion().getVersion()).isEqualTo("54");
+        assertThat(withSourceTracking.info().current().getVersion().getVersion()).isEqualTo("53");
         withSourceTracking.validate();
         assertThat(jdbc.queryForMap("SELECT user_id, status, intro FROM creator_applications WHERE id = ?", creatorApplicationId))
                 .containsEntry("user_id", userId).containsEntry("status", "PENDING").containsEntry("intro", "소개");

@@ -445,7 +445,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 부분 유니크 인덱스 `ux_place_submissions_active_source`는 원본 UUID가 있고 상태가 `PENDING` 또는 `APPROVED`인 행에 적용합니다. `ON CONFLICT ... DO NOTHING RETURNING id`가 결과를 반환하지 않으면 409 `PLACE_SUBMISSION_ALREADY_EXISTS`입니다. 동시 접수도 동일하게 처리하며, `REJECTED` 이력만 있는 원본은 다시 제보할 수 있습니다.
 - 승인은 스냅샷으로 새 UUID의 SYSTEM · PUBLIC 장소(`owner_id=null`)를 만들고, 제보가 여전히 `PENDING`일 때만 승인으로 갱신합니다. 같은 트랜잭션에서 갱신에 실패하면 새 장소도 롤백됩니다. 동시 심사나 재심사는 409 `ALREADY_REVIEWED`입니다. 반려는 사유 · 심사자 · 심사 시각을 기록하고 공개 장소를 만들지 않습니다. 제보 행의 `reviewer_admin_id`에 심사자를 기록하며 별도 `admin_action_logs`는 추가하지 않습니다.
 - 승인 장소는 일반 공개 지도와 `system=true` 조회에 포함됩니다. 원본 CUSTOM · PRIVATE 장소와 그 소유자, 기존 저장 장소 · 컬렉션 · 메모 · 사진 · 방문 상태를 유지하며 승인으로 저장 장소를 추가하지 않습니다.
-- 현재 작업 브랜치의 마이그레이션 파일은 `V54__track_place_submission_sources.sql`입니다. 기존 제보의 원본 UUID는 `NULL`로 남고 기존 승인 장소도 유지합니다. 병합·배포 전 V54 예약 여부와 공유·운영 DB의 제보 V53 적용 이력을 확인하고, #336의 V53을 제보 V54보다 먼저 적용합니다.
+- 마이그레이션 파일은 `V53__track_place_submission_sources.sql`입니다. 기존 제보의 원본 UUID는 `NULL`로 남고 기존 승인 장소도 유지합니다. 병합·배포 전 공유·운영 DB의 제보 마이그레이션 적용 이력과 다른 PR의 번호 배정을 확인합니다.
 
 **관리자 장소 관리 (#165~#167)**
 
