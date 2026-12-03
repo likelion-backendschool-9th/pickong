@@ -29,7 +29,7 @@ public record ReportResponse(
 
     /**
      * @param imageUrl 카드용 대표 이미지. 스냅샷에 저장된 이미지가 없으면 증거 사진 첫 장 (#362)
-     * @param images   신고 증거 사진 서명 주소 (#362, 신고 당시 게시물 사진 순서, 1시간 유효). 없으면 빈 배열
+     * @param images   신고 증거 사진 (#362). url은 서명 주소(받은 시점부터 최소 30분 유효), order는 스냅샷 글의 [사진 n] 번호. 없으면 빈 배열
      */
     public record TargetResponse(
             String text,
@@ -39,7 +39,7 @@ public record ReportResponse(
             ContentResponse current,
             Boolean modified,
             ReportTargetVisibility visibility,
-            List<String> images) {
+            List<ImageResponse> images) {
     }
 
     /** 신고 당시 또는 현재 내용. 저장되지 않은 이미지는 null입니다. */
@@ -64,6 +64,10 @@ public record ReportResponse(
         }
     }
 
+    /** 증거 사진 한 장. order는 스냅샷 글의 [사진 n] 번호 (#362) */
+    public record ImageResponse(String url, int order) {
+    }
+
     public record ResolutionResponse(String action, String memo, OffsetDateTime resolvedAt) {
     }
 
@@ -77,13 +81,13 @@ public record ReportResponse(
                 new TargetResponse(
                         target.text(),
                         target.imageUrl() != null ? target.imageUrl()
-                                : view.evidenceImages().isEmpty() ? null : view.evidenceImages().getFirst(),
+                                : view.evidenceImages().isEmpty() ? null : view.evidenceImages().getFirst().url(),
                         target.link(),
                         ContentResponse.from(target.snapshot()),
                         ContentResponse.from(target.current()),
                         target.modified(),
                         target.visibility(),
-                        view.evidenceImages()),
+                        view.evidenceImages().stream().map(image -> new ImageResponse(image.url(), image.order())).toList()),
                 MemberResponse.from(view.reportedUser()),
                 MemberResponse.from(view.reporter()),
                 report.getReason(),

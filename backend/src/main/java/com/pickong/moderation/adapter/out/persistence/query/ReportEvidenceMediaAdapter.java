@@ -1,6 +1,7 @@
 package com.pickong.moderation.adapter.out.persistence.query;
 
 import com.pickong.moderation.application.port.out.ReportEvidenceMediaPort;
+import com.pickong.moderation.application.dto.ReportEvidenceKey;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -23,13 +24,13 @@ public class ReportEvidenceMediaAdapter implements ReportEvidenceMediaPort {
     }
 
     @Override
-    public Map<Long, List<String>> findStorageKeys(Collection<Long> reportIds) {
+    public Map<Long, List<ReportEvidenceKey>> findStorageKeys(Collection<Long> reportIds) {
         if (reportIds == null || reportIds.isEmpty()) {
             return Map.of();
         }
         // pk_report_media(report_id, media_file_id)로 신고별로 읽고, 확인 끝난 사진만 스냅샷 순서대로
         String sql = """
-                SELECT rm.report_id, mf.storage_key
+                SELECT rm.report_id, mf.storage_key, rm.sort_order
                   FROM report_media rm
                   JOIN media_files mf ON mf.id = rm.media_file_id
                  WHERE rm.report_id IN (%s)
@@ -37,9 +38,10 @@ public class ReportEvidenceMediaAdapter implements ReportEvidenceMediaPort {
                    AND mf.storage_key IS NOT NULL
                  ORDER BY rm.report_id, rm.sort_order
                 """.formatted(SqlIn.placeholders(reportIds.size()));
-        Map<Long, List<String>> found = new LinkedHashMap<>();
+        Map<Long, List<ReportEvidenceKey>> found = new LinkedHashMap<>();
         jdbc.query(sql, rs -> {
-            found.computeIfAbsent(rs.getLong("report_id"), id -> new ArrayList<>()).add(rs.getString("storage_key"));
+            found.computeIfAbsent(rs.getLong("report_id"), id -> new ArrayList<>()).add(
+                    new ReportEvidenceKey(rs.getString("storage_key"), rs.getInt("sort_order")));
         }, reportIds.toArray());
         return found;
     }

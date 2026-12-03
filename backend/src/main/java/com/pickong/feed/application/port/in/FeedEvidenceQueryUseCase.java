@@ -1,6 +1,8 @@
 package com.pickong.feed.application.port.in;
 
 import com.pickong.feed.application.dto.FeedEvidence;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -14,4 +16,10 @@ public interface FeedEvidenceQueryUseCase {
      * 숨김 게시물도 그대로 돌려줍니다. 볼 수 있는지는 부르는 쪽이 FeedAccessQueryUseCase.isReadableBy로 따로 판단합니다.
      */
     Optional<FeedEvidence> evidenceOf(Long feedId);
+
+    /**
+     * 여러 게시물의 지금 모습을 한 번에 (예: 관리자 신고 목록이 지금 글과 신고 당시 글을 비교할 때)
+     * 키는 게시물 id. 없거나 삭제된 게시물은 맵에 넣지 않습니다. 숨김 게시물은 단건과 같이 그대로 줍니다.
+     */
+    Map<Long, FeedEvidence> evidenceOf(Collection<Long> feedIds);
 }

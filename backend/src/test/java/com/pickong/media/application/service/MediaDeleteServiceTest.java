@@ -94,14 +94,17 @@ class MediaDeleteServiceTest {
     }
 
     @Test
-    @DisplayName("처리 대기 신고의 증거 사진은 게시물에서 빠졌어도 409 MEDIA_NOT_DELETABLE, 아무것도 지우지 않음 (#362)")
+    @DisplayName("처리 대기 신고의 증거 사진은 신고 여부가 드러나지 않게 오류 없이 끝나고, 아무것도 지우지 않음 (#362)")
     void pendingReportEvidence() {
         long reported = media(ME, MediaStatus.UPLOADED, MediaPurpose.FEED);
         evidence.add(reported);
 
-        assertThatThrownBy(() -> service.delete(ME, reported)).extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_DELETABLE);
+        service.delete(ME, reported);
+
         assertThat(persistence.findById(reported)).isPresent();
         assertThat(storage.deletedKeys).isEmpty();
+        // 다시 지우면 일반 사진처럼 404 (계속 204면 신고 여부를 짐작할 수 있음)
+        assertThatThrownBy(() -> service.delete(ME, reported)).extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
     }
 
     @Test
