@@ -492,6 +492,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 
 ### route
+지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase.matrix(List<GeoPoint>)`만 있습니다(#395). 외부 길찾기 없이 `StraightLineEstimator`(직선거리 어림값)로 표를 채웁니다. 아래 API는 **만들지 않았습니다**.
+
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | GET | `/travel-times?originPlaceId&destinationPlaceId&mode` | `TravelTimeQueryUseCase.between` |
@@ -704,12 +706,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 장소 목록 저장은 `PlanPersistenceAdapter.update`가 ① 빠진 항목 DELETE(바로 실행) ② 남은 항목 수정 ③ 새 항목 INSERT 순서로 합니다. JPA는 flush할 때 INSERT를 DELETE보다 먼저 보내므로, 같은 요청에서 뺐다가 다시 넣은 장소가 `UNIQUE(plan_id, place_id)`에 걸리지 않게 하려는 것입니다.
 - 화면은 `PlanQueryAdapter`가 `places`를 JOIN해 읽습니다(6.1). 장소는 삭제되지 않았고 공개이거나 내가 만든 것만 보여 줍니다(넣을 때와 같은 기준).
 
+동선 추천(#395)은 `PlanRouteController` → `PlanRouteUseCase.suggest`입니다(`GET /plans/{planId}/route-suggestion`, common 5.19). 이전 설계의 `POST /route-optimizations` 대신 GET으로 만들었습니다. DB를 바꾸지 않고 저장된 일정만 보고 계산하기 때문입니다. `PlanRouteService`가 `PlanQueryPort`로 일정을 읽고, route의 `TravelTimeQueryUseCase.matrix`로 이동 시간 표를 받아 `TravelTimeTable`(plan VO)로 바꾼 뒤 `VisitOrderOptimizer`(plan policy)를 부릅니다(5.1.1).
+
 아래는 이전 설계의 API로, **만들지 않았습니다**(2차 · 보류).
 
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | POST | `/plans/{planId}/route-preview` | `PlanRouteUseCase.preview` |
-| POST | `/plans/{planId}/route-optimizations` | `PlanRouteUseCase.optimize` |
 | GET | `/plans/{planId}/weather` | `PlanQueryUseCase.weather` |
 | GET | `/users/{username}/plans` | 일정은 본인만 (8.1 #1) |
 
@@ -1266,7 +1269,9 @@ backend/src/main/resources/
 
 ### 5.1 Plan + Route + Place
 
-> **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증 · 순서 최적화(`policy/`), `route` 연동, 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
+> **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증(`ItineraryTimeline` · `ScheduleConflictChecker`), 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
+>
+> **동선 추천(#395)은 이 설계대로 들어갔습니다.** 다만 지금은 외부 길찾기가 없어 `route`가 `StraightLineEstimator`만으로 표를 채우고(`DirectionsPort` · 캐시 · `TravelMode` · `GET /travel-times` 없음), `VisitOrderOptimizer`는 체류 시간 없이 이동 시간 합만 줄입니다. 1번 장소는 옮기지 않습니다(출발점이 따로 없어서, 바꾸려면 그 장소를 맨 위로 옮김). 길찾기를 붙일 때는 `TravelTimeQueryService`에서 외부 호출을 먼저 하고 실패 · 상한 초과 때 어림값으로 채우며, plan은 고치지 않습니다.
 
 #### 5.1.1 책임 분리
 
@@ -1377,8 +1382,8 @@ plan/
 
 | 장소 수 | 방법 | 이유 |
 | --- | --- | --- |
-| ≤ 9 (유동 장소 기준) | 고정 장소 순서를 유지한 상태에서 유동 장소 배치 완전 탐색 (또는 Held-Karp DP) | 하루 일정은 대부분 이 범위. 결과가 항상 최적이라 설명하기 쉬움 |
-| > 9 | 최근접 이웃으로 시작 → 2-opt 개선, 고정 장소 순서 제약 유지 | 계산량 제한 |
+| ≤ 12 (1번 장소를 뺀 장소 수) | 고정 장소 순서를 지키며 비트마스크 DP(Held-Karp)로 완전 탐색 | 하루 일정은 대부분 이 범위. 결과가 항상 최적이라 설명하기 쉬움. 2^12 × 12 × 12 ≈ 59만 번 |
+| > 12 (일정은 30곳까지) | 최근접 이웃으로 시작 → 2-opt(구간 뒤집기) · 한 곳 옮기기로 개선, 고정 장소 순서 제약 유지 | 계산량 제한 |
 
 - 입력 장소 수 상한과 외부 API 호출 수 상한(장소 n개면 n×(n−1)쌍)을 설정값으로 둡니다. 상한을 넘으면 `route`가 직선거리 추정치로 채웁니다.
 - 결과에는 순서와 함께 **이전 대비 이동 시간 차이**, 남은 경고를 돌려줍니다.
