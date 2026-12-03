@@ -155,4 +155,15 @@ class JusoGeocodeAdapterTest {
                           "entX":"%s","entY":"%s","bdNm":""}]}}
                 """.formatted(x, y);
     }
+
+    @Test
+    @DisplayName("로그용 메시지에서 승인키(confmKey) 값을 가림")
+    void masksKeysInLogMessage() {
+        String message = "I/O error on GET request for \"https://business.juso.go.kr/addrlink/addrLinkApi.do?confmKey=SECRET123&keyword=x\": timeout";
+        assertThat(JusoGeocodeAdapter.maskKeys(message))
+                .doesNotContain("SECRET123")
+                .contains("confmKey=***&keyword=x");
+        assertThat(JusoGeocodeAdapter.maskKeys("...addrCoordApi.do?confmKey=COORD\": x")).isEqualTo("...addrCoordApi.do?confmKey=***\": x");
+        assertThat(JusoGeocodeAdapter.maskKeys(null)).isNull();
+    }
 }

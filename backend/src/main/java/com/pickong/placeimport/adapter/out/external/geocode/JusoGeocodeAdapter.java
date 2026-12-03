@@ -82,9 +82,15 @@ public class JusoGeocodeAdapter implements AddressGeocodePort {
                         return GeocodeResult.of(Status.UNAVAILABLE);
                     });
         } catch (RestClientException | JacksonException | NumberFormatException e) {
-            log.warn("주소 좌표 변환 실패: {}", e.getMessage());
+            // 연결 실패 · 시간 초과 메시지에는 요청 URL 전체(승인키 confmKey 포함)가 들어가므로 키를 가려서 남깁니다.
+            log.warn("주소 좌표 변환 실패: {} {}", e.getClass().getSimpleName(), maskKeys(e.getMessage()));
             return GeocodeResult.of(Status.UNAVAILABLE);
         }
+    }
+
+    /** 로그용: 메시지 안의 승인키(confmKey=...) 값을 가림 */
+    static String maskKeys(String message) {
+        return message == null ? null : message.replaceAll("confmKey=[^&\"'\\s]*", "confmKey=***");
     }
 
     /** 검색 결과 한 건 (좌표제공 API에 넘길 값) */
