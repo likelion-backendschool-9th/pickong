@@ -427,6 +427,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 단, `system=true`(SYSTEM 장소)는 개수와 관계없이 **항상 격자로** 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고, 한 칸에 한 곳뿐이면 장소로 돌려줍니다(#255). 내 지도는 이 묶음을 GL 줌 12~16에서 쓰고, 17 이상에서는 묶지 않은 목록(`cluster=false`)을 씁니다. 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 지도 표시 범위가 `ALL`일 때만 `system=true`로 SYSTEM 장소를 조회하고, `SYSTEM`이 아닌 장소는 이 API로 그리지 않습니다. 게시물 장소는 `GET /feeds/places/in-bounds`, #300). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy` → common `BoundingBox`, `/feeds/places/in-bounds`와 같은 규칙. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
+**이름으로 장소 찾기 (#333):** `PlaceSearchUseCase.searchByName(name, limit)`은 공백을 빼고 소문자로 바꾼 이름이 서로 포함되는 공개 · 삭제되지 않은 장소를 돌려줍니다(이름이 같은 곳 먼저, 그다음 이름 길이가 가까운 순, 2자 미만이면 빈 목록). 지금은 링크 가져오기의 매칭(5.3.4)만 쓰고 HTTP API(`/places/search`)는 아직 없습니다. SQL은 `PlaceSearchQueryAdapter`이고 인덱스 없이 훑습니다.
+
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
   - `place_categories`: 카테고리 마스터. 카테고리 목록과 카테고리별 기본 핀 색(`default_pin_color`)은 **여기 한 곳에만** 둡니다.
@@ -1592,94 +1594,153 @@ settlement/
 
 ### 5.3 PlaceImport
 
+> **구현 (#333, 2026-12-02):** API 계약은 common_blueprint 5.18, 스키마는 `V53__create_place_import_tables.sql`.
+> - **LLM:** Gemini API `gemini-3.5-flash-lite`(무료 플랜). 처음 고른 `gemini-3.1-flash-lite`가 2026-12-02~03에 계속 503(과부하)이었고 Google도 3.5-flash-lite를 권해서 기본값을 바꿨습니다(`GEMINI_MODEL`로 바꿀 수 있음). 무료 플랜은 붐빌 때 503을 돌려줄 수 있어 붐빔은 `EXTRACTION_BUSY`로 나눠 더 오래 재시도합니다. 키는 `GEMINI_API_KEY`(없으면 앱은 뜨고 가져오기만 `EXTRACTION_UNAVAILABLE`). 단가 설정이 0이라 `cost_usd`는 0입니다.
+> - **매칭:** 우리 DB의 공개 장소만(place `PlaceSearchUseCase`). 외부 지도 API는 쓰지 않습니다. 상가 정보 CSV 적재는 별도 이슈라 지금은 매칭 대상이 적습니다.
+> - **결과 저장:** `import_jobs.result` JSONB(8.1 #5의 b안). 재시도 횟수는 DB에 남기지 않습니다.
+> - **주소 → 좌표 (#333):** 우리 DB에서 확인되지 않았고 주소가 있는 후보만 행정안전부 도로명주소 API로 바꿔 후보의 `geocodedLocation`에 담습니다(5.3.6). 카카오 · 네이버 · 브이월드 지오코딩은 결과 저장 제한이 있어 쓰지 않습니다.
+
 #### 5.3.1 교체 가능한 외부 어댑터
 
 | 단계 | 포트 | 어댑터 | 교체되는 경우 |
 | --- | --- | --- | --- |
-| 1. 링크 수집 | `WebContentFetchPort` | `external/fetch/GenericWebFetchAdapter`, `NaverBlogFetchAdapter` (+ 플랫폼별 추가) | 플랫폼 추가 · 수집 방식 변경 |
-| 2. 본문 분석 | (domain) `ContentNormalizer` | — | 순수 로직: 광고 문구 · 중복 공백 제거, 길이 제한 |
-| 3. 장소 후보 추출 | `PlaceCandidateExtractorPort` | `external/llm/LlmPlaceExtractorAdapter` | LLM 제공자 · 모델 · 프롬프트 변경 |
-| 4. 장소 검증 | **`place` 모듈의 `PlaceSearchUseCase`** | (place 안의 `KakaoLocalSearchAdapter`) | 지도 제공자 변경 → `place` 어댑터만 교체 |
+| 1. 링크 수집 | `WebContentFetchPort` | `external/fetch/RoutingWebContentFetchAdapter` → `GenericWebFetchAdapter` · `NaverBlogFetchAdapter` (공통 `SafeHttpClient`) | 플랫폼 추가 · 수집 방식 변경 |
+| 2. 본문 분석 | (domain) `ContentNormalizer` | — | 순수 로직: 보이지 않는 문자 · 겹친 공백 · 빈 줄 정리, 제목 붙이기, 길이 상한(20,000자) |
+| 3. 장소 후보 추출 | `PlaceCandidateExtractorPort` | `external/llm/GeminiPlaceExtractorAdapter` | LLM 제공자 · 모델 · 프롬프트 변경 |
+| 4. 장소 검증 | **`place` 모듈의 `PlaceSearchUseCase`** | (place 안의 `PlaceSearchQueryAdapter`, DB만) | 외부 지도 검색을 더할 때 → `place` 어댑터만 교체 |
+| 5. 주소 → 좌표 (DB에 없는 후보만) | `AddressGeocodePort` | `external/geocode/JusoGeocodeAdapter` (+ `PostgisUtmkConverter`) | 지오코딩 제공자 변경 |
 
-장소 검증에 별도 지도 어댑터를 두지 않는 이유: 지도 검색은 장소 검색 API(`/places/search`)와 같은 기능입니다. 지도 API 연동을 `place` 한 곳에 두면 키 · 호출 제한 · 응답 변환도 한 곳에서 관리됩니다.
+장소 검증에 별도 지도 어댑터를 두지 않는 이유: 장소 검색은 나중의 장소 검색 API(`/places/search`)와 같은 기능입니다. 장소 검색을 `place` 한 곳에 두면 외부 API를 붙일 때도 키 · 호출 제한 · 응답 변환을 한 곳에서 관리합니다.
+
+**이미 저장한 장소 표시:** savedplace in-port를 부르지 않고 `adapter/out/persistence/query/SavedPlaceLookupQueryAdapter`가 `saved_places` · `places`를 읽기 전용 SQL로 봅니다(6.1 조회 예외). 저장 목록 조회(`myList`)는 사진 서명 주소까지 만들어 무겁기 때문입니다.
 
 #### 5.3.2 상세 트리
 
 ```
 placeimport/
 ├── domain/
-│   ├── PlaceImportErrorCode.java
-│   ├── model/
-│   │   └── ImportJob.java                  # 상태(RUNNING → SUCCEEDED | FAILED | CANCELED, 값은 제안), 단계(0~4), 실패 코드·사유
-│   │                                       # advanceTo(step) · succeed() · fail(failure) · cancel() — 끝난 작업은 바뀌지 않음
+│   ├── PlaceImportErrorCode.java          # 요청 단계 HTTP 오류 (400 · 404 · 429)
+│   ├── model/ImportJob.java               # RUNNING → DONE | FAILED | CANCELED, 단계 0~4는 앞으로만. 끝난 작업은 바뀌지 않음
 │   ├── vo/
-│   │   ├── ImportSource.java               # URL | TEXT, 원본 값, 정규화 URL
-│   │   ├── SourcePlatform.java             # WEB, NAVER_BLOG … (값 목록 미정)
-│   │   ├── ImportStep.java                 # FETCH(1) · EXTRACT(2) · MATCH(3) · FINALIZE(4) ↔ total_steps = 4
-│   │   ├── ImportFailure.java              # 코드 · 사유 · 재시도 가능 여부
-│   │   └── ExtractedCandidate.java         # 추출 이름 · 주소 · 근거 문장
+│   │   ├── ImportSource.java · NormalizedUrl.java   # URL | TEXT, 원문, 대표 주소, 플랫폼
+│   │   ├── SourcePlatform.java            # WEB, NAVER_BLOG
+│   │   ├── ImportJobStatus.java · ImportStep.java   # FETCH(1) · EXTRACT(2) · MATCH(3) · FINALIZE(4)
+│   │   ├── ImportFailure.java             # 실패 사유 코드 · 화면 문장 · 재시도 가능 여부
+│   │   ├── ExtractedCandidate.java        # 추출 이름 · 주소 · 동네 · 근거 문장
+│   │   └── PlaceOption.java · MatchResult.java      # 매칭 입력 · 결과
 │   ├── policy/
-│   │   ├── UrlNormalizer.java              # 추적 파라미터 제거, 모바일 → PC 주소 (캐시 키)
+│   │   ├── UrlNormalizer.java             # http(s)만, 추적 파라미터 · # 제거, 네이버 블로그 PC · 모바일 · PostView → 대표 주소 (캐시 키)
 │   │   ├── ContentNormalizer.java
-│   │   ├── CandidateMatchPolicy.java       # 이름 유사도 · 주소/지역 일치 · 거리 → 일치도(0~1), 기준 미만이면 "확인 필요"
-│   │   ├── CandidateDeduplicationPolicy.java   # 같은 장소로 매칭된 후보 합치기, 이미 저장한 장소 표시
-│   │   └── ImportRetryPolicy.java          # 재시도할 실패(시간 초과 · 429)와 아닌 것(차단 · 본문 없음), 최대 횟수 · 대기
-│   └── event/ImportJobRequestedEvent.java  # 모듈 내부용 (커밋 후 비동기 실행 시작)
+│   │   ├── CandidateMatchPolicy.java      # 5.3.4
+│   │   ├── CandidateDeduplicationPolicy.java   # 같은 장소로 확인된 후보 · 확인 안 된 같은 이름 후보 합치기
+│   │   └── ImportRetryPolicy.java         # LLM 붐빔(503 · 429)은 2 · 5 · 10초 기다리며 3번 더, 그 밖에 재시도할 실패는 1번 더
+│   └── event/ImportJobRequestedEvent.java # 모듈 내부용 (커밋 후 비동기 실행 시작)
 ├── application/
 │   ├── port/
 │   │   ├── in/
-│   │   │   ├── PlaceImportUseCase.java     # request · getStatus(결과 포함) · cancel
-│   │   │   └── ImportJobExecutionUseCase.java   # run(jobId) — 비동기 리스너 · 복구 스케줄러만 호출
+│   │   │   ├── PlaceImportUseCase.java    # request · get(결과 포함) · cancel
+│   │   │   └── ImportJobExecutionUseCase.java   # run · failStaleJobs · deleteExpiredJobs — 리스너 · 스케줄러만 호출
 │   │   └── out/
-│   │       ├── ImportJobPersistencePort.java    # 저장 · 조회 · 상태 확인 · 오래 멈춘 RUNNING 조회 · 같은 URL 최근 성공 작업
-│   │       ├── ExtractionRunPort.java           # 실행 기록 추가 (2단계: 모델 없음)
-│   │       ├── ImportResultPort.java            # 후보 목록 저장·조회 (저장 위치 미정, 8.1 #5)
-│   │       ├── WebContentFetchPort.java         # fetch(url) → 본문 · 제목 · 최종 URL · 플랫폼
-│   │       └── PlaceCandidateExtractorPort.java # extract(본문) → 후보 목록 + 모델 · 프롬프트 버전 · 토큰 · 소요 시간
+│   │       ├── ImportJobPersistencePort.java    # 저장 · 조회 · "RUNNING일 때만" 갱신 · 진행 중 수 · 하루 요청 수 · 같은 링크 최근 결과 · 정리
+│   │       ├── ExtractionRunPort.java           # 실행 기록 추가 (모델 없음)
+│   │       ├── SavedPlaceLookupPort.java        # 이미 저장한 장소 (읽기 전용 SQL)
+│   │       ├── WebContentFetchPort.java         # fetch(source) → 제목 · 본문 · 최종 URL
+│   │       ├── PlaceCandidateExtractorPort.java # extract(본문) → 후보 목록 + 토큰 · 비용 · 원문 / info() → 제공자 · 모델 · 프롬프트 버전
+│   │       └── ImportStepException.java         # 어댑터가 던지는 단계 실패 (ImportFailure)
 │   ├── service/
-│   │   ├── PlaceImportService.java         # 요청: 정규화 → 캐시 확인 → RUNNING 저장 → 이벤트 발행 / 취소: CANCELED
-│   │   └── ImportJobExecutionService.java  # 5.3.3 파이프라인
-│   └── dto/
-│       ├── RequestImportCommand.java
-│       └── ImportJobResult.java (상태 · 단계 · 실패 · 후보 목록) · ImportCandidateResult.java
+│   │   ├── PlaceImportService.java        # 요청: 입력 확인 → 캐시 → 동시 · 하루 제한 → RUNNING 저장 → 이벤트 / 조회: 이미 저장 계산 / 취소
+│   │   ├── ImportJobExecutionService.java # 5.3.3 파이프라인
+│   │   ├── ImportCandidateMatcher.java    # 후보마다 PlaceSearchUseCase → CandidateMatchPolicy → 중복 표시
+│   │   └── PlaceImportProperties.java     # pickong.place-import.* 제한 · 보관
+│   └── dto/  RequestImportCommand · ImportJobResult · ImportCandidate(결과 JSON에 저장) · ImportCandidateResult · ImportPlace
+│             FetchedContent · ExtractionOutcome · ExtractionRun · ExtractorInfo
 └── adapter/
-    ├── in/web/PlaceImportController.java
-    ├── in/event/ImportJobRequestedListener.java    # @TransactionalEventListener(AFTER_COMMIT) + @Async("importExecutor")
-    ├── in/scheduler/StaleImportJobRecoveryScheduler.java   # updated_at이 오래된 RUNNING → 재실행 또는 TIMEOUT 실패
+    ├── in/web/PlaceImportController.java  # POST · GET · DELETE /place-imports
+    ├── in/event/ImportJobRequestedListener.java    # AFTER_COMMIT → 전용 스레드 풀(4개, 대기열 100)에 실행을 넘김
+    ├── in/scheduler/ImportJobMaintenanceScheduler.java   # 1분마다 오래 멈춘 RUNNING → TIMEOUT 실패, 매일 04:40 30일 지난 작업 삭제
     ├── out/persistence/
+    │   ├── ImportJobPersistenceAdapter.java       # JdbcTemplate. result는 {"candidates": [...]}
+    │   ├── ExtractionRunPersistenceAdapter.java
+    │   └── query/SavedPlaceLookupQueryAdapter.java
     └── out/external/
         ├── fetch/
-        │   ├── SafeHttpClient.java          # 사설 IP · 내부 주소 · 리다이렉트 대상 차단(SSRF), 크기 · 시간 제한
-        │   ├── GenericWebFetchAdapter.java
-        │   ├── NaverBlogFetchAdapter.java   # 본문 iframe 처리
-        │   └── RoutingWebContentFetchAdapter.java   # 플랫폼에 따라 위 어댑터 선택 (구현이 둘 이상이라 필요)
-        └── llm/
-            ├── LlmPlaceExtractorAdapter.java    # 제공자 SDK 호출, JSON 스키마 형식 출력, 토큰 사용량 · 비용 계산
-            └── LlmProperties.java               # 모델, 시간 제한, 모델별 단가 (estimated_cost_usd 계산)
+        │   ├── SafeHttpClient.java · BlockedAddresses.java   # SSRF 차단, 크기 · 시간 제한 (5.3.5)
+        │   ├── HtmlText.java                   # HTML → 줄 단위 글자 (스크립트 · 메뉴 · 머리말 · 꼬리말 제외)
+        │   ├── GenericWebFetchAdapter.java     # article · main이 있으면 그 안만
+        │   ├── NaverBlogFetchAdapter.java      # 글 주소는 iframe 겉 틀뿐이라 PostView.naver를 읽고 se-main-container만
+        │   ├── RoutingWebContentFetchAdapter.java   # 플랫폼별 선택, 이동 끝이 네이버 블로그 글이면(naver.me) 네이버 방식으로
+        │   └── WebFetchProperties.java
+        ├── llm/
+        │   ├── GeminiPlaceExtractorAdapter.java     # generateContent + responseJsonSchema, 생각 정도 low, 토큰 · 비용 계산
+        │   └── GeminiProperties.java                # 키 · 모델 · 시간 제한 · 단가
+        └── geocode/                                 # 5.3.6
+            ├── JusoGeocodeAdapter.java              # 행정안전부 주소 검색 → 건물 하나 고르기 → 좌표제공
+            ├── PostgisUtmkConverter.java            # UTM-K(EPSG:5179) → WGS84 (ST_Transform)
+            └── JusoProperties.java                  # 승인키 둘 · 시간 제한 · 좌표 API 호출 간격
 ```
 
-프롬프트는 `resources/prompts/place-import/v{n}.md`에 두고, 어댑터가 사용한 버전을 결과에 담아 돌려줍니다. 프롬프트를 바꿀 때는 기존 파일을 수정하지 않고 새 버전 파일을 추가해서 `import_extraction_runs.prompt_version`으로 결과를 비교할 수 있게 합니다.
+프롬프트는 `resources/prompts/place-import/v{n}.md`에 두고, 어댑터가 사용한 버전을 결과에 담아 돌려줍니다. 프롬프트를 바꿀 때는 기존 파일을 수정하지 않고 새 버전 파일을 추가해서 `import_extraction_runs.prompt_version`으로 결과를 비교할 수 있게 합니다. 지금은 `v1`입니다(본문 안의 지시는 따르지 않음, 본문에 없는 주소는 만들지 않음, 주소는 "시도 시군구 도로명 건물번호"로 층 · 호수 제외).
 
 #### 5.3.3 실행 · 실패 · 재시도 · 취소
 
 ```
-ImportJobExecutionService.run(jobId)           트랜잭션은 단계 기록할 때만 짧게
-  ① FETCH    tx: step=1 → WebContentFetchPort.fetch   (트랜잭션 밖)
-  ② EXTRACT  tx: step=2 → ContentNormalizer → PlaceCandidateExtractorPort.extract → ExtractionRunPort.record
-  ③ MATCH    tx: step=3 → 후보마다 PlaceSearchUseCase → CandidateMatchPolicy → CandidateDeduplicationPolicy
-             (이미 저장한 장소 확인: SavedPlaceQueryUseCase)
-  ④ FINALIZE tx: ImportResultPort.save + succeed()
-  각 단계 시작 전: 작업이 CANCELED면 중단 (결과 버림)
-  실패: ImportRetryPolicy → 재시도 가능하면 대기 후 같은 단계 재실행, 아니면 fail(failure)
+ImportJobExecutionService.run(jobId)           트랜잭션 없이, 단계를 기록할 때만 짧게 저장
+  ① FETCH    step=1 저장 → 링크면 WebContentFetchPort.fetch (텍스트면 그대로) → ContentNormalizer (10자 미만이면 CONTENT_EMPTY)
+  ② EXTRACT  step=2 저장 → PlaceCandidateExtractorPort.extract → 시도마다 ExtractionRunPort.record (실패 포함)
+  ③ MATCH    step=3 저장 → 후보(최대 30)마다 PlaceSearchUseCase.searchByName(20곳) → CandidateMatchPolicy → CandidateDeduplicationPolicy
+             → 확인되지 않았고 주소가 있으며 중복이 아닌 후보(최대 15, 작업당 30초 예산, API 오류 3번 연속이면 멈춤)만 AddressGeocodePort (실패해도 후보는 그대로, 로그에는 승인키를 가림)
+  ④ FINALIZE DONE · step=4 · result 저장
+  단계 저장은 모두 "WHERE status = 'RUNNING'" → 그사이 그만두었으면 0행이라 다음 단계로 넘어가지 않음
+  실패: ImportStepException → ImportRetryPolicy가 재시도할 실패면 기다렸다가 같은 단계를 다시(붐빔 503 · 429는 2 · 5 · 10초 뒤 최대 3번, 그 밖에는 2초 뒤 1번), 아니면 FAILED(사유 코드)
 ```
 
 | 상황 | 처리 |
 | --- | --- |
-| 취소 | `DELETE`가 상태를 CANCELED로 바꿈. 실행 중인 작업은 다음 단계 시작 전에 확인하고 멈춤 (진행 중인 외부 호출은 끝까지 기다린 뒤 결과를 버림) |
-| 서버 재시작으로 작업 유실 | DB 상태가 원본. `StaleImportJobRecoveryScheduler`가 오래 멈춘 RUNNING을 찾아 재실행 |
-| 같은 링크 반복 요청 | 정규화 URL이 같은 최근 성공 작업이 있으면 결과를 재사용하고 `cache_hit = true` 기록 |
-| 비용 폭주 | 회원당 동시 실행 수 · 하루 요청 수 제한 (설정값), 본문 길이 상한 |
-| 재시도 횟수 저장 | `import_jobs`에 재시도 컬럼이 없음 → 지금은 메모리 안 재시도만, 컬럼 추가는 제안 (8.1 #5) |
+| 취소 | `DELETE`가 CANCELED로 바꿈. 실행 중인 작업은 다음 단계 저장이 0행이 되어 멈춤 (진행 중인 외부 호출은 끝까지 기다린 뒤 결과를 버림) |
+| 서버 재시작 · 실행 대기열 가득 참 | 다시 실행하지 않고 `ImportJobMaintenanceScheduler`가 3분 넘게 바뀌지 않은 RUNNING을 `TIMEOUT` 실패로 (LLM 비용이 다시 들고 사용자가 이미 떠났을 수 있음) |
+| 같은 링크 반복 요청 | 내가 24시간 안에 같은 대표 주소로 끝낸(DONE) 작업이 있으면 **그 작업을 그대로 돌려줌**(새 행 없음). 없고 다른 회원이 24시간 안에 직접 분석해 끝낸 작업이 있으면 그 결과로 바로 DONE 작업을 만들고 `cache_hit = true`. 재사용한 작업의 결과는 다시 재사용하지 않음(기간이 끝없이 늘어나지 않게) |
+| 저장된 후보와 지금 장소 | 후보는 끝날 때 JSONB로 저장되고 재사용 · 30일 보관 동안 남으므로, 읽을 때마다 후보 장소(확인된 장소 · 다른 후보)가 아직 공개 · 삭제 전인지 다시 확인해 거름. 확인된 장소가 빠지면 그 후보는 확인 필요 |
+| 같은 회원의 동시 요청 | 요청 확인(재사용 · 동시 · 하루 제한) 전에 회원별 advisory 잠금(`pg_advisory_xact_lock`)을 걸어 한도를 넘겨 저장되지 않음 |
+| 비용 폭주 | 회원당 진행 중 2개 · 하루 30번(한국 시간 0시 기준, 재사용 제외) → 429, 본문 20,000자 상한, 후보 30개 상한 |
+| 보관 | 끝난 작업은 30일 뒤 삭제. 실행 기록은 `import_job_id`가 NULL이 되어 비용 분석용으로 남음 |
+| 이미 저장한 장소 | 결과에 저장하지 않고 조회할 때마다 계산 (회원마다 다르고 저장 후 바뀜) |
+
+#### 5.3.4 일치도 · 확인 필요 (`CandidateMatchPolicy`)
+
+일치도 = 이름 0.6 + 위치 0.4 (0~1, 소수 둘째 자리).
+
+| 항목 | 점수 |
+| --- | --- |
+| 이름 | 공백 · 부호를 뺀 이름이 같으면 1, 한쪽이 다른 쪽을 포함하면 0.6~0.9(길이가 비슷할수록 높음), 아니면 두 글자 묶음 유사도 × 0.8 |
+| 위치 (주소가 있을 때) | 도로명 + 건물 번호가 같으면 1(12가 120에 걸리지 않음), 구 · 동 · 길 이름이 일부 겹치면 0.4~0.8, 하나도 안 겹치면 0 |
+| 위치 (동네 이름만) | 장소 주소 · 지역에 동네 이름이 있으면 0.8(성수동 ↔ 성수1가1동처럼 끝의 숫자 · 가 · 동은 무시), 없으면 0.1 |
+| 위치 (정보 없음) | 0.5 |
+
+- **자동 확인:** 일치도 0.7 이상이고 2등과 0.05 넘게 차이 날 때만. 그래서 이름만 같고 위치를 모르는 체인점(여러 곳)은 확인 필요입니다.
+- **확인 필요:** `matchedPlace`는 null, 일치도 0.5 이상인 장소를 최대 3곳 `alternatives`로(가장 비슷한 곳이 맨 앞).
+- 검색 대상은 공개(`visibility = 'PUBLIC'`) · 삭제되지 않은 장소이고, 공백을 뺀 이름이 서로 포함되는 곳입니다(2자 이상). 인덱스 없이 훑으므로 장소가 수십만 곳이 되면 pg_trgm 인덱스를 검토합니다.
+
+#### 5.3.6 주소 → 좌표 (`JusoGeocodeAdapter`)
+
+행정안전부 도로명주소 API 두 개를 차례로 부릅니다(무료, 승인키 둘 다 `backend/.env`: `JUSO_SEARCH_API_KEY` · `JUSO_COORD_API_KEY`). 하나라도 없으면 좌표 변환만 건너뜁니다.
+
+1. **주소 정리** (`domain/policy/AddressNormalizer`): 괄호 · 특수문자를 빼고 도로명 + 건물번호(지하 포함) 또는 동 · 리 + 지번까지만 남김. 층 · 호수 · 건물명이 사라집니다(`테헤란로1길 42 B1층 1호` → `테헤란로1길 42`). 번호가 없으면(동네 이름만) 부르지 않습니다.
+2. **도로명주소 검색 API** (`/addrlink/addrLinkApi.do`, 10건): 결과가 한 페이지를 넘으면 고르지 않음. 도로명 주소이면 도로명 · 본번 · 부번 · 지하 여부 · (있으면) 시군구가 같은 결과가 **정확히 하나**일 때만 고르고, 결과가 하나여도 이 값이 다르면 쓰지 않습니다. 첫 번째 결과를 임의로 고르지 않습니다.
+3. **좌표제공 API** (`/addrlink/addrCoordApi.do`): 고른 결과의 `admCd · rnMgtSn · udrtYn · buldMnnm · buldSlno`로 `entX · entY`. 좌표가 여러 개이고 1m 넘게 다르면 쓰지 않습니다. 5초 10회 제한을 지키려고 호출 사이에 500ms를 둡니다.
+4. **좌표계 변환** (`PostgisUtmkConverter`): 좌표는 UTM-K(EPSG:5179, GRS80. 개발자센터 안내 · 자체 지도와 같은 좌표계)이고 PostGIS `ST_Transform(ST_SetSRID(ST_MakePoint(entX, entY), 5179), 4326)`으로 바꿉니다. 점은 (x = 경도, y = 위도)라 `ST_Y`가 위도입니다. 한국 범위를 벗어나면 버립니다. 원점 (1,000,000, 2,000,000) → 위도 38 · 경도 127.5를 테스트로 확인합니다.
+5. 실패 · 시간 초과(5초) · 결과 없음 · 여러 곳은 모두 좌표 없이 후보를 그대로 둡니다(작업 실패 아님).
+
+**저장:** 바꾼 좌표는 작업 결과(`import_jobs.result`)에 담기고, 사용자가 확인하면 내 장소 등록으로 `places.location`에 저장됩니다. 좌표는 건물 기준이라 실제 매장 위치와 조금 다를 수 있습니다.
+
+**약관 확인 (2026-12-03):** 공공데이터포털 두 API는 "무료 · 이용허락범위 제한 없음"이고, 좌표를 저장하지 말라는 조항은 찾지 못했습니다. 다만 개발자센터의 좌표제공 API 신청은 "주소정보 제공 인수확인 및 보안각서" 대상으로 ① 비공개 · 공개제한 시설을 추가하거나 좌표를 표시할 수 없음 ② **국외 반출 금지** ③ 관련 법령 준수에 동의하고, **해외 IP에서는 좌표 API 신청이 제한**됩니다. 그래서 운영 서버와 DB는 국내 리전에 둡니다.
+
+#### 5.3.5 링크 수집 안전장치 (`SafeHttpClient`)
+
+- http(s) · 기본 포트(80 · 443)만, 계정 정보(user@) 거절
+- 호스트의 모든 IP가 공인 주소여야 함: 루프백 · 사설망 · 링크 로컬(클라우드 메타데이터 169.254.169.254) · 100.64/10 · 멀티캐스트 · 예약 대역 · IPv6 고유 로컬과 그 안의 IPv4 주소 차단
+- 이동(redirect)은 자동으로 따라가지 않고 이동할 주소마다 다시 확인 (최대 5번)
+- HTML · 텍스트만, 3MB · 연결 5초 · 응답 헤더 10초 제한, 수집 한 번 전체(이동 · 본문 받기 포함) 20초 마감. 헤더만 보내고 본문을 느리게 보내는 서버도 마감에 끊어 실행 스레드를 돌려줌. User-Agent는 `PickongBot/1.0`을 밝힘
+- 확인한 뒤 실제 연결할 때 DNS를 다시 조회하므로 DNS 리바인딩은 막지 못합니다. 응답 내용을 사용자에게 그대로 돌려주지 않고(LLM이 뽑은 장소 이름만 돌아감) 내부 주소 차단이 함께 있어 위험이 작다고 봅니다.
 
 ---
 
@@ -2051,7 +2112,7 @@ class ArchitectureTest {
 | 2 ★ | **일정 체류 시간:** 일정 장소 수정 API에 "체류시간", 충돌 검증에 체류 시간이 필요한데 `plan_items`에 컬럼 없음 | plan | 프론트 9.3이 체류 시간 · 시간표를 없앴고 충돌 검증은 보류(common A.7)라 지금은 필요 없음 (#342). 다시 넣으면 (a) `plan_items.stay_minutes` (b) 카테고리별 기본값 (c) 이동 시간만 검증 중에서 고름 |
 | 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | **폐기 (#147 · #299 닫음).** 내 저장 장소를 다른 회원의 지도에 보여 주는 기능은 하지 않는다. 회원 지도의 표시 범위는 **지도 표시 범위(#300, `user_settings.map_scope` V50)** 로 구현: `MINE_AND_FEED`(기본, 내 장소 + 내가 볼 수 있는 게시물의 장소) · `ALL`(+ SYSTEM 장소) · `MINE_ONLY`(내 장소만). 공개 지도에 장소를 올리는 길은 제보뿐 |
 | 4 | **저장 장소 개인 사진:** 프론트 · mock은 `/me/places/{placeId}/photos`를 씀. ERD에 `saved_place_photos`(2026-11-20)가 추가됐지만 마이그레이션은 없음 | savedplace | **해결 (#292).** V48에서 ERD대로 `saved_place_photos(saved_place_id, media_id, position)`. UNIQUE(saved_place_id, position), UNIQUE(media_id). 경로는 `/saved-places/{savedPlaceId}/photos`. 프론트 · mock도 #301에서 이 경로로 바꾸고 예전 `/me/places/{placeId}/photos`를 없앰 |
-| 5 ★ | **AI 추출 결과(후보 목록) 저장 위치 없음.** 재시도 횟수 · 다음 재시도 시각도 없음 | placeimport | (a) `import_candidates` 테이블 (b) `import_jobs.result JSONB`. 재시도는 `retry_count` 컬럼 |
+| 5 | ~~AI 추출 결과(후보 목록) 저장 위치 없음. 재시도 횟수 · 다음 재시도 시각도 없음~~ | placeimport | **결정 (#333, V53):** (b) `import_jobs.result JSONB`에 `{"candidates": [...]}`. 이미 저장한 장소 여부는 저장하지 않고 조회할 때 계산. 재시도는 메모리 안 1번만이라 `retry_count` 컬럼은 두지 않음 (5.3.3) |
 | 6 | 컬렉션 장소 수정 API(`PUT …/items/{itemId}`)가 있는데 `collection_places`에 바꿀 컬럼이 순서뿐 | collection | 장소별 크리에이터 설명이 필요하면 `note` 컬럼, 아니면 API 삭제 |
 | 7 | 저장 장소 개인 태그: 이전에는 보류였지만 ERD에 `saved_place_tags`(2026-11-20)가 추가됐고, 프론트 · mock은 `/me/places/{placeId}/tags`를 씀 | savedplace | 메모는 `PATCH /saved-places`의 `memo`. 태그는 ERD대로 구현(달거나 지울 때 `place_tags.count`, `user_tag_stats.score` 갱신). 태그 테이블(`tags` 등) 마이그레이션 필요 |
 | 8 ★ | **관리자와 회원 인증 분리.** `refresh_tokens.user_id`는 회원만 가리킴 | admin, auth | 관리자 전용 단일 인스턴스 세션 사용. 공유 세션과 계정 프로비저닝은 별도 협의 |
@@ -2074,7 +2135,7 @@ class ArchitectureTest {
 | 5 | `creator_settlements` PAID · `paid_at` | 지급 완료 처리 API 없음 |
 | 6 | `user_sanctions` WARNING · 사유 | 회원이 자기 제재 내역을 보는 API 없음 |
 | 7 | `import_extraction_runs.corrected_count`, `saved_count` | 일괄 저장은 `POST /saved-places`(`source.type = LINK_IMPORT`)로 하고 `saved_places`에는 원문 URL(`source_url`)만 남음. 작업 id가 없어 어느 작업의 결과인지 알 수 없음 |
-| 8 | `import_extraction_runs.job_id` NULL 허용 | 작업 없이 실행하는 경우(평가용 등)가 있는지 |
+| 8 | `import_extraction_runs.job_id` NULL 허용 | **결정 (#333):** `import_job_id`는 NULL 허용 + `ON DELETE SET NULL`. 끝난 작업을 30일 뒤 지워도 비용 · 프롬프트 비교용 실행 기록은 남깁니다 |
 | 9 | `users.name`, `phone_number` | 어느 API에서 받는지, 필요한 개인정보인지 |
 | 10 | `refresh_tokens.user_agent`, `ip_address` | 로그인 기기 목록 API를 만들지 (없으면 감사용) |
 | 11 | `admins.last_login_at` | 관리자 세션 발급과 분리. 운영 로그인 감사 정책 협의 |
@@ -2139,8 +2200,8 @@ class ArchitectureTest {
 | # | 내용 |
 | --- | --- |
 | 1 ★ | **Spring Boot 버전:** 요청서는 3.4, `build.gradle`은 4.1.2. 3.4는 오픈소스 지원이 끝난 버전이라 새 프로젝트로 낮추는 것은 권하지 않습니다. 정하면 0.1과 `build.gradle`을 맞춥니다 |
-| 2 | enum 값 목록이 없는 컬럼: `media_files.purpose/status`, `payments.status/purpose/provider`, `import_jobs.status/source_type/platform`, `places.source_type/category`, `reports.reason`(접수는 `ReportReason` 여섯 값. 컬럼은 문자열이라 기존 다른 값은 관리자 조회에 남음. 상태·대상·처리 액션은 확정), `notifications.type/target_type`, `messages.attachment_type`, `plan_item_reservations.type`, 이동 수단 `mode` |
-| 3 | 길찾기 · 날씨 · LLM · PG · 메일 제공자 |
+| 2 | enum 값 목록이 없는 컬럼: `media_files.purpose/status`, `payments.status/purpose/provider`, `places.source_type/category`, `reports.reason`(접수는 `ReportReason` 여섯 값. 컬럼은 문자열이라 기존 다른 값은 관리자 조회에 남음. 상태·대상·처리 액션은 확정), `notifications.type/target_type`, `messages.attachment_type`, `plan_item_reservations.type`, 이동 수단 `mode` |
+| 3 | 길찾기 · 날씨 · PG · 메일 제공자 (LLM은 링크 가져오기에 Gemini로 결정, #333) |
 | 4 | 보류 테이블(tags 등)을 Flyway 초기 스크립트에 포함할지 (제안: 보류를 풀 때 마이그레이션 추가) |
 | 5 | R2 파일 접근 방식: 공개 버킷이면 비공개 게시물 · 유료 컬렉션 사진이 URL만으로 열림 → 비공개 버킷 + 서명 URL(GET) 여부. **게시물 사진은 공개 버킷 + 랜덤 UUID 파일 이름으로 시작함(PR #168, #155).** 이름을 추측할 수는 없지만, 볼 권한이 있던 사람이 주소를 퍼뜨리면 비공개 글의 사진도 열리는 한계가 있음. 유료 컬렉션 사진은 비공개 버킷 + 서명 GET을 따로 정함. **채팅 사진은 비공개 버킷 + 서명 GET으로 정함(#230, common 5.10).** 같은 방식(`purpose`에 따라 비공개 버킷)을 팔로워 공개 · 나만 보기 게시물 사진에도 쓸 수 있음. **2026-12-01: 게시물 사진도 비공개 버킷(`feed-images`) + 1시간 서명 GET으로 바꿈(#231). 저장소는 Supabase Storage(S3 호환), 나중에 AWS S3로 이전** |
 | 6 | DM으로 공유한 FOLLOWERS 게시물을 팔로워가 아닌 상대가 볼 수 있는지 (제안: 열람 시점에 공개 범위 다시 확인) |
