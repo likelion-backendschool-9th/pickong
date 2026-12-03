@@ -91,6 +91,8 @@ class ReportAdminIntegrationTest {
     void deleteRows() {
         jdbc.update("DELETE FROM admin_action_logs WHERE admin_id IN (7,8)");
         jdbc.update("DELETE FROM reports");
+        // 남겨 두면 다른 테스트의 회원 삭제가 외래 키에 걸림. report_media는 위에서 신고와 함께 지워짐
+        jdbc.update("DELETE FROM media_files WHERE storage_key LIKE 'report-it/%'");
         jdbc.update("DELETE FROM comments WHERE content LIKE 'report-it-%'");
         jdbc.update("DELETE FROM feeds WHERE content LIKE 'report-it-%'");
         jdbc.execute("DROP INDEX IF EXISTS uq_reports_test_one_resolved");
@@ -802,7 +804,7 @@ class ReportAdminIntegrationTest {
     private long insertMedia(long userId) {
         return jdbc.queryForObject("""
                 INSERT INTO media_files (user_id, status, storage_key, purpose) VALUES (?, 'UPLOADED', ?, 'FEED') RETURNING id
-                """, Long.class, userId, "feeds/" + UUID.randomUUID() + ".webp");
+                """, Long.class, userId, "report-it/" + UUID.randomUUID() + ".webp");
     }
 
     private JsonNode pendingItems() throws Exception {
