@@ -1,4 +1,4 @@
-import { HttpError, notFound, type Route } from "../router.ts";
+import { HttpError, type Route } from "../router.ts";
 
 /* 계정 관리 · 약관 · 알림 설정 · 디바이스 (mock 메모리 상태) */
 
@@ -92,11 +92,41 @@ const notificationSettings = {
 const MAP_SCOPES: unknown[] = ["MINE_AND_FEED", "ALL", "MINE_ONLY"];
 const mapSettings = { mapScope: "MINE_AND_FEED" };
 
-let devices = [
-  { id: "d-1", name: "iPhone 15", platform: "IOS", appVersion: "1.0.0", lastActiveAt: ago(0), isCurrent: true, pushEnabled: true },
-  { id: "d-2", name: "Galaxy Tab S9", platform: "ANDROID", appVersion: "1.0.0", lastActiveAt: ago(3), isCurrent: false, pushEnabled: true },
-  { id: "d-3", name: "Chrome · macOS", platform: "WEB", appVersion: "web", lastActiveAt: ago(12), isCurrent: false, pushEnabled: false },
+/** 푸시를 받는 기기 (common 5.20). 토큰은 응답에 넣지 않습니다. mock에는 다른 회원이 없어 '다른 계정의 토큰 옮기기'는 없습니다 */
+interface MockDevice {
+  id: string;
+  token: string;
+  name: string;
+  platform: DevicePlatform;
+  pushEnabled: boolean;
+  lastActiveAt: string;
+  createdAt: string;
+}
+type DevicePlatform = "WEB" | "IOS" | "ANDROID";
+const DEVICE_PLATFORMS: Record<DevicePlatform, string> = { WEB: "웹 브라우저", IOS: "iOS 앱", ANDROID: "Android 앱" };
+const MAX_DEVICES = 10;
+let deviceSeq = 3;
+let devices: MockDevice[] = [
+  { id: "1", token: "mock-iphone", name: "Safari · iPhone", platform: "WEB", pushEnabled: true, lastActiveAt: ago(1), createdAt: ago(30) },
+  { id: "2", token: "mock-galaxy", name: "Galaxy S25", platform: "ANDROID", pushEnabled: true, lastActiveAt: ago(3), createdAt: ago(20) },
+  { id: "3", token: "mock-mac", name: "Chrome · macOS", platform: "WEB", pushEnabled: false, lastActiveAt: ago(12), createdAt: ago(15) },
 ];
+const deviceDto = (d: MockDevice) => ({
+  id: d.id, name: d.name, platform: d.platform, pushEnabled: d.pushEnabled, lastActiveAt: d.lastActiveAt, createdAt: d.createdAt,
+});
+const byLastActive = (a: MockDevice, b: MockDevice) => b.lastActiveAt.localeCompare(a.lastActiveAt) || Number(b.id) - Number(a.id);
+function findDevice(id: string): MockDevice {
+  const found = devices.find((x) => x.id === id);
+  if (!found) throw new HttpError(404, "DEVICE_NOT_FOUND", "기기를 찾을 수 없어요.");
+  return found;
+}
+
+/** 백엔드 DeviceService.name과 같은 규칙: 앞뒤 공백을 지우고 50자까지, 비면 플랫폼 이름 */
+function deviceName(raw: unknown, platform: DevicePlatform) {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return DEVICE_PLATFORMS[platform];
+  return [...value].slice(0, 50).join("").trim();
+}
 
 export const accountRoutes: Route[] = [
   {
@@ -188,23 +218,46 @@ export const accountRoutes: Route[] = [
     },
   },
 
-  // ── 디바이스 (푸시 토큰) ────────────────────────────
-  { method: "GET", path: "/api/v1/me/devices", handler: () => devices },
+  // ── 푸시를 받는 기기 (common 5.20) ────────────────────
+  { method: "GET", path: "/api/v1/me/devices", handler: () => [...devices].sort(byLastActive).map(deviceDto) },
+  {
+    method: "POST",
+    path: "/api/v1/me/devices",
+    handler: ({ body }) => {
+      const token = typeof body?.token === "string" ? body.token.trim() : "";
+      if (!token || token.length > 1024) throw new HttpError(400, "INVALID_DEVICE_TOKEN", "푸시 토큰을 확인해 주세요.");
+      const platform = body?.platform as DevicePlatform;
+      if (!(platform in DEVICE_PLATFORMS) || typeof body?.platform !== "string") {
+        throw new HttpError(400, "INVALID_DEVICE_PLATFORM", "기기 종류를 확인해 주세요.");
+      }
+      const now = new Date().toISOString();
+      const name = deviceName(body?.name, platform);
+      const existing = devices.find((x) => x.token === token);
+      if (existing) {
+        // 같은 토큰이면 이름 · 마지막 사용만 바꾸고 기기별 푸시는 그대로
+        Object.assign(existing, { platform, name, lastActiveAt: now });
+        return deviceDto(existing);
+      }
+      const created: MockDevice = { id: String(++deviceSeq), token, name, platform, pushEnabled: true, lastActiveAt: now, createdAt: now };
+      devices = [...devices, created].sort(byLastActive).slice(0, MAX_DEVICES);
+      return deviceDto(created);
+    },
+  },
   {
     method: "PATCH",
     path: "/api/v1/me/devices/:id",
     handler: ({ params, body }) => {
-      const d = devices.find((x) => x.id === params.id) ?? notFound("디바이스");
-      if (typeof body?.pushEnabled === "boolean") d.pushEnabled = body.pushEnabled;
-      return d;
+      const d = findDevice(params.id);
+      if (typeof body?.pushEnabled !== "boolean") throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      d.pushEnabled = body.pushEnabled;
+      return deviceDto(d);
     },
   },
   {
     method: "DELETE",
     path: "/api/v1/me/devices/:id",
     handler: ({ params }) => {
-      const d = devices.find((x) => x.id === params.id) ?? notFound("디바이스");
-      if (d.isCurrent) throw new HttpError(400, "CURRENT_DEVICE", "지금 사용 중인 기기는 로그아웃으로 해제해 주세요.");
+      const d = findDevice(params.id);
       devices = devices.filter((x) => x.id !== d.id);
       return undefined;
     },

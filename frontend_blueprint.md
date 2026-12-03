@@ -598,6 +598,8 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `requestBlockChange` · `withBlocked` · `isAlreadyBlockState` (차단 · 해제), `useBlockUser` · `BlockUserSheet` · `UnblockUserSheet` · `UnblockButton` (확인 창 · 버튼, #256) | 프로필 ⋯ 메뉴 · 차단 해제 버튼, 설정 차단 목록, 1:1 대화방 | `features/block-user` |
 | `LikeButton` | FeedCard, 게시물 상세 | `features/like-feed` |
 | `ReportSheet` (게시물 · 댓글 신고) | 댓글 시트의 남의 댓글 ⋯ 메뉴 (피드 · 프로필 · 게시물 상세 등 PostCard를 쓰는 모든 화면) | `features/report-content` |
+| 이 기기에서 푸시 받기 · 등록 해제 (`ThisDevicePushCard` · `PushDeviceSync` · `unregisterThisDevice`, #383) | 푸시 알림 설정 · 디바이스 관리, 탭 레이아웃, 로그아웃(설정 메뉴 · 약관 재동의) | `features/push-device` |
+| 웹 푸시(Firebase SDK) · 기기 이름 | `features/push-device` | `shared/push` (8.11) |
 | 장소 검색 | 게시물 작성(장소 태그), 지도, 링크 추출 후보 수정 | `features/place-search` |
 | 영업시간 판정 | 장소 상세, 일정 점검 | `entities/place/businessHours.ts` |
 | 일정 계산·검증 | 일정 편집, 일정 공유 화면(2차) — 9.3 참고 | `entities/plan/model` |
@@ -818,6 +820,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 | `NEXT_PUBLIC_NAVER_MAP_CLIENT_ID` | 네이버 지도 Client ID (`ncpKeyId`, Web 서비스 URL·Dynamic Map 설정) |
 | `NEXT_PUBLIC_NAVER_MAP_STYLE_ID` | (선택) Map Style Editor My Style ID. 설정 시 GL + 커스텀 스타일 |
 | `NEXT_PUBLIC_NAVER_MAP_GL` | (선택) `true`면 Style ID 없이 GL 벡터맵만 사용 |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` · `_PROJECT_ID` · `_MESSAGING_SENDER_ID` · `_APP_ID` · `_VAPID_KEY` | 웹 푸시(FCM, 8.11). Firebase 웹 앱 설정값과 웹 푸시 인증서 공개 키. 비밀은 아니지만 문서 · 코드에 값을 적지 않음. 비우면 '이 기기에서 알림 받기'가 막히고 나머지는 그대로 |
 
 **외부 API 키가 필요한 호출은 브라우저에서 직접 하지 않고** 백엔드를 거칩니다. 장소 검색(`GET /api/v1/places/search`)은 외부 지도 API가 아니라 백엔드가 우리 DB를 검색합니다(common 5.20, #366 · #262). 백엔드 준비 전에는 mock 서버가 대신 응답합니다.
 
@@ -952,6 +955,27 @@ export async function getFeed(id: Id): Promise<Feed> {
 **Mock 한계.** 경로는 위 5개와 맞춥니다. 다만 회원 주체는 고정 `ME_ID`이고 OAuth가 아닙니다. 탈퇴 fixture는 없습니다. Mock 통과를 운영 인증이나 실제 DB 검증으로 적지 않습니다.
 
 `/admin`, `/creator`, `/creator/account`, `/creator/earnings`는 요청마다 `connection()`으로 서버 환경 변수를 읽습니다. Next rewrite의 `BACKEND_PATHS`는 서버 기동 설정이고, 페이지의 Mock 전용 화면 여부와는 별개입니다. Mixed에서 `BACKEND_PATHS` 밖 경로로 Cookie와 CSRF가 Mock에 갈 수 있는 공통 문제는 이 기능의 다섯 API와 summary·account·earnings 차단으로 해결되지 않습니다.
+
+### 8.11 웹 푸시 (FCM, #383)
+
+계약은 [common_blueprint.md](common_blueprint.md) 5.20입니다. 서버가 FCM으로 보내고, 브라우저는 우리 서비스 워커가 받아 띄웁니다.
+
+| 위치 | 하는 일 |
+| --- | --- |
+| `shared/push/webPush.ts` | Firebase SDK 경계. 받을 수 있는지(`pushSupport`), 권한(`pushPermission` · `requestPushPermission`), 서비스 워커 등록 + FCM 토큰(`getPushToken`). SDK는 토큰을 받을 때만 동적 import라 첫 화면 번들에 없음 |
+| `shared/push/pushSupport.ts` · `deviceName.ts` | 순수 함수(+ 테스트): 설정값 없음 · iOS 홈 화면 앱이 아님 · API 없음 판정, userAgent로 기기 이름(`Chrome · macOS`) |
+| `public/push-sw.js` | 서비스 워커(범위 `/`). `notification { title, body, tag }`를 띄우고 누르면 `data.link`(사이트 안 경로만) 열기. **포커스된 창이 있으면 띄우지 않음**(종 아이콘 · 대화 목록이 실시간으로 바뀜). 번들 밖 정적 파일이라 `src`를 쓰지 않음 |
+| `features/push-device` | 이 브라우저 등록(`POST /me/devices`) · 해제, 등록 id를 `localStorage`(`pickong.pushDeviceId`)에 기억('이 기기' 표시 · 로그아웃 해제). `ThisDevicePushCard`(설정 화면 카드), `PushDeviceSync`(탭 레이아웃, 이미 허용한 브라우저면 앱을 열 때 다시 등록) |
+| `app/manifest.ts` · 루트 `appleWebApp` | 홈 화면에 추가했을 때 앱처럼 열림. iOS는 이때만 웹 푸시를 받음 |
+
+- `firebase` · `firebase/*`는 `shared/push/` 밖에서 import하지 않습니다(ESLint, 지도 SDK · STOMP와 같은 경계). Firebase의 서비스 워커(`firebase-messaging-sw.js`)는 쓰지 않습니다. 설정값을 정적 파일에 넣지 않아도 되고, '앱이 앞에 있으면 띄우지 않음'을 직접 정할 수 있어서입니다.
+- **권한은 '이 기기에서 알림 받기 → 켜기'를 눌렀을 때만** 묻습니다(iOS는 사용자 동작 안에서만 물을 수 있음). 처음 접속 때 자동으로 묻지 않습니다. 이미 허용한 브라우저는 `PushDeviceSync`가 조용히 다시 등록하므로 토큰이 바뀌거나 다른 계정으로 로그인해도 서버가 토큰 기준으로 맞춥니다.
+- **권한이 바뀌면 새로고침 없이 반영합니다.** `onPushPermissionChange`(Permissions API의 change + 창 focus)로 카드가 바로 바뀌고, 허용된 상태가 되면(처음부터 · 사이트 설정에서 바꿈 · 켜기) 카드가 토큰을 다시 등록합니다. 차단했다가 다시 허용하면 브라우저가 푸시 구독을 새로 만들 수 있어서입니다. 설정 화면은 탭 레이아웃 밖이라 `PushDeviceSync`가 없으므로 카드가 이 일을 합니다.
+- 개발 중 푸시가 안 오면 먼저 `chrome://gcm-internals`의 Connection State를 봅니다. `CONNECTED`가 아니면 FCM이 접수해도 브라우저에 오지 않으며, Chrome을 완전히 다시 시작하면 풀립니다(2026-12-03 확인).
+- **로그아웃**(설정 메뉴 · 약관 재동의 화면)은 먼저 이 기기를 등록 해제하고 기억한 id를 지웁니다. 실패해도 로그아웃은 계속합니다.
+- 디바이스 관리 화면은 **푸시를 받는 기기 목록**입니다(로그인 세션 목록이 아님). 기기별 켬/끔과 '목록에서 빼기'만 있고, 다른 기기 로그아웃은 세션 관리 기능으로 따로 만듭니다.
+- 앱 아이콘(192 · 512px PNG)은 아직 없어 매니페스트는 파비콘만 씁니다. 디자인이 정해지면 `public/icons`에 넣고 `manifest.ts`에 추가합니다.
+- mock(`mocks/handlers/account.ts`)도 5.20과 같은 계약이고(`devices.test.ts`), `BACKEND_URL`을 정하면 `/me/devices`는 `BACKEND_PATHS`로 백엔드에 갑니다. 실제로 푸시를 받으려면 백엔드에 `FIREBASE_CREDENTIALS`가 있어야 합니다.
 
 ## 9. 실제 파일 배치 예시
 
@@ -1296,7 +1320,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |
-| `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정 · 디바이스 관리 · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
+| `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정(이 기기에서 받기, 8.11) · 푸시를 받는 기기 관리(`/me/devices`, #383) · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
 | `/terms/[type]` | 약관 전문 (`service` · `privacy` · `marketing`) | 공개 | Client | 껍데기 |
 | `/terms/consent` | 바뀐 약관 재동의 (`?next=` 동의한 뒤 돌아갈 찜콩 안 경로, 없으면 피드). 로그인 직후 서버가 보내거나, 403 `TERMS_RECONSENT_REQUIRED`를 받으면 QueryClient가 보냄. 고정 경로라 `[type]`보다 먼저 맞음 | 로그인 | Client | 1차 |
 | `/account/restore` | 탈퇴 취소. 탈퇴 유예 중(30일 안)인 회원이 로그인하면 서버가 탈퇴 취소 쿠키(10분)와 함께 보냄. 취소하면 세션을 받고 피드로, 유지하면 시작 화면으로. 쿠키가 만료되면 `/login?error=RESTORE_SESSION_EXPIRED` | 탈퇴 취소 쿠키 | Client | 1차 |
