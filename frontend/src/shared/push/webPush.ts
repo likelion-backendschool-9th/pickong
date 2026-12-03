@@ -40,6 +40,30 @@ export function pushPermission(): NotificationPermission {
   return typeof Notification === "undefined" ? "denied" : Notification.permission;
 }
 
+/**
+ * 알림 권한이 바뀌면 알려 줍니다(주소창 사이트 설정에서 허용 · 차단, 권한 창에서 고름). 새로고침 없이 화면이 바뀌게 합니다.
+ * Permissions API의 change를 보내지 않는 브라우저를 위해 창으로 돌아올 때(focus)도 알립니다.
+ */
+export function onPushPermissionChange(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  let status: PermissionStatus | undefined;
+  let stopped = false;
+  navigator.permissions?.query({ name: "notifications" }).then(
+    (s) => {
+      if (stopped) return;
+      status = s;
+      s.addEventListener("change", listener);
+    },
+    () => {},
+  );
+  window.addEventListener("focus", listener);
+  return () => {
+    stopped = true;
+    status?.removeEventListener("change", listener);
+    window.removeEventListener("focus", listener);
+  };
+}
+
 /** 권한을 묻습니다. iOS는 버튼을 누른 직후(사용자 동작 안)에서만 물을 수 있어 클릭 처리 안에서 부릅니다 */
 export function requestPushPermission(): Promise<NotificationPermission> {
   return typeof Notification === "undefined" ? Promise.resolve("denied") : Notification.requestPermission();

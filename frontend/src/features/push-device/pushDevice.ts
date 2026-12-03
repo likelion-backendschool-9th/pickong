@@ -19,15 +19,17 @@ export async function enablePushOnThisDevice(): Promise<string | null> {
 }
 
 /**
- * 앱을 열 때: 이미 허용한 브라우저면 조용히 다시 등록합니다. FCM 토큰이 바뀌었거나 다른 계정으로 로그인했어도
- * 서버가 토큰 기준으로 맞춥니다. 권한을 새로 묻지 않고, 실패해도 화면에 알리지 않습니다.
+ * 앱을 열 때 · 설정 화면의 카드가 열릴 때 · 사이트 설정에서 허용으로 바꿨을 때: 이미 허용한 브라우저면 조용히 다시 등록합니다.
+ * FCM 토큰이 바뀌었거나 다른 계정으로 로그인했어도 서버가 토큰 기준으로 맞춥니다. 권한을 새로 묻지 않고, 실패해도 화면에 알리지 않습니다.
+ * @returns 지금 등록돼 있으면 true
  */
-export async function syncPushDevice(): Promise<void> {
-  if (pushSupport() !== "supported" || pushPermission() !== "granted") return;
+export async function syncPushDevice(): Promise<boolean> {
+  if (pushSupport() !== "supported" || pushPermission() !== "granted") return false;
   try {
     await registerToken();
+    return true;
   } catch {
-    /* 다음에 앱을 열 때 다시 시도 */
+    return false; // 다음에 앱을 열 때 다시 시도
   }
 }
 
