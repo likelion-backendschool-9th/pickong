@@ -1028,17 +1028,24 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 1. 일정 만들기: 날짜 · 지역 → 갈 곳 고르기(저장한 곳 + 검색). 새 일정은 ‘계획 중’으로 만들어집니다.
 2. 계획 중: 핸들을 끌어 순서를 바꾸고, 장소를 누르면 고정 시간을 적거나 일정에서 뺍니다. 다 정하면 ‘계획 완료’.
 3. 계획 완료: 보기 전용. ‘계획 수정’으로 다시 계획 중이 되고, ‘방문 기록하기’로 이어집니다.
-4. 방문 기록: 다녀온 곳 체크(전체 선택 가능) + 일정에 없었지만 들른 곳 추가 → 일정이 ‘다녀옴’이 되고 내 지도에서 ‘방문 완료’.
+4. 방문 기록: 다녀온 곳 체크(전체 선택 가능) + 일정에 없었지만 들른 곳 추가 → 일정이 ‘다녀옴’이 되고, 내 지도에 저장된 곳은 ‘방문 완료’. 체크하지 않은 곳은 ‘안 간 곳’으로 남고(자동으로 빼지 않음), ✕로 일정에서 뺄 수 있습니다. 추가한 곳이 내 지도에 없으면 기록하기 전에 “내 지도에 저장할까요?”를 묻고, ‘저장하고 기록하기’면 `POST /saved-places`로 먼저 저장합니다(서버는 저장하지 않은 곳을 저장하지 않음).
+   - 다녀온 일정도 같은 화면(‘방문 기록 고치기’)에서 고칩니다: 계획과 다르게 들른 곳 추가, 계획했지만 안 간 곳 빼기. 순서 · 고정 시간 편집은 다녀온 일정에서는 막힙니다(409 `PLAN_DONE`). 기록에서 빼도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
+   - 요청 본문 만들기 · 남는 장소 수 · 저장 안 한 추가 장소 고르기는 `visits/_lib/visitRecord.ts`(+ 테스트)
 5. 내 프로필 일정 탭의 예정 카드에는 공유 버튼과 ⋯ 메뉴(수정하기 · 삭제하기)가 있습니다.
+
+백엔드 연결 (#342). 계약 · 오류 코드는 common 5.19이고 mock(`mocks/handlers/plans.ts`)도 같습니다.
 
 | API | 내용 |
 | --- | --- |
-| `POST /api/plans` | `{ title, date, region, memo, items: [{ placeId, fixedTime }] }` → 계획 중 |
-| `PUT /api/plans/:id` | `{ items }` 순서 · 고정 시간 저장, `{ status: 'UPCOMING' \| 'PLANNING' }` 계획 완료 · 다시 수정 |
-| `DELETE /api/plans/:id` | 삭제 |
-| `POST /api/plans/:id/visits` | `{ visitedItemIds, extraPlaceIds }` 방문 기록 + 추가로 들른 곳 |
+| `GET /api/v1/plans` · `GET /api/v1/plans/:id` | 내 일정 목록(날짜순) · 상세. 남의 일정은 404 `PLAN_NOT_FOUND` |
+| `POST /api/v1/plans` | `{ title, date, region, memo, items: [{ placeId, fixedTime }] }` → 계획 중 |
+| `PUT /api/v1/plans/:id` | `{ items }` 순서 · 고정 시간 저장, `{ status: 'UPCOMING' \| 'PLANNING' }` 계획 완료 · 다시 수정. 다녀온 일정은 409 `PLAN_DONE` |
+| `DELETE /api/v1/plans/:id` | 삭제 |
+| `POST /api/v1/plans/:id/visits` | `{ visitedItemIds, removedItemIds, extraPlaceIds }` 방문 기록 · 다녀온 일정 고치기 |
 
-**테스트:** `entities/plan/model/*.test.ts` (순서 변경 · 고정 시간 순서 안내 · 공유 문구).
+장소 검색(`GET /places/search`)은 백엔드가 없어 mock이라, 실제 백엔드에서 검색으로 고른 mock 장소를 넣으면 404 `PLACE_NOT_FOUND`입니다. 저장한 장소로는 끝까지 동작합니다.
+
+**테스트:** `entities/plan/model/*.test.ts` (순서 변경 · 고정 시간 순서 안내 · 공유 문구), `visits/_lib/visitRecord.test.ts` (방문 기록 요청 본문), `mocks/handlers/plans.test.ts` (mock 계약).
 
 ---
 
