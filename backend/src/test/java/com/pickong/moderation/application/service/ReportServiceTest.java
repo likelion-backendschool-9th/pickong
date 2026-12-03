@@ -63,6 +63,8 @@ class ReportServiceTest {
         service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "ABUSE", null));
 
         assertThat(writer.last.text()).isEqualTo("[사진 1] 욕설 한마디\n[텍스트 2] 텍스트 항목");
+        assertThat(writer.last.textFormat()).isEqualTo("FEED_ITEMS");
+        assertThat(writer.last.reportedUserId()).isEqualTo(9L);
         assertThat(feedEvidence.askedFeedId).isEqualTo(41L);
     }
 
@@ -102,6 +104,7 @@ class ReportServiceTest {
         service.report(new ReportCommand(2L, ReportTargetType.COMMENT, 8L, "ABUSE", null));
 
         assertThat(writer.last.text()).isEqualTo("댓글 원문");
+        assertThat(writer.last.textFormat()).isNull();
         assertThat(feedEvidence.askedFeedId).isNull();
     }
 
