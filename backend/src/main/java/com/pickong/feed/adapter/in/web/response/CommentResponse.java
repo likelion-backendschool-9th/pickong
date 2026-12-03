@@ -13,6 +13,7 @@ import java.time.OffsetDateTime;
  * @param parentId 대댓글이면 부모 댓글 id, 아니면 null
  * @param content  삭제된 댓글이면 null (대댓글이 남아 있어 목록에 보이는 경우)
  * @param deleted  삭제된 댓글 여부. true면 프론트에서 "삭제된 댓글입니다" 표시
+ * @param hidden   관리자가 숨긴 댓글 여부. 작성자 본인과 관리자가 아니면 author, content가 null이고 likeCount는 0 (#233)
  */
 public record CommentResponse(
         String id,
@@ -21,6 +22,7 @@ public record CommentResponse(
         FeedResponse.Author author,
         String content,
         boolean deleted,
+        boolean hidden,
         long likeCount,
         long replyCount,
         boolean reply,
@@ -28,17 +30,19 @@ public record CommentResponse(
         OffsetDateTime updatedAt) {
 
     // postId: 게시물 공개 id. 댓글은 게시물 경로 아래에서만 다뤄서 컨트롤러가 경로 값을 넘김 (#200)
-    public static CommentResponse from(CommentView view, String postId) {
+    public static CommentResponse from(CommentView view, String postId, Long viewerId, boolean admin) {
         Comment comment = view.comment();
         boolean deleted = comment.getDeletedAt() != null;
+        boolean masked = comment.isMaskedFor(viewerId, admin);
         return new CommentResponse(
                 String.valueOf(comment.getId()),
                 postId,
                 comment.getParentId() == null ? null : String.valueOf(comment.getParentId()),
-                FeedResponse.Author.from(view.author()),
-                deleted ? null : comment.getContent(),
+                masked ? null : FeedResponse.Author.from(view.author()),
+                deleted || masked ? null : comment.getContent(),
                 deleted,
-                comment.getLikeCount(),
+                !deleted && comment.getHiddenAt() != null,
+                masked ? 0 : comment.getLikeCount(),
                 comment.getReplyCount(),
                 comment.isReply(),
                 comment.getCreatedAt(),

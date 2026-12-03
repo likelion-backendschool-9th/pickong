@@ -69,7 +69,7 @@ class CommentThreadIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.comment.id").value(String.valueOf(comment)))
                 .andExpect(jsonPath("$.comment.postId").value(FeedTestIds.publicId(jdbc, feed)))
-                .andExpect(jsonPath("$.comment.replyCount").value(1))
+                .andExpect(jsonPath("$.comment.replyCount").value(2))
                 .andExpect(jsonPath("$.comment.author.username").isNotEmpty())
                 .andExpect(jsonPath("$.reply").doesNotExist());
     }
@@ -111,15 +111,25 @@ class CommentThreadIntegrationTest {
     }
 
     @Test
-    @DisplayName("숨긴 댓글: 남에게는 404, 작성자 본인은 보임. 원래 댓글이 숨김이면 답글도 404")
+    @DisplayName("숨긴 댓글: 남에게는 내용 · 작성자를 가린 자리로, 작성자 본인은 그대로. 답글은 계속 보임 (#233)")
     void hidden() throws Exception {
         long comment = insertComment(feed, other, null);
         jdbc.update("UPDATE comments SET hidden_at = now() WHERE id = ?", comment);
-        expectNotFound(read(me, feed, comment));
-        read(other, feed, comment).andExpect(status().isOk());
+        read(me, feed, comment)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comment.hidden").value(true))
+                .andExpect(jsonPath("$.comment.content").doesNotExist())
+                .andExpect(jsonPath("$.comment.author").doesNotExist());
+        read(other, feed, comment)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comment.hidden").value(true))
+                .andExpect(jsonPath("$.comment.content").isNotEmpty())
+                .andExpect(jsonPath("$.comment.author.username").isNotEmpty());
 
         long reply = insertComment(feed, me, comment);
-        expectNotFound(read(me, feed, reply));
+        read(me, feed, reply)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.content").isNotEmpty());
     }
 
     @Test

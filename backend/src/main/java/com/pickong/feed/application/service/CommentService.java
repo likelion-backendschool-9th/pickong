@@ -54,7 +54,7 @@ public class CommentService implements CommentUseCase {
         ensureFeedReadable(feedRepository.findById(feedId), viewerId, admin);
         // 다음 페이지 커서는 정렬과 상관없이 이 페이지 마지막 댓글 id (toPage). 방향은 sort가 정함
         // 차단 사이인 회원의 댓글은 뺌 (제3자 게시물에 달린 것도, #179)
-        List<Comment> comments = commentRepository.findByFeedId(feedId, cursor, limit + 1, viewerId, admin, sort,
+        List<Comment> comments = commentRepository.findByFeedId(feedId, cursor, limit + 1, sort,
                 blockedAuthors(viewerId, admin));
         return toPage(comments, limit);
     }
@@ -74,26 +74,24 @@ public class CommentService implements CommentUseCase {
         if (!parent.getFeedId().equals(feedId)) {
             throw new BusinessException(FeedErrorCode.COMMENT_FEED_MISMATCH);
         }
-        parent.ensureReadable(viewerId, admin);
+        // 숨긴 댓글의 답글은 그대로 보여 줌 (#233)
         // 1. 차단 사이인 회원의 댓글이면 그 답글까지 통째로 안 보임 → 없는 댓글처럼 404 → 2. 답글 중 차단 사이인 회원 것은 뺌
         List<Long> blocked = blockedAuthors(viewerId, admin);
         if (blocked.contains(parent.getUserId())) {
             throw new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND);
         }
-        List<Comment> replies = commentRepository.findRepliesByParentId(commentId, cursor, limit + 1, viewerId, admin,
-                blocked);
+        List<Comment> replies = commentRepository.findRepliesByParentId(commentId, cursor, limit + 1, blocked);
         return toPage(replies, limit);
     }
 
     @Override
     @Transactional(readOnly = true)
     public CommentThread getThread(Long feedId, Long commentId, Long viewerId, boolean admin) {
-        // 목록 · 답글 목록과 같은 기준: 게시물을 볼 수 있고, 이 게시물 댓글이고, 숨김(남의 것) · 차단 사이 작성자가 아님.
+        // 목록, 답글 목록과 같은 기준: 게시물을 볼 수 있고, 이 게시물 댓글이고, 차단 사이 작성자가 아님. 숨긴 댓글은 자리가 보임 (#233)
         // 어느 하나라도 아니면 모두 404 COMMENT_NOT_FOUND (다른 게시물의 댓글인지도 드러내지 않음)
         ensureFeedReadable(feedRepository.findById(feedId), viewerId, admin);
         List<Long> blocked = blockedAuthors(viewerId, admin);
-        Comment target = visibleIn(feedId, commentRepository.findByIdWithReplyCount(commentId, viewerId, admin, blocked),
-                viewerId, admin, blocked);
+        Comment target = visibleIn(feedId, commentRepository.findByIdWithReplyCount(commentId, blocked), blocked);
         if (!target.isReply()) {
             // 지운 댓글은 목록처럼 살아 있는 답글이 있을 때만 "삭제된 댓글"로 보임
             if (target.getDeletedAt() != null && target.getReplyCount() == 0) {
@@ -102,17 +100,15 @@ public class CommentService implements CommentUseCase {
             return new CommentThread(target, null);
         }
         target.ensureNotDeleted();
-        // 원래 댓글은 지워졌어도 이 답글이 살아 있으니 "삭제된 댓글"로 보임. 숨김 · 차단이면 답글까지 안 보임
-        Comment parent = visibleIn(feedId, commentRepository.findByIdWithReplyCount(target.getParentId(), viewerId, admin, blocked),
-                viewerId, admin, blocked);
+        // 원래 댓글은 지워졌어도 이 답글이 살아 있으니 "삭제된 댓글"로 보임. 차단이면 답글까지 안 보임
+        Comment parent = visibleIn(feedId, commentRepository.findByIdWithReplyCount(target.getParentId(), blocked), blocked);
         return new CommentThread(parent, target);
     }
 
-    private static Comment visibleIn(Long feedId, Comment comment, Long viewerId, boolean admin, List<Long> blocked) {
+    private static Comment visibleIn(Long feedId, Comment comment, List<Long> blocked) {
         if (!comment.getFeedId().equals(feedId) || blocked.contains(comment.getUserId())) {
             throw new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND);
         }
-        comment.ensureReadable(viewerId, admin);
         return comment;
     }
 
@@ -165,7 +161,10 @@ public class CommentService implements CommentUseCase {
         if (!comment.getUserId().equals(userId)) {
             throw new BusinessException(FeedErrorCode.COMMENT_NOT_OWNER);
         }
-        // 관리자가 숨긴 댓글도 작성자는 수정할 수 있고 숨김 상태는 그대로 유지됨 (신고 처리 정책, 차단 여부는 #183에서 논의)
+        // 관리자가 숨긴 댓글은 작성자도 수정할 수 없음 (삭제는 가능, #233)
+        if (comment.getHiddenAt() != null) {
+            throw new BusinessException(FeedErrorCode.COMMENT_HIDDEN);
+        }
         comment.update(command.getContent());
         return commentRepository.save(comment);
     }
