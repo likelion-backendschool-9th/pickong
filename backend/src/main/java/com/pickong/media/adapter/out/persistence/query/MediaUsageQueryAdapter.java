@@ -33,6 +33,18 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
              LIMIT ?
             """;
 
+    // 정리 스케줄러(#171): 연결 없는 게시물 사진. uk_feed_photos_media_file(media_file_id) 인덱스로 연결 여부를 확인 (V25)
+    private static final String ORPHAN_FEED_SQL = """
+            SELECT mf.id
+              FROM media_files mf
+             WHERE mf.purpose = 'FEED'
+               AND mf.created_at < ?
+               AND mf.id > ?
+               AND NOT EXISTS (SELECT 1 FROM feed_photos fp WHERE fp.media_file_id = mf.id)
+             ORDER BY mf.id
+             LIMIT ?
+            """;
+
     private final JdbcTemplate jdbc;
 
     public MediaUsageQueryAdapter(JdbcTemplate jdbc) {
@@ -52,5 +64,10 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
     @Override
     public List<Long> findOrphanSavedPlaceMediaIds(OffsetDateTime createdBefore, long afterId, int limit) {
         return jdbc.queryForList(ORPHAN_SAVED_PLACE_SQL, Long.class, createdBefore, afterId, limit);
+    }
+
+    @Override
+    public List<Long> findOrphanFeedMediaIds(OffsetDateTime createdBefore, long afterId, int limit) {
+        return jdbc.queryForList(ORPHAN_FEED_SQL, Long.class, createdBefore, afterId, limit);
     }
 }
