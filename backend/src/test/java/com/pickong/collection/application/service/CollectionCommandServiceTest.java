@@ -28,6 +28,7 @@ import com.pickong.collection.domain.vo.PinColor;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
+import com.pickong.savedplace.application.port.in.SavedPlaceCommandUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.dto.MyProfile;
 import com.pickong.user.application.dto.UserSummary;
@@ -71,6 +72,9 @@ class CollectionCommandServiceTest {
 
     @Mock
     CollectionPlaceCommandPort collectionPlaceCommandPort;
+
+    @Mock
+    SavedPlaceCommandUseCase savedPlaceCommandUseCase;
 
     @InjectMocks
     CollectionCommandService service;
@@ -309,7 +313,7 @@ class CollectionCommandServiceTest {
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.TOO_MANY_PLACES);
             assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString(), "bad"))))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.PLACE_NOT_SAVED);
-            verifyNoInteractions(collectionPersistencePort, collectionPlaceCommandPort);
+            verifyNoInteractions(collectionPersistencePort, collectionPlaceCommandPort, savedPlaceCommandUseCase);
         }
 
         @Test
@@ -319,6 +323,7 @@ class CollectionCommandServiceTest {
                     .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
             given(collectionQueryPort.findSavedPlaces(OWNER_ID, Set.of(first)))
                     .willReturn(List.of(new CollectionPlaceSource(first, 30L, 300L)));
+            given(savedPlaceCommandUseCase.lockMineForShare(OWNER_ID, List.of(30L))).willReturn(List.of(30L));
             detailFound(OWNER_ID);
             List<String> repeated = IntStream.rangeClosed(0, CollectionCommandService.MAX_PLACES_PER_ADD)
                     .mapToObj(i -> first.toString()).toList();
@@ -338,11 +343,17 @@ class CollectionCommandServiceTest {
             // 조회 결과의 순서와 관계없이 요청 순서를 지킴
             given(collectionQueryPort.findSavedPlaces(OWNER_ID, Set.of(first, second)))
                     .willReturn(List.of(firstSaved, secondSaved));
+            given(savedPlaceCommandUseCase.lockMineForShare(OWNER_ID, List.of(10L, 20L))).willReturn(List.of(10L, 20L));
             detailFound(OWNER_ID);
 
             CollectionResult result = service.addPlaces(add(OWNER_ID, List.of(second.toString(), first.toString())));
 
-            InOrder order = inOrder(collectionPlaceCommandPort, collectionQueryPort);
+            // 저장 장소(savedplace in-port로 공유 잠금) → 컬렉션(배타 잠금) 순서. 저장 장소 삭제와 같은 순서라 교착이 없음 (#348)
+            InOrder order = inOrder(collectionQueryPort, savedPlaceCommandUseCase, collectionPersistencePort,
+                    collectionPlaceCommandPort);
+            order.verify(collectionQueryPort).findSavedPlaces(OWNER_ID, Set.of(first, second));
+            order.verify(savedPlaceCommandUseCase).lockMineForShare(OWNER_ID, List.of(10L, 20L));
+            order.verify(collectionPersistencePort).findActiveForUpdate(PUBLIC_ID);
             order.verify(collectionPlaceCommandPort).addItems(1L, List.of(secondSaved, firstSaved));
             order.verify(collectionQueryPort).findDetail(PUBLIC_ID, OWNER_ID);
             assertThat(result.mine()).isTrue();
@@ -357,6 +368,7 @@ class CollectionCommandServiceTest {
                     .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
             given(collectionQueryPort.findSavedPlaces(OWNER_ID, Set.of(first, second)))
                     .willReturn(List.of(new CollectionPlaceSource(first, 10L, 100L)));
+            given(savedPlaceCommandUseCase.lockMineForShare(OWNER_ID, List.of(10L))).willReturn(List.of(10L));
 
             assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString(), second.toString()))))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.PLACE_NOT_SAVED);
@@ -364,19 +376,33 @@ class CollectionCommandServiceTest {
         }
 
         @Test
-        @DisplayName("소유자라도 관리자 숨김이면 400 COLLECTION_HIDDEN, 저장 장소도 읽지 않음")
-        void hiddenCannotAdd() {
+        @DisplayName("읽은 뒤 잠그기 전에 저장 장소가 지워지면(잠금이 돌려주지 않음) 400 PLACE_NOT_SAVED, 아무것도 담지 않음")
+        void rejectsPlaceDeletedBeforeLock() {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
-                    .willReturn(Optional.of(stored(Visibility.PUBLIC, CREATED)));
+                    .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
+            given(collectionQueryPort.findSavedPlaces(OWNER_ID, Set.of(first, second))).willReturn(List.of(
+                    new CollectionPlaceSource(first, 10L, 100L), new CollectionPlaceSource(second, 20L, 200L)));
+            given(savedPlaceCommandUseCase.lockMineForShare(OWNER_ID, List.of(10L, 20L))).willReturn(List.of(10L));
 
-            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString()))))
-                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_HIDDEN);
-            verify(collectionQueryPort, never()).findSavedPlaces(anyLong(), any());
+            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString(), second.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.PLACE_NOT_SAVED);
             verifyNoInteractions(collectionPlaceCommandPort);
         }
 
         @Test
-        @DisplayName("남의 컬렉션: 볼 수 있으면 403, 볼 수 없으면 404, 없으면 404 — 모두 담지 않음")
+        @DisplayName("소유자라도 관리자 숨김이면 400 COLLECTION_HIDDEN, 저장하지 않은 장소가 섞여도 숨김 오류가 먼저")
+        void hiddenCannotAdd() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PUBLIC, CREATED)));
+            // findSavedPlaces는 빈 목록(저장하지 않음)을 돌려주지만 컬렉션 오류가 우선
+
+            assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_HIDDEN);
+            verifyNoInteractions(collectionPlaceCommandPort);
+        }
+
+        @Test
+        @DisplayName("남의 컬렉션: 볼 수 있으면 403, 볼 수 없으면 404, 없으면 404 — 저장 장소 확인보다 먼저, 모두 담지 않음")
         void othersAndMissing() {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
                     .willReturn(Optional.of(stored(Visibility.PUBLIC, null)));
@@ -394,7 +420,6 @@ class CollectionCommandServiceTest {
             assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString()))))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
 
-            verify(collectionQueryPort, never()).findSavedPlaces(anyLong(), any());
             verifyNoInteractions(collectionPlaceCommandPort);
         }
     }
