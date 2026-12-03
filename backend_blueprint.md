@@ -109,7 +109,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `social` | 팔로우 · 차단, 관계 판정(팔로워인가, 차단했는가) | `follows`, `user_blocks` | 팔로워 수 저장 (`users.follower_count`는 `user`가 갱신) |
 | `terms` | 약관 버전 · 현재 약관 판정 · 약관 본문 · 동의 · 철회 | `terms`, `terms_sections`, `user_terms_agreements` | |
 | `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
-| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 검색(지도 API), 좌표 장소 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
+| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 좌표 장소 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
 | `route` | 외부 길찾기 호출, 이동 시간 · 거리 · 행렬, 캐시 | 없음 | 방문 순서 최적화 (`plan`) |
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
 | `feed` | 게시물 · 사진 · 장소 태그, 댓글, 좋아요, 북마크, 피드 | `feeds`, `feed_photos`, `feed_places`, `feed_likes`, `feed_bookmarks`, `comments`, `comment_likes` | |
@@ -283,7 +283,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/me` | `UserQueryUseCase.getMe` | 프론트 UserDto 모양 + `usernameChangeableAt` |
 | PATCH | `/me` | `UserCommandUseCase.updateProfile` | 보낸 항목만 변경 (아이디 · 이름 · 소개 · 활동 지역) |
 | GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
-| GET | `/users/search` | `UserQueryUseCase.search` | 차단 관계 제외 |
+| GET | `/search?type=user` | `UserSearchUseCase.search` | 이후 설계(#367). 통합 검색 중 사용자(common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
 | GET · PATCH | `/me/map-settings` | `UserSettingsUseCase.getMapSettings / updateMapSettings` | 지도 표시 범위(#300) `{ mapScope }`: `MINE_AND_FEED`(기본) · `ALL` · `MINE_ONLY`. 정확한 값이 아니면 400 `INVALID_INPUT` |
 | GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
@@ -431,11 +431,11 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
-| GET | `/places/search` | `PlaceSearchUseCase.search` | 이후 설계. 클래스 없음 |
+| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 로직은 #366, HTTP 연결은 #262. 지도 장소 검색(common 5.20). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
 
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 단, `system=true`(SYSTEM 장소)는 개수와 관계없이 **항상 격자로** 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고, 한 칸에 한 곳뿐이면 장소로 돌려줍니다(#255). 내 지도는 이 묶음을 GL 줌 12~16에서 쓰고, 17 이상에서는 묶지 않은 목록(`cluster=false`)을 씁니다. 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 지도 표시 범위가 `ALL`일 때만 `system=true`로 SYSTEM 장소를 조회하고, `SYSTEM`이 아닌 장소는 이 API로 그리지 않습니다. 게시물 장소는 `GET /feeds/places/in-bounds`, #300). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy` → common `BoundingBox`, `/feeds/places/in-bounds`와 같은 규칙. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
-**이름으로 장소 찾기 (#333):** `PlaceSearchUseCase.searchByName(name, limit)`은 공백을 빼고 소문자로 바꾼 이름이 서로 포함되는 공개 · 삭제되지 않은 장소를 돌려줍니다(이름이 같은 곳 먼저, 그다음 이름 길이가 가까운 순, 2자 미만이면 빈 목록). 지금은 링크 가져오기의 매칭(5.3.4)만 쓰고 HTTP API(`/places/search`)는 아직 없습니다. SQL은 `PlaceSearchQueryAdapter`이고 인덱스 없이 훑습니다.
+**이름으로 장소 찾기 (#333):** `PlaceSearchUseCase.searchByName(name, limit)`은 공백을 빼고 소문자로 바꾼 이름이 서로 포함되는 공개 · 삭제되지 않은 장소를 돌려줍니다(이름이 같은 곳 먼저, 그다음 이름 길이가 가까운 순, 2자 미만이면 빈 목록). 링크 가져오기의 매칭(5.3.4) 전용입니다. 지도 장소 검색(`/places/search`)은 규칙(개수 · 오타 · 초성 · 거리)이 달라 `MapPlaceSearchUseCase`로 따로 둡니다(#365). SQL은 `PlaceSearchQueryAdapter`이고 인덱스 없이 훑습니다.
 
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
@@ -613,6 +613,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST · DELETE | `/feeds/{feedId}/bookmarks` | `FeedReactionUseCase.bookmark / unbookmark` | |
 | GET | `/me/bookmarked-feeds` | `FeedQueryUseCase.myBookmarks` | |
 | GET | `/users/{username}/feeds` | `FeedQueryUseCase.feedsOf` | |
+| GET | `/search?type=post` | `FeedSearchUseCase.search` | 이후 설계(#369). 통합 검색 중 게시물(common 5.20). 본문 · 게시물 장소 이름 키워드, 피드 목록과 같은 공개 범위. 장소 이름은 `places`를 읽으므로 `query/` 어댑터 SQL(6.1) |
 | GET | `/users/{username}/places` | `FeedUseCase.getUserFeedPlaces` | 구현됨(#360). 프로필 방문 지도: 이 사람이 게시물에 올린 장소. 응답은 피드 지도와 같은 `{ place, postIds, postCount }`(장소는 최근 게시물 순, `postIds`는 최신부터). 공개 범위는 프로필 피드와 같고(본인 전부, 팔로워 PUBLIC · FOLLOWERS, 그 밖에 PUBLIC) 차단 사이면 빈 목록. 숨김 · 삭제 게시물, 삭제 · 좌표 없는 장소는 뺌. 장소의 visibility는 보지 않음(8.3 #6). 로그인 필수, 없는 아이디 404 `USER_NOT_FOUND` (`UserFeedPlacesIntegrationTest`) |
 
 **게시물 단건 접근의 공개 범위 (이슈 #175):** 게시물 하나에 접근하는 모든 API는 같은 판정(`Feed.ensureReadable`)을 거칩니다. 상세, 댓글 · 대댓글 조회, 좋아요 · 북마크 추가와 취소, 댓글 작성 · 수정 · 삭제, 댓글 좋아요와 취소, 게시물 수정 · 삭제가 대상입니다.
@@ -654,6 +655,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PUT | `/collections/{collectionId}/items/reorder` | `CollectionCommandUseCase.reorderPlaces` | 구현됨(#289). 컬렉션 상세에서 소유자가 끌어서 순서를 바꾼 뒤 "위치 변경 완료"로 저장(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(표지는 순서상 첫 사진이라 바뀔 수 있음). 순서 계산은 `CollectionPlaceOrder`(순수 함수): 보낸 장소를 보낸 순서대로 앞에, **보내지 않은 장소는 기존 순서대로 뒤에** 붙임(상세에 안 보이는 삭제된 장소 · 남의 비공개 장소는 요청에 들어올 수 없어서). 컬렉션에 없는 장소 · 형식이 틀린 id · 중복은 건너뜀. `sort_order`를 0부터 다시 매기고 순서가 그대로면 저장하지 않음, `place_count`는 그대로. 빈 목록 400 `NO_PLACE_SELECTED`. 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 유료 컬렉션은 앞 2곳이 미리보기라 미리보기 장소도 바뀜. 버전 스냅샷은 만들지 않음(#290) |
 | GET | `/collections/{collectionId}/versions`, `/{versionNo}` | `CollectionQueryUseCase.versions / version` | 소유자 전용(제안) |
 | GET | `/users/{username}/collections` | `CollectionQueryUseCase.collectionsOf` | 구현됨. 프론트 `CollectionDto` 배열, 최신순. 본인은 모든 공개 범위, 다른 회원은 `RelationQueryUseCase.relationOf`로 구한 관계에서 `Visibility.allows`가 허용하는 것만(팔로워는 PUBLIC · FOLLOWERS, 그 외 PUBLIC). 차단 사이(양방향)면 `BLOCKED`라 오류 없이 빈 목록(프로필 게시물 탭과 같음, #179). 삭제 · 관리자 숨김은 본인에게도 숨김. 표지가 없으면 보는 사람이 볼 수 있는 첫 장소 사진. 소유자는 프로필과 같은 기준(ACTIVE만, 그 외 404 `USER_NOT_FOUND`), 로그인 필요(이유는 `/users/{username}`과 같음). `isPurchased`는 구매 테이블 전까지 false, `isLocked` = 유료 · 남의 것 · 미구매 |
+| GET | `/search?type=collection` | `CollectionSearchUseCase.search` | 이후 설계(#368). 통합 검색 중 컬렉션(common 5.20). 제목 오타 · 자동완성, `collectionsOf`와 같은 공개 범위 |
 | GET | `/me/purchases`, `/me/purchases/{purchaseId}` | `PurchaseQueryUseCase.myPurchases / getPurchase` | |
 | GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.openSnapshot` | 첫 열람 기록 (5.2.5) |
 | POST | `/purchases/{purchaseId}/refunds` | `PurchaseRefundUseCase.requestRefund` | 판정 후 payment 호출 |
@@ -782,7 +784,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **마이그레이션 V34** (V29~V31 · V33은 #216 · #235 · #237이 씀): `messages.attachment_place_id`(`places` FK **`ON DELETE SET NULL`**, 부분 인덱스 `ix_messages_attachment_place`). `ck_messages_attachment`는 "사진은 사진 id만, 장소는 장소 id만(지워지면 null 허용)"으로 바뀝니다. 본문 CHECK는 그대로입니다.
 - **보내기 순서:** 사진과 같고, 첨부 확인에서 장소 공개 id → 내부 id(`ConversationQueryPort.findShareablePlaceId`, 조회 어댑터가 `places`를 읽기만 함). 지워지지 않은 공개 장소만, 아니면 404 `PLACE_NOT_FOUND`(대화 모듈 오류 코드). 장소는 잠그지 않습니다(보낸 뒤 지워져도 카드가 null이 될 뿐). 확인과 저장 사이에 장소 행이 실제로 지워지면 FK 위반을 `MessagePersistenceAdapter`가 404 `PLACE_NOT_FOUND`로 바꿉니다(지금 장소 삭제는 soft delete라 드묾).
 - **응답:** 메시지 SQL이 `places`를 LEFT JOIN해 `SharedPlace`를 싣고, `MessageAttachmentResponse`가 `{ type: "PLACE", place: PlaceDto | null }`로 바꿉니다. 메시지 목록 API와 실시간 `MESSAGE_CREATED`가 같은 형식을 씁니다(out-adapter `DmEventPayload`가 in-adapter의 이 클래스를 일부러 공유함. 클래스 주석에 기록). JOIN 조건은 `deleted_at IS NULL AND visibility = 'PUBLIC'`이고, 보는 사람에 따라 다르게 하지 않습니다(대화방 모두에게 같은 카드).
-- **남은 것:** 장소 검색(`GET /places/search`, 카카오 프록시)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
+- **남은 것:** 장소 검색(`GET /places/search`, #366 · #262)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
 
 #### 게시물 공유 첨부 (2026-11-30, #241)
 
@@ -928,6 +930,17 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 회원 접수 `POST /reports`는 `ReportService`가 처리합니다. 로그인 회원(`LoginUser`)만 호출하고, 신고자 id는 요청 본문이 아니라 인증 주체에서 읽습니다. 본문에 신고자 · 작성자 · 본문 · 이미지를 넣어도 저장하지 않습니다. 로그인하지 않으면 401이고, POST의 CSRF와 필수 약관 재동의는 기존 필터를 그대로 탑니다. 컨트롤러 경로는 `/reports`이고 서블릿 `/api/v1`과 겹치지 않아 공개 주소는 `/api/v1/reports`입니다. 요청은 `{targetType, targetId, reason, detail}`입니다. `targetId`는 게시물이면 공개 id(UUID, 컨트롤러가 `FeedAccessQueryUseCase.idOf`로 내부 id로 바꿈, 없으면 404 `REPORT_TARGET_NOT_FOUND`), 댓글이면 댓글 id 숫자 문자열입니다(#200). 응답의 `targetId`는 요청에 보낸 값 그대로라 게시물 내부 id를 내보내지 않습니다. `targetType`은 `POST`와 `FEED`를 게시물로 받고 `COMMENT`만 댓글입니다. 응답 201은 `{id, targetType, targetId, reason, status, createdAt}`이고 게시물은 `POST`, 상태는 `PENDING`입니다. 스냅샷 · 상세 · 작성자는 응답에 없습니다. 접수 사유는 `SPAM · ABUSE · IMPERSONATION · COPYRIGHT · INAPPROPRIATE · ETC`만 받습니다. `reports.reason` 컬럼은 문자열이라 이 목록으로 바꾸지 않았고, 관리자 목록은 기존 다른 문자열도 그대로 보여 줍니다. 상세는 선택이고 `ETC`만 필수입니다. 공백만 있으면 빈 값이며 500자(코드 포인트)를 넘으면 400 `REPORT_DETAIL_TOO_LONG`입니다. 관리자 처리 메모 200자와는 별개입니다. 대상은 있고, 삭제 · 숨김이 아니고, 현재 회원이 볼 수 있어야 합니다. 볼 수 있는지는 게시물 상세 열람과 같은 기준(`Feed.ensureReadable`)이고, 접수 서비스가 feed의 `FeedAccessQueryUseCase.isReadableBy`에 물어봅니다(#178). 그래서 팔로워는 `FOLLOWERS` 게시물과 그 댓글을 신고할 수 있고, 팔로우를 끊으면 다음 신고부터 404입니다. 작성자 본인 글은 공개 범위와 관계없이 조회한 뒤 400 `SELF_REPORT`로 거절합니다. 없거나 볼 수 없으면 둘 다 404 `REPORT_TARGET_NOT_FOUND`이고 작성자 · 본문을 알려 주지 않습니다. 댓글은 부모 게시물도 같은 조건으로 볼 수 있어야 하고, 자기 신고 여부는 댓글 작성자 id로 판단합니다. 상위 게시물 작성자는 타인의 댓글을 신고할 수 있습니다. 알 수 없는 공개 범위는 아무도 신고할 수 없습니다. 볼 수 있는지 확인은 자기 신고 확인보다 먼저라, 볼 수 없는 글의 작성자가 `SELF_REPORT`로도 드러나지 않습니다. moderation은 `follows`를 직접 읽지 않습니다(6.2에 moderation → social이 없음). 판단을 feed 한 곳에 둬서 차단(#179) 같은 규칙이 생겨도 신고가 따로 고칠 필요가 없습니다. 회원 · 컬렉션은 400 `INVALID_REPORT_TARGET`입니다. 같은 신고자 · 대상 · `PENDING`이 있으면 사유가 달라도 409 `DUPLICATE_REPORT`입니다. 앱의 `existsPending`과 부분 유니크 인덱스 `ux_reports_pending_reporter_target`(V13, `reporter_id, target_type, target_id`, `status = 'PENDING'`)가 같이 막고, 그 인덱스 위반(`SQLState 23505`)만 중복으로 바꿉니다. V7과 약관 V12는 수정하지 않습니다. 같은 신고자·대상의 `PENDING`이 이미 둘 이상이면 V13 적용은 실패하고, 기존 행·스냅샷·처리 이력은 지우거나 바꾸지 않습니다. 그 데이터가 확인되면 배포를 보류합니다. `RESOLVED` 뒤에는 같은 대상을 새 행으로 다시 신고할 수 있고, 이전 행과 스냅샷은 다시 열지 않습니다. 대상 조회는 `ReportTargetLookupPort`를 JDBC로 구현하고 feed · social 엔티티를 주입하지 않습니다. 조회는 없음 · 삭제 · 숨김 · 알 수 없는 공개 범위만 거르고 공개 범위 판단은 하지 않으며, 댓글이면 상위 게시물 id(`feedId`)를 함께 돌려줍니다. 두 검사는 역할이 다릅니다. feed의 `isReadableBy`는 **신고자가 그 게시물을 볼 수 있는지**이고, 신고 조회의 삭제 · 숨김 확인은 **그 게시물이 지금 신고 대상이 될 수 있는 상태인지**입니다. 그래서 작성자는 자기 숨김 게시물을 상세로 볼 수 있지만, 숨김 게시물은 누구도 신고할 수 없습니다(이미 관리자가 처리한 글). 스냅샷은 `ReportSnapshot.full`로 만든 뒤 `ReportSnapshotWriter`가 저장 트랜잭션 안에서 JSON으로 씁니다. **게시물 스냅샷 글은 feed의 `FeedEvidenceQueryUseCase.evidenceOf(feedId).fullText()`(본문 + `[사진 n] 한마디` · `[텍스트 n] 내용`)를 씁니다(#362).** 대상 조회가 읽는 `feeds.content`만 쓰면 #308 이후 본문 없이 한마디 · 텍스트만 쓴 글이 비어 저장됐기 때문입니다. 검사와 저장 사이에 게시물이 지워져 빈 값이면 404 `REPORT_TARGET_NOT_FOUND`. 댓글은 지금처럼 조회한 본문 그대로입니다. 관리자 미리보기는 그 `snapshot` 컬럼을 신고 id마다 읽고, `textScope`가 정확히 `"FULL"`인 게시물 · 댓글만 전체 본문을 비교합니다. 관리자 숨김·제재 API는 구현되어 있으며 회원 신고 화면은 아직 없습니다.
 
 ---
+
+### 통합 검색 · 장소 검색 (#364)
+
+API 계약은 common_blueprint 5.20입니다.
+
+- **컨트롤러는 검색 대상을 소유한 모듈에 둡니다.** `GET /search`는 경로가 하나지만 `type` 값마다 그 대상의 모듈이 받습니다: `@GetMapping(path = "/search", params = "type=user")`는 user, `type=post`는 feed, `type=collection`은 collection.
+  - 세 모듈의 in-port를 부르기만 하는 검색 모듈(파사드)을 만들지 않는 이유: 1.3 #1(관리자 파사드)과 같은 문제가 생깁니다. 위임만 하는 계층이 생기고, 새 모듈과 의존 화살표 3개(6.2)가 늘어납니다. 공개 범위 규칙이 각 모듈에 있으므로 검색도 그 모듈에서 합니다.
+  - `type`이 없거나 다른 값이면 맞는 컨트롤러가 없어 Spring이 `UnsatisfiedServletRequestParameterException`을 던집니다. `GlobalExceptionHandler`가 이를 400 `INVALID_INPUT`으로 바꿉니다(공통 모듈 변경이라 리뷰 필수, #367에서 추가).
+- **유스케이스:** `UserSearchUseCase`(user) · `FeedSearchUseCase`(feed) · `CollectionSearchUseCase`(collection) · `MapPlaceSearchUseCase`(place). 검색 쿼리는 검색엔진(외부 시스템)으로 바꿀 수 있도록 out-port(`*SearchPort`)를 따로 두므로 Query 유스케이스에서 나눕니다(4.3 in-port 분리). place의 `PlaceSearchUseCase`는 링크 가져오기 매칭 전용이라 지도 장소 검색에 쓰지 않습니다.
+- **SQL:** `pg_trgm` 확장과 자모 분해 생성 컬럼(`normalize(…, NFKD)`, 초성은 그 값에서 모음 · 받침을 `regexp_replace`로 지운 값)은 Flyway로 만듭니다. 인덱스는 속도 측정(#370) 뒤 추가합니다. 다른 모듈 테이블(차단 · 팔로우 · 장소 이름)을 읽는 SQL은 `adapter/out/persistence/query/`에 둡니다(6.1).
+- **의존:** 새 화살표는 없습니다. feed → place · social, collection → social은 이미 허용입니다. user는 social을 부를 수 없어 `user_blocks`를 조회 어댑터 SQL로 읽습니다(프로필과 같음).
 
 ## 4. 전체 패키지 트리와 모듈 내부 규칙
 
@@ -1084,7 +1097,7 @@ backend/src/main/java/com/pickong/
 │   │   └── policy/OpeningHoursPolicy.java    # 특정 일시 영업 여부 (일정 자동 점검 보류 해제 시 사용)
 │   ├── application/
 │   │   ├── port/in/                          # PlaceQueryUseCase, PlaceSubmissionUseCase
-│   │   │                                     # PlaceCommandUseCase, PlaceSearchUseCase는 이후 설계. 클래스 없음
+│   │   │                                     # PlaceSearchUseCase(링크 가져오기 매칭, #333). PlaceCommandUseCase · MapPlaceSearchUseCase(#366)는 이후 설계
 │   │   ├── port/out/                         # PlacePersistencePort, PlaceSubmissionPersistencePort, SubmitterLookupPort
 │   │   ├── service/                          # PlaceQueryService, PlaceSubmissionService
 │   │   └── dto/                              # SubmitPlaceCommand, PlaceSubmissionView, SubmitterView
@@ -1093,7 +1106,7 @@ backend/src/main/java/com/pickong/
 │       ├── in/web/admin/AdminPlaceSubmissionController.java
 │       ├── out/persistence/                  # 좌표는 JDBC ST_MakePoint. Hibernate Spatial 의존성 없음.
 │       │                                     # SubmitterLookupAdapter는 users의 id · public_id · username · display_name만 읽고 user 리포지토리는 쓰지 않음
-│       └── out/external/kakao/               # KakaoLocalSearchAdapter는 이후 설계. 패키지 안내만 있음
+│       └── out/external/kakao/               # 장소 검색은 우리 DB라 KakaoLocalSearchAdapter는 만들지 않음(#365). 패키지 안내만 있음
 │
 ├── route/                                    # → 5.1
 ├── savedplace/
@@ -1620,7 +1633,7 @@ settlement/
 | 4. 장소 검증 | **`place` 모듈의 `PlaceSearchUseCase`** | (place 안의 `PlaceSearchQueryAdapter`, DB만) | 외부 지도 검색을 더할 때 → `place` 어댑터만 교체 |
 | 5. 주소 → 좌표 (DB에 없는 후보만) | `AddressGeocodePort` | `external/geocode/JusoGeocodeAdapter` (+ `PostgisUtmkConverter`) | 지오코딩 제공자 변경 |
 
-장소 검증에 별도 지도 어댑터를 두지 않는 이유: 장소 검색은 나중의 장소 검색 API(`/places/search`)와 같은 기능입니다. 장소 검색을 `place` 한 곳에 두면 외부 API를 붙일 때도 키 · 호출 제한 · 응답 변환을 한 곳에서 관리합니다.
+장소 검증에 별도 지도 어댑터를 두지 않는 이유: 장소를 찾는 일은 `place` 한 곳에 둡니다. 외부 API를 붙일 때도 키 · 호출 제한 · 응답 변환을 한 곳에서 관리합니다. 다만 지도 장소 검색(`/places/search`)은 규칙(개수 · 오타 · 초성 · 거리)이 달라 `MapPlaceSearchUseCase`로 나눴고, 장소 검증은 계속 `PlaceSearchUseCase`를 씁니다(#365).
 
 **이미 저장한 장소 표시:** savedplace in-port를 부르지 않고 `adapter/out/persistence/query/SavedPlaceLookupQueryAdapter`가 `saved_places` · `places`를 읽기 전용 SQL로 봅니다(6.1 조회 예외). 저장 목록 조회(`myList`)는 사진 서명 주소까지 만들어 무겁기 때문입니다.
 
