@@ -305,6 +305,11 @@ class ReportServiceTest {
             askedFeedId = feedId;
             return Optional.ofNullable(found);
         }
+
+        @Override
+        public java.util.Map<Long, FeedEvidence> evidenceOf(java.util.Collection<Long> feedIds) {
+            throw new UnsupportedOperationException("신고 접수는 게시물 하나만 물어봄");
+        }
     }
 
     private static final class FakeWriter implements ReportSnapshotWriter {
