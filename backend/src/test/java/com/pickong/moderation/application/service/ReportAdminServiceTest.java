@@ -207,5 +207,10 @@ class ReportAdminServiceTest {
         public Report save(Report report) {
             throw new UnsupportedOperationException();
         }
+
+        @Override
+        public void saveEvidenceMedia(long reportId, List<Long> mediaFileIds) {
+            throw new UnsupportedOperationException();
+        }
     }
 }
