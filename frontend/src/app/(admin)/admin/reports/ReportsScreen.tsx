@@ -79,8 +79,9 @@ export function ReportsScreen() {
                   <p className="text-[11px] text-ink-faint">신고 당시 사진 {r.target.images.length}장</p>
                   <div className="mt-1 flex gap-1.5 overflow-x-auto">
                     {r.target.images.map(({ url, order }) => (
-                      <a key={url} href={url} target="_blank" rel="noreferrer" aria-label={`신고 당시 사진 ${order} 크게 보기`}>
-                        <Thumb src={url} alt={`신고 당시 사진 ${order}`} className="size-16 shrink-0" />
+                      <a key={url} href={url} target="_blank" rel="noreferrer" aria-label={`신고 당시 사진 ${order} 크게 보기`} className="shrink-0">
+                        <Thumb src={url} alt={`신고 당시 사진 ${order}`} className="size-16" />
+                        <span className="mt-0.5 block text-center text-[11px] text-ink-faint">사진 {order}</span>
                       </a>
                     ))}
                   </div>
