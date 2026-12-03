@@ -75,14 +75,24 @@ function commentPage(list: MockComment[], query: URLSearchParams, newest = false
   return { comments: page.map(commentDto), nextCursor: hasNext ? seqOf(page[page.length - 1]) : null, hasNext };
 }
 
-/** 백엔드 CommentResponse 모양 (작성자 요약 · 답글 수 · 삭제면 본문 없음) */
-const commentDto = (c: MockComment) => ({
-  ...c,
-  deleted: c.deleted ?? false,
-  content: c.deleted ? null : c.content,
-  replyCount: c.parentId ? 0 : liveReplies(c.id).length,
-  author: userDto(findUser(c.authorId)!),
-});
+/** 백엔드 CommentResponse 모양 (작성자 요약, 답글 수, 삭제면 본문 없음, 남의 숨긴 댓글은 본문과 작성자 없음) */
+const commentDto = (c: MockComment) => {
+  const hidden = !c.deleted && Boolean(c.hidden);
+  const masked = hidden && c.authorId !== ME_ID;
+  return {
+    ...c,
+    deleted: c.deleted ?? false,
+    hidden,
+    content: c.deleted || masked ? null : c.content,
+    replyCount: c.parentId ? 0 : liveReplies(c.id).length,
+    author: masked ? null : userDto(findUser(c.authorId)!),
+  };
+};
+
+/** 숨긴 댓글에는 답글, 수정을 받지 않음 (백엔드 COMMENT_HIDDEN) */
+function ensureNotHidden(comment: MockComment | undefined) {
+  if (comment?.hidden) throw new HttpError(400, "COMMENT_HIDDEN", "숨김 처리된 댓글입니다");
+}
 
 /**
  * 게시물 작성 · 수정 요청 확인과 저장할 내용 만들기 (#308 · #327). 백엔드 CreateFeedRequest · UpdateFeedRequest와 같은 규칙
@@ -388,6 +398,7 @@ export const postRoutes: Route[] = [
       postOr404(params.id);
       const content = String(body?.content ?? "").trim();
       if (!content) throw new HttpError(400, "EMPTY", "댓글 내용을 입력해 주세요.");
+      ensureNotHidden(db.comments.find((c) => c.id === body?.parentId));
       const comment = {
         id: nextId("cm"),
         postId: params.id,
@@ -409,6 +420,7 @@ export const postRoutes: Route[] = [
       const idx = db.comments.findIndex((c) => c.id === params.commentId && c.postId === params.id);
       if (idx === -1) throw new HttpError(404, "COMMENT_NOT_FOUND", "댓글을 찾을 수 없습니다.");
       if (db.comments[idx].authorId !== ME_ID) throw new HttpError(403, "COMMENT_NOT_OWNER", "본인 댓글만 수정할 수 있습니다.");
+      ensureNotHidden(db.comments[idx]);
       const content = String(body?.content ?? "").trim();
       if (!content) throw new HttpError(400, "EMPTY", "댓글 내용을 입력해 주세요.");
       db.comments[idx] = { ...db.comments[idx], content };

@@ -45,10 +45,12 @@ export interface CommentDto {
   id: string;
   postId: string;
   parentId: string | null;
-  author: PostAuthorDto;
+  /** 숨긴 댓글을 남이 볼 때는 null (#233) */
+  author: PostAuthorDto | null;
   content: string | null;
   // 소프트 삭제된 댓글 여부 — true면 대댓글이 남아있어 목록에 보이는 상태
   deleted: boolean;
+  hidden?: boolean;
   /** 살아 있는 답글 수 (최상위 댓글만 의미 있음). 0보다 크면 답글 페이지를 불러옴 */
   replyCount?: number;
   createdAt: string;

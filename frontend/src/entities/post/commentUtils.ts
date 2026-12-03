@@ -58,7 +58,7 @@ export function deleteFromPages(pages: CommentPage[], commentId: string): Commen
     ...page,
     items: page.items.flatMap((c) => {
       if (c.id !== commentId) return [c];
-      return c.replyCount > 0 ? [{ ...c, deleted: true, content: null }] : [];
+      return c.replyCount > 0 ? [{ ...c, deleted: true, hidden: false, content: null }] : [];
     }),
   }));
 }

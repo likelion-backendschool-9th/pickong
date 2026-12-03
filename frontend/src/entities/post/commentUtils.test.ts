@@ -38,6 +38,7 @@ function comment(id: string, overrides: Partial<PostComment> = {}): PostComment 
     author: BASE_AUTHOR,
     content: `내용 ${id}`,
     deleted: false,
+    hidden: false,
     replyCount: 0,
     createdAt: "2026-12-01T00:00:00Z",
     ...overrides,
