@@ -6,6 +6,8 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.argThat;
 
 import com.pickong.common.error.BusinessException;
+import com.pickong.feed.application.dto.FeedEvidence;
+import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
 import com.pickong.moderation.application.dto.ReportDismissal;
 import com.pickong.moderation.application.port.in.SanctionUseCase;
 import com.pickong.feed.application.port.in.FeedModerationUseCase;
@@ -26,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -40,9 +43,10 @@ class ReportAdminServiceTest {
     private final SanctionUseCase sanctions = mock(SanctionUseCase.class);
     private final FeedModerationUseCase contents = mock(FeedModerationUseCase.class);
     private final AdminActionLogUseCase logs = mock(AdminActionLogUseCase.class);
+    private final FeedEvidenceQueryUseCase feedEvidence = mock(FeedEvidenceQueryUseCase.class);
     private final ReportAdminService service = new ReportAdminService(
-            reports, request -> Map.of(4L, new ReportTargetPreview("본문", null, null, 8L, null, null, null, ReportTargetVisibility.LIVE)), request -> Map.of(),
-            sanctions, contents, logs, reportIds -> Map.of(), new FakeDownload(),
+            reports, (request, feedTexts) -> Map.of(4L, new ReportTargetPreview("본문", null, null, 8L, null, null, null, ReportTargetVisibility.LIVE)), request -> Map.of(),
+            sanctions, contents, logs, reportIds -> Map.of(), new FakeDownload(), feedEvidence,
             Clock.fixed(Instant.parse("2026-11-24T05:00:00Z"), ZoneOffset.UTC));
 
     @BeforeEach
@@ -104,12 +108,12 @@ class ReportAdminServiceTest {
         reports.rows = List.of(withPhotos, withoutPhotos);
         ReportAdminService withEvidence = new ReportAdminService(
                 reports,
-                request -> Map.of(
+                (request, feedTexts) -> Map.of(
                         11L, new ReportTargetPreview("사진 글", null, null, 8L, null, null, null, ReportTargetVisibility.LIVE),
                         10L, new ReportTargetPreview("글만", null, null, 8L, null, null, null, ReportTargetVisibility.LIVE)),
                 request -> Map.of(),
                 sanctions, contents, logs,
-                reportIds -> Map.of(11L, List.of("feeds/b.webp", "feeds/a.webp")), new FakeDownload(),
+                reportIds -> Map.of(11L, List.of("feeds/b.webp", "feeds/a.webp")), new FakeDownload(), feedEvidence,
                 Clock.fixed(Instant.parse("2026-11-24T05:00:00Z"), ZoneOffset.UTC));
 
         List<ReportView> views = withEvidence.list("PENDING");
@@ -120,6 +124,27 @@ class ReportAdminServiceTest {
     }
 
     @Test
+    @DisplayName("목록은 게시물 신고 대상의 항목까지 이은 지금 글을 한 번에 받아 미리보기에 넘긴다")
+    void listPassesFeedFullTexts() {
+        reports.rows = List.of(report(11L, "본문", NOW), report(10L, "본문", NOW.minusHours(2)));
+        when(feedEvidence.evidenceOf(Set.of(9L))).thenReturn(Map.of(9L, new FeedEvidence("본문",
+                List.of(new FeedEvidence.Item(FeedEvidence.Kind.NOTE, 1, "항목", null)))));
+        List<Map<Long, String>> received = new ArrayList<>();
+        ReportAdminService withTexts = new ReportAdminService(
+                reports, (request, feedTexts) -> {
+                    received.add(feedTexts);
+                    return Map.of();
+                }, request -> Map.of(),
+                sanctions, contents, logs, reportIds -> Map.of(), new FakeDownload(), feedEvidence,
+                Clock.fixed(Instant.parse("2026-11-24T05:00:00Z"), ZoneOffset.UTC));
+
+        withTexts.list("PENDING");
+
+        verify(feedEvidence, times(1)).evidenceOf(Set.of(9L));
+        assertThat(received).containsExactly(Map.of(9L, "본문\n\n[텍스트 1] 항목"));
+    }
+
+    @Test
     @DisplayName("같은 대상의 신고도 각자의 미리보기를 유지한다")
     void listKeepsPreviewPerReport() {
         Report newer = report(11L, "수정된 글", NOW);
@@ -127,12 +152,12 @@ class ReportAdminServiceTest {
         reports.rows = List.of(newer, older);
         ReportAdminService perReport = new ReportAdminService(
                 reports,
-                request -> Map.of(
+                (request, feedTexts) -> Map.of(
                         11L, new ReportTargetPreview("수정된 글", null, null, 8L, null, null, null, ReportTargetVisibility.LIVE),
                         10L, new ReportTargetPreview(
                                 "욕설", "https://example.com/old.jpg", null, 8L, null, null, null, ReportTargetVisibility.LIVE)),
                 request -> Map.of(),
-                sanctions, contents, logs, reportIds -> Map.of(), new FakeDownload(),
+                sanctions, contents, logs, reportIds -> Map.of(), new FakeDownload(), feedEvidence,
                 Clock.fixed(Instant.parse("2026-11-24T05:00:00Z"), ZoneOffset.UTC));
 
         List<ReportView> views = perReport.list("PENDING");

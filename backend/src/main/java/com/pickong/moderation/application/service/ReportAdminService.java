@@ -22,10 +22,13 @@ import com.pickong.moderation.domain.ReportRules;
 import com.pickong.moderation.domain.model.Report;
 import com.pickong.moderation.domain.vo.ReportAction;
 import com.pickong.moderation.domain.vo.ReportStatus;
+import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
 import com.pickong.moderation.domain.vo.ReportTargetType;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,11 +52,13 @@ public class ReportAdminService implements ReportAdminUseCase {
     // 신고 증거 사진 (#362): report_media의 storage key → media가 서명 주소로 바꿈 (moderation → media, blueprint 6.2)
     private final ReportEvidenceMediaPort evidenceMedia;
     private final MediaDownloadUseCase mediaDownload;
+    private final FeedEvidenceQueryUseCase feedEvidence;
 
     public ReportAdminService(ReportPersistencePort reports, ReportTargetPreviewPort previews,
             ReportPartyLookupPort parties, SanctionUseCase sanctions, FeedModerationUseCase contents,
             AdminActionLogUseCase logs, ReportEvidenceMediaPort evidenceMedia, MediaDownloadUseCase mediaDownload,
-            Clock clock) {
+            FeedEvidenceQueryUseCase feedEvidence, Clock clock) {
+        this.feedEvidence = feedEvidence;
         this.evidenceMedia = evidenceMedia;
         this.mediaDownload = mediaDownload;
         this.reports = reports;
@@ -99,7 +104,7 @@ public class ReportAdminService implements ReportAdminUseCase {
             throw new BusinessException(ModerationErrorCode.REPORT_ACTION_NOT_SUPPORTED);
         }
         if (action == ReportAction.SANCTION_USER) {
-            ReportTargetPreview target = previews.find(List.of(report)).get(reportId);
+            ReportTargetPreview target = previews.find(List.of(report), Map.of()).get(reportId);
             Long userId = report.getTargetType() == ReportTargetType.USER ? report.getTargetId()
                     : target == null ? null : target.reportedUserId();
             if (userId == null || userId <= 0) throw new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND);
@@ -117,11 +122,27 @@ public class ReportAdminService implements ReportAdminUseCase {
         return toViews(List.of(resolved)).getFirst();
     }
 
+    // 게시물 신고 대상의 지금 글을 항목까지 이어 한 번에 조회 (#362). 스냅샷과 같은 기준으로 비교해야 고치지 않은 글이 수정됨으로 나오지 않음
+    private Map<Long, String> feedTexts(List<Report> rows) {
+        Set<Long> feedIds = new LinkedHashSet<>();
+        for (Report row : rows) {
+            if (row.getTargetType() == ReportTargetType.FEED && row.getTargetId() != null) {
+                feedIds.add(row.getTargetId());
+            }
+        }
+        if (feedIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, String> texts = new HashMap<>();
+        feedEvidence.evidenceOf(feedIds).forEach((id, evidence) -> texts.put(id, evidence.fullText()));
+        return texts;
+    }
+
     private List<ReportView> toViews(List<Report> rows) {
         if (rows.isEmpty()) {
             return List.of();
         }
-        Map<Long, ReportTargetPreview> targets = previews.find(rows);
+        Map<Long, ReportTargetPreview> targets = previews.find(rows, feedTexts(rows));
         Map<Long, ReportPartyView> people = parties.findByUserIds(userIds(rows, targets));
         Map<Long, List<String>> images = evidenceImages(rows);
         return rows.stream().map(row -> {
