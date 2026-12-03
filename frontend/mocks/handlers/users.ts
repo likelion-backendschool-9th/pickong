@@ -180,13 +180,14 @@ export const userRoutes: Route[] = [
   },
   {
     /**
-     * 방문 지도: 이 사용자의 게시물에 연결된 장소. 내가 볼 수 있는 게시물만 포함합니다.
-     * 저장 장소(내 지도)와는 별개이며, postIds는 최신 게시물부터입니다.
+     * 방문 지도: 이 사용자의 게시물에 연결된 장소. 내가 볼 수 있는 게시물만 포함합니다(백엔드 #360과 같음).
+     * 저장 장소(내 지도)와는 별개이며, 장소는 최근 게시물 순, postIds는 최신 게시물부터입니다. 차단 사이면 빈 목록입니다.
      */
     method: "GET",
     path: "/api/v1/users/:username/places",
     handler: ({ params }) => {
       const user = userOr404(params.username);
+      if (isBlocking(ME_ID, user.id) || isBlocking(user.id, ME_ID)) return [];
       const byPlace = new Map<string, string[]>();
       const posts = db.posts
         .filter((p) => p.authorId === user.id && canView(p.authorId, p.visibility))
