@@ -101,6 +101,7 @@ docker compose -f compose.yml -f compose.prod.yml build frontend
   - 백엔드에 새 API가 생기면 `BACKEND_PATHS`에 경로를 추가합니다.
 - 재동의 화면(`/terms/consent`)을 mock으로 보려면 `MOCK_RECONSENT=PRIVACY,MARKETING npm run dev`처럼 실행합니다. 지정한 약관이 재동의가 필요한 다음 버전(예: 1.1 → 1.2)으로 바뀐 것으로 나옵니다. 서버의 403 차단은 mock이 흉내 내지 않으므로, 차단 · 이동까지 보려면 백엔드에 `requires_reconsent = true`인 새 버전 행을 넣고 확인합니다.
   - 백엔드 실행 방법은 [`../backend/README.md`](../backend/README.md)를 봅니다. 백엔드의 `FRONTEND_BASE_URL`은 `http://localhost:3000`(기본값)이어야 로그인 후 이 화면으로 돌아옵니다.
+- **장소 제보(#311):** `BACKEND_URL`을 설정하면 저장 목록(`/saved-places`), 회원 접수(`/place-submissions`), 관리자 조회·심사(`/admin/place-submissions/**`)가 모두 같은 실제 백엔드를 사용합니다. 승인 결과까지 회원 공개 지도에서 보려면 `MEMBER_MAP_BACKEND=1`도 켭니다. 두 백엔드 환경 변수를 설정하지 않은 기본 Mock 환경은 동일한 Mock 서버에서 접수·심사·공개 지도 조회를 처리합니다. Mock 단독 모드에서 장소 제보를 쓰려면 Mock 회원 로그인 세션이 필요하고, 접수 요청은 CSRF 검증을 탑니다. 로그인하지 않으면 `canSubmitPlace`가 `false`라 장소 제보 버튼이 비활성화됩니다. 로그인한 뒤에도 본인 소유의 활성 CUSTOM · PRIVATE 장소 하나이고 대기 · 승인 제보가 없을 때만 버튼이 켜지며, 이 조건은 실제 백엔드와 같습니다.
 - **전부 백엔드로 보내기:** `API_BASE_URL=http://localhost:8080`을 넣고 `npm run next`로 Next만 실행합니다. 백엔드에 없는 화면은 404가 납니다.
 - `http.ts`의 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 자동으로 붙입니다. 관리자 JSON 쓰기는 Spring과 Mock 모두 CSRF를 검사하며 관리자 사진의 바이너리 PUT은 발급 주소로 쿠키 없이 보냅니다.
 - mock 데이터는 `mocks/fixtures/`, 응답 규칙은 `mocks/handlers/`에 있습니다. 메모리에만 저장되므로 mock 서버를 다시 시작하면 초기 상태로 돌아갑니다.
@@ -126,7 +127,7 @@ docker compose -f compose.yml -f compose.prod.yml build frontend
 5. 종료할 때는 Next와 Mock을 실행한 터미널에서 중단합니다. 직접 시작한 개발 Compose 서비스는 볼륨을 보존하는 `docker compose stop`으로 종료합니다.
 - 사용자 응답의 `isCreator: null`은 확인 불가로 표시하며, 탈퇴 상태도 그대로 표시합니다. 유효한 제재마다 `sanctionId`를 사용해 개별 해제합니다. 경고 알림은 발송하지 않습니다.
 - 게시물의 `link: null`이면 상세 링크를 만들지 않습니다. 컬렉션 탭은 연동 준비 안내를 표시하며 API를 호출하지 않습니다. 컬렉션 신고는 기각만 가능합니다.
-- 처리 성공 및 상태 충돌 시 관리자 목록·신고·게시물·댓글 캐시를 다시 조회합니다. 미구현 대시보드 요약·크리에이터·장소 제보 API 등은 부분 연동 환경에서 계속 mock을 사용합니다. 회원용 피드 API의 전환은 이번 관리자 연동 범위에 포함하지 않습니다.
+- 처리 성공 및 상태 충돌 시 관리자 목록·신고·게시물·댓글 캐시를 다시 조회합니다. 관리자 대시보드와 크리에이터는 [Frontend Blueprint](../frontend_blueprint.md)의 실행 모드별 연결 규칙을 참고합니다. 회원용 피드 API의 전환은 이번 관리자 연동 범위에 포함하지 않습니다.
 
 #### 관리자 장소 사진 검증
 

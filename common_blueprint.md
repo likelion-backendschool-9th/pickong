@@ -100,7 +100,7 @@ pickong/
 - **WebSocket은 Next rewrites를 거치지 않습니다.** Next는 WebSocket 업그레이드 요청을 전달하지 않기 때문입니다. 로컬은 백엔드(`ws://localhost:8080/api/v1/ws`)로 바로 연결하고(쿠키는 포트를 구분하지 않아 같은 쿠키가 실립니다), 운영은 프론트 도메인의 `/api/v1/ws`를 리버스 프록시가 백엔드로 전달합니다. 백엔드는 프론트 주소에서 온 핸드셰이크(Origin)만 받습니다. 경로가 `/ws`가 아닌 이유는 백엔드의 서블릿 경로가 `/api/v1`이기 때문이고(STOMP 엔드포인트도 그 아래에 열림), 덕분에 REST와 같은 보안 설정 · 프록시 규칙(`/api/v1/**`)을 함께 씁니다.
 - **URL에는 DB 테이블 이름이 아니라 화면 용어를 씁니다.** 예: 게시물 테이블은 `posts`지만 경로는 `/feeds`입니다 (6장 용어표).
 
-> **현재 부분 연동:** 프론트와 mock도 `/api/v1/**`를 사용합니다. `BACKEND_URL` 설정 시 `frontend/next.config.ts`의 `BACKEND_PATHS`에 있는 회원 인증·약관·관리자 사용자/게시물/신고 API만 백엔드로 전달하고 나머지는 mock을 사용합니다. 관리자 API의 현재 계약은 5.8에 기록합니다. 회원용 게시물 API의 Long ID와 공개 UUID 통합 등 나머지 연동 범위는 별도 협의하며, 아직 전환하지 않은 화면을 실제 백엔드 연동 완료로 취급하지 않습니다.
+> **현재 부분 연동:** 프론트와 mock도 `/api/v1/**`를 사용합니다. `BACKEND_URL` 설정 시 `frontend/next.config.ts`의 `BACKEND_PATHS`에 있는 경로를 백엔드로 전달합니다. 저장 장소 목록, 회원 제보 접수와 관리자 제보 심사는 모두 같은 백엔드로 갑니다. 기타 경로와 회원 지도 조회는 [Frontend Blueprint의 실행 모드](frontend_blueprint.md)의 라우팅 규칙을 따릅니다. 관리자 API의 현재 계약은 5.8에 기록합니다. 회원용 게시물 API의 Long ID와 공개 UUID 통합 등 나머지 연동 범위는 별도 협의하며, 아직 전환하지 않은 화면을 실제 백엔드 연동 완료로 취급하지 않습니다.
 
 ### 5.2 오류 응답
 
@@ -380,12 +380,27 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | --- | --- | --- |
 | `POST /places` | `{ name, lat, lng, category, description }` | 201 `PlaceDto` + `savedPlaceId` |
 
+- 인증 회원을 소유자로 지정하며, 장소 생성과 내 지도 저장은 한 트랜잭션으로 처리합니다.
 - 내 장소는 **항상 비공개**(`visibility: "PRIVATE"`, `isCustom: true`)로 만들어지고, 만들기 · 수정 모두 공개 범위를 고르지 않습니다(보내도 무시).
 - **게시물에 올리면 그 게시물의 공개 범위를 따릅니다.** 공개 게시물이면 모두, 팔로워 공개면 팔로워, 나만 보기면 작성자만 게시물 · 장소 상세에서 그 장소를 보고 내 지도에 저장할 수 있습니다. 게시물이 지워지거나 숨겨지거나 차단 사이면 다시 안 보이고, 저장해 둔 회원의 목록에서도 빠집니다.
-- 공개 지도(회원 지도 · 검색)에 올리는 길은 제보뿐입니다. `places.visibility`의 `PUBLIC`은 SYSTEM 장소에만 쓰이며, 컬럼은 조회 조건이 쓰고 있어 남겨 둡니다(backend_blueprint 8.3 #6).
+- 회원이 만든 내 장소를 바탕으로 공개 지도에 올리는 경로는 제보입니다. 승인 시 별도 SYSTEM · PUBLIC 장소를 만들고 원본은 그대로 둡니다(backend_blueprint 8.3 #6).
 - 사진은 `imageUrl`로 받지 않고, 만든 뒤 저장 장소 사진(`POST /saved-places/{savedPlaceId}/photos`)으로 올립니다.
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
+
+#### 회원 장소 제보 (#311)
+
+| 요청 | 본문 | 응답 |
+| --- | --- | --- |
+| `POST /place-submissions` | `{ sourcePlaceId, name, category, description? }` | 201 `PlaceSubmissionResponse`, 상태 `PENDING` |
+| `GET /saved-places` | 없음 | 기존 저장 목록 항목에 `canSubmitPlace: boolean` 추가 |
+| `GET /admin/place-submissions` · `GET /admin/place-submissions/{id}` | 없음 | 200 제보 배열(페이지 없음) · 제보 상세 |
+| `POST /admin/place-submissions/{id}/approve` · `POST /admin/place-submissions/{id}/reject` | 승인 없음 · 반려 `{ reason }` | 200 갱신한 제보 |
+
+- `sourcePlaceId`는 본인 소유의 활성 CUSTOM · PRIVATE 원본 장소 공개 UUID입니다. `name`은 필수(최대 40 Unicode 코드 포인트), `category`는 등록된 카테고리 코드, `description`은 선택(최대 200 코드 포인트)입니다. 서버는 인증된 회원과 원본 주소 · 좌표를 사용합니다. 개인 메모 · 사진은 포함하지 않으며 신규 제보의 `imageUrl`은 `null`입니다.
+- `PlaceSubmissionResponse`는 `id`(제보 id 문자열), `name`, `category`, `address`, `lat`, `lng`, `description`, `imageUrl`, `submitter`(`{ id, username, nickname }` 또는 `null`), `submittedAt`, `status`, `reviewedAt`, `rejectReason`, `placeId`를 반환합니다. 접수 시 `reviewedAt` · `rejectReason` · `placeId`는 `null`입니다. 승인 결과의 `placeId`는 새 SYSTEM · PUBLIC 장소의 공개 UUID입니다. 반려는 사유와 심사 시각을 남기고 같은 원본의 재제보를 허용합니다.
+- `canSubmitPlace`는 원본 소유권 · 활성 상태 · 장소 유형/공개 범위와 대기 · 승인 제보를 기준으로 일괄 계산합니다. 이 필드는 저장 목록 항목에 포함되고 상세 · 수정 응답에는 생략될 수 있습니다. 서버는 접수 시 자격을 다시 검사합니다.
+- 기존 인증 쿠키와 CSRF 계약(5.3)을 사용합니다. 제보자와 심사자는 요청 본문에서 받지 않습니다. 오류 형식은 `{ status, code, message }`입니다. 누락 · 잘못된 원본 UUID 및 원본 UUID 없는 기존 좌표 기반 요청은 400 `INVALID_INPUT`, 접근 불가 원본은 404 `PLACE_NOT_FOUND`, 중복 제보는 409 `PLACE_SUBMISSION_ALREADY_EXISTS`, 재심사는 409 `ALREADY_REVIEWED`입니다. 반려 사유는 필수이고 최대 200 Unicode 코드 포인트입니다. 이름 · 카테고리 · 설명 · 좌표 검증은 위 직접 추가와 같은 코드로 응답합니다.
 
 **저장 장소 사진 (#292)**
 

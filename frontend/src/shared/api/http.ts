@@ -6,6 +6,7 @@ interface RequestOptions {
   query?: Record<string, string | number | undefined | null>;
   body?: unknown;
   signal?: AbortSignal;
+  expectedStatus?: number;
 }
 
 /**
@@ -117,6 +118,9 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
     throw new ApiError(401, SESSION_EXPIRED, "로그인이 필요해요. 다시 로그인해 주세요.");
   }
 
+  if (response.ok && options.expectedStatus !== undefined && response.status !== options.expectedStatus) {
+    throw new ApiError(response.status, "UNEXPECTED_STATUS", "응답을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.");
+  }
   if (response.status === 204) return undefined as T;
 
   const data = await response.json().catch(() => null);
@@ -132,7 +136,8 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
 
 export const http = {
   get: <T>(path: string, options?: RequestOptions) => request<T>("GET", path, options),
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, { body }),
+  post: <T>(path: string, body?: unknown, options?: Pick<RequestOptions, "expectedStatus">) =>
+    request<T>("POST", path, { body, ...options }),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, { body }),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, { body }),
   delete: <T>(path: string, body?: unknown) => request<T>("DELETE", path, { body }),

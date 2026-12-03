@@ -1,5 +1,7 @@
 import type { PlaceRow } from "./types.ts";
 
+export const ALLEY_PLACE_ID = "fffd458e-6eed-4dc8-8dda-937b038c4cb0";
+
 /** 예시 장소 데이터. 주소·좌표·영업시간은 화면 확인용 예시이며 실제 정보가 아닙니다. */
 const base = {
   isCustom: false,
@@ -339,7 +341,7 @@ export const places: PlaceRow[] = [
   },
   // 내가 지도에서 좌표를 직접 지정해 등록한 장소 (직접 등록 장소 관리 화면 확인용)
   {
-    id: "p-my-alley",
+    id: ALLEY_PLACE_ID,
     name: "성수 벽화 골목",
     address: "성수동 부근 · 직접 지정한 좌표",
     region: "성수동",
