@@ -91,10 +91,10 @@ class ReportAdminIntegrationTest {
     void deleteRows() {
         jdbc.update("DELETE FROM admin_action_logs WHERE admin_id IN (7,8)");
         jdbc.update("DELETE FROM reports");
-        // 남겨 두면 다른 테스트의 회원 삭제가 외래 키에 걸림. report_media는 위에서 신고와 함께 지워짐
-        jdbc.update("DELETE FROM media_files WHERE storage_key LIKE 'report-it/%'");
         jdbc.update("DELETE FROM comments WHERE content LIKE 'report-it-%'");
         jdbc.update("DELETE FROM feeds WHERE content LIKE 'report-it-%'");
+        // 남겨 두면 다른 테스트의 회원 삭제가 외래 키에 걸림. 사진을 참조하는 report_media, feed_photos를 지운 뒤에 삭제
+        jdbc.update("DELETE FROM media_files WHERE storage_key LIKE 'report-it/%'");
         jdbc.execute("DROP INDEX IF EXISTS uq_reports_test_one_resolved");
         jdbc.execute("ALTER TABLE reports DROP CONSTRAINT IF EXISTS ck_reports_test_reject_memo");
         jdbc.update("DELETE FROM admins WHERE id IN (7,8) AND username IN ('report-it-admin-7','report-it-admin-8')");
