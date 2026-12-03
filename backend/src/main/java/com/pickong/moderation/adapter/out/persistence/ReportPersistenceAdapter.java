@@ -78,10 +78,19 @@ public class ReportPersistenceAdapter implements ReportPersistencePort {
             return;
         }
         // sort_order는 스냅샷 글의 [사진 n] 번호 (사진과 텍스트를 합친 항목 순서, 1부터)
-        jdbc.batchUpdate("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, ?)",
-                photos.stream()
-                        .map(photo -> new Object[] {reportId, photo.mediaFileId(), photo.order()})
-                        .toList());
+        try {
+            jdbc.batchUpdate("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, ?)",
+                    photos.stream()
+                            .map(photo -> new Object[] {reportId, photo.mediaFileId(), photo.order()})
+                            .toList());
+        } catch (DataIntegrityViolationException exception) {
+            // 사진 id를 읽은 뒤 작성자가 사진을 빼고 정리 스케줄러가 지웠으면 FK 위반(23503). 신고 전체를 되돌리고 404
+            Throwable cause = exception.getMostSpecificCause();
+            if (cause instanceof SQLException sql && "23503".equals(sql.getSQLState())) {
+                throw new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND);
+            }
+            throw exception;
+        }
     }
 
     @Override
