@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Share2 } from "lucide-react";
+import { Pencil, Plus, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -18,6 +18,7 @@ import { Badge, EmptyState, ErrorState, Photo, Skeleton } from "@/shared/ui/disp
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { ClosedLock } from "@/shared/ui/VisibilityIcon";
 import { useToast } from "@/shared/ui/Toast";
+import { AddPlacesSheet } from "./AddPlacesSheet";
 
 /**
  * 컬렉션 상세 (공유 링크). 다른 사람의 공개 컬렉션에서도 장소를 내 지도에 저장할 수 있습니다.
@@ -27,6 +28,7 @@ export function CollectionDetailScreen({ id }: { id: string }) {
   const { data: c, isPending, isError, error } = useCollection(id);
   const [mapOpen, setMapOpen] = useState(false);
   const [buying, setBuying] = useState(false);
+  const [adding, setAdding] = useState(false);
   const toast = useToast();
   const router = useRouter();
 
@@ -75,6 +77,14 @@ export function CollectionDetailScreen({ id }: { id: string }) {
         </p>
         {c.description && <p className="mt-3 text-[14px] leading-relaxed text-ink-sub">{c.description}</p>}
 
+        {c.isMine && (
+          <div className="mt-4">
+            <Button block variant="secondary" size="md" icon={<Plus size={17} />} onClick={() => setAdding(true)}>
+              장소 추가
+            </Button>
+          </div>
+        )}
+
         <button
           type="button"
           onClick={() => setMapOpen((v) => !v)}
@@ -91,7 +101,10 @@ export function CollectionDetailScreen({ id }: { id: string }) {
         )}
 
         {c.places.length === 0 ? (
-          <EmptyState title="아직 담긴 장소가 없어요" description="장소를 찜콩할 때 이 컬렉션을 선택해 보세요." />
+          <EmptyState
+            title="아직 담긴 장소가 없어요"
+            description={c.isMine ? "장소 추가를 눌러 내 지도에 저장한 장소를 담아 보세요." : undefined}
+          />
         ) : (
           <ul className="mt-3 divide-y divide-line">
             {c.places.map((p) => (
@@ -136,6 +149,7 @@ export function CollectionDetailScreen({ id }: { id: string }) {
         )}
       </BottomCta>
       {c.isLocked && <PurchaseSheet open={buying} onClose={() => setBuying(false)} collection={c} />}
+      {c.isMine && <AddPlacesSheet open={adding} onClose={() => setAdding(false)} collectionId={c.id} placeIds={c.places.map((p) => p.id)} />}
     </Screen>
   );
 }
