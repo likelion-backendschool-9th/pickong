@@ -54,8 +54,10 @@ const BACKEND_PATHS = [
   // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 · 방문 탭은 아래 피드 경로입니다.
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
-  // 팔로우 · 취소 (#234). 팔로워 · 팔로잉 목록은 백엔드에 아직 없어 mock
+  // 팔로우 · 취소 (#234), 팔로워 · 팔로잉 목록 (#358)
   "/api/v1/users/:username/follow",
+  "/api/v1/users/:username/followers",
+  "/api/v1/users/:username/following",
   // 차단 · 해제, 내 차단 목록 (#179). 채팅방의 차단 해제도 같은 경로 (#256)
   "/api/v1/users/:username/block",
   "/api/v1/me/blocks",

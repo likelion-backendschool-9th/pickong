@@ -300,9 +300,15 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | POST · DELETE | `/users/{username}/follow` | `RelationCommandUseCase.follow / unfollow` |
-| GET | `/users/{username}/followers`, `/following` | `RelationQueryUseCase.followers / followings` |
+| GET | `/users/{username}/followers`, `/following` | `FollowListQueryUseCase.followersOf / followingOf` (#358) |
 | POST · DELETE | `/users/{username}/block` | `RelationCommandUseCase.block / unblock` |
 | GET | `/me/blocks` | `RelationQueryUseCase.myBlocks` |
+
+> **팔로워 · 팔로잉 목록 (#358)**
+> - `GET /users/{username}/followers` · `/following` → 프론트 `UserDto[]`(프로필 응답과 같은 모양), 최근 팔로우순, 페이지를 나누지 않음(화면이 받은 목록 안에서 찾음). 로그인 필요.
+> - 대상은 프로필과 같은 기준: 없거나 정상(ACTIVE)이 아니면 404 `USER_NOT_FOUND`, 상대만 나를 차단했으면 404, 내가 차단했으면 빈 목록.
+> - 목록에서 빼는 사람: 정상이 아닌 회원(탈퇴 중 · 정지), 나와 차단 사이인 회원(어느 쪽이든). 그래서 프로필의 팔로워 수(`users.follower_count`)와 목록 길이가 다를 수 있습니다.
+> - 각 줄의 `isFollowing`은 보는 사람이 그 회원을 팔로우하는지입니다. SQL은 `query/FollowListQueryAdapter`가 `follows` · `user_blocks` · `users`를 읽습니다(6.1).
 
 > **차단 (#179, V33 `user_blocks`)**
 > - 기록은 한 방향(blocker → blocked)이지만 **효과는 양방향**입니다. 둘 중 누가 차단했든 `relationOf`가 `ViewerRelation.BLOCKED`를 돌려주고, `Visibility.allows(BLOCKED)`는 공개 범위와 상관없이 false입니다. 그래서 `relationOf` → `ensureReadable`을 거치는 게시물 상세 · 좋아요 · 북마크 · 댓글 달기 · 댓글 보기는 모두 404입니다(본인 글은 OWNER가 먼저라 그대로 보임).
