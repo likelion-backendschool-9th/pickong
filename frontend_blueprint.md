@@ -819,7 +819,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 | `NEXT_PUBLIC_NAVER_MAP_STYLE_ID` | (선택) Map Style Editor My Style ID. 설정 시 GL + 커스텀 스타일 |
 | `NEXT_PUBLIC_NAVER_MAP_GL` | (선택) `true`면 Style ID 없이 GL 벡터맵만 사용 |
 
-장소 검색처럼 **카카오 REST 키가 필요한 호출은 브라우저에서 직접 하지 않고** 백엔드를 거칩니다 (`GET /api/places/search`). 백엔드 준비 전에는 mock 서버가 대신 응답합니다.
+**외부 API 키가 필요한 호출은 브라우저에서 직접 하지 않고** 백엔드를 거칩니다. 장소 검색(`GET /api/v1/places/search`)은 외부 지도 API가 아니라 백엔드가 우리 DB를 검색합니다(common 5.20, #366 · #262). 백엔드 준비 전에는 mock 서버가 대신 응답합니다.
 
 ### 8.7 지도 SDK 경계
 
@@ -857,7 +857,7 @@ export async function getFeed(id: Id): Promise<Feed> {
   - 개발 연결: 피드 연동(#227)으로 `/api/v1/media/:path*`가 `BACKEND_PATHS`에 들어가, `BACKEND_URL` 모드에서는 채팅 사진도 실제 백엔드로 올립니다. 백엔드에 채팅 버킷(`dm-images`) 설정이 없으면 채팅 사진 업로드만 503입니다. mock만으로는 끝까지 동작합니다.
   - 표시: 서버가 주는 `attachment.url`은 우리 API 주소(`/api/v1/…/image`, 302로 서명된 주소)라 **Next 이미지 최적화를 끕니다**(`Photo`가 `/api/` 주소는 `unoptimized`). 최적화 서버는 쿠키 없이 가져와 401이 납니다. 확정된 말풍선은 임시 주소를 해제하고 서버 주소로 바꿉니다.
 - **장소 보내기 (#236, common 5.12):** + 버튼의 장소 고르기(검색 · 저장한 장소)에서 고른 장소를 `attachment: { type: "PLACE", placeId }`로 보냅니다. 업로드가 없어 바로 보내고, 글과 함께 보낼 수 있습니다. 카드는 서버가 주는 지금 장소 정보이고, `place: null`이면 "찾을 수 없는 장소"입니다.
-  - 개발 연결: 장소 고르기 화면의 **저장한 장소**(`GET /saved-places`)는 `BACKEND_PATHS`에 있어(#301) `BACKEND_URL` 모드에서 실제 백엔드로 가고, 저장한 장소로는 끝까지 동작합니다. **장소 검색**(`GET /places/search`, 카카오)은 백엔드에 없어 mock id(`p-momo` 등)를 고르게 되고, 실제 백엔드는 장소 공개 id(UUID)만 받으므로 400 `INVALID_INPUT`이 납니다. mock만으로는 끝까지 동작합니다.
+  - 개발 연결: 장소 고르기 화면의 **저장한 장소**(`GET /saved-places`)는 `BACKEND_PATHS`에 있어(#301) `BACKEND_URL` 모드에서 실제 백엔드로 가고, 저장한 장소로는 끝까지 동작합니다. **장소 검색**(`GET /places/search`)은 백엔드에 없어 mock id(`p-momo` 등)를 고르게 되고, 실제 백엔드는 장소 공개 id(UUID)만 받으므로 400 `INVALID_INPUT`이 납니다. mock만으로는 끝까지 동작합니다.
 - **링크 가져오기 (#333, common 5.18):** `/import`의 `_api`가 `POST · GET · DELETE /place-imports`를 부르고, `BACKEND_URL`을 정하면 `BACKEND_PATHS`로 백엔드에 갑니다. 진행 화면은 `job.step`을 **지금 진행 중인 단계(1부터, 시작 전 0)** 로 읽습니다(`_lib/importJob.ts`의 `stepState` · `progressPercent`). 확인이 필요한 후보는 `matchedPlace`가 null이고 비슷한 장소가 `alternatives`에 와서, 위치 바로잡기는 그 목록에서 고르거나 검색 · 직접 지정합니다. 실패하면 `afterFailure`가 링크를 읽지 못한 실패(`SOURCE_*` · `CONTENT_EMPTY`)는 텍스트 붙여넣기로, 분석 실패는 링크 입력으로 돌려보내고 서버 `failureReason`을 그대로 보여 줍니다. 저장 출처는 `saveSource`가 링크면 원문 URL(`refId`), 텍스트면 null로 보냅니다. 우리 DB에 없는 후보에 `geocodedLocation`(행정안전부 API로 주소를 바꾼 건물 기준 위치)이 오면, 위치 바로잡기가 그 위치를 지도에 보여 주고 '이 위치로 내 장소 등록하기'로 `CustomPlaceFlow`의 기존 `location` 속성(입력 단계로 바로, '좌표 다시 선택'은 그 위치에서 지도)을 써서 등록합니다. 지도 코드(`shared/map`, `CustomPlaceFlow`)는 바꾸지 않습니다. 백엔드 DB에 상가 정보가 아직 없어 지금은 대부분 확인 필요로 나옵니다.
 - **게시물 공유 (#241, common 5.13):** 게시물 카드의 공유 버튼 → 'DM으로 보내기' · '다른 앱으로 공유'(기기 공유 · 링크 복사) 시트. DM은 받는 사람 고르기 시트(`features/send-dm`의 `SendDmSheet`)에 `share`(첨부 · 보내는 중 카드 · 한 줄 요약)를 넘겨 `attachment: { type: "POST", postId }`로 보냅니다(업로드 없음).
   - 카드: 위에 작성자(사진 · 아이디, 누르면 프로필), 아래에 게시물(첫 사진 · 첫 줄) 또는 "볼 수 없는 게시물이에요". 서버가 보는 사람마다 `post`를 null로 주므로 프론트는 권한을 계산하지 않습니다.
@@ -1273,6 +1273,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/login`, `/signup` | 로그인 · 회원가입 통합(카카오 · Google) · 최초 가입 온보딩(아이디 → 프로필 사진 · 이름(선택) → 약관). 온보딩은 서버의 임시 가입 세션이 기준이라 새로고침 · 재접속에도 상태가 유지되고, 세션이 없으면 `/login`, 이미 가입했으면 `/feed`로 | 공개 | Server + 폼(Client) | 껍데기 |
 | `/feed` | 팔로잉 피드 | 로그인 | Server prefetch + 무한 스크롤(Client) | 껍데기 |
 | `/explore` | 탐색 | 공개 | Server + 버튼(Client) | 껍데기 |
+| `/search` | 통합 검색: 게시물 · 사용자 · 컬렉션 탭(장소 탭 없음. 장소는 지도에서 검색). `@`를 입력하면 사용자 탭으로 넘어가고 지우면 원래 탭으로. 탭 · 검색어는 URL에 둠(규칙 15). 계약은 common 5.20 | 로그인 | Client | 껍데기 (백엔드 #367 · #368 · #369, 화면 #371 · #372) |
 | `/map` | 나만의 지도 | 로그인 | Server prefetch + 지도(Client) | 껍데기 |
 | `/posts/new` | 게시물 작성 | 로그인 | 폼(Client) | 껍데기 |
 | `/posts/[postId]/edit` | 게시물 수정 (내 글만, #327) | 로그인 · 작성자 | 폼(Client, 작성 화면 재사용) | 연동 |
