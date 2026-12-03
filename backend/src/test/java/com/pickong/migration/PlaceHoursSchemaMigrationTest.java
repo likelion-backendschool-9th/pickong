@@ -48,8 +48,6 @@ class PlaceHoursSchemaMigrationTest {
         flyway.migrate();
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL",
-                String.class)).contains("1", "28", "29", "30", "31");
         assertThat(jdbc.queryForObject("SELECT postgis_lib_version()", String.class)).isNotBlank();
         assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'places'", String.class))
                 .contains("uk_places_public_id", "ix_places_location_geom");
@@ -64,52 +62,6 @@ class PlaceHoursSchemaMigrationTest {
                   AND tablename = 'places' AND indexname = 'ix_places_image_media_id'
                 """, String.class)).contains("(image_media_id)", "WHERE (image_media_id IS NOT NULL)")
                 .doesNotContain("UNIQUE");
-        assertHoursTablesEmpty();
-    }
-
-    @Test
-    void upgradesV21WithoutChangingExistingPlacesOrReferences() {
-        flyway().target("21").load().migrate();
-        assertThat(jdbc.queryForObject("SELECT to_regclass('public.place_business_hours')::text", String.class)).isNull();
-        assertThat(jdbc.queryForObject("SELECT to_regclass('public.place_hours_exceptions')::text", String.class)).isNull();
-
-        long user = insertId("INSERT INTO users (username) VALUES ('hours_member') RETURNING id");
-        long place = insertPlace("Existing place");
-        long media = insertId("""
-                INSERT INTO media_files (user_id, status, storage_key, url)
-                VALUES (?, 'UPLOADED', 'fixture.jpg', 'https://example.invalid/fixture.jpg') RETURNING id
-                """, user);
-        jdbc.update("""
-                UPDATE places SET source_type = 'CUSTOM', visibility = 'PRIVATE', owner_id = ?,
-                    image_media_id = ?, image_url = 'https://example.invalid/fixture.jpg'
-                WHERE id = ?
-                """, user, media, place);
-        long saved = insertId("INSERT INTO saved_places (user_id, place_id) VALUES (?, ?) RETURNING id", user, place);
-        long feed = insertId("INSERT INTO feeds (user_id) VALUES (?) RETURNING id", user);
-        jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?)", feed, place);
-        long collection = insertId("INSERT INTO collections (user_id, title) VALUES (?, 'Fixture') RETURNING id", user);
-        jdbc.update("""
-                INSERT INTO collection_places (collection_id, saved_place_id, place_id, sort_order)
-                VALUES (?, ?, ?, 0)
-                """, collection, saved, place);
-        jdbc.update("""
-                INSERT INTO place_submissions (submitter_user_id, name, category, location, status,
-                    reviewed_at, reviewer_admin_id, place_id)
-                SELECT ?, name, category, location, 'APPROVED', now(), 1, id FROM places WHERE id = ?
-                """, user, place);
-
-        var before = jdbc.queryForMap("SELECT *, ST_AsEWKT(location::geometry) AS coordinates FROM places WHERE id = ?", place);
-        var flyway = flyway().load();
-        flyway.migrate();
-        flyway.validate();
-
-        assertThat(jdbc.queryForMap("SELECT *, ST_AsEWKT(location::geometry) AS coordinates FROM places WHERE id = ?", place))
-                .isEqualTo(before);
-        for (String table : List.of("saved_places", "feed_places", "collection_places", "place_submissions")) {
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE place_id = ?", Long.class, place))
-                    .isEqualTo(1L);
-        }
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_files WHERE id = ?", Long.class, media)).isEqualTo(1L);
         assertHoursTablesEmpty();
     }
 

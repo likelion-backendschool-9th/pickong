@@ -35,11 +35,20 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 프레임워크 | Spring Boot | ⚠️ **버전 확정 필요**: 요청서는 3.4, 현재 `backend/build.gradle`은 4.1.2 (8.7 #1) |
 | DB | PostgreSQL 16 + PostGIS | `GEOGRAPHY(Point, 4326)`, GiST 인덱스, 부분 UNIQUE 인덱스 |
 | 영속성 | Spring Data JPA (+ Hibernate Spatial) | 화면 조회는 JdbcClient 네이티브 SQL 또는 QueryDSL (팀 결정) |
-| 마이그레이션 | Flyway (`spring-boot-starter-flyway`) | `resources/db/migration`. V1은 인증 테이블만, 나머지는 각 모듈이 V2부터 추가. 스키마는 Flyway만 만들고 `ddl-auto: none` |
+| 마이그레이션 | Flyway (`spring-boot-starter-flyway`) | `resources/db/migration`. 스키마는 Flyway만 만들고 `ddl-auto: none`. 파일 이름 · 순서 규칙은 아래 '마이그레이션' |
 | 보안 | Spring Security 7, OAuth2 Client(카카오 · Google), JWT(Spring Security의 Nimbus 인코더 · 디코더) | 이메일 · 비밀번호 로그인 없음. 보안 설정 상세는 아래 '보안 결정' |
 | 실시간 | Spring WebSocket + STOMP (SockJS 없음) | DM · 그룹 채팅. 서버마다 simple broker, 서버 간 전달은 Redis Pub/Sub (5.4) |
 | Redis | Redis 7 + Spring Data Redis | 지금은 WebSocket 서버 간 전달(Pub/Sub)만. **선택:** 정하지 않으면 서버 안에서만 전달합니다(5.4.5). 지도 캐시 등 다른 용도는 쓰는 기능이 생길 때 추가 |
 | 테스트 | JUnit 5, ArchUnit, Testcontainers(PostGIS 16, Redis 7은 중계 테스트만) | `TestcontainersConfiguration`. Docker가 없으면 DB 테스트는 실패(건너뛰지 않음) |
+
+#### 마이그레이션
+
+- **처음 스키마는 `V1__init_schema.sql`(테이블 · 제약 · 인덱스) + `V2__init_seed_data.sql`(장소 카테고리 · 약관 1.0 · 1.1과 조항)입니다.** 2026-12-03에 V1~V58을 이 둘로 합쳤습니다. 합치기 전 파일과 이 문서에 남은 `V숫자` 언급(예: "V22에서 추가")은 그때의 변경 이력이며 git 기록에서 볼 수 있습니다.
+- **두 파일은 고치지 않습니다.** 스키마 · 초기 데이터를 바꿀 때는 새 파일을 추가합니다. 적용된 파일을 고치면 Flyway 체크섬 검사가 실패해 앱이 뜨지 않습니다.
+- **새 파일 이름은 `V{yyyyMMddHHmm}__{설명}.sql`**, 버전은 파일을 만든 시각(한국 시간)입니다. 예: `V202612041530__add_place_name_search.sql`. 브랜치끼리 번호가 겹치지 않아 병합 전에 번호를 바꿀 일이 없습니다.
+- 늦게 병합된 파일이 이미 적용된 파일보다 앞선 버전일 수 있어 `spring.flyway.out-of-order: true`로 둡니다. 그래서 **한 마이그레이션이 다른 열린 브랜치의 마이그레이션에 기대면 안 됩니다.** 기대야 하면 그 브랜치가 병합된 뒤 파일을 만듭니다.
+- **로컬 DB를 처음부터 다시 만들 때:** `docker compose rm -sf db && docker volume rm pickong_db_data`로 DB 볼륨만 지우고 다시 띄우면 Flyway가 V1부터 적용합니다. 합치기 전에 만든 로컬 DB는 체크섬이 달라 한 번 다시 만들어야 합니다.
+- 마이그레이션 테스트(`src/test/java/com/pickong/migration`)는 최종 스키마의 제약을 검사합니다. 특정 버전까지만 올리는(`target`) 테스트는 버전이 시각이라 쓰지 않습니다.
 
 패키지 구조는 Spring Boot 3.4와 4.x 어느 쪽이어도 똑같이 적용됩니다.
 
@@ -224,7 +233,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - 이메일 · 비밀번호 로그인과 비밀번호 재설정은 소셜 로그인 전환으로 없앴습니다(위 표에서 제거). `password_reset_tokens` 엔티티는 남아 있지만 V1에 테이블이 없습니다.
 > - 가입 흐름은 `auth.SignUpService`가 맡고, 회원 생성은 `user`의 `UserAccountUseCase.register`, 약관 동의는 `terms`의 `TermsUseCase.agreeOnSignup`으로 처리합니다. 회원 생성 · 소셜 계정 연결 · 약관 동의가 **한 트랜잭션**이라 하나라도 실패하면 아무것도 남지 않습니다. 세션 발급은 커밋 뒤 컨트롤러가 `TokenUseCase.issue`로.
 > - **아이디 규칙은 `user.domain.vo.Username`**: 영문으로 시작 3~20자, 영문 소문자 · 숫자 · `_` · `.`, 끝 · 연속 마침표 금지, 소문자로 저장. 예약어(admin · pickong · official 등)는 '사용 중'. 이름은 `User.register`에서 공백 정리 · 비면 null · 20자(코드 포인트) 초과 금지.
-> - **약관 초기 데이터는 Flyway `V2__seed_terms.sql`**(SERVICE · PRIVACY 필수, MARKETING 선택, 1.0). SERVICE · PRIVACY **1.1**은 `V12__add_terms_v1_1.sql`(2026-11-25 시행, 탈퇴 · 재가입 · 파기 조항, `requires_reconsent = false`라 1.0 동의를 그대로 인정). 필수 여부는 DB(`is_required`)를 따르고, 종류마다 시행일이 지난 최신 버전으로 동의를 기록. 약관을 바꿀 때는 새 버전 행을 넣는 새 마이그레이션 추가. **버전 행과 그 조항(`terms_sections`)은 같은 마이그레이션에 넣습니다** (조항 없이 버전만 넣으면 시행일부터 전문 조회가 빈 본문으로 200을 줌).
+> - **약관 초기 데이터는 Flyway `V2__init_seed_data.sql`**(SERVICE · PRIVACY 필수, MARKETING 선택, 1.0). SERVICE · PRIVACY **1.1**도 같은 파일에 있습니다(2026-11-25 시행, 탈퇴 · 재가입 · 파기 조항, `requires_reconsent = false`라 1.0 동의를 그대로 인정). 필수 여부는 DB(`is_required`)를 따르고, 종류마다 시행일이 지난 최신 버전으로 동의를 기록. 약관을 바꿀 때는 새 버전 행을 넣는 새 마이그레이션 추가. **버전 행과 그 조항(`terms_sections`)은 같은 마이그레이션에 넣습니다** (조항 없이 버전만 넣으면 시행일부터 전문 조회가 빈 본문으로 200을 줌).
 > - **동시 가입:** 서비스가 먼저 확인해 정확한 사유를 알려 주고, 동시에 사전 확인을 통과한 경우는 DB UNIQUE가 막습니다. 어댑터가 `saveAndFlush` 후 제약 이름(`uk_users_username_lower` · `uk_users_email_lower` · `uk_user_social_accounts_provider_id`)으로 `USERNAME_TAKEN` · `EMAIL_ALREADY_REGISTERED` · `SOCIAL_ACCOUNT_ALREADY_LINKED`로 바꿉니다.
 > - 사진은 클라이언트가 주소를 보내지 않고 `useSocialProfileImage` 여부만 보내며, 서버는 임시 가입 토큰에 있는 주소만 씁니다(임의 URL 저장 방지).
 
