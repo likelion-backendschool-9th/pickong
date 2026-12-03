@@ -93,6 +93,9 @@ class ReportAdminIntegrationTest {
         jdbc.update("DELETE FROM reports");
         jdbc.update("DELETE FROM comments WHERE content LIKE 'report-it-%'");
         jdbc.update("DELETE FROM feeds WHERE content LIKE 'report-it-%'");
+        // 이 테스트는 커밋하므로, 넣은 사진 기록을 지우지 않으면 다른 테스트의 DELETE FROM users가 외래 키에 막힙니다.
+        // 게시물을 먼저 지워 feed_photos가 지워진 뒤에 지웁니다(report_media는 신고 · 사진 삭제로 함께 지워짐).
+        jdbc.update("DELETE FROM media_files WHERE storage_key LIKE 'feeds/report-it-%'");
         jdbc.execute("DROP INDEX IF EXISTS uq_reports_test_one_resolved");
         jdbc.execute("ALTER TABLE reports DROP CONSTRAINT IF EXISTS ck_reports_test_reject_memo");
         jdbc.update("DELETE FROM admins WHERE id IN (7,8) AND username IN ('report-it-admin-7','report-it-admin-8')");
@@ -802,7 +805,7 @@ class ReportAdminIntegrationTest {
     private long insertMedia(long userId) {
         return jdbc.queryForObject("""
                 INSERT INTO media_files (user_id, status, storage_key, purpose) VALUES (?, 'UPLOADED', ?, 'FEED') RETURNING id
-                """, Long.class, userId, "feeds/" + UUID.randomUUID() + ".webp");
+                """, Long.class, userId, "feeds/report-it-" + UUID.randomUUID() + ".webp");
     }
 
     private JsonNode pendingItems() throws Exception {
