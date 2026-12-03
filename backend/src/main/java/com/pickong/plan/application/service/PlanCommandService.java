@@ -109,6 +109,11 @@ public class PlanCommandService implements PlanCommandUseCase {
         return reload(command.userId(), plan.getPublicId());
     }
 
+    @Override
+    public void deleteAllOf(long userId) {
+        planPersistencePort.deleteAllOf(userId);
+    }
+
     /** 남의 일정은 있다는 사실도 드러내지 않고 404입니다 (일정은 본인만 볼 수 있음). */
     private Plan loadMineForUpdate(long userId, String planId) {
         Plan plan = planPersistencePort.findForUpdate(PlanInputs.planId(planId))

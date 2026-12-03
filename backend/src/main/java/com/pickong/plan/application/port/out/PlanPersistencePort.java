@@ -18,4 +18,7 @@ public interface PlanPersistencePort {
 
     /** 일정과 장소를 지웁니다. */
     void delete(long planId);
+
+    /** 회원의 일정과 장소를 모두 지웁니다. */
+    void deleteAllOf(long userId);
 }
