@@ -1,5 +1,6 @@
 package com.pickong.moderation.application.port.out;
 
+import com.pickong.moderation.application.dto.ReportEvidenceKey;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -11,9 +12,9 @@ import java.util.Map;
 public interface ReportEvidenceMediaPort {
 
     /**
-     * 신고 id → 증거 사진 storage key 목록 (스냅샷 글의 [사진 n] 순서).
+     * 신고 id → 증거 사진 storage key와 [사진 n] 번호 목록 (번호 순).
      * 업로드 확인이 끝난 사진(UPLOADED, PROCESSED)만 담고, 정리돼 사라진 사진은 빠집니다. 사진이 없는 신고는 맵에 없습니다.
      * 빈 목록은 조회하지 않고 빈 맵을 돌려줍니다.
      */
-    Map<Long, List<String>> findStorageKeys(Collection<Long> reportIds);
+    Map<Long, List<ReportEvidenceKey>> findStorageKeys(Collection<Long> reportIds);
 }

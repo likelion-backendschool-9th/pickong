@@ -25,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 현재 콘텐츠는 대상마다 한 번만 읽고, 미리보기는 신고 id로 나눠 서로의 스냅샷을 덮지 않습니다.
  * 저장된 스냅샷은 현재 글이 있어도 그대로 두고, 현재 글을 스냅샷에 복사하지 않습니다.
  * 게시물 · 댓글은 textScope가 FULL일 때만 전체 본문을 비교하고, 그 외 스냅샷은 첫 줄만 비교합니다.
+ * textFormat이 FEED_ITEMS인 게시물 스냅샷은 본문이 아니라 항목까지 이은 지금 글과 비교합니다 (#362).
  * 숨김 콘텐츠는 현재 글을 보여주고 링크는 비웁니다. 삭제된 행은 현재 글 없이 DELETED입니다.
  * 행이 없거나 컬렉션처럼 조회할 수 없으면 UNAVAILABLE이며 삭제로 단정하지 않습니다.
  */
@@ -40,7 +41,7 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
     }
 
     @Override
-    public Map<Long, ReportTargetPreview> find(List<Report> reports) {
+    public Map<Long, ReportTargetPreview> find(List<Report> reports, Map<Long, String> feedTexts) {
         if (reports == null || reports.isEmpty()) {
             return Map.of();
         }
@@ -48,7 +49,7 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
         Set<Long> commentIds = ids(reports, ReportTargetType.COMMENT);
         Set<Long> userIds = ids(reports, ReportTargetType.USER);
         Map<ReportTargetKey, LiveTarget> live = new HashMap<>();
-        liveFeeds(feedIds).forEach((id, target) -> live.put(new ReportTargetKey(ReportTargetType.FEED, id), target));
+        liveFeeds(feedIds, feedTexts).forEach((id, target) -> live.put(new ReportTargetKey(ReportTargetType.FEED, id), target));
         liveComments(commentIds).forEach((id, target) -> live.put(new ReportTargetKey(ReportTargetType.COMMENT, id), target));
         liveUsers(userIds).forEach((id, target) -> live.put(new ReportTargetKey(ReportTargetType.USER, id), target));
 
@@ -69,7 +70,7 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
         ReportContent snapshotContent = stored ? new ReportContent(snapshot.text(), snapshot.imageUrl()) : null;
         ReportTargetVisibility visibility = live == null ? ReportTargetVisibility.UNAVAILABLE : live.visibility();
         boolean readable = visibility == ReportTargetVisibility.LIVE || visibility == ReportTargetVisibility.HIDDEN;
-        ReportContent currentContent = readable ? new ReportContent(live.body(), null) : null;
+        ReportContent currentContent = readable ? new ReportContent(live.shownText(), null) : null;
         String evidence = ReportContentComparison.excerpt(snapshot.text());
         String text = evidence != null ? evidence : fallbackText(report.getTargetType(), visibility, live);
         String imageUrl = snapshotContent == null ? null : snapshotContent.imageUrl();
@@ -105,13 +106,22 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
         if (type != ReportTargetType.FEED && type != ReportTargetType.COMMENT) {
             return null;
         }
+        if (snapshot.feedItems()) {
+            // 항목까지 이은 스냅샷은 같은 형식의 지금 글과 비교. 지금 글을 받지 못했으면 판단하지 않음
+            if (type != ReportTargetType.FEED || live.fullText() == null) {
+                return null;
+            }
+            return snapshot.scope() == SnapshotScope.FULL
+                    ? ReportContentComparison.compareFull(snapshot.text(), live.fullText())
+                    : ReportContentComparison.compareFirstLine(snapshot.text(), live.fullText());
+        }
         if (snapshot.scope() == SnapshotScope.FULL) {
             return ReportContentComparison.compareFull(snapshot.text(), live.body());
         }
         return ReportContentComparison.compareFirstLine(snapshot.text(), live.body());
     }
 
-    private Map<Long, LiveTarget> liveFeeds(Set<Long> ids) {
+    private Map<Long, LiveTarget> liveFeeds(Set<Long> ids, Map<Long, String> feedTexts) {
         if (ids.isEmpty()) {
             return Map.of();
         }
@@ -123,8 +133,10 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
         Map<Long, LiveTarget> found = new HashMap<>();
         jdbc.query(sql, rs -> {
             String publicId = rs.getString("public_id");
-            found.put(rs.getLong("id"), contentTarget(
+            long id = rs.getLong("id");
+            found.put(id, contentTarget(
                     rs.getString("content"),
+                    feedTexts.get(id),
                     "게시물",
                     publicId == null ? null : "/posts/" + publicId,
                     rs.getLong("user_id"),
@@ -151,6 +163,7 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
             boolean feedGone = feedPublicId == null || rs.getTimestamp("feed_deleted_at") != null;
             found.put(rs.getLong("id"), contentTarget(
                     rs.getString("content"),
+                    null,
                     "댓글",
                     feedGone ? null : "/posts/" + feedPublicId,
                     rs.getLong("user_id"),
@@ -173,7 +186,7 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
         jdbc.query(sql, rs -> {
             if (rs.getTimestamp("deleted_at") != null) {
                 found.put(rs.getLong("id"), new LiveTarget(
-                        null, null, null, rs.getLong("id"), ReportTargetVisibility.DELETED));
+                        null, null, null, null, rs.getLong("id"), ReportTargetVisibility.DELETED));
                 return;
             }
             String username = rs.getString("username");
@@ -181,7 +194,7 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
             String nickname = name == null || name.isBlank() ? username : name;
             String label = nickname + " (@" + username + ")";
             found.put(rs.getLong("id"), new LiveTarget(
-                    label, label, "/users/" + username, rs.getLong("id"), ReportTargetVisibility.LIVE));
+                    label, label, null, "/users/" + username, rs.getLong("id"), ReportTargetVisibility.LIVE));
         }, ids.toArray());
         return found;
     }
@@ -193,16 +206,18 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
                 .collect(Collectors.toSet());
     }
 
-    private static LiveTarget contentTarget(String raw, String blankLabel, String link, long userId,
+    // fullText는 게시물의 항목까지 이은 지금 글 (#362). 댓글이거나 받지 못했으면 null
+    private static LiveTarget contentTarget(String raw, String fullText, String blankLabel, String link, long userId,
             Timestamp hiddenAt, Timestamp deletedAt) {
         if (deletedAt != null) {
-            return new LiveTarget(null, null, null, userId, ReportTargetVisibility.DELETED);
+            return new LiveTarget(null, null, null, null, userId, ReportTargetVisibility.DELETED);
         }
-        String line = ReportContentComparison.excerpt(raw);
+        String line = ReportContentComparison.excerpt(fullText != null ? fullText : raw);
         boolean hidden = hiddenAt != null;
         return new LiveTarget(
                 line == null ? blankLabel : line,
                 raw,
+                fullText,
                 hidden ? null : link,
                 userId,
                 hidden ? ReportTargetVisibility.HIDDEN : ReportTargetVisibility.LIVE);
@@ -248,12 +263,13 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
             String imageUrl = optionalText(node.get("imageUrl"));
             Long userId = readUserId(node.get("reportedUserId"));
             if (text.invalid()) {
-                return new Snapshot(null, imageUrl, userId, SnapshotScope.INVALID);
+                return new Snapshot(null, imageUrl, userId, SnapshotScope.INVALID, false);
             }
             SnapshotScope scope = "FULL".equals(readScope(node.get("textScope")))
                     ? SnapshotScope.FULL
                     : SnapshotScope.LEGACY;
-            return new Snapshot(text.value(), imageUrl, userId, scope);
+            boolean feedItems = "FEED_ITEMS".equals(optionalText(node.get("textFormat")));
+            return new Snapshot(text.value(), imageUrl, userId, scope, feedItems);
         } catch (RuntimeException exception) {
             return Snapshot.invalid(trimmed);
         }
@@ -299,28 +315,38 @@ public class ReportTargetPreviewAdapter implements ReportTargetPreviewPort {
     private record TextValue(String value, boolean invalid) {
     }
 
-    /** text는 카드 제목으로 쓸 현재 첫 줄이고, body는 비교와 current.text에 쓸 원문입니다. */
+    /**
+     * text는 카드 제목으로 쓸 현재 첫 줄이고, body는 예전 스냅샷 비교에 쓸 원문입니다.
+     * fullText는 게시물의 항목까지 이은 지금 글로, 있으면 current.text와 FEED_ITEMS 스냅샷 비교에 씁니다 (#362).
+     */
     private record LiveTarget(
             String text,
             String body,
+            String fullText,
             String link,
             long reportedUserId,
             ReportTargetVisibility visibility) {
+
+        // 항목도 본문도 없으면 fullText는 빈 문자열이라, 본문 NULL(글 없음)과 구분되도록 원문을 씀
+        private String shownText() {
+            return fullText != null && !fullText.isEmpty() ? fullText : body;
+        }
     }
 
     private enum SnapshotScope {
         FULL, LEGACY, INVALID
     }
 
-    private record Snapshot(String text, String imageUrl, Long reportedUserId, SnapshotScope scope) {
-        private static final Snapshot EMPTY = new Snapshot(null, null, null, SnapshotScope.LEGACY);
+    /** feedItems는 textFormat이 FEED_ITEMS인 게시물 스냅샷 (#362) */
+    private record Snapshot(String text, String imageUrl, Long reportedUserId, SnapshotScope scope, boolean feedItems) {
+        private static final Snapshot EMPTY = new Snapshot(null, null, null, SnapshotScope.LEGACY, false);
 
         private static Snapshot legacy(String text, String imageUrl, Long reportedUserId) {
-            return new Snapshot(text, imageUrl, reportedUserId, SnapshotScope.LEGACY);
+            return new Snapshot(text, imageUrl, reportedUserId, SnapshotScope.LEGACY, false);
         }
 
         private static Snapshot invalid(String text) {
-            return new Snapshot(text, null, null, SnapshotScope.INVALID);
+            return new Snapshot(text, null, null, SnapshotScope.INVALID, false);
         }
     }
 }

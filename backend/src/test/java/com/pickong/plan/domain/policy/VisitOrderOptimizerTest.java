@@ -106,6 +106,42 @@ class VisitOrderOptimizerTest {
     }
 
     @Test
+    @DisplayName("1번 장소의 고정 시간은 따지지 않는다 (1번은 옮기지 않으므로)")
+    void ignoresStartFixedTime() {
+        List<Integer> order = optimize(line(0, 20, 10), times("15:00", "10:00", null));
+
+        assertThat(order).containsExactly(0, 2, 1);
+    }
+
+    @Test
+    @DisplayName("완전 탐색과 근사의 경계: 옮길 곳 12곳(완전 탐색) · 13곳(근사) 모두 한 줄 위 순서를 찾는다")
+    void exactAndApproximateBoundary() {
+        for (int movable : new int[] {VisitOrderOptimizer.EXACT_LIMIT, VisitOrderOptimizer.EXACT_LIMIT + 1}) {
+            List<Integer> positions = new ArrayList<>();
+            for (int x = 1; x <= movable; x++) {
+                positions.add(x * 10);
+            }
+            Collections.shuffle(positions, new Random(movable));
+            positions.add(0, 0);
+            String[] noTimes = new String[movable + 1];
+
+            List<Integer> order = optimize(line(positions.stream().mapToInt(Integer::intValue).toArray()), times(noTimes));
+
+            assertThat(order.stream().map(positions::get).toList()).as("옮길 곳 %d곳", movable).isSorted();
+        }
+    }
+
+    @Test
+    @DisplayName("respectsFixedTimes: 추천과 같은 기준으로 고정 시간 순서를 지키는지 (1번 장소 제외)")
+    void respectsFixedTimes() {
+        List<LocalTime> fixed = times(null, "12:00", "11:00");
+
+        assertThat(VisitOrderOptimizer.respectsFixedTimes(fixed, List.of(0, 1, 2))).isFalse();
+        assertThat(VisitOrderOptimizer.respectsFixedTimes(fixed, List.of(0, 2, 1))).isTrue();
+        assertThat(VisitOrderOptimizer.respectsFixedTimes(times("15:00", "10:00", null), List.of(0, 1, 2))).isTrue();
+    }
+
+    @Test
     @DisplayName("장소 수와 표 크기가 다르면 IllegalArgumentException")
     void sizeMismatch() {
         assertThatThrownBy(() -> VisitOrderOptimizer.optimize(times(null, null), line(0, 1, 2)))

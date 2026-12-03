@@ -10,15 +10,19 @@ public final class ReportSnapshots {
     private ReportSnapshots() {
     }
 
+    /** 조회한 대상의 본문 그대로 (댓글) */
     public static ReportSnapshot from(ReportTargetLookup target) {
-        return from(target, target == null ? null : target.text());
-    }
-
-    /** 조회한 대상의 작성자로, 글만 따로 받은 스냅샷 (게시물은 feed가 이어 준 전체 글, #362) */
-    public static ReportSnapshot from(ReportTargetLookup target, String text) {
         if (target == null || (target.targetType() != ReportTargetType.FEED && target.targetType() != ReportTargetType.COMMENT)) {
             throw new IllegalArgumentException("게시물 또는 댓글만 스냅샷을 만듭니다.");
         }
-        return ReportSnapshot.full(text, target.authorId());
+        return ReportSnapshot.full(target.text(), target.authorId());
+    }
+
+    /** 게시물: 조회한 대상의 작성자로, 글은 feed가 이어 준 본문 + 항목 줄 (#362) */
+    public static ReportSnapshot feedItems(ReportTargetLookup target, String fullText) {
+        if (target == null || target.targetType() != ReportTargetType.FEED) {
+            throw new IllegalArgumentException("게시물만 항목 줄이 있는 스냅샷을 만듭니다.");
+        }
+        return ReportSnapshot.feedItems(fullText, target.authorId());
     }
 }

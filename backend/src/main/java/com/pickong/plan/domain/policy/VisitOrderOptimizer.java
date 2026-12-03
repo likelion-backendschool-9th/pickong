@@ -11,7 +11,8 @@ import java.util.List;
  * 동선 추천: 이동 시간 합이 가장 짧은 방문 순서를 찾습니다(#395, backend_blueprint 5.1.4).
  * <ul>
  *   <li><b>출발:</b> 지금 1번 장소(0번 자리)에서 출발하고, 그 장소는 옮기지 않습니다.</li>
- *   <li><b>고정 시간:</b> 시간이 정해진 장소끼리는 시간 순서를 지킵니다(같은 시간이면 지금 순서). 나머지 장소는 어디로든 옮깁니다.</li>
+ *   <li><b>고정 시간:</b> 시간이 정해진 장소끼리는 시간 순서를 지킵니다(같은 시간이면 지금 순서). 나머지 장소는 어디로든 옮깁니다.
+ *       1번 장소는 옮기지 않으므로 1번의 시간은 따지지 않습니다.</li>
  *   <li>돌아오는 길은 세지 않습니다(마지막 장소에서 끝).</li>
  * </ul>
  * 옮길 장소가 {@value #EXACT_LIMIT}곳 이하면 모든 경우를 따져(비트마스크 DP) 항상 가장 짧은 순서를 찾고,
@@ -43,6 +44,15 @@ public final class VisitOrderOptimizer {
         }
         int[] mustFollow = mustFollow(fixedTimes);
         return n - 1 <= EXACT_LIMIT ? exact(table, mustFollow) : approximate(table, mustFollow);
+    }
+
+    /**
+     * 이 순서가 고정 시간 순서를 지키는지(1번 장소 제외, 같은 시간이면 지금 순서). 추천과 같은 기준입니다.
+     *
+     * @param order 지금 목록의 자리 번호를 방문 순서대로 놓은 것. 0으로 시작해야 합니다
+     */
+    public static boolean respectsFixedTimes(List<LocalTime> fixedTimes, List<Integer> order) {
+        return fixedTimes.size() <= 2 || respectsFixedOrder(order, mustFollow(fixedTimes));
     }
 
     /**
