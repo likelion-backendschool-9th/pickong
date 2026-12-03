@@ -93,6 +93,7 @@ declare global {
     class Polyline {
       constructor(options: PolylineOptions);
       setMap(map: Map | null): void;
+      getMap(): Map | null;
       setPath(path: LatLng[]): void;
     }
 

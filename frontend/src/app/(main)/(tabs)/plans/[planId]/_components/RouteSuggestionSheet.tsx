@@ -1,7 +1,7 @@
 "use client";
 
 import { RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   applyOrder,
   fixedTimeOrderIssue,
@@ -131,6 +131,8 @@ function Draft({
   // 이 순서의 구간을 받기 전에는 추천 값이나 직선 어림으로 먼저 보여 줍니다.
   const minutes = draftLegs.data?.totalMinutes ?? (edited ? totalTravelEstimate(draft) : suggestion.suggestedMinutes);
   const basis = sourceText(draftLegs.data?.legs.map((leg) => leg.estimated));
+  // 렌더할 때마다 새 배열을 만들면 지도가 선을 계속 다시 그리므로, 받은 구간이 바뀔 때만 이어 붙입니다.
+  const walkedPath = useMemo(() => (draftLegs.data ? routePath(draftLegs.data.legs) : null), [draftLegs.data]);
   const orderIssue = fixedTimeOrderIssue(draft);
 
   return (
@@ -162,7 +164,7 @@ function Draft({
         )}
       </div>
 
-      <RouteMap items={draft} path={draftLegs.data ? routePath(draftLegs.data.legs) : null} />
+      <RouteMap items={draft} path={walkedPath} />
 
       <div className="mt-2">
         <RouteDraftList items={draft} onMove={(from, to) => onChange(moveItem(draft, from, to))} />
@@ -197,7 +199,7 @@ const diffText = (saved: number) => (saved > 0 ? `${saved}분 줄어요` : saved
  * 순서만 바뀌면 지도를 움직이지 않고 핀 번호와 선만 다시 그립니다.
  */
 function RouteMap({ items, path }: { items: PlanItem[]; path: LatLng[] | null }) {
-  const points = items.map((i) => i.place.location);
+  const points = useMemo(() => items.map((i) => i.place.location), [items]);
   const bounds = boundsOf(points);
   if (!bounds) return null;
   const placesKey = items

@@ -361,11 +361,14 @@ export function NaverMapView({
       getComputedStyle(document.documentElement).getPropertyValue("--color-primary-deep").trim() || "#517c26";
     const naverPath = path.map(toNaverLatLng);
 
-    if (polylineRef.current) {
-      polylineRef.current.setPath(naverPath);
-      polylineRef.current.setMap(map);
+    // 이미 이 지도에 붙어 있으면 경로만 바꿉니다. 붙어 있는 선에 setMap(map)을 다시 부르면
+    // GL 지도에서 SDK 내부 오류("reading 'add'")가 나므로, 다른 지도(다시 만든 지도)면 떼고 새로 만듭니다.
+    const current = polylineRef.current;
+    if (current && current.getMap() === map) {
+      current.setPath(naverPath);
       return;
     }
+    current?.setMap(null);
 
     polylineRef.current = new naver.maps.Polyline({
       map,
@@ -376,7 +379,8 @@ export function NaverMapView({
       strokeStyle: "shortdash",
       zIndex: 0,
     });
-  }, [path, status]);
+    // 지도를 다시 만들면(mapVersion) 새 지도에 다시 그립니다.
+  }, [path, status, mapVersion]);
 
   // place 마커가 쓰는 아이콘 종류만 한 번씩 그려 둡니다.
   const markerIcons = useMemo(() => {
