@@ -11,6 +11,7 @@ import com.pickong.feed.application.dto.FeedPlaceGroup;
 import com.pickong.feed.application.dto.FeedPlaceSummary;
 import com.pickong.feed.application.dto.UpdateFeedCommand;
 import com.pickong.feed.application.port.in.FeedUseCase;
+import com.pickong.feed.application.port.out.FeedAuthorStatusQueryPort;
 import com.pickong.feed.application.port.out.FeedPlaceQueryPort;
 import com.pickong.feed.application.port.out.FeedRepository;
 import com.pickong.feed.domain.FeedErrorCode;
@@ -24,6 +25,7 @@ import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import com.pickong.common.domain.BoundingBox;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +49,8 @@ public class FeedService implements FeedUseCase {
     private final UserCounterUseCase userCounterUseCase;
     // 사진에 붙일 장소가 연결해도 되는 장소인지 확인하고 공개 id → 내부 id로 바꿈 (feed → place, blueprint 6.2)
     private final PlaceLinkUseCase placeLinkUseCase;
+    // 활동 중이 아닌 작성자(탈퇴 유예 · 탈퇴 · 정지 · 영구 정지)의 글을 목록에서 뺌 (#103)
+    private final FeedAuthorStatusQueryPort authorStatus;
 
     public FeedService(FeedRepository feedRepository,
                        FeedPlaceQueryPort feedPlaceQueryPort,
@@ -54,7 +58,9 @@ public class FeedService implements FeedUseCase {
                        RelationQueryUseCase relationQueryUseCase,
                        MediaAttachmentUseCase mediaAttachmentUseCase,
                        UserCounterUseCase userCounterUseCase,
-                       PlaceLinkUseCase placeLinkUseCase) {
+                       PlaceLinkUseCase placeLinkUseCase,
+                       FeedAuthorStatusQueryPort authorStatus) {
+        this.authorStatus = authorStatus;
         this.feedRepository = feedRepository;
         this.feedPlaceQueryPort = feedPlaceQueryPort;
         this.userQueryUseCase = userQueryUseCase;
@@ -85,8 +91,10 @@ public class FeedService implements FeedUseCase {
         // 추천 탭은 처음 보는 사람의 글을 발견하는 곳이라 다른 사람의 PUBLIC만 (팔로워 공개 글은 팔로잉 탭에서만 보임)
         // 차단 사이인 회원(양방향)의 글은 뺌. 요청마다 새로 받아서 차단 · 해제가 바로 반영됨
         // limit+1개 조회해서 hasNext 판별
-        List<Long> blocked = relationQueryUseCase.blockedUserIds(userId);
-        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, blocked, cursor, limit + 1);
+        // 활동 중이 아닌 작성자의 글도 뺌 (#103). 차단 회원과 같은 방식으로 SQL에 넘겨 페이지 크기가 어긋나지 않게 함
+        Set<Long> excluded = new HashSet<>(relationQueryUseCase.blockedUserIds(userId));
+        excluded.addAll(authorStatus.hiddenAuthorIds());
+        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, List.copyOf(excluded), cursor, limit + 1);
         return toPage(feeds, limit);
     }
 
@@ -98,9 +106,12 @@ public class FeedService implements FeedUseCase {
         // 요청마다 새로 받아서 팔로우를 끊으면 다음 요청부터 바로 빠짐
         // 차단하면 팔로우가 끊기지만(#179), 혹시 팔로우가 남아 있어도 차단 사이인 회원은 팔로우 목록에서 빼서 글이 안 보이게 함
         Set<Long> blocked = Set.copyOf(relationQueryUseCase.blockedUserIds(userId));
-        List<Long> followeeIds = relationQueryUseCase.getFollowingIds(userId).stream()
+        List<Long> followees = relationQueryUseCase.getFollowingIds(userId).stream()
                 .filter(id -> !blocked.contains(id))
                 .toList();
+        // 활동 중이 아닌 회원(탈퇴 유예 · 정지 등)의 글은 팔로우하고 있어도 뺌 (#103). 내 글은 내 상태와 관계없이 보임
+        Set<Long> inactive = authorStatus.inactiveAmong(followees);
+        List<Long> followeeIds = followees.stream().filter(id -> !inactive.contains(id)).toList();
         List<Feed> feeds = feedRepository.findFollowingFeeds(userId, followeeIds, cursor, limit + 1);
         return toPage(feeds, limit);
     }
@@ -226,7 +237,7 @@ public class FeedService implements FeedUseCase {
     @Transactional(readOnly = true)
     public List<FeedPlaceGroup> getUserFeedPlaces(String username, long viewerUserId) {
         Long ownerUserId = userQueryUseCase.findIdByUsername(username);
-        List<String> visible = visibleTo(viewerUserId, ownerUserId).stream().map(Visibility::name).toList();
+        List<String> visible = visibleTo(viewerUserId, ownerUserId, username).stream().map(Visibility::name).toList();
         // 차단 사이면 볼 수 있는 공개 범위가 없음 → 쿼리 없이 빈 목록 (IN ()는 SQL 오류)
         if (visible.isEmpty()) {
             return List.of();
@@ -242,13 +253,18 @@ public class FeedService implements FeedUseCase {
 
         // 보는 사람과의 관계로 보여 줄 공개 범위를 고름 (단건 열람과 같은 Visibility.allows 규칙)
         // 본인 OWNER → 전체, 팔로워 FOLLOWER → PUBLIC과 FOLLOWERS, 그 외와 비로그인 → PUBLIC
-        List<Feed> feeds = feedRepository.findByOwner(ownerUserId, visibleTo(viewerUserId, ownerUserId), cursor, limit + 1);
+        List<Feed> feeds = feedRepository.findByOwner(ownerUserId, visibleTo(viewerUserId, ownerUserId, username), cursor, limit + 1);
         return toPage(feeds, limit);
     }
 
     // 프로필 게시물 · 방문 지도에서 보는 사람에게 보여 줄 게시물 공개 범위 (차단 사이면 빈 집합)
-    private Set<Visibility> visibleTo(Long viewerUserId, Long ownerUserId) {
+    private Set<Visibility> visibleTo(Long viewerUserId, Long ownerUserId, String username) {
         ViewerRelation relation = relationQueryUseCase.relationOf(viewerUserId, ownerUserId);
+        // 남의 프로필이면 프로필 조회와 같은 기준으로 활동 중인 회원만 (#103). 탈퇴 유예 · 정지 등은 404 USER_NOT_FOUND
+        // 본인은 자기 상태와 관계없이 자기 글을 봄
+        if (relation != ViewerRelation.OWNER) {
+            userQueryUseCase.getActiveByUsername(username);
+        }
         return Arrays.stream(Visibility.values())
                 .filter(visibility -> visibility.allows(relation))
                 .collect(Collectors.toUnmodifiableSet());
