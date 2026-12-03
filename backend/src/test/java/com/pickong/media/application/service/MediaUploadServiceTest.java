@@ -3,6 +3,7 @@ package com.pickong.media.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.media.TestImages;
 import com.pickong.media.application.dto.UploadTicket;
 import com.pickong.media.application.dto.UploadedMedia;
 import com.pickong.media.application.port.out.MediaPersistencePort;
@@ -12,6 +13,7 @@ import com.pickong.media.domain.model.MediaFile;
 import com.pickong.media.domain.vo.MediaPurpose;
 import com.pickong.media.domain.vo.MediaStatus;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -189,6 +191,108 @@ class MediaUploadServiceTest {
     }
 
     @Test
+    @DisplayName("게시물 사진 내용 확인 (#182): JPEG · PNG · WebP 모두 머리 · 꼬리 · 가로세로가 맞으면 UPLOADED")
+    void confirmFeedImageContent() {
+        for (String type : List.of("image/jpeg", "image/png", "image/webp")) {
+            UploadTicket ticket = service.issueUploadUrl(ME, type, 2048);
+            storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 2048, type);
+
+            assertThat(service.confirmUpload(ME, ticket.mediaId()).mediaId()).isEqualTo(ticket.mediaId());
+            assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.UPLOADED);
+        }
+    }
+
+    @Test
+    @DisplayName("게시물 사진 내용 확인 (#182): 종류 · 크기는 맞지만 내용이 그 형식이 아니면 400 MEDIA_FILE_MISMATCH, FAILED + 파일 삭제")
+    void confirmFeedNotAnImage() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        String key = persistence.get(ticket.mediaId()).getStorageKey();
+        storage.put(key, "image/png", new byte[2048], "\"etag\"");
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_FILE_MISMATCH);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.FAILED);
+        assertThat(storage.deletedKeys).containsExactly(key);
+    }
+
+    @Test
+    @DisplayName("게시물 사진 내용 확인 (#182): 머리는 맞는데 끝 표시(JPEG ff d9)가 없으면 400 MEDIA_FILE_MISMATCH")
+    void confirmFeedTruncatedJpeg() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/jpeg", 2048);
+        String key = persistence.get(ticket.mediaId()).getStorageKey();
+        byte[] truncated = TestImages.jpeg(2048, 800, 600);
+        truncated[2047] = 0;
+        storage.put(key, "image/jpeg", truncated, "\"etag\"");
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_FILE_MISMATCH);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.FAILED);
+    }
+
+    @Test
+    @DisplayName("게시물 사진 내용 확인 (#182): 긴 변 4096px는 통과, 4097px는 400 MEDIA_IMAGE_TOO_LARGE + FAILED + 파일 삭제")
+    void confirmFeedImageTooLarge() {
+        UploadTicket edge = service.issueUploadUrl(ME, "image/png", 2048);
+        storage.put(persistence.get(edge.mediaId()).getStorageKey(), "image/png", TestImages.png(2048, 4096, 10), "\"etag\"");
+        UploadTicket over = service.issueUploadUrl(ME, "image/png", 2048);
+        String overKey = persistence.get(over.mediaId()).getStorageKey();
+        storage.put(overKey, "image/png", TestImages.png(2048, 10, 4097), "\"etag\"");
+
+        assertThat(service.confirmUpload(ME, edge.mediaId()).mediaId()).isEqualTo(edge.mediaId());
+        assertThatThrownBy(() -> service.confirmUpload(ME, over.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_IMAGE_TOO_LARGE);
+        assertThat(persistence.get(over.mediaId()).getStatus()).isEqualTo(MediaStatus.FAILED);
+        assertThat(storage.deletedKeys).containsExactly(overKey);
+    }
+
+    @Test
+    @DisplayName("게시물 사진 내용 확인 (#182): JPEG 앞 64KB 안에서 가로세로(SOF)를 찾지 못하면 400 MEDIA_FILE_MISMATCH")
+    void confirmFeedJpegWithoutSofInHead() {
+        byte[] late = TestImages.jpegWithLateSof(800, 600);
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/jpeg", late.length);
+        storage.put(persistence.get(ticket.mediaId()).getStorageKey(), "image/jpeg", late, "\"etag\"");
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_FILE_MISMATCH);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.FAILED);
+    }
+
+    @Test
+    @DisplayName("게시물 사진 내용 확인 (#182): 저장소가 ETag를 주지 않으면 503, PENDING 유지 (읽는 사이 바뀌지 않았다고 보장할 수 없음)")
+    void confirmFeedWithoutEtag() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        storage.put(persistence.get(ticket.mediaId()).getStorageKey(), "image/png", TestImages.png(2048, 800, 600), null);
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.PENDING);
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
+    @DisplayName("게시물 사진 내용 확인 (#182): HEAD 뒤 파일이 사라졌으면 400 MEDIA_NOT_UPLOADED, PENDING 유지")
+    void confirmFeedContentGoneAfterHead() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        String key = persistence.get(ticket.mediaId()).getStorageKey();
+        storage.put(key, 2048, "image/png");
+        storage.removeContent(key);
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_UPLOADED);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("게시물 사진 내용 확인 (#182): 채팅 사진은 내용을 읽지 않음 (지금처럼 종류 · 크기만)")
+    void confirmMessageSkipsContentCheck() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048, MediaPurpose.MESSAGE);
+        storage.put(persistence.get(ticket.mediaId()).getStorageKey(), "image/png", new byte[2048], null);
+
+        assertThat(service.confirmUpload(ME, ticket.mediaId()).mediaId()).isEqualTo(ticket.mediaId());
+        assertThat(storage.rangeCalls).isZero();
+    }
+
+    @Test
     @DisplayName("이미 실패한 사진을 다시 확인하면 409 MEDIA_UPLOAD_FAILED")
     void confirmFailedMedia() {
         UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
@@ -269,16 +373,26 @@ class MediaUploadServiceTest {
     /** 저장소 대신 메모리 Map. Presigned URL은 넘겨받은 값을 이어 붙인 문자열로 대신함 */
     static class FakeObjectStorage implements ObjectStoragePort {
         private final Map<String, StoredObject> objects = new HashMap<>();
+        /** 파일 내용 (#182 게시물 사진 확인이 앞뒤를 읽음) */
+        private final Map<String, byte[]> contents = new HashMap<>();
         final List<String> deletedKeys = new ArrayList<>();
         int headCalls;
+        int rangeCalls;
         /** 부른 저장소(용도) 순서 (발급 · HEAD · 삭제) */
         final List<MediaPurpose> purposes = new ArrayList<>();
         boolean configured = true;
         boolean messageConfigured = true;
         boolean failDelete;
 
+        /** 그 종류에 맞는 사진 바이트로 저장 (가로 800, 세로 600) */
         void put(String key, long size, String type) {
-            objects.put(key, new StoredObject(size, type));
+            put(key, type, TestImages.of(type, (int) size), "\"etag\"");
+        }
+
+        /** 내용과 ETag를 직접 정해 저장. HEAD 크기는 내용 길이 */
+        void put(String key, String type, byte[] content, String etag) {
+            objects.put(key, new StoredObject(content.length, type, etag));
+            contents.put(key, content);
         }
 
         @Override
@@ -300,9 +414,26 @@ class MediaUploadServiceTest {
             return Optional.ofNullable(objects.get(key));
         }
 
+        /** 실제 어댑터처럼 길이 한도와 ETag를 확인하고, 파일이 없으면 빈 값 */
         @Override
         public Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length) {
-            throw new UnsupportedOperationException("Member-only fixture");
+            rangeCalls++;
+            if (length < 1 || length > MAX_RANGE_BYTES) {
+                throw new IllegalArgumentException("Invalid image verification range");
+            }
+            byte[] content = contents.get(key);
+            if (content == null) {
+                return Optional.empty();
+            }
+            if (!etag.equals(objects.get(key).etag())) {
+                throw new IllegalStateException("ETag가 달라짐 흉내 (412)");
+            }
+            return Optional.of(Arrays.copyOfRange(content, (int) offset, (int) offset + length));
+        }
+
+        /** HEAD 뒤 파일이 지워진 상황 흉내: HEAD 정보는 남기고 내용만 지움 */
+        void removeContent(String key) {
+            contents.remove(key);
         }
 
         @Override
@@ -312,6 +443,7 @@ class MediaUploadServiceTest {
                 throw new IllegalStateException("저장소 연결 실패 흉내");
             }
             objects.remove(key);
+            contents.remove(key);
             deletedKeys.add(key);
         }
 
