@@ -3,12 +3,14 @@
 import { Clock3 } from "lucide-react";
 import { applyOrder, useRouteSuggestion, type PlanItem } from "@/entities/plan";
 import { errorMessage } from "@/shared/api/errors";
+import { boundsOf } from "@/shared/lib/geo";
+import { MapView } from "@/shared/map";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { Notice, Skeleton } from "@/shared/ui/display";
 
 /**
- * 동선 추천 미리보기 (#395): 1번 장소에서 출발해 이동이 가장 짧은 순서와 줄어드는 시간을 보여 주고,
+ * 동선 추천 미리보기 (#395): 1번 장소에서 출발해 이동이 가장 짧은 순서를 지도에 번호 핀과 선으로 그리고 줄어드는 시간을 보여 주고,
  * ‘이 순서로 바꾸기’를 눌렀을 때만 적용합니다. 시트를 열 때마다 새로 계산합니다.
  */
 export function RouteSuggestionSheet({
@@ -70,6 +72,7 @@ export function RouteSuggestionSheet({
                 지금 순서가 가장 짧아요 <span className="text-[13px] font-normal text-ink-sub">(이동 약 {data.currentMinutes}분)</span>
               </p>
             )}
+            <RouteMap items={ordered} routeKey={data.itemIds.join(",")} />
             {data.improved && (
               <ol className="mt-3 flex flex-col gap-1.5">
                 {ordered.map((item, index) => (
@@ -94,5 +97,29 @@ export function RouteSuggestionSheet({
         )}
       </div>
     </BottomSheet>
+  );
+}
+
+/** 추천 동선 지도: 순서대로 번호 핀과 경로선을 그리고, 모든 장소가 보이게 범위를 맞춥니다. */
+function RouteMap({ items, routeKey }: { items: PlanItem[]; routeKey: string }) {
+  const points = items.map((i) => i.place.location);
+  const bounds = boundsOf(points);
+  if (!bounds) return null;
+  return (
+    <MapView
+      className="mt-3 h-56 rounded-card"
+      center={points[0]}
+      markers={items.map((it, i) => ({
+        id: it.id,
+        position: it.place.location,
+        label: String(i + 1),
+        title: it.place.name,
+        tone: it.fixedTime ? ("fixed" as const) : ("primary" as const),
+      }))}
+      path={points}
+      focus={{ key: routeKey, position: points[0], bounds }}
+      showZoom={false}
+      ariaLabel="추천 동선 지도"
+    />
   );
 }
