@@ -13,6 +13,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -122,7 +123,7 @@ public class UserPersistenceAdapter implements UserPersistencePort {
     @Override
     public List<Long> findWithdrawalIdsRequestedBefore(OffsetDateTime threshold, long afterId, int limit) {
         return userJpaRepository.findWithdrawalIdsRequestedBefore(threshold, afterId,
-                org.springframework.data.domain.PageRequest.of(0, limit));
+                PageRequest.of(0, limit));
     }
 
     /** UNIQUE 위반을 어느 값이 겹쳤는지에 따라 오류 코드로 바꿉니다. 모르는 위반은 그대로 둡니다(500). */

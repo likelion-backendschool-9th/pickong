@@ -1,6 +1,7 @@
 package com.pickong.user.adapter.in.scheduler;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.user.application.port.in.UserWithdrawalUseCase;
@@ -188,5 +189,12 @@ class WithdrawalAnonymizationSchedulerTest {
         assertThat(row(due2).get("status")).isEqualTo("WITHDRAWN");
         assertThat(row(due3).get("status")).isEqualTo("WITHDRAWN");
         assertThat(row(inGrace).get("status")).isEqualTo("WITHDRAWN_PENDING");
+    }
+
+    @Test
+    @DisplayName("묶음 크기가 1보다 작으면 시작하지 않는다 (설정 실수로 아무도 처리하지 않는 일을 막음)")
+    void rejectsNonPositiveBatchSize() {
+        assertThatThrownBy(() -> new WithdrawalAnonymizationScheduler(withdrawals, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new WithdrawalAnonymizationScheduler(withdrawals, -1)).isInstanceOf(IllegalArgumentException.class);
     }
 }

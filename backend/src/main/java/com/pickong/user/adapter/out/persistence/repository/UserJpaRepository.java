@@ -4,6 +4,7 @@ import com.pickong.user.adapter.out.persistence.entity.UserJpaEntity;
 import jakarta.persistence.LockModeType;
 import java.time.OffsetDateTime;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -84,7 +85,7 @@ public interface UserJpaRepository extends JpaRepository<UserJpaEntity, Long> {
              order by u.id
             """)
     java.util.List<Long> findWithdrawalIdsRequestedBefore(@Param("threshold") OffsetDateTime threshold,
-            @Param("afterId") long afterId, org.springframework.data.domain.Pageable pageable);
+            @Param("afterId") long afterId, Pageable pageable);
 
     // 게시물 수: feed 모듈이 게시물 작성 · 본인 삭제 때 요청함 (#184). 0 아래로는 내려가지 않음
     @Modifying
