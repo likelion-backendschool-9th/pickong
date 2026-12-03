@@ -20,11 +20,12 @@ public interface CollectionCommandUseCase {
     CollectionResult create(CreateCollectionCommand command);
 
     /**
-     * 노출 여부 · 제목 · 설명 · 공개 범위 · 핀 색 · 핀 아이콘 중 보낸 것만 바꿉니다. 버전 스냅샷은 만들지 않습니다(#290).
+     * 노출 여부 · 제목 · 설명 · 공개 범위 · 핀 색 · 핀 아이콘 중 보낸 것만 바꾸고, removePlaceIds의 장소를 컬렉션에서 뺍니다
+     * (저장 장소는 남김, 담기지 않은 장소는 건너뜀). 값 확인에 실패하면 장소도 빼지 않습니다. 버전 스냅샷은 만들지 않습니다(#290).
      *
      * @throws com.pickong.common.error.BusinessException 404 COLLECTION_NOT_FOUND(없음 · 삭제 · 볼 수 없음) ·
      *         403 COLLECTION_NOT_OWNER(볼 수 있지만 남의 것) · 400 COLLECTION_HIDDEN · 생성과 같은 입력 오류 ·
-     *         PIN_ICON_TOO_LONG · PAID_COLLECTION_NOT_SUPPORTED · PLACE_REMOVAL_NOT_SUPPORTED
+     *         PIN_ICON_TOO_LONG · PAID_COLLECTION_NOT_SUPPORTED
      */
     CollectionResult update(UpdateCollectionCommand command);
 
