@@ -44,6 +44,8 @@ public interface CollectionQueryPort {
     /**
      * ownerId가 내 지도에 저장한 장소 중 공개 id가 placePublicIds에 들어가는 것 (삭제된 장소는 뺌).
      * 저장하지 않은 장소는 결과에 없습니다. 순서는 정하지 않습니다.
+     * <p>찾은 저장 장소 행을 트랜잭션 끝까지 공유 잠금합니다. 저장 장소 삭제는 이 잠금이 풀린 뒤 정리를 시작해,
+     * 방금 담은 구성 행까지 지웁니다(#348). 잠금 순서(저장 장소 → 컬렉션)를 맞추려고 컬렉션을 잠그기 전에 부릅니다.
      */
     List<CollectionPlaceSource> findSavedPlaces(long ownerId, Set<UUID> placePublicIds);
 
