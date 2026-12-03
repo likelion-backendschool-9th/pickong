@@ -47,6 +47,8 @@ class ReportControllerIntegrationTest {
     void deleteRows() {
         jdbc.update("DELETE FROM reports");
         jdbc.update("DELETE FROM feeds WHERE content LIKE 'report-api-%'");
+        // 본문 없는 게시물(#362)은 content로 찾을 수 없어 테스트 회원의 게시물을 지움 (항목은 CASCADE)
+        jdbc.update("DELETE FROM feeds WHERE user_id IN (SELECT id FROM users WHERE display_name = '접수API테스트')");
         jdbc.update("DELETE FROM user_terms_agreements WHERE user_id IN (SELECT id FROM users WHERE display_name = '접수API테스트')");
         jdbc.update("DELETE FROM users WHERE display_name = '접수API테스트'");
     }
@@ -83,6 +85,27 @@ class ReportControllerIntegrationTest {
         assertThat(stored.get("reportedUserId").asLong()).isEqualTo(author);
         assertThat(jdbc.queryForObject("SELECT target_type FROM reports WHERE id = ?", String.class, reportId))
                 .isEqualTo(ReportTargetType.FEED.name());
+    }
+
+    @Test
+    @DisplayName("본문 없이 텍스트 항목만 쓴 게시물(#308)도 스냅샷 글이 비지 않는다 (#362)")
+    void snapshotKeepsItemTextWithoutContent() throws Exception {
+        long author = insertUser();
+        long reporter = insertUser();
+        agree(reporter);
+        long feed = jdbc.queryForObject(
+                "INSERT INTO feeds (user_id, content, split_content) VALUES (?, NULL, TRUE) RETURNING id", Long.class, author);
+        jdbc.update("INSERT INTO feed_notes (feed_id, sort_order, content) VALUES (?, 0, '항목에만 쓴 욕설')", feed);
+
+        var response = mvc.perform(report(reporter, """
+                        {"targetType":"POST","targetId":"%s","reason":"ABUSE"}
+                        """.formatted(FeedTestIds.publicId(jdbc, feed))))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        long reportId = JSON.readTree(response.getResponse().getContentAsString()).get("id").asLong();
+        JsonNode stored = JSON.readTree(jdbc.queryForObject("SELECT snapshot FROM reports WHERE id = ?", String.class, reportId));
+        assertThat(stored.get("text").asString()).isEqualTo("[텍스트 1] 항목에만 쓴 욕설");
     }
 
     @Test
