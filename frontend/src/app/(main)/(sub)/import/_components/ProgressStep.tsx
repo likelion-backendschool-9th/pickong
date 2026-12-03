@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
+import { progressPercent, stepState } from "../_lib/importJob";
 
 const STEPS = [
   { title: "콘텐츠 확인", desc: "공개 페이지인지 확인해요" },
@@ -10,8 +11,9 @@ const STEPS = [
   { title: "결과 정리", desc: "확인이 끝난 장소부터 보여드려요" },
 ];
 
+/** @param step 지금 진행 중인 단계 (1부터, 시작 전 0) */
 export function ProgressStep({ step, total, onCancel }: { step: number; total: number; onCancel: () => void }) {
-  const percent = Math.round((Math.min(step, total) / total) * 100);
+  const percent = progressPercent(step, total);
   return (
     <Screen>
       <TopBar title="장소를 찾고 있어요" hideBack />
@@ -26,8 +28,9 @@ export function ProgressStep({ step, total, onCancel }: { step: number; total: n
         </div>
         <ol className="mt-8 space-y-6" aria-live="polite">
           {STEPS.map((s, i) => {
-            const done = i < step;
-            const active = i === step;
+            const state = stepState(step, i);
+            const done = state === "done";
+            const active = state === "active";
             return (
               <li key={s.title} className="flex gap-3">
                 <span

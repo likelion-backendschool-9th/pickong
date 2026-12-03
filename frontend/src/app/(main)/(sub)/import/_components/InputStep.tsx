@@ -41,9 +41,9 @@ export function InputStep({
         <TopBar title="텍스트로 가져오기" onBack={() => onMode("url")} />
         <div className="space-y-5 px-5 pt-2 pb-6">
           <div>
-            <h2 className="text-[22px] leading-snug font-bold">{failed ? "링크를 열 수 없어요" : "텍스트를 붙여넣어 주세요"}</h2>
+            <h2 className="text-[22px] leading-snug font-bold">{failed ? "가져오지 못했어요" : "텍스트를 붙여넣어 주세요"}</h2>
             <p className="mt-2 text-[13px] leading-relaxed text-ink-sub">
-              {failed ? `${failed} 장소가 적힌 텍스트를 붙여넣어 주세요.` : "글에서 장소 이름을 찾아 위치를 확인해요."}
+              {failed ?? "글에서 장소 이름을 찾아 위치를 확인해요."}
             </p>
           </div>
           <Field label="콘텐츠 텍스트" htmlFor="import-text">
@@ -97,6 +97,7 @@ export function InputStep({
             </button>
           </div>
         </Field>
+        {failed && !error && <Notice tone="danger">{failed}</Notice>}
         {!!error && <Notice tone="danger">{errorMessage(error)}</Notice>}
         <Button block disabled={!url.trim()} loading={submitting} onClick={() => onSubmit({ url: url.trim() })}>
           장소 가져오기
@@ -111,7 +112,6 @@ export function InputStep({
             링크 접근이 안 되면 텍스트를 직접 입력할 수 있어요 →
           </button>
         </div>
-        <p className="text-[11px] text-ink-faint">예시: 주소에 ‘private’이 들어가면 접근 실패 화면을 확인할 수 있어요.</p>
       </div>
     </Screen>
   );
