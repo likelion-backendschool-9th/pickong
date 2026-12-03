@@ -25,13 +25,13 @@ export interface PlanItem {
  * 고정 시간이 있는 장소끼리는 시간 순서를 지킵니다. 받아들이면 이 순서로 장소 목록을 저장합니다.
  */
 export interface RouteSuggestion {
-  /** 추천 순서의 항목 id. 더 짧은 순서가 없으면 지금 순서 그대로 */
+  /** 추천 순서의 항목 id. 추천이 없으면(improved=false) 지금 순서 그대로 */
   itemIds: string[];
   /** 지금 순서의 이동 시간 합(분) */
   currentMinutes: number;
-  /** 추천 순서의 이동 시간 합(분) */
+  /** 추천 순서의 이동 시간 합(분). 지금 순서가 고정 시간 순서를 어겼으면 currentMinutes보다 클 수 있음 */
   suggestedMinutes: number;
-  /** 지금보다 짧은 순서를 찾았는지 */
+  /** 추천 순서가 지금보다 나은지: 이동이 짧아지거나, 어긋난 고정 시간 순서를 바로잡음 */
   improved: boolean;
   /** 이동 시간이 직선거리 어림값인지 (지금은 늘 true) */
   estimated: boolean;

@@ -21,7 +21,8 @@ export function PlanMap({ items }: { items: PlanItem[] }) {
       <MapView
         className="-mx-5 h-[46dvh] min-h-72"
         center={points[0]}
-        focus={bounds ? { key: placesKey, position: points[0], bounds } : null}
+        // 장소가 1곳이면 넓이가 0인 범위라 최대로 확대되므로 그 곳으로만 옮깁니다.
+        focus={bounds ? { key: placesKey, position: points[0], bounds: points.length > 1 ? bounds : undefined } : null}
         markers={items.map((it, i) => ({
           id: it.id,
           position: it.place.location,

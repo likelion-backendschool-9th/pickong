@@ -174,17 +174,20 @@ function Editor({ plan }: { plan: Plan }) {
           toast({ message: `${selected.place.name}을(를) 일정에서 뺐어요` });
         }}
       />
-      <RouteSuggestionSheet
-        open={suggesting}
-        planId={plan.id}
-        items={items}
-        onClose={() => setSuggesting(false)}
-        onApply={(ordered) => {
-          editor.reorder(ordered);
-          setSuggesting(false);
-          toast({ message: "동선 순서를 바꿨어요" });
-        }}
-      />
+      {/* 열 때만 붙입니다. 계속 붙어 있으면 조회가 남아 다시 열 때 지난 추천이 잠깐 보이고 저장까지 될 수 있습니다. */}
+      {suggesting && (
+        <RouteSuggestionSheet
+          open
+          planId={plan.id}
+          items={items}
+          onClose={() => setSuggesting(false)}
+          onApply={(ordered) => {
+            editor.reorder(ordered);
+            setSuggesting(false);
+            toast({ message: "동선 순서를 바꿨어요" });
+          }}
+        />
+      )}
       <AddPlaceSheet
         open={adding}
         items={items}

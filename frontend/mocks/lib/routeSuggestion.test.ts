@@ -22,6 +22,16 @@ describe("동선 추천 mock", () => {
     expect(result.suggestedMinutes).toBe(49);
   });
 
+  it("지금 순서가 고정 시간 순서를 어겼으면 더 길어져도 시간 순서를 지킨 순서 (백엔드와 같은 30분 → 34분)", () => {
+    const result = suggestRoute([stop("A", 127.0), stop("C", 127.01, "12:00"), stop("D", 127.02, "11:00")]);
+    expect(result).toEqual({ itemIds: ["A", "D", "C"], currentMinutes: 30, suggestedMinutes: 34, improved: true, estimated: true });
+  });
+
+  it("1번 장소의 시간은 따지지 않는다", () => {
+    const result = suggestRoute([stop("A", 127.0, "15:00"), stop("C", 127.01, "10:00"), stop("D", 127.02)]);
+    expect(result).toMatchObject({ itemIds: ["A", "C", "D"], improved: false });
+  });
+
   it("이미 가장 짧으면 지금 순서 그대로", () => {
     const result = suggestRoute([stop("A", 127.0), stop("C", 127.01), stop("D", 127.02), stop("B", 127.03)]);
     expect(result).toMatchObject({ itemIds: ["A", "C", "D", "B"], improved: false, currentMinutes: 45, suggestedMinutes: 45 });

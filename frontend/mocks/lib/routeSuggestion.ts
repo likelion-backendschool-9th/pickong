@@ -1,7 +1,8 @@
 /**
  * 일정 동선 추천 (#395). 백엔드 VisitOrderOptimizer · StraightLineEstimator와 같은 규칙입니다(common 5.19).
  * - 이동 시간: 직선거리 × 1.3, 2km까지 걷기(분당 75m, 최소 3분), 그보다 멀면 12분 + 분당 333m
- * - 1번 장소는 옮기지 않고, 고정 시간이 있는 장소끼리는 시간 순서(같으면 지금 순서)를 지킵니다
+ * - 1번 장소는 옮기지 않고(1번의 시간은 따지지 않음), 고정 시간이 있는 장소끼리는 시간 순서(같으면 지금 순서)를 지킵니다
+ * - 지금 순서가 고정 시간 순서를 어겼으면 이동이 더 길어져도 추천합니다(improved: true)
  * - 옮길 장소가 12곳 이하면 모든 경우를 따지고(비트마스크 DP), 많으면 가까운 곳부터 고릅니다(백엔드는 여기에 개선 단계가 더 있음)
  */
 
@@ -98,13 +99,24 @@ function nearest(t: number[][], before: number[]): number[] {
   return order;
 }
 
+function respectsFixedOrder(order: number[], before: number[]): boolean {
+  let visited = 0;
+  for (const place of order.slice(1)) {
+    if (before[place] & ~visited) return false;
+    visited |= 1 << (place - 1);
+  }
+  return true;
+}
+
 export function suggestRoute(stops: RouteStop[]): RouteSuggestion {
   const t = stops.map((a, i) => stops.map((b, j) => (i === j ? 0 : estimateMinutes(a, b))));
   const current = stops.map((_, i) => i);
   const currentMinutes = total(current, t);
-  const best = stops.length <= 2 ? current : stops.length - 1 <= EXACT_LIMIT ? exact(t, mustFollow(stops)) : nearest(t, mustFollow(stops));
+  if (stops.length <= 2) return { itemIds: stops.map((s) => s.id), currentMinutes, suggestedMinutes: currentMinutes, improved: false, estimated: true };
+  const before = mustFollow(stops);
+  const best = stops.length - 1 <= EXACT_LIMIT ? exact(t, before) : nearest(t, before);
   const suggestedMinutes = total(best, t);
-  const improved = suggestedMinutes < currentMinutes;
+  const improved = !respectsFixedOrder(current, before) || suggestedMinutes < currentMinutes;
   return {
     itemIds: (improved ? best : current).map((i) => stops[i].id),
     currentMinutes,

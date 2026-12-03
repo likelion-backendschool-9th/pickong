@@ -24,7 +24,7 @@ const orderKey = (items: PlanItem[]) => items.map((i) => i.id).join(",");
 /**
  * 동선 추천 (#395): 1번 장소에서 출발해 이동이 가장 짧은 순서를 지도에 번호 핀과 경로선으로 보여 줍니다.
  * 목록을 끌어 옮기면 지도와 이동 시간이 바로 바뀌고(브라우저에서 계산, 서버를 다시 부르지 않음),
- * ‘이 순서로 바꾸기’를 눌렀을 때만 일정에 저장합니다. 시트를 열 때마다 새로 추천받습니다.
+ * ‘이 순서로 바꾸기’를 눌렀을 때만 일정에 저장합니다. 화면이 열 때만 붙이므로(PlanEditor) 열 때마다 새로 추천받습니다.
  */
 export function RouteSuggestionSheet({
   open,
@@ -150,6 +150,9 @@ function Draft({
       <div className="mt-2">
         <RouteDraftList items={draft} onMove={(from, to) => onChange(moveItem(draft, from, to))} />
       </div>
+      {!edited && suggestion.improved && suggestion.suggestedMinutes > current && (
+        <p className="mt-1.5 text-[11px] font-bold text-primary-deep">지금 순서는 시간이 정해진 곳의 순서가 어긋나 있어서, 시간 순서를 맞춘 동선이에요.</p>
+      )}
       {orderIssue && (
         <p className="mt-1.5 text-[11px] font-bold text-warning">
           {orderIssue.earlier.place.name}({orderIssue.earlier.fixedTime})이 {orderIssue.later.place.name}({orderIssue.later.fixedTime})보다 앞에 있어요.
@@ -188,7 +191,8 @@ function RouteMap({ items }: { items: PlanItem[] }) {
         tone: it.fixedTime ? ("fixed" as const) : ("primary" as const),
       }))}
       path={points}
-      focus={{ key: placesKey, position: points[0], bounds }}
+      // 장소가 1곳이면 넓이가 0인 범위라 최대로 확대되므로 그 곳으로만 옮깁니다.
+      focus={{ key: placesKey, position: points[0], bounds: points.length > 1 ? bounds : undefined }}
       showZoom={false}
       ariaLabel="동선 지도"
     />
