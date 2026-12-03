@@ -2,9 +2,9 @@
 
 import { MapPinOff } from "lucide-react";
 import { useState } from "react";
-import { categoryLabel, useSavedPlaces, type Place } from "@/entities/place";
+import { categoryLabel, type Place } from "@/entities/place";
 import type { PlanItem } from "@/entities/plan";
-import { PlaceSearchPanel } from "@/features/place-search";
+import { PlaceMultiPickerSheet } from "@/features/place-search";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { Field, Input } from "@/shared/ui/form";
@@ -62,6 +62,7 @@ function ItemForm({ initial, onSave, onRemove }: { initial: string | null; onSav
 
 /* ── 장소 추가: 내 지도에 저장한 곳 + 검색 ─────────────── */
 
+/** 장소 추가: 여러 곳을 체크해 한 번에 맨 뒤에 넣습니다(전체 검색 · 내가 저장한 장소). */
 export function AddPlaceSheet({
   open,
   items,
@@ -71,16 +72,16 @@ export function AddPlaceSheet({
   open: boolean;
   items: PlanItem[];
   onClose: () => void;
-  onAdd: (place: Place) => void;
+  onAdd: (places: Place[]) => void;
 }) {
-  const { data: saved = [] } = useSavedPlaces();
-  const inPlan = new Set(items.map((i) => i.place.id));
-  const recent = saved
-    .filter((s) => !inPlan.has(s.place.id))
-    .map((s) => ({ place: s.place, note: `${s.place.region} · ${categoryLabel(s.place.category)}` }));
   return (
-    <BottomSheet open={open} onClose={onClose} title="장소 추가" description="맨 뒤에 추가돼요. 추가한 뒤 순서를 옮길 수 있어요." className="h-[85dvh]">
-      {open && <PlaceSearchPanel autoFocus recentTitle="내가 저장한 장소" recent={recent} onSelect={onAdd} />}
-    </BottomSheet>
+    <PlaceMultiPickerSheet
+      open={open}
+      onClose={onClose}
+      title="장소 추가"
+      description="맨 뒤에 추가돼요. 추가한 뒤 순서를 옮길 수 있어요."
+      excludeIds={new Set(items.map((i) => i.place.id))}
+      onConfirm={onAdd}
+    />
   );
 }

@@ -11,11 +11,18 @@ export interface CreatePlanInput {
   items: PlanItem[];
 }
 
+/**
+ * 방문 기록. 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다(common 5.19).
+ * 기록한 뒤의 장소 목록을 순서대로 보냅니다. 목록에 없는 기존 항목은 일정에서 빠집니다.
+ */
 export interface RecordVisitsInput {
-  /** 일정에 있던 곳 중 다녀온 곳 */
-  visitedItemIds: string[];
-  /** 일정에 없었지만 다녀온 곳 (일정 끝에 추가되고 방문 완료로 기록) */
-  extraPlaceIds: string[];
+  items: {
+    /** 일정에 있던 항목 id. 일정에 없었지만 들른 곳이면 null (다녀온 곳으로 들어감) */
+    id: string | null;
+    placeId: string;
+    /** false면 ‘안 간 곳’으로 남음 */
+    visited: boolean;
+  }[];
 }
 
 export const planApi = {
