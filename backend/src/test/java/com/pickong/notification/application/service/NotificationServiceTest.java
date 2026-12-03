@@ -17,8 +17,10 @@ import com.pickong.notification.application.port.out.NotificationPersistencePort
 import com.pickong.notification.application.port.out.NotificationPushPort;
 import com.pickong.notification.application.port.out.NotificationQueryPort;
 import com.pickong.notification.domain.NotificationErrorCode;
+import com.pickong.notification.domain.event.NotificationCreatedEvent;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceTest {
@@ -39,29 +42,34 @@ class NotificationServiceTest {
     @Mock
     private NotificationPushPort push;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
     @InjectMocks
     private NotificationService service;
 
     @Test
-    @DisplayName("알림 만들기: 저장되면 받는 사람에게 실시간 소식을 보냄")
+    @DisplayName("알림 만들기: 저장되면 받는 사람에게 실시간 소식을 보내고, 기기 푸시용 이벤트를 발행함")
     void notifySavesAndPushes() {
         NewNotification n = NewNotification.follow(2L, 1L);
-        given(persistence.insert(n)).willReturn(true);
+        given(persistence.insert(n)).willReturn(OptionalLong.of(55L));
 
         service.notify(n);
 
         verify(push).pushCreated(2L);
+        verify(events).publishEvent(new NotificationCreatedEvent(2L, 55L));
     }
 
     @Test
     @DisplayName("알림 만들기: 이미 있는 팔로우 · 좋아요라 넣지 않았으면 소식도 보내지 않음")
     void notifyDuplicateDoesNotPush() {
         NewNotification n = NewNotification.onFeed(2L, NotificationType.FEED_LIKE, 1L, 10L);
-        given(persistence.insert(n)).willReturn(false);
+        given(persistence.insert(n)).willReturn(OptionalLong.empty());
 
         service.notify(n);
 
         verify(push, never()).pushCreated(2L);
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -70,7 +78,7 @@ class NotificationServiceTest {
         service.notify(NewNotification.onFeed(1L, NotificationType.FEED_LIKE, 1L, 10L));
 
         verify(persistence, never()).insert(any());
-        verifyNoInteractions(push);
+        verifyNoInteractions(push, events);
     }
 
     @Test
