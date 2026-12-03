@@ -1,5 +1,6 @@
 package com.pickong.collection.adapter.in.web;
 
+import com.pickong.collection.adapter.in.web.request.AddCollectionPlacesRequest;
 import com.pickong.collection.adapter.in.web.request.CreateCollectionRequest;
 import com.pickong.collection.adapter.in.web.request.UpdateCollectionRequest;
 import com.pickong.collection.adapter.in.web.response.CollectionDetailResponse;
@@ -107,5 +108,22 @@ public class CollectionController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@CurrentUser LoginUser user, @PathVariable String collectionId) {
         collectionCommandUseCase.delete(user.userId(), collectionId);
+    }
+
+    /**
+     * POST /api/v1/collections/{collectionId}/items — 내 지도에 저장한 장소를 컬렉션 맨 뒤에 담기, 200 CollectionDto.
+     * 이미 담긴 장소는 건너뛰므로 같은 요청을 다시 보내도 결과가 같습니다.
+     * <ul>
+     *   <li>404 COLLECTION_NOT_FOUND — 없음 · 삭제 · 볼 수 없음</li>
+     *   <li>403 COLLECTION_NOT_OWNER — 볼 수 있지만 내 것이 아님</li>
+     *   <li>400 COLLECTION_HIDDEN — 관리자가 숨김</li>
+     *   <li>400 NO_PLACE_SELECTED · TOO_MANY_PLACES(100곳 초과) · PLACE_NOT_SAVED(저장하지 않은 장소가 섞임, 아무것도 담지 않음)</li>
+     * </ul>
+     */
+    @PostMapping("/collections/{collectionId}/items")
+    public CollectionResponse addPlaces(@CurrentUser LoginUser user, @PathVariable String collectionId,
+            @RequestBody AddCollectionPlacesRequest request) {
+        CollectionResult result = collectionCommandUseCase.addPlaces(request.toCommand(user.userId(), collectionId));
+        return CollectionResponse.of(result.collection(), result.owner(), result.mine());
     }
 }

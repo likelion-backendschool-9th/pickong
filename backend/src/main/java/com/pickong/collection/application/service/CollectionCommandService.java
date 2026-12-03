@@ -1,6 +1,8 @@
 package com.pickong.collection.application.service;
 
+import com.pickong.collection.application.dto.AddCollectionPlacesCommand;
 import com.pickong.collection.application.dto.CollectionDetailSource;
+import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
@@ -21,18 +23,24 @@ import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 컬렉션 만들기 · 수정 · 삭제. 유료 가격은 판매 자격 확인(SellerQueryUseCase)이 생긴 뒤 받습니다. */
+/** 컬렉션 만들기 · 수정 · 삭제 · 장소 담기. 유료 가격은 판매 자격 확인(SellerQueryUseCase)이 생긴 뒤 받습니다. */
 @Service
 @Transactional
 public class CollectionCommandService implements CollectionCommandUseCase {
 
     /** 공개 범위를 정하지 않았을 때 (ERD · DB 기본값, mock · 화면 기본값과 같음) */
     static final Visibility DEFAULT_VISIBILITY = Visibility.PRIVATE;
+
+    /** 한 번에 담을 수 있는 장소 수 (저장 장소 API의 MAX_IDS_PER_REQUEST와 같음) */
+    static final int MAX_PLACES_PER_ADD = 100;
 
     private final UserQueryUseCase userQueryUseCase;
     // 남의 컬렉션을 수정 · 삭제하려 할 때 403(볼 수 있음)과 404(볼 수 없음)를 가르는 관계 판정 (collection → social, blueprint 6.2)
@@ -80,9 +88,34 @@ public class CollectionCommandService implements CollectionCommandUseCase {
         removePlaces(collection.getId(), removePlaceIds);
 
         // 4. 응답은 목록과 같은 카드 (표지 · 장소 수는 장소를 뺀 뒤 기준)
-        CollectionDetailSource saved = collectionQueryPort.findDetail(collection.getPublicId(), command.userId())
-                .orElseThrow(() -> new IllegalStateException("방금 수정한 컬렉션을 읽지 못했습니다: " + collection.getPublicId()));
-        return new CollectionResult(saved.owner(), true, saved.summary());
+        return card(collection, command.userId());
+    }
+
+    @Override
+    public CollectionResult addPlaces(AddCollectionPlacesCommand command) {
+        // 1. 요청은 컬렉션을 읽기 전에 확인 (형식이 틀린 id는 저장했을 수 없는 장소)
+        Set<UUID> placeIds = CollectionInputs.savedPlacePublicIds(command.placeIds());
+        if (placeIds.isEmpty()) {
+            throw new BusinessException(CollectionErrorCode.NO_PLACE_SELECTED);
+        }
+        if (placeIds.size() > MAX_PLACES_PER_ADD) {
+            throw new BusinessException(CollectionErrorCode.TOO_MANY_PLACES);
+        }
+
+        // 2. 잠그고 읽기 → 내 것인지 → 숨김이 아닌지
+        Collection collection = loadOwnedForUpdate(command.userId(), command.collectionId());
+        collection.ensureEditable();
+
+        // 3. 모두 내 저장 장소여야 함. 하나라도 아니면 아무것도 담지 않음
+        Map<UUID, CollectionPlaceSource> saved = collectionQueryPort.findSavedPlaces(command.userId(), placeIds).stream()
+                .collect(Collectors.toMap(CollectionPlaceSource::placePublicId, Function.identity()));
+        if (!saved.keySet().containsAll(placeIds)) {
+            throw new BusinessException(CollectionErrorCode.PLACE_NOT_SAVED);
+        }
+
+        // 4. 보낸 순서대로 맨 뒤에 담기 (이미 담긴 장소는 건너뜀)
+        collectionPlaceCommandPort.addItems(collection.getId(), placeIds.stream().map(saved::get).toList());
+        return card(collection, command.userId());
     }
 
     @Override
@@ -112,6 +145,13 @@ public class CollectionCommandService implements CollectionCommandUseCase {
         throw new BusinessException(access == AccessLevel.NONE
                 ? CollectionErrorCode.COLLECTION_NOT_FOUND
                 : CollectionErrorCode.COLLECTION_NOT_OWNER);
+    }
+
+    /** 바꾼 뒤 다시 읽은 카드 (목록과 같은 모양, 표지 · 장소 수는 바뀐 구성 기준) */
+    private CollectionResult card(Collection collection, long userId) {
+        CollectionDetailSource saved = collectionQueryPort.findDetail(collection.getPublicId(), userId)
+                .orElseThrow(() -> new IllegalStateException("방금 바꾼 컬렉션을 읽지 못했습니다: " + collection.getPublicId()));
+        return new CollectionResult(saved.owner(), true, saved.summary());
     }
 
     /** 컬렉션에서 장소를 뺍니다. 저장 장소(saved_places)는 남고, 담기지 않은 장소는 건너뜁니다. */
