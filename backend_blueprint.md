@@ -1645,7 +1645,7 @@ placeimport/
 │             FetchedContent · ExtractionOutcome · ExtractionRun · ExtractorInfo
 └── adapter/
     ├── in/web/PlaceImportController.java  # POST · GET · DELETE /place-imports
-    ├── in/event/ImportJobRequestedListener.java    # AFTER_COMMIT → 전용 스레드 풀(2~4개, 대기열 100)에 실행을 넘김
+    ├── in/event/ImportJobRequestedListener.java    # AFTER_COMMIT → 전용 스레드 풀(4개, 대기열 100)에 실행을 넘김
     ├── in/scheduler/ImportJobMaintenanceScheduler.java   # 1분마다 오래 멈춘 RUNNING → TIMEOUT 실패, 매일 04:40 30일 지난 작업 삭제
     ├── out/persistence/
     │   ├── ImportJobPersistenceAdapter.java       # JdbcTemplate. result는 {"candidates": [...]}
@@ -1687,7 +1687,9 @@ ImportJobExecutionService.run(jobId)           트랜잭션 없이, 단계를 �
 | --- | --- |
 | 취소 | `DELETE`가 CANCELED로 바꿈. 실행 중인 작업은 다음 단계 저장이 0행이 되어 멈춤 (진행 중인 외부 호출은 끝까지 기다린 뒤 결과를 버림) |
 | 서버 재시작 · 실행 대기열 가득 참 | 다시 실행하지 않고 `ImportJobMaintenanceScheduler`가 3분 넘게 바뀌지 않은 RUNNING을 `TIMEOUT` 실패로 (LLM 비용이 다시 들고 사용자가 이미 떠났을 수 있음) |
-| 같은 링크 반복 요청 | 대표 주소가 같고 24시간 안에 직접 분석해 끝난 작업이 있으면 그 결과로 바로 DONE 작업을 만들고 `cache_hit = true`. 재사용한 작업의 결과는 다시 재사용하지 않음(기간이 끝없이 늘어나지 않게) |
+| 같은 링크 반복 요청 | 내가 24시간 안에 같은 대표 주소로 끝낸(DONE) 작업이 있으면 **그 작업을 그대로 돌려줌**(새 행 없음). 없고 다른 회원이 24시간 안에 직접 분석해 끝낸 작업이 있으면 그 결과로 바로 DONE 작업을 만들고 `cache_hit = true`. 재사용한 작업의 결과는 다시 재사용하지 않음(기간이 끝없이 늘어나지 않게) |
+| 저장된 후보와 지금 장소 | 후보는 끝날 때 JSONB로 저장되고 재사용 · 30일 보관 동안 남으므로, 읽을 때마다 후보 장소(확인된 장소 · 다른 후보)가 아직 공개 · 삭제 전인지 다시 확인해 거름. 확인된 장소가 빠지면 그 후보는 확인 필요 |
+| 같은 회원의 동시 요청 | 요청 확인(재사용 · 동시 · 하루 제한) 전에 회원별 advisory 잠금(`pg_advisory_xact_lock`)을 걸어 한도를 넘겨 저장되지 않음 |
 | 비용 폭주 | 회원당 진행 중 2개 · 하루 30번(한국 시간 0시 기준, 재사용 제외) → 429, 본문 20,000자 상한, 후보 30개 상한 |
 | 보관 | 끝난 작업은 30일 뒤 삭제. 실행 기록은 `import_job_id`가 NULL이 되어 비용 분석용으로 남음 |
 | 이미 저장한 장소 | 결과에 저장하지 않고 조회할 때마다 계산 (회원마다 다르고 저장 후 바뀜) |
@@ -1726,7 +1728,7 @@ ImportJobExecutionService.run(jobId)           트랜잭션 없이, 단계를 �
 - http(s) · 기본 포트(80 · 443)만, 계정 정보(user@) 거절
 - 호스트의 모든 IP가 공인 주소여야 함: 루프백 · 사설망 · 링크 로컬(클라우드 메타데이터 169.254.169.254) · 100.64/10 · 멀티캐스트 · 예약 대역 · IPv6 고유 로컬과 그 안의 IPv4 주소 차단
 - 이동(redirect)은 자동으로 따라가지 않고 이동할 주소마다 다시 확인 (최대 5번)
-- HTML · 텍스트만, 3MB · 연결 5초 · 응답 10초 제한. User-Agent는 `PickongBot/1.0`을 밝힘
+- HTML · 텍스트만, 3MB · 연결 5초 · 응답 헤더 10초 제한, 수집 한 번 전체(이동 · 본문 받기 포함) 20초 마감. 헤더만 보내고 본문을 느리게 보내는 서버도 마감에 끊어 실행 스레드를 돌려줌. User-Agent는 `PickongBot/1.0`을 밝힘
 - 확인한 뒤 실제 연결할 때 DNS를 다시 조회하므로 DNS 리바인딩은 막지 못합니다. 응답 내용을 사용자에게 그대로 돌려주지 않고(LLM이 뽑은 장소 이름만 돌아감) 내부 주소 차단이 함께 있어 위험이 작다고 봅니다.
 
 ---
