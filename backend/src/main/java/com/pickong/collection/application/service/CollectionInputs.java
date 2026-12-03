@@ -3,6 +3,9 @@ package com.pickong.collection.application.service;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** 요청 문자열을 컬렉션 값으로 바꿉니다 (만들기 · 수정 · 상세 공통). */
@@ -38,5 +41,24 @@ final class CollectionInputs {
         } catch (IllegalArgumentException | NullPointerException e) {
             throw new BusinessException(CollectionErrorCode.COLLECTION_NOT_FOUND);
         }
+    }
+
+    /**
+     * 컬렉션에서 뺄 장소 공개 id. 중복은 한 번만 남기고, 형식이 틀린 값은 컬렉션에 없는 장소와 같게 버립니다
+     * (없는 장소를 빼는 것은 오류가 아님). null이면 빈 집합입니다.
+     */
+    static Set<UUID> placePublicIds(List<String> raw) {
+        Set<UUID> ids = new LinkedHashSet<>();
+        if (raw == null) {
+            return ids;
+        }
+        for (String value : raw) {
+            try {
+                ids.add(UUID.fromString(value));
+            } catch (IllegalArgumentException | NullPointerException e) {
+                // 컬렉션에 없는 장소로 보고 건너뜀
+            }
+        }
+        return ids;
     }
 }
