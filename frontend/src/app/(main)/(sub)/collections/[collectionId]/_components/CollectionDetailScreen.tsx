@@ -13,7 +13,7 @@ import { routes } from "@/shared/config/routes";
 import { visibilityLabel } from "@/shared/config/visibility";
 import { formatWon } from "@/shared/lib/money";
 import { MapView } from "@/shared/map";
-import { Button } from "@/shared/ui/Button";
+import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Badge, EmptyState, ErrorState, Photo, Skeleton } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { ClosedLock } from "@/shared/ui/VisibilityIcon";
@@ -53,13 +53,6 @@ export function CollectionDetailScreen({ id }: { id: string }) {
       <TopBar
         title={c.isMine ? "내 컬렉션" : c.price !== null ? "유료 컬렉션" : "공개 컬렉션"}
         backHref={routes.collections()}
-        right={
-          c.isMine && (
-            <Link href={routes.editCollection(c.id)} aria-label="컬렉션 편집" className="inline-flex size-11 items-center justify-center rounded-full active:bg-fill">
-              <Pencil size={19} strokeWidth={1.6} />
-            </Link>
-          )
-        }
       />
       {c.coverImageUrl && (
         <div className="relative aspect-[2/1] w-full bg-fill">
@@ -78,10 +71,13 @@ export function CollectionDetailScreen({ id }: { id: string }) {
         {c.description && <p className="mt-3 text-[14px] leading-relaxed text-ink-sub">{c.description}</p>}
 
         {c.isMine && (
-          <div className="mt-4">
-            <Button block variant="secondary" size="md" icon={<Plus size={17} />} onClick={() => setAdding(true)}>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Button variant="secondary" size="md" icon={<Plus size={17} />} onClick={() => setAdding(true)}>
               장소 추가
             </Button>
+            <ButtonLink href={routes.editCollection(c.id)} variant="outline" size="md" icon={<Pencil size={16} />}>
+              컬렉션 수정
+            </ButtonLink>
           </div>
         )}
 
