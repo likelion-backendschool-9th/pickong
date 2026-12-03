@@ -7,6 +7,7 @@ import com.pickong.plan.application.dto.PlanItemInput;
 import com.pickong.plan.application.dto.PlanResult;
 import com.pickong.plan.application.dto.RecordVisitsCommand;
 import com.pickong.plan.application.dto.UpdatePlanCommand;
+import com.pickong.plan.application.dto.VisitInput;
 import com.pickong.plan.application.port.in.PlanCommandUseCase;
 import com.pickong.plan.application.port.out.PlanPersistencePort;
 import com.pickong.plan.application.port.out.PlanQueryPort;
@@ -14,6 +15,7 @@ import com.pickong.plan.domain.PlanErrorCode;
 import com.pickong.plan.domain.model.Plan;
 import com.pickong.plan.domain.vo.PlanItemDraft;
 import com.pickong.plan.domain.vo.PlanStatus;
+import com.pickong.plan.domain.vo.VisitDraft;
 import com.pickong.savedplace.application.port.in.SavedPlaceCommandUseCase;
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -89,12 +91,19 @@ public class PlanCommandService implements PlanCommandUseCase {
 
     @Override
     public PlanResult recordVisits(RecordVisitsCommand command) {
-        List<Long> visited = PlanInputs.itemIds(command.visitedItemIds());
-        List<Long> removed = PlanInputs.itemIds(command.removedItemIds());
-        List<Long> extras = placeIds(command.userId(), command.extraPlaceIds() == null ? List.of() : command.extraPlaceIds());
+        List<VisitInput> items = command.items();
+        if (items.size() > Plan.MAX_ITEMS) {
+            throw new BusinessException(PlanErrorCode.TOO_MANY_PLAN_ITEMS);
+        }
+        List<UUID> placeIds = items.stream().map(item -> PlanInputs.placeId(item.placeId())).toList();
+        List<Long> itemIds = items.stream().map(item -> PlanInputs.visitItemId(item.id())).toList();
+        Map<UUID, Long> internal = resolve(command.userId(), placeIds);
+        List<VisitDraft> drafts = IntStream.range(0, items.size())
+                .mapToObj(i -> new VisitDraft(itemIds.get(i), internal.get(placeIds.get(i)), items.get(i).visited()))
+                .toList();
 
         Plan plan = loadMineForUpdate(command.userId(), command.planId());
-        List<Long> newlyVisited = plan.recordVisits(visited, removed, extras, now());
+        List<Long> newlyVisited = plan.recordVisits(drafts, now());
         planPersistencePort.update(plan);
         savedPlaceCommandUseCase.markVisited(command.userId(), newlyVisited);
         return reload(command.userId(), plan.getPublicId());
@@ -120,15 +129,6 @@ public class PlanCommandService implements PlanCommandUseCase {
                 .mapToObj(i -> new PlanItemDraft(PlanInputs.existingItemId(items.get(i).id()),
                         internal.get(placeIds.get(i)), PlanInputs.fixedTime(items.get(i).fixedTime())))
                 .toList();
-    }
-
-    private List<Long> placeIds(long userId, List<String> values) {
-        if (values.size() > Plan.MAX_ITEMS) {
-            throw new BusinessException(PlanErrorCode.TOO_MANY_PLAN_ITEMS);
-        }
-        List<UUID> placeIds = values.stream().map(PlanInputs::placeId).toList();
-        Map<UUID, Long> internal = resolve(userId, placeIds);
-        return placeIds.stream().map(internal::get).toList();
     }
 
     /** 하나라도 넣을 수 없는 장소면 전부 404 PLACE_NOT_FOUND (place 모듈) */

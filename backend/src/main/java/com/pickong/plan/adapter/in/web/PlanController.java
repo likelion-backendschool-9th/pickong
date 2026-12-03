@@ -83,10 +83,12 @@ public class PlanController {
 
     /**
      * POST /api/v1/plans/{planId}/visits — 방문 기록. 처음 기록할 때와 다녀온 일정을 고칠 때 모두 쓰고, 일정은 '다녀옴'이 됩니다, 200 PlanDto.
+     * 기록한 뒤의 장소 목록을 순서대로 받아, 실제로 다닌 순서로 옮기기 · 안 간 곳 빼기 · 들른 곳 추가를 한 번에 합니다.
      * 처음 다녀온 곳이 된 장소는 내 지도에 저장돼 있으면 '방문 완료'로 바뀝니다. 저장하지 않은 장소는 저장하지 않습니다.
      * <ul>
-     *   <li>400 PLAN_ITEM_NOT_FOUND — 이 일정의 항목이 아닌 id · EMPTY_PLAN — 모두 빼서 장소가 남지 않음 · TOO_MANY_PLAN_ITEMS</li>
-     *   <li>404 PLACE_NOT_FOUND — 추가한 장소가 없거나 넣을 수 없음 · PLAN_NOT_FOUND</li>
+     *   <li>400 PLAN_ITEM_NOT_FOUND — 이 일정의 항목이 아니거나 장소가 맞지 않는 id · EMPTY_PLAN — 남는 장소가 없음</li>
+     *   <li>400 DUPLICATE_PLAN_PLACE · TOO_MANY_PLAN_ITEMS · PLAN_PLACE_REQUIRED</li>
+     *   <li>404 PLACE_NOT_FOUND — 장소가 없거나 넣을 수 없음 · PLAN_NOT_FOUND</li>
      * </ul>
      */
     @PostMapping("/plans/{planId}/visits")

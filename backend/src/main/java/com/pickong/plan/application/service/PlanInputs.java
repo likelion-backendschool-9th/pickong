@@ -7,7 +7,6 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -64,18 +63,18 @@ final class PlanInputs {
         return value != null && DIGITS.matcher(value).matches() ? Long.valueOf(value) : null;
     }
 
-    /** 방문 기록에서 보낸 항목 id. 숫자가 아니면 이 일정의 항목이 아니므로 거절합니다. */
-    static List<Long> itemIds(List<String> values) {
-        if (values == null) {
-            return List.of();
+    /**
+     * 방문 기록의 항목 id. 없으면(null · 빈 문자열) 새로 추가한 곳이고, 숫자가 아니면 이 일정의 항목이 아니므로 거절합니다.
+     */
+    static Long visitItemId(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
         }
-        return values.stream().map(value -> {
-            Long id = existingItemId(value);
-            if (id == null) {
-                throw new BusinessException(PlanErrorCode.PLAN_ITEM_NOT_FOUND);
-            }
-            return id;
-        }).toList();
+        Long id = existingItemId(value);
+        if (id == null) {
+            throw new BusinessException(PlanErrorCode.PLAN_ITEM_NOT_FOUND);
+        }
+        return id;
     }
 
     /** 장소 공개 id. 없으면 400, 형식이 틀리면 없는 장소와 같이 404(PlaceLinkUseCase와 같은 코드)입니다. */

@@ -8,6 +8,7 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.plan.domain.PlanErrorCode;
 import com.pickong.plan.domain.vo.PlanItemDraft;
 import com.pickong.plan.domain.vo.PlanStatus;
+import com.pickong.plan.domain.vo.VisitDraft;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -152,11 +153,11 @@ class PlanTest {
     class RecordVisits {
 
         @Test
-        @DisplayName("체크한 곳은 다녀온 곳, 안 한 곳은 '안 간 곳'으로 남고, 추가한 곳은 끝에 다녀온 곳으로 붙음. 일정은 다녀옴")
+        @DisplayName("다녀온 곳 · 안 간 곳을 표시하고, 새로 추가한 곳은 다녀온 곳으로 넣음. 일정은 다녀옴")
         void first() {
             Plan plan = saved(PlanStatus.UPCOMING, item(1L, 10L, false), item(2L, 11L, false));
 
-            List<Long> newly = plan.recordVisits(List.of(1L), List.of(), List.of(20L), LATER);
+            List<Long> newly = plan.recordVisits(List.of(visit(1L, 10L, true), visit(2L, 11L, false), visit(null, 20L, false)), LATER);
 
             assertThat(plan.getStatus()).isEqualTo(PlanStatus.DONE);
             assertThat(plan.getItems())
@@ -170,57 +171,52 @@ class PlanTest {
         }
 
         @Test
-        @DisplayName("다녀온 일정 고치기: 안 간 곳 빼기 · 체크 풀기 · 들른 곳 추가. 이미 다녀온 곳은 다시 '처음 방문'으로 세지 않음")
+        @DisplayName("다녀온 일정 고치기: 목록에 없는 곳은 빠지고, 보낸 순서대로 옮기고, 체크를 풀 수 있음. 이미 다녀온 곳은 다시 세지 않음")
         void fixDone() {
             Plan plan = saved(PlanStatus.DONE, item(1L, 10L, true), item(2L, 11L, false), item(3L, 12L, true));
 
-            List<Long> newly = plan.recordVisits(List.of(1L), List.of(2L), List.of(30L), LATER);
+            List<Long> newly = plan.recordVisits(List.of(visit(null, 30L, true), visit(3L, 12L, false), visit(1L, 10L, true)), LATER);
 
             assertThat(plan.getStatus()).isEqualTo(PlanStatus.DONE);
             assertThat(plan.getItems())
-                    .extracting(PlanItem::getId, PlanItem::getSortOrder, PlanItem::isVisited, PlanItem::getVisitedAt)
+                    .extracting(PlanItem::getId, PlanItem::getPlaceId, PlanItem::getSortOrder, PlanItem::isVisited, PlanItem::getVisitedAt)
                     .containsExactly(
-                            tuple(1L, 0, true, NOW),
-                            tuple(3L, 1, false, null),
-                            tuple(null, 2, true, LATER));
+                            tuple(null, 30L, 0, true, LATER),
+                            tuple(3L, 12L, 1, false, null),
+                            tuple(1L, 10L, 2, true, NOW));
             assertThat(newly).containsExactly(30L);
         }
 
         @Test
-        @DisplayName("이미 일정에 있는 장소를 추가하면 그 항목을 다녀온 곳으로 표시 (중복으로 넣지 않음)")
-        void extraAlreadyInPlan() {
-            Plan plan = saved(PlanStatus.UPCOMING, item(1L, 10L, false));
-
-            List<Long> newly = plan.recordVisits(List.of(), List.of(), List.of(10L, 10L), LATER);
-
-            assertThat(plan.getItems()).extracting(PlanItem::getId, PlanItem::isVisited).containsExactly(tuple(1L, true));
-            assertThat(newly).containsExactly(10L);
-        }
-
-        @Test
-        @DisplayName("뺀 장소를 같은 요청에서 다시 추가하면 새 항목으로 끝에 붙음")
+        @DisplayName("뺀 장소를 같은 요청에서 새로 추가하면 새 항목")
         void removeAndAddSamePlace() {
             Plan plan = saved(PlanStatus.DONE, item(1L, 10L, false), item(2L, 11L, true));
 
-            plan.recordVisits(List.of(2L), List.of(1L), List.of(10L), LATER);
+            plan.recordVisits(List.of(visit(2L, 11L, true), visit(null, 10L, true)), LATER);
 
             assertThat(plan.getItems()).extracting(PlanItem::getId, PlanItem::getPlaceId, PlanItem::isExtra)
                     .containsExactly(tuple(2L, 11L, false), tuple(null, 10L, true));
         }
 
         @Test
-        @DisplayName("이 일정에 없는 항목 id는 PLAN_ITEM_NOT_FOUND")
+        @DisplayName("이 일정에 없는 항목 id · 장소가 맞지 않는 id · 같은 id 두 번은 PLAN_ITEM_NOT_FOUND")
         void unknownItem() {
-            Plan plan = saved(PlanStatus.UPCOMING, item(1L, 10L, false));
-            assertCode(() -> plan.recordVisits(List.of(99L), List.of(), List.of(), LATER), PlanErrorCode.PLAN_ITEM_NOT_FOUND);
-            assertCode(() -> plan.recordVisits(List.of(), List.of(99L), List.of(), LATER), PlanErrorCode.PLAN_ITEM_NOT_FOUND);
+            assertCode(() -> saved(PlanStatus.UPCOMING, item(1L, 10L, false)).recordVisits(List.of(visit(99L, 10L, true)), LATER),
+                    PlanErrorCode.PLAN_ITEM_NOT_FOUND);
+            assertCode(() -> saved(PlanStatus.UPCOMING, item(1L, 10L, false)).recordVisits(List.of(visit(1L, 11L, true)), LATER),
+                    PlanErrorCode.PLAN_ITEM_NOT_FOUND);
+            assertCode(() -> saved(PlanStatus.UPCOMING, item(1L, 10L, false), item(2L, 11L, false))
+                    .recordVisits(List.of(visit(1L, 10L, true), visit(1L, 11L, true)), LATER), PlanErrorCode.PLAN_ITEM_NOT_FOUND);
         }
 
         @Test
-        @DisplayName("모두 빼서 남는 장소가 없으면 EMPTY_PLAN")
-        void empty() {
-            Plan plan = saved(PlanStatus.DONE, item(1L, 10L, true));
-            assertCode(() -> plan.recordVisits(List.of(), List.of(1L), List.of(), LATER), PlanErrorCode.EMPTY_PLAN);
+        @DisplayName("같은 장소 두 번은 DUPLICATE_PLAN_PLACE, 빈 목록은 EMPTY_PLAN, 30곳 초과는 TOO_MANY_PLAN_ITEMS")
+        void invalidList() {
+            assertCode(() -> saved(PlanStatus.DONE, item(1L, 10L, true)).recordVisits(List.of(visit(1L, 10L, true), visit(null, 10L, true)), LATER),
+                    PlanErrorCode.DUPLICATE_PLAN_PLACE);
+            assertCode(() -> saved(PlanStatus.DONE, item(1L, 10L, true)).recordVisits(List.of(), LATER), PlanErrorCode.EMPTY_PLAN);
+            List<VisitDraft> many = IntStream.rangeClosed(1, 31).mapToObj(i -> visit(null, i, true)).toList();
+            assertCode(() -> saved(PlanStatus.DONE).recordVisits(many, LATER), PlanErrorCode.TOO_MANY_PLAN_ITEMS);
         }
 
         @ParameterizedTest
@@ -228,7 +224,7 @@ class PlanTest {
         @DisplayName("어느 상태에서든 기록할 수 있고 끝나면 다녀옴")
         void anyStatus(PlanStatus status) {
             Plan plan = saved(status, item(1L, 10L, false));
-            plan.recordVisits(List.of(1L), List.of(), List.of(), LATER);
+            plan.recordVisits(List.of(visit(1L, 10L, true)), LATER);
             assertThat(plan.getStatus()).isEqualTo(PlanStatus.DONE);
         }
     }
@@ -249,6 +245,10 @@ class PlanTest {
 
     private static PlanItem item(long id, long placeId, boolean visited) {
         return PlanItem.builder().id(id).placeId(placeId).visited(visited).visitedAt(visited ? NOW : null).build();
+    }
+
+    private static VisitDraft visit(Long itemId, long placeId, boolean visited) {
+        return new VisitDraft(itemId, placeId, visited);
     }
 
     private static PlanItemDraft draft(Long itemId, long placeId, String fixedTime) {
