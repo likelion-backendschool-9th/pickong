@@ -119,34 +119,9 @@ echo "JWT_SECRET=$(openssl rand -base64 32)" >> .env   # 또는 .env를 열어 �
 ### 스키마 (Flyway)
 
 - 스키마는 `src/main/resources/db/migration`의 Flyway 파일로만 만듭니다. JPA 스키마 자동 생성 · 검증(`ddl-auto`)은 쓰지 않습니다.
-- `V1__create_auth_tables.sql`: 인증에 필요한 테이블(`users`, `user_social_accounts`, `refresh_tokens`, `terms`, `user_terms_agreements`)만 있습니다. 다른 테이블은 각 모듈 담당자가 **새 파일(`V2__…`, `V3__…`)** 로 추가합니다.
-- 이미 적용된 마이그레이션 파일은 고치지 않습니다. 바꿀 것이 있으면 새 버전 파일을 추가합니다.
-
-#### 관리자 장소 사진 마이그레이션 사전 점검
-
-배포 담당자는 `extend_media_files_for_admin_ownership` 마이그레이션 적용 전에 아래 읽기 전용 쿼리로 회원 미디어 현황과 기존 참조를 확인합니다. 집계만 출력하므로 객체 키와 URL은 노출되지 않습니다. 장소와 피드 사진의 고아 참조가 있다면 별도 데이터 정합성 검토에 남깁니다. 이 마이그레이션은 해당 참조를 유지합니다.
-
-```sql
-SELECT m.status,
-       count(*) AS media_count,
-       count(*) FILTER (WHERE m.user_id IS NULL OR u.id IS NULL) AS invalid_user_count,
-       count(m.storage_key) AS storage_key_count,
-       count(m.url) AS url_count
-FROM media_files m
-LEFT JOIN users u ON u.id = m.user_id
-GROUP BY m.status
-ORDER BY m.status;
-
-SELECT 'places' AS source, count(*) AS reference_count,
-       count(*) FILTER (WHERE m.id IS NULL) AS orphan_count
-FROM places p
-LEFT JOIN media_files m ON m.id = p.image_media_id
-WHERE p.image_media_id IS NOT NULL
-UNION ALL
-SELECT 'feed_photos', count(*), count(*) FILTER (WHERE m.id IS NULL)
-FROM feed_photos p
-LEFT JOIN media_files m ON m.id = p.media_file_id;
-```
+- `V1__init_schema.sql`(전체 스키마)와 `V2__init_seed_data.sql`(장소 카테고리 · 약관)이 처음 스키마입니다. 2026-12-03에 V1~V58을 합쳤습니다.
+- 이미 적용된 마이그레이션 파일은 고치지 않습니다. 바꿀 것이 있으면 새 파일 **`V{yyyyMMddHHmm}__{설명}.sql`**(만든 시각, 예: `V202612041530__add_place_name_search.sql`)을 추가합니다. 자세한 규칙은 `backend_blueprint.md` 0.1 '마이그레이션'.
+- 합치기 전에 만든 로컬 DB는 체크섬이 달라 앱이 뜨지 않습니다. DB 볼륨만 지우고 다시 띄우세요: `docker compose rm -sf db && docker volume rm pickong_db_data && docker compose up -d db` (프로젝트 폴더 이름이 `pickong`일 때. 볼륨 이름은 `docker volume ls`로 확인)
 
 ### 테스트
 
@@ -241,7 +216,7 @@ ORDER BY installed_rank;
 | `DELETE /api/v1/auth/signup` | 204, 가입 쿠키 삭제 |
 
 - 회원 생성 · 소셜 계정 연결 · 약관 동의가 한 트랜잭션이라, 하나라도 실패하면 아무것도 남지 않습니다.
-- 약관 데이터는 Flyway `V2__seed_terms.sql`에 있습니다. 약관을 바꿀 때는 새 버전 행을 넣는 새 마이그레이션을 추가합니다.
+- 약관 데이터는 Flyway `V2__init_seed_data.sql`에 있습니다. 약관을 바꿀 때는 새 버전 행을 넣는 새 마이그레이션을 추가합니다.
 
 ### 로그인 수단 관리 (로그인 필요, `{provider}`는 `kakao` · `google`)
 
@@ -278,7 +253,7 @@ ORDER BY installed_rank;
 | (재동의 전 그 밖의 로그인 API) | 403 `TERMS_RECONSENT_REQUIRED`. `/terms/**` · `/me/agreements/**` · `GET /me` · `POST /me/withdrawal`(탈퇴 신청) · `/auth/**`는 열림 |
 
 - 지금 시행 중인 약관: 서비스 이용약관 · 개인정보 **1.1**(V12, 2026-11-25 시행, 재동의 필요 없음 — 탈퇴 · 재가입 · 파기 조항 추가), 마케팅 1.0. 1.0에 동의한 회원의 동의는 그대로 유효합니다.
-- 약관 본문은 `terms_sections`(V8)에 버전마다 저장합니다. 문구를 바꿀 때는 `terms`에 새 버전 행과 조항을 넣는 새 마이그레이션을 추가하고, 기존 행은 고치지 않습니다(회원이 동의한 버전의 내용을 남기기 위해). 버전 행과 조항은 꼭 같은 마이그레이션에 넣습니다.
+- 약관 본문은 `terms_sections`에 버전마다 저장합니다. 문구를 바꿀 때는 `terms`에 새 버전 행과 조항을 넣는 새 마이그레이션을 추가하고, 기존 행은 고치지 않습니다(회원이 동의한 버전의 내용을 남기기 위해). 버전 행과 조항은 꼭 같은 마이그레이션에 넣습니다.
 - 새 버전마다 `requires_reconsent`(V10)를 정합니다. `true`면 이전 버전에 한 동의를 인정하지 않아, 필수 약관은 동의할 때까지 서비스를 쓸 수 없고 선택 약관은 예전에 동의했던 회원에게 다시 묻습니다. 문구 정리처럼 다시 물을 필요가 없으면 `false`(기본값). 새 필수 약관 종류를 추가할 때는 `true`로 넣어야 기존 회원에게 묻습니다.
 - 철회는 `user_terms_agreements.revoked_at`만 채우고 기록을 지우지 않습니다. 이미 같은 상태면 아무것도 바꾸지 않습니다.
 - 철회하지 않은 동의는 부분 유니크 인덱스(V8)로 버전마다 하나만 남아, 동의 요청이 동시에 와도 중복되지 않습니다.
