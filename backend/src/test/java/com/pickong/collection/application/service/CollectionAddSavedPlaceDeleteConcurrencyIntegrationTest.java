@@ -175,7 +175,14 @@ class CollectionAddSavedPlaceDeleteConcurrencyIntegrationTest {
     private void awaitLockWait() throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < deadline) {
-            if (count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0) {
+            // 이 테스트의 두 트랜잭션만 셈: 확인 쿼리 자신(pid)을 빼고, saved_places 잠금에서 기다리는 연결만
+            if (count("""
+                    SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database()
+                       AND pid <> pg_backend_pid()
+                       AND wait_event_type = 'Lock'
+                       AND query LIKE '%saved_places%'
+                    """) > 0) {
                 return;
             }
             Thread.sleep(20);
