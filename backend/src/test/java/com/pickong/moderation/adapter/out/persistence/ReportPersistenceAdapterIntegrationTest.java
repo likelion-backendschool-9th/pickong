@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.error.BusinessException;
+import com.pickong.moderation.application.dto.ReportEvidencePhoto;
 import com.pickong.moderation.application.port.out.ReportPersistencePort;
 import com.pickong.moderation.domain.ModerationErrorCode;
 import com.pickong.moderation.domain.model.Report;
@@ -12,6 +13,7 @@ import com.pickong.moderation.domain.vo.ReportAction;
 import com.pickong.moderation.domain.vo.ReportStatus;
 import com.pickong.moderation.domain.vo.ReportTargetType;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -182,6 +184,18 @@ class ReportPersistenceAdapterIntegrationTest {
         assertThat(savedIds).hasSize(1);
         assertThat(duplicates).hasSize(1);
         assertThat(duplicates.get(0).getErrorCode()).isEqualTo(ModerationErrorCode.DUPLICATE_REPORT);
+    }
+
+    @Test
+    @DisplayName("증거 사진 기록 중 사진이 이미 지워졌으면(FK 위반) 404 REPORT_TARGET_NOT_FOUND (#362)")
+    void saveEvidenceMediaWithDeletedPhoto() {
+        long reporter = insertUser();
+        Report saved = reports.save(Report.pending(
+                reporter, ReportTargetType.FEED, 41L, "SPAM", null, "{\"text\":\"본문\"}", CREATED_AT));
+
+        assertThatThrownBy(() -> reports.saveEvidenceMedia(saved.getId(), List.of(new ReportEvidencePhoto(Long.MAX_VALUE, 1))))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ModerationErrorCode.REPORT_TARGET_NOT_FOUND);
     }
 
     private void dismiss(long reportId, String memo, OffsetDateTime at) {
