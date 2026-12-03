@@ -17,6 +17,7 @@ function report(patch: Partial<Report["target"]> & { targetType?: Report["target
       current: { text: "첫 줄\n현재", imageUrl: null },
       modified: false,
       visibility: "LIVE",
+      images: [],
       ...patch,
     },
     reportedUser: null,
