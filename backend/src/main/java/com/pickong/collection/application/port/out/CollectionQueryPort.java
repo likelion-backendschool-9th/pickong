@@ -32,4 +32,10 @@ public interface CollectionQueryPort {
      * @param viewerId savedByMe · 비공개 장소 판단 기준. 비로그인이면 null
      */
     List<CollectionPlaceItem> findPlaces(long collectionId, Long viewerId);
+
+    /**
+     * 컬렉션에 담긴 장소 중 공개 id가 placePublicIds에 들어가는 구성 행(collection_places.id).
+     * 소유자가 빼는 것이라 삭제된 장소 · 비공개 장소도 거르지 않습니다. 담기지 않은 장소는 결과에 없습니다.
+     */
+    List<Long> findItemIds(long collectionId, Set<UUID> placePublicIds);
 }

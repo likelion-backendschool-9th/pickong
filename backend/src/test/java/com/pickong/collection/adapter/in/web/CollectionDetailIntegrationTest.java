@@ -37,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * GET · PUT · DELETE /collections/{collectionId} (#286): 실제 보안 필터(비로그인 상세 허용), 상세 SQL
- * (장소 · savedByMe · 소유자 상태), 행 잠금 수정 · 소프트 삭제를 함께 확인합니다.
+ * (장소 · savedByMe · 소유자 상태), 행 잠금 수정 · 소프트 삭제, 수정하면서 장소 빼기(#288)를 함께 확인합니다.
  * 테스트마다 롤백합니다. PostGIS 컨테이너가 필요합니다.
  */
 @SpringBootTest
@@ -269,6 +269,75 @@ class CollectionDetailIntegrationTest {
         }
 
         @Test
+        @DisplayName("장소 빼기: 담긴 행만 지우고 장소 수 · 표지 · 상세가 바로 맞음, 저장 장소와 다른 컬렉션은 그대로")
+        void removesPlaces() throws Exception {
+            Ref c = insertCollection(owner, "성수 카페", "PRIVATE");
+            Ref other = insertCollection(owner, "다른 컬렉션", "PRIVATE");
+            long first = insertPlace("첫 번째", "https://img/1.jpg", "PUBLIC", null);
+            long second = insertPlace("두 번째", "https://img/2.jpg", "PUBLIC", null);
+            long third = insertPlace("세 번째", null, "PUBLIC", null);
+            addPlace(c.id(), owner, first, 0);
+            addPlace(c.id(), owner, second, 1);
+            addPlace(c.id(), owner, third, 2);
+            addSavedPlace(other.id(), owner, first, 0);
+            String firstId = placePublicId(first);
+            String notInCollection = placePublicId(insertPlace("안 담은 곳", null, "PUBLIC", null));
+
+            // 제목도 함께 바꿔, 컬렉션 저장(JPA)이 SQL로 줄인 place_count를 덮지 않는지 확인
+            update(owner, c.publicId(), "{\"title\":\"새 이름\",\"removePlaceIds\":[\"%s\",\"%s\",\"%s\",\"bad\"]}"
+                    .formatted(firstId, firstId, notInCollection))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.title").value("새 이름"))
+                    .andExpect(jsonPath("$.placeCount").value(2))
+                    .andExpect(jsonPath("$.coverImageUrl").value("https://img/2.jpg"));
+
+            assertThat(jdbc.queryForObject("SELECT place_count FROM collections WHERE id = ?", Integer.class, c.id()))
+                    .isEqualTo(2);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_places WHERE collection_id = ?", Integer.class, c.id()))
+                    .isEqualTo(2);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM saved_places WHERE user_id = ? AND place_id = ?", Integer.class, owner, first))
+                    .isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT place_count FROM collections WHERE id = ?", Integer.class, other.id()))
+                    .isEqualTo(1);
+            detail(owner, c.publicId())
+                    .andExpect(jsonPath("$.places[*].name", contains("두 번째", "세 번째")));
+            detail(owner, other.publicId())
+                    .andExpect(jsonPath("$.places[*].name", contains("첫 번째")));
+
+            // 이미 빠진 장소를 다시 보내도 200, 장소 수는 그대로
+            update(owner, c.publicId(), "{\"removePlaceIds\":[\"%s\"]}".formatted(firstId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.placeCount").value(2));
+        }
+
+        @Test
+        @DisplayName("장소 빼기: 입력 오류 · 남의 것 · 숨김이면 장소도 빠지지 않음")
+        void keepsPlacesWhenRejected() throws Exception {
+            Ref c = insertCollection(owner, "공개", "PUBLIC");
+            // 숨김은 요청 전에 정함 (테스트 전체가 한 트랜잭션이라, 읽은 뒤 SQL로 바꾸면 JPA 캐시가 옛 값을 돌려줌)
+            Ref hidden = insertCollection(owner, "숨김", "PUBLIC");
+            jdbc.update("UPDATE collections SET hidden_at = now() WHERE id = ?", hidden.id());
+            long place = insertPlace("장소", null, "PUBLIC", null);
+            addPlace(c.id(), owner, place, 0);
+            addSavedPlace(hidden.id(), owner, place, 0);
+            String body = "{\"title\":\"%s\",\"removePlaceIds\":[\"%s\"]}";
+
+            update(owner, c.publicId(), body.formatted("  ", placePublicId(place)))
+                    .andExpect(jsonPath("$.code").value("NO_TITLE"));
+            update(viewer, c.publicId(), body.formatted("남의 것", placePublicId(place)))
+                    .andExpect(jsonPath("$.code").value("COLLECTION_NOT_OWNER"));
+            update(owner, hidden.publicId(), body.formatted("숨김", placePublicId(place)))
+                    .andExpect(jsonPath("$.code").value("COLLECTION_HIDDEN"));
+
+            for (Ref ref : List.of(c, hidden)) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_places WHERE collection_id = ?", Integer.class, ref.id()))
+                        .isEqualTo(1);
+                assertThat(jdbc.queryForObject("SELECT place_count FROM collections WHERE id = ?", Integer.class, ref.id()))
+                        .isEqualTo(1);
+            }
+        }
+
+        @Test
         @DisplayName("보내지 않은 항목은 그대로, 빈 설명 · 아이콘은 지움")
         void keepsMissingFields() throws Exception {
             Ref c = insertCollection(owner, "성수 카페", "FOLLOWERS");
@@ -296,7 +365,6 @@ class CollectionDetailIntegrationTest {
                 "{\"visibility\":\"FRIENDS\"}                      | INVALID_VISIBILITY",
                 "{\"pinColor\":\"RED\"}                            | INVALID_PIN_COLOR",
                 "{\"price\":3000}                                  | PAID_COLLECTION_NOT_SUPPORTED",
-                "{\"removePlaceIds\":[\"x\"]}                      | PLACE_REMOVAL_NOT_SUPPORTED",
         })
         @DisplayName("잘못된 입력은 400과 코드, 바뀌지 않음")
         void rejects(String body, String code) throws Exception {
@@ -482,8 +550,14 @@ class CollectionDetailIntegrationTest {
 
     /** 컬렉션 장소는 소유자의 저장 장소에서 담습니다. */
     private void addPlace(long collectionId, long ownerId, long placeId, int sortOrder) {
-        long savedPlaceId = jdbc.queryForObject(
-                "INSERT INTO saved_places (user_id, place_id, source_type) VALUES (?, ?, 'SEARCH') RETURNING id", Long.class, ownerId, placeId);
+        jdbc.update("INSERT INTO saved_places (user_id, place_id, source_type) VALUES (?, ?, 'SEARCH')", ownerId, placeId);
+        addSavedPlace(collectionId, ownerId, placeId, sortOrder);
+    }
+
+    /** 이미 저장한 장소를 컬렉션에 하나 더 담습니다. */
+    private void addSavedPlace(long collectionId, long ownerId, long placeId, int sortOrder) {
+        long savedPlaceId = jdbc.queryForObject("SELECT id FROM saved_places WHERE user_id = ? AND place_id = ?",
+                Long.class, ownerId, placeId);
         jdbc.update("INSERT INTO collection_places (collection_id, saved_place_id, place_id, sort_order) VALUES (?, ?, ?, ?)",
                 collectionId, savedPlaceId, placeId, sortOrder);
         jdbc.update("UPDATE collections SET place_count = place_count + 1 WHERE id = ?", collectionId);

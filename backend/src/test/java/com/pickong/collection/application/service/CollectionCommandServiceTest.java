@@ -3,6 +3,8 @@ package com.pickong.collection.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,6 +16,7 @@ import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
 import com.pickong.collection.application.dto.UpdateCollectionCommand;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
+import com.pickong.collection.application.port.out.CollectionPlaceCommandPort;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.collection.domain.model.Collection;
@@ -28,17 +31,19 @@ import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** 컬렉션 만들기 · 수정 · 삭제 서비스: 거절 순서, 403 · 404 구분, 저장 호출 */
+/** 컬렉션 만들기 · 수정 · 삭제 서비스: 거절 순서, 403 · 404 구분, 저장 호출, 수정하면서 장소 빼기 */
 @ExtendWith(MockitoExtension.class)
 class CollectionCommandServiceTest {
 
@@ -58,6 +63,9 @@ class CollectionCommandServiceTest {
 
     @Mock
     CollectionQueryPort collectionQueryPort;
+
+    @Mock
+    CollectionPlaceCommandPort collectionPlaceCommandPort;
 
     @InjectMocks
     CollectionCommandService service;
@@ -130,19 +138,17 @@ class CollectionCommandServiceTest {
     class Update {
 
         @Test
-        @DisplayName("가격 · 장소 빼기 · 모르는 값은 컬렉션을 읽기 전에 400")
+        @DisplayName("가격 · 모르는 값은 컬렉션을 읽기 전에 400 (장소도 빼지 않음)")
         void rejectsUnsupportedInputBeforeLoading() {
-            assertThatThrownBy(() -> service.update(update(OWNER_ID, null, 3000, List.of())))
+            assertThatThrownBy(() -> service.update(update(OWNER_ID, null, 3000, List.of(UUID.randomUUID().toString()))))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.PAID_COLLECTION_NOT_SUPPORTED);
-            assertThatThrownBy(() -> service.update(update(OWNER_ID, null, null, List.of("place-1"))))
-                    .extracting("errorCode").isEqualTo(CollectionErrorCode.PLACE_REMOVAL_NOT_SUPPORTED);
             assertThatThrownBy(() -> service.update(new UpdateCollectionCommand(OWNER_ID, PUBLIC_ID.toString(), null,
                     null, null, "FRIENDS", null, null, null, null)))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.INVALID_VISIBILITY);
             assertThatThrownBy(() -> service.update(new UpdateCollectionCommand(OWNER_ID, PUBLIC_ID.toString(), null,
                     null, null, null, "RED", null, null, null)))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.INVALID_PIN_COLOR);
-            verifyNoInteractions(collectionPersistencePort);
+            verifyNoInteractions(collectionPersistencePort, collectionPlaceCommandPort);
         }
 
         @Test
@@ -165,9 +171,10 @@ class CollectionCommandServiceTest {
             detailFound(OTHER_ID);
             given(relationQueryUseCase.relationOf(OTHER_ID, OWNER_ID)).willReturn(ViewerRelation.OTHER);
 
-            assertThatThrownBy(() -> service.update(update(OTHER_ID, "a", null, null)))
+            assertThatThrownBy(() -> service.update(update(OTHER_ID, "a", null, List.of(UUID.randomUUID().toString()))))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_OWNER);
             verify(collectionPersistencePort, never()).update(any());
+            verifyNoInteractions(collectionPlaceCommandPort);
         }
 
         @Test
@@ -213,6 +220,7 @@ class CollectionCommandServiceTest {
                     "제주 노을", null, "PUBLIC", "BROWN", null, null, List.of()));
 
             verify(collectionPersistencePort).update(collection);
+            verifyNoInteractions(collectionPlaceCommandPort);
             assertThat(collection.getTitle()).isEqualTo("제주 노을");
             assertThat(collection.getVisibility()).isEqualTo(Visibility.PUBLIC);
             assertThat(collection.getPinColor()).isEqualTo(PinColor.BROWN);
@@ -224,15 +232,51 @@ class CollectionCommandServiceTest {
         }
 
         @Test
-        @DisplayName("소유자라도 관리자 숨김이면 400 COLLECTION_HIDDEN, 저장하지 않음")
+        @DisplayName("소유자라도 관리자 숨김이면 400 COLLECTION_HIDDEN, 저장하지 않고 장소도 빼지 않음")
         void hiddenCannotBeUpdated() {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
                     .willReturn(Optional.of(stored(Visibility.PUBLIC, CREATED)));
 
-            assertThatThrownBy(() -> service.update(update(OWNER_ID, "a", null, null)))
+            assertThatThrownBy(() -> service.update(update(OWNER_ID, "a", null, List.of(UUID.randomUUID().toString()))))
                     .isInstanceOf(BusinessException.class)
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_HIDDEN);
             verify(collectionPersistencePort, never()).update(any());
+            verifyNoInteractions(collectionPlaceCommandPort);
+            verify(collectionQueryPort, never()).findItemIds(anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("장소 빼기: 컬렉션을 저장한 뒤 담긴 구성 행만 지우고, 응답은 그 뒤에 읽음 (중복 · 형식이 틀린 id는 건너뜀)")
+        void removesPlacesAfterSaving() {
+            Collection collection = stored(Visibility.PRIVATE, null);
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID)).willReturn(Optional.of(collection));
+            UUID place = UUID.randomUUID();
+            given(collectionQueryPort.findItemIds(1L, Set.of(place))).willReturn(List.of(10L));
+            detailFound(OWNER_ID);
+
+            service.update(update(OWNER_ID, null, null, List.of(place.toString(), "bad", place.toString())));
+
+            InOrder order = inOrder(collectionPersistencePort, collectionQueryPort, collectionPlaceCommandPort);
+            order.verify(collectionPersistencePort).update(collection);
+            order.verify(collectionQueryPort).findItemIds(1L, Set.of(place));
+            order.verify(collectionPlaceCommandPort).deleteItems(1L, List.of(10L));
+            order.verify(collectionQueryPort).findDetail(PUBLIC_ID, OWNER_ID);
+        }
+
+        @Test
+        @DisplayName("장소 빼기: 컬렉션에 담기지 않은 장소뿐이거나 형식이 틀린 id뿐이면 지우지 않고 200")
+        void skipsPlacesNotInCollection() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
+            UUID notInCollection = UUID.randomUUID();
+            given(collectionQueryPort.findItemIds(1L, Set.of(notInCollection))).willReturn(List.of());
+            detailFound(OWNER_ID);
+
+            service.update(update(OWNER_ID, null, null, List.of(notInCollection.toString())));
+            service.update(update(OWNER_ID, null, null, List.of("bad")));
+
+            verify(collectionQueryPort).findItemIds(anyLong(), any());
+            verifyNoInteractions(collectionPlaceCommandPort);
         }
     }
 

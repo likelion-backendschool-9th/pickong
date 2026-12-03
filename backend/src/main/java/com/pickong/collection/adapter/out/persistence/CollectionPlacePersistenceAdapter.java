@@ -26,6 +26,22 @@ public class CollectionPlacePersistenceAdapter implements CollectionPlaceCommand
              WHERE c.id = r.collection_id
             """;
 
+    /** 이 컬렉션의 행만 지움 (collection_id 조건). 지운 행이 없으면 place_count는 그대로 */
+    private static final String DELETE_ITEMS = """
+            WITH removed AS (
+                DELETE FROM collection_places
+                 WHERE collection_id = :collectionId
+                   AND id IN (:itemIds)
+             RETURNING id
+            )
+            UPDATE collections c
+               SET place_count = GREATEST(c.place_count - r.removed_count, 0),
+                   updated_at = now()
+              FROM (SELECT count(*) AS removed_count FROM removed) r
+             WHERE c.id = :collectionId
+               AND r.removed_count > 0
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public CollectionPlacePersistenceAdapter(NamedParameterJdbcTemplate jdbc) {
@@ -35,5 +51,12 @@ public class CollectionPlacePersistenceAdapter implements CollectionPlaceCommand
     @Override
     public void deleteBySavedPlaceIds(Collection<Long> savedPlaceIds) {
         jdbc.update(DELETE_BY_SAVED_PLACES, new MapSqlParameterSource("savedPlaceIds", savedPlaceIds));
+    }
+
+    @Override
+    public void deleteItems(long collectionId, Collection<Long> itemIds) {
+        jdbc.update(DELETE_ITEMS, new MapSqlParameterSource()
+                .addValue("collectionId", collectionId)
+                .addValue("itemIds", itemIds));
     }
 }
