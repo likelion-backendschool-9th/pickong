@@ -42,7 +42,7 @@ class ReportAdminServiceTest {
     private final AdminActionLogUseCase logs = mock(AdminActionLogUseCase.class);
     private final ReportAdminService service = new ReportAdminService(
             reports, request -> Map.of(4L, new ReportTargetPreview("본문", null, null, 8L, null, null, null, ReportTargetVisibility.LIVE)), request -> Map.of(),
-            sanctions, contents, logs,
+            sanctions, contents, logs, reportIds -> Map.of(), new FakeDownload(),
             Clock.fixed(Instant.parse("2026-11-24T05:00:00Z"), ZoneOffset.UTC));
 
     @BeforeEach
@@ -97,6 +97,29 @@ class ReportAdminServiceTest {
     }
 
     @Test
+    @DisplayName("증거 사진은 신고별로 스냅샷 순서대로 서명 주소가 되고, 사진이 없는 신고는 빈 목록 (#362)")
+    void evidenceImagesPerReport() {
+        Report withPhotos = report(11L, "사진 글", NOW);
+        Report withoutPhotos = report(10L, "글만", NOW.minusHours(1));
+        reports.rows = List.of(withPhotos, withoutPhotos);
+        ReportAdminService withEvidence = new ReportAdminService(
+                reports,
+                request -> Map.of(
+                        11L, new ReportTargetPreview("사진 글", null, null, 8L, null, null, null, ReportTargetVisibility.LIVE),
+                        10L, new ReportTargetPreview("글만", null, null, 8L, null, null, null, ReportTargetVisibility.LIVE)),
+                request -> Map.of(),
+                sanctions, contents, logs,
+                reportIds -> Map.of(11L, List.of("feeds/b.webp", "feeds/a.webp")), new FakeDownload(),
+                Clock.fixed(Instant.parse("2026-11-24T05:00:00Z"), ZoneOffset.UTC));
+
+        List<ReportView> views = withEvidence.list("PENDING");
+
+        assertThat(views).extracting(view -> view.report().getId(), ReportView::evidenceImages).containsExactly(
+                Tuple.tuple(11L, List.of("signed:feeds/b.webp", "signed:feeds/a.webp")),
+                Tuple.tuple(10L, List.of()));
+    }
+
+    @Test
     @DisplayName("같은 대상의 신고도 각자의 미리보기를 유지한다")
     void listKeepsPreviewPerReport() {
         Report newer = report(11L, "수정된 글", NOW);
@@ -109,7 +132,7 @@ class ReportAdminServiceTest {
                         10L, new ReportTargetPreview(
                                 "욕설", "https://example.com/old.jpg", null, 8L, null, null, null, ReportTargetVisibility.LIVE)),
                 request -> Map.of(),
-                sanctions, contents, logs,
+                sanctions, contents, logs, reportIds -> Map.of(), new FakeDownload(),
                 Clock.fixed(Instant.parse("2026-11-24T05:00:00Z"), ZoneOffset.UTC));
 
         List<ReportView> views = perReport.list("PENDING");
@@ -210,6 +233,26 @@ class ReportAdminServiceTest {
 
         @Override
         public void saveEvidenceMedia(long reportId, List<Long> mediaFileIds) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    /** 게시물 사진 서명만 흉내 (storage key 앞에 signed:) */
+    private static final class FakeDownload implements com.pickong.media.application.port.in.MediaDownloadUseCase {
+        @Override
+        public com.pickong.media.application.dto.PrivateMediaLink privateDownloadUrl(Long mediaId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Map<String, String> feedPhotoUrls(java.util.Collection<String> storageKeys) {
+            Map<String, String> urls = new java.util.HashMap<>();
+            storageKeys.forEach(key -> urls.put(key, "signed:" + key));
+            return urls;
+        }
+
+        @Override
+        public Map<String, String> savedPlacePhotoUrls(java.util.Collection<String> storageKeys) {
             throw new UnsupportedOperationException();
         }
     }
