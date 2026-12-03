@@ -1,7 +1,9 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { ThisDevicePushCard } from "@/features/push-device";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
@@ -10,6 +12,7 @@ import { ErrorState, Notice, SectionTitle, Skeleton } from "@/shared/ui/display"
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import {
+  accountKeys,
   useAgreements,
   useNotificationSettings,
   useSaveNotificationSettings,
@@ -38,6 +41,7 @@ export function NotificationSettingsScreen() {
   const agreements = useAgreements();
   const updateAgreement = useUpdateAgreement();
   const toast = useToast();
+  const qc = useQueryClient();
   const marketing = agreements.data?.find((a) => a.type === "MARKETING");
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
@@ -56,6 +60,10 @@ export function NotificationSettingsScreen() {
             <p className="mt-0.5 text-[12px] text-ink-sub">끄면 아래 항목과 상관없이 푸시를 보내지 않아요</p>
           </div>
           <Switch label="푸시 알림 받기" hideLabel checked={data.pushEnabled} onChange={(pushEnabled) => set({ pushEnabled })} />
+        </div>
+
+        <div className="mt-3">
+          <ThisDevicePushCard onRegistered={() => qc.invalidateQueries({ queryKey: accountKeys.devices })} />
         </div>
 
         {GROUPS.map((g) => (
@@ -116,7 +124,7 @@ export function NotificationSettingsScreen() {
         <Link href={routes.devices()} className="mt-8 flex items-center justify-between rounded-card border border-line px-4 py-3.5">
           <span>
             <span className="block text-[14px] font-bold">기기별 알림 관리</span>
-            <span className="block text-[12px] text-ink-sub">로그인한 기기마다 푸시를 켜고 끌 수 있어요</span>
+            <span className="block text-[12px] text-ink-sub">푸시를 받는 기기마다 켜고 끌 수 있어요</span>
           </span>
           <ChevronRight size={18} className="text-ink-faint" />
         </Link>
