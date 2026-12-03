@@ -606,7 +606,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST · DELETE | `/feeds/{feedId}/bookmarks` | `FeedReactionUseCase.bookmark / unbookmark` | |
 | GET | `/me/bookmarked-feeds` | `FeedQueryUseCase.myBookmarks` | |
 | GET | `/users/{username}/feeds` | `FeedQueryUseCase.feedsOf` | |
-| GET | `/users/{username}/visits` | `FeedQueryUseCase.visitedPlacesOf` | 기준 미정 (8.3 #3) |
+| GET | `/users/{username}/places` | `FeedUseCase.getUserFeedPlaces` | 구현됨(#360). 프로필 방문 지도: 이 사람이 게시물에 올린 장소. 응답은 피드 지도와 같은 `{ place, postIds, postCount }`(장소는 최근 게시물 순, `postIds`는 최신부터). 공개 범위는 프로필 피드와 같고(본인 전부, 팔로워 PUBLIC · FOLLOWERS, 그 밖에 PUBLIC) 차단 사이면 빈 목록. 숨김 · 삭제 게시물, 삭제 · 좌표 없는 장소는 뺌. 장소의 visibility는 보지 않음(8.3 #6). 로그인 필수, 없는 아이디 404 `USER_NOT_FOUND` (`UserFeedPlacesIntegrationTest`) |
 
 **게시물 단건 접근의 공개 범위 (이슈 #175):** 게시물 하나에 접근하는 모든 API는 같은 판정(`Feed.ensureReadable`)을 거칩니다. 상세, 댓글 · 대댓글 조회, 좋아요 · 북마크 추가와 취소, 댓글 작성 · 수정 · 삭제, 댓글 좋아요와 취소, 게시물 수정 · 삭제가 대상입니다.
 - 관계(`ViewerRelation`)는 social의 `RelationQueryUseCase.relationOf`가 계산합니다. 비로그인 ANONYMOUS, 작성자 OWNER, `follows`에 행이 있으면 FOLLOWER, 그 외 OTHER입니다. 요청마다 새로 읽어서 팔로우를 끊으면 바로 반영됩니다.
@@ -621,6 +621,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 추천 탭: 다른 사람의 PUBLIC만. 처음 보는 사람의 글을 발견하는 탭이라 팔로워 공개 글은 팔로잉 탭에서만 보입니다(`_local/algorithm-plan.md` 6단계, 프론트 mock과 같음).
   - 프로필 피드: `relationOf`로 관계를 구한 뒤 `Visibility.allows`가 허용하는 공개 범위만(본인은 삭제 · 숨김을 제외한 전체, 팔로워 PUBLIC · FOLLOWERS, 그 외와 비로그인 PUBLIC). 컬렉션 탭과 같은 방식입니다.
   - 피드 지도: 탭과 같은 기준. SQL이 `query/FeedPlaceQueryAdapter`에 있어 `follows`를 읽기 전용으로 JOIN합니다.
+  - 프로필 방문 지도(#360): 프로필 피드와 같은 공개 범위를 서비스가 골라 `FeedPlaceQueryAdapter`에 넘깁니다. 차단 사이면 쿼리 없이 빈 목록입니다.
   - 피드 지도 응답은 프론트 `FeedPlaceDto` 모양입니다(#208): `{ place, postIds, postCount }`. `postIds`는 게시물 응답의 `id`와 같은 게시물 공개 id(UUID)이고, `place`는 `PlaceDto` 모양(공개 장소만이라 `visibility`는 항상 `PUBLIC`, 장소 상세에만 있는 설명 · 대표 사진 · 영업시간은 `null`)입니다.
 - 게시물 응답은 프론트 `PostDto` 모양입니다(#206). 목록 · 상세 · 작성 · 수정 · 프로필 피드가 같은 `FeedResponse`를 씁니다.
   - 컨트롤러가 `FeedUseCase`로 볼 수 있는 게시물을 받은 뒤, `FeedViewUseCase`로 화면용 정보를 붙입니다. 공개 범위 검사는 앞 단계에서 끝나고 이 단계는 붙이기만 합니다.
@@ -2137,7 +2138,7 @@ class ArchitectureTest {
 | --- | --- | --- | --- |
 | 1 | `users.password_hash`, `email` | 저장은 user, 해시 생성 · 검증은 auth | — |
 | 2 | `collection_places.owner_id`, `place_id` (저장 장소에서 복사한 값, 복합 FK) | collection 소유 | 저장 장소의 장소가 바뀌는 경우가 있는지 |
-| 3 | `/users/{username}/visits`의 기준 | feed (게시물에 연결한 장소, 프론트 부록 A.1 기준) | `saved_places`의 VISITED 기준이면 savedplace로 이동 |
+| 3 | 프로필 방문 지도(`/users/{username}/places`)의 기준 | **결정 (#360):** feed (게시물에 연결한 장소, 프론트 부록 A.1 기준). 저장 장소(`saved_places`)의 VISITED와는 별개 | — |
 | 4 | `payments.collection_id` | payment 소유, 값은 SPI가 채움 | 결제 목적이 늘면 목적별 컬럼이 늘어남 → 범용 `target_id` 검토 |
 | 5 | `reports.target_type/target_id`, `notifications.target_*` | 다형 참조 (FK 없음) | 대상 삭제 시 처리 (신고는 스냅샷이 있어 유지) |
 | 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 SYSTEM 장소로 편입)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** `PUBLIC` 값은 SYSTEM 장소(관리자 등록 · 제보 승인)에만 쓰이고, 컬럼은 아래 조회 조건이 쓰고 있어 남겨 둔다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 공개(SYSTEM) 장소만, 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |

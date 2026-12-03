@@ -3,6 +3,7 @@ package com.pickong.feed.adapter.out.persistence.query;
 import com.pickong.common.domain.BoundingBox;
 import com.pickong.feed.application.dto.FeedPlaceSummary;
 import com.pickong.feed.application.port.out.FeedPlaceQueryPort;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -124,6 +125,36 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
             LIMIT :limit
             """;
 
+    /**
+     * 프로필 방문 지도 (#360). 공개 범위는 프로필 게시물 탭과 같게 서비스가 보는 사람과의 관계로 골라 넘깁니다
+     * (차단 사이면 서비스가 쿼리 없이 빈 목록).
+     */
+    private static final String OWNER_SQL = """
+            SELECT
+                p.id              AS place_id,
+                p.public_id::text AS place_public_id,
+                p.name            AS place_name,
+                p.address         AS place_address,
+                p.region          AS place_region,
+                ST_Y(p.location::geometry) AS lat,
+                ST_X(p.location::geometry) AS lng,
+                p.category        AS category,
+                p.source_type     AS source_type,
+                f.public_id::text AS feed_public_id
+            FROM feeds f
+            JOIN feed_places fp ON fp.feed_id = f.id
+            JOIN places p       ON p.id = fp.place_id
+            WHERE f.user_id = :ownerId
+              AND f.visibility IN (:visibilities)
+              AND f.deleted_at IS NULL
+              AND f.hidden_at IS NULL
+              AND p.deleted_at IS NULL
+              -- 게시물에 올린 장소는 게시물의 공개 범위를 따름 (#312). 장소의 visibility는 보지 않음
+              AND p.location IS NOT NULL
+            ORDER BY f.created_at DESC, f.public_id DESC
+            LIMIT :limit
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public FeedPlaceQueryAdapter(NamedParameterJdbcTemplate jdbc) {
@@ -147,6 +178,13 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
                 .addValue("east", box.east()).addValue("north", box.north())
                 .addValue("category", category).addValue("limit", limit);
         return jdbc.query(READABLE_IN_BOUNDS_SQL, params, rowMapper());
+    }
+
+    @Override
+    public List<FeedPlaceSummary> findOwnerFeedPlaces(long ownerId, Collection<String> visibilities, int limit) {
+        MapSqlParameterSource params = new MapSqlParameterSource("ownerId", ownerId)
+                .addValue("visibilities", visibilities).addValue("limit", limit);
+        return jdbc.query(OWNER_SQL, params, rowMapper());
     }
 
     private RowMapper<FeedPlaceSummary> rowMapper() {

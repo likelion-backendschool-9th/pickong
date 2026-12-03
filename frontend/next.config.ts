@@ -51,7 +51,7 @@ const BACKEND_PATHS = [
   "/api/v1/admin/places",
   "/api/v1/admin/media/presigned",
   "/api/v1/admin/media/:mediaId/confirm",
-  // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 탭은 아래 피드 경로, 방문 탭(/users/:username/places)은 아직 mock입니다.
+  // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 · 방문 탭은 아래 피드 경로입니다.
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
   // 팔로우 · 취소 (#234). 팔로워 · 팔로잉 목록은 백엔드에 아직 없어 mock
@@ -71,6 +71,8 @@ const BACKEND_PATHS = [
   "/api/v1/feeds/:id/comments",
   "/api/v1/feeds/:id/comments/:path*",
   "/api/v1/users/:username/feeds",
+  // 프로필 방문 지도: 게시물에 올린 장소 (#360)
+  "/api/v1/users/:username/places",
   "/api/v1/media/:path*",
   // 1:1 DM (목록 · 열기 · 내역 · 읽음). 보내기 · 실시간은 rewrites를 거치지 않는 WebSocket(NEXT_PUBLIC_WS_URL)입니다.
   "/api/v1/conversations",
