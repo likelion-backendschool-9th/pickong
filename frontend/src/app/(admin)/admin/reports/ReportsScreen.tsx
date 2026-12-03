@@ -73,6 +73,19 @@ export function ReportsScreen() {
                   </Link>
                 )}
               </div>
+              {/* 신고 증거 사진 (#362): 신고 당시 게시물 사진. 작성자가 지워도 처리 전까지 볼 수 있음 */}
+              {r.target.images.length > 0 && (
+                <div className="mt-2">
+                  <p className="text-[11px] text-ink-faint">신고 당시 사진 {r.target.images.length}장</p>
+                  <div className="mt-1 flex gap-1.5 overflow-x-auto">
+                    {r.target.images.map((src, i) => (
+                      <a key={src} href={src} target="_blank" rel="noreferrer" aria-label={`신고 당시 사진 ${i + 1} 크게 보기`}>
+                        <Thumb src={src} alt={`신고 당시 사진 ${i + 1}`} className="size-16 shrink-0" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
               {r.detail && <p className="mt-2 rounded-lg bg-fill px-3 py-2 text-[13px] text-ink-sub">“{r.detail}”</p>}
 
               {r.status === "PENDING" ? (

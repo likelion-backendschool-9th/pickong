@@ -33,6 +33,8 @@ interface ReportRow {
   snapshot?: ReportSnapshotSource | null;
   currentBody?: string | null;
   visibility?: ReportVisibility;
+  /** 신고 증거 사진 (#362, 신고 당시 게시물 사진 순서). 백엔드는 report_media 사진의 서명 주소 */
+  images?: string[];
 }
 
 const reports: ReportRow[] = [
@@ -132,8 +134,10 @@ const reports: ReportRow[] = [
     status: "PENDING",
     resolution: null,
     visibility: "DELETED",
-    snapshot: { text: "삭제 전 본문", imageUrl: null, textScope: "FULL" },
+    snapshot: { text: "삭제 전 본문\n\n[사진 1] 문제의 한마디\n[사진 2]", imageUrl: null, textScope: "FULL" },
     currentBody: "지운 뒤의 본문",
+    // 작성자가 지운 게시물도 처리 전까지 증거 사진이 남음 (#362)
+    images: ["/images/photos/street.jpg", "/images/photos/shop.jpg"],
   },
   {
     id: "rp-10",
@@ -239,11 +243,18 @@ function visibleTarget(r: ReportRow): {
   };
 }
 
+/** 증거 사진(#362): 백엔드처럼 images를 붙이고, 저장된 대표 이미지가 없으면 첫 증거 사진을 imageUrl로 */
+function targetWithEvidence(r: ReportRow) {
+  const target = targetPreview(r);
+  const images = r.images ?? [];
+  return { ...target, imageUrl: target.imageUrl ?? images[0] ?? null, images };
+}
+
 const reportDto = (r: ReportRow) => ({
   id: r.id,
   targetType: r.targetType,
   targetId: r.targetId,
-  target: targetPreview(r),
+  target: targetWithEvidence(r),
   reportedUser: userSummary(r.reportedUserId),
   reporter: userSummary(r.reporterId),
   reason: r.reason,
