@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ImportJob } from "../_api/mapper";
-import { afterFailure, progressPercent, saveSource, stepState } from "./importJob";
+import { afterFailure, afterPollingError, progressPercent, saveSource, stepState } from "./importJob";
 
 const job = (over: Partial<ImportJob>): ImportJob => ({
   id: "1",
@@ -47,12 +47,20 @@ describe("stepState · progressPercent", () => {
   });
 });
 
+describe("afterPollingError", () => {
+  it("시작한 입력 방식으로 돌아가고 불러오지 못했다고 안내", () => {
+    expect(afterPollingError(job({}))).toEqual({ mode: "url", message: "분석 결과를 불러오지 못했어요. 잠시 후 다시 시도해 주세요." });
+    expect(afterPollingError(job({ source: { type: "TEXT", value: "본문" } })).mode).toBe("text");
+    expect(afterPollingError(null).mode).toBe("url");
+  });
+});
+
 describe("saveSource", () => {
   it("링크면 원문 URL을 출처로, 텍스트면 출처 주소 없음", () => {
     expect(saveSource(job({}))).toEqual({
       type: "LINK_IMPORT",
       refId: "https://blog.naver.com/a/1",
-      label: "블로그 링크에서 가져옴",
+      label: "링크에서 가져옴",
     });
     expect(saveSource(job({ source: { type: "TEXT", value: "본문" } })).refId).toBeNull();
     expect(saveSource(null).refId).toBeNull();

@@ -21,6 +21,14 @@ export function afterFailure(job: ImportJob): { mode: "url" | "text"; message: s
   };
 }
 
+/** 진행 상태를 읽지 못했을 때(작업이 정리됐거나 연결 문제) 돌아갈 입력 화면. 시작한 입력 방식을 유지합니다. */
+export function afterPollingError(job: ImportJob | null): { mode: "url" | "text"; message: string } {
+  return {
+    mode: job?.source.type === "TEXT" ? "text" : "url",
+    message: "분석 결과를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
+  };
+}
+
 /**
  * 진행 화면의 단계 상태. job.step은 지금 진행 중인 단계(1부터, 시작 전 0)입니다.
  * @param index 화면 단계 순서 (0부터)
@@ -43,6 +51,6 @@ export function saveSource(job: ImportJob | null) {
   return {
     type: "LINK_IMPORT" as const,
     refId: isUrl ? job.source.value : null,
-    label: isUrl ? "블로그 링크에서 가져옴" : "직접 입력한 텍스트에서 가져옴",
+    label: isUrl ? "링크에서 가져옴" : "직접 입력한 텍스트에서 가져옴",
   };
 }

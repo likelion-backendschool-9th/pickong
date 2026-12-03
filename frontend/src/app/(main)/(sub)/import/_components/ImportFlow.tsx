@@ -7,7 +7,7 @@ import { importApi } from "../_api/importApi";
 import type { ImportCandidate, ImportJob } from "../_api/mapper";
 import { useImportPolling, useStartImport } from "../_api/queries";
 import { applyFix, excludeCandidate, initialSelection, saveTargets } from "../_lib/candidateSelection";
-import { afterFailure, saveSource } from "../_lib/importJob";
+import { afterFailure, afterPollingError, saveSource } from "../_lib/importJob";
 import { CollectionStep } from "./CollectionStep";
 import { DoneStep } from "./DoneStep";
 import { FixLocationStep } from "./FixLocationStep";
@@ -50,7 +50,11 @@ export function ImportFlow() {
         setStep({ name: "input", mode: "url" });
       }
     },
-    onError: () => setStep({ name: "input", mode: "url", failed: undefined }),
+    onError: () => {
+      // 30일 정리로 지워진 작업(404)이나 연결 문제: 말없이 돌아가지 않고 안내합니다.
+      const { mode, message } = afterPollingError(job);
+      setStep({ name: "input", mode, failed: message });
+    },
   });
 
   const begin = (input: { url: string } | { text: string }) =>
