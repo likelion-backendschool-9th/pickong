@@ -22,6 +22,7 @@ import com.pickong.place.domain.model.PlaceSubmission;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -64,7 +65,7 @@ class PlaceSubmissionControllerTest {
     @DisplayName("제보는 로그인한 회원의 대기 건이고 공개 장소 id는 없다")
     void submitStaysPending() throws Exception {
         signIn(3L);
-        PlaceSubmission pending = PlaceSubmission.submit(3L, "책방", null, "SHOP", "설명", null,
+        PlaceSubmission pending = PlaceSubmission.submit(3L, null, "책방", null, "SHOP", "설명", null,
                 new GeoPoint(37.5628, 126.9254), OffsetDateTime.of(2026, 11, 24, 5, 0, 0, 0, ZoneOffset.UTC))
                 .toBuilder().id(8L).build();
         given(placeSubmissions.submit(any())).willReturn(new PlaceSubmissionView(pending,
@@ -73,7 +74,7 @@ class PlaceSubmissionControllerTest {
         mockMvc.perform(post("/place-submissions")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"책방","lat":37.5628,"lng":126.9254,"description":"설명","category":"SHOP","imageUrl":null,"userId":99}
+                                {"sourcePlaceId":"56e143a4-d870-43de-ba9e-14c291196334","name":"책방","lat":37.5628,"lng":126.9254,"description":"설명","category":"SHOP","imageUrl":null,"userId":99}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value("8"))
@@ -83,18 +84,19 @@ class PlaceSubmissionControllerTest {
         ArgumentCaptor<SubmitPlaceCommand> command = ArgumentCaptor.forClass(SubmitPlaceCommand.class);
         verify(placeSubmissions).submit(command.capture());
         assertThat(command.getValue().submitterUserId()).isEqualTo(3L);
+        assertThat(command.getValue().sourcePlaceId()).isEqualTo(UUID.fromString("56e143a4-d870-43de-ba9e-14c291196334"));
     }
 
     @Test
-    @DisplayName("좌표가 없으면 제보를 저장하지 않는다")
-    void missingCoordinates() throws Exception {
+    @DisplayName("원본 ID가 없으면 제보를 저장하지 않는다")
+    void missingSource() throws Exception {
         signIn(3L);
 
         mockMvc.perform(post("/place-submissions")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"책방\",\"category\":\"SHOP\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_COORDINATES"));
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
         verify(placeSubmissions, never()).submit(any());
     }
 

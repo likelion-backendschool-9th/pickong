@@ -12,7 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 푸시 문구 · 이동 경로 (common 5.20 '내용') */
+/** 푸시 문구 · 이동 경로 (common 5.21 '내용') */
 class PushTextsTest {
 
     private static final UUID POST = UUID.fromString("00000000-0000-0000-0000-000000000077");

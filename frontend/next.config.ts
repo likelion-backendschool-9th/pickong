@@ -100,7 +100,9 @@ const BACKEND_PATHS = [
   "/api/v1/plans/:path*",
   // 회원 신고 접수(게시물 · 댓글). 관리자 신고 처리는 위 /admin/reports
   "/api/v1/reports",
-  // 장소 제보 화면은 관리자 로그인이 없어 mock에 둡니다. 백엔드로 보내면 목록이 비거나 로그인으로 이동합니다.
+  // 저장 장소 자격 조회와 회원 접수 · 관리자 심사는 같은 백엔드를 사용합니다.
+  "/api/v1/place-submissions",
+  "/api/v1/admin/place-submissions/:path*",
 ];
 
 const nextConfig: NextConfig = {

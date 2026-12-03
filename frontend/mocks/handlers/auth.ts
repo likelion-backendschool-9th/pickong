@@ -12,7 +12,7 @@ import { HttpError, html, redirect, withCookies, type Ctx, type Route } from "..
  * - Refresh Token은 쓸 때마다 바뀌고, 이미 바뀐 토큰이 다시 오면 같은 family 전체를 폐기합니다.
  *
  * mock에는 ‘나’(서연)가 한 명뿐이라, 새로 가입하거나 다른 계정으로 로그인해도 /api/v1/me는 서연을 돌려줍니다.
- * 피드 · 지도 등 다른 mock API는 지금처럼 로그인 없이도 응답합니다. 로그인이 필요한 mock API는 로그인 수단 관리뿐입니다.
+ * 피드 · 지도 등 다른 mock API는 지금처럼 로그인 없이도 응답합니다. 로그인 수단 관리와 장소 제보는 mock 세션을 확인합니다.
  */
 
 type Provider = "KAKAO" | "GOOGLE";
@@ -105,13 +105,13 @@ function revokeFamily(family: string) {
 
 const clearSessionCookies = () => [clearCookie("access"), clearCookie("refresh")];
 
-function currentUserId(ctx: Ctx): string | null {
+export function currentUserId(ctx: Ctx): string | null {
   const row = accessTokens.get(readCookie(ctx, "access") ?? "");
   return row && row.expiresAt > now() ? row.userId : null;
 }
 
 /** 로그인 필요: Access Token이 없거나 만료되면 401 → 프론트가 재발급 후 다시 요청합니다. */
-function requireUser(ctx: Ctx): string {
+export function requireUser(ctx: Ctx): string {
   const userId = currentUserId(ctx);
   if (!userId) throw new HttpError(401, "UNAUTHORIZED", "로그인이 필요해요.");
   return userId;

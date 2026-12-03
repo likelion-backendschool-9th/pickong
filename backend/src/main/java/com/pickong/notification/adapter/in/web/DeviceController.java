@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 푸시를 받는 내 기기 (#383, common 5.20). 모두 로그인이 필요하고 내 기기만 다룹니다. */
+/** 푸시를 받는 내 기기 (#383, common 5.21). 모두 로그인이 필요하고 내 기기만 다룹니다. */
 @RestController
 public class DeviceController {
 

@@ -13,6 +13,7 @@ import com.pickong.place.application.dto.PlaceSubmissionView;
 import com.pickong.place.application.dto.SubmitPlaceCommand;
 import com.pickong.place.application.dto.SubmitterView;
 import com.pickong.place.application.port.out.PlacePersistencePort;
+import com.pickong.place.application.port.out.PlacePersistencePort.SubmissionSource;
 import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort;
 import com.pickong.place.application.port.out.SubmitterLookupPort;
 import com.pickong.place.domain.PlaceErrorCode;
@@ -41,6 +42,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class PlaceSubmissionServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-24T05:00:00Z");
+    private static final UUID SOURCE_ID = UUID.randomUUID();
     private static final GeoPoint LOCATION = new GeoPoint(37.5628, 126.9254);
 
     @Mock
@@ -62,11 +64,18 @@ class PlaceSubmissionServiceTest {
     @Test
     @DisplayName("제보 접수는 대기 상태로 저장하고 공개 장소는 만들지 않는다")
     void submitDoesNotCreatePlace() {
-        given(submissions.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(places.findSubmissionSourceForShare(1L, SOURCE_ID))
+                .willReturn(Optional.of(new SubmissionSource("서울", 37.5628, 126.9254)));
+        given(places.categoryExists("SHOP")).willReturn(true);
+        given(submissions.save(any())).willAnswer(invocation -> Optional.of(invocation.getArgument(0)));
         given(submitters.findByUserIds(any())).willReturn(Map.of());
 
-        PlaceSubmissionView saved = service.submit(new SubmitPlaceCommand(1L, "책방", "서울", "SHOP", "설명", null, 37.5628, 126.9254));
+        PlaceSubmissionView saved = service.submit(new SubmitPlaceCommand(1L, SOURCE_ID, "책방", "SHOP", "설명"));
 
+        assertThat(saved.submission().getSourcePlacePublicId()).isEqualTo(SOURCE_ID);
+        assertThat(saved.submission().getAddress()).isEqualTo("서울");
+        assertThat(saved.submission().getLocation()).isEqualTo(LOCATION);
+        assertThat(saved.submission().getImageUrl()).isNull();
         assertThat(saved.submission().getStatus()).isEqualTo(PlaceSubmissionStatus.PENDING);
         assertThat(saved.submission().getSubmittedAt().toInstant()).isEqualTo(NOW);
         assertThat(saved.placePublicId()).isNull();
@@ -76,7 +85,9 @@ class PlaceSubmissionServiceTest {
     @Test
     @DisplayName("범위 밖 좌표는 저장하지 않는다")
     void invalidCoordinates() {
-        SubmitPlaceCommand command = new SubmitPlaceCommand(1L, "책방", null, "SHOP", null, null, 91, 0);
+        SubmitPlaceCommand command = new SubmitPlaceCommand(1L, SOURCE_ID, "책방", "SHOP", null);
+        given(places.findSubmissionSourceForShare(1L, SOURCE_ID))
+                .willReturn(Optional.of(new SubmissionSource(null, 91.0, 0.0)));
 
         assertThatThrownBy(() -> service.submit(command))
                 .isInstanceOf(BusinessException.class)
@@ -131,7 +142,7 @@ class PlaceSubmissionServiceTest {
 
         ArgumentCaptor<Place> place = ArgumentCaptor.forClass(Place.class);
         verify(places).save(place.capture());
-        assertThat(place.getValue().getSourceType()).isEqualTo(PlaceSourceType.CUSTOM);
+        assertThat(place.getValue().getSourceType()).isEqualTo(PlaceSourceType.SYSTEM);
         assertThat(place.getValue().getName()).isEqualTo("책방");
         assertThat(place.getValue().getLocation()).isEqualTo(LOCATION);
         assertThat(approved.submission().getStatus()).isEqualTo(PlaceSubmissionStatus.APPROVED);
@@ -191,7 +202,7 @@ class PlaceSubmissionServiceTest {
     }
 
     private static PlaceSubmission pending(long id) {
-        return PlaceSubmission.submit(3L, "책방", "서울", "SHOP", "설명", null, LOCATION, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))
+        return PlaceSubmission.submit(3L, null, "책방", "서울", "SHOP", "설명", null, LOCATION, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))
                 .toBuilder()
                 .id(id)
                 .build();

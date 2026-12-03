@@ -14,7 +14,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * 커밋된 알림 · 메시지를 기기 푸시로 (#383, common 5.20). FCM 호출이 요청 · 메시지 전달을 늦추지 않게 별도 스레드에서 보냅니다
+ * 커밋된 알림 · 메시지를 기기 푸시로 (#383, common 5.21). FCM 호출이 요청 · 메시지 전달을 늦추지 않게 별도 스레드에서 보냅니다
  * (blueprint 6.3: 커밋 후 이벤트 + 비동기, ImportJobRequestedListener와 같은 방식).
  * <p>
  * 푸시는 유실을 허용합니다. 대기열이 가득 차거나 서버가 내려가면 그 푸시는 보내지 않고, 앱 안 알림 · 메시지는 그대로 남습니다.

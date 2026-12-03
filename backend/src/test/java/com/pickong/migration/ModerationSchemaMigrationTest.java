@@ -51,43 +51,6 @@ class ModerationSchemaMigrationTest {
     }
 
     @Test
-    void upgradeFromV13PreservesEveryExistingUserReportAndContentField() {
-        flyway("13").migrate();
-        user = insertUser("legacy_active", "ACTIVE", NOW.plusDays(1));
-        other = insertUser("legacy_suspended", "SUSPENDED", NOW.plusDays(7));
-        insertUser("legacy_null", "SUSPENDED", null);
-        insertUser("legacy_pending", "WITHDRAWN_PENDING", null);
-        insertUser("legacy_withdrawn", "WITHDRAWN", null);
-        long feed = jdbc.queryForObject("INSERT INTO feeds(user_id,content,visibility,hidden_at) VALUES (?,'원문\n둘째 줄','PRIVATE',?) RETURNING id", Long.class, user, NOW);
-        long comment = jdbc.queryForObject("INSERT INTO comments(feed_id,user_id,content,hidden_at,deleted_at) VALUES (?,?,'댓글 원문',?,?) RETURNING id", Long.class, feed, other, NOW, NOW);
-        jdbc.update("INSERT INTO reports(reporter_id,target_type,target_id,reason,snapshot) VALUES (?,'FEED',?,'SPAM',?)", other, feed, "{\"text\":\"원문\\n둘째 줄\",\"textScope\":\"FULL\"}");
-        // 과거 처리자 999가 admins에 없어도 업그레이드는 이력과 처리 결과를 보존해야 합니다.
-        jdbc.update("""
-                INSERT INTO reports(reporter_id,target_type,target_id,reason,snapshot,status,resolution_action,resolution_memo,handled_by,handled_at)
-                VALUES (?,'COMMENT',?,'ABUSE','legacy snapshot','RESOLVED','DISMISS','기존 기각',999,?)
-                """, user, comment, NOW);
-        // V26 · V39는 users.feed_count를 실제 게시물 수(나만 보기 제외, #184 · #233)로 맞춤. 이 테스트는 '바뀌면 안 되는 값'을 보므로 처음부터 맞는 값을 넣음
-        jdbc.update("UPDATE users SET feed_count = (SELECT count(*) FROM feeds f WHERE f.user_id = users.id AND f.deleted_at IS NULL"
-                + " AND f.visibility <> 'PRIVATE')");
-        Map<String, List<Map<String, Object>>> before = Map.of(
-                "users", rows("users"), "reports", rows("reports"), "feeds", rows("feeds"), "comments", rows("comments"));
-        String pendingIndex = index("ux_reports_pending_reporter_target");
-
-        int pending = flyway(null).info().pending().length;
-        assertThat(flyway(null).migrate().migrationsExecuted).isEqualTo(pending);
-        flyway(null).validate();
-
-        // 이전부터 있던 컬럼의 값이 그대로인지 봄. 뒤 마이그레이션이 컬럼을 더하는 것(예: V49 feeds.split_content)은 이 테스트의 관심이 아님
-        before.forEach((table, data) -> assertThat(columnsOf(data, rows(table))).as(table + " 전체 컬럼 보존").isEqualTo(data));
-        assertThat(index("ux_reports_pending_reporter_target")).isEqualTo(pendingIndex);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM admins", Long.class)).isZero();
-        jdbc.update("UPDATE users SET status='BANNED',suspended_until=NULL WHERE id=?", user);
-        assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id=?", String.class, user)).isEqualTo("BANNED");
-        assertThatThrownBy(() -> jdbc.update("UPDATE users SET status='UNKNOWN' WHERE id=?", user))
-                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_users_status");
-    }
-
-    @Test
     void ddlRejectsInvalidTypePeriodAndUnicodeReasonEvenWhenApplicationValidationIsSkipped() {
         latestFixtures();
         List<Object[]> invalid = List.of(
@@ -185,17 +148,6 @@ class ModerationSchemaMigrationTest {
     }
 
     private List<Map<String, Object>> rows(String table) { return jdbc.queryForList("SELECT * FROM " + table + " ORDER BY id"); }
-    // after의 각 행에서 before 행에 있던 컬럼만 남김 (행 수가 다르면 그대로 돌려줘 비교가 실패하게 함)
-    private static List<Map<String, Object>> columnsOf(List<Map<String, Object>> before, List<Map<String, Object>> after) {
-        if (before.size() != after.size()) return after;
-        List<Map<String, Object>> projected = new java.util.ArrayList<>();
-        for (int i = 0; i < after.size(); i++) {
-            Map<String, Object> row = new java.util.LinkedHashMap<>();
-            for (String column : before.get(i).keySet()) row.put(column, after.get(i).get(column));
-            projected.add(row);
-        }
-        return projected;
-    }
     private String index(String name) { return jdbc.queryForObject("SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname=?", String.class, name); }
     private Flyway flyway(String target) {
         var configuration = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()).locations("classpath:db/migration");

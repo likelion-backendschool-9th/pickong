@@ -21,7 +21,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * 보낼지 정하고 보냅니다 (common 5.20 '보내는 조건').
+ * 보낼지 정하고 보냅니다 (common 5.21 '보내는 조건').
  * <p>
  * 트랜잭션을 두지 않습니다. FCM 호출 동안 DB 연결을 잡고 있지 않으려고 읽기 · 보내기 · 무효 기기 지우기를 각각 따로 합니다.
  * 기기가 없는 회원이 대부분이라 기기부터 찾고, 없으면 설정 · 알림을 읽지 않습니다.

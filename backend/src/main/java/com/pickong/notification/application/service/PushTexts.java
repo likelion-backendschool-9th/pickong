@@ -5,7 +5,7 @@ import com.pickong.notification.application.dto.NotificationResult;
 import com.pickong.notification.application.dto.PushMessage;
 
 /**
- * 푸시 문구 · 이동 경로 (common 5.20). 앱 안 알림 목록의 문구(프론트 notificationText.ts)와 같게 둡니다.
+ * 푸시 문구 · 이동 경로 (common 5.21). 앱 안 알림 목록의 문구(프론트 notificationText.ts)와 같게 둡니다.
  * 문구가 바뀌면 함께 고칩니다.
  */
 final class PushTexts {

@@ -5,8 +5,11 @@ import com.pickong.place.adapter.out.persistence.repository.PlaceSubmissionJpaRe
 import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort;
 import com.pickong.place.domain.model.PlaceSubmission;
 import com.pickong.place.domain.vo.PlaceSubmissionStatus;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
@@ -18,6 +21,7 @@ public class PlaceSubmissionPersistenceAdapter implements PlaceSubmissionPersist
     private static final RowMapper<PlaceSubmission> ROW = (rs, rowNum) -> PlaceSubmission.builder()
             .id(rs.getLong("id"))
             .submitterUserId(rs.getLong("submitter_user_id"))
+            .sourcePlacePublicId(rs.getObject("source_place_public_id", UUID.class))
             .name(rs.getString("name"))
             .address(rs.getString("address"))
             .category(rs.getString("category"))
@@ -33,7 +37,7 @@ public class PlaceSubmissionPersistenceAdapter implements PlaceSubmissionPersist
             .build();
 
     private static final String SELECT = """
-            SELECT id, submitter_user_id, name, address, category, description, image_url,
+            SELECT id, submitter_user_id, source_place_public_id, name, address, category, description, image_url,
                    ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng,
                    status, submitted_at, reviewer_admin_id, reviewed_at, reject_reason, place_id
               FROM place_submissions
@@ -48,26 +52,45 @@ public class PlaceSubmissionPersistenceAdapter implements PlaceSubmissionPersist
     }
 
     @Override
-    public PlaceSubmission save(PlaceSubmission submission) {
+    public Optional<PlaceSubmission> save(PlaceSubmission submission) {
         if (submission.getId() != null) {
             throw new IllegalArgumentException("새 제보만 저장합니다. 심사 결과는 updateIfPending을 사용합니다.");
         }
         if (submission.getStatus() != PlaceSubmissionStatus.PENDING) {
             throw new IllegalArgumentException("접수 저장은 대기 상태만 가능합니다.");
         }
-        Long id = jdbc.queryForObject("""
+        return jdbc.query("""
                 INSERT INTO place_submissions (
-                    submitter_user_id, name, address, category, description, image_url, location, status, submitted_at
+                    submitter_user_id, source_place_public_id, name, address, category, description, image_url,
+                    location, status, submitted_at
                 ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 'PENDING', ?
+                    ?, ?, ?, ?, ?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 'PENDING', ?
                 )
+                ON CONFLICT (source_place_public_id)
+                    WHERE source_place_public_id IS NOT NULL AND status IN ('PENDING', 'APPROVED')
+                DO NOTHING
                 RETURNING id
-                """, Long.class,
-                submission.getSubmitterUserId(), submission.getName(), submission.getAddress(), submission.getCategory(),
-                submission.getDescription(), submission.getImageUrl(),
-                submission.getLocation().longitude(), submission.getLocation().latitude(),
-                submission.getSubmittedAt());
-        return submission.toBuilder().id(id).build();
+                """, (rs, rowNum) -> submission.toBuilder().id(rs.getLong("id")).build(),
+                submission.getSubmitterUserId(), submission.getSourcePlacePublicId(), submission.getName(),
+                submission.getAddress(), submission.getCategory(), submission.getDescription(), submission.getImageUrl(),
+                submission.getLocation().longitude(), submission.getLocation().latitude(), submission.getSubmittedAt())
+                .stream().findFirst();
+    }
+
+    @Override
+    public Set<UUID> findEligibleSourceIds(long ownerId, Collection<UUID> publicIds) {
+        return Set.copyOf(jdbc.query("""
+                SELECT p.public_id FROM places p
+                 WHERE p.owner_id = ? AND p.public_id = ANY (?) AND p.deleted_at IS NULL
+                   AND p.source_type = 'CUSTOM' AND p.visibility = 'PRIVATE'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM place_submissions s
+                        WHERE s.source_place_public_id = p.public_id AND s.status IN ('PENDING', 'APPROVED')
+                   )
+                """, statement -> {
+                    statement.setLong(1, ownerId);
+                    statement.setArray(2, statement.getConnection().createArrayOf("uuid", publicIds.toArray(UUID[]::new)));
+                }, (rs, rowNum) -> rs.getObject("public_id", UUID.class)));
     }
 
     @Override

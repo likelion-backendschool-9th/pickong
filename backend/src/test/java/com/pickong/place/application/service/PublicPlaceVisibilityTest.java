@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -71,7 +72,7 @@ class PublicPlaceVisibilityTest {
     }
 
     private static SubmitPlaceCommand command(String name) {
-        return new SubmitPlaceCommand(3L, name, "서울", "SHOP", "설명", null, 37.5628, 126.9254);
+        return new SubmitPlaceCommand(3L, UUID.randomUUID(), name, "SHOP", "설명");
     }
 
     private static final class MemoryPlaces implements PlacePersistencePort {
@@ -113,7 +114,12 @@ class PublicPlaceVisibilityTest {
 
         @Override
         public boolean categoryExists(String code) {
-            throw new UnsupportedOperationException("이 테스트는 내 장소 만들기를 쓰지 않음");
+            return "SHOP".equals(code);
+        }
+
+        @Override
+        public Optional<SubmissionSource> findSubmissionSourceForShare(long ownerId, UUID publicId) {
+            return Optional.of(new SubmissionSource("서울", 37.5628, 126.9254));
         }
 
         @Override
@@ -127,10 +133,15 @@ class PublicPlaceVisibilityTest {
         private long nextId = 1;
 
         @Override
-        public PlaceSubmission save(PlaceSubmission submission) {
+        public Optional<PlaceSubmission> save(PlaceSubmission submission) {
             PlaceSubmission saved = submission.toBuilder().id(nextId++).build();
             rows.put(saved.getId(), saved);
-            return saved;
+            return Optional.of(saved);
+        }
+
+        @Override
+        public Set<UUID> findEligibleSourceIds(long ownerId, Collection<UUID> publicIds) {
+            throw new UnsupportedOperationException("이 테스트는 저장 목록을 조회하지 않음");
         }
 
         @Override

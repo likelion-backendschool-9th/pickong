@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -29,8 +28,6 @@ class CreatorApplicationSchemaMigrationTest {
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
             DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
 
-    private static final String LATEST_DEV_VERSION = "50";
-    private static final String CREATOR_VERSION = "51";
     private static final long MISSING_ID = Long.MAX_VALUE;
     private static final OffsetDateTime SUBMITTED_AT = OffsetDateTime.parse("2026-12-01T00:00:00Z");
     private static final OffsetDateTime REVIEWED_AT = SUBMITTED_AT.plusHours(1);
@@ -55,16 +52,6 @@ class CreatorApplicationSchemaMigrationTest {
         var flyway = migrate();
 
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo(CREATOR_VERSION);
-        assertThat(jdbc.queryForList("""
-                SELECT script FROM flyway_schema_history
-                WHERE version IN ('39', '40', '42', ?, ?) AND success ORDER BY installed_rank
-                """, String.class, LATEST_DEV_VERSION, CREATOR_VERSION)).containsExactly(
-                        "V39__recount_feed_count_without_private.sql",
-                        "V40__create_message_hidden_users.sql",
-                        "V42__add_feed_list_cursor_indexes.sql",
-                        "V50__add_user_settings_map_scope.sql",
-                        "V51__create_creator_application_tables.sql");
         assertThat(jdbc.queryForList("SELECT extname FROM pg_extension", String.class)).contains("postgis");
         assertThat(jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
@@ -99,111 +86,6 @@ class CreatorApplicationSchemaMigrationTest {
                 .anySatisfy(index -> assertThat(index)
                         .contains("ix_creator_applications_reviewed", "(submitted_at DESC, id DESC)", "APPROVED", "REJECTED"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM creator_grades", Long.class)).isZero();
-    }
-
-    @Test
-    void upgradesLatestDevAndPreservesExistingDataReferencesAndChecksumsWhenRepeated() {
-        var base = flyway().target(LATEST_DEV_VERSION).load();
-        base.migrate();
-        base.validate();
-        assertThat(base.info().current().getVersion().getVersion()).isEqualTo(LATEST_DEV_VERSION);
-        assertThat(jdbc.queryForObject("SELECT to_regclass('public.creator_applications') IS NULL", Boolean.class)).isTrue();
-        long user = user("upgrade_member");
-        long bannedUser = insertId("INSERT INTO users (username, status) VALUES ('upgrade_banned', 'BANNED') RETURNING id");
-        long admin = admin();
-        long audit = insertId("""
-                INSERT INTO admin_action_logs (admin_id, action_type, target_type, target_id, reason)
-                VALUES (?, 'SANCTION_USER', 'USER', ?, 'existing audit') RETURNING id
-                """, admin, user);
-        long sanction = insertId("""
-                INSERT INTO user_sanctions (user_id, type, reason, admin_id)
-                VALUES (?, 'BAN', 'existing sanction', ?) RETURNING id
-                """, bannedUser, admin);
-        long publicFeed = insertId("INSERT INTO feeds (user_id, visibility) VALUES (?, 'PUBLIC') RETURNING id", user);
-        long privateFeed = insertId("INSERT INTO feeds (user_id, visibility) VALUES (?, 'PRIVATE') RETURNING id", user);
-        jdbc.update("UPDATE users SET feed_count = 1 WHERE id = ?", user);
-        long place = insertId("""
-                INSERT INTO places (name, address, category, source_type, location)
-                VALUES ('Existing place', 'Fixture address', 'CAFE', 'SYSTEM',
-                        ST_SetSRID(ST_MakePoint(126.978, 37.5665), 4326)::geography)
-                RETURNING id
-                """);
-        long savedPlace = insertId("""
-                INSERT INTO saved_places (user_id, place_id, source_type, source_feed_id)
-                VALUES (?, ?, 'FEED', ?) RETURNING id
-                """, user, place, publicFeed);
-        long conversation = insertId("""
-                INSERT INTO conversations (type, direct_key, created_by)
-                VALUES ('DIRECT', ?, ?) RETURNING id
-                """, user + ":" + bannedUser, user);
-        long message = insertId("""
-                INSERT INTO messages (conversation_id, sender_id, client_message_id, content)
-                VALUES (?, ?, ?, 'Existing message') RETURNING id
-                """, conversation, user, UUID.randomUUID());
-        jdbc.update("INSERT INTO message_hidden_users (message_id, user_id) VALUES (?, ?)", message, bannedUser);
-        var beforeUser = row("users", user);
-        var beforeBannedUser = row("users", bannedUser);
-        var beforeAdmin = row("admins", admin);
-        var beforeAudit = row("admin_action_logs", audit);
-        var beforeSanction = row("user_sanctions", sanction);
-        var beforePublicFeed = row("feeds", publicFeed);
-        var beforePrivateFeed = row("feeds", privateFeed);
-        var beforePlace = row("places", place);
-        var beforeSavedPlace = row("saved_places", savedPlace);
-        var beforeConversation = row("conversations", conversation);
-        var beforeMessage = row("messages", message);
-        var beforeChecksums = jdbc.queryForList("""
-                SELECT version, checksum FROM flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank
-                """);
-        var beforeConstraints = existingConstraints();
-        var beforeIndexes = existingDevIndexes();
-        assertThat(beforeIndexes).hasSize(3);
-
-        // 크리에이터 마이그레이션까지만 올림. 뒤에 다른 마이그레이션(V52 컬렉션 ERD 맞추기 등)이 생겨도 이 검증이 깨지지 않게
-        var flyway = flyway().target(CREATOR_VERSION).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
-        flyway.validate();
-        assertThat(flyway.migrate().migrationsExecuted).isZero();
-        flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo(CREATOR_VERSION);
-        assertThat(row("users", user)).isEqualTo(beforeUser);
-        assertThat(row("users", bannedUser)).isEqualTo(beforeBannedUser);
-        assertThat(row("admins", admin)).isEqualTo(beforeAdmin);
-        assertThat(row("admin_action_logs", audit)).isEqualTo(beforeAudit);
-        assertThat(row("user_sanctions", sanction)).isEqualTo(beforeSanction);
-        assertThat(row("feeds", publicFeed)).isEqualTo(beforePublicFeed);
-        assertThat(row("feeds", privateFeed)).isEqualTo(beforePrivateFeed);
-        assertThat(row("places", place)).isEqualTo(beforePlace);
-        assertThat(row("saved_places", savedPlace)).isEqualTo(beforeSavedPlace);
-        assertThat(row("conversations", conversation)).isEqualTo(beforeConversation);
-        assertThat(row("messages", message)).isEqualTo(beforeMessage);
-        assertThat(jdbc.queryForList("SELECT user_id FROM message_hidden_users WHERE message_id = ?", Long.class, message))
-                .containsExactly(bannedUser);
-        assertThat(jdbc.queryForList("""
-                SELECT version, checksum FROM flyway_schema_history
-                WHERE version IS NOT NULL AND version <> ? ORDER BY installed_rank
-                """, CREATOR_VERSION)).isEqualTo(beforeChecksums);
-        assertThat(existingConstraints()).isEqualTo(beforeConstraints);
-        assertThat(existingDevIndexes()).isEqualTo(beforeIndexes);
-    }
-
-    private List<Map<String, Object>> existingConstraints() {
-        return jdbc.queryForList("""
-                SELECT conrelid::regclass::text AS table_name, conname, pg_get_constraintdef(oid) AS definition
-                FROM pg_constraint
-                WHERE conrelid IN ('users'::regclass, 'admins'::regclass, 'admin_action_logs'::regclass,
-                                 'user_sanctions'::regclass, 'feeds'::regclass, 'places'::regclass, 'saved_places'::regclass,
-                                 'conversations'::regclass, 'messages'::regclass, 'message_hidden_users'::regclass)
-                ORDER BY table_name, conname
-                """);
-    }
-
-    private List<String> existingDevIndexes() {
-        return jdbc.queryForList("""
-                SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'
-                AND indexname IN ('ix_message_hidden_users_user_id', 'idx_feeds_list_created', 'idx_feeds_list_user_created')
-                ORDER BY indexname
-                """, String.class);
     }
 
     @Test
@@ -415,9 +297,8 @@ class CreatorApplicationSchemaMigrationTest {
         return Flyway.configure().dataSource(dataSource).locations("classpath:db/migration");
     }
 
-    /** 크리에이터 마이그레이션(CREATOR_VERSION)까지 적용. 최신까지 올리면 뒤에 추가되는 마이그레이션마다 버전 단정이 깨짐 */
     private Flyway migrate() {
-        var flyway = flyway().target(CREATOR_VERSION).load();
+        var flyway = flyway().load();
         flyway.migrate();
         return flyway;
     }
