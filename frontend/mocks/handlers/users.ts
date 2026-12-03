@@ -17,6 +17,28 @@ import { isUsernameTaken, USERNAME_PATTERN } from "./auth.ts";
 
 const userOr404 = (username: string) => findUserByName(username) ?? notFound("사용자");
 
+/**
+ * 팔로워 · 팔로잉 목록 (#358). 백엔드 FollowListQueryService와 같은 규칙입니다.
+ * - 상대만 나를 차단했으면 404 USER_NOT_FOUND, 내가 차단했으면 빈 목록
+ * - 나와 차단 사이인 회원은 목록에서 빼고, 최근 팔로우순(나중에 넣은 것이 먼저)
+ */
+function followList(username: string, kind: "followers" | "following") {
+  const user = findUserByName(username);
+  if (!user || (user.id !== ME_ID && isBlocking(user.id, ME_ID) && !isBlocking(ME_ID, user.id))) {
+    throw new HttpError(404, "USER_NOT_FOUND", "사용자를 찾을 수 없어요.");
+  }
+  if (user.id !== ME_ID && isBlocking(ME_ID, user.id)) return [];
+  const ids =
+    kind === "followers"
+      ? db.follows.filter(([, b]) => b === user.id).map(([a]) => a)
+      : db.follows.filter(([a]) => a === user.id).map(([, b]) => b);
+  return ids
+    .reverse()
+    .filter((id) => !isBlocking(ME_ID, id) && !isBlocking(id, ME_ID))
+    .flatMap((id) => db.users.find((u) => u.id === id) ?? [])
+    .map(userDto);
+}
+
 const ALL_CATEGORIES = ["CAFE", "RESTAURANT", "PHOTO_SPOT", "SHOP", "EXHIBITION", "STREET", "PARK", "ATTRACTION", "STATION", "ETC"];
 const DEFAULT_MAP_CATEGORIES = ["CAFE", "RESTAURANT", "SHOP", "PARK", "PHOTO_SPOT", "EXHIBITION", "STREET"];
 
@@ -180,13 +202,14 @@ export const userRoutes: Route[] = [
   },
   {
     /**
-     * 방문 지도: 이 사용자의 게시물에 연결된 장소. 내가 볼 수 있는 게시물만 포함합니다.
-     * 저장 장소(내 지도)와는 별개이며, postIds는 최신 게시물부터입니다.
+     * 방문 지도: 이 사용자의 게시물에 연결된 장소. 내가 볼 수 있는 게시물만 포함합니다(백엔드 #360과 같음).
+     * 저장 장소(내 지도)와는 별개이며, 장소는 최근 게시물 순, postIds는 최신 게시물부터입니다. 차단 사이면 빈 목록입니다.
      */
     method: "GET",
     path: "/api/v1/users/:username/places",
     handler: ({ params }) => {
       const user = userOr404(params.username);
+      if (isBlocking(ME_ID, user.id) || isBlocking(user.id, ME_ID)) return [];
       const byPlace = new Map<string, string[]>();
       const posts = db.posts
         .filter((p) => p.authorId === user.id && canView(p.authorId, p.visibility))
@@ -209,22 +232,12 @@ export const userRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/users/:username/followers",
-    handler: ({ params }) => {
-      const user = userOr404(params.username);
-      return db.follows
-        .filter(([, b]) => b === user.id)
-        .map(([a]) => userDto(db.users.find((u) => u.id === a)!));
-    },
+    handler: ({ params }) => followList(params.username, "followers"),
   },
   {
     method: "GET",
     path: "/api/v1/users/:username/following",
-    handler: ({ params }) => {
-      const user = userOr404(params.username);
-      return db.follows
-        .filter(([a]) => a === user.id)
-        .map(([, b]) => userDto(db.users.find((u) => u.id === b)!));
-    },
+    handler: ({ params }) => followList(params.username, "following"),
   },
   {
     method: "POST",

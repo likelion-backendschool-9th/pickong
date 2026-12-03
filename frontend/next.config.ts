@@ -51,7 +51,7 @@ const BACKEND_PATHS = [
   "/api/v1/admin/places",
   "/api/v1/admin/media/presigned",
   "/api/v1/admin/media/:mediaId/confirm",
-  // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 탭은 아래 피드 경로, 방문 탭(/users/:username/places)은 아직 mock입니다.
+  // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 · 방문 탭은 아래 피드 경로입니다.
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
   // 컬렉션: 내 목록 · 만들기, 상세 · 수정 · 삭제, 장소 담기 · 순서 바꾸기 (#283 · #286 · #287 · #289, #146).
@@ -60,8 +60,10 @@ const BACKEND_PATHS = [
   "/api/v1/collections/:id",
   "/api/v1/collections/:id/items",
   "/api/v1/collections/:id/items/reorder",
-  // 팔로우 · 취소 (#234). 팔로워 · 팔로잉 목록은 백엔드에 아직 없어 mock
+  // 팔로우 · 취소 (#234), 팔로워 · 팔로잉 목록 (#358)
   "/api/v1/users/:username/follow",
+  "/api/v1/users/:username/followers",
+  "/api/v1/users/:username/following",
   // 차단 · 해제, 내 차단 목록 (#179). 채팅방의 차단 해제도 같은 경로 (#256)
   "/api/v1/users/:username/block",
   "/api/v1/me/blocks",
@@ -77,6 +79,8 @@ const BACKEND_PATHS = [
   "/api/v1/feeds/:id/comments",
   "/api/v1/feeds/:id/comments/:path*",
   "/api/v1/users/:username/feeds",
+  // 프로필 방문 지도: 게시물에 올린 장소 (#360)
+  "/api/v1/users/:username/places",
   "/api/v1/media/:path*",
   // 1:1 DM (목록 · 열기 · 내역 · 읽음). 보내기 · 실시간은 rewrites를 거치지 않는 WebSocket(NEXT_PUBLIC_WS_URL)입니다.
   "/api/v1/conversations",
@@ -84,6 +88,9 @@ const BACKEND_PATHS = [
   // 앱 안 알림: 목록 · 안 읽은 수 · 읽음 (#319). 새 알림 소식은 대화와 같은 WebSocket
   "/api/v1/notifications",
   "/api/v1/notifications/:path*",
+  // AI 링크 가져오기 (#333): 시작 · 상태 · 그만두기. 고른 장소 저장은 위의 /saved-places
+  "/api/v1/place-imports",
+  "/api/v1/place-imports/:path*",
   // 회원 신고 접수(게시물 · 댓글). 관리자 신고 처리는 위 /admin/reports
   "/api/v1/reports",
   // 장소 제보 화면은 관리자 로그인이 없어 mock에 둡니다. 백엔드로 보내면 목록이 비거나 로그인으로 이동합니다.

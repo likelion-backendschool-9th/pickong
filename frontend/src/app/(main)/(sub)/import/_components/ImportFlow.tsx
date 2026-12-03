@@ -7,6 +7,7 @@ import { importApi } from "../_api/importApi";
 import type { ImportCandidate, ImportJob } from "../_api/mapper";
 import { useImportPolling, useStartImport } from "../_api/queries";
 import { applyFix, excludeCandidate, initialSelection, saveTargets } from "../_lib/candidateSelection";
+import { afterFailure, afterPollingError, saveSource } from "../_lib/importJob";
 import { CollectionStep } from "./CollectionStep";
 import { DoneStep } from "./DoneStep";
 import { FixLocationStep } from "./FixLocationStep";
@@ -41,11 +42,19 @@ export function ImportFlow() {
         setCandidates(j.candidates);
         setSelected(initialSelection(j.candidates));
         setStep({ name: "review" });
+      } else if (j.status === "FAILED") {
+        const { mode, message } = afterFailure(j);
+        setStep({ name: "input", mode, failed: message });
       } else {
-        setStep({ name: "input", mode: "text", failed: j.failureReason ?? "콘텐츠를 열 수 없어요." });
+        // 다른 탭 등에서 그만둔 작업
+        setStep({ name: "input", mode: "url" });
       }
     },
-    onError: () => setStep({ name: "input", mode: "url", failed: undefined }),
+    onError: () => {
+      // 30일 정리로 지워진 작업(404)이나 연결 문제: 말없이 돌아가지 않고 안내합니다.
+      const { mode, message } = afterPollingError(job);
+      setStep({ name: "input", mode, failed: message });
+    },
   });
 
   const begin = (input: { url: string } | { text: string }) =>
@@ -56,8 +65,6 @@ export function ImportFlow() {
         setStep({ name: "progress" });
       },
     });
-
-  const sourceLabel = job?.source.type === "TEXT" ? "직접 입력한 텍스트에서 가져옴" : "블로그 링크에서 가져옴";
 
   switch (step.name) {
     case "input":
@@ -123,7 +130,7 @@ export function ImportFlow() {
           onBack={() => setStep({ name: "review" })}
           onSave={(collectionIds) =>
             save.mutate(
-              { placeIds: targets.placeIds, collectionIds, source: { type: "LINK_IMPORT", refId: jobId, label: sourceLabel } },
+              { placeIds: targets.placeIds, collectionIds, source: saveSource(job) },
               { onSuccess: (result) => setStep({ name: "done", result, collectionIds }) },
             )
           }

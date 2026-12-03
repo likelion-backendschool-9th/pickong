@@ -39,6 +39,14 @@ public interface FeedUseCase {
      */
     List<FeedPlaceGroup> getFeedPlacesInBounds(long userId, BoundingBox box, String category);
 
+    /**
+     * 프로필 방문 지도 (#360): 이 사용자의 게시물 중 보는 사람이 볼 수 있는 것에 올라간 장소를 장소별로 묶어 최근 게시물 순으로.
+     * 공개 범위는 프로필 게시물 탭(getUserFeeds)과 같고, 차단 사이면 빈 목록입니다.
+     *
+     * @throws com.pickong.common.error.BusinessException 404 USER_NOT_FOUND — 없는 아이디
+     */
+    List<FeedPlaceGroup> getUserFeedPlaces(String username, long viewerUserId);
+
     // 특정 사용자의 피드 목록 (본인이면 전체 visibility, 아니면 PUBLIC만)
     FeedPage getUserFeeds(String username, Long viewerUserId, FeedCursor cursor, int limit);
 }
