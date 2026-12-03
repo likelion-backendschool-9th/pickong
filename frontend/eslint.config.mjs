@@ -15,6 +15,11 @@ const stompOnlyInRealtime = {
   name: "@stomp/stompjs",
   message: "STOMP 클라이언트는 shared/realtime 안에서만 씁니다. 대화는 @/entities/conversation의 훅을 쓰세요.",
 };
+/** Firebase SDK는 shared/push 안에서만 (지도 SDK · STOMP와 같은 경계, frontend_blueprint 8.11) */
+const firebaseOnlyInPush = {
+  group: ["firebase", "firebase/*"],
+  message: "Firebase SDK는 shared/push 안에서만 씁니다. 푸시 등록은 @/features/push-device를 쓰세요.",
+};
 const sharedUiBarrel = {
   name: "@/shared/ui",
   message: "shared/ui는 파일 경로로 import하세요. 예: @/shared/ui/Button",
@@ -27,7 +32,7 @@ const eslintConfig = defineConfig([
   {
     files: ["src/**/*.{ts,tsx}"],
     rules: {
-      "no-restricted-imports": ["error", { paths: [sharedUiBarrel, stompOnlyInRealtime], patterns: [sliceInternals] }],
+      "no-restricted-imports": ["error", { paths: [sharedUiBarrel, stompOnlyInRealtime], patterns: [sliceInternals, firebaseOnlyInPush] }],
     },
   },
   {
@@ -37,7 +42,7 @@ const eslintConfig = defineConfig([
         "error",
         {
           paths: [stompOnlyInRealtime],
-          patterns: [layer(["@/entities*", "@/features*", "@/widgets*", "@/app*"], "shared는 상위 계층을 import할 수 없어요.")],
+          patterns: [layer(["@/entities*", "@/features*", "@/widgets*", "@/app*"], "shared는 상위 계층을 import할 수 없어요."), firebaseOnlyInPush],
         },
       ],
     },
@@ -47,7 +52,16 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { patterns: [layer(["@/entities*", "@/features*", "@/widgets*", "@/app*"], "shared는 상위 계층을 import할 수 없어요.")] },
+        { patterns: [layer(["@/entities*", "@/features*", "@/widgets*", "@/app*"], "shared는 상위 계층을 import할 수 없어요."), firebaseOnlyInPush] },
+      ],
+    },
+  },
+  {
+    files: ["src/shared/push/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { paths: [stompOnlyInRealtime], patterns: [layer(["@/entities*", "@/features*", "@/widgets*", "@/app*"], "shared는 상위 계층을 import할 수 없어요.")] },
       ],
     },
   },
@@ -58,7 +72,7 @@ const eslintConfig = defineConfig([
         "error",
         {
           paths: [sharedUiBarrel, stompOnlyInRealtime],
-          patterns: [sliceInternals, layer(["@/features*", "@/widgets*", "@/app*"], "entities는 features·widgets·app을 import할 수 없어요.")],
+          patterns: [sliceInternals, firebaseOnlyInPush, layer(["@/features*", "@/widgets*", "@/app*"], "entities는 features·widgets·app을 import할 수 없어요.")],
         },
       ],
     },
@@ -70,7 +84,7 @@ const eslintConfig = defineConfig([
         "error",
         {
           paths: [sharedUiBarrel, stompOnlyInRealtime],
-          patterns: [sliceInternals, layer(["@/features*", "@/widgets*", "@/app*"], "feature끼리 import하지 말고 위 계층(widgets·app)에서 조합하세요.")],
+          patterns: [sliceInternals, firebaseOnlyInPush, layer(["@/features*", "@/widgets*", "@/app*"], "feature끼리 import하지 말고 위 계층(widgets·app)에서 조합하세요.")],
         },
       ],
     },
@@ -80,7 +94,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { paths: [sharedUiBarrel, stompOnlyInRealtime], patterns: [sliceInternals, layer(["@/widgets*", "@/app*"], "widgets는 다른 widget·app을 import할 수 없어요.")] },
+        { paths: [sharedUiBarrel, stompOnlyInRealtime], patterns: [sliceInternals, firebaseOnlyInPush, layer(["@/widgets*", "@/app*"], "widgets는 다른 widget·app을 import할 수 없어요.")] },
       ],
     },
   },

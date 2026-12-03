@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { unregisterThisDevice } from "@/features/push-device";
 import { authApi } from "@/shared/auth/authApi";
 import { routes } from "@/shared/config/routes";
 
@@ -27,7 +28,7 @@ const sections: { title: string; rows: Row[] }[] = [
     title: "알림",
     rows: [
       { label: "푸시 알림 설정", desc: "소셜 · 일정 · 혜택 알림", href: routes.notificationSettings() },
-      { label: "디바이스 관리", desc: "로그인한 기기 · 기기별 푸시", href: routes.devices() },
+      { label: "디바이스 관리", desc: "푸시를 받는 기기 · 기기별 켜고 끄기", href: routes.devices() },
     ],
   },
   {
@@ -58,7 +59,11 @@ export function SettingsMenu({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const qc = useQueryClient();
   const logout = useMutation({
-    mutationFn: authApi.logout,
+    // 이 브라우저로 더는 푸시가 오지 않게 먼저 등록을 해제합니다(실패해도 로그아웃은 계속, #383)
+    mutationFn: async () => {
+      await unregisterThisDevice();
+      await authApi.logout();
+    },
     onSuccess: () => {
       onNavigate?.();
       router.replace(routes.start());
