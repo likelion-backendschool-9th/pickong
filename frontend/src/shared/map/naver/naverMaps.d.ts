@@ -87,6 +87,8 @@ declare global {
       strokeColor?: string;
       strokeOpacity?: number;
       strokeStyle?: string;
+      strokeLineCap?: "butt" | "round" | "square";
+      strokeLineJoin?: "miter" | "round" | "bevel";
       zIndex?: number;
     }
 

@@ -218,6 +218,7 @@ function RouteMap({ items, path }: { items: PlanItem[]; path: LatLng[] | null })
         tone: it.fixedTime ? ("fixed" as const) : ("primary" as const),
       }))}
       path={path && path.length >= 2 ? path : points}
+      pathStyle="solid"
       // 장소가 1곳이면 넓이가 0인 범위라 최대로 확대되므로 그 곳으로만 옮깁니다.
       focus={{ key: placesKey, position: points[0], bounds: points.length > 1 ? bounds : undefined }}
       showZoom={false}

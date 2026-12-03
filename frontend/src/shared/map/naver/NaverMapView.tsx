@@ -28,6 +28,8 @@ export interface NaverMapViewProps {
   zoom?: number;
   /** 마커 순서대로 잇는 경로 */
   path?: LatLng[];
+  /** 경로선 모양: 순서를 이은 예시 선은 점선(기본), 실제 길은 반투명 실선 */
+  pathStyle?: "dashed" | "solid";
   showZoom?: boolean;
   /** 지도 이동 시 중심 좌표 알림 (좌표 직접 지정용) */
   onCenterChange?: (center: LatLng) => void;
@@ -61,6 +63,7 @@ export function NaverMapView({
   metersPerPixel: initialMpp,
   zoom: initialZoom,
   path,
+  pathStyle = "dashed",
   showZoom = true,
   onCenterChange,
   onBoundsChange,
@@ -81,6 +84,8 @@ export function NaverMapView({
   const iconSpriteRef = useRef<HTMLDivElement>(null);
   const userLocationMarkerRef = useRef<naver.maps.Marker | null>(null);
   const polylineRef = useRef<naver.maps.Polyline | null>(null);
+  /** 지금 경로선을 어느 지도에 어떤 모양으로 만들었는지. 같으면 경로만 바꿉니다 */
+  const polylineOwnerRef = useRef<{ map: naver.maps.Map; style: string } | null>(null);
   const focusedKeyRef = useRef<string | null>(null);
   const suppressMoveRef = useRef(false);
 
@@ -234,6 +239,7 @@ export function NaverMapView({
       userLocationMarkerRef.current = null;
       polylineRef.current?.setMap(null);
       polylineRef.current = null;
+      polylineOwnerRef.current = null;
       mapRef.current?.destroy();
       mapRef.current = null;
     };
@@ -354,33 +360,35 @@ export function NaverMapView({
     if (!path || path.length < 2) {
       polylineRef.current?.setMap(null);
       polylineRef.current = null;
+      polylineOwnerRef.current = null;
       return;
     }
+
+    const naverPath = path.map(toNaverLatLng);
+
+    // 선은 언제나 하나만 둡니다. 같은 지도 · 같은 모양으로 만든 선이면 경로만 바꿉니다.
+    // 붙어 있는 선에 setMap(map)을 다시 부르면 GL 지도에서 SDK 내부 오류("reading 'add'")가 나서 부르지 않습니다.
+    const owner = polylineOwnerRef.current;
+    if (polylineRef.current && owner && owner.map === map && owner.style === pathStyle) {
+      polylineRef.current.setPath(naverPath);
+      return;
+    }
+    polylineRef.current?.setMap(null);
 
     const strokeColor =
       getComputedStyle(document.documentElement).getPropertyValue("--color-primary-deep").trim() || "#517c26";
-    const naverPath = path.map(toNaverLatLng);
-
-    // 이미 이 지도에 붙어 있으면 경로만 바꿉니다. 붙어 있는 선에 setMap(map)을 다시 부르면
-    // GL 지도에서 SDK 내부 오류("reading 'add'")가 나므로, 다른 지도(다시 만든 지도)면 떼고 새로 만듭니다.
-    const current = polylineRef.current;
-    if (current && current.getMap() === map) {
-      current.setPath(naverPath);
-      return;
-    }
-    current?.setMap(null);
-
     polylineRef.current = new naver.maps.Polyline({
       map,
       path: naverPath,
-      strokeWeight: 3,
       strokeColor,
-      strokeOpacity: 0.9,
-      strokeStyle: "shortdash",
       zIndex: 0,
+      ...(pathStyle === "solid"
+        ? { strokeWeight: 6, strokeOpacity: 0.45, strokeStyle: "solid", strokeLineCap: "round", strokeLineJoin: "round" }
+        : { strokeWeight: 3, strokeOpacity: 0.9, strokeStyle: "shortdash" }),
     });
+    polylineOwnerRef.current = { map, style: pathStyle };
     // 지도를 다시 만들면(mapVersion) 새 지도에 다시 그립니다.
-  }, [path, status, mapVersion]);
+  }, [path, pathStyle, status, mapVersion]);
 
   // place 마커가 쓰는 아이콘 종류만 한 번씩 그려 둡니다.
   const markerIcons = useMemo(() => {
