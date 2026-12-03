@@ -3,6 +3,7 @@ package com.pickong.feed.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
@@ -96,6 +97,29 @@ class FeedEvidenceQueryServiceTest {
 
         assertThatThrownBy(() -> service.evidenceOf(1L)).isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(CommonErrorCode.INVALID_INPUT);
+    }
+
+    @Test
+    @DisplayName("여러 게시물을 한 번에: 없는 id와 삭제된 게시물은 빠지고, 숨김 게시물은 그대로. 빈 목록은 조회하지 않음")
+    void batch() {
+        Feed live = Feed.builder().id(1L).userId(3L).content("본문")
+                .photos(List.of(photo(0, 101L, "라떼"))).notes(List.of()).build();
+        Feed hidden = Feed.builder().id(2L).userId(3L).content("숨김").hiddenAt(OffsetDateTime.now()).build();
+        Feed deleted = Feed.builder().id(3L).userId(3L).content("지움").deletedAt(OffsetDateTime.now()).build();
+        given(feedRepository.findAllByIds(List.of(1L, 2L, 3L, 9L))).willReturn(List.of(live, hidden, deleted));
+
+        var found = service.evidenceOf(List.of(1L, 2L, 3L, 9L));
+
+        assertThat(found).containsOnlyKeys(1L, 2L);
+        assertThat(found.get(1L).fullText()).isEqualTo("본문\n\n[사진 1] 라떼");
+        assertThat(found.get(2L).fullText()).isEqualTo("숨김");
+    }
+
+    @Test
+    @DisplayName("여러 게시물 조회에 빈 목록을 주면 DB를 읽지 않고 빈 맵")
+    void batchEmpty() {
+        assertThat(service.evidenceOf(List.<Long>of())).isEmpty();
+        verifyNoInteractions(feedRepository);
     }
 
     private static Feed feed(String content, List<FeedPhoto> photos, List<FeedNote> notes) {
