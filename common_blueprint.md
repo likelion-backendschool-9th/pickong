@@ -338,6 +338,7 @@ Spring은 장소 쓰기 본문에서 `imageUrl`을 거부합니다. Mock은 구�
 | 404 | `MEDIA_NOT_FOUND` | 미디어가 없거나 타 관리자 소유 |
 | 400 | `MEDIA_NOT_UPLOADED` | 객체 없이 확인을 요청하거나 확인 전 미디어를 연결함 |
 | 400 | `MEDIA_FILE_MISMATCH` | 확인 시 저장된 객체가 발급 조건 또는 이미지 구조와 불일치. Mock PUT의 크기 불일치에서도 반환 |
+| 400 | `MEDIA_IMAGE_TOO_LARGE` | 게시물 사진 확인 시 긴 변이 4096px를 넘음 (#182, 픽셀 폭탄 방지). FAILED로 바뀌고 파일은 지워짐. 프론트는 긴 변을 1440px로 줄여 올려 정상 사용에서는 나오지 않음 |
 | 409 | `MEDIA_UPLOAD_FAILED` | `FAILED` 상태의 미디어를 다시 확인하거나 연결함 |
 | 409 | `PLACE_IMAGE_ALREADY_LINKED` | 이미 다른 장소가 사진을 점유함 |
 | 404 · 409 | `PLACE_NOT_FOUND` · `PLACE_NOT_MANAGEABLE` | 각각 조회 범위 밖의 장소, 관리할 수 없는 비-SYSTEM 장소 |

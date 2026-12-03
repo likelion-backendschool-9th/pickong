@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.pickong.media.adapter.out.external.storage.StorageProperties.Store;
+import com.pickong.media.application.port.out.ObjectStoragePort;
 import com.pickong.media.application.port.out.ObjectStoragePort.DownloadUrl;
 import com.pickong.media.application.port.out.ObjectStoragePort.UploadUrl;
 import com.pickong.media.domain.vo.MediaPurpose;
@@ -102,7 +103,7 @@ class S3StorageAdapterTest {
         var bounded = new S3StorageAdapter(storage, config.storagePresigner(properties), properties);
         assertThat(bounded.readRange(MediaPurpose.ADMIN_PLACE_IMAGE, "admin-places/fixture.png", "\"etag\"", 10, 4)).hasValueSatisfying(
                 actual -> assertThat(actual).containsExactly(bytes));
-        assertThatThrownBy(() -> bounded.readRange(MediaPurpose.ADMIN_PLACE_IMAGE, "admin-places/fixture.png", "\"etag\"", 10, 65))
+        assertThatThrownBy(() -> bounded.readRange(MediaPurpose.ADMIN_PLACE_IMAGE, "admin-places/fixture.png", "\"etag\"", 10, ObjectStoragePort.MAX_RANGE_BYTES + 1))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
