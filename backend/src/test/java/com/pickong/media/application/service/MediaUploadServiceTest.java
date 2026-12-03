@@ -388,6 +388,35 @@ class MediaUploadServiceTest {
         assertThat(storage.deletedKeys).isEmpty();
     }
 
+    @Test
+    @DisplayName("저장소 오류 (#363): HEAD가 실패하면 503 MEDIA_STORAGE_UNAVAILABLE, PENDING 유지, 파일을 지우지 않음")
+    void confirmHeadStorageError() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 2048, "image/png");
+        storage.onFindObject = () -> {
+            throw new IllegalStateException("저장소 연결 실패 흉내");
+        };
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.PENDING);
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
+    @DisplayName("저장소 오류 (#363): HEAD 뒤 파일이 바뀌어 Range GET의 ETag가 맞지 않으면(412) 503, PENDING 유지")
+    void confirmEtagChangedAfterHead() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        String key = persistence.get(ticket.mediaId()).getStorageKey();
+        storage.put(key, 2048, "image/png");
+        storage.onReadRange = () -> storage.put(key, "image/png", TestImages.png(2048, 800, 600), "\"changed\"");
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.PENDING);
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
     /** 다른 요청이 먼저 끝나 저장된 상태를 흉내 냄 */
     private void markInStore(Long mediaId, MediaStatus status) {
         MediaFile other = persistence.findById(mediaId).orElseThrow();

@@ -221,6 +221,29 @@ class MediaUploadIntegrationTest {
         }
     }
 
+    /** PENDING이 그대로 남는지 보려면 발급이 커밋돼야 해서 테스트 트랜잭션을 끄고 돌림 */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("확인 (#363): 저장소 요청이 실패하면 500이 아니라 503 MEDIA_STORAGE_UNAVAILABLE, PENDING 유지")
+    void confirmStorageErrorIs503() throws Exception {
+        try {
+            long mediaId = issueAndGetId(me, "image/png", 4096);
+            storage.put(key(mediaId), 4096, "image/png");
+            storage.onFindObject = () -> {
+                throw new IllegalStateException("저장소 연결 실패 흉내");
+            };
+
+            confirm(me, mediaId)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("MEDIA_STORAGE_UNAVAILABLE"));
+            assertThat(jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class, mediaId))
+                    .isEqualTo("PENDING");
+        } finally {
+            storage.onFindObject = () -> { };
+            deleteCommittedRows();
+        }
+    }
+
     /** 커밋된 남의 사진이어야 "없어서 404"와 구분되므로 테스트 트랜잭션을 끄고 돌림 (#363) */
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -365,7 +388,7 @@ class MediaUploadIntegrationTest {
         private final Map<String, byte[]> contents = new ConcurrentHashMap<>();
         volatile boolean configured = true;
         volatile boolean failDelete;
-        /** HEAD를 부를 때 먼저 실행할 일 (#363 저장소 확인 중 잠금 확인) */
+        /** HEAD를 부를 때 먼저 실행할 일 (#363 저장소 확인 중 잠금, 저장소 오류 흉내) */
         volatile Runnable onFindObject = () -> { };
 
         /** 그 종류에 맞는 사진 바이트로 저장 (가로 800, 세로 600) */

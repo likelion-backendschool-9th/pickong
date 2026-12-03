@@ -15,6 +15,7 @@ import com.pickong.media.domain.model.MediaFile;
 import com.pickong.media.domain.vo.MediaAccess;
 import com.pickong.media.domain.vo.MediaPurpose;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -59,7 +60,7 @@ public class MediaUploadService implements MediaUploadUseCase {
     /**
      * 저장소 요청(HEAD, Range GET)이 끝날 때까지 DB 행을 잠그지 않고, 상태 전환만 짧은 트랜잭션으로 처리합니다 (#363)
      * 1. 잠그지 않고 읽기 → 2. 본인 사진인지 → 3. 이미 확인됐으면 그대로, 이미 실패했으면 409
-     * → 4. 저장소 확인 (verifyStoredObject). 파일이 없으면 400, 저장소를 믿을 수 없으면 503 (둘 다 PENDING 유지)
+     * → 4. 저장소 확인 (verifyStoredObject). 파일이 없으면 400, 저장소 오류이거나 저장소를 믿을 수 없으면 503 (둘 다 PENDING 유지)
      * → 5. 짧은 트랜잭션: 행 잠금 → 그 사이 다른 요청이 UPLOADED나 FAILED로 바꿨으면 그 결과를 유지
      *    → 아직 PENDING이면 통과는 UPLOADED + 공개 URL (비공개 사진은 공개 URL 없이), 실패는 FAILED
      * → 6. 트랜잭션 밖: UPLOADED면 돌려줌, 이번 확인이 실패였으면 저장소 파일 삭제 후 실패 이유,
@@ -85,7 +86,7 @@ public class MediaUploadService implements MediaUploadUseCase {
 
         Optional<MediaErrorCode> error = verifyStoredObject(media);
         String publicUrl = error.isEmpty() && media.access() == MediaAccess.PUBLIC
-                ? objectStoragePort.publicUrl(media.getPurpose(), media.getStorageKey())
+                ? storageCall(() -> objectStoragePort.publicUrl(media.getPurpose(), media.getStorageKey()))
                 : null;
 
         MediaFile finished = transactions.execute(status -> {
@@ -121,7 +122,7 @@ public class MediaUploadService implements MediaUploadUseCase {
      * @return 실패로 처리할 이유. 통과하면 빈 값
      */
     private Optional<MediaErrorCode> verifyStoredObject(MediaFile media) {
-        StoredObject stored = objectStoragePort.findObject(media.getPurpose(), media.getStorageKey())
+        StoredObject stored = storageCall(() -> objectStoragePort.findObject(media.getPurpose(), media.getStorageKey()))
                 .orElseThrow(() -> new BusinessException(MediaErrorCode.MEDIA_NOT_UPLOADED));
         if (!media.matches(stored.contentLength(), stored.contentType())) {
             return Optional.of(MediaErrorCode.MEDIA_FILE_MISMATCH);
@@ -138,7 +139,7 @@ public class MediaUploadService implements MediaUploadUseCase {
      * → 2. 앞부분 읽기 (JPEG는 가로, 세로를 찾으려고 64KB까지, 나머지는 32바이트) → 3. 형식의 머리가 맞는지
      * → 4. JPEG, PNG는 꼬리(끝 표시)도 맞는지 → 5. 가로, 세로를 읽을 수 있고 긴 변이 4096px 이하인지
      * <p>
-     * 파일이 그 사이 사라졌으면 400 MEDIA_NOT_UPLOADED(PENDING 유지), 저장소 오류는 런타임 예외 그대로 나갑니다(PENDING 유지).
+     * 파일이 그 사이 사라졌으면 400 MEDIA_NOT_UPLOADED, 저장소 오류(ETag가 달라진 412 등)는 503입니다. 둘 다 PENDING 유지.
      *
      * @return 실패로 처리할 이유. 통과하면 빈 값
      */
@@ -171,8 +172,24 @@ public class MediaUploadService implements MediaUploadUseCase {
     }
 
     private byte[] readRange(MediaFile media, String etag, long offset, int length) {
-        return objectStoragePort.readRange(media.getPurpose(), media.getStorageKey(), etag, offset, length)
+        return storageCall(() -> objectStoragePort.readRange(media.getPurpose(), media.getStorageKey(), etag, offset, length))
                 .orElseThrow(() -> new BusinessException(MediaErrorCode.MEDIA_NOT_UPLOADED));
+    }
+
+    /**
+     * 확인 중 저장소 요청을 감쌈 (#363). 저장소 오류(네트워크, 권한, HEAD와 Range GET 사이에 파일이 바뀐 412)는
+     * 503 MEDIA_STORAGE_UNAVAILABLE로 바꿈. 사진 기록은 PENDING 그대로라 잠시 뒤 다시 확인할 수 있음
+     * 저장소 SDK 오류에는 요청 정보가 담길 수 있어 응답에는 내보내지 않고 로그에만 남김 (관리자 확인의 storageCall과 같은 기준)
+     */
+    private static <T> T storageCall(Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (BusinessException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.warn("사진 업로드 확인 중 저장소 요청 실패, 503으로 돌려줌", e);
+            throw new BusinessException(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
+        }
     }
 
     /**
