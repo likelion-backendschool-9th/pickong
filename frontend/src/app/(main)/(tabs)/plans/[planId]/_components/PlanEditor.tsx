@@ -31,7 +31,7 @@ export function PlanEditor({ planId }: { planId: string }) {
  * 일정 화면
  * - 계획 중: 장소 순서를 끌어서 정하고, 장소를 눌러 고정 시간(예약 시간)을 적은 뒤 ‘계획 완료’
  * - 계획 완료: 보기 전용. 방문 기록하기 · 계획 수정
- * - 다녀옴: 방문 기록 보기 · 게시물로 공유
+ * - 다녀옴: 방문 기록 고치기(안 간 곳 빼기 · 들른 곳 추가) · 게시물로 공유
  */
 function Editor({ plan }: { plan: Plan }) {
   const editor = usePlanEditor(plan);
@@ -119,7 +119,7 @@ function Editor({ plan }: { plan: Plan }) {
         {plan.status === "DONE" && (
           <div className="mt-6 flex flex-col gap-2">
             <ButtonLink href={routes.planVisits(plan.id)} variant="secondary" block icon={<CalendarCheck size={18} />}>
-              방문 기록 보기
+              방문 기록 고치기
             </ButtonLink>
             <Link href={`${routes.newPost()}?fromPlan=${plan.id}`} className="py-2 text-center text-[13px] font-bold text-primary-deep">
               다녀온 장소를 게시물로 공유하기 →

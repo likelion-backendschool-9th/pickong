@@ -11,10 +11,16 @@ export interface CreatePlanInput {
   items: PlanItem[];
 }
 
+/**
+ * 방문 기록. 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다(common 5.19).
+ * visitedItemIds에 없는 곳은 ‘안 간 곳’으로 남고, 빼려면 removedItemIds에 넣습니다.
+ */
 export interface RecordVisitsInput {
   /** 일정에 있던 곳 중 다녀온 곳 */
   visitedItemIds: string[];
-  /** 일정에 없었지만 다녀온 곳 (일정 끝에 추가되고 방문 완료로 기록) */
+  /** 일정에서 뺄 곳 (계획했지만 안 간 곳) */
+  removedItemIds: string[];
+  /** 일정에 없었지만 다녀온 곳 (일정 끝에 추가되고 다녀온 곳으로 기록) */
   extraPlaceIds: string[];
 }
 

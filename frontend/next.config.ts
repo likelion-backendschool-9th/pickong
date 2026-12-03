@@ -78,6 +78,10 @@ const BACKEND_PATHS = [
   // 앱 안 알림: 목록 · 안 읽은 수 · 읽음 (#319). 새 알림 소식은 대화와 같은 WebSocket
   "/api/v1/notifications",
   "/api/v1/notifications/:path*",
+  // 일정: 목록 · 만들기 · 상세 · 장소 목록 · 상태 · 삭제 · 방문 기록 (#342). 장소 검색(/places/search)은 아직 mock이라,
+  // 검색으로 고른 mock 장소(p-momo 등)를 넣으면 백엔드가 404 PLACE_NOT_FOUND로 거절합니다. 저장한 장소로는 끝까지 동작합니다.
+  "/api/v1/plans",
+  "/api/v1/plans/:path*",
   // 회원 신고 접수(게시물 · 댓글). 관리자 신고 처리는 위 /admin/reports
   "/api/v1/reports",
   // 장소 제보 화면은 관리자 로그인이 없어 mock에 둡니다. 백엔드로 보내면 목록이 비거나 로그인으로 이동합니다.
