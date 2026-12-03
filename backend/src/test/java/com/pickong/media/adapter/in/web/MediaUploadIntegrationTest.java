@@ -221,6 +221,33 @@ class MediaUploadIntegrationTest {
         }
     }
 
+    /**
+     * 확인 두 번이 겹칠 때 먼저 커밋된 결과가 유지되는지 봄 (#363)
+     * MockMvc 요청에도 OSIV가 걸려 처음 읽은 엔티티가 남아 있으므로, 잠근 뒤 DB 최신 값을 다시 읽어야 통과함
+     * 이 요청은 크기가 달라 FAILED로 끝날 차례지만, 저장소 확인 중 다른 연결이 UPLOADED를 먼저 커밋함
+     */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("확인 (#363): 저장소 확인 중 다른 요청이 UPLOADED를 커밋하면 그 결과를 유지하고 파일을 지우지 않음")
+    void confirmKeepsResultCommittedByOtherRequest() throws Exception {
+        try {
+            long mediaId = issueAndGetId(me, "image/png", 4096);
+            storage.put(key(mediaId), 1, "image/png");
+            storage.onFindObject = () -> CompletableFuture.runAsync(() -> jdbc.update(
+                    "UPDATE media_files SET status = 'UPLOADED', url = ? WHERE id = ?",
+                    "https://pub.example/" + key(mediaId), mediaId)).join();
+
+            confirm(me, mediaId).andExpect(status().isOk());
+
+            assertThat(jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class, mediaId))
+                    .isEqualTo("UPLOADED");
+            assertThat(storage.objects).containsKey(key(mediaId));
+        } finally {
+            storage.onFindObject = () -> { };
+            deleteCommittedRows();
+        }
+    }
+
     /** PENDING이 그대로 남는지 보려면 발급이 커밋돼야 해서 테스트 트랜잭션을 끄고 돌림 */
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
