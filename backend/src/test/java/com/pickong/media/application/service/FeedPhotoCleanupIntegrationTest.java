@@ -5,8 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.media.application.dto.CleanupResult;
 import com.pickong.media.application.port.in.FeedPhotoCleanupUseCase;
-import com.pickong.media.application.service.SavedPlacePhotoCleanupIntegrationTest.RecordingStorage;
 import com.pickong.media.domain.vo.MediaPurpose;
+import com.pickong.media.support.RecordingStorageConfig;
+import com.pickong.media.support.RecordingStorageConfig.RecordingStorage;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,10 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 게시물 사진 정리 (#171)를 실제 DB(feed_photos, media_files 제약)와 가짜 저장소로 확인합니다.
  * 정리 대상은 "FEED, 어느 게시물에도 안 붙음, 만든 지 24시간 지남"이고, 다른 용도의 사진은 건드리지 않습니다.
- * 가짜 저장소는 저장 장소 사진 정리 테스트의 것을 같이 씁니다(같은 스프링 컨텍스트를 재사용).
+ * 가짜 저장소는 media 테스트 공용 RecordingStorageConfig를 씁니다(저장 장소 사진 정리 테스트와 같은 스프링 컨텍스트를 재사용).
  */
 @SpringBootTest
-@Import({TestcontainersConfiguration.class, SavedPlacePhotoCleanupIntegrationTest.FakeStorageConfig.class})
+@Import({TestcontainersConfiguration.class, RecordingStorageConfig.class})
 @Transactional
 class FeedPhotoCleanupIntegrationTest {
 
@@ -90,6 +91,20 @@ class FeedPhotoCleanupIntegrationTest {
 
         assertThat(result.deleted()).isZero();
         assertThat(List.of(attached, recent, savedPlace, message)).allMatch(this::exists);
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
+    @DisplayName("컬렉션 표지(cover_media_id)로 쓰이는 사진은 게시물에 없어도 남김 (지우면 표지가 깨지고 FK로 매일 실패함, #347 리뷰)")
+    void keepsCollectionCover() {
+        long cover = media(MediaPurpose.FEED, "UPLOADED", hoursAgo(72));
+        jdbc.update("INSERT INTO collections (owner_id, title, cover_media_id) VALUES (?, '표지 컬렉션', ?)", me, cover);
+
+        CleanupResult result = cleanup.cleanUp();
+
+        assertThat(result.deleted()).isZero();
+        assertThat(deleter.deleteIfOrphan(cover)).isFalse();
+        assertThat(exists(cover)).isTrue();
         assertThat(storage.deletedKeys).isEmpty();
     }
 
