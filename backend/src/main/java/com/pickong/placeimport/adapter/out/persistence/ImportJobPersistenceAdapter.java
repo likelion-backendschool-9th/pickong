@@ -111,6 +111,23 @@ public class ImportJobPersistenceAdapter implements ImportJobPersistencePort {
                 userId, since);
     }
 
+    /** 트랜잭션 범위 advisory 잠금. 키는 다른 기능의 잠금과 겹치지 않게 'place-import:' + 회원 id를 해시합니다. */
+    @Override
+    public void lockRequestsOf(long userId) {
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "place-import:" + userId);
+    }
+
+    @Override
+    public Optional<Long> findRecentDoneOf(long userId, String normalizedUrl, OffsetDateTime since) {
+        return jdbc.query("""
+                        SELECT id FROM import_jobs
+                         WHERE user_id = ? AND normalized_url = ? AND status = 'DONE' AND finished_at >= ?
+                         ORDER BY finished_at DESC, id DESC
+                         LIMIT 1
+                        """, (rs, rowNum) -> rs.getLong("id"), userId, normalizedUrl, since)
+                .stream().findFirst();
+    }
+
     /** 재사용한 작업의 결과는 다시 재사용하지 않습니다(그러면 재사용 기간이 끝없이 늘어남). */
     @Override
     public Optional<List<ImportCandidate>> findRecentCandidates(String normalizedUrl, OffsetDateTime since) {

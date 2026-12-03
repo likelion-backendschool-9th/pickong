@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 이미 저장한 장소인지. savedplace · place 테이블을 읽기만 합니다(backend_blueprint 6.1 조회용 JOIN 예외).
- * 저장 행이 있으면 저장한 것으로 봅니다. 장소가 그 뒤에 지워졌는지는 후보를 만들 때 이미 걸렀습니다.
+ * 저장 행이 있으면 저장한 것으로 봅니다. 지워졌거나 공개가 끝난 장소는 서비스가 {@link #availableAmong}으로 먼저 거릅니다.
  */
 @Component
 public class SavedPlaceLookupQueryAdapter implements SavedPlaceLookupPort {
@@ -24,14 +24,7 @@ public class SavedPlaceLookupQueryAdapter implements SavedPlaceLookupPort {
 
     @Override
     public Set<String> savedAmong(long userId, Collection<String> placeIds) {
-        Set<UUID> ids = new HashSet<>();
-        for (String id : placeIds) {
-            try {
-                ids.add(UUID.fromString(id));
-            } catch (IllegalArgumentException ignored) {
-                // 공개 id 형식이 아니면 저장했을 리 없습니다.
-            }
-        }
+        Set<UUID> ids = uuids(placeIds);
         if (ids.isEmpty()) {
             return Set.of();
         }
@@ -41,5 +34,30 @@ public class SavedPlaceLookupQueryAdapter implements SavedPlaceLookupPort {
                   JOIN places p ON p.id = s.place_id
                  WHERE s.user_id = :userId AND p.public_id IN (:ids)
                 """, Map.of("userId", userId, "ids", ids), String.class));
+    }
+
+    /** 매칭(PlaceSearchQueryAdapter)과 같은 기준: 공개 · 삭제 전 */
+    @Override
+    public Set<String> availableAmong(Collection<String> placeIds) {
+        Set<UUID> ids = uuids(placeIds);
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        return new HashSet<>(jdbc.queryForList("""
+                SELECT public_id::text FROM places
+                 WHERE public_id IN (:ids) AND visibility = 'PUBLIC' AND deleted_at IS NULL
+                """, Map.of("ids", ids), String.class));
+    }
+
+    private static Set<UUID> uuids(Collection<String> placeIds) {
+        Set<UUID> ids = new HashSet<>();
+        for (String id : placeIds) {
+            try {
+                ids.add(UUID.fromString(id));
+            } catch (IllegalArgumentException ignored) {
+                // 공개 id 형식이 아니면 있는 장소일 리 없습니다.
+            }
+        }
+        return ids;
     }
 }

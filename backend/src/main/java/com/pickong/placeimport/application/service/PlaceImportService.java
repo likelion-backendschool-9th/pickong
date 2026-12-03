@@ -4,6 +4,7 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.placeimport.application.dto.ImportCandidate;
 import com.pickong.placeimport.application.dto.ImportCandidateResult;
 import com.pickong.placeimport.application.dto.ImportJobResult;
+import com.pickong.placeimport.application.dto.ImportPlace;
 import com.pickong.placeimport.application.dto.RequestImportCommand;
 import com.pickong.placeimport.application.port.in.PlaceImportUseCase;
 import com.pickong.placeimport.application.port.out.ImportJobPersistencePort;
@@ -22,6 +23,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -53,18 +55,26 @@ public class PlaceImportService implements PlaceImportUseCase {
     }
 
     /**
-     * 1. 입력 확인 → 2. 같은 링크의 최근 결과가 있으면 끝난 작업으로 저장하고 바로 돌려줌 →
-     * 3. 동시 · 하루 제한 확인 → 4. 진행 중 작업 저장 + 커밋 뒤 실행 이벤트
+     * 1. 입력 확인 → 2. 회원별 잠금(같은 회원의 동시 요청이 한도를 넘지 않게) →
+     * 3. 내가 같은 링크로 최근에 끝낸 작업이 있으면 그 작업을 그대로 돌려줌(새 행을 만들지 않음) →
+     * 4. 다른 회원의 같은 링크 결과가 있으면 끝난 작업으로 저장하고 바로 돌려줌 →
+     * 5. 동시 · 하루 제한 확인 → 6. 진행 중 작업 저장 + 커밋 뒤 실행 이벤트
      */
     @Override
     @Transactional
     public ImportJobResult request(RequestImportCommand command) {
         ImportSource source = toSource(command);
         OffsetDateTime now = OffsetDateTime.now(clock);
+        jobs.lockRequestsOf(command.userId());
 
         if (source.isUrl()) {
+            OffsetDateTime cacheSince = now.minus(properties.cacheTtl());
+            Optional<Long> mine = jobs.findRecentDoneOf(command.userId(), source.normalizedUrl(), cacheSince);
+            if (mine.isPresent()) {
+                return get(command.userId(), mine.get());
+            }
             Optional<List<ImportCandidate>> cached =
-                    jobs.findRecentCandidates(source.normalizedUrl(), now.minus(properties.cacheTtl()));
+                    jobs.findRecentCandidates(source.normalizedUrl(), cacheSince);
             if (cached.isPresent()) {
                 ImportJob job = ImportJob.fromCache(command.userId(), source, now);
                 long id = jobs.insert(job, cached.get());
@@ -133,7 +143,16 @@ public class PlaceImportService implements PlaceImportUseCase {
                 .orElseThrow(() -> new BusinessException(PlaceImportErrorCode.IMPORT_JOB_NOT_FOUND));
     }
 
-    private List<ImportCandidateResult> withSaved(long userId, List<ImportCandidate> candidates) {
+    /** 지금 상태를 반영: 지워졌거나 공개가 끝난 장소를 빼고(확인된 장소가 빠지면 확인 필요로), 이미 저장했는지 붙임 */
+    private List<ImportCandidateResult> withSaved(long userId, List<ImportCandidate> stored) {
+        List<String> placeIds = stored.stream()
+                .flatMap(c -> Stream.concat(
+                        Stream.ofNullable(c.matchedPlace()), c.alternatives().stream()))
+                .map(ImportPlace::id)
+                .distinct()
+                .toList();
+        Set<String> available = placeIds.isEmpty() ? Set.of() : savedPlaces.availableAmong(placeIds);
+        List<ImportCandidate> candidates = stored.stream().map(c -> onlyAvailable(c, available)).toList();
         List<String> matchedIds = candidates.stream()
                 .filter(c -> c.matchedPlace() != null)
                 .map(c -> c.matchedPlace().id())
@@ -143,6 +162,17 @@ public class PlaceImportService implements PlaceImportUseCase {
         return candidates.stream()
                 .map(c -> new ImportCandidateResult(c, c.matchedPlace() != null && saved.contains(c.matchedPlace().id())))
                 .toList();
+    }
+
+    static ImportCandidate onlyAvailable(ImportCandidate c, Set<String> available) {
+        boolean matchedGone = c.matchedPlace() != null && !available.contains(c.matchedPlace().id());
+        List<ImportPlace> alternatives = c.alternatives().stream().filter(p -> available.contains(p.id())).toList();
+        if (!matchedGone && alternatives.size() == c.alternatives().size()) {
+            return c;
+        }
+        return new ImportCandidate(c.tempId(), c.extractedName(), c.extractedAddress(), c.evidence(),
+                matchedGone ? null : c.matchedPlace(), alternatives, c.confidence(),
+                c.needsReview() || matchedGone, c.duplicateOf(), c.geocodedLocation());
     }
 
     private static ImportJobResult toResult(long id, ImportJob job, List<ImportCandidateResult> candidates) {
