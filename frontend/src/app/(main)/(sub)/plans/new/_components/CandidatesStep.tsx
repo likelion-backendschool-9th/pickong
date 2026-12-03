@@ -3,16 +3,15 @@
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { categoryLabel, useSavedPlaces, type Place, type PlaceCategory } from "@/entities/place";
-import { PlaceSearchPanel } from "@/features/place-search";
+import { PlaceMultiPickerSheet } from "@/features/place-search";
 import { errorMessage } from "@/shared/api/errors";
-import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { CheckMark, Chip } from "@/shared/ui/controls";
 import { EmptyState, Notice, Skeleton } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 
 /**
- * 2단계: 갈 곳 고르기. 내 지도에 저장한 곳에서 고르거나 검색해서 넣습니다.
+ * 2단계: 갈 곳 고르기. 내 지도에 저장한 곳에서 고르거나, ‘장소 찾아서 넣기’ 시트에서 여러 곳을 체크해 한 번에 넣습니다.
  * 고른 순서대로 일정에 들어가고, 순서 · 고정 시간은 다음 화면에서 정합니다.
  */
 export function CandidatesStep({
@@ -54,7 +53,7 @@ export function CandidatesStep({
         <p className="mt-1 text-[13px] text-ink-sub">순서와 예약 시간은 다음 화면에서 정해요.</p>
 
         <Button variant="outline" size="md" block className="mt-4" icon={<Search size={16} className="text-primary-deep" />} onClick={() => setSearching(true)}>
-          장소 검색해서 넣기
+          장소 찾아서 넣기
         </Button>
 
         {all.length > 0 && (
@@ -107,17 +106,18 @@ export function CandidatesStep({
         </Button>
       </BottomCta>
 
-      <BottomSheet open={searching} onClose={() => setSearching(false)} title="장소 검색" className="h-[85dvh]">
-        {searching && (
-          <PlaceSearchPanel
-            autoFocus
-            onSelect={(place) => {
-              if (!isSelected(place.id)) onChange([...selected, place]);
-              setSearching(false);
-            }}
-          />
-        )}
-      </BottomSheet>
+      <PlaceMultiPickerSheet
+        open={searching}
+        onClose={() => setSearching(false)}
+        title="장소 찾아서 넣기"
+        description="여러 곳을 체크해서 한 번에 넣을 수 있어요."
+        excludeIds={new Set(selected.map((p) => p.id))}
+        confirmLabel={(count) => `${count}곳 넣기`}
+        onConfirm={(places) => {
+          onChange([...selected, ...places.filter((p) => !isSelected(p.id))]);
+          setSearching(false);
+        }}
+      />
     </Screen>
   );
 }

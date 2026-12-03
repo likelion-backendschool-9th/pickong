@@ -588,7 +588,8 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `PlanEditor` 및 하위 컴포넌트 | `/plans/[planId]`만 | 페이지 `_components` |
 | 링크 가져오기 화면 전체 | `/import`만 | 페이지 `_components`, `_api` |
 | `CommentSection`, 댓글 API | `/posts/[postId]`만 | 페이지 `_components`, `_api` |
-| `CollectionForm` | `/collections/new`만 (편집 화면 생기면 승격) | 페이지 `_components` |
+| `CollectionForm` | `/collections/new`, `/collections/[collectionId]/edit` | 공통 부모 `collections/_components` |
+| `AddPlacesSheet`, `SortablePlaceList`, 순서 계산(`placeOrder`) · 담을 장소 거르기(`addablePlaces`) | `/collections/[collectionId]`만 (#146) | 페이지 `_components`, `_lib` |
 | `UserList` | followers, following | 공통 부모 `users/[username]/_components` |
 | `AppHeader`, `BottomTabBar`, `LogoutButton` | `(main)` 레이아웃, settings | `(main)/_components` |
 | `FeedCard` (조합) | feed, users/[username], places/[placeId], explore | `widgets/feed-card` |
@@ -797,6 +798,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 내 장소 만들기(`POST /places`, #312)는 `GET /places`와 경로가 같아 rewrites로 고를 수 없어서 `src/proxy.ts`가 메서드로 골라 **`BACKEND_URL`만 설정하면** 실제 API로 보냅니다(내 지도 저장 `/saved-places`와 짝). 이때 장소 상세(`GET /places/{UUID}`)는 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 만든 장소의 상세는 Mock에서 404입니다. 같은 이유로 ① 설정 > 직접 등록한 장소(`GET /me/places`, 수정 `PATCH` · 삭제 `DELETE /places/{id}`)는 백엔드에 아직 없어 Mock이라 백엔드에서 만든 장소가 목록에 나오지 않고 ② 링크 가져오기의 위치 바로잡기에서 '다른 장소 검색'(`GET /places/search`)은 아직 Mock이라, 거기서 고른 Mock 장소(`p-momo` 등)를 백엔드 `/saved-places`에 저장하면 400입니다. 분석 결과의 장소(백엔드 UUID)와 지도에서 직접 지정한 장소는 저장됩니다.
 - 지도 표시 범위(#300)의 설정(`/me/map-settings`)과 게시물 장소 층(`GET /feeds/places/in-bounds`)도 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다. SYSTEM 장소 층(`GET /places?system=true`)은 위 회원 지도 규칙(`MEMBER_MAP_BACKEND`)을 따릅니다. 그래서 `MEMBER_MAP_BACKEND`가 없으면 게시물 장소를 눌러 여는 장소 상세(`GET /places/{UUID}`)는 Mock이라 404입니다.
 - 저장 장소(`/saved-places`)와 저장 장소 사진(`/saved-places/{id}/photos/**`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#301, `MEMBER_MAP_BACKEND`와 관계없음). 이때 지도 · 검색이 Mock이면 Mock 장소 id를 저장하게 되어 백엔드가 400 · 404로 거절하므로, 실제 장소로 확인할 때는 `MEMBER_MAP_BACKEND=1`을 함께 설정합니다(`.env.local.example`).
+- 컬렉션(`/collections`, `/collections/{id}`, 장소 담기 `/collections/{id}/items`, 순서 바꾸기 `/collections/{id}/items/reorder`)도 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#146). 담기는 저장 장소(`/saved-places`, 위)에서 고르므로 같은 백엔드끼리 맞습니다. 유료 구매(`/collections/{id}/purchase`)는 백엔드에 없어 mock이고, 백엔드는 유료 컬렉션을 만들지 않습니다(`PAID_COLLECTION_NOT_SUPPORTED`).
 - `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
 - **mock과 프론트 코드는 서로 의존하지 않습니다.** mock은 백엔드를 대신하는 별도 서버라 백엔드와 다른 것은 내부 데이터뿐입니다. 그래서 백엔드처럼 `src`의 함수 · 타입 · 상수를 import하지 않고(타입 포함), `src`도 `mocks`를 import하지 않습니다.
@@ -1043,19 +1045,28 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 
 **흐름:**
 1. 일정 만들기: 날짜 · 지역 → 갈 곳 고르기(저장한 곳 + 검색). 새 일정은 ‘계획 중’으로 만들어집니다.
+   - 장소를 넣는 시트(일정 만들기 · 일정의 ‘장소 추가’ · 방문 기록의 ‘다른 곳 추가’)는 `features/place-search`의 `PlaceMultiPickerSheet`입니다. 검색창 아래 ‘전체 검색’ · ‘내가 저장한 장소’ 탭을 오가며 여러 곳을 체크해 한 번에 넣고, 이미 넣은 곳은 ‘추가됨’으로 막습니다. 처음 여는 탭은 ‘내가 저장한 장소’입니다(장소 검색 백엔드가 없어, 실제 백엔드 연결에서 ‘전체 검색’으로 고른 장소는 404). 방문 기록에서 ✕로 뺀 곳도 ‘추가됨’으로 막고 ‘되돌리기’로 되살립니다(다시 넣으면 원래 순서 · 고정 시간이 사라짐). 저장한 장소 탭은 저장한 곳 전체를 보여 주고 검색어로 거릅니다(`matchPlaces.ts`).
 2. 계획 중: 핸들을 끌어 순서를 바꾸고, 장소를 누르면 고정 시간을 적거나 일정에서 뺍니다. 다 정하면 ‘계획 완료’.
 3. 계획 완료: 보기 전용. ‘계획 수정’으로 다시 계획 중이 되고, ‘방문 기록하기’로 이어집니다.
-4. 방문 기록: 다녀온 곳 체크(전체 선택 가능) + 일정에 없었지만 들른 곳 추가 → 일정이 ‘다녀옴’이 되고 내 지도에서 ‘방문 완료’.
+4. 방문 기록: 다녀온 곳 체크(전체 선택 가능) + 일정에 없었지만 들른 곳 추가 → 일정이 ‘다녀옴’이 되고, 내 지도에 저장된 곳은 ‘방문 완료’. 핸들을 끌어 실제로 다닌 순서로 옮길 수 있고(`VisitRows.tsx`, 드래그 라이브러리), 체크하지 않은 곳은 ‘안 간 곳’으로 남고(자동으로 빼지 않음), ✕로 일정에서 뺄 수 있습니다. 추가한 곳이 내 지도에 없으면 기록하기 전에 “내 지도에 저장할까요?”를 묻고, ‘저장하고 기록하기’면 `POST /saved-places`로 먼저 저장합니다(서버는 저장하지 않은 곳을 저장하지 않음).
+   - 다녀온 일정도 같은 화면(‘방문 기록 고치기’)에서 고칩니다: 실제로 다닌 순서로 옮기기, 계획과 다르게 들른 곳 추가, 계획했지만 안 간 곳 빼기. 순서 · 고정 시간 편집은 다녀온 일정에서는 막힙니다(409 `PLAN_DONE`). 기록에서 빼도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
+   - 줄 옮기기 · 체크 · 요청 본문(기록한 뒤의 장소 목록을 순서대로) · 저장 안 한 추가 장소 고르기는 `visits/_lib/visitRecord.ts`(+ 테스트)
 5. 내 프로필 일정 탭의 예정 카드에는 공유 버튼과 ⋯ 메뉴(수정하기 · 삭제하기)가 있습니다.
+6. 다시 쓰기 (#375): 다녀온 일정 화면의 ‘이 장소로 새 일정 만들기’ → `/plans/new?from={planId}`. 그 일정의 **장소만** 순서대로(안 간 곳 · 들른 곳 포함) 갈 곳 후보에 미리 넣고, 제목 · 날짜 · 지역 · 메모 · 고정 시간 · 방문 여부는 가져오지 않습니다. 후보는 2단계에서 빼거나 더한 뒤 보통의 `POST /plans`로 만듭니다(서버 변경 없음).
+
+백엔드 연결 (#342). 계약 · 오류 코드는 common 5.19이고 mock(`mocks/handlers/plans.ts`)도 같습니다.
 
 | API | 내용 |
 | --- | --- |
-| `POST /api/plans` | `{ title, date, region, memo, items: [{ placeId, fixedTime }] }` → 계획 중 |
-| `PUT /api/plans/:id` | `{ items }` 순서 · 고정 시간 저장, `{ status: 'UPCOMING' \| 'PLANNING' }` 계획 완료 · 다시 수정 |
-| `DELETE /api/plans/:id` | 삭제 |
-| `POST /api/plans/:id/visits` | `{ visitedItemIds, extraPlaceIds }` 방문 기록 + 추가로 들른 곳 |
+| `GET /api/v1/plans` · `GET /api/v1/plans/:id` | 내 일정 목록(날짜순) · 상세. 남의 일정은 404 `PLAN_NOT_FOUND` |
+| `POST /api/v1/plans` | `{ title, date, region, memo, items: [{ placeId, fixedTime }] }` → 계획 중 |
+| `PUT /api/v1/plans/:id` | `{ items }` 순서 · 고정 시간 저장, `{ status: 'UPCOMING' \| 'PLANNING' }` 계획 완료 · 다시 수정. 다녀온 일정은 409 `PLAN_DONE` |
+| `DELETE /api/v1/plans/:id` | 삭제 |
+| `POST /api/v1/plans/:id/visits` | `{ items: [{ id, placeId, visited }] }` 기록한 뒤의 장소 목록을 순서대로. 목록에 없는 기존 항목은 빠지고, `id`가 없는 줄은 들른 곳으로 추가 |
 
-**테스트:** `entities/plan/model/*.test.ts` (순서 변경 · 고정 시간 순서 안내 · 공유 문구).
+장소 검색(`GET /places/search`)은 백엔드가 없어 mock이라, 실제 백엔드에서 검색으로 고른 mock 장소를 넣으면 404 `PLACE_NOT_FOUND`입니다. 저장한 장소로는 끝까지 동작합니다.
+
+**테스트:** `entities/plan/model/*.test.ts` (순서 변경 · 고정 시간 순서 안내 · 공유 문구), `visits/_lib/visitRecord.test.ts` (방문 기록 요청 본문), `mocks/handlers/plans.test.ts` (mock 계약).
 
 ---
 
@@ -1270,7 +1281,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/places/custom/new` | 커스텀 장소 등록 | 로그인 | 폼 + 지도(Client) | 2차 |
 | `/collections` | 내 컬렉션 목록 | 로그인 | Server | 껍데기 |
 | `/collections/new` | 컬렉션 생성 | 로그인 | 폼(Client) | 껍데기 |
-| `/collections/[collectionId]` | 컬렉션 상세 (공유 링크) | 공개 | Server + 지도·찜(Client) | 껍데기 |
+| `/collections/[collectionId]` | 컬렉션 상세 (공유 링크). 소유자는 장소 추가(내 저장 장소에서 골라 `POST …/items`) · 컬렉션 수정(편집 화면으로) 버튼, 손잡이로 장소 순서를 끌어 바꾸면 하단에 되돌리기 · 위치 변경 완료(`PUT …/items/reorder`)가 나타남(#146). 저장하지 않고 나가면(뒤로 가기 · 장소 · 컬렉션 수정 · 작성자로 이동) "순서 변경을 그만둘까요?"를 묻고, 새로고침 · 탭 닫기는 브라우저 확인 창(게시물 작성 화면과 같음). 프로필 컬렉션 탭(본인)에는 컬렉션 만들기 버튼 | 공개 | Server + 지도·찜(Client) | 껍데기 |
 | `/import` | AI 외부 링크 가져오기 | 로그인 | 단계별 흐름(Client) | 백엔드 연결 (#333, `/place-imports`) |
 | `/plans` | 일정 목록 → 내 프로필 일정 탭(`/users/[username]?tab=plans`)으로 이동 | 로그인 | Client 이동 | 껍데기 |
 | `/plans/new` | 일정 생성 (날짜·제목 → 상세로 이동) | 로그인 | 폼(Client) | 껍데기 |

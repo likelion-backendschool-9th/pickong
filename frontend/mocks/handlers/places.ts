@@ -99,6 +99,13 @@ function parsePrice(raw: unknown, visibility: string): number | null {
   return price;
 }
 
+/** 한 번에 담을 수 있는 장소 수 (백엔드 CollectionCommandService.MAX_PLACES_PER_ADD와 같음) */
+const MAX_PLACES_PER_ADD = 100;
+
+/** 문자열 목록에서 중복을 뺀 것 (처음 나온 순서 유지). 목록이 아니면 빈 목록 */
+const distinctStrings = (value: unknown): string[] =>
+  Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string"))] : [];
+
 const myCollectionOr404 = (id: string) => {
   const c = collectionOr404(id);
   if (c.ownerId !== ME_ID) throw new HttpError(403, "COLLECTION_NOT_OWNER", "내 컬렉션만 수정 · 삭제할 수 있어요.");
@@ -470,6 +477,54 @@ export const placeRoutes: Route[] = [
       for (const s of mySaved()) {
         if (remove.includes(s.placeId)) s.collectionIds = s.collectionIds.filter((id) => id !== c.id);
       }
+      return collectionDto(c);
+    },
+  },
+  {
+    /**
+     * 컬렉션에 장소 담기 (#287): 백엔드 POST /collections/{id}/items와 같은 검증 · 오류 코드, 200 CollectionDto.
+     * 내 지도에 저장한 장소만 담고, 하나라도 아니면 아무것도 담지 않습니다. 이미 담긴 장소는 건너뛰고,
+     * 새 장소는 보낸 순서대로 맨 뒤에 붙습니다. 오류 순서도 백엔드와 같습니다(입력 → 컬렉션 → 저장 여부).
+     */
+    method: "POST",
+    path: "/api/v1/collections/:id/items",
+    handler: ({ params, body }) => {
+      const placeIds = distinctStrings(body?.placeIds);
+      if (placeIds.length === 0) throw new HttpError(400, "NO_PLACE_SELECTED", "담을 장소를 선택해 주세요.");
+      if (placeIds.length > MAX_PLACES_PER_ADD) {
+        throw new HttpError(400, "TOO_MANY_PLACES", `한 번에 ${MAX_PLACES_PER_ADD}곳까지 담을 수 있어요.`);
+      }
+      const c = myCollectionOr404(params.id);
+      const saved = new Map(mySaved().map((s) => [s.placeId, s]));
+      if (!placeIds.every((id) => saved.has(id))) {
+        throw new HttpError(400, "PLACE_NOT_SAVED", "내 지도에 저장한 장소만 담을 수 있어요.");
+      }
+      const order = collectionPlaceIds(c);
+      for (const id of placeIds) {
+        const s = saved.get(id)!;
+        if (s.collectionIds.includes(c.id)) continue;
+        s.collectionIds = [...s.collectionIds, c.id];
+        order.push(id);
+      }
+      c.placeOrder = order;
+      return collectionDto(c);
+    },
+  },
+  {
+    /**
+     * 컬렉션 장소 순서 바꾸기 (#289): 백엔드 PUT /collections/{id}/items/reorder와 같은 규칙, 200 CollectionDto.
+     * 보낸 장소를 보낸 순서대로 앞에, 보내지 않은 장소는 기존 순서대로 뒤에 둡니다.
+     * 컬렉션에 없는 장소 · 중복은 건너뜁니다.
+     */
+    method: "PUT",
+    path: "/api/v1/collections/:id/items/reorder",
+    handler: ({ params, body }) => {
+      const placeIds = distinctStrings(body?.placeIds);
+      if (placeIds.length === 0) throw new HttpError(400, "NO_PLACE_SELECTED", "순서를 바꿀 장소를 선택해 주세요.");
+      const c = myCollectionOr404(params.id);
+      const current = collectionPlaceIds(c);
+      const front = placeIds.filter((id) => current.includes(id));
+      c.placeOrder = [...front, ...current.filter((id) => !front.includes(id))];
       return collectionDto(c);
     },
   },

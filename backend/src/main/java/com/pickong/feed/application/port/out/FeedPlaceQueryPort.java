@@ -3,6 +3,7 @@ package com.pickong.feed.application.port.out;
 import com.pickong.common.domain.BoundingBox;
 
 import com.pickong.feed.application.dto.FeedPlaceSummary;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -26,4 +27,12 @@ public interface FeedPlaceQueryPort {
      * @param category null이면 전체
      */
     List<FeedPlaceSummary> findReadableFeedPlacesInBounds(long viewerId, BoundingBox box, String category, int limit);
+
+    /**
+     * 프로필 방문 지도 (#360): 한 사람의 게시물 중 공개 범위가 visibilities에 드는 것에 올라간 장소. 숨김 · 삭제된 게시물과
+     * 삭제된 장소 · 좌표 없는 장소는 뺍니다. 장소의 visibility는 보지 않습니다(#312). 최신 게시물 순 행, 최대 limit행.
+     *
+     * @param visibilities 게시물 공개 범위 이름(PUBLIC · FOLLOWERS · PRIVATE). 비어 있으면 안 됨
+     */
+    List<FeedPlaceSummary> findOwnerFeedPlaces(long ownerId, Collection<String> visibilities, int limit);
 }

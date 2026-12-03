@@ -38,6 +38,8 @@ export const routes = {
   newPlan: (placeIds?: string[]) =>
     placeIds?.length ? `/plans/new?places=${placeIds.join(",")}` : "/plans/new",
   plan: (id: string) => `/plans/${id}`,
+  /** 이 일정의 장소만 가져와 새 일정 만들기 (#375) */
+  reusePlan: (id: string) => `/plans/new?from=${id}`,
   planVisits: (id: string) => `/plans/${id}/visits`,
   messages: () => "/messages",
   conversation: (id: string) => `/messages/${id}`,

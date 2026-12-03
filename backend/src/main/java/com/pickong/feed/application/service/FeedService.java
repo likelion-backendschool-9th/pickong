@@ -219,6 +219,21 @@ public class FeedService implements FeedUseCase {
                 .toList();
     }
 
+    /** 프로필 방문 지도 한 번에 읽는 최대 행 수 (장소별로 묶기 전, 피드 지도와 같음) */
+    static final int USER_FEED_PLACES_LIMIT = 500;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FeedPlaceGroup> getUserFeedPlaces(String username, long viewerUserId) {
+        Long ownerUserId = userQueryUseCase.findIdByUsername(username);
+        List<String> visible = visibleTo(viewerUserId, ownerUserId).stream().map(Visibility::name).toList();
+        // 차단 사이면 볼 수 있는 공개 범위가 없음 → 쿼리 없이 빈 목록 (IN ()는 SQL 오류)
+        if (visible.isEmpty()) {
+            return List.of();
+        }
+        return groupByPlace(feedPlaceQueryPort.findOwnerFeedPlaces(ownerUserId, visible, USER_FEED_PLACES_LIMIT));
+    }
+
     @Override
     @Transactional(readOnly = true)
     public FeedPage getUserFeeds(String username, Long viewerUserId, FeedCursor cursor, int limit) {
@@ -227,12 +242,16 @@ public class FeedService implements FeedUseCase {
 
         // 보는 사람과의 관계로 보여 줄 공개 범위를 고름 (단건 열람과 같은 Visibility.allows 규칙)
         // 본인 OWNER → 전체, 팔로워 FOLLOWER → PUBLIC과 FOLLOWERS, 그 외와 비로그인 → PUBLIC
+        List<Feed> feeds = feedRepository.findByOwner(ownerUserId, visibleTo(viewerUserId, ownerUserId), cursor, limit + 1);
+        return toPage(feeds, limit);
+    }
+
+    // 프로필 게시물 · 방문 지도에서 보는 사람에게 보여 줄 게시물 공개 범위 (차단 사이면 빈 집합)
+    private Set<Visibility> visibleTo(Long viewerUserId, Long ownerUserId) {
         ViewerRelation relation = relationQueryUseCase.relationOf(viewerUserId, ownerUserId);
-        Set<Visibility> visible = Arrays.stream(Visibility.values())
+        return Arrays.stream(Visibility.values())
                 .filter(visibility -> visibility.allows(relation))
                 .collect(Collectors.toUnmodifiableSet());
-        List<Feed> feeds = feedRepository.findByOwner(ownerUserId, visible, cursor, limit + 1);
-        return toPage(feeds, limit);
     }
 
     // limit+1개 조회 결과로 FeedPage 생성 (hasNext, nextCursor 계산)

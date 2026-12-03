@@ -34,6 +34,27 @@ export function useUpdateCollection(id: string) {
   });
 }
 
+/** 내 저장 장소를 컬렉션에 담습니다. 장소 수 · 표지가 바뀌므로 상세와 목록을 다시 불러옵니다. */
+export function useAddCollectionPlaces(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (placeIds: string[]) => collectionApi.addPlaces(id, placeIds),
+    onSuccess: () => qc.invalidateQueries({ queryKey: collectionKeys.all }),
+  });
+}
+
+/**
+ * 컬렉션 장소 순서를 저장합니다. 표지(순서상 첫 사진)가 바뀔 수 있어 상세와 목록을 다시 불러오고,
+ * 다시 불러온 뒤에 끝나므로 화면은 끝난 뒤 서버 순서를 그대로 보여 주면 됩니다.
+ */
+export function useReorderCollectionPlaces(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (placeIds: string[]) => collectionApi.reorderPlaces(id, placeIds),
+    onSuccess: () => qc.invalidateQueries({ queryKey: collectionKeys.all }),
+  });
+}
+
 /** 컬렉션만 삭제합니다. 저장한 장소는 내 지도에 남습니다. */
 export function useDeleteCollection() {
   const qc = useQueryClient();
