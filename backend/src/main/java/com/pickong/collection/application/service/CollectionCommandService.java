@@ -104,18 +104,21 @@ public class CollectionCommandService implements CollectionCommandUseCase {
             throw new BusinessException(CollectionErrorCode.TOO_MANY_PLACES);
         }
 
-        // 2. 잠그고 읽기 → 내 것인지 → 숨김이 아닌지
+        // 2. 내 저장 장소를 먼저 잠그고 읽기. 저장 장소 삭제와 같은 순서(저장 장소 → 컬렉션)로 잠가야 교착이 없음 (#348)
+        //    요청자 본인의 저장 장소만 읽으므로 컬렉션 확인 전에 읽어도 드러나는 정보가 없음
+        Map<UUID, CollectionPlaceSource> saved = collectionQueryPort.findSavedPlaces(command.userId(), placeIds).stream()
+                .collect(Collectors.toMap(CollectionPlaceSource::placePublicId, Function.identity()));
+
+        // 3. 컬렉션 잠그고 읽기 → 내 것인지 → 숨김이 아닌지 (오류 우선순위는 저장 장소 확인보다 먼저)
         Collection collection = loadOwnedForUpdate(command.userId(), command.collectionId());
         collection.ensureEditable();
 
-        // 3. 모두 내 저장 장소여야 함. 하나라도 아니면 아무것도 담지 않음
-        Map<UUID, CollectionPlaceSource> saved = collectionQueryPort.findSavedPlaces(command.userId(), placeIds).stream()
-                .collect(Collectors.toMap(CollectionPlaceSource::placePublicId, Function.identity()));
+        // 4. 모두 내 저장 장소여야 함. 하나라도 아니면 아무것도 담지 않음
         if (!saved.keySet().containsAll(placeIds)) {
             throw new BusinessException(CollectionErrorCode.PLACE_NOT_SAVED);
         }
 
-        // 4. 보낸 순서대로 맨 뒤에 담기 (이미 담긴 장소는 건너뜀)
+        // 5. 보낸 순서대로 맨 뒤에 담기 (이미 담긴 장소는 건너뜀)
         collectionPlaceCommandPort.addItems(collection.getId(), placeIds.stream().map(saved::get).toList());
         return card(collection, command.userId());
     }

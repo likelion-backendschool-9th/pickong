@@ -342,7 +342,10 @@ class CollectionCommandServiceTest {
 
             CollectionResult result = service.addPlaces(add(OWNER_ID, List.of(second.toString(), first.toString())));
 
-            InOrder order = inOrder(collectionPlaceCommandPort, collectionQueryPort);
+            // 저장 장소(공유 잠금) → 컬렉션(배타 잠금) 순서. 저장 장소 삭제와 같은 순서라 교착이 없음 (#348)
+            InOrder order = inOrder(collectionQueryPort, collectionPersistencePort, collectionPlaceCommandPort);
+            order.verify(collectionQueryPort).findSavedPlaces(OWNER_ID, Set.of(first, second));
+            order.verify(collectionPersistencePort).findActiveForUpdate(PUBLIC_ID);
             order.verify(collectionPlaceCommandPort).addItems(1L, List.of(secondSaved, firstSaved));
             order.verify(collectionQueryPort).findDetail(PUBLIC_ID, OWNER_ID);
             assertThat(result.mine()).isTrue();
@@ -364,19 +367,19 @@ class CollectionCommandServiceTest {
         }
 
         @Test
-        @DisplayName("소유자라도 관리자 숨김이면 400 COLLECTION_HIDDEN, 저장 장소도 읽지 않음")
+        @DisplayName("소유자라도 관리자 숨김이면 400 COLLECTION_HIDDEN, 저장하지 않은 장소가 섞여도 숨김 오류가 먼저")
         void hiddenCannotAdd() {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
                     .willReturn(Optional.of(stored(Visibility.PUBLIC, CREATED)));
+            // findSavedPlaces는 빈 목록(저장하지 않음)을 돌려주지만 컬렉션 오류가 우선
 
             assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString()))))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_HIDDEN);
-            verify(collectionQueryPort, never()).findSavedPlaces(anyLong(), any());
             verifyNoInteractions(collectionPlaceCommandPort);
         }
 
         @Test
-        @DisplayName("남의 컬렉션: 볼 수 있으면 403, 볼 수 없으면 404, 없으면 404 — 모두 담지 않음")
+        @DisplayName("남의 컬렉션: 볼 수 있으면 403, 볼 수 없으면 404, 없으면 404 — 저장 장소 확인보다 먼저, 모두 담지 않음")
         void othersAndMissing() {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
                     .willReturn(Optional.of(stored(Visibility.PUBLIC, null)));
@@ -394,7 +397,6 @@ class CollectionCommandServiceTest {
             assertThatThrownBy(() -> service.addPlaces(add(OWNER_ID, List.of(first.toString()))))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
 
-            verify(collectionQueryPort, never()).findSavedPlaces(anyLong(), any());
             verifyNoInteractions(collectionPlaceCommandPort);
         }
     }
