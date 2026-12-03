@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRouter } from "../router.ts";
 import { accountRoutes } from "./account.ts";
 
-/** 푸시 기기 mock (#383)이 백엔드 /me/devices(common 5.20)와 같은 계약인지 확인합니다. */
+/** 푸시 기기 mock (#383)이 백엔드 /me/devices(common 5.21)와 같은 계약인지 확인합니다. */
 describe("푸시 기기 mock", () => {
   let server: Server;
   let base: string;

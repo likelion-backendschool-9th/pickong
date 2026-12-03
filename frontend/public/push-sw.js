@@ -1,5 +1,5 @@
 /*
- * 푸시 알림 서비스 워커 (#383, common 5.20). src/shared/push/webPush.ts가 등록합니다.
+ * 푸시 알림 서비스 워커 (#383, common 5.21). src/shared/push/webPush.ts가 등록합니다.
  *
  * FCM이 보낸 메시지({ notification: { title, body, tag }, data: { type, link } })를 알림으로 띄우고,
  * 누르면 data.link(우리 사이트 안 경로)를 엽니다. 앱이 앞에 떠 있으면(포커스된 창이 있으면) 띄우지 않습니다.

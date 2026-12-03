@@ -92,7 +92,7 @@ const notificationSettings = {
 const MAP_SCOPES: unknown[] = ["MINE_AND_FEED", "ALL", "MINE_ONLY"];
 const mapSettings = { mapScope: "MINE_AND_FEED" };
 
-/** 푸시를 받는 기기 (common 5.20). 토큰은 응답에 넣지 않습니다. mock에는 다른 회원이 없어 '다른 계정의 토큰 옮기기'는 없습니다 */
+/** 푸시를 받는 기기 (common 5.21). 토큰은 응답에 넣지 않습니다. mock에는 다른 회원이 없어 '다른 계정의 토큰 옮기기'는 없습니다 */
 interface MockDevice {
   id: string;
   token: string;
@@ -218,7 +218,7 @@ export const accountRoutes: Route[] = [
     },
   },
 
-  // ── 푸시를 받는 기기 (common 5.20) ────────────────────
+  // ── 푸시를 받는 기기 (common 5.21) ────────────────────
   { method: "GET", path: "/api/v1/me/devices", handler: () => [...devices].sort(byLastActive).map(deviceDto) },
   {
     method: "POST",

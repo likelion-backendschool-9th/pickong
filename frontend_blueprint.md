@@ -958,7 +958,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 ### 8.11 웹 푸시 (FCM, #383)
 
-계약은 [common_blueprint.md](common_blueprint.md) 5.20입니다. 서버가 FCM으로 보내고, 브라우저는 우리 서비스 워커가 받아 띄웁니다.
+계약은 [common_blueprint.md](common_blueprint.md) 5.21입니다. 서버가 FCM으로 보내고, 브라우저는 우리 서비스 워커가 받아 띄웁니다.
 
 | 위치 | 하는 일 |
 | --- | --- |
@@ -975,7 +975,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - **로그아웃**(설정 메뉴 · 약관 재동의 화면)은 먼저 이 기기를 등록 해제하고 기억한 id를 지웁니다. 실패해도 로그아웃은 계속합니다.
 - 디바이스 관리 화면은 **푸시를 받는 기기 목록**입니다(로그인 세션 목록이 아님). 기기별 켬/끔과 '목록에서 빼기'만 있고, 다른 기기 로그아웃은 세션 관리 기능으로 따로 만듭니다.
 - 앱 아이콘(192 · 512px PNG)은 아직 없어 매니페스트는 파비콘만 씁니다. 디자인이 정해지면 `public/icons`에 넣고 `manifest.ts`에 추가합니다.
-- mock(`mocks/handlers/account.ts`)도 5.20과 같은 계약이고(`devices.test.ts`), `BACKEND_URL`을 정하면 `/me/devices`는 `BACKEND_PATHS`로 백엔드에 갑니다. 실제로 푸시를 받으려면 백엔드에 `FIREBASE_CREDENTIALS`가 있어야 합니다.
+- mock(`mocks/handlers/account.ts`)도 5.21과 같은 계약이고(`devices.test.ts`), `BACKEND_URL`을 정하면 `/me/devices`는 `BACKEND_PATHS`로 백엔드에 갑니다. 실제로 푸시를 받으려면 백엔드에 `FIREBASE_CREDENTIALS`가 있어야 합니다.
 
 ## 9. 실제 파일 배치 예시
 

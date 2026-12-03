@@ -31,7 +31,7 @@ const BACKEND_PATHS = [
   "/api/v1/me/notification-settings",
   // 지도 표시 범위 (#300). 게시물 장소 층(/feeds/places/in-bounds)은 아래 피드 경로와 함께 백엔드로 갑니다
   "/api/v1/me/map-settings",
-  // 푸시를 받는 기기 (#383, common 5.20)
+  // 푸시를 받는 기기 (#383, common 5.21)
   "/api/v1/me/devices",
   "/api/v1/me/devices/:path*",
   // 저장 장소(내 지도 목록 · 저장 · 수정 · 삭제)와 저장 장소 사진 등록 · 삭제 (#292 · #293 · #301).
