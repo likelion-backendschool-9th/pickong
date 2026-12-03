@@ -2,7 +2,9 @@ package com.pickong.moderation.application.service;
 
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
+import com.pickong.feed.application.dto.FeedEvidence;
 import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
+import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
 import com.pickong.moderation.application.ReportSnapshots;
 import com.pickong.moderation.application.dto.ReportCommand;
 import com.pickong.moderation.application.dto.ReportReceipt;
@@ -30,14 +32,18 @@ public class ReportService implements ReportUseCase {
     private final ReportPersistencePort reports;
     private final ReportSnapshotWriter snapshots;
     private final FeedAccessQueryUseCase feedAccess;
+    // 게시물 신고의 스냅샷 글: 본문뿐 아니라 사진 한마디, 텍스트 항목까지 (#362)
+    private final FeedEvidenceQueryUseCase feedEvidence;
     private final Clock clock;
 
     public ReportService(ReportTargetLookupPort targets, ReportPersistencePort reports,
-            ReportSnapshotWriter snapshots, FeedAccessQueryUseCase feedAccess, Clock clock) {
+            ReportSnapshotWriter snapshots, FeedAccessQueryUseCase feedAccess, FeedEvidenceQueryUseCase feedEvidence,
+            Clock clock) {
         this.targets = targets;
         this.reports = reports;
         this.snapshots = snapshots;
         this.feedAccess = feedAccess;
+        this.feedEvidence = feedEvidence;
         this.clock = clock;
     }
 
@@ -64,7 +70,8 @@ public class ReportService implements ReportUseCase {
         if (reports.existsPending(command.reporterId(), targetType, command.targetId())) {
             throw new BusinessException(ModerationErrorCode.DUPLICATE_REPORT);
         }
-        String snapshot = snapshots.write(ReportSnapshots.from(target));
+        // 4. 스냅샷: 게시물은 feed가 주는 지금 모습(본문 + 한마디 + 텍스트, #362), 댓글은 조회한 본문 그대로
+        String snapshot = snapshots.write(ReportSnapshots.from(target, snapshotText(target)));
         Report saved = reports.save(Report.pending(
                 command.reporterId(),
                 target.targetType(),
@@ -74,5 +81,18 @@ public class ReportService implements ReportUseCase {
                 snapshot,
                 OffsetDateTime.now(clock)));
         return ReportReceipt.from(saved);
+    }
+
+    /**
+     * 게시물 신고의 스냅샷 글 (#362). feeds.content만 읽으면 #308 이후 본문 없이 한마디, 텍스트만 쓴 글이 비어 저장돼서
+     * feed의 FeedEvidenceQueryUseCase로 항목까지 이은 글을 받습니다. 검사와 저장 사이에 지워졌으면 404
+     */
+    private String snapshotText(ReportTargetLookup target) {
+        if (target.targetType() != ReportTargetType.FEED) {
+            return target.text();
+        }
+        return feedEvidence.evidenceOf(target.feedId())
+                .map(FeedEvidence::fullText)
+                .orElseThrow(() -> new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND));
     }
 }

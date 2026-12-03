@@ -13,6 +13,7 @@ import com.pickong.feed.adapter.out.persistence.repository.FeedJpaRepository;
 import com.pickong.feed.adapter.out.persistence.repository.FeedNoteJpaRepository;
 import com.pickong.feed.adapter.out.persistence.repository.FeedPhotoJpaRepository;
 import com.pickong.feed.adapter.out.persistence.repository.FeedPlaceJpaRepository;
+import com.pickong.feed.application.port.out.FeedAuthorStatusQueryPort;
 import com.pickong.feed.application.port.out.FeedRepository;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.feed.domain.model.FeedNote;
@@ -47,11 +48,15 @@ public class JpaFeedAdapter implements FeedRepository {
     private final FeedPhotoJpaRepository feedPhotoJpaRepository;
     private final FeedPlaceJpaRepository feedPlaceJpaRepository;
     private final FeedNoteJpaRepository feedNoteJpaRepository;
+    // 작성자 상태 (#103): users는 조회 어댑터만 읽으므로 그 포트로 받아 도메인에 채움 (blueprint 6.1)
+    private final FeedAuthorStatusQueryPort authorStatus;
 
     public JpaFeedAdapter(FeedJpaRepository feedJpaRepository,
             FeedPhotoJpaRepository feedPhotoJpaRepository,
             FeedPlaceJpaRepository feedPlaceJpaRepository,
-            FeedNoteJpaRepository feedNoteJpaRepository) {
+            FeedNoteJpaRepository feedNoteJpaRepository,
+            FeedAuthorStatusQueryPort authorStatus) {
+        this.authorStatus = authorStatus;
         this.feedJpaRepository = feedJpaRepository;
         this.feedPhotoJpaRepository = feedPhotoJpaRepository;
         this.feedPlaceJpaRepository = feedPlaceJpaRepository;
@@ -216,11 +221,19 @@ public class JpaFeedAdapter implements FeedRepository {
         Map<Long, List<FeedPlace>> places = feedPlaceJpaRepository.findAllByFeedIdIn(feedIds).stream()
                 .collect(Collectors.groupingBy(FeedPlaceJpaEntity::getFeedId,
                         Collectors.mapping(FeedPlaceJpaEntity::toDomain, Collectors.toList())));
+        // 작성자 상태 (#103): 한 번에 묻고, 활동 중이 아닌 작성자의 글에 표시 → Feed.ensureReadable이 남에게 404
+        Set<Long> inactiveAuthors = authorStatus.inactiveAmong(feeds.stream().map(FeedJpaEntity::getUserId).toList());
         return feeds.stream()
-                .map(feed -> feed.toDomain(
-                        photos.getOrDefault(feed.getId(), List.of()),
-                        notes.getOrDefault(feed.getId(), List.of()),
-                        places.getOrDefault(feed.getId(), List.of())))
+                .map(feed -> {
+                    Feed domain = feed.toDomain(
+                            photos.getOrDefault(feed.getId(), List.of()),
+                            notes.getOrDefault(feed.getId(), List.of()),
+                            places.getOrDefault(feed.getId(), List.of()));
+                    if (inactiveAuthors.contains(feed.getUserId())) {
+                        domain.markAuthorInactive();
+                    }
+                    return domain;
+                })
                 .toList();
     }
 }
