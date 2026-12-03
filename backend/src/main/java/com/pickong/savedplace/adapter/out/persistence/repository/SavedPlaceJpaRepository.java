@@ -12,6 +12,8 @@ public interface SavedPlaceJpaRepository extends JpaRepository<SavedPlaceJpaEnti
 
     List<SavedPlaceJpaEntity> findByUserIdAndIdIn(Long userId, Collection<Long> ids);
 
+    List<SavedPlaceJpaEntity> findByUserIdAndPlaceIdIn(Long userId, Collection<Long> placeIds);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM SavedPlaceJpaEntity s WHERE s.userId = :userId AND s.id IN :ids")
     int deleteMine(@Param("userId") Long userId, @Param("ids") Collection<Long> ids);

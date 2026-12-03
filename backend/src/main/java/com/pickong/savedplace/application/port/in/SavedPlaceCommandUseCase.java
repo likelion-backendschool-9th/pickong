@@ -4,6 +4,7 @@ import com.pickong.savedplace.application.dto.SaveSavedPlacesCommand;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesResult;
 import com.pickong.savedplace.application.dto.SavedPlaceResult;
 import com.pickong.savedplace.application.dto.UpdateSavedPlacesCommand;
+import java.util.Collection;
 import java.util.List;
 
 /** 저장 장소 저장 · 수정 · 삭제. 본인이 저장한 장소만 다룹니다 (backend_blueprint.md 4장 savedplace). */
@@ -23,6 +24,14 @@ public interface SavedPlaceCommandUseCase {
      * @throws com.pickong.common.error.BusinessException 400 TOO_MANY_PLACES · MEMO_TOO_LONG
      */
     List<SavedPlaceResult> update(UpdateSavedPlacesCommand command);
+
+    /**
+     * 일정 방문 기록(plan)에서 다녀온 장소를 '방문 완료'로 바꿉니다.
+     * 내 지도에 저장한 장소만 바꾸고, 저장하지 않은 장소는 저장하지 않고 건너뜁니다(저장 여부는 화면이 먼저 묻고 저장함).
+     *
+     * @param placeIds 장소 내부 id
+     */
+    void markVisited(long userId, Collection<Long> placeIds);
 
     /**
      * 저장 기록만 지웁니다. 공용 장소와 일정의 장소는 지우지 않습니다.

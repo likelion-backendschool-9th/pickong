@@ -1,0 +1,118 @@
+package com.pickong.plan.adapter.out.persistence.query;
+
+import com.pickong.plan.application.dto.PlanItemResult;
+import com.pickong.plan.application.dto.PlanPlace;
+import com.pickong.plan.application.dto.PlanResult;
+import com.pickong.plan.application.port.out.PlanQueryPort;
+import com.pickong.plan.domain.vo.PlanStatus;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * 내 일정과 장소 표시 정보를 읽습니다. places는 읽기만 합니다 (backend_blueprint.md 6.1 조회 예외).
+ * <p>장소는 삭제되지 않았고 공개이거나 내가 만든 것만 보여 줍니다. 넣을 때의 기준(PlaceLinkUseCase)과 같아서,
+ * 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 목록에서 빠집니다. 이때 화면이 장소 목록을 저장하면 그 항목은 일정에서도 빠집니다.
+ */
+@Component
+public class PlanQueryAdapter implements PlanQueryPort {
+
+    private static final String SELECT_PLANS = """
+            SELECT p.id, p.public_id, p.title, p.plan_date, p.region, p.memo, p.status
+              FROM plans p
+             WHERE p.user_id = :userId
+            """;
+
+    private static final String SELECT_ITEMS = """
+            SELECT i.plan_id, i.id, i.fixed_time, i.is_visited,
+                   pl.public_id, pl.name, pl.address, pl.region,
+                   ST_Y(pl.location::geometry) AS lat, ST_X(pl.location::geometry) AS lng,
+                   pl.category, pl.source_type, pl.visibility, pl.description, pl.image_url
+              FROM plan_items i
+              JOIN places pl ON pl.id = i.place_id
+                   AND pl.deleted_at IS NULL
+                   AND (pl.visibility = 'PUBLIC' OR pl.owner_id = :userId)
+             WHERE i.plan_id IN (:planIds)
+             ORDER BY i.plan_id, i.sort_order, i.id
+            """;
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public PlanQueryAdapter(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public List<PlanResult> findByUserId(long userId) {
+        return withItems(userId, jdbc.query(SELECT_PLANS + " ORDER BY p.plan_date, p.id",
+                new MapSqlParameterSource("userId", userId), (rs, rowNum) -> PlanRow.of(rs)));
+    }
+
+    @Override
+    public Optional<PlanResult> findByUserIdAndPublicId(long userId, UUID publicId) {
+        var params = new MapSqlParameterSource("userId", userId).addValue("publicId", publicId);
+        List<PlanRow> rows = jdbc.query(SELECT_PLANS + " AND p.public_id = :publicId", params, (rs, rowNum) -> PlanRow.of(rs));
+        return withItems(userId, rows).stream().findFirst();
+    }
+
+    private List<PlanResult> withItems(long userId, List<PlanRow> rows) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<PlanItemResult>> itemsByPlan = new LinkedHashMap<>();
+        rows.forEach(row -> itemsByPlan.put(row.id(), new ArrayList<>()));
+        var params = new MapSqlParameterSource("userId", userId).addValue("planIds", itemsByPlan.keySet());
+        jdbc.query(SELECT_ITEMS, params, rs -> {
+            itemsByPlan.get(rs.getLong("plan_id")).add(item(rs));
+        });
+        return rows.stream().map(row -> row.toResult(itemsByPlan.get(row.id()))).toList();
+    }
+
+    private static PlanItemResult item(ResultSet rs) throws SQLException {
+        return new PlanItemResult(
+                rs.getLong("id"),
+                new PlanPlace(
+                        rs.getObject("public_id", UUID.class),
+                        rs.getString("name"),
+                        rs.getString("address"),
+                        rs.getString("region"),
+                        rs.getDouble("lat"),
+                        rs.getDouble("lng"),
+                        rs.getString("category"),
+                        rs.getString("source_type"),
+                        rs.getString("visibility"),
+                        rs.getString("description"),
+                        rs.getString("image_url")),
+                rs.getObject("fixed_time", LocalTime.class),
+                rs.getBoolean("is_visited"));
+    }
+
+    private record PlanRow(long id, UUID publicId, String title, LocalDate date, String region, String memo,
+            PlanStatus status) {
+
+        static PlanRow of(ResultSet rs) throws SQLException {
+            return new PlanRow(
+                    rs.getLong("id"),
+                    rs.getObject("public_id", UUID.class),
+                    rs.getString("title"),
+                    rs.getObject("plan_date", LocalDate.class),
+                    rs.getString("region"),
+                    rs.getString("memo"),
+                    PlanStatus.valueOf(rs.getString("status")));
+        }
+
+        PlanResult toResult(List<PlanItemResult> items) {
+            return new PlanResult(publicId, title, date, region, memo, status, List.copyOf(items));
+        }
+    }
+}

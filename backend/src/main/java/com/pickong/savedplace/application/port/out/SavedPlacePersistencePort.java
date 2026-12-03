@@ -16,6 +16,9 @@ public interface SavedPlacePersistencePort {
     /** 회원의 저장 장소 중 ids에 해당하는 것. 다른 회원 것은 빠집니다. */
     List<SavedPlace> findMine(long userId, Collection<Long> ids);
 
+    /** 회원의 저장 장소 중 장소 내부 id가 placeIds인 것. 저장하지 않은 장소는 빠집니다. */
+    List<SavedPlace> findMineByPlaceIds(long userId, Collection<Long> placeIds);
+
     /** 방문 상태 · 메모 등 바뀐 값을 저장합니다. */
     void updateAll(List<SavedPlace> savedPlaces);
 
