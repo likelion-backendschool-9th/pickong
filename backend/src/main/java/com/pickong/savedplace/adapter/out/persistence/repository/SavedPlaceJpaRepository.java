@@ -12,6 +12,8 @@ public interface SavedPlaceJpaRepository extends JpaRepository<SavedPlaceJpaEnti
 
     List<SavedPlaceJpaEntity> findByUserIdAndIdIn(Long userId, Collection<Long> ids);
 
+    List<SavedPlaceJpaEntity> findByUserIdAndPlaceIdIn(Long userId, Collection<Long> placeIds);
+
     /** 여러 행을 잠글 때 순서가 같도록 id 순으로 잠급니다 (교착 방지). */
     @Query(value = "SELECT id FROM saved_places WHERE user_id = :userId AND id IN (:ids) ORDER BY id FOR UPDATE", nativeQuery = true)
     List<Long> lockMine(@Param("userId") Long userId, @Param("ids") Collection<Long> ids);

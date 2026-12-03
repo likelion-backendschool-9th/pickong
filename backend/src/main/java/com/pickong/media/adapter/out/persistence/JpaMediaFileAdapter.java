@@ -5,6 +5,7 @@ import com.pickong.media.adapter.out.persistence.repository.MediaFileJpaReposito
 import com.pickong.media.application.port.out.MediaPersistencePort;
 import com.pickong.media.domain.model.MediaFile;
 import com.pickong.media.domain.vo.MediaPurpose;
+import jakarta.persistence.EntityManager;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -16,9 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class JpaMediaFileAdapter implements MediaPersistencePort {
 
     private final MediaFileJpaRepository mediaFileJpaRepository;
+    private final EntityManager entityManager;
 
-    public JpaMediaFileAdapter(MediaFileJpaRepository mediaFileJpaRepository) {
+    public JpaMediaFileAdapter(MediaFileJpaRepository mediaFileJpaRepository, EntityManager entityManager) {
         this.mediaFileJpaRepository = mediaFileJpaRepository;
+        this.entityManager = entityManager;
     }
 
     @Override
@@ -40,13 +43,13 @@ public class JpaMediaFileAdapter implements MediaPersistencePort {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<MediaFile> findByIdForUpdate(Long mediaId) {
-        return mediaFileJpaRepository.findByIdForUpdate(mediaId).map(MediaFileJpaEntity::toDomain);
+        return mediaFileJpaRepository.findByIdForUpdate(mediaId).map(this::refreshed);
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public List<MediaFile> findAllByIdsForUpdate(Collection<Long> mediaIds) {
-        return mediaFileJpaRepository.findAllByIdInForUpdate(mediaIds).stream().map(MediaFileJpaEntity::toDomain).toList();
+        return mediaFileJpaRepository.findAllByIdInForUpdate(mediaIds).stream().map(this::refreshed).toList();
     }
 
     @Override
@@ -59,6 +62,16 @@ public class JpaMediaFileAdapter implements MediaPersistencePort {
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<MediaFile> findAdminPlaceImageForUpdate(long mediaId, long adminId) {
         return mediaFileJpaRepository.findAdminByIdForUpdate(mediaId, adminId, MediaPurpose.ADMIN_PLACE_IMAGE.name())
-                .map(MediaFileJpaEntity::toDomain);
+                .map(this::refreshed);
+    }
+
+    /**
+     * 잠근 뒤 DB 최신 값으로 다시 채움 (#363)
+     * OSIV로 요청 하나가 EntityManager를 공유하면, 앞서 잠그지 않고 읽은 엔티티가 관리 상태로 남아
+     * 잠금 조회가 행만 잠그고 옛 값을 그대로 돌려줌. 그 사이 다른 요청이 커밋한 상태를 놓치지 않게 함
+     */
+    private MediaFile refreshed(MediaFileJpaEntity entity) {
+        entityManager.refresh(entity);
+        return entity.toDomain();
     }
 }

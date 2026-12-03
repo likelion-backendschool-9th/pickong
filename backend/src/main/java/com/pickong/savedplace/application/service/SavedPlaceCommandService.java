@@ -15,9 +15,11 @@ import com.pickong.savedplace.domain.event.SavedPlaceDeletingEvent;
 import com.pickong.savedplace.domain.model.SavedPlace;
 import com.pickong.savedplace.domain.vo.SavedPlaceOrigin;
 import com.pickong.savedplace.domain.vo.SavedPlaceSource;
+import com.pickong.savedplace.domain.vo.VisitStatus;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -106,6 +108,17 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
         }
         savedPlaces.updateAll(mine);
         return photoUrls.sign(savedPlaceQuery.findByUserIdAndIds(command.userId(), mine.stream().map(SavedPlace::getId).toList()));
+    }
+
+    @Override
+    public void markVisited(long userId, Collection<Long> placeIds) {
+        List<SavedPlace> mine = savedPlaces.findMineByPlaceIds(userId, placeIds);
+        if (mine.isEmpty()) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        mine.forEach(savedPlace -> savedPlace.changeVisitStatus(VisitStatus.VISITED, now));
+        savedPlaces.updateAll(mine);
     }
 
     @Override
