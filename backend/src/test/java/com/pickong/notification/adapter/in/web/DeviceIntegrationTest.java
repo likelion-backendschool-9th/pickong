@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.auth.adapter.in.security.AuthCookies;
 import com.pickong.auth.application.port.in.TokenUseCase;
+import com.pickong.notification.application.port.in.DeviceUseCase;
 import jakarta.servlet.http.Cookie;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -43,6 +44,9 @@ class DeviceIntegrationTest {
 
     @Autowired
     TokenUseCase tokenUseCase;
+
+    @Autowired
+    DeviceUseCase deviceUseCase;
 
     private long me;
     private long other;
@@ -129,6 +133,25 @@ class DeviceIntegrationTest {
                 .isEqualTo(10);
         assertThat(count("t-3")).isZero();
         assertThat(count("t-new")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("정리 작업: 마지막 사용이 15일보다 오래된 기기만 회원과 상관없이 지움 (로그인 유지 14일 안의 기기는 남김)")
+    void deleteStale() throws Exception {
+        register(myCookie, "stale-mine", "WEB", "Chrome").andExpect(status().isOk());
+        register(myCookie, "recent-mine", "WEB", "Safari").andExpect(status().isOk());
+        register(myCookie, "now-mine", "IOS", "폰").andExpect(status().isOk());
+        register(otherCookie, "stale-other", "ANDROID", "폰").andExpect(status().isOk());
+        jdbc.update("UPDATE user_devices SET last_active_at = now() - interval '16 days' "
+                + "WHERE device_token IN ('stale-mine', 'stale-other')");
+        jdbc.update("UPDATE user_devices SET last_active_at = now() - interval '14 days' WHERE device_token = 'recent-mine'");
+
+        assertThat(deviceUseCase.deleteStale()).isGreaterThanOrEqualTo(2);
+
+        assertThat(count("stale-mine")).isZero();
+        assertThat(count("stale-other")).isZero();
+        assertThat(count("recent-mine")).isEqualTo(1);
+        assertThat(count("now-mine")).isEqualTo(1);
     }
 
     @Test

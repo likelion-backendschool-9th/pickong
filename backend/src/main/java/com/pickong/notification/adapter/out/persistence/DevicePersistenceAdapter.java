@@ -61,6 +61,11 @@ public class DevicePersistenceAdapter implements DevicePersistencePort {
         repository.deleteAllOf(userId);
     }
 
+    @Override
+    public int deleteInactiveBefore(OffsetDateTime cutoff) {
+        return repository.deleteInactiveBefore(cutoff);
+    }
+
     private static DeviceResult toResult(UserDeviceJpaEntity e) {
         return new DeviceResult(e.getId(), e.getName(), DevicePlatform.valueOf(e.getPlatform()), e.isPushEnabled(),
                 e.getLastActiveAt(), e.getCreatedAt());
