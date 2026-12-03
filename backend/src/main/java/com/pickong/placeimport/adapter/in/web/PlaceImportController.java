@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * AI 링크 가져오기 (#333, common_blueprint 5.17). 모두 로그인이 필요하고 내 작업만 다룹니다.
+ * AI 링크 가져오기 (#333, common_blueprint 5.18). 모두 로그인이 필요하고 내 작업만 다룹니다.
  * 요청하면 작업이 만들어지고, 화면은 GET으로 상태를 polling하다가 DONE이면 후보 목록을 받습니다.
  * 고른 후보는 이 API가 아니라 저장 장소 API(POST /saved-places, 출처 LINK_IMPORT)로 저장합니다.
  */
