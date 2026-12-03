@@ -3,7 +3,7 @@
 import { Pencil, Plus, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useCollection, useReorderCollectionPlaces } from "@/entities/collection";
 import { PlaceListItem } from "@/entities/place";
 import { PurchaseSheet } from "@/features/purchase-collection";
@@ -13,7 +13,8 @@ import { routes } from "@/shared/config/routes";
 import { visibilityLabel } from "@/shared/config/visibility";
 import { formatWon } from "@/shared/lib/money";
 import { MapView } from "@/shared/map";
-import { Button, ButtonLink } from "@/shared/ui/Button";
+import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { Button } from "@/shared/ui/Button";
 import { Badge, EmptyState, ErrorState, Notice, Photo, Skeleton } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { ClosedLock } from "@/shared/ui/VisibilityIcon";
@@ -36,12 +37,34 @@ export function CollectionDetailScreen({ id }: { id: string }) {
   const reorder = useReorderCollectionPlaces(id);
   const toast = useToast();
   const router = useRouter();
+  const orderChanged = !!c?.isMine && !isSameOrder(c.places, order);
+  /** 순서를 바꾼 채 나가려 할 때 미뤄 둔 이동. 있으면 "순서 변경을 그만둘까요?"를 띄움 */
+  const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
+
+  // 새로고침 · 탭 닫기: 브라우저 기본 확인 창 (게시물 작성 화면과 같음, #335)
+  useEffect(() => {
+    if (!orderChanged) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [orderChanged]);
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
 
   const places = c.isMine ? applyOrder(c.places, order) : c.places;
-  const orderChanged = c.isMine && !isSameOrder(c.places, order);
+  /** 화면을 떠나는 이동: 저장하지 않은 순서가 있으면 먼저 묻고, 없으면 바로 이동 */
+  const leave = (go: () => void) => {
+    if (orderChanged) setPendingExit(() => go);
+    else go();
+  };
+  const back = () => {
+    if (window.history.length > 1) router.back();
+    else router.push(routes.collections());
+  };
   const move = (activeId: string, overId: string) => setOrder(moveId(places.map((p) => p.id), activeId, overId));
   const revertOrder = () => {
     setOrder(null);
@@ -62,7 +85,7 @@ export function CollectionDetailScreen({ id }: { id: string }) {
   const renderPlace = (p: (typeof places)[number]) => (
     <PlaceListItem
       place={p}
-      onClick={() => router.push(routes.place(p.id))}
+      onClick={() => leave(() => router.push(routes.place(p.id)))}
       meta={p.savedByMe ? "내 지도에 저장됨" : undefined}
       trailing={
         <SavePlaceButton place={p} source={{ type: "COLLECTION", refId: c.id, label: `${c.owner.username}님의 ‘${c.title}’에서 발견` }} />
@@ -88,6 +111,7 @@ export function CollectionDetailScreen({ id }: { id: string }) {
       <TopBar
         title={c.isMine ? "내 컬렉션" : c.price !== null ? "유료 컬렉션" : "공개 컬렉션"}
         backHref={routes.collections()}
+        onBack={() => leave(back)}
       />
       {c.coverImageUrl && (
         <div className="relative aspect-[2/1] w-full bg-fill">
@@ -100,7 +124,15 @@ export function CollectionDetailScreen({ id }: { id: string }) {
           {c.price !== null && (c.isPurchased ? <Badge tone="neutral">구매함</Badge> : <Badge>{formatWon(c.price)}</Badge>)}
         </div>
         <p className="mt-1 text-[12px] text-ink-sub">
-          <Link href={routes.user(c.owner.username)} className="font-bold text-ink">{c.owner.username}</Link> · {c.placeCount}곳 ·{" "}
+          <Link
+            href={routes.user(c.owner.username)}
+            onClick={(e) => {
+              if (!orderChanged) return;
+              e.preventDefault();
+              leave(() => router.push(routes.user(c.owner.username)));
+            }}
+            className="font-bold text-ink"
+          >{c.owner.username}</Link> · {c.placeCount}곳 ·{" "}
           {c.price !== null ? (c.isMine ? `${formatWon(c.price)}에 판매 중` : "유료 컬렉션") : visibilityLabel(c.visibility)}
         </p>
         {c.description && <p className="mt-3 text-[14px] leading-relaxed text-ink-sub">{c.description}</p>}
@@ -110,9 +142,9 @@ export function CollectionDetailScreen({ id }: { id: string }) {
             <Button variant="secondary" size="md" icon={<Plus size={17} />} onClick={() => setAdding(true)}>
               장소 추가
             </Button>
-            <ButtonLink href={routes.editCollection(c.id)} variant="outline" size="md" icon={<Pencil size={16} />}>
+            <Button variant="outline" size="md" icon={<Pencil size={16} />} onClick={() => leave(() => router.push(routes.editCollection(c.id)))}>
               컬렉션 수정
-            </ButtonLink>
+            </Button>
           </div>
         )}
 
@@ -190,6 +222,33 @@ export function CollectionDetailScreen({ id }: { id: string }) {
         )}
       </BottomCta>
       {c.isLocked && <PurchaseSheet open={buying} onClose={() => setBuying(false)} collection={c} />}
+      <BottomSheet
+        open={pendingExit !== null}
+        onClose={() => setPendingExit(null)}
+        title="순서 변경을 그만둘까요?"
+        description="바꾼 장소 순서는 저장되지 않아요."
+        footer={
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" block onClick={() => setPendingExit(null)}>
+              계속 바꾸기
+            </Button>
+            <Button
+              variant="danger"
+              block
+              onClick={() => {
+                const go = pendingExit;
+                setPendingExit(null);
+                setOrder(null);
+                go?.();
+              }}
+            >
+              그만두기
+            </Button>
+          </div>
+        }
+      >
+        {null}
+      </BottomSheet>
       {c.isMine && <AddPlacesSheet open={adding} onClose={() => setAdding(false)} collectionId={c.id} placeIds={c.places.map((p) => p.id)} />}
     </Screen>
   );
