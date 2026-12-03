@@ -3,13 +3,14 @@
 import { List, Map as MapIcon, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useFeed, postKeys, type FeedTab } from "@/entities/post";
 import { useQueryClient } from "@tanstack/react-query";
 import { PostCard } from "@/widgets/post-card";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { HOME_RESELECT_EVENT } from "@/shared/lib/events";
+import { useLoadMore } from "@/shared/lib/useLoadMore";
 import { ButtonLink } from "@/shared/ui/Button";
 import { Tabs } from "@/shared/ui/controls";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
@@ -113,25 +114,8 @@ function FeedList({ tab, region }: { tab: FeedTab; region?: string }) {
   // 페이지들을 하나의 배열로 합침
   const posts = data?.pages.flatMap((p) => p.items) ?? [];
 
-  // 맨 아래 감지용 ref — 이 div가 화면에 보이면 다음 페이지 요청
-  const bottomRef = useRef<HTMLDivElement>(null);
-
-  // IntersectionObserver: bottomRef가 뷰포트에 들어오면 fetchNextPage 호출
-  useEffect(() => {
-    const el = bottomRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        // 보이고 + 다음 페이지 있고 + 현재 로딩 중 아닐 때만 요청
-        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
-          fetchNextPage();
-        }
-      },
-      { threshold: 0.1 },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  // 무한 스크롤: 목록 맨 아래 감지 요소가 보이면 다음 페이지 요청 (다음 페이지가 없거나 불러오는 중이면 부르지 않음)
+  const loadMoreRef = useLoadMore({ fetchNextPage, hasNextPage, isFetchingNextPage });
 
   // 피드에서 홈 버튼을 다시 누르면: 맨 위로 올라간 뒤 당겨서 새로고침한 것처럼 새로고침
   useEffect(() => {
@@ -189,8 +173,8 @@ function FeedList({ tab, region }: { tab: FeedTab; region?: string }) {
               <Skeleton className="aspect-[13/10] w-full rounded-none" />
             </div>
           )}
-          {/* 이 div가 화면에 들어오면 IntersectionObserver가 다음 페이지 요청 */}
-          <div ref={bottomRef} className="h-1" />
+          {/* 이 div가 화면에 들어오면 다음 페이지 요청 (useLoadMore) */}
+          <div ref={loadMoreRef} className="h-1" />
         </>
       )}
     </PullToRefresh>
