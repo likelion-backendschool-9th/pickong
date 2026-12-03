@@ -1029,7 +1029,7 @@ app/(main)/(tabs)/plans/[planId]/
 ├── _components/
 │   ├── PlanEditor.tsx          # 상태별 화면: 계획 중(편집) · 계획 완료(보기) · 다녀옴
 │   ├── PlanList.tsx            # 드래그 앤 드롭 목록 (드래그 라이브러리는 여기서만 사용), 장소 사이 이동 어림값
-│   ├── PlanMap.tsx             # 순서대로 번호 핀 + 경로 선
+│   ├── PlanMap.tsx             # 순서대로 번호 핀 + 경로 선, 일정 장소가 모두 보이게 범위를 맞춤
 │   ├── RouteSuggestionSheet.tsx  # 동선 추천 미리보기(추천 순서 번호 핀 + 경로선 지도) · 적용 (#395)
 │   └── sheets.tsx              # 장소 눌렀을 때 고정 시간 설정 · 일정에서 빼기, 장소 추가(저장한 곳 + 검색)
 └── _hooks/
