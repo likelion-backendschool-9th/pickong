@@ -2,10 +2,12 @@ package com.pickong.collection.application.port.in;
 
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
+import com.pickong.collection.application.dto.UpdateCollectionCommand;
 
 /**
  * 컬렉션 변경 유스케이스.
- * (blueprint 3장: POST /collections → create. 수정 · 삭제 · 장소 추가 · 순서는 아직 없습니다)
+ * (blueprint 3장: POST /collections → create, PUT · DELETE /collections/{collectionId} → update · delete.
+ * 장소 추가 · 제거 · 순서는 아직 없습니다)
  */
 public interface CollectionCommandUseCase {
 
@@ -16,4 +18,21 @@ public interface CollectionCommandUseCase {
      *         INVALID_VISIBILITY · INVALID_PIN_COLOR · PAID_COLLECTION_NOT_SUPPORTED
      */
     CollectionResult create(CreateCollectionCommand command);
+
+    /**
+     * 노출 여부 · 제목 · 설명 · 공개 범위 · 핀 색 · 핀 아이콘 중 보낸 것만 바꿉니다. 버전 스냅샷은 만들지 않습니다(#290).
+     *
+     * @throws com.pickong.common.error.BusinessException 404 COLLECTION_NOT_FOUND(없음 · 삭제 · 볼 수 없음) ·
+     *         403 COLLECTION_NOT_OWNER(볼 수 있지만 남의 것) · 400 COLLECTION_HIDDEN · 생성과 같은 입력 오류 ·
+     *         PIN_ICON_TOO_LONG · PAID_COLLECTION_NOT_SUPPORTED · PLACE_REMOVAL_NOT_SUPPORTED
+     */
+    CollectionResult update(UpdateCollectionCommand command);
+
+    /**
+     * 컬렉션을 소프트 삭제합니다. 담긴 장소(collection_places)와 저장 장소는 지우지 않습니다. 관리자 숨김 컬렉션도 지울 수 있습니다.
+     *
+     * @throws com.pickong.common.error.BusinessException 404 COLLECTION_NOT_FOUND(없음 · 이미 삭제 · 볼 수 없음) ·
+     *         403 COLLECTION_NOT_OWNER
+     */
+    void delete(long userId, String collectionId);
 }

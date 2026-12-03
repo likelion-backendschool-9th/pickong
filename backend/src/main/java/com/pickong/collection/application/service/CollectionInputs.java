@@ -1,0 +1,42 @@
+package com.pickong.collection.application.service;
+
+import com.pickong.collection.domain.CollectionErrorCode;
+import com.pickong.common.domain.Visibility;
+import com.pickong.common.error.BusinessException;
+import java.util.UUID;
+
+/** 요청 문자열을 컬렉션 값으로 바꿉니다 (만들기 · 수정 · 상세 공통). */
+final class CollectionInputs {
+
+    private CollectionInputs() {
+    }
+
+    /**
+     * 공개 범위. null이면 null을 그대로 돌려줍니다 (기본값은 부르는 쪽이 정함).
+     *
+     * @throws BusinessException 400 INVALID_VISIBILITY — 목록에 없는 값
+     */
+    static Visibility visibilityOrNull(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return Visibility.valueOf(raw);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(CollectionErrorCode.INVALID_VISIBILITY);
+        }
+    }
+
+    /**
+     * 경로의 컬렉션 공개 id. 형식이 틀리면 없는 컬렉션과 같게 404입니다 (게시물 상세와 같은 방식).
+     *
+     * @throws BusinessException 404 COLLECTION_NOT_FOUND
+     */
+    static UUID publicId(String raw) {
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new BusinessException(CollectionErrorCode.COLLECTION_NOT_FOUND);
+        }
+    }
+}
