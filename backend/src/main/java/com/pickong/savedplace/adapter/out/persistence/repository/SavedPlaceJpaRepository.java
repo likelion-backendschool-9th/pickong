@@ -16,6 +16,10 @@ public interface SavedPlaceJpaRepository extends JpaRepository<SavedPlaceJpaEnti
     @Query(value = "SELECT id FROM saved_places WHERE user_id = :userId AND id IN (:ids) ORDER BY id FOR UPDATE", nativeQuery = true)
     List<Long> lockMine(@Param("userId") Long userId, @Param("ids") Collection<Long> ids);
 
+    /** 컬렉션 담기용 공유 잠금. 삭제({@link #lockMine})와 같은 id 순서로 잠급니다. */
+    @Query(value = "SELECT id FROM saved_places WHERE user_id = :userId AND id IN (:ids) ORDER BY id FOR SHARE", nativeQuery = true)
+    List<Long> lockMineForShare(@Param("userId") Long userId, @Param("ids") Collection<Long> ids);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM SavedPlaceJpaEntity s WHERE s.userId = :userId AND s.id IN :ids")
     int deleteMine(@Param("userId") Long userId, @Param("ids") Collection<Long> ids);

@@ -21,6 +21,7 @@ import com.pickong.collection.domain.vo.PinColor;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
+import com.pickong.savedplace.application.port.in.SavedPlaceCommandUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.time.OffsetDateTime;
@@ -50,15 +51,18 @@ public class CollectionCommandService implements CollectionCommandUseCase {
     private final CollectionPersistencePort collectionPersistencePort;
     private final CollectionQueryPort collectionQueryPort;
     private final CollectionPlaceCommandPort collectionPlaceCommandPort;
+    // 담는 동안 저장 장소 행을 잠그는 일은 그 테이블의 주인인 savedplace에 맡김 (collection → savedplace, blueprint 6.1 · 6.2, #348)
+    private final SavedPlaceCommandUseCase savedPlaceCommandUseCase;
 
     public CollectionCommandService(UserQueryUseCase userQueryUseCase, RelationQueryUseCase relationQueryUseCase,
             CollectionPersistencePort collectionPersistencePort, CollectionQueryPort collectionQueryPort,
-            CollectionPlaceCommandPort collectionPlaceCommandPort) {
+            CollectionPlaceCommandPort collectionPlaceCommandPort, SavedPlaceCommandUseCase savedPlaceCommandUseCase) {
         this.userQueryUseCase = userQueryUseCase;
         this.relationQueryUseCase = relationQueryUseCase;
         this.collectionPersistencePort = collectionPersistencePort;
         this.collectionQueryPort = collectionQueryPort;
         this.collectionPlaceCommandPort = collectionPlaceCommandPort;
+        this.savedPlaceCommandUseCase = savedPlaceCommandUseCase;
     }
 
     @Override
@@ -104,10 +108,11 @@ public class CollectionCommandService implements CollectionCommandUseCase {
             throw new BusinessException(CollectionErrorCode.TOO_MANY_PLACES);
         }
 
-        // 2. 내 저장 장소를 먼저 잠그고 읽기. 저장 장소 삭제와 같은 순서(저장 장소 → 컬렉션)로 잠가야 교착이 없음 (#348)
+        // 2. 내 저장 장소를 읽고, 컬렉션보다 먼저 공유 잠금 (#348)
+        //    저장 장소 삭제와 같은 순서(저장 장소 → 컬렉션)로 잠가야 교착이 없음
+        //    읽은 뒤 잠그기 전에 삭제가 끼어들면 잠금이 그 행을 돌려주지 않으므로, 잠근 행만 저장 장소로 침
         //    요청자 본인의 저장 장소만 읽으므로 컬렉션 확인 전에 읽어도 드러나는 정보가 없음
-        Map<UUID, CollectionPlaceSource> saved = collectionQueryPort.findSavedPlaces(command.userId(), placeIds).stream()
-                .collect(Collectors.toMap(CollectionPlaceSource::placePublicId, Function.identity()));
+        Map<UUID, CollectionPlaceSource> saved = lockSavedPlaces(command.userId(), placeIds);
 
         // 3. 컬렉션 잠그고 읽기 → 내 것인지 → 숨김이 아닌지 (오류 우선순위는 저장 장소 확인보다 먼저)
         Collection collection = loadOwnedForUpdate(command.userId(), command.collectionId());
@@ -121,6 +126,19 @@ public class CollectionCommandService implements CollectionCommandUseCase {
         // 5. 보낸 순서대로 맨 뒤에 담기 (이미 담긴 장소는 건너뜀)
         collectionPlaceCommandPort.addItems(collection.getId(), placeIds.stream().map(saved::get).toList());
         return card(collection, command.userId());
+    }
+
+    /** 내 저장 장소 중 placeIds를 읽고 savedplace에 공유 잠금을 맡긴 뒤, 잠근 것만 장소 공개 id별로 돌려줍니다. */
+    private Map<UUID, CollectionPlaceSource> lockSavedPlaces(long userId, Set<UUID> placeIds) {
+        List<CollectionPlaceSource> found = collectionQueryPort.findSavedPlaces(userId, placeIds);
+        if (found.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> locked = Set.copyOf(savedPlaceCommandUseCase.lockMineForShare(userId,
+                found.stream().map(CollectionPlaceSource::savedPlaceId).toList()));
+        return found.stream()
+                .filter(source -> locked.contains(source.savedPlaceId()))
+                .collect(Collectors.toMap(CollectionPlaceSource::placePublicId, Function.identity()));
     }
 
     @Override

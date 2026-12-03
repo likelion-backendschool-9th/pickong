@@ -22,6 +22,9 @@ public interface SavedPlacePersistencePort {
      */
     List<Long> lockMine(long userId, Collection<Long> ids);
 
+    /** 컬렉션 담기용: 회원의 저장 장소 중 ids를 id 순서로 공유 잠금({@code FOR SHARE})하고 그 id를 돌려줍니다. 다른 회원 것은 빠집니다. */
+    List<Long> lockMineForShare(long userId, Collection<Long> ids);
+
     /** 방문 상태 · 메모 등 바뀐 값을 저장합니다. */
     void updateAll(List<SavedPlace> savedPlaces);
 
