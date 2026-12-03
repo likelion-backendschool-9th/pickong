@@ -16,6 +16,7 @@ import com.pickong.moderation.application.port.out.ReportTargetLookupPort;
 import com.pickong.moderation.domain.ModerationErrorCode;
 import com.pickong.moderation.domain.ReportRules;
 import com.pickong.moderation.domain.model.Report;
+import com.pickong.moderation.domain.model.ReportSnapshot;
 import com.pickong.moderation.domain.vo.ReportReason;
 import com.pickong.moderation.domain.vo.ReportTargetType;
 import java.time.Clock;
@@ -72,8 +73,11 @@ public class ReportService implements ReportUseCase {
         }
         // 4. 스냅샷: 게시물은 feed가 주는 지금 모습(본문 + 한마디 + 텍스트, #362), 댓글은 조회한 본문 그대로
         FeedEvidence evidence = target.targetType() == ReportTargetType.FEED ? feedEvidenceOf(target) : null;
-        String text = evidence == null ? target.text() : evidence.fullText();
-        String snapshot = snapshots.write(ReportSnapshots.from(target, text));
+        // 게시물은 항목까지 이은 글과 FEED_ITEMS 형식 표시를 저장해 관리자 화면이 지금 글과 같은 기준으로 비교 (#362)
+        ReportSnapshot snapshotValue = evidence == null
+                ? ReportSnapshots.from(target)
+                : ReportSnapshots.feedItems(target, evidence.fullText());
+        String snapshot = snapshots.write(snapshotValue);
         Report saved = reports.save(Report.pending(
                 command.reporterId(),
                 target.targetType(),
