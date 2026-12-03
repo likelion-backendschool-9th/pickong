@@ -54,6 +54,30 @@ public class SavedPlacePersistenceAdapter implements SavedPlacePersistencePort {
     }
 
     @Override
+    public List<SavedPlace> findMineByPlaceIds(long userId, Collection<Long> placeIds) {
+        if (placeIds.isEmpty()) {
+            return List.of();
+        }
+        return repository.findByUserIdAndPlaceIdIn(userId, placeIds).stream().map(SavedPlaceJpaEntity::toDomain).toList();
+    }
+
+    @Override
+    public List<Long> lockMine(long userId, Collection<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return repository.lockMine(userId, ids);
+    }
+
+    @Override
+    public List<Long> lockMineForShare(long userId, Collection<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return repository.lockMineForShare(userId, ids);
+    }
+
+    @Override
     public void updateAll(List<SavedPlace> savedPlaces) {
         if (savedPlaces.isEmpty()) {
             return;

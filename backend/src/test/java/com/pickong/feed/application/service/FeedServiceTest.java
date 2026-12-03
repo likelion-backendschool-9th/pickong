@@ -11,6 +11,7 @@ import com.pickong.feed.application.dto.FeedPage;
 import com.pickong.feed.application.dto.FeedPlaceGroup;
 import com.pickong.feed.application.dto.FeedPlaceSummary;
 import com.pickong.feed.application.dto.UpdateFeedCommand;
+import com.pickong.feed.application.port.out.FeedAuthorStatusQueryPort;
 import com.pickong.feed.application.port.out.FeedPlaceQueryPort;
 import com.pickong.feed.application.port.out.FeedRepository;
 import com.pickong.feed.domain.model.Feed;
@@ -75,6 +76,10 @@ class FeedServiceTest {
     // 사진별 장소 확인 (#214)
     @Mock
     private PlaceLinkUseCase placeLinkUseCase;
+
+    // 활동 중이 아닌 작성자 (#103). 정해 주지 않으면 빈 집합 → 모두 활동 중
+    @Mock
+    private FeedAuthorStatusQueryPort authorStatus;
 
     @InjectMocks
     private FeedService feedService;
@@ -384,6 +389,48 @@ class FeedServiceTest {
 
         assertThat(page.getFeeds()).hasSize(1);
         assertThat(page.isHasNext()).isFalse();
+    }
+
+    @Test
+    void getRecommendedFeeds_차단_회원과_활동_중이_아닌_작성자의_글을_함께_뺌() {
+        // #103: 탈퇴 유예 · 정지 등 작성자의 글은 차단 회원과 같은 방식으로 SQL에 넘김 (페이지 크기가 어긋나지 않게)
+        given(relationQueryUseCase.blockedUserIds(5L)).willReturn(List.of(7L));
+        given(authorStatus.hiddenAuthorIds()).willReturn(Set.of(8L));
+        org.mockito.ArgumentCaptor<java.util.Collection<Long>> excluded = org.mockito.ArgumentCaptor.captor();
+        given(feedRepository.findRecommendedFeeds(org.mockito.ArgumentMatchers.eq(5L), excluded.capture(),
+                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(11))).willReturn(List.of());
+
+        feedService.getRecommendedFeeds(5L, null, 10);
+
+        assertThat(excluded.getValue()).containsExactlyInAnyOrder(7L, 8L);
+    }
+
+    @Test
+    void getFollowingFeeds_팔로우해도_활동_중이_아닌_회원의_글은_뺌() {
+        // #103: 팔로우 목록 중 정지 · 탈퇴 유예 회원(3)은 빼고 넘김. 내 글은 SQL의 viewerId 조건으로 항상 보임
+        given(relationQueryUseCase.getFollowingIds(1L)).willReturn(List.of(2L, 3L));
+        given(authorStatus.inactiveAmong(List.of(2L, 3L))).willReturn(Set.of(3L));
+        given(feedRepository.findFollowingFeeds(1L, List.of(2L), null, 11)).willReturn(List.of(sampleFeed()));
+
+        assertThat(feedService.getFollowingFeeds(1L, null, 10).getFeeds()).hasSize(1);
+    }
+
+    @Test
+    void getUserFeeds_남의_프로필은_활동_중인_회원만_본인은_상태와_관계없이() {
+        // #103: 남이 보면 프로필 조회와 같은 기준(getActiveByUsername)으로 404, 본인은 묻지 않음
+        given(userQueryUseCase.findIdByUsername("paused")).willReturn(3L);
+        given(relationQueryUseCase.relationOf(9L, 3L)).willReturn(ViewerRelation.OTHER);
+        given(userQueryUseCase.getActiveByUsername("paused"))
+                .willThrow(new BusinessException(com.pickong.user.domain.UserErrorCode.USER_NOT_FOUND));
+        given(relationQueryUseCase.relationOf(3L, 3L)).willReturn(ViewerRelation.OWNER);
+        given(feedRepository.findByOwner(org.mockito.ArgumentMatchers.eq(3L), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(11))).willReturn(List.of(sampleFeed()));
+
+        assertThatThrownBy(() -> feedService.getUserFeeds("paused", 9L, null, 10))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(com.pickong.user.domain.UserErrorCode.USER_NOT_FOUND);
+        assertThat(feedService.getUserFeeds("paused", 3L, null, 10).getFeeds()).hasSize(1);
+        verify(userQueryUseCase, org.mockito.Mockito.times(1)).getActiveByUsername("paused");
     }
 
     @Test

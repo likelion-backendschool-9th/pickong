@@ -57,3 +57,31 @@ describe("toSavedPlace · 내 사진 (#292)", () => {
     expect(detail.saved?.photo?.url).toBe("https://signed/mine.webp");
   });
 });
+
+describe("toSavedPlace · 제보 자격", () => {
+  const placeId = "56e143a4-d870-43de-ba9e-14c291196334";
+  const dto: SavedPlaceDto = {
+    id: "7",
+    place: {
+      id: placeId, name: "장소", address: "주소", region: "성수", lat: 37.5, lng: 127, category: "PARK",
+      isCustom: true, visibility: "PRIVATE", description: "장소 설명", imageUrl: null, businessHours: null,
+    },
+    collectionIds: ["4"], visitStatus: "VISITED", memo: "개인 기록", savedAt: "2026-12-01T00:00:00Z",
+    source: { type: "CUSTOM", refId: null, label: "직접 추가" },
+  };
+
+  it("true일 때 원본 장소 UUID와 나머지 저장 필드를 함께 보존한다", () => {
+    expect(toSavedPlace({ ...dto, canSubmitPlace: true })).toMatchObject({
+      id: "7", place: { id: placeId, description: "장소 설명" }, canSubmitPlace: true,
+      collectionIds: ["4"], visitStatus: "VISITED", memo: "개인 기록", source: dto.source,
+    });
+  });
+
+  it.each([false, null, undefined, "true", 1])("서버 값 %s는 제보 불가로 다룬다", (value) => {
+    expect(toSavedPlace({ ...dto, canSubmitPlace: value as SavedPlaceDto["canSubmitPlace"] }).canSubmitPlace).toBe(false);
+  });
+
+  it("구버전 응답의 누락 필드는 제보 불가로 다룬다", () => {
+    expect(toSavedPlace(dto).canSubmitPlace).toBe(false);
+  });
+});

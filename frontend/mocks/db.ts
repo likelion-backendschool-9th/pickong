@@ -191,10 +191,18 @@ export const hasPurchased = (collectionId: string, userId = ME_ID) =>
 export const isLockedCollection = (c: CollectionRow, viewerId = ME_ID) =>
   !!c.price && c.ownerId !== viewerId && !hasPurchased(c.id, viewerId);
 
+/** 컬렉션에 담긴 장소 id. placeOrder 순서이고, placeOrder에 없는 장소는 저장한 순서대로 뒤에 붙습니다. */
 export function collectionPlaceIds(c: CollectionRow) {
-  return db.savedPlaces
+  const members = db.savedPlaces
     .filter((s) => s.ownerId === c.ownerId && s.collectionIds.includes(c.id))
     .map((s) => s.placeId);
+  const order = c.placeOrder ?? [];
+  const rank = (id: string) => {
+    const i = order.indexOf(id);
+    return i === -1 ? order.length : i;
+  };
+  // sort는 안정 정렬이라 같은 순위(placeOrder에 없음)끼리는 저장한 순서가 유지됨
+  return members.sort((a, b) => rank(a) - rank(b));
 }
 
 export function collectionDto(c: CollectionRow) {

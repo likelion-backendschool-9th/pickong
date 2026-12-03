@@ -12,7 +12,6 @@ import com.pickong.social.domain.SocialErrorCode;
 import com.pickong.social.domain.event.UserFollowedEvent;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.out.UserPersistencePort;
-import com.pickong.user.domain.UserErrorCode;
 import com.pickong.user.domain.model.User;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -45,7 +44,7 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
     @Transactional
     public void follow(Long followerId, String targetUsername) {
         User target = userPersistencePort.findByUsername(targetUsername)
-                .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(SocialErrorCode.USER_NOT_FOUND));
 
         if (followerId.equals(target.getId())) {
             throw new BusinessException(SocialErrorCode.CANNOT_FOLLOW_SELF);
@@ -59,7 +58,7 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
             throw new BusinessException(SocialErrorCode.CANNOT_FOLLOW_BLOCKED);
         }
         if (relationRepository.existsBlock(target.getId(), followerId)) {
-            throw new BusinessException(UserErrorCode.USER_NOT_FOUND);
+            throw new BusinessException(SocialErrorCode.USER_NOT_FOUND);
         }
 
         if (relationRepository.existsFollow(followerId, target.getId())) {
@@ -76,7 +75,7 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
     @Transactional
     public void unfollow(Long followerId, String targetUsername) {
         User target = userPersistencePort.findByUsername(targetUsername)
-                .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(SocialErrorCode.USER_NOT_FOUND));
 
         relationRepository.lockPair(followerId, target.getId());
         boolean deleted = relationRepository.deleteFollow(followerId, target.getId());
@@ -118,7 +117,7 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
     @Transactional
     public void block(Long blockerId, String targetUsername) {
         User target = userPersistencePort.findByUsername(targetUsername)
-                .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(SocialErrorCode.USER_NOT_FOUND));
         Long targetId = target.getId();
         if (blockerId.equals(targetId)) {
             throw new BusinessException(SocialErrorCode.CANNOT_BLOCK_SELF);
@@ -136,7 +135,7 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
     @Transactional
     public void unblock(Long blockerId, String targetUsername) {
         User target = userPersistencePort.findByUsername(targetUsername)
-                .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(SocialErrorCode.USER_NOT_FOUND));
         relationRepository.lockPair(blockerId, target.getId());
         if (!relationRepository.deleteBlock(blockerId, target.getId())) {
             throw new BusinessException(SocialErrorCode.BLOCK_NOT_FOUND);

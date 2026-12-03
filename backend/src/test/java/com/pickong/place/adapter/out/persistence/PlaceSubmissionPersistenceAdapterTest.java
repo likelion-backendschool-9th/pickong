@@ -35,8 +35,8 @@ class PlaceSubmissionPersistenceAdapterTest {
     @DisplayName("저장한 대기 제보를 좌표와 함께 다시 읽고, 최신 접수 순으로 목록을 돌려준다")
     void saveAndFind() {
         long userId = insertUser("seoyeon");
-        PlaceSubmission older = port.save(submission(userId, "먼저", NOW.minusHours(1)));
-        PlaceSubmission newer = port.save(submission(userId, "나중", NOW));
+        PlaceSubmission older = port.save(submission(userId, "먼저", NOW.minusHours(1))).orElseThrow();
+        PlaceSubmission newer = port.save(submission(userId, "나중", NOW)).orElseThrow();
 
         PlaceSubmission found = port.findById(newer.getId()).orElseThrow();
         assertThat(found.getName()).isEqualTo("나중");
@@ -53,7 +53,7 @@ class PlaceSubmissionPersistenceAdapterTest {
     @DisplayName("대기 제보를 승인으로 한 번만 바꾸고, 같은 갱신을 다시 하면 실패한다")
     void updateIfPendingOnce() {
         long userId = insertUser("mina");
-        PlaceSubmission pending = port.save(submission(userId, "책방", NOW));
+        PlaceSubmission pending = port.save(submission(userId, "책방", NOW)).orElseThrow();
         long placeId = insertPlace();
 
         PlaceSubmission approved = pending.approve(7L, placeId, NOW.plusHours(2));
@@ -71,7 +71,7 @@ class PlaceSubmissionPersistenceAdapterTest {
     @DisplayName("반려한 뒤에는 같은 제보를 승인으로 바꾸지 못한다")
     void rejectThenApproveDoesNotUpdate() {
         long userId = insertUser("haeun");
-        PlaceSubmission pending = port.save(submission(userId, "공원", NOW));
+        PlaceSubmission pending = port.save(submission(userId, "공원", NOW)).orElseThrow();
         long placeId = insertPlace();
 
         assertThat(port.updateIfPending(pending.reject(7L, "위치가 불명확합니다", NOW))).isTrue();
@@ -84,7 +84,7 @@ class PlaceSubmissionPersistenceAdapterTest {
     }
 
     private static PlaceSubmission submission(long userId, String name, OffsetDateTime submittedAt) {
-        return PlaceSubmission.submit(userId, name, "서울 마포구", "SHOP", "골목", null, LOCATION, submittedAt);
+        return PlaceSubmission.submit(userId, null, name, "서울 마포구", "SHOP", "골목", null, LOCATION, submittedAt);
     }
 
     private long insertUser(String username) {

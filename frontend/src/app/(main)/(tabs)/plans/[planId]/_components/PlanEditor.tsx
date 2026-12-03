@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, List, Map as MapIcon, Pencil, Plus } from "lucide-react";
+import { CalendarCheck, CopyPlus, List, Map as MapIcon, Pencil, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -31,7 +31,7 @@ export function PlanEditor({ planId }: { planId: string }) {
  * 일정 화면
  * - 계획 중: 장소 순서를 끌어서 정하고, 장소를 눌러 고정 시간(예약 시간)을 적은 뒤 ‘계획 완료’
  * - 계획 완료: 보기 전용. 방문 기록하기 · 계획 수정
- * - 다녀옴: 방문 기록 보기 · 게시물로 공유
+ * - 다녀옴: 방문 기록 고치기(안 간 곳 빼기 · 들른 곳 추가) · 이 장소로 새 일정 만들기(장소만 복사, #375) · 게시물로 공유
  */
 function Editor({ plan }: { plan: Plan }) {
   const editor = usePlanEditor(plan);
@@ -119,7 +119,10 @@ function Editor({ plan }: { plan: Plan }) {
         {plan.status === "DONE" && (
           <div className="mt-6 flex flex-col gap-2">
             <ButtonLink href={routes.planVisits(plan.id)} variant="secondary" block icon={<CalendarCheck size={18} />}>
-              방문 기록 보기
+              방문 기록 고치기
+            </ButtonLink>
+            <ButtonLink href={routes.reusePlan(plan.id)} variant="secondary" block icon={<CopyPlus size={18} />}>
+              이 장소로 새 일정 만들기
             </ButtonLink>
             <Link href={`${routes.newPost()}?fromPlan=${plan.id}`} className="py-2 text-center text-[13px] font-bold text-primary-deep">
               다녀온 장소를 게시물로 공유하기 →
@@ -164,10 +167,11 @@ function Editor({ plan }: { plan: Plan }) {
         open={adding}
         items={items}
         onClose={() => setAdding(false)}
-        onAdd={(place) => {
-          editor.add({ id: `tmp-${Date.now()}`, place, fixedTime: null, visited: false });
+        onAdd={(places) => {
+          const now = Date.now();
+          editor.add(places.map((place, i) => ({ id: `tmp-${now}-${i}`, place, fixedTime: null, visited: false })));
           setAdding(false);
-          toast({ message: `${place.name}을(를) 맨 뒤에 넣었어요` });
+          toast({ message: places.length === 1 ? `${places[0].name}을(를) 맨 뒤에 넣었어요` : `${places.length}곳을 맨 뒤에 넣었어요` });
         }}
       />
     </div>

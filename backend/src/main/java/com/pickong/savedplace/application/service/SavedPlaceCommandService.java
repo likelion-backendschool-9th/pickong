@@ -15,9 +15,11 @@ import com.pickong.savedplace.domain.event.SavedPlaceDeletingEvent;
 import com.pickong.savedplace.domain.model.SavedPlace;
 import com.pickong.savedplace.domain.vo.SavedPlaceOrigin;
 import com.pickong.savedplace.domain.vo.SavedPlaceSource;
+import com.pickong.savedplace.domain.vo.VisitStatus;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -108,19 +111,37 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
     }
 
     @Override
+    public void markVisited(long userId, Collection<Long> placeIds) {
+        List<SavedPlace> mine = savedPlaces.findMineByPlaceIds(userId, placeIds);
+        if (mine.isEmpty()) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        mine.forEach(savedPlace -> savedPlace.changeVisitStatus(VisitStatus.VISITED, now));
+        savedPlaces.updateAll(mine);
+    }
+
+    @Override
     public void delete(long userId, List<Long> ids) {
         List<Long> distinct = distinct(ids);
         if (distinct.isEmpty()) {
             return;
         }
         checkSize(distinct.size());
-        List<Long> mine = savedPlaces.findMine(userId, distinct).stream().map(SavedPlace::getId).toList();
+        // 잠근 채로 정리 · 삭제해야 그 사이에 컬렉션 담기가 이 장소를 새로 담지 못합니다 (#348).
+        List<Long> mine = savedPlaces.lockMine(userId, distinct);
         if (mine.isEmpty()) {
             return;
         }
         // 컬렉션 구성 장소(collection_places)를 먼저 정리할 수 있도록 지우기 직전에 같은 트랜잭션에서 알립니다 (6.3).
         events.publishEvent(new SavedPlaceDeletingEvent(userId, mine));
         savedPlaces.deleteMine(userId, mine);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Long> lockMineForShare(long userId, List<Long> ids) {
+        return savedPlaces.lockMineForShare(userId, new LinkedHashSet<>(ids));
     }
 
     /**

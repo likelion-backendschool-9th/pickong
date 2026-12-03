@@ -60,7 +60,7 @@ pickong/
 | 지도 · 장소 | Kakao Maps JS SDK (프론트), Kakao 로컬 API (백엔드 프록시) | REST 키는 백엔드에만 둠 |
 | 소셜 로그인 | 카카오 · Google OAuth2 (Spring Security) | 이메일 · 아이디 + 비밀번호 로그인과 일반 회원가입은 지원하지 않음 |
 | 결제 | PG 연동 예정 (지금은 테스트 결제) | 제공자 확정 필요 |
-| AI 링크 추출 | LLM API (제공자 미정, 실행 기록은 `import_extraction_runs`) | |
+| AI 링크 추출 | Gemini API (`gemini-3.5-flash-lite`, 무료 플랜), 본문 수집은 Jsoup, 주소 → 좌표는 행정안전부 도로명주소 API(검색 + 좌표제공, 무료) | 키는 백엔드 `GEMINI_API_KEY`에만. 실행 기록은 `import_extraction_runs`. 계약은 5.18 |
 | API 문서 | springdoc OpenAPI (`/v3/api-docs`, `/swagger-ui.html`) | 프론트는 이 스펙으로 DTO 타입 생성 가능 |
 
 ---
@@ -100,7 +100,7 @@ pickong/
 - **WebSocket은 Next rewrites를 거치지 않습니다.** Next는 WebSocket 업그레이드 요청을 전달하지 않기 때문입니다. 로컬은 백엔드(`ws://localhost:8080/api/v1/ws`)로 바로 연결하고(쿠키는 포트를 구분하지 않아 같은 쿠키가 실립니다), 운영은 프론트 도메인의 `/api/v1/ws`를 리버스 프록시가 백엔드로 전달합니다. 백엔드는 프론트 주소에서 온 핸드셰이크(Origin)만 받습니다. 경로가 `/ws`가 아닌 이유는 백엔드의 서블릿 경로가 `/api/v1`이기 때문이고(STOMP 엔드포인트도 그 아래에 열림), 덕분에 REST와 같은 보안 설정 · 프록시 규칙(`/api/v1/**`)을 함께 씁니다.
 - **URL에는 DB 테이블 이름이 아니라 화면 용어를 씁니다.** 예: 게시물 테이블은 `posts`지만 경로는 `/feeds`입니다 (6장 용어표).
 
-> **현재 부분 연동:** 프론트와 mock도 `/api/v1/**`를 사용합니다. `BACKEND_URL` 설정 시 `frontend/next.config.ts`의 `BACKEND_PATHS`에 있는 회원 인증·약관·관리자 사용자/게시물/신고 API만 백엔드로 전달하고 나머지는 mock을 사용합니다. 관리자 API의 현재 계약은 5.8에 기록합니다. 회원용 게시물 API의 Long ID와 공개 UUID 통합 등 나머지 연동 범위는 별도 협의하며, 아직 전환하지 않은 화면을 실제 백엔드 연동 완료로 취급하지 않습니다.
+> **현재 부분 연동:** 프론트와 mock도 `/api/v1/**`를 사용합니다. `BACKEND_URL` 설정 시 `frontend/next.config.ts`의 `BACKEND_PATHS`에 있는 경로를 백엔드로 전달합니다. 저장 장소 목록, 회원 제보 접수와 관리자 제보 심사는 모두 같은 백엔드로 갑니다. 기타 경로와 회원 지도 조회는 [Frontend Blueprint의 실행 모드](frontend_blueprint.md)의 라우팅 규칙을 따릅니다. 관리자 API의 현재 계약은 5.8에 기록합니다. 회원용 게시물 API의 Long ID와 공개 UUID 통합 등 나머지 연동 범위는 별도 협의하며, 아직 전환하지 않은 화면을 실제 백엔드 연동 완료로 취급하지 않습니다.
 
 ### 5.2 오류 응답
 
@@ -380,12 +380,27 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | --- | --- | --- |
 | `POST /places` | `{ name, lat, lng, category, description }` | 201 `PlaceDto` + `savedPlaceId` |
 
+- 인증 회원을 소유자로 지정하며, 장소 생성과 내 지도 저장은 한 트랜잭션으로 처리합니다.
 - 내 장소는 **항상 비공개**(`visibility: "PRIVATE"`, `isCustom: true`)로 만들어지고, 만들기 · 수정 모두 공개 범위를 고르지 않습니다(보내도 무시).
 - **게시물에 올리면 그 게시물의 공개 범위를 따릅니다.** 공개 게시물이면 모두, 팔로워 공개면 팔로워, 나만 보기면 작성자만 게시물 · 장소 상세에서 그 장소를 보고 내 지도에 저장할 수 있습니다. 게시물이 지워지거나 숨겨지거나 차단 사이면 다시 안 보이고, 저장해 둔 회원의 목록에서도 빠집니다.
-- 공개 지도(회원 지도 · 검색)에 올리는 길은 제보뿐입니다. `places.visibility`의 `PUBLIC`은 SYSTEM 장소에만 쓰이며, 컬럼은 조회 조건이 쓰고 있어 남겨 둡니다(backend_blueprint 8.3 #6).
+- 회원이 만든 내 장소를 바탕으로 공개 지도에 올리는 경로는 제보입니다. 승인 시 별도 SYSTEM · PUBLIC 장소를 만들고 원본은 그대로 둡니다(backend_blueprint 8.3 #6).
 - 사진은 `imageUrl`로 받지 않고, 만든 뒤 저장 장소 사진(`POST /saved-places/{savedPlaceId}/photos`)으로 올립니다.
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
+
+#### 회원 장소 제보 (#311)
+
+| 요청 | 본문 | 응답 |
+| --- | --- | --- |
+| `POST /place-submissions` | `{ sourcePlaceId, name, category, description? }` | 201 `PlaceSubmissionResponse`, 상태 `PENDING` |
+| `GET /saved-places` | 없음 | 기존 저장 목록 항목에 `canSubmitPlace: boolean` 추가 |
+| `GET /admin/place-submissions` · `GET /admin/place-submissions/{id}` | 없음 | 200 제보 배열(페이지 없음) · 제보 상세 |
+| `POST /admin/place-submissions/{id}/approve` · `POST /admin/place-submissions/{id}/reject` | 승인 없음 · 반려 `{ reason }` | 200 갱신한 제보 |
+
+- `sourcePlaceId`는 본인 소유의 활성 CUSTOM · PRIVATE 원본 장소 공개 UUID입니다. `name`은 필수(최대 40 Unicode 코드 포인트), `category`는 등록된 카테고리 코드, `description`은 선택(최대 200 코드 포인트)입니다. 서버는 인증된 회원과 원본 주소 · 좌표를 사용합니다. 개인 메모 · 사진은 포함하지 않으며 신규 제보의 `imageUrl`은 `null`입니다.
+- `PlaceSubmissionResponse`는 `id`(제보 id 문자열), `name`, `category`, `address`, `lat`, `lng`, `description`, `imageUrl`, `submitter`(`{ id, username, nickname }` 또는 `null`), `submittedAt`, `status`, `reviewedAt`, `rejectReason`, `placeId`를 반환합니다. 접수 시 `reviewedAt` · `rejectReason` · `placeId`는 `null`입니다. 승인 결과의 `placeId`는 새 SYSTEM · PUBLIC 장소의 공개 UUID입니다. 반려는 사유와 심사 시각을 남기고 같은 원본의 재제보를 허용합니다.
+- `canSubmitPlace`는 원본 소유권 · 활성 상태 · 장소 유형/공개 범위와 대기 · 승인 제보를 기준으로 일괄 계산합니다. 이 필드는 저장 목록 항목에 포함되고 상세 · 수정 응답에는 생략될 수 있습니다. 서버는 접수 시 자격을 다시 검사합니다.
+- 기존 인증 쿠키와 CSRF 계약(5.3)을 사용합니다. 제보자와 심사자는 요청 본문에서 받지 않습니다. 오류 형식은 `{ status, code, message }`입니다. 누락 · 잘못된 원본 UUID 및 원본 UUID 없는 기존 좌표 기반 요청은 400 `INVALID_INPUT`, 접근 불가 원본은 404 `PLACE_NOT_FOUND`, 중복 제보는 409 `PLACE_SUBMISSION_ALREADY_EXISTS`, 재심사는 409 `ALREADY_REVIEWED`입니다. 반려 사유는 필수이고 최대 200 Unicode 코드 포인트입니다. 이름 · 카테고리 · 설명 · 좌표 검증은 위 직접 추가와 같은 코드로 응답합니다.
 
 **저장 장소 사진 (#292)**
 
@@ -534,6 +549,100 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 화면의 버튼 숨김은 UX입니다. 인가는 백엔드가 합니다.
 
+---
+
+### 5.18 AI 링크 가져오기 (#333)
+
+블로그 · 웹페이지 링크(또는 붙여넣은 본문)에서 장소를 뽑아 후보로 보여 줍니다. 서버가 본문을 가져오고(수집), Gemini가 장소 이름 · 주소 · 동네를 정리하고(추출), 우리 DB의 공개 장소와 맞춥니다(매칭). 분석은 비동기 작업이라 화면은 상태를 polling합니다. **고른 후보의 저장은 이 API가 아니라 저장 장소 API(`POST /saved-places`, `source: { type: "LINK_IMPORT", refId: 원문 URL }`)로 합니다.** 모두 로그인이 필요하고 내 작업만 다룹니다.
+
+| 기능 | Method · 경로 | 성공 응답 |
+| --- | --- | --- |
+| 시작 | `POST /place-imports` `{ url }` 또는 `{ text }` (하나만) | 201 `ImportJobDto`. 보통 `RUNNING` · `step: 0`. 같은 링크의 24시간 안 결과가 있으면 다시 분석하지 않고 바로 `DONE` |
+| 상태 · 결과 | `GET /place-imports/{jobId}` | 200 `ImportJobDto`. `DONE`일 때만 `candidates`가 있음 |
+| 그만두기 | `DELETE /place-imports/{jobId}` | 204. 이미 끝났으면 그대로 두고 204 |
+
+- `ImportJobDto`: `{ id, source: { type: "URL" | "TEXT", value }, status, step, totalSteps: 4, failureCode, failureReason, candidates: ImportCandidateDto[] }`. `id`는 문자열(본인만 쓰는 내부 id). `source.value`는 링크 그대로, 텍스트는 앞 100자입니다.
+- `status`: `RUNNING` → `DONE` · `FAILED` · `CANCELED` 중 하나로 끝납니다. `step`은 1 수집 · 2 추출 · 3 매칭 · 4 마무리(끝)입니다. 링크 분석은 보통 몇 초 ~ 15초 걸립니다.
+- `FAILED`면 `failureCode`와 화면에 그대로 보여 줄 `failureReason`이 옵니다: `SOURCE_BLOCKED`(내부 주소 등) · `SOURCE_UNREACHABLE` · `SOURCE_NOT_FOUND`(로그인 필요 · 비공개 · 삭제) · `SOURCE_NOT_SUPPORTED`(웹페이지가 아님) · `CONTENT_EMPTY`(본문 없음) · `EXTRACTION_BUSY`(AI 서버가 붐빔: 서버가 2 · 5 · 10초 기다리며 3번 더 시도한 뒤에도 붐빌 때) · `EXTRACTION_FAILED` · `EXTRACTION_UNAVAILABLE` · `TIMEOUT` · `UNKNOWN`. 링크 실패는 텍스트 붙여넣기로 다시 하도록 안내합니다.
+- `ImportCandidateDto`: `{ tempId, extractedName, extractedAddress, evidence, matchedPlace: PlaceDto | null, alternatives: PlaceDto[], confidence, needsReview, duplicateOf, alreadySaved, geocodedLocation: { lat, lng, roadAddress } | null }`
+  - `extractedAddress`: 본문의 주소를 "시도 시군구 도로명 건물번호"로 정리한 값. 본문에 주소가 없으면 동네 이름, 그것도 없으면 null. 본문에 없는 주소는 만들지 않습니다.
+  - `matchedPlace`: 자동으로 확인된 장소. **확인이 필요하면(`needsReview: true`) null**이고, `alternatives`에 비슷한 장소가 일치도 순으로 옵니다(맨 앞이 가장 비슷함, 없으면 빈 목록 → 위치 바로잡기).
+  - 이름이 같아도 위치가 맞지 않거나 체인점처럼 여러 곳이 비슷하면 확인 필요입니다. 일치도(`confidence`) 계산은 backend_blueprint 5.3.4입니다.
+  - `duplicateOf`: 같은 글에서 먼저 나온 같은 장소 후보의 `tempId`(목록에서 뺌). `alreadySaved`: 확인된 장소가 이미 내 지도에 있음.
+  - `PlaceDto`는 저장 장소 응답의 `place`와 같은 모양입니다.
+  - `geocodedLocation`: 우리 DB에서 확인되지 않았고 주소가 있는 후보만, 그 주소를 행정안전부 도로명주소 API로 바꾼 위치(WGS84)입니다. **건물 기준**이라 실제 매장 위치와 조금 다를 수 있어, 화면은 이 위치를 지도에 보여 주고 사용자가 확인하면 내 장소 등록(`POST /places`)으로 저장합니다. 자동으로 장소를 만들거나 저장하지 않습니다. 주소에 맞는 건물이 여러 곳이거나, 찾지 못했거나, 호출에 실패하면 null이고 사용자가 지도에서 직접 지정합니다.
+- **매칭 대상은 우리 DB의 공개 장소(SYSTEM)뿐입니다.** 외부 지도 API는 쓰지 않습니다. 상가 정보 CSV를 아직 적재하지 않아 지금은 대부분 확인 필요가 됩니다(적재는 별도 이슈).
+- **지원 링크:** 일반 웹페이지와 네이버 블로그(PC · 모바일 · 짧은 주소). 로그인이 필요하거나 화면을 JS로만 그리는 곳(인스타그램 등)은 본문이 없어 `CONTENT_EMPTY` · `SOURCE_NOT_FOUND`가 되므로 텍스트 붙여넣기를 씁니다.
+- 오류(요청 단계): 400 `IMPORT_SOURCE_REQUIRED` · `IMPORT_SOURCE_CONFLICT`(둘 다 보냄) · `INVALID_IMPORT_URL`(http(s)가 아님) · `IMPORT_TEXT_TOO_LONG`(20,000자), 404 `IMPORT_JOB_NOT_FOUND`(없거나 남의 작업, 숫자가 아닌 id), 429 `IMPORT_ALREADY_RUNNING`(진행 중 2개) · `IMPORT_DAILY_LIMIT`(하루 30번, 한국 시간 0시 기준. 결과를 재사용한 요청은 세지 않음). 내가 24시간 안에 같은 링크로 끝낸 작업이 있으면 새 작업을 만들지 않고 그 작업(같은 `id`)을 201로 돌려줍니다.
+- 후보는 읽을 때마다 지금 장소 상태를 반영합니다. 그사이 지워졌거나 공개가 끝난 장소는 `matchedPlace` · `alternatives`에서 빠지고, 확인된 장소가 빠진 후보는 `needsReview: true`가 됩니다.
+- 끝난 작업은 30일 뒤 지웁니다. 3분 넘게 진행이 멈춘 작업은 `TIMEOUT` 실패가 됩니다.
+
+---
+
+### 5.19 일정 (#342)
+
+일정은 **본인만** 봅니다. 남의 일정은 어느 API든 404 `PLAN_NOT_FOUND`이고(있다는 사실도 숨김), 공유는 링크 대신 문구로 합니다(프론트 9.3). 모두 로그인이 필요하고 쓰기는 CSRF 헤더가 필요합니다.
+
+| 할 일 | 요청 | 응답 |
+| --- | --- | --- |
+| 목록 | `GET /plans` | 200 `PlanDto[]`, 날짜순 |
+| 만들기 | `POST /plans { title, date, region, memo, items: [{ placeId, fixedTime }] }` | 201 `PlanDto`, 상태 `PLANNING` |
+| 상세 | `GET /plans/{planId}` | 200 `PlanDto` |
+| 장소 목록 저장 | `PUT /plans/{planId} { items: [{ id, placeId, fixedTime }] }` | 200 `PlanDto`. 목록 전체를 보냄(순서 · 고정 시간 · 넣기 · 빼기). `id`가 기존 항목이고 장소가 같으면 그 항목을 유지하고, 새로 넣은 곳은 임시 id(`tmp-…`)나 null |
+| 계획 완료 · 다시 수정 | `PUT /plans/{planId} { status: "UPCOMING" \| "PLANNING" }` | 200 `PlanDto`. `title`도 같은 요청으로 바꿀 수 있음 |
+| 삭제 | `DELETE /plans/{planId}` | 204. 내 지도의 저장 · 방문 표시는 그대로 |
+| 방문 기록 | `POST /plans/{planId}/visits { items: [{ id, placeId, visited }] }` | 200 `PlanDto`, 상태 `DONE` |
+
+- `PlanDto` = `{ id, title, date(YYYY-MM-DD), region(없으면 ""), memo(없으면 null), status, items: [{ id, place: PlaceDto, fixedTime(HH:mm | null), visited }] }`. 항목 `id`는 DB id 문자열입니다. 일정 공개 id(`{planId}`) 아래에서만 쓰고 서버가 일정 주인을 확인하므로 `public_id`를 따로 두지 않습니다(댓글 id와 같은 판단).
+- **방문 기록은 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다.** 기록한 뒤의 장소 목록을 순서대로 보내므로 실제로 다닌 순서로 옮길 수 있습니다. `id`가 있는 줄은 그 항목을 남기고 `visited`로 다녀왔는지를 바꾸며(`false`면 '안 간 곳'으로 남음, 자동으로 빼지 않음), 목록에 없는 기존 항목은 일정에서 빠집니다. `id`가 없는 줄은 일정에 없었지만 들른 곳이고 다녀온 곳으로 넣습니다.
+- 다녀온 일정(`DONE`)의 장소 목록 · 상태는 `PUT`으로 바꿀 수 없습니다(409 `PLAN_DONE`). 순서 · 다녀온 곳은 방문 기록으로 고칩니다.
+- **내 지도 '방문 완료':** 방문 기록으로 처음 다녀온 곳이 된 장소가 내 지도에 저장돼 있으면 `VISITED`로 바꿉니다. 저장하지 않은 장소는 저장하지 않습니다(화면이 "저장할까요?"를 묻고 `POST /saved-places`로 먼저 저장). 기록에서 빼거나 체크를 풀어도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
+- 넣을 수 있는 장소는 삭제되지 않았고 공개이거나 내가 만든 장소입니다(게시물의 장소 태그와 같은 `PlaceLinkUseCase`). 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 응답에서 빠집니다. 이런 보이지 않는 항목은 고칠 때(장소 목록 저장 · 상태 바꾸기 · 방문 기록) 서버가 먼저 빼므로, 계획 완료의 빈 일정 확인 · 30곳 제한에 잡히지 않고 저장하면 함께 지워집니다.
+- 오류: 400 `PLAN_TITLE_REQUIRED` · `PLAN_TITLE_TOO_LONG`(40자) · `INVALID_PLAN_DATE` · `PLAN_REGION_TOO_LONG`(30자) · `PLAN_MEMO_TOO_LONG`(100자) · `PLAN_PLACE_REQUIRED` · `DUPLICATE_PLAN_PLACE` · `TOO_MANY_PLAN_ITEMS`(30곳) · `INVALID_FIXED_TIME` · `INVALID_PLAN_STATUS` · `EMPTY_PLAN`(장소 없이 계획 완료, 방문 기록에서 모두 뺌) · `PLAN_ITEM_NOT_FOUND`(이 일정의 항목이 아니거나 장소가 맞지 않는 id), 404 `PLAN_NOT_FOUND` · `PLACE_NOT_FOUND`, 409 `PLAN_DONE`.
+- 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 이동 시간 · 순서 최적화 · 날씨(2차 · 보류).
+
+### 5.20 통합 검색과 장소 검색 (#364)
+
+검색엔진 없이 PostgreSQL(`pg_trgm` + 자모 분해)로 구현합니다. 검색 쿼리는 모듈마다 out-port 뒤에 두어, 나중에 검색엔진을 도입하면 어댑터만 바꿉니다. 설계 근거는 #364, 계약 결정은 #365에 있습니다.
+
+**통합 검색: `GET /api/v1/search?q=&type=`**
+
+| 항목 | 규칙 |
+| --- | --- |
+| 대상 | `type` = `user` · `post` · `collection`. **장소는 통합 검색에서 찾지 않습니다**(아래 지도 장소 검색) |
+| 쓰는 곳 | 홈 통합 검색(`/search`), DM 대화 상대 찾기(`type=user`) |
+| 접근 | 로그인 필수(비로그인 401) |
+| 검색어 | 앞뒤 공백을 지웁니다. 비면 빈 목록입니다. `type=user`는 맨 앞의 `@` 하나를 떼고 찾습니다(프론트도 떼고 보냄) |
+| 개수 | 대상마다 최대 50개, 페이지 없음 |
+| 응답 | `{ "type": "user", "items": [...] }`. `items`는 대상별 기존 응답 모양입니다: 사용자 = 프로필과 같은 `UserDto`(`isFollowing` 포함), 게시물 = 피드 목록과 같은 `PostDto`, 컬렉션 = 프로필 컬렉션 탭과 같은 `CollectionDto` |
+| 오류 | `type`이 없거나 세 값이 아니면(`place` 포함) 400 `INVALID_INPUT` |
+
+| 대상 | 찾는 곳 | 기능 | 정렬 | 보이는 조건 |
+| --- | --- | --- | --- | --- |
+| `user` | 아이디(`username`)만. 이름 · 닉네임은 찾지 않습니다(화면에 보이는 이름이 아이디, 6장 "회원의 아이디와 이름") | 자동완성(대소문자 무시) | 완전 일치 > 앞부분 일치 > 포함, 같으면 아이디 오름차순 | 프로필(`/users/{username}`)과 같은 기준: ACTIVE 회원만, 차단 사이(양방향) 제외 |
+| `post` | 본문 · 게시물에 올라간 장소 이름. 작성자 이름은 찾지 않습니다(사람은 `type=user`) | 키워드 포함 | 최신순(작성 시각, 공개 id 내림차순) | 피드 목록과 같은 기준(내 글 전부, 남의 PUBLIC, 팔로우한 사람의 FOLLOWERS, 삭제 · 숨김 · 차단 사이 제외) |
+| `collection` | 제목 | 오타 · 자동완성 | 완전 일치 > 앞부분 일치 > 포함 > 유사도, 같으면 최신순 | 프로필 컬렉션 탭과 같은 기준(관계에 따른 공개 범위, 차단 사이 · 삭제 · 관리자 숨김 제외, 소유자 ACTIVE) |
+
+- 오타 · 자동완성은 자모 분해 값(`normalize(…, NFKD)`)에 `pg_trgm`을 씁니다. 검색어도 같은 방식으로 정규화합니다. 유사도 기준값은 `pg_trgm` 기본값 0.3에서 시작해 속도 · 품질 측정(#370) 뒤 조정합니다.
+- 게시물 의미검색은 게시물 데이터가 쌓일 때까지 보류합니다(#373).
+
+**지도 장소 검색 (로직만 준비, #366)**
+
+통합 검색에서는 빠지지만, 지도 검색 · 복합건물 안 검색(#262) · 장소 직접 추가 · DM 장소 첨부 · 일정 장소 고르기가 같은 장소 검색 로직을 씁니다. 로직은 #366에서 준비하고, HTTP 연결(`GET /api/v1/places/search`)과 복합건물 범위 조건은 #262에서 붙입니다.
+
+| 항목 | 규칙 |
+| --- | --- |
+| 찾는 곳 | 장소 이름 |
+| 기능 | 오타 · 자동완성 · 초성(`ㅅㅌㅂㅅ`, 초성만 뽑은 값과 비교) |
+| 개수 | 최대 20곳. 50곳 넘게 보이면 목록이 어지럽습니다 |
+| 역(`STATION`) | 검색어에 "역"이 들어 있을 때만 넣습니다 |
+| 정렬 | 완전 일치 > 앞부분 일치 > 포함 > 유사도. 지도 중심 좌표를 받으면 같은 단계 안에서 가까운 순 |
+| 보이는 조건 | 삭제되지 않은 공개 장소 + 보는 회원이 만든 비공개 장소(장소 상세와 같은 기준) |
+
+- 링크 가져오기의 장소 매칭(`PlaceSearchUseCase.searchByName`, 5.18)과는 **별개 유스케이스**입니다. 규칙(개수 · 오타 · 초성 · 거리)이 다르고, 링크 가져오기는 진행 중인 작업이라 그 유스케이스를 바꾸지 않습니다.
+
+**mock:** 테스트용으로 위 규칙에 맞춥니다. `/search`는 `user` · `post` · `collection`만 최대 50개(`type=place` 없음), `/places/search`는 최대 20곳과 역 규칙. 사용자는 아이디만, 게시물은 본문 · 장소 이름만 찾습니다. 프론트 연결과 mock 정리는 #371 · #372입니다.
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -641,8 +750,8 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - API (`/api/v1` 아래): `GET /conversations`, `GET /conversations/unread-count`(하단바 배지), 열기 `POST /conversations/direct` · `POST /conversations/group`, `GET /conversations/{id}`, 메시지 내역 커서 페이지 `GET /conversations/{id}/messages`(`{ items, nextCursor }`, 공유한 사진 · 장소만 `attachment=IMAGE|PLACE`), 읽음 `PATCH /conversations/{id}/read`(조회만으로는 읽지 않음). 보내기 · 새 메시지 · 읽음은 STOMP(5.9). 경로 · 형식은 [backend_blueprint.md](backend_blueprint.md) 3장 conversation
   - **백엔드 연동 완료:** 1:1(#188 · #190 · #192), 그룹(#201 · #202), 읽음 표시(#217), 첨부 사진(5.10) · 장소(5.12) · 게시물(5.13), 차단(5.14), 그룹 대표 사진(5.15). 폴링은 없앴고, mock도 같은 계약 · 최소 STOMP로 동작합니다
   - 그룹 채팅: 방장 없음, 멤버 누구나 이름 · 사진 변경 · 초대, 내보내기 없음, 나 포함 3~10명, 초대된 사람도 이전 대화 전부, 만들기 · 초대 · 나가기 · 이름 · 사진 변경 안내 메시지. 같은 `/conversations` 자원이고 DM 목록 · 대화방 화면을 함께 씀
-  - 남은 것: 사람 검색 API(`GET /search?type=user`, 백엔드 없음 → 대화 상대 검색은 아직 mock). 장소 첨부에서 고르는 저장한 장소(`/saved-places`) · 장소 검색(`/places/search`)도 프론트 rewrites(`BACKEND_PATHS`)에 없어 아직 mock
-- [껍데기] 팔로우 / 언팔로우, 팔로워·팔로잉 목록
+  - 남은 것: 사람 검색 API(`GET /search?type=user`, 계약은 5.20, 백엔드 #367 전이라 대화 상대 검색은 아직 mock). 장소 첨부에서 고르는 저장한 장소(`/saved-places`) · 장소 검색(`/places/search`)도 프론트 rewrites(`BACKEND_PATHS`)에 없어 아직 mock
+- 팔로우 / 언팔로우(#234), 팔로워·팔로잉 목록(#358, `GET /users/{username}/followers` · `/following`, 최근 팔로우순, 정상 회원 · 차단 사이가 아닌 회원만, 상대만 나를 차단했으면 404 · 내가 차단했으면 빈 목록)
 - 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 업로드 API 연결 후
   - 아이디는 14일에 한 번만 바꿀 수 있음(가입 후 첫 변경은 바로). 아직 바꿀 수 없으면 입력칸을 잠그고 `usernameChangeableAt`으로 다음 변경 가능 날짜를 보여 줌. 지금과 같은 아이디를 보내는 것은 변경으로 치지 않음
 
@@ -668,7 +777,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - API: `GET /api/v1/me/map-settings` → `{ mapScope }`(저장한 적이 없으면 `MINE_AND_FEED`) · `PATCH /api/v1/me/map-settings` `{ mapScope }` → 저장한 값. 세 값 중 하나가 정확히 아니면(소문자 · 숫자 · 빠짐) 400 `INVALID_INPUT`
   - API: `GET /api/v1/feeds/places/in-bounds?bbox=서,남,동,북&category=` → `[{ place, postIds, postCount }]`(피드 지도 `/feeds/places`와 같은 모양, 장소별로 묶고 `postIds`는 최신순, 최대 500곳). 로그인 필수. `bbox`가 없거나 틀리면 400 `INVALID_INPUT`, 한 변이 16km를 넘으면 400 `BOUNDS_TOO_LARGE`
 - [껍데기] 내 지도 검색: 기본은 일반 장소 검색(결과를 누르면 지도에서 보여 줌), 표시 범위가 ‘내 장소만’이면 검색은 저장 장소 안에서만 하고, 지도에도 게시물 · SYSTEM 장소 없이 저장한 곳만 표시 (`GET /feeds/places/in-bounds` · `GET /api/places`도 조회하지 않음)
-  - 카카오 지도 연결 후에는 지도 자체의 장소 표시 · 키워드 검색을 쓰고, 저장 핀만 올립니다
+  - 일반 장소 검색은 외부 지도 키워드 검색이 아니라 우리 DB를 검색합니다(5.20 지도 장소 검색, #366 · #262)
 - [껍데기] 지역별 · 주제별 컬렉션 생성 (예: 성수동 숨겨진 카페, 제주도 노을 명소) (1차)
 - [껍데기] 지도 · 컬렉션 공개 범위 설정 (1차)
 - [껍데기] 카테고리 칩 편집: 보이기/숨기기 · 순서 바꾸기, 계정에 저장 (`GET/PUT /api/me/map-categories`). 카테고리는 장소의 종류라 이름 변경 · 새 카테고리 추가는 하지 않고, 나만의 분류는 컬렉션으로 거름
@@ -696,12 +805,14 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - [껍데기] 추출 결과 미리보기: 장소명 · 주소 · 지도 위치
 - [껍데기] 장소별 일치도 표시, 불분명한 장소는 **"확인 필요"** 표시 (자동 저장하지 않음)
 - [껍데기] 사용자가 선택 · 수정 후 컬렉션에 **일괄 저장**
-- 동일 장소 중복 표시
-- 장소별 원본 출처 링크 기록
+- 링크 수집 · Gemini 추출 · 우리 DB 장소 매칭 · 진행 상태 API와 `/import` 화면 연결 (#333, 5.18)
+- 동일 장소 중복 표시 (백엔드 `duplicateOf`)
+- 장소별 원본 출처 링크 기록 (`saved_places.source_url`)
+- 상가 정보 CSV를 SYSTEM 장소로 적재 (매칭 대상, 별도 이슈)
 - 추출 정확도 · 중복 처리 개선 (2차)
 - Instagram 등 추가 플랫폼은 공식 허용 범위 확인 후 확대
 
-> 실제 추출(크롤링 · LLM · 지도 매칭)은 백엔드 담당. 프론트는 "입력 → 진행 → 후보 검토/수정 → 일괄 저장" 화면 흐름에 집중합니다.
+> 실제 추출(크롤링 · LLM · 장소 매칭)은 백엔드 담당(#333). 프론트는 "입력 → 진행 → 후보 검토/수정 → 일괄 저장" 화면 흐름에 집중합니다.
 
 ### A.5 사람 중심의 장소 추천
 - [껍데기] 탐색 화면: 인기 컬렉션, 크리에이터 목록
@@ -711,16 +822,17 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - 저장한 장소의 추천 출처 기록 ("○○님 게시물에서 찜함")
 
 ### A.6 방문 일정 및 동선 관리
-- [껍데기] 날짜별 일정 생성 (1차, 기본 수동 생성)
-- [껍데기] 내 지도에서 방문 희망 장소 선택
-- [껍데기] 방문 순서 지정 (드래그로 순서 변경) · 시간이 정해진 곳만 고정 시간 (체류 시간 · 시간표는 두지 않음)
-- [껍데기] 계획 완료 · 다시 수정, 일정 공유(문구) · 삭제
-- [껍데기] 방문 기록: 전체 선택, 일정에 없었지만 들른 곳 추가
+- 날짜별 일정 생성 (1차, 기본 수동 생성)
+- 내 지도에서 방문 희망 장소 선택
+- 방문 순서 지정 (드래그로 순서 변경) · 시간이 정해진 곳만 고정 시간 (체류 시간 · 시간표는 두지 않음)
+- 계획 완료 · 다시 수정, 일정 공유(문구) · 삭제
+- 방문 기록: 전체 선택, 일정에 없었지만 들른 곳 추가. 다녀온 일정도 방문 기록을 다시 해서 고침(실제로 다닌 순서로 옮기기 · 안 간 곳 빼기 · 들른 곳 추가)
+- 백엔드 구현 (#342, 5.19). 장소 검색(`GET /places/search`)은 백엔드가 없어 검색으로 고른 장소는 아직 mock
 - 장소별 영업시간 · 휴무일 확인 (2차)
 - 장소 간 이동 시간 · 거리 표시 (2차)
 - 기본 동선 추천 및 최적화 (2차)
 - 일정 공유 (2차)
-- 방문 완료 기록, 종료된 일정 보관 · 재사용
+- 방문 완료 기록, 종료된 일정 보관 · 재사용(다녀온 일정의 장소만 가져와 새 일정 만들기, #375)
 
 ### A.7 일정 자동 점검 (보류)
 > 일정 편집을 단순하게 바꾸면서 보류했습니다. 다시 넣는다면 막지 않고 안내만 하는 방식으로 검토합니다.

@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -97,6 +98,19 @@ public class PlacePersistenceAdapter implements PlacePersistencePort {
     public boolean categoryExists(String code) {
         return Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM place_categories WHERE code = ?)", Boolean.class, code));
+    }
+
+    @Override
+    public Optional<SubmissionSource> findSubmissionSourceForShare(long ownerId, UUID publicId) {
+        return jdbc.query("""
+                SELECT address, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng
+                  FROM places
+                 WHERE public_id = ? AND owner_id = ? AND deleted_at IS NULL
+                   AND source_type = 'CUSTOM' AND visibility = 'PRIVATE'
+                 FOR SHARE
+                """, (rs, rowNum) -> new SubmissionSource(
+                rs.getString("address"), rs.getObject("lat", Double.class), rs.getObject("lng", Double.class)),
+                publicId, ownerId).stream().findFirst();
     }
 
     @Override

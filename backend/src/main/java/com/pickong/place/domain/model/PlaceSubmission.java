@@ -5,6 +5,7 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.place.domain.PlaceErrorCode;
 import com.pickong.place.domain.vo.PlaceSubmissionStatus;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -21,9 +22,11 @@ public class PlaceSubmission {
 
     /** 설명 · 반려 사유 최대 길이. 프론트 입력 제한, mock, DB CHECK와 같습니다. */
     public static final int TEXT_MAX = 200;
+    private static final int NAME_MAX = 40;
 
     private Long id;
     private long submitterUserId;
+    private UUID sourcePlacePublicId;
     private String name;
     private String address;
     private String category;
@@ -42,17 +45,22 @@ public class PlaceSubmission {
      * 심사 대기 제보를 만듭니다. 공개 장소는 만들지 않습니다.
      * <p>좌표 범위는 {@link GeoPoint}가 막습니다. 범위 밖 좌표는 이 객체가 생기기 전에 거절됩니다.
      */
-    public static PlaceSubmission submit(long submitterUserId, String name, String address, String category,
-            String description, String imageUrl, GeoPoint location, OffsetDateTime now) {
+    public static PlaceSubmission submit(long submitterUserId, UUID sourcePlacePublicId, String name, String address,
+            String category, String description, String imageUrl, GeoPoint location, OffsetDateTime now) {
         if (submitterUserId <= 0) {
             throw new IllegalArgumentException("제보자 id가 필요합니다.");
         }
         if (location == null) {
             throw new BusinessException(PlaceErrorCode.SUBMISSION_NO_LOCATION);
         }
+        String trimmedName = requiredText(name, PlaceErrorCode.SUBMISSION_NAME_REQUIRED);
+        if (trimmedName.codePointCount(0, trimmedName.length()) > NAME_MAX) {
+            throw new BusinessException(PlaceErrorCode.NAME_TOO_LONG);
+        }
         return PlaceSubmission.builder()
                 .submitterUserId(submitterUserId)
-                .name(requiredText(name, PlaceErrorCode.SUBMISSION_NAME_REQUIRED))
+                .sourcePlacePublicId(sourcePlacePublicId)
+                .name(trimmedName)
                 .address(blankToNull(address))
                 .category(requiredText(category, PlaceErrorCode.CATEGORY_REQUIRED))
                 .description(optionalText(description, TEXT_MAX, PlaceErrorCode.DESCRIPTION_TOO_LONG))

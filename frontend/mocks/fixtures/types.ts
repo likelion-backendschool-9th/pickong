@@ -121,6 +121,11 @@ export interface CollectionRow {
   createdAt: string;
   /** 유료 컬렉션 가격(원). 없으면 무료. 크리에이터의 전체 공개 컬렉션만 유료로 설정할 수 있습니다. */
   price?: number | null;
+  /**
+   * 장소 순서(장소 id). 백엔드 collection_places.sort_order 역할입니다.
+   * 담긴 장소(저장 장소의 collectionIds)만 이 순서로 보이고, 여기에 없는 장소는 저장한 순서대로 뒤에 붙습니다.
+   */
+  placeOrder?: string[];
 }
 
 /** 유료 컬렉션 구매 기록 (단건 구매 · 한 번 사면 계속 열람) */

@@ -8,19 +8,52 @@ import lombok.Builder;
 import lombok.Getter;
 
 /**
- * 일정의 방문 장소. Plan 애그리거트 안에서만 다룹니다. 같은 일정에 같은 장소는 1번만 들어갑니다.
- * <p>fixedTime이 null이면 유동 장소, extra는 일정 외 방문입니다. reservation은 0..1개입니다.
+ * 일정에 넣은 장소 하나. Plan 애그리거트 안에서만 바꿉니다. 같은 일정에 같은 장소는 한 번만 들어갑니다.
+ * <p>fixedTime이 null이면 순서만 정한 곳이고, extra는 일정에 없었지만 방문 기록에서 추가한 곳입니다.
  */
 @Getter
 @Builder
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class PlanItem {
+
+    /** 아직 저장하지 않은 새 항목이면 null */
     private Long id;
-    private Long placeId;
+    private long placeId;
     private int sortOrder;
     private LocalTime fixedTime;
     private boolean visited;
     private OffsetDateTime visitedAt;
     private boolean extra;
-    private Reservation reservation;
+
+    static PlanItem planned(long placeId, LocalTime fixedTime) {
+        return PlanItem.builder().placeId(placeId).fixedTime(fixedTime).build();
+    }
+
+    /** 방문 기록에서 추가한 곳. 추가한 곳은 다녀온 곳입니다. */
+    static PlanItem extraVisited(long placeId, OffsetDateTime now) {
+        return PlanItem.builder().placeId(placeId).visited(true).visitedAt(now).extra(true).build();
+    }
+
+    void changeFixedTime(LocalTime fixedTime) {
+        this.fixedTime = fixedTime;
+    }
+
+    void changeSortOrder(int sortOrder) {
+        this.sortOrder = sortOrder;
+    }
+
+    /** @return 이번에 처음 다녀온 곳으로 바뀌었으면 true */
+    boolean markVisited(OffsetDateTime now) {
+        if (visited) {
+            return false;
+        }
+        visited = true;
+        visitedAt = now;
+        return true;
+    }
+
+    void markNotVisited() {
+        visited = false;
+        visitedAt = null;
+    }
 }
