@@ -25,8 +25,11 @@ export interface Report {
     current: { text: string | null; imageUrl: string | null } | null;
     modified: boolean | null;
     visibility: "LIVE" | "HIDDEN" | "DELETED" | "UNAVAILABLE";
-    /** 신고 증거 사진 서명 주소 (#362, 신고 당시 게시물 사진 순서, 1시간 유효). 게시물이 지워져도 처리 전까지 남음 */
-    images: string[];
+    /**
+     * 신고 증거 사진 (#362). url은 서명 주소(받은 시점부터 최소 30분 유효), order는 스냅샷 글의 [사진 n] 번호.
+     * 게시물이 지워져도 처리 전까지 남음
+     */
+    images: { url: string; order: number }[];
   };
   reportedUser: AdminUserSummary | null;
   reporter: AdminUserSummary | null;
