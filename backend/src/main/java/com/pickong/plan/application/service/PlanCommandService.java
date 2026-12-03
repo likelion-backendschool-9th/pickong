@@ -114,13 +114,17 @@ public class PlanCommandService implements PlanCommandUseCase {
         planPersistencePort.deleteAllOf(userId);
     }
 
-    /** 남의 일정은 있다는 사실도 드러내지 않고 404입니다 (일정은 본인만 볼 수 있음). */
+    /**
+     * 남의 일정은 있다는 사실도 드러내지 않고 404입니다 (일정은 본인만 볼 수 있음).
+     * 화면에 보이지 않게 된 항목은 여기서 빼서 고치는 규칙이 화면과 같은 목록을 기준으로 하고, 저장할 때 함께 지워집니다.
+     */
     private Plan loadMineForUpdate(long userId, String planId) {
         Plan plan = planPersistencePort.findForUpdate(PlanInputs.planId(planId))
                 .orElseThrow(() -> new BusinessException(PlanErrorCode.PLAN_NOT_FOUND));
         if (!plan.isOwnedBy(userId)) {
             throw new BusinessException(PlanErrorCode.PLAN_NOT_FOUND);
         }
+        plan.dropItems(planQueryPort.findHiddenItemIds(plan.getId(), userId));
         return plan;
     }
 
