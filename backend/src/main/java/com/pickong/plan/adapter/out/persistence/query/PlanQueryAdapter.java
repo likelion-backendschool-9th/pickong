@@ -13,7 +13,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -46,6 +48,16 @@ public class PlanQueryAdapter implements PlanQueryPort {
              ORDER BY i.plan_id, i.sort_order, i.id
             """;
 
+    /** SELECT_ITEMS의 장소 조건을 뒤집은 것: 지워졌거나, 공개가 아니고 내가 만든 장소도 아님 */
+    private static final String SELECT_HIDDEN_ITEM_IDS = """
+            SELECT i.id
+              FROM plan_items i
+              JOIN places pl ON pl.id = i.place_id
+             WHERE i.plan_id = :planId
+               AND (pl.deleted_at IS NOT NULL
+                    OR (pl.visibility <> 'PUBLIC' AND (pl.owner_id IS NULL OR pl.owner_id <> :userId)))
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public PlanQueryAdapter(NamedParameterJdbcTemplate jdbc) {
@@ -76,6 +88,12 @@ public class PlanQueryAdapter implements PlanQueryPort {
             itemsByPlan.get(rs.getLong("plan_id")).add(item(rs));
         });
         return rows.stream().map(row -> row.toResult(itemsByPlan.get(row.id()))).toList();
+    }
+
+    @Override
+    public Set<Long> findHiddenItemIds(long planId, long userId) {
+        return new HashSet<>(jdbc.queryForList(SELECT_HIDDEN_ITEM_IDS,
+                new MapSqlParameterSource("planId", planId).addValue("userId", userId), Long.class));
     }
 
     private static PlanItemResult item(ResultSet rs) throws SQLException {

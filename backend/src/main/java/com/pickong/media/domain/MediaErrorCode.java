@@ -12,6 +12,8 @@ public enum MediaErrorCode implements ErrorCode {
     MEDIA_NOT_FOUND(404, "사진을 찾을 수 없어요."),
     MEDIA_NOT_UPLOADED(400, "사진 업로드가 끝나지 않았어요. 다시 올려 주세요."),
     MEDIA_FILE_MISMATCH(400, "올린 파일이 요청한 형식이나 크기와 달라요. 다시 올려 주세요."),
+    // 게시물 사진의 긴 변이 ImageDimensions.MAX_EDGE(4096px)를 넘음 (픽셀 폭탄 방지, #182)
+    MEDIA_IMAGE_TOO_LARGE(400, "사진의 가로나 세로가 너무 커요. 4096px 이하로 줄여서 올려 주세요."),
     MEDIA_UPLOAD_FAILED(409, "실패한 업로드예요. 사진을 새로 올려 주세요."),
     // 게시물용 사진을 채팅에 보내는 것처럼 다른 용도로 올린 사진 (저장소가 달라 쓸 수 없음)
     MEDIA_PURPOSE_MISMATCH(400, "이 사진은 여기에 쓸 수 없어요. 사진을 다시 올려 주세요."),

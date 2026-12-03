@@ -1,13 +1,16 @@
 package com.pickong.collection.application.port.in;
 
+import com.pickong.collection.application.dto.AddCollectionPlacesCommand;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
+import com.pickong.collection.application.dto.ReorderCollectionPlacesCommand;
 import com.pickong.collection.application.dto.UpdateCollectionCommand;
 
 /**
  * 컬렉션 변경 유스케이스.
- * (blueprint 3장: POST /collections → create, PUT · DELETE /collections/{collectionId} → update · delete.
- * 장소 추가 · 제거 · 순서는 아직 없습니다)
+ * (blueprint 3장: POST /collections → create, PUT · DELETE /collections/{collectionId} → update · delete,
+ * POST /collections/{collectionId}/items → addPlaces, PUT /collections/{collectionId}/items/reorder → reorderPlaces.
+ * 장소 빼기는 update의 removePlaceIds)
  */
 public interface CollectionCommandUseCase {
 
@@ -36,4 +39,23 @@ public interface CollectionCommandUseCase {
      *         403 COLLECTION_NOT_OWNER
      */
     void delete(long userId, String collectionId);
+
+    /**
+     * 내 지도에 저장한 장소를 컬렉션 맨 뒤에 보낸 순서대로 담습니다. 이미 담긴 장소는 건너뜁니다.
+     * 하나라도 저장하지 않은 장소가 있으면 아무것도 담지 않습니다. 버전 스냅샷은 만들지 않습니다(#290).
+     *
+     * @throws com.pickong.common.error.BusinessException 404 COLLECTION_NOT_FOUND · 403 COLLECTION_NOT_OWNER ·
+     *         400 COLLECTION_HIDDEN · NO_PLACE_SELECTED · TOO_MANY_PLACES · PLACE_NOT_SAVED
+     */
+    CollectionResult addPlaces(AddCollectionPlacesCommand command);
+
+    /**
+     * 장소 순서를 한 번에 바꿉니다. 보낸 장소를 보낸 순서대로 앞에 두고, 보내지 않은 장소(화면에 안 보이는 장소 포함)는
+     * 기존 순서대로 뒤에 붙입니다. 컬렉션에 없는 장소 · 형식이 틀린 id · 중복은 건너뜁니다.
+     * 유료 컬렉션은 앞 2곳이 미리보기라 미리보기 장소도 바뀝니다. 버전 스냅샷은 만들지 않습니다(#290).
+     *
+     * @throws com.pickong.common.error.BusinessException 404 COLLECTION_NOT_FOUND · 403 COLLECTION_NOT_OWNER ·
+     *         400 COLLECTION_HIDDEN · NO_PLACE_SELECTED
+     */
+    CollectionResult reorderPlaces(ReorderCollectionPlacesCommand command);
 }

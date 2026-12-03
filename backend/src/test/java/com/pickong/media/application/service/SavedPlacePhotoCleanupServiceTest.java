@@ -41,6 +41,11 @@ class SavedPlacePhotoCleanupServiceTest {
             limits.add(limit);
             return ids.stream().filter(id -> id > afterId).limit(limit).toList();
         }
+
+        @Override
+        public List<Long> findOrphanFeedMediaIds(OffsetDateTime createdBefore, long afterId, int limit) {
+            throw new UnsupportedOperationException("저장 장소 사진 정리는 게시물 사진을 고르지 않음");
+        }
     }
 
     private final OrphanSavedPlacePhotoDeleter deleter = mock(OrphanSavedPlacePhotoDeleter.class);

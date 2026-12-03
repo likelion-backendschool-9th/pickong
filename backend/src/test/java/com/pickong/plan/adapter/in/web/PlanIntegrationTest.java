@@ -296,6 +296,28 @@ class PlanIntegrationTest {
         detail(me, id).andExpect(jsonPath("$.items[*].place.name", contains("미술관")));
     }
 
+    @Test
+    @DisplayName("보이지 않게 된 항목은 고칠 때 빠짐: 그것만 남은 일정의 계획 완료는 EMPTY_PLAN, 방문 기록 뒤에는 행도 지워짐")
+    void hiddenItemsDroppedOnWrite() throws Exception {
+        long gone = insertPlace("없어진 가게", "PUBLIC", null);
+        String onlyHidden = createdId(me, planWith(item(null, gone, null)));
+        jdbc.update("UPDATE places SET deleted_at = now() WHERE id = ?", gone);
+        update(me, onlyHidden, "{\"status\":\"UPCOMING\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("EMPTY_PLAN"));
+
+        long turnedPrivate = insertPlace("비공개가 된 가게", "PUBLIC", null);
+        String id = createdId(me, planWith(item(null, turnedPrivate, null), item(null, museum, null)));
+        jdbc.update("UPDATE places SET visibility = 'PRIVATE' WHERE id = ?", turnedPrivate);
+        String museumItem = JsonPath.read(detail(me, id).andReturn().getResponse().getContentAsString(), "$.items[0].id");
+
+        update(me, id, "{\"status\":\"UPCOMING\"}").andExpect(status().isOk());
+        visits(me, id, visitsOf(visit(museumItem, museum, true))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].place.name", contains("미술관")));
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM plan_items i JOIN plans p ON p.id = i.plan_id WHERE CAST(p.public_id AS TEXT) = ?
+                """, Integer.class, id)).isEqualTo(1);
+    }
+
     // ── helpers ──────────────────────────────
 
     private ResultActions create(long userId, String body) throws Exception {

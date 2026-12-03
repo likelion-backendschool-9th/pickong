@@ -5,25 +5,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.media.application.dto.CleanupResult;
 import com.pickong.media.application.port.in.SavedPlacePhotoCleanupUseCase;
-import com.pickong.media.application.port.out.ObjectStoragePort;
 import com.pickong.media.domain.vo.MediaPurpose;
+import com.pickong.media.support.RecordingStorageConfig;
+import com.pickong.media.support.RecordingStorageConfig.RecordingStorage;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 정리 대상은 "SAVED_PLACE · 어느 저장 장소에도 안 붙음 · 만든 지 24시간 지남"이고, 다른 용도의 사진은 건드리지 않습니다.
  */
 @SpringBootTest
-@Import({TestcontainersConfiguration.class, SavedPlacePhotoCleanupIntegrationTest.FakeStorageConfig.class})
+@Import({TestcontainersConfiguration.class, RecordingStorageConfig.class})
 @Transactional
 class SavedPlacePhotoCleanupIntegrationTest {
 
@@ -172,63 +167,5 @@ class SavedPlacePhotoCleanupIntegrationTest {
 
     private static Instant hoursAgo(long hours) {
         return Instant.now().minus(Duration.ofHours(hours));
-    }
-
-    @TestConfiguration
-    static class FakeStorageConfig {
-        @Bean
-        @Primary
-        RecordingStorage recordingStorage() {
-            return new RecordingStorage();
-        }
-    }
-
-    /** 저장소 대신 지운 파일 이름만 기록. failDelete면 삭제가 실패함 */
-    static class RecordingStorage implements ObjectStoragePort {
-        final List<String> deletedKeys = new CopyOnWriteArrayList<>();
-        volatile boolean failDelete;
-
-        @Override
-        public boolean isConfigured(MediaPurpose purpose) {
-            return true;
-        }
-
-        @Override
-        public UploadUrl createUploadUrl(MediaPurpose purpose, String key, String contentType, long contentLength) {
-            return new UploadUrl("signed:" + key, Map.of());
-        }
-
-        @Override
-        public Optional<StoredObject> findObject(MediaPurpose purpose, String key) {
-            return Optional.empty();
-        }
-
-        @Override
-        public Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length) {
-            return Optional.empty();
-        }
-
-        @Override
-        public void deleteObject(MediaPurpose purpose, String key) {
-            if (failDelete) {
-                throw new IllegalStateException("저장소 연결 실패 흉내");
-            }
-            deletedKeys.add(key);
-        }
-
-        @Override
-        public String publicUrl(MediaPurpose purpose, String key) {
-            return "https://pub.example/" + key;
-        }
-
-        @Override
-        public DownloadUrl createDownloadUrl(MediaPurpose purpose, String key) {
-            return new DownloadUrl("https://signed.example/" + key, Duration.ofMinutes(10));
-        }
-
-        @Override
-        public DownloadUrl createDownloadUrl(MediaPurpose purpose, String key, Instant signedAt) {
-            return new DownloadUrl("https://signed.example/" + key, Duration.ofHours(1));
-        }
     }
 }

@@ -61,4 +61,25 @@ final class CollectionInputs {
         }
         return ids;
     }
+
+    /**
+     * 컬렉션에 담을 장소 공개 id. 보낸 순서를 지키며 중복은 한 번만 남깁니다. null이면 빈 집합입니다.
+     * 빼기와 달리 형식이 틀린 값은 건너뛰지 않고 거절합니다 (저장했을 수 없는 장소라 담을 수 없음).
+     *
+     * @throws BusinessException 400 PLACE_NOT_SAVED — 형식이 틀린 값
+     */
+    static Set<UUID> savedPlacePublicIds(List<String> raw) {
+        Set<UUID> ids = new LinkedHashSet<>();
+        if (raw == null) {
+            return ids;
+        }
+        for (String value : raw) {
+            try {
+                ids.add(UUID.fromString(value));
+            } catch (IllegalArgumentException | NullPointerException e) {
+                throw new BusinessException(CollectionErrorCode.PLACE_NOT_SAVED);
+            }
+        }
+        return ids;
+    }
 }
