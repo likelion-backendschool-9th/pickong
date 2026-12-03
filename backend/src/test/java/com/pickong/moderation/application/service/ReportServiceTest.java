@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import com.pickong.common.error.ErrorCode;
+import com.pickong.feed.application.dto.FeedEvidence;
 import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
+import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
 import com.pickong.moderation.application.dto.ReportCommand;
 import com.pickong.moderation.application.dto.ReportDismissal;
 import com.pickong.moderation.application.dto.ReportReceipt;
@@ -40,12 +42,51 @@ class ReportServiceTest {
     private final FakeReports reports = new FakeReports();
     private final FakeWriter writer = new FakeWriter();
     private final FakeFeedAccess feedAccess = new FakeFeedAccess();
+    private final FakeFeedEvidence feedEvidence = new FakeFeedEvidence();
     private final ReportService service = new ReportService(
-            targets, reports, writer, feedAccess, Clock.fixed(Instant.parse("2026-11-25T03:00:00Z"), ZoneOffset.UTC));
+            targets, reports, writer, feedAccess, feedEvidence, Clock.fixed(Instant.parse("2026-11-25T03:00:00Z"), ZoneOffset.UTC));
 
     @BeforeEach
     void reportableFeed() {
         targets.found = new ReportTargetLookup(ReportTargetType.FEED, 41L, 9L, ORIGINAL, 41L);
+        // feed가 주는 지금 모습: 본문만 있는 글 (전체 글 = 본문 원문 그대로)
+        feedEvidence.found = new FeedEvidence(9L, ORIGINAL, List.of());
+    }
+
+    @Test
+    @DisplayName("게시물 스냅샷은 feed가 준 전체 글: 본문 없이 한마디, 텍스트만 쓴 글도 비지 않는다 (#362)")
+    void feedSnapshotIncludesItems() {
+        feedEvidence.found = new FeedEvidence(9L, null, List.of(
+                new FeedEvidence.Item(FeedEvidence.Kind.PHOTO, 1, "욕설 한마디", 101L),
+                new FeedEvidence.Item(FeedEvidence.Kind.NOTE, 2, "텍스트 항목", null)));
+
+        service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "ABUSE", null));
+
+        assertThat(writer.last.text()).isEqualTo("[사진 1] 욕설 한마디\n[텍스트 2] 텍스트 항목");
+        assertThat(feedEvidence.askedFeedId).isEqualTo(41L);
+    }
+
+    @Test
+    @DisplayName("검사와 저장 사이에 게시물이 지워져 feed가 빈 값을 주면 404이고 저장하지 않는다 (#362)")
+    void feedGoneBeforeSnapshot() {
+        feedEvidence.found = null;
+
+        Throwable thrown = catchThrowable(() -> service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "SPAM", null)));
+
+        assertThat(thrown).isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ModerationErrorCode.REPORT_TARGET_NOT_FOUND);
+        assertThat(reports.saved).isEmpty();
+    }
+
+    @Test
+    @DisplayName("댓글 스냅샷은 feed에 묻지 않고 조회한 댓글 본문 그대로 (#362)")
+    void commentSnapshotDoesNotAskFeedEvidence() {
+        targets.found = new ReportTargetLookup(ReportTargetType.COMMENT, 8L, 4L, "댓글 원문", 41L);
+
+        service.report(new ReportCommand(2L, ReportTargetType.COMMENT, 8L, "ABUSE", null));
+
+        assertThat(writer.last.text()).isEqualTo("댓글 원문");
+        assertThat(feedEvidence.askedFeedId).isNull();
     }
 
     @Test
@@ -90,6 +131,7 @@ class ReportServiceTest {
         ReportReceipt first = service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "ETC", "처음"));
         reports.resolveFirst();
         targets.found = new ReportTargetLookup(ReportTargetType.FEED, 41L, 9L, "수정된 본문", 41L);
+        feedEvidence.found = new FeedEvidence(9L, "수정된 본문", List.of());
 
         ReportReceipt again = service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "ETC", "다시"));
 
@@ -235,6 +277,17 @@ class ReportServiceTest {
         @Override
         public java.util.Optional<Long> findIdOf(String publicId) {
             throw new UnsupportedOperationException("신고 서비스 테스트에서는 쓰지 않음");
+        }
+    }
+
+    private static final class FakeFeedEvidence implements FeedEvidenceQueryUseCase {
+        private FeedEvidence found;
+        private Long askedFeedId;
+
+        @Override
+        public Optional<FeedEvidence> evidenceOf(Long feedId) {
+            askedFeedId = feedId;
+            return Optional.ofNullable(found);
         }
     }
 
