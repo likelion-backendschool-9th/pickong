@@ -43,6 +43,7 @@ export interface SavedPlaceDto {
   source: { type: SavedPlaceSourceType; refId: string | null; label: string };
   /** 내가 올린 사진 (#292). 백엔드 · mock 모두 내려주지만, 예전 응답과 맞추려고 없을 수도 있게 둡니다. */
   photo?: SavedPlacePhotoDto | null;
+  canSubmitPlace?: boolean | null;
 }
 
 /** POST /saved-places/{savedPlaceId}/photos 응답 · 저장 장소 응답의 photo */

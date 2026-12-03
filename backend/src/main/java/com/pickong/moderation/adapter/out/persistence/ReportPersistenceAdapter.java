@@ -72,6 +72,18 @@ public class ReportPersistenceAdapter implements ReportPersistencePort {
     }
 
     @Override
+    public void saveEvidenceMedia(long reportId, List<Long> mediaFileIds) {
+        if (mediaFileIds.isEmpty()) {
+            return;
+        }
+        // sort_order는 스냅샷 글의 사진 순서 (1부터)
+        jdbc.batchUpdate("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, ?)",
+                java.util.stream.IntStream.range(0, mediaFileIds.size())
+                        .mapToObj(i -> new Object[] {reportId, mediaFileIds.get(i), i + 1})
+                        .toList());
+    }
+
+    @Override
     public List<Report> findByStatus(ReportStatus status) {
         return repository.findByStatusOrderByCreatedAtDescIdDesc(status.name()).stream()
                 .map(ReportPersistenceAdapter::toDomain)

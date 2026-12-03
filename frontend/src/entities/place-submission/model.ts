@@ -1,6 +1,13 @@
 import type { PlaceCategory } from "@/entities/place";
 import type { LatLng } from "@/shared/lib/geo";
 
+export interface SubmitPlaceInput {
+  sourcePlaceId: string;
+  name: string;
+  category: PlaceCategory;
+  description?: string | null;
+}
+
 export type PlaceSubmissionStatus = "PENDING" | "APPROVED" | "REJECTED";
 
 export interface PlaceSubmissionSubmitter {

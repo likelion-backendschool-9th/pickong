@@ -57,7 +57,9 @@ public class SavedPlaceController {
     /** GET /api/v1/saved-places — 내 저장 장소 전체 (최근 저장순) */
     @GetMapping
     public List<SavedPlaceResponse> myList(@CurrentUser LoginUser user) {
-        return savedPlaces.myList(user.userId()).stream().map(SavedPlaceResponse::from).toList();
+        return savedPlaces.myList(user.userId()).stream()
+                .map(item -> SavedPlaceResponse.from(item.savedPlace(), item.canSubmitPlace()))
+                .toList();
     }
 
     /** POST /api/v1/saved-places — 장소 여러 곳 저장. 이미 저장한 장소는 linkedPlaceIds로 돌려줍니다. */

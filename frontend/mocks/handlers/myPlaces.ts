@@ -1,3 +1,4 @@
+import { ALLEY_PLACE_ID } from "../fixtures/places.ts";
 import { db, findPlace, ME_ID, placeDto, savedPlaceDto } from "../db.ts";
 import { HttpError, notFound, type Route } from "../router.ts";
 
@@ -26,7 +27,7 @@ const tagsByPlace: Record<string, string[]> = {
   "p-hanok": ["사진", "산책", "외국인친구"],
   "p-book": ["조용한", "비오는날"],
   "p-baram": ["작업하기좋은"],
-  "p-my-alley": ["사진", "노을"],
+  [ALLEY_PLACE_ID]: ["사진", "노을"],
   "p-my-bench": ["노을", "산책"],
 };
 

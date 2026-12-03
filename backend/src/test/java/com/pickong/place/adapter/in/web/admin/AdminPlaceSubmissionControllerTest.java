@@ -233,7 +233,7 @@ class AdminPlaceSubmissionControllerTest {
     }
 
     private static PlaceSubmission pending() {
-        return PlaceSubmission.submit(3L, "책방", "서울", "SHOP", "설명", null, new GeoPoint(37.5628, 126.9254), SUBMITTED_AT)
+        return PlaceSubmission.submit(3L, null, "책방", "서울", "SHOP", "설명", null, new GeoPoint(37.5628, 126.9254), SUBMITTED_AT)
                 .toBuilder()
                 .id(1L)
                 .build();

@@ -118,7 +118,7 @@ pickong/
     │
     ├── mocks/                              # 개발용 mock 서버 (앱 번들에 포함되지 않음)
     │   ├── fixtures/                       # DTO 형태 샘플 데이터 (users, places, posts, collections, plans, imports)
-    │   │   └── placeSubmissions.ts         # 장소 제보 시드. 관리자 화면은 이 mock을 씀
+    │   │   └── placeSubmissions.ts         # 회원 접수와 관리자 심사가 공유하는 Mock 제보 시드
     │   ├── handlers/                       # 리소스별 요청 핸들러 (API 계약 기준)
     │   │   └── placeSubmissions.ts         # 제보 목록·상세·승인·반려·접수. 실제 API와 같은 경로
     │   └── server.ts                       # localhost:4000. placeSubmissionRoutes 등록
@@ -155,7 +155,7 @@ pickong/
     │   │   │       ├── page.tsx            # /admin
     │   │   │       ├── AdminDashboard.tsx  # 제보 관리 · 지도 관리(/admin/places) 메뉴
     │   │   │       ├── places/             # 지도 관리. 제보 심사와 별도. 파일은 9.4
-    │   │   │       └── place-submissions/  # 목록·상세. mock 배열을 조회
+    │   │   │       └── place-submissions/  # 기존 관리자 제보 목록·상세
     │   │   │           ├── page.tsx        # /admin/place-submissions
     │   │   │           ├── PlaceSubmissionsScreen.tsx  # 상태 집계·탭, 장소명·제보자 검색, 카테고리·정렬
     │   │   │           ├── _components/
@@ -227,8 +227,9 @@ pickong/
     │   │       ├── places/
     │   │       │   ├── new/                    # 실제 파일은 (main)/(sub)/places/new
     │   │       │   │   ├── page.tsx            # /places/new
-    │   │       │   │   └── NewPlaceScreen.tsx  # 좌표를 고른 뒤 CustomPlaceFlow mode=report
+    │   │       │   │   └── NewPlaceScreen.tsx  # 좌표를 고른 뒤 내 장소 만들기와 사진 단계
     │   │       │   ├── [placeId]/
+    │   │       │   │   ├── submit/            # 회원 장소 제보
     │   │       │   │   ├── page.tsx
     │   │       │   │   ├── loading.tsx
     │   │       │   │   ├── not-found.tsx
@@ -355,7 +356,7 @@ pickong/
     │   │   │   ├── PlaceSearchInput.tsx
     │   │   │   ├── PlaceSearchResults.tsx
     │   │   │   └── usePlaceSearch.ts
-    │   │   ├── create-custom-place/        # 좌표 장소 입력. mode=report면 제보, 아니면 개인 저장
+    │   │   ├── create-custom-place/        # 좌표로 내 장소를 만들고 저장
     │   │   │   ├── index.ts
     │   │   │   └── CustomPlaceFlow.tsx
     │   │   └── report-content/             # 게시물 · 댓글 신고 (POST /reports). 지금은 댓글 ⋯ 메뉴에서 씀
@@ -791,7 +792,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 - `mocks/`의 핸들러가 **DTO 형태의 응답**을 돌려줍니다. 따라서 mapper까지 실제와 같은 경로로 실행됩니다.
 - 개발 시 mock 서버(localhost:4000)를 띄우고, rewrites 대상과 `API_INTERNAL_URL`을 mock 서버로 지정합니다.
-- `BACKEND_URL`을 설정하면 기존 실제 API와 관리자 인증·장소 CRUD·사진 발급·확인을 Spring Boot로 보냅니다. `API_BASE_URL`이 Mock을 가리키면 구형 `mock-media` 경로와 장소 제보는 계속 Mock으로 전달됩니다. 백엔드 오류는 그대로 표시합니다.
+- `BACKEND_URL`을 설정하면 기존 실제 API와 관리자 인증·장소 CRUD·사진 발급·확인을 Spring Boot로 보냅니다. `API_BASE_URL`이 Mock을 가리키면 구형 `mock-media` 경로는 계속 Mock으로 전달됩니다. 백엔드 오류는 그대로 표시합니다.
 - 기본 모드에서는 관리자 발급·확인·장소 API와 바이너리 PUT, 기존 이미지 GET을 Next rewrites가 Mock으로 전달합니다. Spring에서 발급한 외부 PUT은 브라우저가 저장소로 직접 보냅니다. Next 개발 요청 로그에서 관리자 미디어 PUT 경로만 제외합니다.
 - 기본 회원 지도는 Mock입니다. `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 설정하면 `src/proxy.ts`가 지도 GET, UUID 상세 GET을 실제 API에 연결합니다. 검색은 기존 라우팅을 따릅니다. 화면과 요청 URL은 동일합니다.
 - 내 장소 만들기(`POST /places`, #312)는 `GET /places`와 경로가 같아 rewrites로 고를 수 없어서 `src/proxy.ts`가 메서드로 골라 **`BACKEND_URL`만 설정하면** 실제 API로 보냅니다(내 지도 저장 `/saved-places`와 짝). 이때 장소 상세(`GET /places/{UUID}`)는 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 만든 장소의 상세는 Mock에서 404입니다. 같은 이유로 ① 설정 > 직접 등록한 장소(`GET /me/places`, 수정 `PATCH` · 삭제 `DELETE /places/{id}`)는 백엔드에 아직 없어 Mock이라 백엔드에서 만든 장소가 목록에 나오지 않고 ② 링크 가져오기의 위치 바로잡기에서 '다른 장소 검색'(`GET /places/search`)은 아직 Mock이라, 거기서 고른 Mock 장소(`p-momo` 등)를 백엔드 `/saved-places`에 저장하면 400입니다. 분석 결과의 장소(백엔드 UUID)와 지도에서 직접 지정한 장소는 저장됩니다.
@@ -901,10 +902,25 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 크기: 저장소 버킷 최대 크기는 1MB(1,048,576바이트, Supabase 버킷 설정, 넘으면 PUT 413)로 압축 목표(`TARGET_BYTES`)와 같습니다. 버킷 크기를 바꾸면 압축 목표도 같이 맞춥니다.
 
 **장소 직접 추가 · 내 장소 만들기 (#312, common '내 장소 만들기'):**
-- `/places/new`: 위에서 검색해 저장하거나, 지도를 움직여 가운데 핀 위치에 **내 장소를 만듭니다**("이 위치에 내 장소 만들기" → `CustomPlaceFlow` `save` 모드 → `POST /places`). 만든 장소는 바로 내 지도에 저장되고, 사진 추가 단계(`SavedPlacePhotoStep`, 건너뛰기 가능)를 거쳐 내 지도로 이동합니다. 사진 단계 시트를 닫아도 건너뛰기와 같이 내 지도로 갑니다(입력 화면에 남으면 같은 장소를 다시 만들 수 있어서).
-- 내 장소는 항상 비공개라 입력 · 수정 화면에 공개 범위 선택이 없고(`UpdatePlaceInput`에도 없음), 사진 칸도 없습니다(사진은 만든 뒤 저장 장소 사진). 게시물에 올리면 그 게시물의 공개 범위를 따라 다른 회원에게 보입니다(common '내 장소 만들기'). 제보 코드(`CustomPlaceFlow` `report` 모드, `POST /place-submissions`)는 그대로 두었고, 제보 입구는 저장 장소 관리 쪽에 다시 둡니다(#311).
-- `CustomPlaceFlow` `save` 모드는 게시물 작성의 장소 연결(`LinkStep`)과 링크 가져오기의 위치 바로잡기(`FixLocationStep`)도 써서, 거기서 만든 장소도 내 지도에 저장됩니다. `useCreateCustomPlace`는 성공하면 저장 목록을 다시 받습니다.
+- `/places/new`: 위에서 검색해 저장하거나, 지도를 움직여 가운데 핀 위치에 **내 장소를 만듭니다**("이 위치에 내 장소 만들기" → `CustomPlaceFlow` → `POST /places`). 만든 장소는 바로 내 지도에 저장되고, 사진 추가 단계(`SavedPlacePhotoStep`, 건너뛰기 가능)를 거쳐 내 지도로 이동합니다. 사진 단계 시트를 닫아도 건너뛰기와 같이 내 지도로 갑니다(입력 화면에 남으면 같은 장소를 다시 만들 수 있어서).
+- 내 장소는 항상 비공개라 입력 · 수정 화면에 공개 범위 선택이 없고(`UpdatePlaceInput`에도 없음), 사진 칸도 없습니다(사진은 만든 뒤 저장 장소 사진). 게시물에 올리면 그 게시물의 공개 범위를 따라 다른 회원에게 보입니다(common '내 장소 만들기'). 공개 지도 제보는 내 지도 목록의 선택 관리에서 시작합니다(#311).
+- `CustomPlaceFlow`는 게시물 작성의 장소 연결(`LinkStep`)과 링크 가져오기의 위치 바로잡기(`FixLocationStep`)도 써서, 거기서 만든 장소도 내 지도에 저장됩니다. `useCreateCustomPlace`는 성공하면 저장 목록을 다시 받습니다.
 - mock `POST /places`도 항상 비공개 · 내 지도 저장 · 백엔드와 같은 오류 코드입니다(`mocks/handlers/myPlace.test.ts`).
+
+**내 지도에서 장소 제보 (#311, common '회원 장소 제보'):**
+- 내 지도 → 목록 → 선택 관리 → 제보 가능한 장소 한 곳 선택 → 장소 제보 → `/places/[placeId]/submit`. 선택 관리 버튼은 컬렉션 → 방문 완료(선택한 곳이 모두 방문 완료면 방문 취소) → 사진 → 장소 제보 → 삭제 순으로 아이콘과 라벨을 한 줄에 배치합니다. 선택이 없거나 여러 곳이면 제보를 비활성화합니다. 단일 선택도 서버의 `canSubmitPlace === true`와 장소 공개 UUID가 모두 있어야 합니다. 320~1280px 브라우저 뷰포트에서 버튼 배치를 확인했습니다.
+- 라우트는 저장 항목 id 대신 원본 장소 공개 UUID를 씁니다. 직접 접근 · 새로고침에서도 `GET /saved-places`를 다시 조회해 본인의 제보 가능 장소만 엽니다. 이름 · 카테고리 · 설명은 편집하고 주소 · 좌표는 읽기 전용으로 보여 줍니다. 개인 메모 · 사진은 표시하지 않습니다.
+- 제출 중에는 입력과 버튼을 잠그고 연속 제출을 막습니다. 일반 네트워크 실패는 입력을 보존해 다시 시도할 수 있습니다. 중복(409)은 이미 제보한 상태를 안내하고 목록 자격을 갱신합니다. 성공 시 저장 목록에서 해당 장소의 제보 자격을 끄고 재조회를 요청하고 `/map?view=list`로 돌아가 `pickong:place-reported`를 소비해 한 번만 토스트를 띄웁니다.
+- 기존 관리자 제보 화면을 사용합니다. Mock에서도 저장 목록의 자격을 계산하고, UUID 기반 접수를 201로 반환하며, 중복 제한 · 반려 후 재제보 · 별도 SYSTEM/PUBLIC 장소 생성을 적용합니다. `mocks`와 `src`는 서로 import하지 않습니다.
+
+| 실행 모드 | 저장 목록 · 회원 제보 · 관리자 제보 | 공개 지도 |
+| --- | --- | --- |
+| Mock 전용 (`API_BASE_URL` 기본값, `BACKEND_URL` 미설정) | 동일 Mock 서버 | Mock |
+| 혼합 (`BACKEND_URL`, 기본 Mock `API_BASE_URL`) | 동일 Spring Boot 서버 | Mock |
+| 혼합 + `MEMBER_MAP_BACKEND=1` | 동일 Spring Boot 서버 | Spring Boot |
+| 실제 백엔드 (`API_BASE_URL`을 Spring Boot로 설정) | 동일 Spring Boot 서버 | Spring Boot |
+
+혼합 모드의 공개 지도가 Mock이면 실제 백엔드에서 승인한 장소는 그 지도에 나타나지 않습니다.
 
 **저장 장소 사진 (#301, 백엔드 #292 · #293, common '저장 장소 사진'):**
 - 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
@@ -1056,7 +1072,7 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 
 ### 9.4 관리자 지도 관리
 
-제보 관리(`/admin/place-submissions`)와 다른 화면입니다. 제보는 회원이 올린 장소의 승인·반려이고, 지도 관리는 이미 있는 공용 장소의 조회와 SYSTEM 장소의 등록·수정·삭제입니다. 같은 API나 같은 저장소를 쓰지 않습니다. 관리자에서 만든 장소가 회원 지도 Mock에 바로 나타나지 않습니다.
+제보 관리(`/admin/place-submissions`)와 다른 화면입니다. 제보는 회원이 올린 장소의 승인·반려이고, 지도 관리는 이미 있는 공용 장소의 조회와 SYSTEM 장소의 등록·수정·삭제입니다. API는 각각 다르며 제보 승인으로 만든 SYSTEM 장소는 같은 데이터 소스의 지도 관리와 회원 공개 지도에서 조회할 수 있습니다. 혼합 모드의 회원 지도가 Mock이면 실제 백엔드에서 만든 장소는 표시되지 않습니다.
 
 관리자 지도와 사진 업로드는 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 화면과 업로드 함수는 서버 실행 모드를 직접 판단하지 않습니다.
 
@@ -1285,6 +1301,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/terms/consent` | 바뀐 약관 재동의 (`?next=` 동의한 뒤 돌아갈 찜콩 안 경로, 없으면 피드). 로그인 직후 서버가 보내거나, 403 `TERMS_RECONSENT_REQUIRED`를 받으면 QueryClient가 보냄. 고정 경로라 `[type]`보다 먼저 맞음 | 로그인 | Client | 1차 |
 | `/account/restore` | 탈퇴 취소. 탈퇴 유예 중(30일 안)인 회원이 로그인하면 서버가 탈퇴 취소 쿠키(10분)와 함께 보냄. 취소하면 세션을 받고 피드로, 유지하면 시작 화면으로. 쿠키가 만료되면 `/login?error=RESTORE_SESSION_EXPIRED` | 탈퇴 취소 쿠키 | Client | 1차 |
 | `/tags`, `/tags/[name]` | 내 태그 검색(`?q=`) · 태그별 장소 | 로그인 | Client | 껍데기 (보류 기능, mock만) |
+| `/places/[placeId]/submit` | 내 지도에서 본인 장소 제보 | 로그인 | Server + 폼(Client) | Mock · 백엔드 연동 (#311) |
 | `/places/[placeId]/tags` | 저장한 장소의 개인 태그 편집 (개인 사진은 아래 '저장 장소 사진'. 예전 `/places/[placeId]/photos`는 #301에서 삭제) | 로그인 | Client | 껍데기 |
 | `/places/mine`, `/places/[placeId]/edit` | 직접 등록한 장소 목록 · 수정 · 삭제 | 로그인 | 폼(Client) | 껍데기 |
 | `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청과 결과는 실제 API. 계좌·수익은 Mock-only에서만 기존 화면이고 Mixed·Real은 미연결 안내 | 로그인 | Client | 신청·심사 연동 (8.10) |
@@ -1351,6 +1368,8 @@ interface SavedPlace {
   collectionIds: Id[];
   visitStatus: VisitStatus;
   memo?: string;
+  /** 저장 목록의 서버 제보 자격을 매핑한 값. 응답에서 생략되면 false (#311). */
+  canSubmitPlace: boolean;
   /** 내가 올린 사진 1장 (#301). 실제 정의는 entities/place/model.ts */
   photo: { id: Id; url: string; createdAt: string } | null;
   source?: { type: 'POST' | 'COLLECTION' | 'LINK_IMPORT' | 'SEARCH'; refId?: Id; url?: string };

@@ -67,6 +67,22 @@ class ReportServiceTest {
     }
 
     @Test
+    @DisplayName("게시물 신고는 그 순간 붙어 있던 사진을 스냅샷 순서대로 증거로 기록하고, 댓글 신고는 기록하지 않는다 (#362)")
+    void recordsEvidencePhotos() {
+        feedEvidence.found = new FeedEvidence(9L, "본문", List.of(
+                new FeedEvidence.Item(FeedEvidence.Kind.PHOTO, 1, null, 102L),
+                new FeedEvidence.Item(FeedEvidence.Kind.NOTE, 2, "텍스트", null),
+                new FeedEvidence.Item(FeedEvidence.Kind.PHOTO, 3, "한마디", 101L)));
+
+        ReportReceipt feed = service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "ABUSE", null));
+        targets.found = new ReportTargetLookup(ReportTargetType.COMMENT, 8L, 4L, "댓글", 41L);
+        ReportReceipt comment = service.report(new ReportCommand(2L, ReportTargetType.COMMENT, 8L, "ABUSE", null));
+
+        assertThat(reports.evidence.get(feed.id())).containsExactly(102L, 101L);
+        assertThat(reports.evidence).doesNotContainKey(comment.id());
+    }
+
+    @Test
     @DisplayName("검사와 저장 사이에 게시물이 지워져 feed가 빈 값을 주면 404이고 저장하지 않는다 (#362)")
     void feedGoneBeforeSnapshot() {
         feedEvidence.found = null;
@@ -303,6 +319,13 @@ class ReportServiceTest {
 
     private static final class FakeReports implements ReportPersistencePort {
         private final List<Report> saved = new ArrayList<>();
+        /** 신고 id → 기록한 증거 사진 id (#362) */
+        private final java.util.Map<Long, List<Long>> evidence = new java.util.HashMap<>();
+
+        @Override
+        public void saveEvidenceMedia(long reportId, List<Long> mediaFileIds) {
+            evidence.put(reportId, List.copyOf(mediaFileIds));
+        }
 
         @Override
         public Optional<Report> findByIdForUpdate(long id) { return findById(id); }

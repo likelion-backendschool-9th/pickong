@@ -20,6 +20,7 @@ export const routes = {
   editPost: (id: string) => `/posts/${id}/edit`,
   map: (view?: "list") => (view ? `/map?view=${view}` : "/map"),
   place: (id: string) => `/places/${id}`,
+  submitPlace: (id: string) => `/places/${id}/submit`,
   newPlace: () => "/places/new",
   myPlaces: () => "/places/mine",
   editPlace: (id: string) => `/places/${id}/edit`,
