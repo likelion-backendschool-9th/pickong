@@ -130,6 +130,16 @@ class CommentThreadIntegrationTest {
         read(me, feed, reply)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reply.content").isNotEmpty());
+
+        // 숨긴 댓글을 지우면 삭제 표시가 우선
+        jdbc.update("UPDATE comments SET deleted_at = now() WHERE id = ?", comment);
+        // 같은 트랜잭션이라 앞에서 읽은 댓글이 남아 있으면 바뀐 값이 안 보임
+        entityManager.clear();
+        read(me, feed, comment)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.comment.deleted").value(true))
+                .andExpect(jsonPath("$.comment.hidden").value(false))
+                .andExpect(jsonPath("$.comment.content").doesNotExist());
     }
 
     @Test

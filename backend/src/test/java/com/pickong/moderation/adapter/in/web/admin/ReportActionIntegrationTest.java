@@ -274,10 +274,13 @@ class ReportActionIntegrationTest {
                 .andExpect(jsonPath("$.comments[0].content").doesNotExist()).andExpect(jsonPath("$.comments[0].author").doesNotExist());
         mvc.perform(member(get(path),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].content").isNotEmpty());
         mvc.perform(adminRequest(get(path)).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].content").isNotEmpty());
-        mvc.perform(member(get(path+"/"+comment+"/replies"),owner).param("limit","20")).andExpect(status().isOk());
+        jdbc.update("INSERT INTO comments(feed_id,user_id,parent_id,content) VALUES (?,?,?,'기존 답글')",feed,owner,comment);
+        mvc.perform(member(get(path+"/"+comment+"/replies"),owner).param("limit","20")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.comments[0].content").value("기존 답글"));
         mvc.perform(member(post(path),owner).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"새 답글\",\"parentId\":"+comment+"}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMENT_HIDDEN"));
-        mvc.perform(member(post(path+"/"+comment+"/likes"),owner).with(csrf())).andExpect(status().isBadRequest());
+        mvc.perform(member(post(path+"/"+comment+"/likes"),owner).with(csrf()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMENT_HIDDEN"));
         assertThat(outcome(() -> comments.updateComment(feed,comment,commenter,new UpdateCommentCommand("작성자 수정")))).isEqualTo("COMMENT_HIDDEN");
         assertThat(jdbc.queryForObject("SELECT hidden_at FROM comments WHERE id=?",OffsetDateTime.class,comment)).isEqualTo(NOW);
         assertThat(jdbc.queryForObject("SELECT like_count FROM comments WHERE id=?",Long.class,comment)).isEqualTo(1);
