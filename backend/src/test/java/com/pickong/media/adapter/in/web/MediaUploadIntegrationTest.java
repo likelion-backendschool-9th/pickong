@@ -11,9 +11,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
+import com.pickong.media.TestImages;
 import com.pickong.media.application.port.out.ObjectStoragePort;
 import com.pickong.media.domain.vo.MediaPurpose;
 import jakarta.persistence.EntityManager;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -229,6 +231,39 @@ class MediaUploadIntegrationTest {
         }
     }
 
+    /** FAILED가 커밋되는지 보려고 위와 같이 테스트 트랜잭션을 끄고 돌림 */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("게시물 사진 내용 확인 (#182): 긴 변이 4096px를 넘으면 400 MEDIA_IMAGE_TOO_LARGE, 내용이 그 형식이 아니면 400 MEDIA_FILE_MISMATCH, 둘 다 FAILED 커밋")
+    void confirmFeedContentChecks() throws Exception {
+        try {
+            long huge = issueAndGetId(me, "image/png", 4096);
+            storage.put(key(huge), "image/png", TestImages.png(4096, 20000, 20000));
+            long fake = issueAndGetId(me, "image/jpeg", 4096);
+            storage.put(key(fake), "image/jpeg", "<html>".repeat(1000).substring(0, 4096).getBytes());
+
+            confirm(me, huge)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("MEDIA_IMAGE_TOO_LARGE"));
+            confirm(me, fake)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("MEDIA_FILE_MISMATCH"));
+
+            assertThat(jdbc.queryForList("SELECT status FROM media_files WHERE id IN (?, ?)", String.class, huge, fake))
+                    .containsOnly("FAILED");
+        } finally {
+            for (long userId : List.of(me, other)) {
+                jdbc.update("DELETE FROM media_files WHERE user_id = ?", userId);
+                jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", userId);
+                jdbc.update("DELETE FROM users WHERE id = ?", userId);
+            }
+        }
+    }
+
+    private String key(long mediaId) {
+        return jdbc.queryForObject("SELECT storage_key FROM media_files WHERE id = ?", String.class, mediaId);
+    }
+
     private ResultActions issue(long userId, String contentType, long sizeBytes) throws Exception {
         return mvc.perform(post("/api/v1/media/presigned").servletPath("/api/v1")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -287,11 +322,20 @@ class MediaUploadIntegrationTest {
     /** 저장소 대신 메모리 Map */
     static class FakeStorage implements ObjectStoragePort {
         private final Map<String, StoredObject> objects = new ConcurrentHashMap<>();
+        /** 파일 내용 (#182 게시물 사진 확인이 앞뒤를 읽음) */
+        private final Map<String, byte[]> contents = new ConcurrentHashMap<>();
         volatile boolean configured = true;
         volatile boolean failDelete;
 
+        /** 그 종류에 맞는 사진 바이트로 저장 (가로 800, 세로 600) */
         void put(String key, long size, String type) {
-            objects.put(key, new StoredObject(size, type));
+            put(key, type, TestImages.of(type, (int) size));
+        }
+
+        /** 내용을 직접 정해 저장. HEAD 크기는 내용 길이 */
+        void put(String key, String type, byte[] content) {
+            objects.put(key, new StoredObject(content.length, type, "\"etag\""));
+            contents.put(key, content);
         }
 
         @Override
@@ -312,7 +356,9 @@ class MediaUploadIntegrationTest {
 
         @Override
         public Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length) {
-            throw new UnsupportedOperationException("Member-only fixture");
+            byte[] content = contents.get(key);
+            return content == null ? Optional.empty()
+                    : Optional.of(Arrays.copyOfRange(content, (int) offset, (int) offset + length));
         }
 
         @Override
@@ -321,6 +367,7 @@ class MediaUploadIntegrationTest {
                 throw new IllegalStateException("저장소 연결 실패 흉내");
             }
             objects.remove(key);
+            contents.remove(key);
         }
 
         @Override
