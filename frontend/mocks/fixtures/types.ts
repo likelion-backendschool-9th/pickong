@@ -89,6 +89,8 @@ export interface CommentRow {
   /** 소프트 삭제 여부. fixture에는 없을 수 있어 선택값입니다 */
   deleted?: boolean;
   createdAt: string;
+  /** 관리자가 숨긴 댓글 (#233) */
+  hidden?: boolean;
 }
 
 export type VisitStatus = "WANT_TO_GO" | "VISITED";

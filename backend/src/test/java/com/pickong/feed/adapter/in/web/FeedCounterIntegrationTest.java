@@ -35,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 화면 숫자 두 개를 실제 API와 DB로 확인함 (#184)
  * - 프로필 "게시물 N"(users.feed_count): 작성 +1, 본인 삭제 -1, 관리자 숨김 -1, 해제 +1
- * - 피드 카드 "댓글 N개"(commentCount): 삭제 · 숨김을 뺀 댓글과 답글을 보여 줄 때 셈
+ * - 피드 카드 "댓글 N개"(commentCount): 삭제를 뺀 댓글과 답글(숨김 포함)을 보여 줄 때 셈
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -153,7 +153,7 @@ class FeedCounterIntegrationTest {
     }
 
     @Test
-    @DisplayName("피드 응답의 댓글 수는 답글을 포함하고 삭제 · 숨김 댓글은 빼서, 보여 줄 때 실제 개수로 셈")
+    @DisplayName("피드 응답의 댓글 수는 답글과 숨김 댓글을 포함하고 삭제 댓글은 빼서, 보여 줄 때 실제 개수로 셈")
     void commentCountIsLive() throws Exception {
         long feed = createFeed("PUBLIC");
         long root = insertComment(feed, null);
@@ -166,11 +166,11 @@ class FeedCounterIntegrationTest {
         insertComment(createFeed("PUBLIC"), null);
 
         String detail = body(as(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed))));
-        assertThat(((Number) JsonPath.read(detail, "$.commentCount")).longValue()).isEqualTo(2);
+        assertThat(((Number) JsonPath.read(detail, "$.commentCount")).longValue()).isEqualTo(3);
 
         String page = body(as(get("/api/v1/users/" + myUsername + "/feeds").param("limit", "10")));
         List<Number> counts = JsonPath.read(page, "$.feeds[?(@.id == '" + FeedTestIds.publicId(jdbc, feed) + "')].commentCount");
-        assertThat(counts).extracting(Number::longValue).containsExactly(2L);
+        assertThat(counts).extracting(Number::longValue).containsExactly(3L);
     }
 
     private long profilePostCount() throws Exception {

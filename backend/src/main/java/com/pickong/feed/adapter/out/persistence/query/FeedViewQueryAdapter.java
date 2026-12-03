@@ -70,13 +70,12 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
             ORDER BY fpl.feed_id, fpl.id
             """;
 
-    // 삭제 · 숨김을 뺀 댓글과 답글. ix_comments_feed_id(feed_id, id) 인덱스(V27)로 페이지마다 한 번 셈
+    // 삭제를 뺀 댓글과 답글. 숨긴 댓글은 목록에 자리가 남아 함께 셈 (#233). ix_comments_feed_id(feed_id, id) 인덱스(V27)로 페이지마다 한 번 셈
     private static final String COMMENT_COUNTS_SQL = """
             SELECT c.feed_id, count(*) AS cnt
             FROM comments c
             WHERE c.feed_id IN (:ids)
               AND c.deleted_at IS NULL
-              AND c.hidden_at IS NULL
             GROUP BY c.feed_id
             """;
 
