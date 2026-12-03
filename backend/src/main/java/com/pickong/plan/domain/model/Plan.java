@@ -195,6 +195,19 @@ public class Plan {
         return next;
     }
 
+    /**
+     * 화면에 보이지 않게 된 항목(장소가 지워졌거나 남의 비공개 장소가 됨)을 뺍니다. 고치기 전에 불러, 보이지 않는 항목이
+     * 빈 일정 확인 · 개수 제한에 잡히거나 다녀온 일정에 영영 남지 않게 합니다. 남은 항목의 순서는 그대로 다시 매깁니다.
+     */
+    public void dropItems(Set<Long> itemIds) {
+        if (itemIds.isEmpty()) {
+            return;
+        }
+        List<PlanItem> next = new ArrayList<>(items.stream().filter(i -> !itemIds.contains(i.getId())).toList());
+        renumber(next);
+        this.items = next;
+    }
+
     private void ensureNotDone() {
         if (status == PlanStatus.DONE) {
             throw new BusinessException(PlanErrorCode.PLAN_DONE);

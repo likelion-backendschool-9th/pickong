@@ -2,8 +2,10 @@ package com.pickong.collection.adapter.out.persistence.query;
 
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
+import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
+import com.pickong.collection.domain.policy.CollectionPlaceOrder;
 import com.pickong.common.domain.Visibility;
 import com.pickong.user.application.dto.UserSummary;
 import java.sql.ResultSet;
@@ -90,6 +92,28 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                AND p.public_id IN (:placePublicIds)
             """;
 
+    /**
+     * 담을 장소: 소유자의 저장 장소이고 삭제되지 않은 장소 (saved_places · places 읽기만, 6.1).
+     * 잠그지 않습니다. 저장 장소 잠금은 서비스가 savedplace in-port({@code lockMineForShare})로 따로 겁니다(#348).
+     */
+    private static final String SELECT_SAVED_PLACES = """
+            SELECT p.public_id, s.id AS saved_place_id, p.id AS place_id
+              FROM saved_places s
+              JOIN places p ON p.id = s.place_id
+             WHERE s.user_id = :ownerId
+               AND p.public_id IN (:placePublicIds)
+               AND p.deleted_at IS NULL
+            """;
+
+    /** 순서 바꾸기용: 이 컬렉션의 구성 행 전부 (장소 상태로 거르지 않음) */
+    private static final String SELECT_ITEM_ORDER = """
+            SELECT cp.id, p.public_id
+              FROM collection_places cp
+              JOIN places p ON p.id = cp.place_id
+             WHERE cp.collection_id = :collectionId
+             ORDER BY cp.sort_order, cp.id
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public CollectionQueryAdapter(NamedParameterJdbcTemplate jdbc) {
@@ -146,6 +170,26 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                 .addValue("collectionId", collectionId)
                 .addValue("placePublicIds", placePublicIds);
         return jdbc.queryForList(SELECT_ITEM_IDS, params, Long.class);
+    }
+
+    @Override
+    public List<CollectionPlaceSource> findSavedPlaces(long ownerId, Set<UUID> placePublicIds) {
+        if (placePublicIds.isEmpty()) {
+            return List.of();
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("ownerId", ownerId)
+                .addValue("placePublicIds", placePublicIds);
+        return jdbc.query(SELECT_SAVED_PLACES, params, (rs, rowNum) -> new CollectionPlaceSource(
+                rs.getObject("public_id", UUID.class),
+                rs.getLong("saved_place_id"),
+                rs.getLong("place_id")));
+    }
+
+    @Override
+    public List<CollectionPlaceOrder.Entry> findItemOrder(long collectionId) {
+        return jdbc.query(SELECT_ITEM_ORDER, new MapSqlParameterSource("collectionId", collectionId),
+                (rs, rowNum) -> new CollectionPlaceOrder.Entry(rs.getLong("id"), rs.getObject("public_id", UUID.class)));
     }
 
     /** 비로그인(null)이어도 SQL에서 타입을 알 수 있게 BIGINT로 넘김 (null과의 비교는 거짓이라 공개 장소만 남음) */
