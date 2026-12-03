@@ -548,11 +548,11 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 삭제 | `DELETE /plans/{planId}` | 204. 내 지도의 저장 · 방문 표시는 그대로 |
 | 방문 기록 | `POST /plans/{planId}/visits { items: [{ id, placeId, visited }] }` | 200 `PlanDto`, 상태 `DONE` |
 
-- `PlanDto` = `{ id, title, date(YYYY-MM-DD), region(없으면 ""), memo(없으면 null), status, items: [{ id, place: PlaceDto, fixedTime(HH:mm | null), visited }] }`. 항목 `id`는 DB id 문자열입니다.
+- `PlanDto` = `{ id, title, date(YYYY-MM-DD), region(없으면 ""), memo(없으면 null), status, items: [{ id, place: PlaceDto, fixedTime(HH:mm | null), visited }] }`. 항목 `id`는 DB id 문자열입니다. 일정 공개 id(`{planId}`) 아래에서만 쓰고 서버가 일정 주인을 확인하므로 `public_id`를 따로 두지 않습니다(댓글 id와 같은 판단).
 - **방문 기록은 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다.** 기록한 뒤의 장소 목록을 순서대로 보내므로 실제로 다닌 순서로 옮길 수 있습니다. `id`가 있는 줄은 그 항목을 남기고 `visited`로 다녀왔는지를 바꾸며(`false`면 '안 간 곳'으로 남음, 자동으로 빼지 않음), 목록에 없는 기존 항목은 일정에서 빠집니다. `id`가 없는 줄은 일정에 없었지만 들른 곳이고 다녀온 곳으로 넣습니다.
 - 다녀온 일정(`DONE`)의 장소 목록 · 상태는 `PUT`으로 바꿀 수 없습니다(409 `PLAN_DONE`). 순서 · 다녀온 곳은 방문 기록으로 고칩니다.
 - **내 지도 '방문 완료':** 방문 기록으로 처음 다녀온 곳이 된 장소가 내 지도에 저장돼 있으면 `VISITED`로 바꿉니다. 저장하지 않은 장소는 저장하지 않습니다(화면이 "저장할까요?"를 묻고 `POST /saved-places`로 먼저 저장). 기록에서 빼거나 체크를 풀어도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
-- 넣을 수 있는 장소는 삭제되지 않았고 공개이거나 내가 만든 장소입니다(게시물의 장소 태그와 같은 `PlaceLinkUseCase`). 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 응답에서 빠집니다.
+- 넣을 수 있는 장소는 삭제되지 않았고 공개이거나 내가 만든 장소입니다(게시물의 장소 태그와 같은 `PlaceLinkUseCase`). 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 응답에서 빠집니다. 이런 보이지 않는 항목은 고칠 때(장소 목록 저장 · 상태 바꾸기 · 방문 기록) 서버가 먼저 빼므로, 계획 완료의 빈 일정 확인 · 30곳 제한에 잡히지 않고 저장하면 함께 지워집니다.
 - 오류: 400 `PLAN_TITLE_REQUIRED` · `PLAN_TITLE_TOO_LONG`(40자) · `INVALID_PLAN_DATE` · `PLAN_REGION_TOO_LONG`(30자) · `PLAN_MEMO_TOO_LONG`(100자) · `PLAN_PLACE_REQUIRED` · `DUPLICATE_PLAN_PLACE` · `TOO_MANY_PLAN_ITEMS`(30곳) · `INVALID_FIXED_TIME` · `INVALID_PLAN_STATUS` · `EMPTY_PLAN`(장소 없이 계획 완료, 방문 기록에서 모두 뺌) · `PLAN_ITEM_NOT_FOUND`(이 일정의 항목이 아니거나 장소가 맞지 않는 id), 404 `PLAN_NOT_FOUND` · `PLACE_NOT_FOUND`, 409 `PLAN_DONE`.
 - 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 이동 시간 · 순서 최적화 · 날씨(2차 · 보류).
 
