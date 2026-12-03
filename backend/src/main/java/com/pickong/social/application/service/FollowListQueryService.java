@@ -5,9 +5,9 @@ import com.pickong.social.application.dto.FollowUser;
 import com.pickong.social.application.port.in.FollowListQueryUseCase;
 import com.pickong.social.application.port.out.FollowListQueryPort;
 import com.pickong.social.application.port.out.RelationRepository;
+import com.pickong.social.domain.SocialErrorCode;
 import com.pickong.user.application.dto.UserSummary;
 import com.pickong.user.application.port.in.UserQueryUseCase;
-import com.pickong.user.domain.UserErrorCode;
 import java.util.List;
 import java.util.function.BiFunction;
 import org.springframework.stereotype.Service;
@@ -49,7 +49,7 @@ public class FollowListQueryService implements FollowListQueryUseCase {
                 return List.of();
             }
             if (relationRepository.existsBlock(target.id(), viewerId)) {
-                throw new BusinessException(UserErrorCode.USER_NOT_FOUND);
+                throw new BusinessException(SocialErrorCode.USER_NOT_FOUND);
             }
         }
         return query.apply(target.id(), viewerId);
