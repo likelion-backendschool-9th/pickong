@@ -114,7 +114,8 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
             return;
         }
         checkSize(distinct.size());
-        List<Long> mine = savedPlaces.findMine(userId, distinct).stream().map(SavedPlace::getId).toList();
+        // 잠근 채로 정리 · 삭제해야 그 사이에 컬렉션 담기가 이 장소를 새로 담지 못합니다 (#348).
+        List<Long> mine = savedPlaces.lockMine(userId, distinct);
         if (mine.isEmpty()) {
             return;
         }

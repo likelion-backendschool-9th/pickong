@@ -16,6 +16,12 @@ public interface SavedPlacePersistencePort {
     /** 회원의 저장 장소 중 ids에 해당하는 것. 다른 회원 것은 빠집니다. */
     List<SavedPlace> findMine(long userId, Collection<Long> ids);
 
+    /**
+     * 삭제용: 회원의 저장 장소 중 ids를 id 순서로 잠그고({@code FOR UPDATE}) 그 id를 돌려줍니다. 다른 회원 것은 빠집니다.
+     * 잠근 동안 컬렉션 담기({@code FOR SHARE})가 이 장소를 새로 담지 못해, 컬렉션 정리 뒤 FK 위반이 생기지 않습니다(#348).
+     */
+    List<Long> lockMine(long userId, Collection<Long> ids);
+
     /** 방문 상태 · 메모 등 바뀐 값을 저장합니다. */
     void updateAll(List<SavedPlace> savedPlaces);
 
