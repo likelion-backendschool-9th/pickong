@@ -273,7 +273,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
 | 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`FEED` · `MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
-| 삭제 (게시물 사진만, #172) | `DELETE /media/{mediaId}` | 204. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진이 아님 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있음 409 `MEDIA_IN_USE`. 처리 대기 신고의 증거 사진은 신고 여부가 드러나지 않게 204로 답하고 지우지 않음(#362, 신고 처리 뒤 정리 스케줄러가 지움) |
+| 삭제 (게시물 사진만, #172) | `DELETE /media/{mediaId}` | 204. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진이 아님 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있음 409 `MEDIA_IN_USE`. 처리 대기 신고의 증거 사진은 신고 여부가 드러나지 않게 204로 답하고 지우지 않으며, 이후 그 사진의 삭제 · 연결 요청은 404 `MEDIA_NOT_FOUND`(#362, 신고 처리 뒤 정리 스케줄러가 지움) |
 
 - 사진 한 장은 메시지 하나에만 보낼 수 있습니다. 다시 보내려면 새로 올립니다.
 
