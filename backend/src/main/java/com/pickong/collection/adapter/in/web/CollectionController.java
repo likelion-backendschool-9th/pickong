@@ -1,6 +1,8 @@
 package com.pickong.collection.adapter.in.web;
 
+import com.pickong.collection.adapter.in.web.request.AddCollectionPlacesRequest;
 import com.pickong.collection.adapter.in.web.request.CreateCollectionRequest;
+import com.pickong.collection.adapter.in.web.request.ReorderCollectionPlacesRequest;
 import com.pickong.collection.adapter.in.web.request.UpdateCollectionRequest;
 import com.pickong.collection.adapter.in.web.response.CollectionDetailResponse;
 import com.pickong.collection.adapter.in.web.response.CollectionResponse;
@@ -107,5 +109,39 @@ public class CollectionController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@CurrentUser LoginUser user, @PathVariable String collectionId) {
         collectionCommandUseCase.delete(user.userId(), collectionId);
+    }
+
+    /**
+     * POST /api/v1/collections/{collectionId}/items — 내 지도에 저장한 장소를 컬렉션 맨 뒤에 담기, 200 CollectionDto.
+     * 이미 담긴 장소는 건너뛰므로 같은 요청을 다시 보내도 결과가 같습니다.
+     * <ul>
+     *   <li>404 COLLECTION_NOT_FOUND — 없음 · 삭제 · 볼 수 없음</li>
+     *   <li>403 COLLECTION_NOT_OWNER — 볼 수 있지만 내 것이 아님</li>
+     *   <li>400 COLLECTION_HIDDEN — 관리자가 숨김</li>
+     *   <li>400 NO_PLACE_SELECTED · TOO_MANY_PLACES(100곳 초과) · PLACE_NOT_SAVED(저장하지 않은 장소가 섞임, 아무것도 담지 않음)</li>
+     * </ul>
+     */
+    @PostMapping("/collections/{collectionId}/items")
+    public CollectionResponse addPlaces(@CurrentUser LoginUser user, @PathVariable String collectionId,
+            @RequestBody AddCollectionPlacesRequest request) {
+        CollectionResult result = collectionCommandUseCase.addPlaces(request.toCommand(user.userId(), collectionId));
+        return CollectionResponse.of(result.collection(), result.owner(), result.mine());
+    }
+
+    /**
+     * PUT /api/v1/collections/{collectionId}/items/reorder — 장소 순서 일괄 변경, 200 CollectionDto.
+     * 보낸 장소를 보낸 순서대로 앞에 두고, 보내지 않은 장소는 기존 순서대로 뒤에 붙입니다.
+     * 컬렉션에 없는 장소 · 형식이 틀린 id · 중복은 건너뜁니다. 표지는 순서상 첫 사진이라 바뀔 수 있습니다.
+     * <ul>
+     *   <li>404 COLLECTION_NOT_FOUND — 없음 · 삭제 · 볼 수 없음</li>
+     *   <li>403 COLLECTION_NOT_OWNER — 볼 수 있지만 내 것이 아님</li>
+     *   <li>400 COLLECTION_HIDDEN — 관리자가 숨김 · NO_PLACE_SELECTED — 빈 목록</li>
+     * </ul>
+     */
+    @PutMapping("/collections/{collectionId}/items/reorder")
+    public CollectionResponse reorderPlaces(@CurrentUser LoginUser user, @PathVariable String collectionId,
+            @RequestBody ReorderCollectionPlacesRequest request) {
+        CollectionResult result = collectionCommandUseCase.reorderPlaces(request.toCommand(user.userId(), collectionId));
+        return CollectionResponse.of(result.collection(), result.owner(), result.mine());
     }
 }
