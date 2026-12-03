@@ -281,7 +281,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **탈퇴 취소:** 유예 중 회원이 소셜 로그인하면(`LoginService`) 로그인 세션 대신 **탈퇴 취소 토큰**(서명 JWT `token_type=withdrawal_restore`, 10분, 쿠키 `pickong_restore`, Path=/api/v1/auth)을 주고 `/account/restore`로 보냅니다. 탈퇴 중인 계정에 로그인 세션을 만들지 않고, 로그인 · 재발급 규칙(`canLogin`: ACTIVE만)을 바꾸지 않으려는 것입니다. 가입 토큰과 같은 방식입니다.
 >   - `GET /auth/withdrawal`(탈퇴 상태) · `POST /auth/withdrawal/cancel`(취소 → ACTIVE, 세션 발급, 취소 쿠키 삭제) · `DELETE /auth/withdrawal`(그만두기, 쿠키만 삭제). 쿠키가 없거나 만료면 401 `RESTORE_SESSION_EXPIRED`.
 >   - **30일이 지나면 익명화 전이라도 취소할 수 없습니다**(409 `WITHDRAWAL_NOT_CANCELLABLE`, 로그인은 `ACCOUNT_UNAVAILABLE`). 예약 작업이 하루 한 번이라 생기는 틈에 취소되면 정책(30일)과 어긋나기 때문입니다.
-> - **익명화 예약 작업:** `user/adapter/in/scheduler/WithdrawalAnonymizationScheduler`, 매일 04:30(한국 시간, `pickong.user.withdrawal.anonymize-cron`). 만료 토큰 정리(04:00)와 겹치지 않게 30분 뒤입니다. 대상 id를 먼저 읽고 **회원마다 트랜잭션**(`UserWithdrawalUseCase.anonymize`)으로 처리하며, 그 안에서 다시 읽어 지금도 대상인지 확인합니다. 실패한 회원은 로그(error)에 남기고 다음 회원으로 넘어갑니다.
+> - **익명화 예약 작업:** `user/adapter/in/scheduler/WithdrawalAnonymizationScheduler`, 매일 04:30(한국 시간, `pickong.user.withdrawal.anonymize-cron`). 만료 토큰 정리(04:00)와 겹치지 않게 30분 뒤입니다. 대상 id를 500명씩(`pickong.user.withdrawal.anonymize-batch-size`) 마지막으로 읽은 id 다음부터 나눠 읽어 한 번 실행에서 모두 처리하고(#111), **회원마다 트랜잭션**(`UserWithdrawalUseCase.anonymize`)으로 처리하며, 그 안에서 다시 읽어 지금도 대상인지 확인합니다. 실패한 회원은 로그(error)에 남기고 다음 회원으로 넘어갑니다.
 >   - 순서: `UserWithdrawnEvent` 동기 발행(auth `UserWithdrawnListener`: 소셜 연결 · Refresh Token 삭제, 이후 feed 등) → 회원 행 익명화(`updateAnonymized`, 개인정보 컬럼만 UPDATE해 집계 컬럼을 덮어쓰지 않음).
 >   - 익명화 아이디는 `deleted_{id}`이고, **`deleted_`로 시작하는 아이디는 예약어**(`Username.isReserved`)라 회원이 가져갈 수 없습니다. 겹치면 UNIQUE 위반으로 익명화가 실패하기 때문입니다.
 
@@ -492,6 +492,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 
 ### route
+지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase.matrix(List<GeoPoint>)`만 있습니다(#395). 외부 길찾기 없이 `StraightLineEstimator`(직선거리 어림값)로 표를 채웁니다. 아래 API는 **만들지 않았습니다**.
+
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | GET | `/travel-times?originPlaceId&destinationPlaceId&mode` | `TravelTimeQueryUseCase.between` |
@@ -658,7 +660,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 댓글 응답은 프론트 `CommentDto` 모양입니다(#207). 목록 · 대댓글 · 작성 · 수정 응답에 `author`(게시물 응답과 같은 작성자 요약)와 `postId`를 담고, 내부 순번 `userId`는 내보내지 않습니다. 작성자는 `CommentViewUseCase`가 `FeedViewQueryPort.findAuthors`로 한 번에 조회합니다.
 - 관리자가 숨긴 댓글(#233)은 목록 · 답글 · 댓글 하나 조회에서 빼지 않고 `hidden: true`로 자리를 남깁니다. 작성자 본인과 관리자가 아니면 `author` · `content`가 `null`이고 `likeCount`는 0입니다(`Comment.isMaskedFor`). 숨긴 댓글의 답글은 그대로 보이고, 새 답글 · 좋아요 · 수정은 400 `COMMENT_HIDDEN`, 작성자 삭제는 됩니다. 숨김 + 삭제면 삭제 표시가 우선입니다. `replyCount`와 `commentCount`는 숨김을 포함하고 삭제를 뺍니다.
 - 최상위 댓글 목록은 `sort`로 정렬을 고릅니다(#225): `oldest`(기본, `id ASC`, 다음 페이지 = `id > cursor`) · `newest`(`id DESC`, `id < cursor`). 그 밖의 값은 400 `INVALID_COMMENT_SORT`. 답글은 항상 오래된순입니다. 정렬만 다르고 조건이 같아 비용 차이가 없습니다.
-- 화면 숫자(#184): 프로필 "게시물 N"(`users.feed_count`)은 user 모듈 숫자라 feed가 게시물 작성 · 본인 삭제 · 공개 범위 변경 때 `UserCounterUseCase`로 +1 · -1을 요청합니다(feed → user, 6.2). 삭제되지 않은 게시물 중 **나만 보기(PRIVATE)를 뺀 것**을 셉니다(#233, 다른 사람에게 비공개 글 수가 드러나지 않게). 셀지는 `Feed.countsInProfile()`이 정하고, 공개 범위를 나만 보기 ↔ 그 밖으로 바꾸면 수정 때 -1 · +1 합니다. 관리자 숨김은 지금처럼 셉니다(추후 논의). V26 · V39가 그동안 틀어진 값을 한 번 맞췄습니다. 피드 카드 "댓글 N개"(`commentCount`)는 게시물과 같은 feed 모듈이라 `FeedViewQueryAdapter`가 보여 줄 때 셉니다(삭제 제외, 숨김 · 답글 포함, 페이지마다 `GROUP BY` 한 번). `feeds.comment_count` 컬럼은 쓰지 않습니다. `comments`에는 V27에서 `(feed_id, id)` · `(parent_id, id)` 인덱스를 추가했습니다.
+- 화면 숫자(#184): 프로필 "게시물 N"(`users.feed_count`)은 user 모듈 숫자라 feed가 게시물 작성 · 본인 삭제 · 공개 범위 변경 때 `UserCounterUseCase`로 +1 · -1을 요청합니다(feed → user, 6.2). 삭제되지 않은 게시물 중 **나만 보기(PRIVATE)와 관리자 숨김을 뺀 것**을 셉니다(#233, 다른 사람에게 보이지 않는 글 수가 드러나지 않게). 셀지는 `Feed.countsInProfile()`이 정하고, 공개 범위를 나만 보기 ↔ 그 밖으로 바꾸면 수정 때 -1 · +1 합니다. 관리자가 숨기면 -1, 해제하면 +1 합니다(나만 보기 글은 변화 없음). `V202612040033`이 이미 숨겨진 게시물만큼 기존 값을 맞춥니다. 피드 카드 "댓글 N개"(`commentCount`)는 게시물과 같은 feed 모듈이라 `FeedViewQueryAdapter`가 보여 줄 때 셉니다(삭제 제외, 숨김 · 답글 포함, 페이지마다 `GROUP BY` 한 번). `feeds.comment_count` 컬럼은 쓰지 않습니다. `comments`에는 V27에서 `(feed_id, id)` · `(parent_id, id)` 인덱스를 추가했습니다.
 
 ### collection
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
@@ -705,12 +707,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 장소 목록 저장은 `PlanPersistenceAdapter.update`가 ① 빠진 항목 DELETE(바로 실행) ② 남은 항목 수정 ③ 새 항목 INSERT 순서로 합니다. JPA는 flush할 때 INSERT를 DELETE보다 먼저 보내므로, 같은 요청에서 뺐다가 다시 넣은 장소가 `UNIQUE(plan_id, place_id)`에 걸리지 않게 하려는 것입니다.
 - 화면은 `PlanQueryAdapter`가 `places`를 JOIN해 읽습니다(6.1). 장소는 삭제되지 않았고 공개이거나 내가 만든 것만 보여 줍니다(넣을 때와 같은 기준).
 
+동선 추천(#395)은 `PlanRouteController` → `PlanRouteUseCase.suggest`입니다(`GET /plans/{planId}/route-suggestion`, common 5.19). 이전 설계의 `POST /route-optimizations` 대신 GET으로 만들었습니다. DB를 바꾸지 않고 저장된 일정만 보고 계산하기 때문입니다. `PlanRouteService`가 `PlanQueryPort`로 일정을 읽고, route의 `TravelTimeQueryUseCase.matrix`로 이동 시간 표를 받아 `TravelTimeTable`(plan VO)로 바꾼 뒤 `VisitOrderOptimizer`(plan policy)를 부릅니다(5.1.1).
+
 아래는 이전 설계의 API로, **만들지 않았습니다**(2차 · 보류).
 
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | POST | `/plans/{planId}/route-preview` | `PlanRouteUseCase.preview` |
-| POST | `/plans/{planId}/route-optimizations` | `PlanRouteUseCase.optimize` |
 | GET | `/plans/{planId}/weather` | `PlanQueryUseCase.weather` |
 | GET | `/users/{username}/plans` | 일정은 본인만 (8.1 #1) |
 
@@ -1267,7 +1270,9 @@ backend/src/main/resources/
 
 ### 5.1 Plan + Route + Place
 
-> **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증 · 순서 최적화(`policy/`), `route` 연동, 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
+> **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증(`ItineraryTimeline` · `ScheduleConflictChecker`), 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
+>
+> **동선 추천(#395)은 이 설계대로 들어갔습니다.** 다만 지금은 외부 길찾기가 없어 `route`가 `StraightLineEstimator`만으로 표를 채우고(`DirectionsPort` · 캐시 · `TravelMode` · `GET /travel-times` 없음), `VisitOrderOptimizer`는 체류 시간 없이 이동 시간 합만 줄입니다. 1번 장소는 옮기지 않습니다(출발점이 따로 없어서, 바꾸려면 그 장소를 맨 위로 옮김). 길찾기를 붙일 때는 `TravelTimeQueryService`에서 외부 호출을 먼저 하고 실패 · 상한 초과 때 어림값으로 채우며, plan은 고치지 않습니다.
 
 #### 5.1.1 책임 분리
 
@@ -1331,7 +1336,7 @@ plan/
     ├── in/web/
     │   ├── PlanController.java             # /plans, /plans/{planId}, /weather
     │   ├── PlanItemController.java         # /items/**, /reservation, /visit
-    │   ├── PlanRouteController.java        # /route-preview, /route-optimizations
+    │   ├── PlanRouteController.java        # GET /route-suggestion (#395). 이전 설계의 /route-preview는 만들지 않음
     │   ├── UserPlanController.java         # /users/{username}/plans
     │   ├── request/ · response/
     ├── out/persistence/
@@ -1346,7 +1351,7 @@ plan/
 - `Plan.reorder()`가 도메인에 있는 이유: "모든 항목이 정확히 한 번씩 포함", "0부터 연속 번호" 같은 불변식은 화면·API가 바뀌어도 같아야 합니다.
 - `ScheduleConflictChecker`가 policy인 이유: 일정(Plan)만으로 판정할 수 없고 이동 시간 표라는 **외부에서 온 값**이 필요합니다. 모델 메서드로 두면 Plan이 이동 시간을 필드로 가져야 합니다.
 - `PlanRouteUseCase`를 분리한 이유: 외부 호출이 있는 유일한 기능이라 실패·지연·비용 특성이 다릅니다. 테스트에서 이 서비스만 Fake `TravelTimeQueryUseCase`가 필요합니다.
-- 최적화 결과를 저장하지 않는 이유: 명세서상 "추천"입니다. 사용자가 받아들이면 프론트가 `PUT /items/reorder`로 저장합니다. 그래서 `route-optimizations`는 DB를 바꾸지 않고 여러 번 호출해도 같습니다.
+- 최적화 결과를 저장하지 않는 이유: 명세서상 "추천"입니다. 사용자가 받아들이면 프론트가 장소 목록 저장(`PUT /plans/{planId}`)으로 저장합니다. 그래서 `GET /route-suggestion`은 DB를 바꾸지 않고 여러 번 호출해도 같습니다.
 
 #### 5.1.3 고정 · 유동 장소와 충돌 검증
 
@@ -1378,8 +1383,8 @@ plan/
 
 | 장소 수 | 방법 | 이유 |
 | --- | --- | --- |
-| ≤ 9 (유동 장소 기준) | 고정 장소 순서를 유지한 상태에서 유동 장소 배치 완전 탐색 (또는 Held-Karp DP) | 하루 일정은 대부분 이 범위. 결과가 항상 최적이라 설명하기 쉬움 |
-| > 9 | 최근접 이웃으로 시작 → 2-opt 개선, 고정 장소 순서 제약 유지 | 계산량 제한 |
+| ≤ 12 (1번 장소를 뺀 장소 수) | 고정 장소 순서를 지키며 비트마스크 DP(Held-Karp)로 완전 탐색 | 하루 일정은 대부분 이 범위. 결과가 항상 최적이라 설명하기 쉬움. 2^12 × 12 × 12 ≈ 59만 번 |
+| > 12 (일정은 30곳까지) | 최근접 이웃으로 시작 → 2-opt(구간 뒤집기) · 한 곳 옮기기로 개선, 고정 장소 순서 제약 유지 | 계산량 제한 |
 
 - 입력 장소 수 상한과 외부 API 호출 수 상한(장소 n개면 n×(n−1)쌍)을 설정값으로 둡니다. 상한을 넘으면 `route`가 직선거리 추정치로 채웁니다.
 - 결과에는 순서와 함께 **이전 대비 이동 시간 차이**, 남은 경고를 돌려줍니다.

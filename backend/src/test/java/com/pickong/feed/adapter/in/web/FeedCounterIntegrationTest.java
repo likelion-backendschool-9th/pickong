@@ -13,6 +13,7 @@ import com.pickong.feed.FeedTestIds;
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
+import com.pickong.feed.application.port.in.FeedModerationUseCase;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.UUID;
@@ -33,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 화면 숫자 두 개를 실제 API와 DB로 확인함 (#184)
- * - 프로필 "게시물 N"(users.feed_count): 작성 +1, 본인 삭제 -1
+ * - 프로필 "게시물 N"(users.feed_count): 작성 +1, 본인 삭제 -1, 관리자 숨김 -1, 해제 +1
  * - 피드 카드 "댓글 N개"(commentCount): 삭제를 뺀 댓글과 답글(숨김 포함)을 보여 줄 때 셈
  */
 @SpringBootTest
@@ -51,6 +52,9 @@ class FeedCounterIntegrationTest {
     // 같은 테스트 트랜잭션 안에서 API로 다시 읽기 전에 쓰기를 내보내고(flush) 읽어 둔 엔티티를 비움(clear)
     @Autowired
     EntityManager entityManager;
+
+    @Autowired
+    FeedModerationUseCase moderation;
 
     private long me;
     private String myUsername;
@@ -89,6 +93,52 @@ class FeedCounterIntegrationTest {
         updateVisibility(feed, "FOLLOWERS");
         assertThat(profilePostCount()).isEqualTo(1);
         updateVisibility(feed, "PUBLIC");
+        assertThat(profilePostCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("관리자가 숨기면 -1, 해제하면 +1, 같은 요청을 반복하면 그대로 (#233)")
+    void postCountFollowsModeration() throws Exception {
+        long admin = insertAdmin();
+        long feed = createFeed("PUBLIC");
+        createFeed("PUBLIC");
+
+        setHidden(feed, true, admin);
+        assertThat(profilePostCount()).isEqualTo(1);
+        setHidden(feed, true, admin);
+        assertThat(profilePostCount()).isEqualTo(1);
+        setHidden(feed, false, admin);
+        assertThat(profilePostCount()).isEqualTo(2);
+        setHidden(feed, false, admin);
+        assertThat(profilePostCount()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("숨긴 게시물은 공개 범위를 바꾸거나 본인이 지워도 게시물 수가 그대로 (#233)")
+    void hiddenPostIsNotCountedTwice() throws Exception {
+        long admin = insertAdmin();
+        long feed = createFeed("PUBLIC");
+        createFeed("PUBLIC");
+        setHidden(feed, true, admin);
+
+        updateVisibility(feed, "PRIVATE");
+        assertThat(profilePostCount()).isEqualTo(1);
+        updateVisibility(feed, "PUBLIC");
+        assertThat(profilePostCount()).isEqualTo(1);
+        mvc.perform(as(delete("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed)))).andExpect(status().isNoContent());
+        assertThat(profilePostCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("나만 보기 게시물은 숨기고 해제해도 게시물 수가 그대로 (#233)")
+    void privatePostModerationKeepsCount() throws Exception {
+        long admin = insertAdmin();
+        createFeed("PUBLIC");
+        long privateFeed = createFeed("PRIVATE");
+
+        setHidden(privateFeed, true, admin);
+        assertThat(profilePostCount()).isEqualTo(1);
+        setHidden(privateFeed, false, admin);
         assertThat(profilePostCount()).isEqualTo(1);
     }
 
@@ -132,6 +182,12 @@ class FeedCounterIntegrationTest {
         return ((Number) JsonPath.read(body, "$.postCount")).longValue();
     }
 
+    private void setHidden(long feedId, boolean hidden, long adminId) {
+        entityManager.flush();
+        entityManager.clear();
+        moderation.setHidden(feedId, hidden, hidden ? "운영 정책 위반" : null, adminId, null);
+    }
+
     private void updateVisibility(long feedId, String visibility) throws Exception {
         mvc.perform(as(put("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feedId))).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"본문\",\"visibility\":\"" + visibility + "\"}"))
@@ -158,6 +214,14 @@ class FeedCounterIntegrationTest {
     private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
         return request.servletPath("/api/v1").with(csrf()).with(authentication(UsernamePasswordAuthenticationToken.authenticated(
                 new LoginUser(me), null, List.of(new SimpleGrantedAuthority("ROLE_USER")))));
+    }
+
+    // 처리 기록(admin_action_logs)이 admins를 외래키로 가리킴
+    private long insertAdmin() {
+        String username = "a" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        return jdbc.queryForObject(
+                "INSERT INTO admins (username, password_hash, role, status) VALUES (?, 'test-only', 'OPERATOR', 'ACTIVE') RETURNING id",
+                Long.class, username);
     }
 
     private long insertUser() {

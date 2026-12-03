@@ -30,6 +30,8 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: { default: "찜콩 Pickong", template: "%s · 찜콩" },
   description: "당신의 마침표. 누군가의 \"따옴표\"가 됩니다 — 사진으로 발견하고, 내 지도에 저장하고, 하루를 계획하는 소셜 지도",
+  // 홈 화면에 추가하면 앱처럼 열림 (iOS 웹 푸시는 이때만 받을 수 있음, #383). 매니페스트는 app/manifest.ts
+  appleWebApp: { capable: true, title: "찜콩", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

@@ -37,5 +37,20 @@ export function fixedTimeOrderIssue(items: PlanItem[]): { earlier: PlanItem; lat
   return null;
 }
 
+/**
+ * 동선 추천 순서(항목 id 목록)로 다시 늘어놓습니다. 고정 시간 · 방문 여부는 그대로입니다.
+ * 추천을 받은 뒤 장소를 넣거나 빼서 id가 맞지 않으면 null (다시 추천받아야 함)
+ */
+export function applyOrder(items: PlanItem[], itemIds: string[]): PlanItem[] | null {
+  if (itemIds.length !== items.length || new Set(itemIds).size !== itemIds.length) return null;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const next = itemIds.map((id) => byId.get(id));
+  return next.every((i): i is PlanItem => i !== undefined) ? next : null;
+}
+
 /** 다음 장소까지 이동 시간 어림값(분). 직선거리 기반 참고용입니다. */
 export const travelEstimate = (from: PlanItem, to: PlanItem) => estimateTravelMinutes(from.place.location, to.place.location);
+
+/** 지금 순서의 이동 시간 어림값 합(분). 화면 구간 값(travelEstimate)의 합이라 동선 추천의 currentMinutes와 같습니다. */
+export const totalTravelEstimate = (items: PlanItem[]) =>
+  items.reduce((sum, item, i) => (i === 0 ? 0 : sum + travelEstimate(items[i - 1], item)), 0);

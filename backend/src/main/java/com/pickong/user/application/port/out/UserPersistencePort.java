@@ -46,6 +46,6 @@ public interface UserPersistencePort {
     /** 익명화한 값(아이디 · 이메일 · 이름 · 소개 · 지역 · 사진 · 상태 · 익명화 시각)만 저장합니다. */
     void updateAnonymized(User user);
 
-    /** 탈퇴 중(WITHDRAWN_PENDING)이고 탈퇴 신청 시각이 threshold 이전인 회원 id (신청 시각 순) */
-    List<Long> findWithdrawalIdsRequestedBefore(OffsetDateTime threshold);
+    /** 탈퇴 중(WITHDRAWN_PENDING)이고 탈퇴 신청 시각이 threshold 이전인 회원 id 중 afterId보다 큰 것을 id 순으로 limit개까지 */
+    List<Long> findWithdrawalIdsRequestedBefore(OffsetDateTime threshold, long afterId, int limit);
 }

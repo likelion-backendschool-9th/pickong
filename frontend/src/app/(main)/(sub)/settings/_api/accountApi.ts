@@ -23,14 +23,14 @@ export interface NotificationSettings {
   items: Record<NotificationItem, boolean>;
 }
 
+/** 푸시를 받는 기기 (common 5.21). '이 기기'인지는 서버가 모르므로 화면이 thisDeviceId()와 비교합니다 */
 export interface Device {
   id: string;
   name: string;
   platform: "IOS" | "ANDROID" | "WEB";
-  appVersion: string;
-  lastActiveAt: string;
-  isCurrent: boolean;
   pushEnabled: boolean;
+  lastActiveAt: string;
+  createdAt: string;
 }
 
 /** 연결된 소셜 로그인 수단. 이메일은 제공자가 주지 않으면 null. 목록은 연결한 순서입니다. */

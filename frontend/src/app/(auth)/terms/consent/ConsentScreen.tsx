@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { unregisterThisDevice } from "@/features/push-device";
 import { errorMessage } from "@/shared/api/errors";
 import { authApi } from "@/shared/auth/authApi";
 import { routes } from "@/shared/config/routes";
@@ -27,7 +28,11 @@ export function ConsentScreen({ next }: { next?: string }) {
   const { data: pending, isPending, isError, error, refetch } = usePendingTerms();
   const agree = useAgreePendingTerms();
   const logout = useMutation({
-    mutationFn: authApi.logout,
+    // 이 브라우저로 더는 푸시가 오지 않게 먼저 등록을 해제합니다(실패해도 로그아웃은 계속, #383)
+    mutationFn: async () => {
+      await unregisterThisDevice();
+      await authApi.logout();
+    },
     onSuccess: () => {
       router.replace(routes.start());
       qc.clear();

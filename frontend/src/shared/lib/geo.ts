@@ -16,6 +16,17 @@ export function inBounds(p: LatLng, b: LatLngBounds): boolean {
   return p.lat <= b.north && p.lat >= b.south && p.lng <= b.east && p.lng >= b.west;
 }
 
+/** 좌표들을 모두 담는 가장 작은 범위. 좌표가 없으면 null */
+export function boundsOf(points: LatLng[]): LatLngBounds | null {
+  if (points.length === 0) return null;
+  return {
+    north: Math.max(...points.map((p) => p.lat)),
+    south: Math.min(...points.map((p) => p.lat)),
+    east: Math.max(...points.map((p) => p.lng)),
+    west: Math.min(...points.map((p) => p.lng)),
+  };
+}
+
 /** 두 좌표 사이 직선거리 (m) */
 export function distanceMeters(a: LatLng, b: LatLng): number {
   const R = 6_371_000;

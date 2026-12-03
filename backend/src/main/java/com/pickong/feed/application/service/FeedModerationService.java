@@ -11,6 +11,7 @@ import com.pickong.feed.domain.event.CommentHiddenChangedEvent;
 import com.pickong.feed.domain.FeedErrorCode;
 import com.pickong.feed.domain.event.FeedHiddenChangedEvent;
 import com.pickong.feed.domain.model.Feed;
+import com.pickong.user.application.port.in.UserCounterUseCase;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -26,14 +27,16 @@ public class FeedModerationService implements FeedModerationUseCase {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final CommentRepository comments;
+    private final UserCounterUseCase userCounterUseCase;
 
     public FeedModerationService(FeedRepository feeds, AdminFeedQueryPort query, ApplicationEventPublisher events, Clock clock,
-            CommentRepository comments) {
+            CommentRepository comments, UserCounterUseCase userCounterUseCase) {
         this.feeds = feeds;
         this.query = query;
         this.events = events;
         this.clock = clock;
         this.comments = comments;
+        this.userCounterUseCase = userCounterUseCase;
     }
 
     @Override
@@ -71,9 +74,16 @@ public class FeedModerationService implements FeedModerationUseCase {
         String normalized = Feed.normalizeModerationReason(reason, hidden);
         OffsetDateTime now = OffsetDateTime.now(clock);
         OffsetDateTime previous = feed.getHiddenAt();
+        boolean countedBefore = feed.countsInProfile();
         if (!feed.changeHidden(hidden, now)) return false;
         if (!feeds.updateHiddenAt(feed.getId(), previous, feed.getHiddenAt(), now)) {
             throw new BusinessException(FeedErrorCode.FEED_STATE_CONFLICT);
+        }
+        // 숨기면 게시물 수에서 빼고 해제하면 다시 셈. 나만 보기 글은 전후 모두 세지 않아 그대로 (#233)
+        if (countedBefore && !feed.countsInProfile()) {
+            userCounterUseCase.decrementFeedCount(feed.getUserId());
+        } else if (!countedBefore && feed.countsInProfile()) {
+            userCounterUseCase.incrementFeedCount(feed.getUserId());
         }
         events.publishEvent(new FeedHiddenChangedEvent(feed.getId(), feed.getPublicId(), hidden, normalized, adminId, sourceReportId, now));
         return true;

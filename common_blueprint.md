@@ -593,6 +593,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 계획 완료 · 다시 수정 | `PUT /plans/{planId} { status: "UPCOMING" \| "PLANNING" }` | 200 `PlanDto`. `title`도 같은 요청으로 바꿀 수 있음 |
 | 삭제 | `DELETE /plans/{planId}` | 204. 내 지도의 저장 · 방문 표시는 그대로 |
 | 방문 기록 | `POST /plans/{planId}/visits { items: [{ id, placeId, visited }] }` | 200 `PlanDto`, 상태 `DONE` |
+| 동선 추천 (#395) | `GET /plans/{planId}/route-suggestion` | 200 `{ itemIds, currentMinutes, suggestedMinutes, improved, estimated }`. DB는 바꾸지 않음 |
 
 - `PlanDto` = `{ id, title, date(YYYY-MM-DD), region(없으면 ""), memo(없으면 null), status, items: [{ id, place: PlaceDto, fixedTime(HH:mm | null), visited }] }`. 항목 `id`는 DB id 문자열입니다. 일정 공개 id(`{planId}`) 아래에서만 쓰고 서버가 일정 주인을 확인하므로 `public_id`를 따로 두지 않습니다(댓글 id와 같은 판단).
 - **방문 기록은 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다.** 기록한 뒤의 장소 목록을 순서대로 보내므로 실제로 다닌 순서로 옮길 수 있습니다. `id`가 있는 줄은 그 항목을 남기고 `visited`로 다녀왔는지를 바꾸며(`false`면 '안 간 곳'으로 남음, 자동으로 빼지 않음), 목록에 없는 기존 항목은 일정에서 빠집니다. `id`가 없는 줄은 일정에 없었지만 들른 곳이고 다녀온 곳으로 넣습니다.
@@ -600,7 +601,12 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - **내 지도 '방문 완료':** 방문 기록으로 처음 다녀온 곳이 된 장소가 내 지도에 저장돼 있으면 `VISITED`로 바꿉니다. 저장하지 않은 장소는 저장하지 않습니다(화면이 "저장할까요?"를 묻고 `POST /saved-places`로 먼저 저장). 기록에서 빼거나 체크를 풀어도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
 - 넣을 수 있는 장소는 삭제되지 않았고 공개이거나 내가 만든 장소입니다(게시물의 장소 태그와 같은 `PlaceLinkUseCase`). 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 응답에서 빠집니다. 이런 보이지 않는 항목은 고칠 때(장소 목록 저장 · 상태 바꾸기 · 방문 기록) 서버가 먼저 빼므로, 계획 완료의 빈 일정 확인 · 30곳 제한에 잡히지 않고 저장하면 함께 지워집니다.
 - 오류: 400 `PLAN_TITLE_REQUIRED` · `PLAN_TITLE_TOO_LONG`(40자) · `INVALID_PLAN_DATE` · `PLAN_REGION_TOO_LONG`(30자) · `PLAN_MEMO_TOO_LONG`(100자) · `PLAN_PLACE_REQUIRED` · `DUPLICATE_PLAN_PLACE` · `TOO_MANY_PLAN_ITEMS`(30곳) · `INVALID_FIXED_TIME` · `INVALID_PLAN_STATUS` · `EMPTY_PLAN`(장소 없이 계획 완료, 방문 기록에서 모두 뺌) · `PLAN_ITEM_NOT_FOUND`(이 일정의 항목이 아니거나 장소가 맞지 않는 id), 404 `PLAN_NOT_FOUND` · `PLACE_NOT_FOUND`, 409 `PLAN_DONE`.
-- 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 이동 시간 · 순서 최적화 · 날씨(2차 · 보류).
+- **동선 추천 (#395):** 지금 1번 장소에서 출발해 이동 시간 합이 가장 짧은 순서를 돌려줍니다. 1번 장소는 옮기지 않고, 고정 시간이 있는 장소끼리는 시간 순서를 지킵니다(같은 시간이면 지금 순서). **1번 장소의 고정 시간은 따지지 않습니다**(옮기지 않으므로). 돌아오는 길은 세지 않습니다.
+  - `itemIds`는 추천 순서의 항목 id(`PlanDto.items[].id`)입니다. 화면에서 보이지 않는 항목은 조회와 같이 빠집니다.
+  - `improved`는 추천 순서가 지금 순서보다 나을 때 `true`입니다: 이동이 짧아지거나, **지금 순서가 고정 시간 순서를 어겼을 때 바로잡는** 경우입니다. 뒤의 경우 `suggestedMinutes`가 `currentMinutes`보다 클 수 있습니다. `false`면 지금 순서 그대로이고 두 값이 같습니다.
+  - 이동 시간은 외부 길찾기 없이 **직선거리 어림값**이라 `estimated`는 늘 `true`입니다. 직선거리 × 1.3, 2km까지 걷기(분당 75m, 최소 3분), 그보다 멀면 12분 + 분당 333m. 화면의 "이동 약 N분"과 같은 식이라 `currentMinutes`는 화면 구간 값의 합과 같습니다.
+  - 받아들이면 화면이 그 순서로 `PUT /plans/{planId} { items }`를 보냅니다. 오류는 404 `PLAN_NOT_FOUND`뿐입니다.
+- 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 외부 길찾기 이동 시간 · 날씨(2차 · 보류).
 
 ### 5.20 통합 검색과 장소 검색 (#364)
 
@@ -877,7 +883,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - 백엔드 구현 (#342, 5.19). 장소 검색(`GET /places/search`)은 백엔드가 없어 검색으로 고른 장소는 아직 mock
 - 장소별 영업시간 · 휴무일 확인 (2차)
 - 장소 간 이동 시간 · 거리 표시 (2차)
-- 기본 동선 추천 및 최적화 (2차)
+- 기본 동선 추천 및 최적화 (2차): 직선거리 어림값으로 동선 추천 (#395, 5.19). 외부 길찾기는 나중에 `route` 모듈에 붙임
 - 일정 공유 (2차)
 - 방문 완료 기록, 종료된 일정 보관 · 재사용(다녀온 일정의 장소만 가져와 새 일정 만들기, #375)
 

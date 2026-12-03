@@ -31,8 +31,11 @@ public interface UserWithdrawalUseCase {
      */
     String cancelWithdrawal(Long userId);
 
-    /** 익명화할 때가 된(신청 후 30일이 지난) 회원 id. 예약 작업이 한 명씩 {@link #anonymize}를 부릅니다 */
-    List<Long> findWithdrawalsDueForAnonymization();
+    /**
+     * 익명화할 때가 된(신청 후 30일이 지난) 회원 id 중 afterId보다 큰 것을 id 순으로 limit개까지.
+     * 예약 작업이 마지막으로 읽은 id를 넘기며 나눠 읽고, 한 명씩 {@link #anonymize}를 부릅니다.
+     */
+    List<Long> findWithdrawalsDueForAnonymization(long afterId, int limit);
 
     /**
      * 한 회원을 익명화합니다(회원마다 트랜잭션). 같은 트랜잭션에서 UserWithdrawnEvent를 동기로 발행해 다른 모듈이 데이터를 지우게 하고,

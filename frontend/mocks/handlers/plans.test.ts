@@ -60,6 +60,22 @@ describe("일정 mock", () => {
     expect((await call("GET", "/api/v1/plans/nope")).json.code).toBe("PLAN_NOT_FOUND");
   });
 
+  it("동선 추천 (#395): 항목 id를 추천 순서로 돌려주고 DB는 바꾸지 않음. 남의 · 없는 일정은 404", async () => {
+    const [a, b, c, d] = unsavedPlaces();
+    const plan = (await create([{ placeId: a }, { placeId: b }, { placeId: c }, { placeId: d }])).json;
+    const ids = plan.items.map((i: { id: string }) => i.id);
+
+    const res = await call("GET", `/api/v1/plans/${plan.id}/route-suggestion`);
+    expect(res.status).toBe(200);
+    expect(res.json.itemIds[0]).toBe(ids[0]);
+    expect([...res.json.itemIds].sort()).toEqual([...ids].sort());
+    expect(res.json.suggestedMinutes).toBeLessThanOrEqual(res.json.currentMinutes);
+    expect(res.json).toMatchObject({ estimated: true, improved: res.json.suggestedMinutes < res.json.currentMinutes });
+    expect((await call("GET", `/api/v1/plans/${plan.id}`)).json.items.map((i: { id: string }) => i.id)).toEqual(ids);
+
+    expect((await call("GET", "/api/v1/plans/nope/route-suggestion")).json.code).toBe("PLAN_NOT_FOUND");
+  });
+
   it("장소 목록 저장은 화면이 보낸 visited를 쓰지 않고, 상태는 PLANNING · UPCOMING만", async () => {
     const [a] = unsavedPlaces();
     const plan = (await create([{ placeId: a }])).json;
