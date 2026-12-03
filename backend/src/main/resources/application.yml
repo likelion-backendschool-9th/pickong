@@ -70,6 +70,12 @@ pickong:
     host: ${REDIS_HOST:}
     port: ${REDIS_PORT:6379}
     password: ${REDIS_PASSWORD:}
+  # 푸시 알림 (#383, common 5.21)
+  push:
+    fcm:
+      # Firebase 서비스 계정 키 JSON (원문 또는 base64). 비우면 푸시를 보내지 않고 로그만 남깁니다(로컬 · 테스트).
+      # 비밀값이라 backend/.env 또는 배포 환경변수로만 넣고 커밋하지 않습니다.
+      credentials: ${FIREBASE_CREDENTIALS:}
   user:
     withdrawal:
       # 탈퇴 신청 후 30일이 지난 회원을 매일 04:30(한국 시간)에 익명화합니다. (WithdrawalAnonymizationScheduler)

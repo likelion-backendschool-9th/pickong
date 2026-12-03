@@ -9,7 +9,10 @@ import com.pickong.notification.application.port.out.NotificationPersistencePort
 import com.pickong.notification.application.port.out.NotificationPushPort;
 import com.pickong.notification.application.port.out.NotificationQueryPort;
 import com.pickong.notification.domain.NotificationErrorCode;
+import com.pickong.notification.domain.event.NotificationCreatedEvent;
 import java.util.List;
+import java.util.OptionalLong;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,12 +22,14 @@ public class NotificationService implements NotificationUseCase {
     private final NotificationPersistencePort persistence;
     private final NotificationQueryPort query;
     private final NotificationPushPort push;
+    private final ApplicationEventPublisher events;
 
     public NotificationService(NotificationPersistencePort persistence, NotificationQueryPort query,
-                               NotificationPushPort push) {
+                               NotificationPushPort push, ApplicationEventPublisher events) {
         this.persistence = persistence;
         this.query = query;
         this.push = push;
+        this.events = events;
     }
 
     @Override
@@ -63,8 +68,11 @@ public class NotificationService implements NotificationUseCase {
         if (notification.isSelf()) {
             return;
         }
-        if (persistence.insert(notification)) {
+        OptionalLong id = persistence.insert(notification);
+        if (id.isPresent()) {
             push.pushCreated(notification.recipientId());
+            // 기기 푸시는 커밋 뒤 별도 스레드에서 (PushListener, #383)
+            events.publishEvent(new NotificationCreatedEvent(notification.recipientId(), id.getAsLong()));
         }
     }
 

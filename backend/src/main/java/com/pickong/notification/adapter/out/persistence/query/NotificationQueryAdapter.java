@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -91,6 +92,13 @@ public class NotificationQueryAdapter implements NotificationQueryPort {
         Long count = jdbc.queryForObject("SELECT count(*) " + FROM_VISIBLE + " AND n.is_read = FALSE",
                 new MapSqlParameterSource("userId", userId), Long.class);
         return count == null ? 0 : count;
+    }
+
+    @Override
+    public Optional<NotificationResult> findVisibleOne(long userId, long notificationId) {
+        return jdbc.query(SELECT_LIST + " AND n.id = :id",
+                new MapSqlParameterSource("userId", userId).addValue("id", notificationId),
+                NotificationQueryAdapter::toResult).stream().findFirst();
     }
 
     private static NotificationResult toResult(ResultSet rs, int row) throws SQLException {

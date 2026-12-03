@@ -3,6 +3,7 @@ package com.pickong.notification.adapter.out.persistence;
 import com.pickong.notification.adapter.out.persistence.repository.NotificationJpaRepository;
 import com.pickong.notification.application.dto.NewNotification;
 import com.pickong.notification.application.port.out.NotificationPersistencePort;
+import java.util.OptionalLong;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -15,9 +16,10 @@ public class NotificationPersistenceAdapter implements NotificationPersistencePo
     }
 
     @Override
-    public boolean insert(NewNotification n) {
-        return repository.insertOnce(n.recipientId(), n.type().name(), n.actorId(),
-                n.targetType() == null ? null : n.targetType().name(), n.targetId()) > 0;
+    public OptionalLong insert(NewNotification n) {
+        Long id = repository.insertOnce(n.recipientId(), n.type().name(), n.actorId(),
+                n.targetType() == null ? null : n.targetType().name(), n.targetId());
+        return id == null ? OptionalLong.empty() : OptionalLong.of(id);
     }
 
     @Override
