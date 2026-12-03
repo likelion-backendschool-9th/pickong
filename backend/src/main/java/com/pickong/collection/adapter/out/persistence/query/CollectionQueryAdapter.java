@@ -2,6 +2,7 @@ package com.pickong.collection.adapter.out.persistence.query;
 
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
+import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
 import com.pickong.common.domain.Visibility;
@@ -90,6 +91,16 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                AND p.public_id IN (:placePublicIds)
             """;
 
+    /** 담을 장소: 소유자의 저장 장소이고 삭제되지 않은 장소 (saved_places · places 읽기만) */
+    private static final String SELECT_SAVED_PLACES = """
+            SELECT p.public_id, s.id AS saved_place_id, p.id AS place_id
+              FROM saved_places s
+              JOIN places p ON p.id = s.place_id
+             WHERE s.user_id = :ownerId
+               AND p.public_id IN (:placePublicIds)
+               AND p.deleted_at IS NULL
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public CollectionQueryAdapter(NamedParameterJdbcTemplate jdbc) {
@@ -146,6 +157,20 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                 .addValue("collectionId", collectionId)
                 .addValue("placePublicIds", placePublicIds);
         return jdbc.queryForList(SELECT_ITEM_IDS, params, Long.class);
+    }
+
+    @Override
+    public List<CollectionPlaceSource> findSavedPlaces(long ownerId, Set<UUID> placePublicIds) {
+        if (placePublicIds.isEmpty()) {
+            return List.of();
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("ownerId", ownerId)
+                .addValue("placePublicIds", placePublicIds);
+        return jdbc.query(SELECT_SAVED_PLACES, params, (rs, rowNum) -> new CollectionPlaceSource(
+                rs.getObject("public_id", UUID.class),
+                rs.getLong("saved_place_id"),
+                rs.getLong("place_id")));
     }
 
     /** 비로그인(null)이어도 SQL에서 타입을 알 수 있게 BIGINT로 넘김 (null과의 비교는 거짓이라 공개 장소만 남음) */
