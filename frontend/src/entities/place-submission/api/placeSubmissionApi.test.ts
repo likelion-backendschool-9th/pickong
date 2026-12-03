@@ -26,7 +26,9 @@ describe("회원 장소 제보 API", () => {
   it.each([200, 204])("%s 응답은 새 제보 성공으로 다루지 않는다", async (status) => {
     const response = status === 204 ? new Response(null, { status }) : Response.json(pending, { status });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
-    await expect(placeSubmissionApi.submit(input)).rejects.toMatchObject({ status, code: "UNEXPECTED_STATUS" });
+    await expect(placeSubmissionApi.submit(input)).rejects.toMatchObject({
+      status, code: "UNEXPECTED_STATUS", message: "접수 결과를 확인할 수 없어요. 잠시 후 다시 시도해 주세요.",
+    });
   });
 
   it.each([{ ...pending, status: "APPROVED" }, { ...pending, imageUrl: "blob:photo" }])("잘못된 201의 본문을 거절한다", async (dto) => {

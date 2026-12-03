@@ -119,7 +119,7 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
   }
 
   if (response.ok && options.expectedStatus !== undefined && response.status !== options.expectedStatus) {
-    throw new ApiError(response.status, "UNEXPECTED_STATUS", "접수 결과를 확인할 수 없어요. 잠시 후 다시 시도해 주세요.");
+    throw new ApiError(response.status, "UNEXPECTED_STATUS", "응답을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.");
   }
   if (response.status === 204) return undefined as T;
 
