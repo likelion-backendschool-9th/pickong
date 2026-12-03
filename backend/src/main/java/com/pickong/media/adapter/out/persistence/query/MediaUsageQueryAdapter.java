@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * 사진 사용 여부 SQL. feed_photos(feed) · saved_place_photos(savedplace) · collections(collection) 테이블을 읽기만 함
+ * 사진 사용 여부 SQL. feed_photos(feed) · saved_place_photos(savedplace) · collections(collection) · report_media · reports(moderation) 테이블을 읽기만 함
  * blueprint 6.1: 다른 모듈 테이블은 adapter/out/persistence/query/ 의 SQL로만 읽고 JPA 엔티티는 쓰지 않음
  */
 @Repository
@@ -25,6 +25,12 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
     private static final String COLLECTION_COVER_SQL =
             "SELECT EXISTS (SELECT 1 FROM collections WHERE cover_media_id = ?)";
 
+    // 처리 대기 신고의 증거 사진 (#362). ix_report_media_media_file(media_file_id) 인덱스 사용 (V56)
+    private static final String PENDING_REPORT_EVIDENCE_SQL = """
+            SELECT EXISTS (SELECT 1 FROM report_media rm JOIN reports r ON r.id = rm.report_id
+                            WHERE rm.media_file_id = ? AND r.status = 'PENDING')
+            """;
+
     // 정리 스케줄러(#307): 연결 없는 저장 장소 사진. uk_saved_place_photos_media(media_id) 인덱스로 연결 여부를 확인
     private static final String ORPHAN_SAVED_PLACE_SQL = """
             SELECT mf.id
@@ -39,6 +45,7 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
 
     // 정리 스케줄러(#171): 연결 없는 게시물 사진. uk_feed_photos_media_file(media_file_id) 인덱스로 연결 여부를 확인 (V25)
     // 컬렉션 표지로 쓰이는 사진도 뺌 (cover_media_id는 NO ACTION FK라 지우면 파일만 사라지고 기록 삭제가 실패함)
+    // 처리 대기 신고의 증거 사진도 뺌 (#362, 작성자가 게시물을 지워도 관리자가 확인할 때까지 보존)
     private static final String ORPHAN_FEED_SQL = """
             SELECT mf.id
               FROM media_files mf
@@ -47,6 +54,8 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
                AND mf.id > ?
                AND NOT EXISTS (SELECT 1 FROM feed_photos fp WHERE fp.media_file_id = mf.id)
                AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.cover_media_id = mf.id)
+               AND NOT EXISTS (SELECT 1 FROM report_media rm JOIN reports r ON r.id = rm.report_id
+                                WHERE rm.media_file_id = mf.id AND r.status = 'PENDING')
              ORDER BY mf.id
              LIMIT ?
             """;
@@ -70,6 +79,11 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
     @Override
     public boolean isCollectionCover(long mediaId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(COLLECTION_COVER_SQL, Boolean.class, mediaId));
+    }
+
+    @Override
+    public boolean isPendingReportEvidence(long mediaId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(PENDING_REPORT_EVIDENCE_SQL, Boolean.class, mediaId));
     }
 
     @Override

@@ -46,6 +46,10 @@ public class MediaDeleteService implements MediaDeleteUseCase {
         if (mediaUsageQueryPort.isAttachedToFeed(mediaId)) {
             throw new BusinessException(MediaErrorCode.MEDIA_IN_USE);
         }
+        // 게시물을 지운 뒤 작성자가 증거 사진을 직접 지우지 못하게 함 (#362). 신고 여부가 드러나지 않게 일반 문구로 답함
+        if (mediaUsageQueryPort.isPendingReportEvidence(mediaId)) {
+            throw new BusinessException(MediaErrorCode.MEDIA_NOT_DELETABLE);
+        }
         deleteRecordThenFile(media);
     }
 

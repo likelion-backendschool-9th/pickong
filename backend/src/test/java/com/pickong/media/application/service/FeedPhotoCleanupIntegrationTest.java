@@ -109,6 +109,36 @@ class FeedPhotoCleanupIntegrationTest {
     }
 
     @Test
+    @DisplayName("처리 대기 신고의 증거 사진은 게시물이 지워져도 남기고, 신고가 처리되면 다음 정리에서 지움 (#362)")
+    void keepsPendingReportEvidenceUntilResolved() {
+        long photo = media(MediaPurpose.FEED, "UPLOADED", hoursAgo(72));
+        long feed = feed();
+        attach(feed, photo);
+        long report = jdbc.queryForObject("""
+                INSERT INTO reports (reporter_id, target_type, target_id, reason, snapshot) VALUES (?, 'FEED', ?, 'ABUSE', '증거')
+                RETURNING id
+                """, Long.class, me, feed);
+        jdbc.update("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, 1)", report, photo);
+        jdbc.update("DELETE FROM feeds WHERE id = ?", feed);
+
+        CleanupResult pending = cleanup.cleanUp();
+
+        assertThat(pending.deleted()).isZero();
+        assertThat(deleter.deleteIfOrphan(photo)).isFalse();
+        assertThat(exists(photo)).isTrue();
+
+        jdbc.update("""
+                UPDATE reports SET status = 'RESOLVED', resolution_action = 'DISMISS', handled_by = 1, handled_at = now()
+                 WHERE id = ?
+                """, report);
+        CleanupResult resolved = cleanup.cleanUp();
+
+        assertThat(resolved.deleted()).isOne();
+        assertThat(exists(photo)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM report_media WHERE report_id = ?", Long.class, report)).isZero();
+    }
+
+    @Test
     @DisplayName("게시물을 지워 연결이 CASCADE로 끊긴 사진과 수정에서 뺀 사진은 다음 정리에서 지움")
     void deletesAfterFeedDeletedOrPhotoRemoved() {
         long deletedFeedPhoto = media(MediaPurpose.FEED, "UPLOADED", hoursAgo(72));
