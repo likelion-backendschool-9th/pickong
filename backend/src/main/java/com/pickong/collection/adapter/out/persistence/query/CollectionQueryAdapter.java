@@ -93,9 +93,8 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
             """;
 
     /**
-     * 담을 장소: 소유자의 저장 장소이고 삭제되지 않은 장소 (saved_places · places 읽기만).
-     * saved_places 행을 공유 잠금해 담는 동안 저장 장소 삭제(FOR UPDATE)가 끼어들지 못하게 합니다(#348).
-     * 삭제와 같은 id 순서로 잠가 교착을 막습니다.
+     * 담을 장소: 소유자의 저장 장소이고 삭제되지 않은 장소 (saved_places · places 읽기만, 6.1).
+     * 잠그지 않습니다. 저장 장소 잠금은 서비스가 savedplace in-port({@code lockMineForShare})로 따로 겁니다(#348).
      */
     private static final String SELECT_SAVED_PLACES = """
             SELECT p.public_id, s.id AS saved_place_id, p.id AS place_id
@@ -104,8 +103,6 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
              WHERE s.user_id = :ownerId
                AND p.public_id IN (:placePublicIds)
                AND p.deleted_at IS NULL
-             ORDER BY s.id
-               FOR SHARE OF s
             """;
 
     /** 순서 바꾸기용: 이 컬렉션의 구성 행 전부 (장소 상태로 거르지 않음) */

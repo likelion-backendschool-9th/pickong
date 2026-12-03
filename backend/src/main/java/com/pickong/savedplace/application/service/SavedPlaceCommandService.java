@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -122,6 +123,12 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
         // 컬렉션 구성 장소(collection_places)를 먼저 정리할 수 있도록 지우기 직전에 같은 트랜잭션에서 알립니다 (6.3).
         events.publishEvent(new SavedPlaceDeletingEvent(userId, mine));
         savedPlaces.deleteMine(userId, mine);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Long> lockMineForShare(long userId, List<Long> ids) {
+        return savedPlaces.lockMineForShare(userId, new LinkedHashSet<>(ids));
     }
 
     /**

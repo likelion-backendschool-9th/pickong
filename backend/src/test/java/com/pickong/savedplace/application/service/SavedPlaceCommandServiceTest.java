@@ -212,6 +212,17 @@ class SavedPlaceCommandServiceTest {
         verify(savedPlaces, never()).deleteMine(anyLong(), any());
     }
 
+    @Test
+    @DisplayName("컬렉션 담기용 공유 잠금은 중복을 빼고 본인 것만 잠가 그 id를 돌려준다")
+    void lockMineForShare() {
+        given(savedPlaces.lockMineForShare(ME, java.util.Set.of(5L, 6L))).willReturn(List.of(5L));
+
+        assertThat(service.lockMineForShare(ME, List.of(6L, 5L, 6L))).containsExactly(5L);
+
+        verify(savedPlaces, never()).lockMine(anyLong(), any());
+        verifyNoInteractions(events);
+    }
+
     private static SavedPlace savedPlace(long id) {
         return SavedPlace.builder()
                 .id(id)
