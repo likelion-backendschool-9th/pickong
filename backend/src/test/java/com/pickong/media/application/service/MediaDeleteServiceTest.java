@@ -103,6 +103,8 @@ class MediaDeleteServiceTest {
 
         assertThat(persistence.findById(reported)).isPresent();
         assertThat(storage.deletedKeys).isEmpty();
+        // 다시 지우면 일반 사진처럼 404 (계속 204면 신고 여부를 짐작할 수 있음)
+        assertThatThrownBy(() -> service.delete(ME, reported)).extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
     }
 
     @Test
