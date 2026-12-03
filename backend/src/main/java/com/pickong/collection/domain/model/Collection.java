@@ -26,6 +26,8 @@ public class Collection {
     public static final int MAX_TITLE_LENGTH = 30;
     /** 설명 글자 수 상한 (코드 포인트). 화면 입력 maxLength와 같음 */
     public static final int MAX_DESCRIPTION_LENGTH = 200;
+    /** 핀 아이콘 이름 길이 상한. 값 목록은 ERD에 없어 컬럼 길이(VARCHAR(30))만 확인 */
+    public static final int MAX_PIN_ICON_LENGTH = 30;
 
     private Long id;
     private UUID publicId;
@@ -70,6 +72,64 @@ public class Collection {
 
     public List<CollectionPlace> getPlaces() {
         return List.copyOf(places);
+    }
+
+    public boolean isOwnedBy(Long userId) {
+        return ownerId != null && ownerId.equals(userId);
+    }
+
+    public boolean isHidden() {
+        return hiddenAt != null;
+    }
+
+    /**
+     * 보낸 값만 바꿉니다. null인 값은 그대로 둡니다.
+     * 설명 · 핀 아이콘은 빈 문자열(공백뿐 포함)을 보내면 지웁니다.
+     * 확인에 실패하면 아무것도 바뀌지 않습니다.
+     *
+     * @throws BusinessException 400 COLLECTION_HIDDEN(관리자 숨김) · NO_TITLE · TITLE_TOO_LONG ·
+     *         DESCRIPTION_TOO_LONG · PIN_ICON_TOO_LONG
+     */
+    public void update(Boolean listed, String title, String description, Visibility visibility,
+            PinColor pinColor, String pinIcon, OffsetDateTime now) {
+        if (isHidden()) {
+            throw new BusinessException(CollectionErrorCode.COLLECTION_HIDDEN);
+        }
+        // 1. 모두 확인한 뒤 2. 한꺼번에 바꿈
+        String newTitle = title == null ? this.title : validTitle(title);
+        String newDescription = description == null ? this.description : validDescription(description);
+        String newPinIcon = pinIcon == null ? this.pinIcon : validPinIcon(pinIcon);
+
+        this.title = newTitle;
+        this.description = newDescription;
+        this.pinIcon = newPinIcon;
+        if (listed != null) {
+            this.listed = listed;
+        }
+        if (visibility != null) {
+            this.visibility = visibility;
+        }
+        if (pinColor != null) {
+            this.pinColor = pinColor;
+        }
+        this.updatedAt = now;
+    }
+
+    /** 소프트 삭제. 구성 장소(collection_places)와 저장 장소는 지우지 않습니다. 숨김 컬렉션도 지울 수 있습니다. */
+    public void delete(OffsetDateTime now) {
+        this.deletedAt = now;
+        this.updatedAt = now;
+    }
+
+    private static String validPinIcon(String raw) {
+        String icon = raw.strip();
+        if (icon.isEmpty()) {
+            return null;
+        }
+        if (icon.codePointCount(0, icon.length()) > MAX_PIN_ICON_LENGTH) {
+            throw new BusinessException(CollectionErrorCode.PIN_ICON_TOO_LONG);
+        }
+        return icon;
     }
 
     private static String validTitle(String raw) {
