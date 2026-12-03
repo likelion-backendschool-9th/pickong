@@ -76,7 +76,7 @@ export function ReportsScreen() {
               {/* 신고 증거 사진 (#362): 신고 당시 게시물 사진. 작성자가 지워도 처리 전까지 볼 수 있음 */}
               {r.target.images.length > 0 && (
                 <div className="mt-2">
-                  <p className="text-[11px] text-ink-faint">신고 당시 사진 {r.target.images.length}장</p>
+                  <p className="text-[11px] text-ink-faint">신고 당시 사진 {r.target.images.length}장 · 사진 교체는 변경 감지에 포함되지 않아요</p>
                   <div className="mt-1 flex gap-1.5 overflow-x-auto">
                     {r.target.images.map(({ url, order }) => (
                       <a key={url} href={url} target="_blank" rel="noreferrer" aria-label={`신고 당시 사진 ${order} 크게 보기`} className="shrink-0">
