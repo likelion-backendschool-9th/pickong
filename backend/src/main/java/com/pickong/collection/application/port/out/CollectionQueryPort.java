@@ -2,7 +2,9 @@ package com.pickong.collection.application.port.out;
 
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
+import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionSummary;
+import com.pickong.collection.domain.policy.CollectionPlaceOrder;
 import com.pickong.common.domain.Visibility;
 import java.util.List;
 import java.util.Optional;
@@ -38,4 +40,13 @@ public interface CollectionQueryPort {
      * 소유자가 빼는 것이라 삭제된 장소 · 비공개 장소도 거르지 않습니다. 담기지 않은 장소는 결과에 없습니다.
      */
     List<Long> findItemIds(long collectionId, Set<UUID> placePublicIds);
+
+    /**
+     * ownerId가 내 지도에 저장한 장소 중 공개 id가 placePublicIds에 들어가는 것 (삭제된 장소는 뺌).
+     * 저장하지 않은 장소는 결과에 없습니다. 순서는 정하지 않습니다.
+     */
+    List<CollectionPlaceSource> findSavedPlaces(long ownerId, Set<UUID> placePublicIds);
+
+    /** 컬렉션 구성 행 전부를 지금 순서(sort_order, id)대로. 보이지 않는 장소(삭제 · 남의 비공개)도 포함합니다. */
+    List<CollectionPlaceOrder.Entry> findItemOrder(long collectionId);
 }
