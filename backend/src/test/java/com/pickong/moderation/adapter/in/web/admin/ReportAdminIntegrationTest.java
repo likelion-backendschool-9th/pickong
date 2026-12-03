@@ -780,6 +780,25 @@ class ReportAdminIntegrationTest {
         assertThat(find(pendingItems(), report).get("target").get("modified").asBoolean()).isTrue();
     }
 
+    @Test
+    @DisplayName("증거 사진은 [사진 n] 번호와 함께 images로 내려가고, 저장 이미지가 없으면 첫 사진이 imageUrl이 된다")
+    void evidenceImagesCarryPhotoOrder() throws Exception {
+        long reporter = insertUser("신고자", null);
+        long author = insertUser("작성자", null);
+        long feed = insertFeed(author, "report-it-증거 사진");
+        long report = insertPending(reporter, "FEED", feed, "ABUSE", "", jsonText("report-it-증거 사진", "FULL"), NEWER);
+        jdbc.update("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, 3), (?, ?, 1)",
+                report, insertMedia(author), report, insertMedia(author));
+
+        JsonNode target = find(pendingItems(), report).get("target");
+
+        assertThat(target.get("images")).hasSize(2);
+        assertThat(target.get("images").get(0).get("order").asInt()).isEqualTo(1);
+        assertThat(target.get("images").get(1).get("order").asInt()).isEqualTo(3);
+        assertThat(target.get("images").get(0).get("url").asString()).isNotBlank();
+        assertThat(target.get("imageUrl").asString()).isEqualTo(target.get("images").get(0).get("url").asString());
+    }
+
     private long insertMedia(long userId) {
         return jdbc.queryForObject("""
                 INSERT INTO media_files (user_id, status, storage_key, purpose) VALUES (?, 'UPLOADED', ?, 'FEED') RETURNING id
