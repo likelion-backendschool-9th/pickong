@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DeviceService implements DeviceUseCase {
 
-    /** FCM 토큰은 보통 200자 안팎. 넉넉히 두되 UNIQUE 인덱스에 넣을 수 있는 길이로 막습니다 (V57 VARCHAR(1024)) */
+    /** FCM 토큰은 보통 200자 안팎. 넉넉히 두되 UNIQUE 인덱스에 넣을 수 있는 길이로 막습니다 (V58 VARCHAR(1024)) */
     static final int TOKEN_MAX = 1024;
     static final int NAME_MAX = 50;
 

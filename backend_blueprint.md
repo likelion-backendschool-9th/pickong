@@ -157,7 +157,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 ### 2.4 보류 기능의 테이블
 
-`tags`, `feed_tags`, `place_tags`, `user_tag_stats`는 **지금 어떤 모듈도 소유하지 않습니다.** (`user_devices`는 #383에서 보류를 풀어 notification이 소유합니다, V57) Flyway 초기 스크립트에 넣을지는 8.7에서 정합니다. 보류를 풀 때의 위치는 부록 A에 있습니다.
+`tags`, `feed_tags`, `place_tags`, `user_tag_stats`는 **지금 어떤 모듈도 소유하지 않습니다.** (`user_devices`는 #383에서 보류를 풀어 notification이 소유합니다, V58) Flyway 초기 스크립트에 넣을지는 8.7에서 정합니다. 보류를 풀 때의 위치는 부록 A에 있습니다.
 
 ---
 
@@ -834,7 +834,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 
 > **푸시 구현 (#383, API 계약은 common 5.20):**
 > - **발송:** FCM HTTP v1(`firebase-admin`, Firestore · Cloud Storage 클라이언트는 빼서 의존성을 줄임). `PushSenderPort`의 구현은 `adapter/out/external/fcm/`의 `FcmPushSender`이고, `FcmConfig`가 `pickong.push.fcm.credentials`(`FIREBASE_CREDENTIALS`, 서비스 계정 키 JSON 원문 또는 base64)가 있으면 FCM, 없으면 로그만 남기는 `LoggingPushSender`를 고릅니다(로컬 · 테스트). 값이 있는데 읽을 수 없으면 앱이 시작하지 않습니다. 모든 플랫폼에 같은 `notification { title, body }` + `data { type, link }`를 보내고, 웹만 같은 대화방 겹치기(tag)와 누르면 열 주소(`fcm_options.link`, https일 때만)를 더합니다. 앱이 생기면 apns · android 설정만 더합니다.
-> - **기기:** `user_devices`(V57, 토큰 UNIQUE, 플랫폼 CHECK). 등록은 `INSERT … ON CONFLICT (device_token) DO UPDATE` 한 문장이라 같은 토큰이 동시에 와도 한 행이고, 다른 회원의 토큰이면 그 행을 옮깁니다(SET 안의 `user_devices.*`는 바꾸기 전 값이라 원래 주인과 비교). 등록 뒤 10대를 넘으면 마지막 사용이 오래된 기기를 지웁니다. 예전 user 모듈의 쓰지 않던 `UserDeviceJpaEntity`(보류 때의 자리표시)는 지웠습니다.
+> - **기기:** `user_devices`(V58, 토큰 UNIQUE, 플랫폼 CHECK). 등록은 `INSERT … ON CONFLICT (device_token) DO UPDATE` 한 문장이라 같은 토큰이 동시에 와도 한 행이고, 다른 회원의 토큰이면 그 행을 옮깁니다(SET 안의 `user_devices.*`는 바꾸기 전 값이라 원래 주인과 비교). 등록 뒤 10대를 넘으면 마지막 사용이 오래된 기기를 지웁니다. 예전 user 모듈의 쓰지 않던 `UserDeviceJpaEntity`(보류 때의 자리표시)는 지웠습니다.
 > - **흐름:** ① 앱 안 알림: `NotificationService.notify`가 새로 저장했을 때만(`insertOnce … RETURNING id`) `NotificationCreatedEvent`를 발행합니다. ② 메시지: conversation의 `MessageService.send`가 `MessageSentEvent`를 발행합니다(받을 사람 = 새 메시지를 받는 회원 − 보낸 사람 − 차단으로 숨긴 사람 − 대화방 알림을 끈 사람, `Conversation.pushRecipientsOfNewMessage`. 없으면 발행하지 않고, 같은 clientMessageId 다시 보내기 · 안내 메시지는 발행하지 않음). 두 이벤트 모두 `PushListener`가 커밋 후(`AFTER_COMMIT`) 받아 **자기 실행 스레드(2개, 대기열 1000)**에 넘기고, 스레드가 `PushUseCase`를 부릅니다(`ImportJobRequestedListener`와 같은 방식). 대기열이 가득 차면 그 푸시는 버립니다.
 > - **보낼지 정하기 (`PushService`):** 트랜잭션 없이 ① 받는 사람의 보낼 기기(`PushTargetQueryAdapter`: 기기별 푸시 켬 + 회원 ACTIVE, users를 읽기만 함)를 먼저 찾아 없으면 끝내고 ② 알림 설정(`pushEnabled` + 종류) ③ 앱 안 알림은 목록과 같은 조건(`FROM_VISIBLE`)으로 그 한 줄을 다시 읽어 보이지 않으면 보내지 않습니다. 메시지는 회원마다 설정을 한 번만 읽습니다. 문구는 `PushTexts`(프론트 `notificationText.ts`와 같은 문구, 바뀌면 함께 고침).
 > - **실패:** FCM 호출 동안 DB 연결을 잡지 않으려고 읽기 · 보내기 · 지우기를 따로 합니다. `UNREGISTERED` · `SENDER_ID_MISMATCH`인 기기는 지우고(`deleteByIds`, 이 메서드만 저장소에서 트랜잭션을 엶), `INVALID_ARGUMENT` 등은 메시지 문제일 수 있어 로그만 남깁니다. 다시 보내지 않으며 예외를 밖으로 던지지 않습니다(푸시는 유실 허용, 6.4).
