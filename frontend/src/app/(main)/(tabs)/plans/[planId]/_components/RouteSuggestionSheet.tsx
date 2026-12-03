@@ -51,8 +51,8 @@ export function RouteSuggestionSheet({
       <div className="pb-2">
         {isPending ? (
           <div className="flex flex-col gap-2" aria-label="동선을 계산하는 중">
-            <Skeleton className="h-6 w-40" />
-            <Skeleton className="h-40" />
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-[42dvh] min-h-64" />
           </div>
         ) : isError ? (
           <Notice tone="warning">{errorMessage(error)}</Notice>
@@ -61,36 +61,36 @@ export function RouteSuggestionSheet({
         ) : (
           <>
             {data.improved ? (
-              <p className="text-[15px] font-bold" aria-live="polite">
+              <p className="text-[13px] font-bold" aria-live="polite">
                 이동 약 {data.currentMinutes}분 → <span className="text-primary-deep">{data.suggestedMinutes}분</span>
-                <span className="ml-1.5 text-[13px] font-normal text-ink-sub">
+                <span className="ml-1 text-[12px] font-normal text-ink-sub">
                   ({data.currentMinutes - data.suggestedMinutes}분 줄어요)
                 </span>
               </p>
             ) : (
-              <p className="text-[15px] font-bold" aria-live="polite">
-                지금 순서가 가장 짧아요 <span className="text-[13px] font-normal text-ink-sub">(이동 약 {data.currentMinutes}분)</span>
+              <p className="text-[13px] font-bold" aria-live="polite">
+                지금 순서가 가장 짧아요 <span className="text-[12px] font-normal text-ink-sub">(이동 약 {data.currentMinutes}분)</span>
               </p>
             )}
             <RouteMap items={ordered} routeKey={data.itemIds.join(",")} />
             {data.improved && (
-              <ol className="mt-3 flex flex-col gap-1.5">
+              <ol className="mt-2 flex flex-col gap-1">
                 {ordered.map((item, index) => (
-                  <li key={item.id} className="flex items-center gap-3 rounded-card border border-line px-3 py-2.5">
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-[12px] font-bold text-on-primary">
+                  <li key={item.id} className="flex items-center gap-2 rounded-lg border border-line px-2.5 py-1.5">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-on-primary">
                       {index + 1}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[14px] font-bold">{item.place.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-[12px] font-bold">{item.place.name}</span>
                     {item.fixedTime && (
-                      <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-bold text-primary-deep tabular-nums">
-                        <Clock3 size={12} /> {item.fixedTime}
+                      <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-bold text-primary-deep tabular-nums">
+                        <Clock3 size={11} /> {item.fixedTime}
                       </span>
                     )}
                   </li>
                 ))}
               </ol>
             )}
-            <p className="mt-3 text-[12px] text-ink-faint">
+            <p className="mt-2 text-[11px] text-ink-faint">
               {data.estimated ? "직선거리로 어림한 이동 시간이에요. " : ""}시간이 정해진 곳은 시간 순서를 지켰어요.
             </p>
           </>
@@ -107,7 +107,7 @@ function RouteMap({ items, routeKey }: { items: PlanItem[]; routeKey: string }) 
   if (!bounds) return null;
   return (
     <MapView
-      className="mt-3 h-56 rounded-card"
+      className="mt-2 h-[42dvh] min-h-64 rounded-card"
       center={points[0]}
       markers={items.map((it, i) => ({
         id: it.id,
