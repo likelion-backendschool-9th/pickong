@@ -63,7 +63,11 @@ public class CollectionJpaEntity {
     @Column(name = "price")
     private Integer price;
 
-    @Column(name = "place_count", nullable = false)
+    /**
+     * 담긴 장소 수. 만들 때만 넣고, 그 뒤로는 collection_places를 바꾸는 SQL(CollectionPlacePersistenceAdapter)만 바꿉니다.
+     * JPA는 수정 때 모든 컬럼을 UPDATE하므로, 막지 않으면 SQL로 줄인 값을 캐시에 남은 옛 값으로 되돌릴 수 있습니다.
+     */
+    @Column(name = "place_count", nullable = false, updatable = false)
     private int placeCount;
 
     /** 관리자 숨김 처리 일시. */
