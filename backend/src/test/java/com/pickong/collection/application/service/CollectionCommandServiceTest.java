@@ -16,12 +16,14 @@ import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
+import com.pickong.collection.application.dto.ReorderCollectionPlacesCommand;
 import com.pickong.collection.application.dto.UpdateCollectionCommand;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
 import com.pickong.collection.application.port.out.CollectionPlaceCommandPort;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.collection.domain.model.Collection;
+import com.pickong.collection.domain.policy.CollectionPlaceOrder.Entry;
 import com.pickong.collection.domain.vo.PinColor;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
@@ -46,7 +48,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** 컬렉션 만들기 · 수정 · 삭제 · 장소 담기 서비스: 거절 순서, 403 · 404 구분, 저장 호출, 수정하면서 장소 빼기 */
+/** 컬렉션 만들기 · 수정 · 삭제 · 장소 담기 · 순서 바꾸기 서비스: 거절 순서, 403 · 404 구분, 저장 호출, 수정하면서 장소 빼기 */
 @ExtendWith(MockitoExtension.class)
 class CollectionCommandServiceTest {
 
@@ -393,6 +395,93 @@ class CollectionCommandServiceTest {
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
 
             verify(collectionQueryPort, never()).findSavedPlaces(anyLong(), any());
+            verifyNoInteractions(collectionPlaceCommandPort);
+        }
+    }
+
+    @Nested
+    @DisplayName("장소 순서 바꾸기")
+    class ReorderPlaces {
+
+        private final UUID first = UUID.randomUUID();
+        private final UUID second = UUID.randomUUID();
+        private final UUID hiddenPlace = UUID.randomUUID();
+
+        private ReorderCollectionPlacesCommand reorder(long userId, List<String> placeIds) {
+            return new ReorderCollectionPlacesCommand(userId, PUBLIC_ID.toString(), placeIds);
+        }
+
+        private void ownedWithItems() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
+            given(collectionQueryPort.findItemOrder(1L)).willReturn(List.of(
+                    new Entry(10L, first), new Entry(20L, hiddenPlace), new Entry(30L, second)));
+        }
+
+        @Test
+        @DisplayName("빈 목록은 컬렉션을 읽기 전에 400 NO_PLACE_SELECTED")
+        void rejectsEmpty() {
+            assertThatThrownBy(() -> service.reorderPlaces(reorder(OWNER_ID, null)))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.NO_PLACE_SELECTED);
+            assertThatThrownBy(() -> service.reorderPlaces(reorder(OWNER_ID, List.of())))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.NO_PLACE_SELECTED);
+            verifyNoInteractions(collectionPersistencePort, collectionPlaceCommandPort);
+        }
+
+        @Test
+        @DisplayName("소유자: 보낸 장소는 앞에, 안 보낸 장소는 기존 순서로 뒤에 저장하고 응답은 다시 읽은 카드")
+        void ownerReorders() {
+            ownedWithItems();
+            detailFound(OWNER_ID);
+
+            CollectionResult result = service.reorderPlaces(reorder(OWNER_ID, List.of(second.toString(), "bad", first.toString())));
+
+            InOrder order = inOrder(collectionPlaceCommandPort, collectionQueryPort);
+            order.verify(collectionPlaceCommandPort).reorderItems(1L, List.of(30L, 10L, 20L));
+            order.verify(collectionQueryPort).findDetail(PUBLIC_ID, OWNER_ID);
+            assertThat(result.mine()).isTrue();
+            verify(collectionPersistencePort, never()).update(any());
+        }
+
+        @Test
+        @DisplayName("순서가 그대로면 저장하지 않고 카드만 돌려줌")
+        void unchangedIsNotSaved() {
+            ownedWithItems();
+            detailFound(OWNER_ID);
+
+            service.reorderPlaces(reorder(OWNER_ID, List.of(first.toString(), hiddenPlace.toString())));
+
+            verifyNoInteractions(collectionPlaceCommandPort);
+        }
+
+        @Test
+        @DisplayName("관리자 숨김은 400 COLLECTION_HIDDEN, 순서를 읽거나 저장하지 않음")
+        void hiddenCannotReorder() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PUBLIC, CREATED)));
+
+            assertThatThrownBy(() -> service.reorderPlaces(reorder(OWNER_ID, List.of(first.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_HIDDEN);
+            verify(collectionQueryPort, never()).findItemOrder(anyLong());
+            verifyNoInteractions(collectionPlaceCommandPort);
+        }
+
+        @Test
+        @DisplayName("남의 컬렉션: 볼 수 있으면 403, 볼 수 없으면 404 — 순서를 바꾸지 않음")
+        void others() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PUBLIC, null)));
+            detailFound(OTHER_ID);
+            given(relationQueryUseCase.relationOf(OTHER_ID, OWNER_ID)).willReturn(ViewerRelation.OTHER);
+            assertThatThrownBy(() -> service.reorderPlaces(reorder(OTHER_ID, List.of(first.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_OWNER);
+
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
+            assertThatThrownBy(() -> service.reorderPlaces(reorder(OTHER_ID, List.of(first.toString()))))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
+
+            verify(collectionQueryPort, never()).findItemOrder(anyLong());
             verifyNoInteractions(collectionPlaceCommandPort);
         }
     }
