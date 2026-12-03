@@ -4,6 +4,7 @@ import com.pickong.user.adapter.out.persistence.entity.UserJpaEntity;
 import jakarta.persistence.LockModeType;
 import java.time.OffsetDateTime;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -77,13 +78,14 @@ public interface UserJpaRepository extends JpaRepository<UserJpaEntity, Long> {
     int updateAnonymized(@Param("id") Long id, @Param("username") String username, @Param("status") String status,
             @Param("deletedAt") OffsetDateTime deletedAt, @Param("updatedAt") OffsetDateTime updatedAt);
 
-    /** 탈퇴 중이고 신청 시각이 threshold 이전인 회원 id (신청 시각 순) */
+    /** 탈퇴 중이고 신청 시각이 threshold 이전인 회원 id 중 afterId보다 큰 것 (id 순). JPQL은 LIMIT가 없어 Pageable로 개수를 제한합니다 */
     @Query("""
             select u.id from UserJpaEntity u
-             where u.status = 'WITHDRAWN_PENDING' and u.withdrawalRequestedAt < :threshold
-             order by u.withdrawalRequestedAt, u.id
+             where u.status = 'WITHDRAWN_PENDING' and u.withdrawalRequestedAt < :threshold and u.id > :afterId
+             order by u.id
             """)
-    java.util.List<Long> findWithdrawalIdsRequestedBefore(@Param("threshold") OffsetDateTime threshold);
+    java.util.List<Long> findWithdrawalIdsRequestedBefore(@Param("threshold") OffsetDateTime threshold,
+            @Param("afterId") long afterId, Pageable pageable);
 
     // 게시물 수: feed 모듈이 게시물 작성 · 본인 삭제 때 요청함 (#184). 0 아래로는 내려가지 않음
     @Modifying
