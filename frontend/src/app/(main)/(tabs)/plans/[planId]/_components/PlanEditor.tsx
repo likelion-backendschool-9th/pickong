@@ -182,7 +182,7 @@ function Editor({ plan }: { plan: Plan }) {
         onApply={(ordered) => {
           editor.reorder(ordered);
           setSuggesting(false);
-          toast({ message: "추천 순서로 바꿨어요" });
+          toast({ message: "동선 순서를 바꿨어요" });
         }}
       />
       <AddPlaceSheet
