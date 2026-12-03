@@ -67,6 +67,14 @@ public class CollectionPlacePersistenceAdapter implements CollectionPlaceCommand
              WHERE id = :collectionId
             """;
 
+    private static final String UPDATE_SORT_ORDER = """
+            UPDATE collection_places SET sort_order = :sortOrder
+             WHERE id = :itemId
+               AND collection_id = :collectionId
+            """;
+
+    private static final String TOUCH_COLLECTION = "UPDATE collections SET updated_at = now() WHERE id = :collectionId";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public CollectionPlacePersistenceAdapter(NamedParameterJdbcTemplate jdbc) {
@@ -107,6 +115,22 @@ public class CollectionPlacePersistenceAdapter implements CollectionPlaceCommand
         }
         jdbc.batchUpdate(INSERT_ITEM, rows);
         jdbc.update(INCREASE_PLACE_COUNT, collection.addValue("added", added.size()));
+    }
+
+    @Override
+    public void reorderItems(long collectionId, List<Long> itemIds) {
+        if (itemIds.isEmpty()) {
+            return;
+        }
+        MapSqlParameterSource[] rows = new MapSqlParameterSource[itemIds.size()];
+        for (int i = 0; i < itemIds.size(); i++) {
+            rows[i] = new MapSqlParameterSource()
+                    .addValue("collectionId", collectionId)
+                    .addValue("itemId", itemIds.get(i))
+                    .addValue("sortOrder", i);
+        }
+        jdbc.batchUpdate(UPDATE_SORT_ORDER, rows);
+        jdbc.update(TOUCH_COLLECTION, new MapSqlParameterSource("collectionId", collectionId));
     }
 
     @Override
