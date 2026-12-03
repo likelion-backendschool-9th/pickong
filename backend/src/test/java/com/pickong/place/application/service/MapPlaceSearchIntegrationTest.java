@@ -1,0 +1,161 @@
+package com.pickong.place.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.pickong.TestcontainersConfiguration;
+import com.pickong.common.domain.GeoPoint;
+import com.pickong.place.application.dto.MapPlaceSearchItem;
+import com.pickong.place.application.port.in.MapPlaceSearchUseCase;
+import java.text.Normalizer;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 지도 장소 검색 SQL (#366). 보이는 조건은 실제 쿼리로 확인합니다. */
+@SpringBootTest
+@Import(TestcontainersConfiguration.class)
+@Transactional
+class MapPlaceSearchIntegrationTest {
+
+    @Autowired
+    MapPlaceSearchUseCase search;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    private long me;
+    private long other;
+
+    @BeforeEach
+    void setUp() {
+        me = user();
+        other = user();
+    }
+
+    @Test
+    @DisplayName("자모 분해 컬럼은 NFKD, 초성 컬럼은 모음 · 받침을 뺀 값")
+    void generatedColumns() {
+        insert("스타벅스", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+
+        String jamo = jdbc.queryForObject("SELECT name_jamo FROM places WHERE name = '스타벅스'", String.class);
+        String choseong = jdbc.queryForObject("SELECT name_choseong FROM places WHERE name = '스타벅스'", String.class);
+
+        assertThat(jamo).isEqualTo(Normalizer.normalize("스타벅스", Normalizer.Form.NFKD));
+        assertThat(choseong).isEqualTo(choseongOf("스타벅스")).isEqualTo(choseongOf("ㅅㅌㅂㅅ"));
+    }
+
+    @Test
+    @DisplayName("오타 · 초성 · 입력 도중에도 스타벅스를 찾음")
+    void typoChoseongAndPrefix() {
+        insert("스타벅스", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("커피빈", "CAFE", "PUBLIC", null, 127.1, 37.5, false);
+
+        assertThat(names(null, "스타벗스")).contains("스타벅스").doesNotContain("커피빈");
+        assertThat(names(null, "ㅅㅌㅂㅅ")).contains("스타벅스").doesNotContain("커피빈");
+        assertThat(names(null, "ㅅ")).contains("스타벅스");
+        assertThat(names(null, "스타벅")).contains("스타벅스").doesNotContain("커피빈");
+    }
+
+    @Test
+    @DisplayName("완전 일치, 앞부분 일치, 포함, 유사도 순")
+    void rank() {
+        insert("스타벅스", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("스타벅스 성수", "CAFE", "PUBLIC", null, 127.1, 37.5, false);
+        insert("성수 스타벅스", "CAFE", "PUBLIC", null, 127.2, 37.5, false);
+        insert("스타벗스", "CAFE", "PUBLIC", null, 127.3, 37.5, false);
+
+        assertThat(names(null, "스타벅스").stream()
+                .filter(name -> name.equals("스타벅스") || name.equals("스타벅스 성수")
+                        || name.equals("성수 스타벅스") || name.equals("스타벗스"))
+                .toList())
+                .containsExactly("스타벅스", "스타벅스 성수", "성수 스타벅스", "스타벗스");
+    }
+
+    @Test
+    @DisplayName("삭제된 장소와 남의 비공개 장소는 빼고, 내가 만든 비공개 장소는 넣음")
+    void visibility() {
+        insert("가나다라마바사공개", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("아자차카타파하내것", "CAFE", "PRIVATE", me, 127.1, 37.5, false);
+        insert("하늘바람돌고래남것", "CAFE", "PRIVATE", other, 127.2, 37.5, false);
+        insert("컴퓨터키보드삭제됨", "CAFE", "PUBLIC", null, 127.3, 37.5, true);
+
+        assertThat(names(me, "가나다라마바사공개")).contains("가나다라마바사공개");
+        assertThat(names(me, "아자차카타파하내것")).contains("아자차카타파하내것");
+        assertThat(names(me, "하늘바람돌고래남것")).doesNotContain("하늘바람돌고래남것");
+        assertThat(names(me, "컴퓨터키보드삭제됨")).doesNotContain("컴퓨터키보드삭제됨");
+        assertThat(names(null, "아자차카타파하내것")).doesNotContain("아자차카타파하내것");
+        assertThat(names(other, "아자차카타파하내것")).doesNotContain("아자차카타파하내것");
+    }
+
+    @Test
+    @DisplayName("같은 일치 단계에서는 지도 중심에 가까운 곳이 먼저")
+    void distanceWithinSameRank() {
+        insert("먼카페온유", "CAFE", "PUBLIC", null, 131.5, 10.0, false);
+        insert("가까운카페온유", "CAFE", "PUBLIC", null, 131.0, 10.0, false);
+
+        List<MapPlaceSearchItem> found = search.search(null, "카페온유", new GeoPoint(10.0, 131.0)).stream()
+                .filter(item -> item.name().equals("가까운카페온유") || item.name().equals("먼카페온유"))
+                .toList();
+
+        assertThat(found).extracting(MapPlaceSearchItem::name)
+                .containsExactly("가까운카페온유", "먼카페온유");
+        assertThat(found.get(0).latitude()).isEqualTo(10.0);
+        assertThat(found.get(0).longitude()).isEqualTo(131.0);
+    }
+
+    @Test
+    @DisplayName("최대 20곳")
+    void limit() {
+        for (int i = 1; i <= 25; i++) {
+            insert("개수제한장소" + i, "CAFE", "PUBLIC", null, 128.0 + i * 0.01, 36.0, false);
+        }
+
+        List<String> found = names(null, "개수제한장소");
+
+        assertThat(found).hasSize(MapPlaceSearchUseCase.MAX_RESULTS);
+        assertThat(found).allMatch(name -> name.startsWith("개수제한장소"));
+    }
+
+    @Test
+    @DisplayName("역은 검색어에 역이 있을 때만")
+    void stationsOnlyWhenQueryContainsStation() {
+        insert("픽콩테스트역", "STATION", "PUBLIC", null, 127.0, 37.5, false);
+        insert("픽콩테스트역카페", "CAFE", "PUBLIC", null, 127.1, 37.5, false);
+
+        assertThat(names(null, "픽콩테스트")).containsExactly("픽콩테스트역카페");
+        assertThat(names(null, "픽콩테스트역")).containsExactly("픽콩테스트역", "픽콩테스트역카페");
+    }
+
+    private List<String> names(Long viewerId, String query) {
+        return search.search(viewerId, query, null).stream().map(MapPlaceSearchItem::name).toList();
+    }
+
+    private long user() {
+        String username = "p" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        return jdbc.queryForObject("INSERT INTO users (username, email) VALUES (?, ?) RETURNING id",
+                Long.class, username, username + "@example.com");
+    }
+
+    private void insert(String name, String category, String visibility, Long ownerId,
+            double longitude, double latitude, boolean deleted) {
+        jdbc.update("""
+                INSERT INTO places (source_type, name, location, category, visibility, owner_id, deleted_at)
+                VALUES (?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?, ?, ?, CASE WHEN ? THEN now() END)
+                """,
+                ownerId == null ? "SYSTEM" : "CUSTOM",
+                name, longitude, latitude, category, visibility, ownerId, deleted);
+    }
+
+    /** 자모 분해에서 중성 · 종성을 뺀 값. V56 {@code place_name_choseong}과 같은 규칙입니다. */
+    private static String choseongOf(String name) {
+        String jamo = Normalizer.normalize(name.toLowerCase(), Normalizer.Form.NFKD);
+        return jamo.replaceAll("[\u1161-\u1175\u11A8-\u11C2]", "");
+    }
+}
