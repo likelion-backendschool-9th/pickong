@@ -1,6 +1,7 @@
 package com.pickong.moderation.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,10 +9,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.pickong.feed.FeedTestIds;
+import com.pickong.feed.application.dto.FeedEvidence;
+import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.AdminPrincipal;
 import com.pickong.common.security.LoginUser;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +29,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
@@ -46,6 +51,9 @@ class ReportIntakeFlowIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @MockitoSpyBean
+    FeedEvidenceQueryUseCase feedEvidence;
 
     @BeforeEach
     void actualAdminForAudit() {
@@ -141,6 +149,30 @@ class ReportIntakeFlowIntegrationTest {
     }
 
     // 게시물은 공개 id로, 댓글은 숫자 id로 보냄 (#200)
+    @Test
+    @DisplayName("증거 사진 기록이 실패하면 앞서 저장한 신고까지 되돌린다")
+    void failedEvidenceMediaRollsBackTheReport() throws Exception {
+        long author = insertUser();
+        long reporter = insertUser();
+        agree(reporter);
+        long feed = insertFeed(author, "flow-it-사라진 사진");
+        // 사진 id를 읽은 뒤 사진 기록이 지워진 상황
+        doReturn(Optional.of(new FeedEvidence("flow-it-사라진 사진",
+                List.of(new FeedEvidence.Item(FeedEvidence.Kind.PHOTO, 1, null, Long.MAX_VALUE)))))
+                .when(feedEvidence).evidenceOf(Long.valueOf(feed));
+
+        mvc.perform(api(post("/api/v1/reports"))
+                        .with(authentication(member(reporter)))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"POST\",\"targetId\":\"%s\",\"reason\":\"SPAM\"}"
+                                .formatted(FeedTestIds.publicId(jdbc, feed))))
+                .andExpect(status().isNotFound());
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reports WHERE reporter_id = ?", Integer.class, reporter))
+                .isZero();
+    }
+
     private static boolean isPost(String targetType) {
         return "POST".equals(targetType) || "FEED".equals(targetType);
     }
