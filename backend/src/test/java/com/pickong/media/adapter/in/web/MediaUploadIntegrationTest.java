@@ -14,13 +14,14 @@ import com.pickong.common.security.LoginUser;
 import com.pickong.media.TestImages;
 import com.pickong.media.application.port.out.ObjectStoragePort;
 import com.pickong.media.domain.vo.MediaPurpose;
-import jakarta.persistence.EntityManager;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,9 +59,6 @@ class MediaUploadIntegrationTest {
 
     @Autowired
     FakeStorage storage;
-
-    @Autowired
-    EntityManager entityManager;
 
     private long me;
     private long other;
@@ -139,22 +137,28 @@ class MediaUploadIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    /** 확인은 테스트 트랜잭션 밖에서 행을 읽으므로(#363) 발급이 실제로 커밋되게 테스트 트랜잭션을 끄고 돌림 */
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @DisplayName("채팅 사진: purpose MESSAGE면 채팅 저장소 messages/에 서명하고, 확인하면 공개 주소 없이(url null) UPLOADED")
     void issueAndConfirmMessagePhoto() throws Exception {
-        String body = issueWithPurpose(me, "\"MESSAGE\"")
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        long mediaId = ((Number) JsonPath.read(body, "$.mediaId")).longValue();
-        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM media_files WHERE id = ?", mediaId);
-        assertThat(row.get("purpose")).isEqualTo("MESSAGE");
-        assertThat((String) row.get("storage_key")).startsWith("messages/").endsWith(".webp");
-        assertThat(JsonPath.<String>read(body, "$.uploadUrl")).isEqualTo("signed:MESSAGE:" + row.get("storage_key"));
+        try {
+            String body = issueWithPurpose(me, "\"MESSAGE\"")
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            long mediaId = ((Number) JsonPath.read(body, "$.mediaId")).longValue();
+            Map<String, Object> row = jdbc.queryForMap("SELECT * FROM media_files WHERE id = ?", mediaId);
+            assertThat(row.get("purpose")).isEqualTo("MESSAGE");
+            assertThat((String) row.get("storage_key")).startsWith("messages/").endsWith(".webp");
+            assertThat(JsonPath.<String>read(body, "$.uploadUrl")).isEqualTo("signed:MESSAGE:" + row.get("storage_key"));
 
-        storage.put((String) row.get("storage_key"), 2048, "image/webp");
-        confirm(me, mediaId)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.url").value(nullValue()));
+            storage.put((String) row.get("storage_key"), 2048, "image/webp");
+            confirm(me, mediaId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.url").value(nullValue()));
+        } finally {
+            deleteCommittedRows();
+        }
     }
 
     @Test
@@ -169,36 +173,70 @@ class MediaUploadIntegrationTest {
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
     }
 
+    /** 확인은 테스트 트랜잭션 밖에서 행을 읽으므로(#363) 테스트 트랜잭션을 끄고 돌림 */
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @DisplayName("확인 성공: 저장소에 같은 파일이 있으면 200, DB가 UPLOADED로 바뀜. 게시물 사진은 비공개라 공개 주소 없음 (#231)")
     void confirm() throws Exception {
-        long mediaId = issueAndGetId(me, "image/png", 4096);
-        String key = jdbc.queryForObject("SELECT storage_key FROM media_files WHERE id = ?", String.class, mediaId);
-        storage.put(key, 4096, "image/png");
+        try {
+            long mediaId = issueAndGetId(me, "image/png", 4096);
+            String key = jdbc.queryForObject("SELECT storage_key FROM media_files WHERE id = ?", String.class, mediaId);
+            storage.put(key, 4096, "image/png");
 
-        confirm(me, mediaId)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.mediaId").value(mediaId))
-                .andExpect(jsonPath("$.url").doesNotExist())
-                .andExpect(jsonPath("$.sizeBytes").value(4096));
+            confirm(me, mediaId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.mediaId").value(mediaId))
+                    .andExpect(jsonPath("$.url").doesNotExist())
+                    .andExpect(jsonPath("$.sizeBytes").value(4096));
 
-        // 테스트 트랜잭션 안이라 JPA가 아직 보내지 않은 UPDATE를 JDBC로 읽기 전에 내보냄
-        entityManager.flush();
-        assertThat(jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class, mediaId))
-                .isEqualTo("UPLOADED");
-        assertThat(jdbc.queryForObject("SELECT url FROM media_files WHERE id = ?", String.class, mediaId)).isNull();
+            assertThat(jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class, mediaId))
+                    .isEqualTo("UPLOADED");
+            assertThat(jdbc.queryForObject("SELECT url FROM media_files WHERE id = ?", String.class, mediaId)).isNull();
+        } finally {
+            deleteCommittedRows();
+        }
     }
 
+    /**
+     * 저장소 확인 중에 다른 연결이 같은 사진 행을 바로 잠글 수 있는지 봄 (#363)
+     * 같은 연결이면 잠금이 걸려 있어도 통과하므로 다른 스레드(다른 연결)에서 FOR UPDATE NOWAIT로 확인함
+     */
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("확인 (#363): 저장소에 묻는 동안은 사진 행을 잠그지 않음 (게시물 작성, 정리 스케줄러가 기다리지 않음)")
+    void confirmDoesNotLockRowDuringStorageCheck() throws Exception {
+        try {
+            long mediaId = issueAndGetId(me, "image/png", 4096);
+            storage.put(key(mediaId), 4096, "image/png");
+            List<Long> lockedByOther = new CopyOnWriteArrayList<>();
+            storage.onFindObject = () -> lockedByOther.addAll(CompletableFuture.supplyAsync(() ->
+                    jdbc.queryForList("SELECT id FROM media_files WHERE id = ? FOR UPDATE NOWAIT", Long.class, mediaId)).join());
+
+            confirm(me, mediaId).andExpect(status().isOk());
+
+            assertThat(lockedByOther).containsExactly(mediaId);
+        } finally {
+            storage.onFindObject = () -> { };
+            deleteCommittedRows();
+        }
+    }
+
+    /** 커밋된 남의 사진이어야 "없어서 404"와 구분되므로 테스트 트랜잭션을 끄고 돌림 (#363) */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @DisplayName("확인: 남의 사진은 404 MEDIA_NOT_FOUND, 상태는 그대로")
     void confirmOthersMedia() throws Exception {
-        long mediaId = issueAndGetId(me, "image/png", 4096);
+        try {
+            long mediaId = issueAndGetId(me, "image/png", 4096);
 
-        confirm(other, mediaId)
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("MEDIA_NOT_FOUND"));
-        assertThat(jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class, mediaId))
-                .isEqualTo("PENDING");
+            confirm(other, mediaId)
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("MEDIA_NOT_FOUND"));
+            assertThat(jdbc.queryForObject("SELECT status FROM media_files WHERE id = ?", String.class, mediaId))
+                    .isEqualTo("PENDING");
+        } finally {
+            deleteCommittedRows();
+        }
     }
 
     /**
@@ -223,11 +261,7 @@ class MediaUploadIntegrationTest {
                     .isEqualTo("FAILED");
         } finally {
             storage.failDelete = false;
-            for (long userId : List.of(me, other)) {
-                jdbc.update("DELETE FROM media_files WHERE user_id = ?", userId);
-                jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", userId);
-                jdbc.update("DELETE FROM users WHERE id = ?", userId);
-            }
+            deleteCommittedRows();
         }
     }
 
@@ -252,11 +286,16 @@ class MediaUploadIntegrationTest {
             assertThat(jdbc.queryForList("SELECT status FROM media_files WHERE id IN (?, ?)", String.class, huge, fake))
                     .containsOnly("FAILED");
         } finally {
-            for (long userId : List.of(me, other)) {
-                jdbc.update("DELETE FROM media_files WHERE user_id = ?", userId);
-                jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", userId);
-                jdbc.update("DELETE FROM users WHERE id = ?", userId);
-            }
+            deleteCommittedRows();
+        }
+    }
+
+    /** 테스트 트랜잭션을 끈 테스트가 커밋한 행을 지움 */
+    private void deleteCommittedRows() {
+        for (long userId : List.of(me, other)) {
+            jdbc.update("DELETE FROM media_files WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM users WHERE id = ?", userId);
         }
     }
 
@@ -326,6 +365,8 @@ class MediaUploadIntegrationTest {
         private final Map<String, byte[]> contents = new ConcurrentHashMap<>();
         volatile boolean configured = true;
         volatile boolean failDelete;
+        /** HEAD를 부를 때 먼저 실행할 일 (#363 저장소 확인 중 잠금 확인) */
+        volatile Runnable onFindObject = () -> { };
 
         /** 그 종류에 맞는 사진 바이트로 저장 (가로 800, 세로 600) */
         void put(String key, long size, String type) {
@@ -351,6 +392,7 @@ class MediaUploadIntegrationTest {
 
         @Override
         public Optional<StoredObject> findObject(MediaPurpose purpose, String key) {
+            onFindObject.run();
             return Optional.ofNullable(objects.get(key));
         }
 
