@@ -533,6 +533,28 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 화면의 버튼 숨김은 UX입니다. 인가는 백엔드가 합니다.
 
+### 5.19 일정 (#342)
+
+일정은 **본인만** 봅니다. 남의 일정은 어느 API든 404 `PLAN_NOT_FOUND`이고(있다는 사실도 숨김), 공유는 링크 대신 문구로 합니다(프론트 9.3). 모두 로그인이 필요하고 쓰기는 CSRF 헤더가 필요합니다.
+
+| 할 일 | 요청 | 응답 |
+| --- | --- | --- |
+| 목록 | `GET /plans` | 200 `PlanDto[]`, 날짜순 |
+| 만들기 | `POST /plans { title, date, region, memo, items: [{ placeId, fixedTime }] }` | 201 `PlanDto`, 상태 `PLANNING` |
+| 상세 | `GET /plans/{planId}` | 200 `PlanDto` |
+| 장소 목록 저장 | `PUT /plans/{planId} { items: [{ id, placeId, fixedTime }] }` | 200 `PlanDto`. 목록 전체를 보냄(순서 · 고정 시간 · 넣기 · 빼기). `id`가 기존 항목이고 장소가 같으면 그 항목을 유지하고, 새로 넣은 곳은 임시 id(`tmp-…`)나 null |
+| 계획 완료 · 다시 수정 | `PUT /plans/{planId} { status: "UPCOMING" \| "PLANNING" }` | 200 `PlanDto`. `title`도 같은 요청으로 바꿀 수 있음 |
+| 삭제 | `DELETE /plans/{planId}` | 204. 내 지도의 저장 · 방문 표시는 그대로 |
+| 방문 기록 | `POST /plans/{planId}/visits { visitedItemIds, removedItemIds, extraPlaceIds }` | 200 `PlanDto`, 상태 `DONE` |
+
+- `PlanDto` = `{ id, title, date(YYYY-MM-DD), region(없으면 ""), memo(없으면 null), status, items: [{ id, place: PlaceDto, fixedTime(HH:mm | null), visited }] }`. 항목 `id`는 DB id 문자열입니다.
+- **방문 기록은 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다.** `visitedItemIds`에 없는 항목은 '안 간 곳'으로 남고(자동으로 빼지 않음), 빼려면 `removedItemIds`에 넣습니다. `extraPlaceIds`(장소 공개 id)는 끝에 붙고 다녀온 곳이며, 이미 일정에 있는 장소면 그 항목을 다녀온 곳으로 표시합니다.
+- 다녀온 일정(`DONE`)의 장소 목록 · 상태는 `PUT`으로 바꿀 수 없습니다(409 `PLAN_DONE`). 다녀온 곳은 방문 기록으로 고칩니다.
+- **내 지도 '방문 완료':** 방문 기록으로 처음 다녀온 곳이 된 장소가 내 지도에 저장돼 있으면 `VISITED`로 바꿉니다. 저장하지 않은 장소는 저장하지 않습니다(화면이 "저장할까요?"를 묻고 `POST /saved-places`로 먼저 저장). 기록에서 빼거나 체크를 풀어도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
+- 넣을 수 있는 장소는 삭제되지 않았고 공개이거나 내가 만든 장소입니다(게시물의 장소 태그와 같은 `PlaceLinkUseCase`). 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 응답에서 빠집니다.
+- 오류: 400 `PLAN_TITLE_REQUIRED` · `PLAN_TITLE_TOO_LONG`(40자) · `INVALID_PLAN_DATE` · `PLAN_REGION_TOO_LONG`(30자) · `PLAN_MEMO_TOO_LONG`(100자) · `PLAN_PLACE_REQUIRED` · `DUPLICATE_PLAN_PLACE` · `TOO_MANY_PLAN_ITEMS`(30곳) · `INVALID_FIXED_TIME` · `INVALID_PLAN_STATUS` · `EMPTY_PLAN`(장소 없이 계획 완료, 방문 기록에서 모두 뺌) · `PLAN_ITEM_NOT_FOUND`(이 일정의 항목이 아닌 id), 404 `PLAN_NOT_FOUND` · `PLACE_NOT_FOUND`, 409 `PLAN_DONE`.
+- 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 이동 시간 · 순서 최적화 · 날씨(2차 · 보류).
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -710,11 +732,12 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - 저장한 장소의 추천 출처 기록 ("○○님 게시물에서 찜함")
 
 ### A.6 방문 일정 및 동선 관리
-- [껍데기] 날짜별 일정 생성 (1차, 기본 수동 생성)
-- [껍데기] 내 지도에서 방문 희망 장소 선택
-- [껍데기] 방문 순서 지정 (드래그로 순서 변경) · 시간이 정해진 곳만 고정 시간 (체류 시간 · 시간표는 두지 않음)
-- [껍데기] 계획 완료 · 다시 수정, 일정 공유(문구) · 삭제
-- [껍데기] 방문 기록: 전체 선택, 일정에 없었지만 들른 곳 추가
+- 날짜별 일정 생성 (1차, 기본 수동 생성)
+- 내 지도에서 방문 희망 장소 선택
+- 방문 순서 지정 (드래그로 순서 변경) · 시간이 정해진 곳만 고정 시간 (체류 시간 · 시간표는 두지 않음)
+- 계획 완료 · 다시 수정, 일정 공유(문구) · 삭제
+- 방문 기록: 전체 선택, 일정에 없었지만 들른 곳 추가. 다녀온 일정도 방문 기록을 다시 해서 고침(안 간 곳 빼기 · 들른 곳 추가)
+- 백엔드 구현 (#342, 5.19). 장소 검색(`GET /places/search`)은 백엔드가 없어 검색으로 고른 장소는 아직 mock
 - 장소별 영업시간 · 휴무일 확인 (2차)
 - 장소 간 이동 시간 · 거리 표시 (2차)
 - 기본 동선 추천 및 최적화 (2차)

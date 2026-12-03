@@ -654,19 +654,27 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 기존 행의 공개 범위 · 노출 · 핀 색 값은 바꾸지 않고 기본값만 바꿨습니다. savedplace의 `SourceVisibilitySql`은 게시물(`user_id`)과 컬렉션(`owner_id`)의 작성자 컬럼이 달라져 `feedReadableBy` · `collectionReadableBy`로 나눴습니다.
 
 ### plan
+**현재 구현 (#342, common 5.19).** 일정 편집을 단순화한 프론트 9.3의 계약을 따릅니다. 장소 목록은 항목별 API 대신 `PUT`으로 통째로 저장하고, 방문은 항목별 `PATCH` 대신 방문 기록 한 번으로 처리합니다.
+
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | GET · POST | `/plans` | `PlanQueryUseCase.myPlans` / `PlanCommandUseCase.create` |
-| GET · PUT · DELETE | `/plans/{planId}` | `PlanQueryUseCase.getDetail` / `PlanCommandUseCase.update / delete` |
-| POST | `/plans/{planId}/items` | `PlanCommandUseCase.addItem` |
-| PUT · DELETE | `/plans/{planId}/items/{itemId}` | `PlanCommandUseCase.updateItem / removeItem` |
-| PUT | `/plans/{planId}/items/reorder` | `PlanCommandUseCase.reorderItems` |
-| PUT | `/plans/{planId}/items/{itemId}/reservation` | `PlanCommandUseCase.putReservation` |
-| PATCH | `/plans/{planId}/items/{itemId}/visit` | `PlanCommandUseCase.changeVisit` |
+| GET · PUT · DELETE | `/plans/{planId}` | `PlanQueryUseCase.getDetail` / `PlanCommandUseCase.update`(제목 · 장소 목록 · 상태) / `delete` |
+| POST | `/plans/{planId}/visits` | `PlanCommandUseCase.recordVisits` (처음 기록 · 다녀온 일정 고치기) |
+
+- 저장: `V55__create_plans.sql`(`plans` · `plan_items`). 예약 · 일정 공유 테이블은 만들지 않았고, 그 JPA 엔티티(`PlanItemReservationJpaEntity` · `PlanShareJpaEntity`)는 쓰지 않습니다.
+- 장소 확인은 `PlaceLinkUseCase.resolveLinkable`(plan → place), 내 지도 방문 완료는 `SavedPlaceCommandUseCase.markVisited`(plan → savedplace, 같은 트랜잭션, 저장한 장소만).
+- 장소 목록 저장은 `PlanPersistenceAdapter.update`가 ① 빠진 항목 DELETE(바로 실행) ② 남은 항목 수정 ③ 새 항목 INSERT 순서로 합니다. JPA는 flush할 때 INSERT를 DELETE보다 먼저 보내므로, 같은 요청에서 뺐다가 다시 넣은 장소가 `UNIQUE(plan_id, place_id)`에 걸리지 않게 하려는 것입니다.
+- 화면은 `PlanQueryAdapter`가 `places`를 JOIN해 읽습니다(6.1). 장소는 삭제되지 않았고 공개이거나 내가 만든 것만 보여 줍니다(넣을 때와 같은 기준).
+
+아래는 이전 설계의 API로, **만들지 않았습니다**(2차 · 보류).
+
+| 메서드 | 경로 | 입력 포트 · 메서드 |
+| --- | --- | --- |
 | POST | `/plans/{planId}/route-preview` | `PlanRouteUseCase.preview` |
 | POST | `/plans/{planId}/route-optimizations` | `PlanRouteUseCase.optimize` |
 | GET | `/plans/{planId}/weather` | `PlanQueryUseCase.weather` |
-| GET | `/users/{username}/plans` | `PlanQueryUseCase.publicPlansOf` (공개 범위 컬럼 없음, 8.1 #1) |
+| GET | `/users/{username}/plans` | 일정은 본인만 (8.1 #1) |
 
 ### placeimport
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -1189,6 +1197,8 @@ backend/src/main/resources/
 ## 5. 핵심 영역 상세 설계
 
 ### 5.1 Plan + Route + Place
+
+> **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증 · 순서 최적화(`policy/`), `route` 연동, 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
 
 #### 5.1.1 책임 분리
 
@@ -2029,8 +2039,8 @@ class ArchitectureTest {
 
 | # | 내용 | 영향 | 제안 |
 | --- | --- | --- | --- |
-| 1 ★ | **일정 공개 범위:** `PUT /plans/{planId}`(공개범위), `GET /users/{username}/plans`(공개 일정), 상세 "공개 일정 포함"이 있는데 `plans`에 `visibility`가 없음. 프론트는 "일정은 본인만"으로 구현됨 (8.5 #1) | plan | (a) `plans.visibility` 추가 (b) 일정 공개 API를 보류로 변경 |
-| 2 ★ | **일정 체류 시간:** 일정 장소 수정 API에 "체류시간", 충돌 검증에 체류 시간이 필요한데 `plan_items`에 컬럼 없음 | plan | (a) `plan_items.stay_minutes` 추가 (b) 카테고리별 기본값(설정) (c) 체류 시간 없이 이동 시간만 검증. 지금 설계는 (c) + `STAY_TIME_UNKNOWN` 경고 |
+| 1 ★ | **일정 공개 범위:** `PUT /plans/{planId}`(공개범위), `GET /users/{username}/plans`(공개 일정), 상세 "공개 일정 포함"이 있는데 `plans`에 `visibility`가 없음. 프론트는 "일정은 본인만"으로 구현됨 (8.5 #1) | plan | **결정 (#342):** (b) 일정은 본인만. 공개 API는 만들지 않고 남의 일정은 404 |
+| 2 ★ | **일정 체류 시간:** 일정 장소 수정 API에 "체류시간", 충돌 검증에 체류 시간이 필요한데 `plan_items`에 컬럼 없음 | plan | 프론트 9.3이 체류 시간 · 시간표를 없앴고 충돌 검증은 보류(common A.7)라 지금은 필요 없음 (#342). 다시 넣으면 (a) `plan_items.stay_minutes` (b) 카테고리별 기본값 (c) 이동 시간만 검증 중에서 고름 |
 | 3 ★ | **지도 공개 범위:** `GET /users/{username}/saved-places`(다른 사용자의 공개 지도)는 미완료(구현 대상)인데, 공개 여부를 정하는 지도 공개 범위 API는 보류이고 컬럼도 없음 | savedplace, user | **폐기 (#147 · #299 닫음).** 내 저장 장소를 다른 회원의 지도에 보여 주는 기능은 하지 않는다. 회원 지도의 표시 범위는 **지도 표시 범위(#300, `user_settings.map_scope` V50)** 로 구현: `MINE_AND_FEED`(기본, 내 장소 + 내가 볼 수 있는 게시물의 장소) · `ALL`(+ SYSTEM 장소) · `MINE_ONLY`(내 장소만). 공개 지도에 장소를 올리는 길은 제보뿐 |
 | 4 | **저장 장소 개인 사진:** 프론트 · mock은 `/me/places/{placeId}/photos`를 씀. ERD에 `saved_place_photos`(2026-11-20)가 추가됐지만 마이그레이션은 없음 | savedplace | **해결 (#292).** V48에서 ERD대로 `saved_place_photos(saved_place_id, media_id, position)`. UNIQUE(saved_place_id, position), UNIQUE(media_id). 경로는 `/saved-places/{savedPlaceId}/photos`. 프론트 · mock도 #301에서 이 경로로 바꾸고 예전 `/me/places/{placeId}/photos`를 없앰 |
 | 5 ★ | **AI 추출 결과(후보 목록) 저장 위치 없음.** 재시도 횟수 · 다음 재시도 시각도 없음 | placeimport | (a) `import_candidates` 테이블 (b) `import_jobs.result JSONB`. 재시도는 `retry_count` 컬럼 |
