@@ -92,9 +92,7 @@ public class Collection {
      */
     public void update(Boolean listed, String title, String description, Visibility visibility,
             PinColor pinColor, String pinIcon, OffsetDateTime now) {
-        if (isHidden()) {
-            throw new BusinessException(CollectionErrorCode.COLLECTION_HIDDEN);
-        }
+        ensureEditable();
         // 1. 모두 확인한 뒤 2. 한꺼번에 바꿈
         String newTitle = title == null ? this.title : validTitle(title);
         String newDescription = description == null ? this.description : validDescription(description);
@@ -113,6 +111,17 @@ public class Collection {
             this.pinColor = pinColor;
         }
         this.updatedAt = now;
+    }
+
+    /**
+     * 값이나 구성 장소를 바꿀 수 있는지 확인합니다. 관리자가 숨긴 컬렉션은 소유자도 바꿀 수 없습니다 (삭제는 가능).
+     *
+     * @throws BusinessException 400 COLLECTION_HIDDEN
+     */
+    public void ensureEditable() {
+        if (isHidden()) {
+            throw new BusinessException(CollectionErrorCode.COLLECTION_HIDDEN);
+        }
     }
 
     /** 소프트 삭제. 구성 장소(collection_places)와 저장 장소는 지우지 않습니다. 숨김 컬렉션도 지울 수 있습니다. */
