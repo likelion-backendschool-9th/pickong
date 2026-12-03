@@ -78,14 +78,15 @@ public class CollectionController {
     }
 
     /**
-     * PUT /api/v1/collections/{collectionId} — 노출 여부 · 제목 · 설명 · 공개 범위 · 핀 색 · 핀 아이콘 수정, 200 CollectionDto.
+     * PUT /api/v1/collections/{collectionId} — 노출 여부 · 제목 · 설명 · 공개 범위 · 핀 색 · 핀 아이콘 수정과
+     * 장소 빼기(removePlaceIds, 저장 장소는 남김), 200 CollectionDto.
      * 여러 항목을 함께 바꾸므로 PUT이고, 보내지 않은(null) 항목은 그대로 둡니다.
      * <ul>
      *   <li>404 COLLECTION_NOT_FOUND — 없음 · 삭제 · 볼 수 없음</li>
      *   <li>403 COLLECTION_NOT_OWNER — 볼 수 있지만 내 것이 아님</li>
      *   <li>400 COLLECTION_HIDDEN — 관리자가 숨김</li>
      *   <li>400 NO_TITLE · TITLE_TOO_LONG · DESCRIPTION_TOO_LONG · INVALID_VISIBILITY · INVALID_PIN_COLOR · PIN_ICON_TOO_LONG</li>
-     *   <li>400 PAID_COLLECTION_NOT_SUPPORTED — price를 보냄 · PLACE_REMOVAL_NOT_SUPPORTED — removePlaceIds를 보냄 (#288 전)</li>
+     *   <li>400 PAID_COLLECTION_NOT_SUPPORTED — price를 보냄</li>
      * </ul>
      */
     @PutMapping("/collections/{collectionId}")
