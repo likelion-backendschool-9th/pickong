@@ -8,6 +8,14 @@ export interface PlanItemDto {
   visited: boolean;
 }
 
+export interface RouteSuggestionDto {
+  itemIds: string[];
+  currentMinutes: number;
+  suggestedMinutes: number;
+  improved: boolean;
+  estimated: boolean;
+}
+
 export interface PlanDto {
   id: string;
   title: string;
