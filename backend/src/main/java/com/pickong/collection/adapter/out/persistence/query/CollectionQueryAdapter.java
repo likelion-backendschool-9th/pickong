@@ -81,6 +81,15 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
              ORDER BY cp.sort_order, cp.id
             """.formatted(PLACE_VISIBLE);
 
+    /** 장소 공개 id → 이 컬렉션의 구성 행 id. 지우기는 CollectionPlacePersistenceAdapter가 내부 id로만 합니다 */
+    private static final String SELECT_ITEM_IDS = """
+            SELECT cp.id
+              FROM collection_places cp
+              JOIN places p ON p.id = cp.place_id
+             WHERE cp.collection_id = :collectionId
+               AND p.public_id IN (:placePublicIds)
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public CollectionQueryAdapter(NamedParameterJdbcTemplate jdbc) {
@@ -126,6 +135,17 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                 rs.getString("description"),
                 rs.getString("image_url"),
                 rs.getBoolean("saved_by_me")));
+    }
+
+    @Override
+    public List<Long> findItemIds(long collectionId, Set<UUID> placePublicIds) {
+        if (placePublicIds.isEmpty()) {
+            return List.of();
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("collectionId", collectionId)
+                .addValue("placePublicIds", placePublicIds);
+        return jdbc.queryForList(SELECT_ITEM_IDS, params, Long.class);
     }
 
     /** 비로그인(null)이어도 SQL에서 타입을 알 수 있게 BIGINT로 넘김 (null과의 비교는 거짓이라 공개 장소만 남음) */
