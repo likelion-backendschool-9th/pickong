@@ -87,12 +87,16 @@ public class CollectionCommandService implements CollectionCommandUseCase {
     /**
      * 삭제되지 않은 컬렉션을 잠그고 읽은 뒤 소유자인지 확인합니다.
      * 남의 것이면 상세 조회와 같은 기준으로 볼 수 있을 때만 403, 볼 수 없으면 있다는 사실을 숨기려 404입니다.
+     * 소유자가 정상(ACTIVE) 회원이 아니면 상세 조회처럼 404입니다 (상세 쿼리로 판단).
      */
     private Collection loadOwnedForUpdate(long userId, String collectionId) {
         Collection collection = collectionPersistencePort.findActiveForUpdate(CollectionInputs.publicId(collectionId))
                 .orElseThrow(() -> new BusinessException(CollectionErrorCode.COLLECTION_NOT_FOUND));
         if (collection.isOwnedBy(userId)) {
             return collection;
+        }
+        if (collectionQueryPort.findDetail(collection.getPublicId(), userId).isEmpty()) {
+            throw new BusinessException(CollectionErrorCode.COLLECTION_NOT_FOUND);
         }
         ViewerRelation relation = relationQueryUseCase.relationOf(userId, collection.getOwnerId());
         AccessLevel access = CollectionAccessPolicy.decide(collection.getVisibility(), relation, collection.isHidden(),

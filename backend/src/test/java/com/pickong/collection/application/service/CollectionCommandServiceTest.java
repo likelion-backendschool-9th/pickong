@@ -77,6 +77,15 @@ class CollectionCommandServiceTest {
                 .build();
     }
 
+    /** 상세 쿼리로 보이는 컬렉션 (소유자가 정상 회원). 비어 있으면 소유자가 정상 회원이 아닌 것 */
+    private void detailFound(long viewerId) {
+        UserSummary owner = new UserSummary(OWNER_ID, UUID.randomUUID(), "seoyeon", "서연", null);
+        CollectionSummary card = new CollectionSummary(PUBLIC_ID, "성수 카페", null, null,
+                Visibility.PUBLIC, "GREEN", 0, null, true, null);
+        given(collectionQueryPort.findDetail(PUBLIC_ID, viewerId))
+                .willReturn(Optional.of(new CollectionDetailSource(1L, false, owner, card)));
+    }
+
     private static UpdateCollectionCommand update(long userId, String title, Integer price, List<String> removePlaceIds) {
         return new UpdateCollectionCommand(userId, PUBLIC_ID.toString(), null, title, null, null, null, null, price,
                 removePlaceIds);
@@ -153,6 +162,7 @@ class CollectionCommandServiceTest {
         void othersVisibleIsForbidden() {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
                     .willReturn(Optional.of(stored(Visibility.PUBLIC, null)));
+            detailFound(OTHER_ID);
             given(relationQueryUseCase.relationOf(OTHER_ID, OWNER_ID)).willReturn(ViewerRelation.OTHER);
 
             assertThatThrownBy(() -> service.update(update(OTHER_ID, "a", null, null)))
@@ -165,11 +175,27 @@ class CollectionCommandServiceTest {
         void othersInvisibleIsNotFound() {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
                     .willReturn(Optional.of(stored(Visibility.PRIVATE, null)));
+            detailFound(OTHER_ID);
             given(relationQueryUseCase.relationOf(OTHER_ID, OWNER_ID)).willReturn(ViewerRelation.FOLLOWER);
 
             assertThatThrownBy(() -> service.update(update(OTHER_ID, "a", null, null)))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
             verify(collectionPersistencePort, never()).update(any());
+        }
+
+        @Test
+        @DisplayName("남의 컬렉션: 소유자가 정상 회원이 아니면 공개여도 상세처럼 404, 저장하지 않음")
+        void othersWithInactiveOwnerIsNotFound() {
+            given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
+                    .willReturn(Optional.of(stored(Visibility.PUBLIC, null)));
+            given(collectionQueryPort.findDetail(PUBLIC_ID, OTHER_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.update(update(OTHER_ID, "a", null, null)))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
+            assertThatThrownBy(() -> service.delete(OTHER_ID, PUBLIC_ID.toString()))
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
+            verify(collectionPersistencePort, never()).update(any());
+            verifyNoInteractions(relationQueryUseCase);
         }
 
         @Test
@@ -240,6 +266,7 @@ class CollectionCommandServiceTest {
         void othersCannotDelete() {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID))
                     .willReturn(Optional.of(stored(Visibility.PUBLIC, null)));
+            detailFound(OTHER_ID);
             given(relationQueryUseCase.relationOf(OTHER_ID, OWNER_ID)).willReturn(ViewerRelation.FOLLOWER);
             assertThatThrownBy(() -> service.delete(OTHER_ID, PUBLIC_ID.toString()))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_OWNER);

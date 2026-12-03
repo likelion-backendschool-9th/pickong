@@ -329,6 +329,24 @@ class CollectionDetailIntegrationTest {
         }
 
         @Test
+        @DisplayName("소유자가 정상 회원이 아니면 남의 수정 · 삭제는 상세처럼 404, 바뀌지 않음")
+        void inactiveOwnerIsNotFound() throws Exception {
+            Ref c = insertCollection(owner, "정지", "PUBLIC");
+            jdbc.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", owner);
+
+            update(viewer, c.publicId(), "{\"title\":\"a\"}")
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("COLLECTION_NOT_FOUND"));
+            remove(viewer, c.publicId())
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("COLLECTION_NOT_FOUND"));
+            assertThat(jdbc.queryForObject("SELECT title FROM collections WHERE id = ?", String.class, c.id()))
+                    .isEqualTo("정지");
+            assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM collections WHERE id = ?", Boolean.class, c.id()))
+                    .isTrue();
+        }
+
+        @Test
         @DisplayName("로그인하지 않으면 401, CSRF 헤더가 없으면 403")
         void requiresLoginAndCsrf() throws Exception {
             Ref c = insertCollection(owner, "공개", "PUBLIC");
