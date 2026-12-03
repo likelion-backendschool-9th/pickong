@@ -78,6 +78,9 @@ const BACKEND_PATHS = [
   // 앱 안 알림: 목록 · 안 읽은 수 · 읽음 (#319). 새 알림 소식은 대화와 같은 WebSocket
   "/api/v1/notifications",
   "/api/v1/notifications/:path*",
+  // AI 링크 가져오기 (#333): 시작 · 상태 · 그만두기. 고른 장소 저장은 위의 /saved-places
+  "/api/v1/place-imports",
+  "/api/v1/place-imports/:path*",
   // 회원 신고 접수(게시물 · 댓글). 관리자 신고 처리는 위 /admin/reports
   "/api/v1/reports",
   // 저장 장소 자격 조회와 회원 접수 · 관리자 심사는 같은 백엔드를 사용합니다.
