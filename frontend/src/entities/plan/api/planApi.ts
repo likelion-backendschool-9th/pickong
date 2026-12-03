@@ -1,7 +1,7 @@
 import { http } from "@/shared/api/http";
 import type { PlanItem, PlanStatus } from "../model/types";
-import type { PlanDto } from "./dto";
-import { toPlan, toPlanItemInput } from "./mapper";
+import type { PlanDto, RouteSuggestionDto } from "./dto";
+import { toPlan, toPlanItemInput, toRouteSuggestion } from "./mapper";
 
 export interface CreatePlanInput {
   title: string;
@@ -38,4 +38,6 @@ export const planApi = {
     toPlan(await http.put<PlanDto>(`/plans/${id}`, { status })),
   remove: (id: string) => http.delete<void>(`/plans/${id}`),
   recordVisits: async (id: string, input: RecordVisitsInput) => toPlan(await http.post<PlanDto>(`/plans/${id}/visits`, input)),
+  /** 동선 추천 (#395). 저장된 일정으로 계산하며 DB는 바꾸지 않습니다. */
+  routeSuggestion: async (id: string) => toRouteSuggestion(await http.get<RouteSuggestionDto>(`/plans/${id}/route-suggestion`)),
 };

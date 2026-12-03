@@ -1030,6 +1030,7 @@ app/(main)/(tabs)/plans/[planId]/
 │   ├── PlanEditor.tsx          # 상태별 화면: 계획 중(편집) · 계획 완료(보기) · 다녀옴
 │   ├── PlanList.tsx            # 드래그 앤 드롭 목록 (드래그 라이브러리는 여기서만 사용), 장소 사이 이동 어림값
 │   ├── PlanMap.tsx             # 순서대로 번호 핀 + 경로 선
+│   ├── RouteSuggestionSheet.tsx  # 동선 추천 미리보기 · 적용 (#395)
 │   └── sheets.tsx              # 장소 눌렀을 때 고정 시간 설정 · 일정에서 빼기, 장소 추가(저장한 곳 + 검색)
 └── _hooks/
     └── usePlanEditor.ts        # 화면에 먼저 반영하고 뒤에서 저장 (낙관적 업데이트)
@@ -1039,6 +1040,8 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 │                   PlanItem { place, fixedTime: 'HH:mm' | null, visited }
 ├── reorder.ts      moveItem · removeItem · setFixedTime · appendItem
 │                   fixedTimeOrderIssue: 고정 시간이 목록 순서와 어긋난 곳 (막지 않고 안내만)
+│                   applyOrder: 동선 추천 순서(항목 id)로 다시 늘어놓기, id가 맞지 않으면 null
+│                   travelEstimate · totalTravelEstimate: 구간 · 전체 이동 어림값(직선거리)
 ├── share.ts        planShareText: 공유할 일정 문구 (일정은 본인만 열 수 있어 링크 대신 글)
 └── *.test.ts
 ```
@@ -1047,6 +1050,8 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 1. 일정 만들기: 날짜 · 지역 → 갈 곳 고르기(저장한 곳 + 검색). 새 일정은 ‘계획 중’으로 만들어집니다.
    - 장소를 넣는 시트(일정 만들기 · 일정의 ‘장소 추가’ · 방문 기록의 ‘다른 곳 추가’)는 `features/place-search`의 `PlaceMultiPickerSheet`입니다. 검색창 아래 ‘전체 검색’ · ‘내가 저장한 장소’ 탭을 오가며 여러 곳을 체크해 한 번에 넣고, 이미 넣은 곳은 ‘추가됨’으로 막습니다. 처음 여는 탭은 ‘내가 저장한 장소’입니다(장소 검색 백엔드가 없어, 실제 백엔드 연결에서 ‘전체 검색’으로 고른 장소는 404). 방문 기록에서 ✕로 뺀 곳도 ‘추가됨’으로 막고 ‘되돌리기’로 되살립니다(다시 넣으면 원래 순서 · 고정 시간이 사라짐). 저장한 장소 탭은 저장한 곳 전체를 보여 주고 검색어로 거릅니다(`matchPlaces.ts`).
 2. 계획 중: 핸들을 끌어 순서를 바꾸고, 장소를 누르면 고정 시간을 적거나 일정에서 뺍니다. 다 정하면 ‘계획 완료’.
+   - **동선 추천 (#395):** 장소가 3곳 이상이면 목록 위에 전체 이동 어림값과 ‘동선 추천’ 버튼이 보입니다(저장 중에는 막음). 누르면 `RouteSuggestionSheet`가 `GET /plans/:id/route-suggestion`을 불러 추천 순서와 "이동 약 N분 → M분"을 보여 주고, ‘이 순서로 바꾸기’를 눌렀을 때만 기존 장소 목록 저장(`PUT`)으로 반영합니다. 1번 장소는 옮기지 않고(출발지를 바꾸려면 그 장소를 맨 위로 옮긴 뒤 추천), 고정 시간이 있는 곳끼리는 시간 순서를 지킵니다. 더 짧은 순서가 없으면 “지금 순서가 가장 짧아요”.
+   - 이동 시간은 직선거리 어림값이고, 서버도 화면의 "이동 약 N분"(`shared/lib/geo.ts`)과 같은 식이라 추천의 지금 이동 시간이 화면 구간 값의 합과 같습니다. 추천은 시트를 열 때마다 새로 계산하고(`useRouteSuggestion`, 닫으면 버림), 그사이 장소가 바뀌어 id가 맞지 않으면 적용하지 않고 다시 추천받게 합니다.
 3. 계획 완료: 보기 전용. ‘계획 수정’으로 다시 계획 중이 되고, ‘방문 기록하기’로 이어집니다.
 4. 방문 기록: 다녀온 곳 체크(전체 선택 가능) + 일정에 없었지만 들른 곳 추가 → 일정이 ‘다녀옴’이 되고, 내 지도에 저장된 곳은 ‘방문 완료’. 핸들을 끌어 실제로 다닌 순서로 옮길 수 있고(`VisitRows.tsx`, 드래그 라이브러리), 체크하지 않은 곳은 ‘안 간 곳’으로 남고(자동으로 빼지 않음), ✕로 일정에서 뺄 수 있습니다. 추가한 곳이 내 지도에 없으면 기록하기 전에 “내 지도에 저장할까요?”를 묻고, ‘저장하고 기록하기’면 `POST /saved-places`로 먼저 저장합니다(서버는 저장하지 않은 곳을 저장하지 않음).
    - 다녀온 일정도 같은 화면(‘방문 기록 고치기’)에서 고칩니다: 실제로 다닌 순서로 옮기기, 계획과 다르게 들른 곳 추가, 계획했지만 안 간 곳 빼기. 순서 · 고정 시간 편집은 다녀온 일정에서는 막힙니다(409 `PLAN_DONE`). 기록에서 빼도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
@@ -1063,10 +1068,11 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 | `PUT /api/v1/plans/:id` | `{ items }` 순서 · 고정 시간 저장, `{ status: 'UPCOMING' \| 'PLANNING' }` 계획 완료 · 다시 수정. 다녀온 일정은 409 `PLAN_DONE` |
 | `DELETE /api/v1/plans/:id` | 삭제 |
 | `POST /api/v1/plans/:id/visits` | `{ items: [{ id, placeId, visited }] }` 기록한 뒤의 장소 목록을 순서대로. 목록에 없는 기존 항목은 빠지고, `id`가 없는 줄은 들른 곳으로 추가 |
+| `GET /api/v1/plans/:id/route-suggestion` | 동선 추천 (#395) `{ itemIds, currentMinutes, suggestedMinutes, improved, estimated }`. DB는 바꾸지 않음. mock은 `mocks/lib/routeSuggestion.ts`(같은 규칙, 옮길 곳이 12곳을 넘으면 개선 단계 없이 가까운 곳부터) |
 
 장소 검색(`GET /places/search`)은 백엔드가 없어 mock이라, 실제 백엔드에서 검색으로 고른 mock 장소를 넣으면 404 `PLACE_NOT_FOUND`입니다. 저장한 장소로는 끝까지 동작합니다.
 
-**테스트:** `entities/plan/model/*.test.ts` (순서 변경 · 고정 시간 순서 안내 · 공유 문구), `visits/_lib/visitRecord.test.ts` (방문 기록 요청 본문), `mocks/handlers/plans.test.ts` (mock 계약).
+**테스트:** `entities/plan/model/*.test.ts` (순서 변경 · 고정 시간 순서 안내 · 동선 추천 적용 · 공유 문구), `visits/_lib/visitRecord.test.ts` (방문 기록 요청 본문), `mocks/handlers/plans.test.ts` (mock 계약), `mocks/lib/routeSuggestion.test.ts` (동선 추천 mock이 백엔드와 같은 결과).
 
 ---
 

@@ -6,11 +6,18 @@ export const planKeys = {
   all: ["plans"] as const,
   list: () => [...planKeys.all, "list"] as const,
   detail: (id: string) => [...planKeys.all, "detail", id] as const,
+  routeSuggestion: (id: string) => [...planKeys.all, "route-suggestion", id] as const,
 };
 
 export const usePlans = () => useQuery({ queryKey: planKeys.list(), queryFn: planApi.list });
 export const usePlan = (id: string, enabled = true) =>
   useQuery({ queryKey: planKeys.detail(id), queryFn: () => planApi.get(id), enabled });
+
+/**
+ * 동선 추천. 시트를 열 때만 조회하고, 장소 목록이 바뀌면 결과가 달라지므로 닫으면 버립니다(다시 열면 새로 계산).
+ */
+export const useRouteSuggestion = (id: string, enabled: boolean) =>
+  useQuery({ queryKey: planKeys.routeSuggestion(id), queryFn: () => planApi.routeSuggestion(id), enabled, gcTime: 0, staleTime: 0 });
 
 export function useCreatePlan() {
   const qc = useQueryClient();
