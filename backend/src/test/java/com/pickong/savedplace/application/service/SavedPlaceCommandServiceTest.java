@@ -178,6 +178,7 @@ class SavedPlaceCommandServiceTest {
         assertThat(mine.getMemo()).isEqualTo("원래 메모");
         verify(savedPlaces).updateAll(List.of(mine));
         verify(query).findByUserIdAndIds(ME, List.of(5L));
+        verify(savedPlaces, never()).lockMine(anyLong(), any());
     }
 
     @Test
@@ -188,13 +189,14 @@ class SavedPlaceCommandServiceTest {
     }
 
     @Test
-    @DisplayName("삭제는 본인 것만, 지우기 전에 이벤트를 발행한다")
+    @DisplayName("삭제는 본인 것만 잠근 뒤, 지우기 전에 이벤트를 발행한다")
     void deleteMineWithEvent() {
-        given(savedPlaces.findMine(ME, List.of(5L, 6L))).willReturn(List.of(savedPlace(5L)));
+        given(savedPlaces.lockMine(ME, List.of(5L, 6L))).willReturn(List.of(5L));
 
         service.delete(ME, List.of(5L, 6L));
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(events, savedPlaces);
+        order.verify(savedPlaces).lockMine(ME, List.of(5L, 6L));
         order.verify(events).publishEvent(new SavedPlaceDeletingEvent(ME, List.of(5L)));
         order.verify(savedPlaces).deleteMine(ME, List.of(5L));
     }
@@ -202,7 +204,7 @@ class SavedPlaceCommandServiceTest {
     @Test
     @DisplayName("지울 본인 것이 없으면 이벤트도 삭제도 없다")
     void deleteNothingMine() {
-        given(savedPlaces.findMine(anyLong(), any())).willReturn(Collections.emptyList());
+        given(savedPlaces.lockMine(anyLong(), any())).willReturn(Collections.emptyList());
 
         service.delete(ME, new ArrayList<>(List.of(9L)));
 
