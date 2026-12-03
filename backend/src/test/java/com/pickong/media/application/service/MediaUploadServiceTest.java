@@ -2,6 +2,7 @@ package com.pickong.media.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import com.pickong.media.TestImages;
 import com.pickong.media.application.dto.UploadTicket;
@@ -21,6 +22,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** 진짜 DB와 저장소 대신 메모리에서 동작하는 가짜 포트로 서비스 흐름만 확인함 (blueprint: 서비스 테스트는 Fake Port) */
 class MediaUploadServiceTest {
@@ -36,7 +38,8 @@ class MediaUploadServiceTest {
     void setUp() {
         persistence = new FakeMediaPersistence();
         storage = new FakeObjectStorage();
-        service = new MediaUploadService(persistence, storage);
+        // 트랜잭션 경계는 통합 테스트에서 확인하고, 여기서는 TransactionTemplate이 부를 껍데기만 넘김
+        service = new MediaUploadService(persistence, storage, mock(PlatformTransactionManager.class));
     }
 
     @Test
@@ -179,7 +182,7 @@ class MediaUploadServiceTest {
     }
 
     @Test
-    @DisplayName("저장소 파일 삭제가 실패해도 FAILED는 그대로 저장되고 MEDIA_FILE_MISMATCH만 나감 (저장소 오류가 밖으로 나가면 롤백됨)")
+    @DisplayName("저장소 파일 삭제가 실패해도 FAILED는 그대로 저장되고 MEDIA_FILE_MISMATCH만 나감 (삭제 오류는 밖으로 내지 않음)")
     void confirmMismatchWhenDeleteFails() {
         UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
         storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 9999, "image/png");
@@ -303,11 +306,135 @@ class MediaUploadServiceTest {
                 .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_UPLOAD_FAILED);
     }
 
+    @Test
+    @DisplayName("확인 순서 (#363): 저장소에 묻는 동안은 행을 잠그지 않고, 저장소 확인이 끝난 뒤 한 번만 잠금")
+    void confirmLocksOnlyAfterStorageCheck() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 2048, "image/png");
+        List<Integer> locksDuringStorage = new ArrayList<>();
+        storage.onFindObject = () -> locksDuringStorage.add(persistence.lockCalls);
+        storage.onReadRange = () -> locksDuringStorage.add(persistence.lockCalls);
+
+        service.confirmUpload(ME, ticket.mediaId());
+
+        assertThat(locksDuringStorage).isNotEmpty().containsOnly(0);
+        assertThat(persistence.lockCalls).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("확인 순서 (#363): 실패하면 FAILED를 저장한 뒤에 저장소 파일을 지움")
+    void confirmDeletesFileAfterFailedIsSaved() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 9999, "image/png");
+        List<MediaStatus> statusAtDelete = new ArrayList<>();
+        storage.onDelete = () -> statusAtDelete.add(persistence.get(ticket.mediaId()).getStatus());
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_FILE_MISMATCH);
+        assertThat(statusAtDelete).containsExactly(MediaStatus.FAILED);
+    }
+
+    @Test
+    @DisplayName("동시 확인 (#363): 저장소를 확인하는 사이 다른 요청이 먼저 UPLOADED로 바꿨으면 그 결과를 유지하고 파일을 지우지 않음")
+    void confirmKeepsUploadedWinner() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        String key = persistence.get(ticket.mediaId()).getStorageKey();
+        storage.put(key, 9999, "image/png");
+        storage.onFindObject = () -> markInStore(ticket.mediaId(), MediaStatus.UPLOADED);
+
+        UploadedMedia media = service.confirmUpload(ME, ticket.mediaId());
+
+        assertThat(media.mediaId()).isEqualTo(ticket.mediaId());
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.UPLOADED);
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
+    @DisplayName("동시 확인 (#363): 이번 확인은 통과인데 다른 요청이 먼저 FAILED로 바꿨으면 409 MEDIA_UPLOAD_FAILED, FAILED 유지")
+    void confirmKeepsFailedWinner() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 2048, "image/png");
+        storage.onFindObject = () -> markInStore(ticket.mediaId(), MediaStatus.FAILED);
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_UPLOAD_FAILED);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.FAILED);
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
+    @DisplayName("동시 확인 (#363): 둘 다 실패로 판단했으면 뒤 요청도 원래 실패 이유를 돌려줌 (파일을 다시 지워도 문제없음)")
+    void confirmBothFailed() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        String key = persistence.get(ticket.mediaId()).getStorageKey();
+        storage.put(key, 9999, "image/png");
+        storage.onFindObject = () -> markInStore(ticket.mediaId(), MediaStatus.FAILED);
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_FILE_MISMATCH);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.FAILED);
+        assertThat(storage.deletedKeys).containsExactly(key);
+    }
+
+    @Test
+    @DisplayName("확인 (#363): 저장소를 확인하는 사이 사진 기록이 지워졌으면 404 MEDIA_NOT_FOUND")
+    void confirmRecordGoneDuringStorageCheck() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 2048, "image/png");
+        storage.onFindObject = () -> persistence.delete(persistence.get(ticket.mediaId()));
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
+    @DisplayName("저장소 오류 (#363): HEAD가 실패하면 503 MEDIA_STORAGE_UNAVAILABLE, PENDING 유지, 파일을 지우지 않음")
+    void confirmHeadStorageError() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        storage.put(persistence.get(ticket.mediaId()).getStorageKey(), 2048, "image/png");
+        storage.onFindObject = () -> {
+            throw new IllegalStateException("저장소 연결 실패 흉내");
+        };
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.PENDING);
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
+    @DisplayName("저장소 오류 (#363): HEAD 뒤 파일이 바뀌어 Range GET의 ETag가 맞지 않으면(412) 503, PENDING 유지")
+    void confirmEtagChangedAfterHead() {
+        UploadTicket ticket = service.issueUploadUrl(ME, "image/png", 2048);
+        String key = persistence.get(ticket.mediaId()).getStorageKey();
+        storage.put(key, 2048, "image/png");
+        storage.onReadRange = () -> storage.put(key, "image/png", TestImages.png(2048, 800, 600), "\"changed\"");
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, ticket.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
+        assertThat(persistence.get(ticket.mediaId()).getStatus()).isEqualTo(MediaStatus.PENDING);
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    /** 다른 요청이 먼저 끝나 저장된 상태를 흉내 냄 */
+    private void markInStore(Long mediaId, MediaStatus status) {
+        MediaFile other = persistence.findById(mediaId).orElseThrow();
+        if (status == MediaStatus.UPLOADED) {
+            other.markUploaded(null);
+        } else {
+            other.markFailed();
+        }
+        persistence.save(other);
+    }
+
     /** media_files 대신 메모리 Map. 저장할 때 id를 1부터 붙임 */
     // 사진 연결 확인 테스트(MediaAttachmentServiceTest)도 같이 씀
     static class FakeMediaPersistence implements MediaPersistencePort {
         private final Map<Long, MediaFile> rows = new HashMap<>();
         private long nextId = 1;
+        /** 행을 잠그고 읽은 횟수 (#363 저장소 확인 중 잠금 여부) */
+        int lockCalls;
 
         @Override
         public MediaFile save(MediaFile media) {
@@ -334,6 +461,7 @@ class MediaUploadServiceTest {
 
         @Override
         public Optional<MediaFile> findByIdForUpdate(Long mediaId) {
+            lockCalls++;
             return Optional.ofNullable(rows.get(mediaId)).map(this::copy);
         }
 
@@ -383,6 +511,10 @@ class MediaUploadServiceTest {
         boolean configured = true;
         boolean messageConfigured = true;
         boolean failDelete;
+        /** HEAD, Range GET, 삭제를 부를 때 먼저 실행할 일 (다른 요청이 끼어드는 상황 흉내, #363) */
+        Runnable onFindObject = () -> { };
+        Runnable onReadRange = () -> { };
+        Runnable onDelete = () -> { };
 
         /** 그 종류에 맞는 사진 바이트로 저장 (가로 800, 세로 600) */
         void put(String key, long size, String type) {
@@ -411,6 +543,7 @@ class MediaUploadServiceTest {
         public Optional<StoredObject> findObject(MediaPurpose purpose, String key) {
             headCalls++;
             purposes.add(purpose);
+            onFindObject.run();
             return Optional.ofNullable(objects.get(key));
         }
 
@@ -418,6 +551,7 @@ class MediaUploadServiceTest {
         @Override
         public Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length) {
             rangeCalls++;
+            onReadRange.run();
             if (length < 1 || length > MAX_RANGE_BYTES) {
                 throw new IllegalArgumentException("Invalid image verification range");
             }
@@ -439,6 +573,7 @@ class MediaUploadServiceTest {
         @Override
         public void deleteObject(MediaPurpose purpose, String key) {
             purposes.add(purpose);
+            onDelete.run();
             if (failDelete) {
                 throw new IllegalStateException("저장소 연결 실패 흉내");
             }
