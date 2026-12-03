@@ -664,6 +664,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - 저장: `V55__create_plans.sql`(`plans` · `plan_items`). 예약 · 일정 공유 테이블은 만들지 않았고, 그 JPA 엔티티(`PlanItemReservationJpaEntity` · `PlanShareJpaEntity`)는 쓰지 않습니다.
 - 장소 확인은 `PlaceLinkUseCase.resolveLinkable`(plan → place), 내 지도 방문 완료는 `SavedPlaceCommandUseCase.markVisited`(plan → savedplace, 같은 트랜잭션, 저장한 장소만).
+- 탈퇴 익명화(`UserWithdrawnEvent`)를 `PlanWithdrawalListener`가 받아 그 회원의 일정 · 장소를 지웁니다(동기 · 같은 트랜잭션, 여러 번 불려도 같음). 일정은 본인만 보는 개인 데이터라 남기지 않습니다.
 - 장소 목록 저장은 `PlanPersistenceAdapter.update`가 ① 빠진 항목 DELETE(바로 실행) ② 남은 항목 수정 ③ 새 항목 INSERT 순서로 합니다. JPA는 flush할 때 INSERT를 DELETE보다 먼저 보내므로, 같은 요청에서 뺐다가 다시 넣은 장소가 `UNIQUE(plan_id, place_id)`에 걸리지 않게 하려는 것입니다.
 - 화면은 `PlanQueryAdapter`가 `places`를 JOIN해 읽습니다(6.1). 장소는 삭제되지 않았고 공개이거나 내가 만든 것만 보여 줍니다(넣을 때와 같은 기준).
 

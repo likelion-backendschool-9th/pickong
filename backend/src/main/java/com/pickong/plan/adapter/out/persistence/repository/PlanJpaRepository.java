@@ -21,4 +21,9 @@ public interface PlanJpaRepository extends JpaRepository<PlanJpaEntity, Long> {
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM PlanJpaEntity p WHERE p.id = :id")
     int deletePlan(@Param("id") Long id);
+
+    /** 회원의 일정 전부. 장소는 ON DELETE CASCADE로 함께 지워집니다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM PlanJpaEntity p WHERE p.userId = :userId")
+    int deleteAllByUser(@Param("userId") Long userId);
 }
