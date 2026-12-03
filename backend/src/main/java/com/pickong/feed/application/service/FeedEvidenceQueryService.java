@@ -45,7 +45,7 @@ public class FeedEvidenceQueryService implements FeedEvidenceQueryUseCase {
         if (feed.getDeletedAt() != null) {
             return Optional.empty();
         }
-        return Optional.of(new FeedEvidence(feed.getUserId(), feed.getContent(), items(feed)));
+        return Optional.of(new FeedEvidence(feed.getContent(), items(feed)));
     }
 
     /** 사진과 텍스트는 sort_order 번호 하나를 나눠 씀 (#308) → 합쳐서 정렬한 뒤 1부터 번호를 매김 */

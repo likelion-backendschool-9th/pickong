@@ -42,7 +42,6 @@ class FeedEvidenceQueryServiceTest {
 
         FeedEvidence evidence = service.evidenceOf(1L).orElseThrow();
 
-        assertThat(evidence.authorId()).isEqualTo(3L);
         assertThat(evidence.items()).containsExactly(
                 new Item(Kind.PHOTO, 1, "라떼", 101L),
                 new Item(Kind.NOTE, 2, "웨이팅 2시간", null),

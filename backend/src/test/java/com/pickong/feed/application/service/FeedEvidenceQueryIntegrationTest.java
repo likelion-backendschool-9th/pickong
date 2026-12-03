@@ -55,7 +55,6 @@ class FeedEvidenceQueryIntegrationTest {
 
         FeedEvidence result = evidence.evidenceOf(feed).orElseThrow();
 
-        assertThat(result.authorId()).isEqualTo(me);
         assertThat(result.content()).isNull();
         assertThat(result.items()).containsExactly(
                 new Item(Kind.PHOTO, 1, "첫 사진 한마디", first),
