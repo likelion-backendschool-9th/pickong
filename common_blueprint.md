@@ -586,6 +586,48 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - 오류: 400 `PLAN_TITLE_REQUIRED` · `PLAN_TITLE_TOO_LONG`(40자) · `INVALID_PLAN_DATE` · `PLAN_REGION_TOO_LONG`(30자) · `PLAN_MEMO_TOO_LONG`(100자) · `PLAN_PLACE_REQUIRED` · `DUPLICATE_PLAN_PLACE` · `TOO_MANY_PLAN_ITEMS`(30곳) · `INVALID_FIXED_TIME` · `INVALID_PLAN_STATUS` · `EMPTY_PLAN`(장소 없이 계획 완료, 방문 기록에서 모두 뺌) · `PLAN_ITEM_NOT_FOUND`(이 일정의 항목이 아니거나 장소가 맞지 않는 id), 404 `PLAN_NOT_FOUND` · `PLACE_NOT_FOUND`, 409 `PLAN_DONE`.
 - 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 이동 시간 · 순서 최적화 · 날씨(2차 · 보류).
 
+### 5.20 통합 검색과 장소 검색 (#364)
+
+검색엔진 없이 PostgreSQL(`pg_trgm` + 자모 분해)로 구현합니다. 검색 쿼리는 모듈마다 out-port 뒤에 두어, 나중에 검색엔진을 도입하면 어댑터만 바꿉니다. 설계 근거는 #364, 계약 결정은 #365에 있습니다.
+
+**통합 검색: `GET /api/v1/search?q=&type=`**
+
+| 항목 | 규칙 |
+| --- | --- |
+| 대상 | `type` = `user` · `post` · `collection`. **장소는 통합 검색에서 찾지 않습니다**(아래 지도 장소 검색) |
+| 쓰는 곳 | 홈 통합 검색(`/search`), DM 대화 상대 찾기(`type=user`) |
+| 접근 | 로그인 필수(비로그인 401) |
+| 검색어 | 앞뒤 공백을 지웁니다. 비면 빈 목록입니다. `type=user`는 맨 앞의 `@` 하나를 떼고 찾습니다(프론트도 떼고 보냄) |
+| 개수 | 대상마다 최대 50개, 페이지 없음 |
+| 응답 | `{ "type": "user", "items": [...] }`. `items`는 대상별 기존 응답 모양입니다: 사용자 = 프로필과 같은 `UserDto`(`isFollowing` 포함), 게시물 = 피드 목록과 같은 `PostDto`, 컬렉션 = 프로필 컬렉션 탭과 같은 `CollectionDto` |
+| 오류 | `type`이 없거나 세 값이 아니면(`place` 포함) 400 `INVALID_INPUT` |
+
+| 대상 | 찾는 곳 | 기능 | 정렬 | 보이는 조건 |
+| --- | --- | --- | --- | --- |
+| `user` | 아이디(`username`)만. 이름 · 닉네임은 찾지 않습니다(화면에 보이는 이름이 아이디, 6장 "회원의 아이디와 이름") | 자동완성(대소문자 무시) | 완전 일치 > 앞부분 일치 > 포함, 같으면 아이디 오름차순 | 프로필(`/users/{username}`)과 같은 기준: ACTIVE 회원만, 차단 사이(양방향) 제외 |
+| `post` | 본문 · 게시물에 올라간 장소 이름. 작성자 이름은 찾지 않습니다(사람은 `type=user`) | 키워드 포함 | 최신순(작성 시각, 공개 id 내림차순) | 피드 목록과 같은 기준(내 글 전부, 남의 PUBLIC, 팔로우한 사람의 FOLLOWERS, 삭제 · 숨김 · 차단 사이 제외) |
+| `collection` | 제목 | 오타 · 자동완성 | 완전 일치 > 앞부분 일치 > 포함 > 유사도, 같으면 최신순 | 프로필 컬렉션 탭과 같은 기준(관계에 따른 공개 범위, 차단 사이 · 삭제 · 관리자 숨김 제외, 소유자 ACTIVE) |
+
+- 오타 · 자동완성은 자모 분해 값(`normalize(…, NFKD)`)에 `pg_trgm`을 씁니다. 검색어도 같은 방식으로 정규화합니다. 유사도 기준값은 `pg_trgm` 기본값 0.3에서 시작해 속도 · 품질 측정(#370) 뒤 조정합니다.
+- 게시물 의미검색은 게시물 데이터가 쌓일 때까지 보류합니다(#373).
+
+**지도 장소 검색 (로직만 준비, #366)**
+
+통합 검색에서는 빠지지만, 지도 검색 · 복합건물 안 검색(#262) · 장소 직접 추가 · DM 장소 첨부 · 일정 장소 고르기가 같은 장소 검색 로직을 씁니다. 로직은 #366에서 준비하고, HTTP 연결(`GET /api/v1/places/search`)과 복합건물 범위 조건은 #262에서 붙입니다.
+
+| 항목 | 규칙 |
+| --- | --- |
+| 찾는 곳 | 장소 이름 |
+| 기능 | 오타 · 자동완성 · 초성(`ㅅㅌㅂㅅ`, 초성만 뽑은 값과 비교) |
+| 개수 | 최대 20곳. 50곳 넘게 보이면 목록이 어지럽습니다 |
+| 역(`STATION`) | 검색어에 "역"이 들어 있을 때만 넣습니다 |
+| 정렬 | 완전 일치 > 앞부분 일치 > 포함 > 유사도. 지도 중심 좌표를 받으면 같은 단계 안에서 가까운 순 |
+| 보이는 조건 | 삭제되지 않은 공개 장소 + 보는 회원이 만든 비공개 장소(장소 상세와 같은 기준) |
+
+- 링크 가져오기의 장소 매칭(`PlaceSearchUseCase.searchByName`, 5.18)과는 **별개 유스케이스**입니다. 규칙(개수 · 오타 · 초성 · 거리)이 다르고, 링크 가져오기는 진행 중인 작업이라 그 유스케이스를 바꾸지 않습니다.
+
+**mock:** 테스트용으로 위 규칙에 맞춥니다. `/search`는 `user` · `post` · `collection`만 최대 50개(`type=place` 없음), `/places/search`는 최대 20곳과 역 규칙. 사용자는 아이디만, 게시물은 본문 · 장소 이름만 찾습니다. 프론트 연결과 mock 정리는 #371 · #372입니다.
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -693,7 +735,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - API (`/api/v1` 아래): `GET /conversations`, `GET /conversations/unread-count`(하단바 배지), 열기 `POST /conversations/direct` · `POST /conversations/group`, `GET /conversations/{id}`, 메시지 내역 커서 페이지 `GET /conversations/{id}/messages`(`{ items, nextCursor }`, 공유한 사진 · 장소만 `attachment=IMAGE|PLACE`), 읽음 `PATCH /conversations/{id}/read`(조회만으로는 읽지 않음). 보내기 · 새 메시지 · 읽음은 STOMP(5.9). 경로 · 형식은 [backend_blueprint.md](backend_blueprint.md) 3장 conversation
   - **백엔드 연동 완료:** 1:1(#188 · #190 · #192), 그룹(#201 · #202), 읽음 표시(#217), 첨부 사진(5.10) · 장소(5.12) · 게시물(5.13), 차단(5.14), 그룹 대표 사진(5.15). 폴링은 없앴고, mock도 같은 계약 · 최소 STOMP로 동작합니다
   - 그룹 채팅: 방장 없음, 멤버 누구나 이름 · 사진 변경 · 초대, 내보내기 없음, 나 포함 3~10명, 초대된 사람도 이전 대화 전부, 만들기 · 초대 · 나가기 · 이름 · 사진 변경 안내 메시지. 같은 `/conversations` 자원이고 DM 목록 · 대화방 화면을 함께 씀
-  - 남은 것: 사람 검색 API(`GET /search?type=user`, 백엔드 없음 → 대화 상대 검색은 아직 mock). 장소 첨부에서 고르는 저장한 장소(`/saved-places`) · 장소 검색(`/places/search`)도 프론트 rewrites(`BACKEND_PATHS`)에 없어 아직 mock
+  - 남은 것: 사람 검색 API(`GET /search?type=user`, 계약은 5.20, 백엔드 #367 전이라 대화 상대 검색은 아직 mock). 장소 첨부에서 고르는 저장한 장소(`/saved-places`) · 장소 검색(`/places/search`)도 프론트 rewrites(`BACKEND_PATHS`)에 없어 아직 mock
 - 팔로우 / 언팔로우(#234), 팔로워·팔로잉 목록(#358, `GET /users/{username}/followers` · `/following`, 최근 팔로우순, 정상 회원 · 차단 사이가 아닌 회원만, 상대만 나를 차단했으면 404 · 내가 차단했으면 빈 목록)
 - 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 업로드 API 연결 후
   - 아이디는 14일에 한 번만 바꿀 수 있음(가입 후 첫 변경은 바로). 아직 바꿀 수 없으면 입력칸을 잠그고 `usernameChangeableAt`으로 다음 변경 가능 날짜를 보여 줌. 지금과 같은 아이디를 보내는 것은 변경으로 치지 않음
@@ -720,7 +762,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - API: `GET /api/v1/me/map-settings` → `{ mapScope }`(저장한 적이 없으면 `MINE_AND_FEED`) · `PATCH /api/v1/me/map-settings` `{ mapScope }` → 저장한 값. 세 값 중 하나가 정확히 아니면(소문자 · 숫자 · 빠짐) 400 `INVALID_INPUT`
   - API: `GET /api/v1/feeds/places/in-bounds?bbox=서,남,동,북&category=` → `[{ place, postIds, postCount }]`(피드 지도 `/feeds/places`와 같은 모양, 장소별로 묶고 `postIds`는 최신순, 최대 500곳). 로그인 필수. `bbox`가 없거나 틀리면 400 `INVALID_INPUT`, 한 변이 16km를 넘으면 400 `BOUNDS_TOO_LARGE`
 - [껍데기] 내 지도 검색: 기본은 일반 장소 검색(결과를 누르면 지도에서 보여 줌), 표시 범위가 ‘내 장소만’이면 검색은 저장 장소 안에서만 하고, 지도에도 게시물 · SYSTEM 장소 없이 저장한 곳만 표시 (`GET /feeds/places/in-bounds` · `GET /api/places`도 조회하지 않음)
-  - 카카오 지도 연결 후에는 지도 자체의 장소 표시 · 키워드 검색을 쓰고, 저장 핀만 올립니다
+  - 일반 장소 검색은 외부 지도 키워드 검색이 아니라 우리 DB를 검색합니다(5.20 지도 장소 검색, #366 · #262)
 - [껍데기] 지역별 · 주제별 컬렉션 생성 (예: 성수동 숨겨진 카페, 제주도 노을 명소) (1차)
 - [껍데기] 지도 · 컬렉션 공개 범위 설정 (1차)
 - [껍데기] 카테고리 칩 편집: 보이기/숨기기 · 순서 바꾸기, 계정에 저장 (`GET/PUT /api/me/map-categories`). 카테고리는 장소의 종류라 이름 변경 · 새 카테고리 추가는 하지 않고, 나만의 분류는 컬렉션으로 거름
