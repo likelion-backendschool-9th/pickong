@@ -600,8 +600,9 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - **내 지도 '방문 완료':** 방문 기록으로 처음 다녀온 곳이 된 장소가 내 지도에 저장돼 있으면 `VISITED`로 바꿉니다. 저장하지 않은 장소는 저장하지 않습니다(화면이 "저장할까요?"를 묻고 `POST /saved-places`로 먼저 저장). 기록에서 빼거나 체크를 풀어도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
 - 넣을 수 있는 장소는 삭제되지 않았고 공개이거나 내가 만든 장소입니다(게시물의 장소 태그와 같은 `PlaceLinkUseCase`). 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 응답에서 빠집니다. 이런 보이지 않는 항목은 고칠 때(장소 목록 저장 · 상태 바꾸기 · 방문 기록) 서버가 먼저 빼므로, 계획 완료의 빈 일정 확인 · 30곳 제한에 잡히지 않고 저장하면 함께 지워집니다.
 - 오류: 400 `PLAN_TITLE_REQUIRED` · `PLAN_TITLE_TOO_LONG`(40자) · `INVALID_PLAN_DATE` · `PLAN_REGION_TOO_LONG`(30자) · `PLAN_MEMO_TOO_LONG`(100자) · `PLAN_PLACE_REQUIRED` · `DUPLICATE_PLAN_PLACE` · `TOO_MANY_PLAN_ITEMS`(30곳) · `INVALID_FIXED_TIME` · `INVALID_PLAN_STATUS` · `EMPTY_PLAN`(장소 없이 계획 완료, 방문 기록에서 모두 뺌) · `PLAN_ITEM_NOT_FOUND`(이 일정의 항목이 아니거나 장소가 맞지 않는 id), 404 `PLAN_NOT_FOUND` · `PLACE_NOT_FOUND`, 409 `PLAN_DONE`.
-- **동선 추천 (#395):** 지금 1번 장소에서 출발해 이동 시간 합이 가장 짧은 순서를 돌려줍니다. 1번 장소는 옮기지 않고, 고정 시간이 있는 장소끼리는 시간 순서를 지킵니다(같은 시간이면 지금 순서). 돌아오는 길은 세지 않습니다.
-  - `itemIds`는 추천 순서의 항목 id(`PlanDto.items[].id`)이고, 지금보다 짧은 순서가 없으면 지금 순서 그대로 `improved: false`입니다. 화면에서 보이지 않는 항목은 조회와 같이 빠집니다.
+- **동선 추천 (#395):** 지금 1번 장소에서 출발해 이동 시간 합이 가장 짧은 순서를 돌려줍니다. 1번 장소는 옮기지 않고, 고정 시간이 있는 장소끼리는 시간 순서를 지킵니다(같은 시간이면 지금 순서). **1번 장소의 고정 시간은 따지지 않습니다**(옮기지 않으므로). 돌아오는 길은 세지 않습니다.
+  - `itemIds`는 추천 순서의 항목 id(`PlanDto.items[].id`)입니다. 화면에서 보이지 않는 항목은 조회와 같이 빠집니다.
+  - `improved`는 추천 순서가 지금 순서보다 나을 때 `true`입니다: 이동이 짧아지거나, **지금 순서가 고정 시간 순서를 어겼을 때 바로잡는** 경우입니다. 뒤의 경우 `suggestedMinutes`가 `currentMinutes`보다 클 수 있습니다. `false`면 지금 순서 그대로이고 두 값이 같습니다.
   - 이동 시간은 외부 길찾기 없이 **직선거리 어림값**이라 `estimated`는 늘 `true`입니다. 직선거리 × 1.3, 2km까지 걷기(분당 75m, 최소 3분), 그보다 멀면 12분 + 분당 333m. 화면의 "이동 약 N분"과 같은 식이라 `currentMinutes`는 화면 구간 값의 합과 같습니다.
   - 받아들이면 화면이 그 순서로 `PUT /plans/{planId} { items }`를 보냅니다. 오류는 404 `PLAN_NOT_FOUND`뿐입니다.
 - 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 외부 길찾기 이동 시간 · 날씨(2차 · 보류).

@@ -1335,7 +1335,7 @@ plan/
     ├── in/web/
     │   ├── PlanController.java             # /plans, /plans/{planId}, /weather
     │   ├── PlanItemController.java         # /items/**, /reservation, /visit
-    │   ├── PlanRouteController.java        # /route-preview, /route-optimizations
+    │   ├── PlanRouteController.java        # GET /route-suggestion (#395). 이전 설계의 /route-preview는 만들지 않음
     │   ├── UserPlanController.java         # /users/{username}/plans
     │   ├── request/ · response/
     ├── out/persistence/
@@ -1350,7 +1350,7 @@ plan/
 - `Plan.reorder()`가 도메인에 있는 이유: "모든 항목이 정확히 한 번씩 포함", "0부터 연속 번호" 같은 불변식은 화면·API가 바뀌어도 같아야 합니다.
 - `ScheduleConflictChecker`가 policy인 이유: 일정(Plan)만으로 판정할 수 없고 이동 시간 표라는 **외부에서 온 값**이 필요합니다. 모델 메서드로 두면 Plan이 이동 시간을 필드로 가져야 합니다.
 - `PlanRouteUseCase`를 분리한 이유: 외부 호출이 있는 유일한 기능이라 실패·지연·비용 특성이 다릅니다. 테스트에서 이 서비스만 Fake `TravelTimeQueryUseCase`가 필요합니다.
-- 최적화 결과를 저장하지 않는 이유: 명세서상 "추천"입니다. 사용자가 받아들이면 프론트가 `PUT /items/reorder`로 저장합니다. 그래서 `route-optimizations`는 DB를 바꾸지 않고 여러 번 호출해도 같습니다.
+- 최적화 결과를 저장하지 않는 이유: 명세서상 "추천"입니다. 사용자가 받아들이면 프론트가 장소 목록 저장(`PUT /plans/{planId}`)으로 저장합니다. 그래서 `GET /route-suggestion`은 DB를 바꾸지 않고 여러 번 호출해도 같습니다.
 
 #### 5.1.3 고정 · 유동 장소와 충돌 검증
 

@@ -91,6 +91,20 @@ class PlanRouteIntegrationTest {
     }
 
     @Test
+    @DisplayName("지금 순서가 고정 시간 순서를 어겼으면 이동이 더 길어져도 시간 순서를 지킨 순서를 추천한다")
+    void fixesBrokenFixedTimeOrder() throws Exception {
+        // 지금 A → C(12:00) → D(11:00) = 30분이 더 짧지만 시간 순서가 어긋남 → A → D → C = 34분
+        String planId = createPlan(item(a, null), item(c, "12:00"), item(d, "11:00"));
+        List<String> ids = itemIds(planId);
+
+        suggestion(me, planId)
+                .andExpect(jsonPath("$.itemIds", contains(ids.get(0), ids.get(2), ids.get(1))))
+                .andExpect(jsonPath("$.currentMinutes").value(30))
+                .andExpect(jsonPath("$.suggestedMinutes").value(34))
+                .andExpect(jsonPath("$.improved").value(true));
+    }
+
+    @Test
     @DisplayName("이미 가장 짧은 순서면 지금 순서 그대로, improved=false")
     void alreadyShortest() throws Exception {
         String planId = createPlan(item(a, null), item(c, null), item(d, null), item(b, null));
