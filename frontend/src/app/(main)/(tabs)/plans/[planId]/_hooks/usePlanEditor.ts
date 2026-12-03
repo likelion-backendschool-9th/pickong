@@ -59,6 +59,7 @@ export function usePlanEditor(plan: Plan) {
     move: (from: number, to: number) => commit(moveItem(items, from, to)),
     remove: (id: string) => commit(removeItem(items, id)),
     setFixedTime: (id: string, time: string | null) => commit(setFixedTime(items, id, time)),
-    add: (item: PlanItem) => commit(appendItem(items, item)),
+    /** 여러 곳을 한 번에 맨 뒤에 넣고 한 번만 저장합니다. */
+    add: (added: PlanItem[]) => commit(added.reduce(appendItem, items)),
   };
 }

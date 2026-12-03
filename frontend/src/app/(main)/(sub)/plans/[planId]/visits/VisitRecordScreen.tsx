@@ -4,7 +4,7 @@ import { CheckCircle2, Plus, Undo2, X } from "lucide-react";
 import { useState } from "react";
 import { categoryLabel, useSavedPlaces, useSavePlaces, type Place } from "@/entities/place";
 import { usePlan, useRecordVisits, type Plan } from "@/entities/plan";
-import { PlaceSearchPanel } from "@/features/place-search";
+import { PlaceMultiPickerSheet } from "@/features/place-search";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatShortDate } from "@/shared/lib/date";
@@ -55,9 +55,6 @@ function VisitForm({ plan }: { plan: Plan }) {
   const toggleAll = () => setVisited(allChecked ? [] : kept.map((i) => i.id));
   const taken = new Set([...kept.map((i) => i.place.id), ...extras.map((p) => p.id)]);
   const savedIds = new Set(saved.map((s) => s.place.id));
-  const recent = saved
-    .filter((s) => !taken.has(s.place.id))
-    .map((s) => ({ place: s.place, note: `${s.place.region} · ${categoryLabel(s.place.category)}` }));
 
   const submit = () => record.mutate(visitRecordInput(plan.items, draft), { onSuccess: () => setDone(true) });
   const start = () => {
@@ -207,19 +204,17 @@ function VisitForm({ plan }: { plan: Plan }) {
         </Button>
       </BottomCta>
 
-      <BottomSheet open={adding} onClose={() => setAdding(false)} title="다른 곳 추가" description="일정에 없었지만 다녀온 곳을 골라요." className="h-[85dvh]">
-        {adding && (
-          <PlaceSearchPanel
-            autoFocus
-            recentTitle="내가 저장한 장소"
-            recent={recent}
-            onSelect={(place) => {
-              if (!taken.has(place.id)) setExtras((list) => [...list, place]);
-              setAdding(false);
-            }}
-          />
-        )}
-      </BottomSheet>
+      <PlaceMultiPickerSheet
+        open={adding}
+        onClose={() => setAdding(false)}
+        title="다른 곳 추가"
+        description="일정에 없었지만 다녀온 곳을 체크해서 한 번에 넣어요."
+        excludeIds={taken}
+        onConfirm={(places) => {
+          setExtras((list) => [...list, ...places.filter((p) => !taken.has(p.id))]);
+          setAdding(false);
+        }}
+      />
 
       <BottomSheet
         open={askSave !== null}

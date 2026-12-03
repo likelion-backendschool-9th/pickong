@@ -164,10 +164,11 @@ function Editor({ plan }: { plan: Plan }) {
         open={adding}
         items={items}
         onClose={() => setAdding(false)}
-        onAdd={(place) => {
-          editor.add({ id: `tmp-${Date.now()}`, place, fixedTime: null, visited: false });
+        onAdd={(places) => {
+          const now = Date.now();
+          editor.add(places.map((place, i) => ({ id: `tmp-${now}-${i}`, place, fixedTime: null, visited: false })));
           setAdding(false);
-          toast({ message: `${place.name}을(를) 맨 뒤에 넣었어요` });
+          toast({ message: places.length === 1 ? `${places[0].name}을(를) 맨 뒤에 넣었어요` : `${places.length}곳을 맨 뒤에 넣었어요` });
         }}
       />
     </div>
