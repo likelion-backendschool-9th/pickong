@@ -1,21 +1,39 @@
 package com.pickong.collection.application.service;
 
+import com.pickong.collection.application.dto.AddCollectionPlacesCommand;
+import com.pickong.collection.application.dto.CollectionDetailSource;
+import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
+import com.pickong.collection.application.dto.ReorderCollectionPlacesCommand;
+import com.pickong.collection.application.dto.UpdateCollectionCommand;
 import com.pickong.collection.application.port.in.CollectionCommandUseCase;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
+import com.pickong.collection.application.port.out.CollectionPlaceCommandPort;
+import com.pickong.collection.application.port.out.CollectionQueryPort;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.collection.domain.model.Collection;
+import com.pickong.collection.domain.policy.CollectionAccessPolicy;
+import com.pickong.collection.domain.policy.CollectionAccessPolicy.AccessLevel;
+import com.pickong.collection.domain.policy.CollectionPlaceOrder;
 import com.pickong.collection.domain.vo.PinColor;
+import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
+import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 컬렉션 만들기. 유료 가격은 판매 자격 확인(SellerQueryUseCase)이 생긴 뒤 받습니다. */
+/** 컬렉션 만들기 · 수정 · 삭제 · 장소 담기 · 장소 순서 바꾸기. 유료 가격은 판매 자격 확인(SellerQueryUseCase)이 생긴 뒤 받습니다. */
 @Service
 @Transactional
 public class CollectionCommandService implements CollectionCommandUseCase {
@@ -23,40 +41,164 @@ public class CollectionCommandService implements CollectionCommandUseCase {
     /** 공개 범위를 정하지 않았을 때 (ERD · DB 기본값, mock · 화면 기본값과 같음) */
     static final Visibility DEFAULT_VISIBILITY = Visibility.PRIVATE;
 
-    private final UserQueryUseCase userQueryUseCase;
-    private final CollectionPersistencePort collectionPersistencePort;
+    /** 한 번에 담을 수 있는 장소 수 (저장 장소 API의 MAX_IDS_PER_REQUEST와 같음) */
+    static final int MAX_PLACES_PER_ADD = 100;
 
-    public CollectionCommandService(UserQueryUseCase userQueryUseCase,
-            CollectionPersistencePort collectionPersistencePort) {
+    private final UserQueryUseCase userQueryUseCase;
+    // 남의 컬렉션을 수정 · 삭제하려 할 때 403(볼 수 있음)과 404(볼 수 없음)를 가르는 관계 판정 (collection → social, blueprint 6.2)
+    private final RelationQueryUseCase relationQueryUseCase;
+    private final CollectionPersistencePort collectionPersistencePort;
+    private final CollectionQueryPort collectionQueryPort;
+    private final CollectionPlaceCommandPort collectionPlaceCommandPort;
+
+    public CollectionCommandService(UserQueryUseCase userQueryUseCase, RelationQueryUseCase relationQueryUseCase,
+            CollectionPersistencePort collectionPersistencePort, CollectionQueryPort collectionQueryPort,
+            CollectionPlaceCommandPort collectionPlaceCommandPort) {
         this.userQueryUseCase = userQueryUseCase;
+        this.relationQueryUseCase = relationQueryUseCase;
         this.collectionPersistencePort = collectionPersistencePort;
+        this.collectionQueryPort = collectionQueryPort;
+        this.collectionPlaceCommandPort = collectionPlaceCommandPort;
     }
 
     @Override
     public CollectionResult create(CreateCollectionCommand command) {
-        if (command.price() != null) {
-            throw new BusinessException(CollectionErrorCode.PAID_COLLECTION_NOT_SUPPORTED);
-        }
+        rejectPrice(command.price());
+        Visibility visibility = CollectionInputs.visibilityOrNull(command.visibility());
         Collection collection = collectionPersistencePort.save(Collection.create(
-                command.userId(), command.title(), command.description(), visibility(command.visibility()),
+                command.userId(), command.title(), command.description(),
+                visibility == null ? DEFAULT_VISIBILITY : visibility,
                 PinColor.fromNullable(command.pinColor()), OffsetDateTime.now()));
-        return new CollectionResult(CollectionOwners.me(userQueryUseCase, command.userId()), true, summary(collection));
+        return new CollectionResult(CollectionOwners.me(userQueryUseCase, command.userId()), true, created(collection));
     }
 
-    private static Visibility visibility(String raw) {
-        if (raw == null) {
-            return DEFAULT_VISIBILITY;
+    @Override
+    public CollectionResult update(UpdateCollectionCommand command) {
+        // 1. 요청 자체가 지원하지 않는 내용이면 컬렉션을 읽기 전에 거절
+        rejectPrice(command.price());
+        Visibility visibility = CollectionInputs.visibilityOrNull(command.visibility());
+        PinColor pinColor = command.pinColor() == null ? null : PinColor.fromNullable(command.pinColor());
+        Set<UUID> removePlaceIds = CollectionInputs.placePublicIds(command.removePlaceIds());
+
+        // 2. 잠그고 읽기 → 내 것인지 → 값 바꾸기(숨김 · 입력 확인은 도메인)
+        Collection collection = loadOwnedForUpdate(command.userId(), command.collectionId());
+        collection.update(command.listed(), command.title(), command.description(), visibility, pinColor,
+                command.pinIcon(), OffsetDateTime.now());
+        collectionPersistencePort.update(collection);
+
+        // 3. 장소 빼기 (값 확인 · 저장이 끝난 뒤라 실패한 수정에서는 장소도 빠지지 않음)
+        removePlaces(collection.getId(), removePlaceIds);
+
+        // 4. 응답은 목록과 같은 카드 (표지 · 장소 수는 장소를 뺀 뒤 기준)
+        return card(collection, command.userId());
+    }
+
+    @Override
+    public CollectionResult addPlaces(AddCollectionPlacesCommand command) {
+        // 1. 요청은 컬렉션을 읽기 전에 확인 (형식이 틀린 id는 저장했을 수 없는 장소)
+        Set<UUID> placeIds = CollectionInputs.savedPlacePublicIds(command.placeIds());
+        if (placeIds.isEmpty()) {
+            throw new BusinessException(CollectionErrorCode.NO_PLACE_SELECTED);
         }
-        try {
-            return Visibility.valueOf(raw);
-        } catch (IllegalArgumentException e) {
-            throw new BusinessException(CollectionErrorCode.INVALID_VISIBILITY);
+        if (placeIds.size() > MAX_PLACES_PER_ADD) {
+            throw new BusinessException(CollectionErrorCode.TOO_MANY_PLACES);
+        }
+
+        // 2. 잠그고 읽기 → 내 것인지 → 숨김이 아닌지
+        Collection collection = loadOwnedForUpdate(command.userId(), command.collectionId());
+        collection.ensureEditable();
+
+        // 3. 모두 내 저장 장소여야 함. 하나라도 아니면 아무것도 담지 않음
+        Map<UUID, CollectionPlaceSource> saved = collectionQueryPort.findSavedPlaces(command.userId(), placeIds).stream()
+                .collect(Collectors.toMap(CollectionPlaceSource::placePublicId, Function.identity()));
+        if (!saved.keySet().containsAll(placeIds)) {
+            throw new BusinessException(CollectionErrorCode.PLACE_NOT_SAVED);
+        }
+
+        // 4. 보낸 순서대로 맨 뒤에 담기 (이미 담긴 장소는 건너뜀)
+        collectionPlaceCommandPort.addItems(collection.getId(), placeIds.stream().map(saved::get).toList());
+        return card(collection, command.userId());
+    }
+
+    @Override
+    public void delete(long userId, String collectionId) {
+        Collection collection = loadOwnedForUpdate(userId, collectionId);
+        collection.delete(OffsetDateTime.now());
+        collectionPersistencePort.update(collection);
+    }
+
+    /**
+     * 삭제되지 않은 컬렉션을 잠그고 읽은 뒤 소유자인지 확인합니다.
+     * 남의 것이면 상세 조회와 같은 기준으로 볼 수 있을 때만 403, 볼 수 없으면 있다는 사실을 숨기려 404입니다.
+     * 소유자가 정상(ACTIVE) 회원이 아니면 상세 조회처럼 404입니다 (상세 쿼리로 판단).
+     */
+    private Collection loadOwnedForUpdate(long userId, String collectionId) {
+        Collection collection = collectionPersistencePort.findActiveForUpdate(CollectionInputs.publicId(collectionId))
+                .orElseThrow(() -> new BusinessException(CollectionErrorCode.COLLECTION_NOT_FOUND));
+        if (collection.isOwnedBy(userId)) {
+            return collection;
+        }
+        if (collectionQueryPort.findDetail(collection.getPublicId(), userId).isEmpty()) {
+            throw new BusinessException(CollectionErrorCode.COLLECTION_NOT_FOUND);
+        }
+        ViewerRelation relation = relationQueryUseCase.relationOf(userId, collection.getOwnerId());
+        AccessLevel access = CollectionAccessPolicy.decide(collection.getVisibility(), relation, collection.isHidden(),
+                collection.getPrice(), false);
+        throw new BusinessException(access == AccessLevel.NONE
+                ? CollectionErrorCode.COLLECTION_NOT_FOUND
+                : CollectionErrorCode.COLLECTION_NOT_OWNER);
+    }
+
+    @Override
+    public CollectionResult reorderPlaces(ReorderCollectionPlacesCommand command) {
+        // 1. 빈 요청은 컬렉션을 읽기 전에 거절 (형식이 틀린 id는 컬렉션에 없는 장소처럼 건너뜀)
+        if (command.placeIds() == null || command.placeIds().isEmpty()) {
+            throw new BusinessException(CollectionErrorCode.NO_PLACE_SELECTED);
+        }
+        List<UUID> requested = List.copyOf(CollectionInputs.placePublicIds(command.placeIds()));
+
+        // 2. 잠그고 읽기 → 내 것인지 → 숨김이 아닌지
+        Collection collection = loadOwnedForUpdate(command.userId(), command.collectionId());
+        collection.ensureEditable();
+
+        // 3. 보낸 장소는 앞에, 나머지는 기존 순서로 뒤에. 바뀌었을 때만 저장
+        List<CollectionPlaceOrder.Entry> current = collectionQueryPort.findItemOrder(collection.getId());
+        List<Long> next = CollectionPlaceOrder.reorder(current, requested);
+        if (!next.equals(CollectionPlaceOrder.itemIds(current))) {
+            collectionPlaceCommandPort.reorderItems(collection.getId(), next);
+        }
+
+        // 4. 응답 카드 (표지는 순서상 첫 사진이라 바뀔 수 있음)
+        return card(collection, command.userId());
+    }
+
+    /** 바꾼 뒤 다시 읽은 카드 (목록과 같은 모양, 표지 · 장소 수는 바뀐 구성 기준) */
+    private CollectionResult card(Collection collection, long userId) {
+        CollectionDetailSource saved = collectionQueryPort.findDetail(collection.getPublicId(), userId)
+                .orElseThrow(() -> new IllegalStateException("방금 바꾼 컬렉션을 읽지 못했습니다: " + collection.getPublicId()));
+        return new CollectionResult(saved.owner(), true, saved.summary());
+    }
+
+    /** 컬렉션에서 장소를 뺍니다. 저장 장소(saved_places)는 남고, 담기지 않은 장소는 건너뜁니다. */
+    private void removePlaces(long collectionId, Set<UUID> placePublicIds) {
+        if (placePublicIds.isEmpty()) {
+            return;
+        }
+        List<Long> itemIds = collectionQueryPort.findItemIds(collectionId, placePublicIds);
+        if (!itemIds.isEmpty()) {
+            collectionPlaceCommandPort.deleteItems(collectionId, itemIds);
+        }
+    }
+
+    private static void rejectPrice(Integer price) {
+        if (price != null) {
+            throw new BusinessException(CollectionErrorCode.PAID_COLLECTION_NOT_SUPPORTED);
         }
     }
 
     /** 방금 만든 컬렉션은 장소가 없어 표지도 없습니다. */
-    private static CollectionSummary summary(Collection c) {
+    private static CollectionSummary created(Collection c) {
         return new CollectionSummary(c.getPublicId(), c.getTitle(), c.getDescription(), null,
-                c.getVisibility(), c.getPinColor().name(), c.getPlaceCount(), c.getPrice());
+                c.getVisibility(), c.getPinColor().name(), c.getPlaceCount(), c.getPrice(), c.isListed(), c.getPinIcon());
     }
 }

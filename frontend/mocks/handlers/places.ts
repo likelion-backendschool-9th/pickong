@@ -101,7 +101,7 @@ function parsePrice(raw: unknown, visibility: string): number | null {
 
 const myCollectionOr404 = (id: string) => {
   const c = collectionOr404(id);
-  if (c.ownerId !== ME_ID) throw new HttpError(403, "FORBIDDEN", "내 컬렉션만 수정할 수 있어요.");
+  if (c.ownerId !== ME_ID) throw new HttpError(403, "COLLECTION_NOT_OWNER", "내 컬렉션만 수정 · 삭제할 수 있어요.");
   return c;
 };
 
@@ -451,7 +451,8 @@ export const placeRoutes: Route[] = [
     },
   },
   {
-    method: "PATCH",
+    /** 컬렉션 수정: 백엔드처럼 PUT(여러 항목을 함께 바꿈), 보내지 않은 항목은 그대로 둡니다. */
+    method: "PUT",
     path: "/api/v1/collections/:id",
     handler: ({ params, body }) => {
       const c = myCollectionOr404(params.id);
@@ -459,6 +460,8 @@ export const placeRoutes: Route[] = [
       if (typeof body?.description === "string") c.description = body.description;
       if (body?.visibility) c.visibility = body.visibility;
       if (body?.pinColor) c.pinColor = body.pinColor;
+      if (typeof body?.pinIcon === "string") c.pinIcon = body.pinIcon.trim() || null;
+      if (typeof body?.isListed === "boolean") c.isListed = body.isListed;
       // 가격: 보내면 다시 검사하고, 공개 범위를 전체 공개가 아니게 바꾸면 무료로 돌립니다.
       if (body?.price !== undefined) c.price = parsePrice(body.price, c.visibility);
       else if (c.price && c.visibility !== "PUBLIC") c.price = null;

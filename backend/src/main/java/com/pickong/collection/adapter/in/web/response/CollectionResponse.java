@@ -10,6 +10,8 @@ import java.util.UUID;
  *
  * @param id          컬렉션 public_id
  * @param pinColor    지도 핀 색 (DB pin_color)
+ * @param pinIcon     지도 핀 아이콘 이름. 없으면 null
+ * @param isListed    탐색 화면 노출 여부 (DB is_listed). 수정 화면이 현재 값을 보여 주고 PUT으로 다시 보냄
  * @param isPurchased 구매 테이블이 아직 없어 항상 false
  * @param isLocked    유료인데 내 것이 아니고 사지 않았으면 true (장소는 미리보기만)
  */
@@ -21,6 +23,8 @@ public record CollectionResponse(
         String coverImageUrl,
         Visibility visibility,
         String pinColor,
+        String pinIcon,
+        boolean isListed,
         int placeCount,
         boolean isMine,
         Integer price,
@@ -41,7 +45,7 @@ public record CollectionResponse(
     public static CollectionResponse of(CollectionSummary c, UserSummary owner, boolean mine) {
         boolean purchased = false;
         return new CollectionResponse(c.publicId(), Owner.from(owner), c.title(), c.description(), c.coverImageUrl(),
-                c.visibility(), c.pinColor(), c.placeCount(), mine, c.price(), purchased,
+                c.visibility(), c.pinColor(), c.pinIcon(), c.listed(), c.placeCount(), mine, c.price(), purchased,
                 c.price() != null && !mine && !purchased);
     }
 }

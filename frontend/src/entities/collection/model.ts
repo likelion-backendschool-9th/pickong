@@ -12,6 +12,10 @@ export interface Collection {
   coverImageUrl: string | null;
   visibility: Visibility;
   pinColor: PinColor;
+  /** 지도 핀 아이콘 이름. 없으면 null */
+  pinIcon: string | null;
+  /** 탐색 화면 노출 여부 */
+  isListed: boolean;
   placeCount: number;
   isMine: boolean;
   /** 유료 컬렉션 가격(원). null이면 무료 */

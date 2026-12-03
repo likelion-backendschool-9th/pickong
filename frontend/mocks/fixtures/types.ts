@@ -114,6 +114,10 @@ export interface CollectionRow {
   coverImageUrl: string | null;
   visibility: Visibility;
   pinColor: "LIME" | "GREEN" | "BROWN";
+  /** 지도 핀 아이콘 이름. 없으면 null */
+  pinIcon?: string | null;
+  /** 탐색 화면 노출 여부. 없으면 true (ERD 기본값) */
+  isListed?: boolean;
   createdAt: string;
   /** 유료 컬렉션 가격(원). 없으면 무료. 크리에이터의 전체 공개 컬렉션만 유료로 설정할 수 있습니다. */
   price?: number | null;
