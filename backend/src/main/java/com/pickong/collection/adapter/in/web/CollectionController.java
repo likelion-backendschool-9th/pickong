@@ -2,6 +2,7 @@ package com.pickong.collection.adapter.in.web;
 
 import com.pickong.collection.adapter.in.web.request.AddCollectionPlacesRequest;
 import com.pickong.collection.adapter.in.web.request.CreateCollectionRequest;
+import com.pickong.collection.adapter.in.web.request.ReorderCollectionPlacesRequest;
 import com.pickong.collection.adapter.in.web.request.UpdateCollectionRequest;
 import com.pickong.collection.adapter.in.web.response.CollectionDetailResponse;
 import com.pickong.collection.adapter.in.web.response.CollectionResponse;
@@ -124,6 +125,23 @@ public class CollectionController {
     public CollectionResponse addPlaces(@CurrentUser LoginUser user, @PathVariable String collectionId,
             @RequestBody AddCollectionPlacesRequest request) {
         CollectionResult result = collectionCommandUseCase.addPlaces(request.toCommand(user.userId(), collectionId));
+        return CollectionResponse.of(result.collection(), result.owner(), result.mine());
+    }
+
+    /**
+     * PUT /api/v1/collections/{collectionId}/items/reorder — 장소 순서 일괄 변경, 200 CollectionDto.
+     * 보낸 장소를 보낸 순서대로 앞에 두고, 보내지 않은 장소는 기존 순서대로 뒤에 붙입니다.
+     * 컬렉션에 없는 장소 · 형식이 틀린 id · 중복은 건너뜁니다. 표지는 순서상 첫 사진이라 바뀔 수 있습니다.
+     * <ul>
+     *   <li>404 COLLECTION_NOT_FOUND — 없음 · 삭제 · 볼 수 없음</li>
+     *   <li>403 COLLECTION_NOT_OWNER — 볼 수 있지만 내 것이 아님</li>
+     *   <li>400 COLLECTION_HIDDEN — 관리자가 숨김 · NO_PLACE_SELECTED — 빈 목록</li>
+     * </ul>
+     */
+    @PutMapping("/collections/{collectionId}/items/reorder")
+    public CollectionResponse reorderPlaces(@CurrentUser LoginUser user, @PathVariable String collectionId,
+            @RequestBody ReorderCollectionPlacesRequest request) {
+        CollectionResult result = collectionCommandUseCase.reorderPlaces(request.toCommand(user.userId(), collectionId));
         return CollectionResponse.of(result.collection(), result.owner(), result.mine());
     }
 }

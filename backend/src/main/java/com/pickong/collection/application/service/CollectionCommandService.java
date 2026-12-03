@@ -6,6 +6,7 @@ import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
+import com.pickong.collection.application.dto.ReorderCollectionPlacesCommand;
 import com.pickong.collection.application.dto.UpdateCollectionCommand;
 import com.pickong.collection.application.port.in.CollectionCommandUseCase;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
@@ -15,6 +16,7 @@ import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.collection.domain.model.Collection;
 import com.pickong.collection.domain.policy.CollectionAccessPolicy;
 import com.pickong.collection.domain.policy.CollectionAccessPolicy.AccessLevel;
+import com.pickong.collection.domain.policy.CollectionPlaceOrder;
 import com.pickong.collection.domain.vo.PinColor;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
@@ -31,7 +33,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 컬렉션 만들기 · 수정 · 삭제 · 장소 담기. 유료 가격은 판매 자격 확인(SellerQueryUseCase)이 생긴 뒤 받습니다. */
+/** 컬렉션 만들기 · 수정 · 삭제 · 장소 담기 · 장소 순서 바꾸기. 유료 가격은 판매 자격 확인(SellerQueryUseCase)이 생긴 뒤 받습니다. */
 @Service
 @Transactional
 public class CollectionCommandService implements CollectionCommandUseCase {
@@ -145,6 +147,29 @@ public class CollectionCommandService implements CollectionCommandUseCase {
         throw new BusinessException(access == AccessLevel.NONE
                 ? CollectionErrorCode.COLLECTION_NOT_FOUND
                 : CollectionErrorCode.COLLECTION_NOT_OWNER);
+    }
+
+    @Override
+    public CollectionResult reorderPlaces(ReorderCollectionPlacesCommand command) {
+        // 1. 빈 요청은 컬렉션을 읽기 전에 거절 (형식이 틀린 id는 컬렉션에 없는 장소처럼 건너뜀)
+        if (command.placeIds() == null || command.placeIds().isEmpty()) {
+            throw new BusinessException(CollectionErrorCode.NO_PLACE_SELECTED);
+        }
+        List<UUID> requested = List.copyOf(CollectionInputs.placePublicIds(command.placeIds()));
+
+        // 2. 잠그고 읽기 → 내 것인지 → 숨김이 아닌지
+        Collection collection = loadOwnedForUpdate(command.userId(), command.collectionId());
+        collection.ensureEditable();
+
+        // 3. 보낸 장소는 앞에, 나머지는 기존 순서로 뒤에. 바뀌었을 때만 저장
+        List<CollectionPlaceOrder.Entry> current = collectionQueryPort.findItemOrder(collection.getId());
+        List<Long> next = CollectionPlaceOrder.reorder(current, requested);
+        if (!next.equals(CollectionPlaceOrder.itemIds(current))) {
+            collectionPlaceCommandPort.reorderItems(collection.getId(), next);
+        }
+
+        // 4. 응답 카드 (표지는 순서상 첫 사진이라 바뀔 수 있음)
+        return card(collection, command.userId());
     }
 
     /** 바꾼 뒤 다시 읽은 카드 (목록과 같은 모양, 표지 · 장소 수는 바뀐 구성 기준) */

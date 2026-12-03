@@ -18,4 +18,10 @@ public interface CollectionPlaceCommandPort {
      * 이미 담긴 저장 장소는 건너뜁니다. 컬렉션 행을 잠근 뒤(findActiveForUpdate) 불러야 순서가 겹치지 않습니다.
      */
     void addItems(long collectionId, List<CollectionPlaceSource> items);
+
+    /**
+     * 한 컬렉션의 구성 행 순서(sort_order)를 주어진 순서대로 0부터 다시 매깁니다. place_count는 바뀌지 않습니다.
+     * 컬렉션 행을 잠근 뒤(findActiveForUpdate) 불러야 그 사이에 담기 · 빼기가 끼어들지 않습니다.
+     */
+    void reorderItems(long collectionId, List<Long> itemIds);
 }
