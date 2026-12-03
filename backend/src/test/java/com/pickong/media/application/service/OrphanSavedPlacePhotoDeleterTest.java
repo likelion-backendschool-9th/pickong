@@ -36,6 +36,11 @@ class OrphanSavedPlacePhotoDeleterTest {
         public boolean isCollectionCover(long mediaId) {
             return false;
         }
+
+        @Override
+        public boolean isPendingReportEvidence(long mediaId) {
+            return false;
+        }
     };
     private final OrphanSavedPlacePhotoDeleter deleter = new OrphanSavedPlacePhotoDeleter(persistence, usage, storage);
 

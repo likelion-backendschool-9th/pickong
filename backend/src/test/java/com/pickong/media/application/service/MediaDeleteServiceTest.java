@@ -22,6 +22,8 @@ class MediaDeleteServiceTest {
     private final MediaUploadServiceTest.FakeMediaPersistence persistence = new MediaUploadServiceTest.FakeMediaPersistence();
     private final MediaUploadServiceTest.FakeObjectStorage storage = new MediaUploadServiceTest.FakeObjectStorage();
     private final Set<Long> attached = new HashSet<>();
+    /** 처리 대기 신고의 증거 사진 (#362) */
+    private final Set<Long> evidence = new HashSet<>();
     private final MediaUsageQueryPort usage = new MediaUsageQueryPort() {
         @Override
         public boolean isAttachedToFeed(long mediaId) {
@@ -36,6 +38,11 @@ class MediaDeleteServiceTest {
         @Override
         public boolean isCollectionCover(long mediaId) {
             return false;
+        }
+
+        @Override
+        public boolean isPendingReportEvidence(long mediaId) {
+            return evidence.contains(mediaId);
         }
     };
     // 트랜잭션이 없으면 커밋 뒤 작업이 바로 돕니다
@@ -83,6 +90,17 @@ class MediaDeleteServiceTest {
         assertThatThrownBy(() -> service.delete(ME, chat)).extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
         assertThat(persistence.findById(used)).isPresent();
         assertThat(persistence.findById(chat)).isPresent();
+        assertThat(storage.deletedKeys).isEmpty();
+    }
+
+    @Test
+    @DisplayName("처리 대기 신고의 증거 사진은 게시물에서 빠졌어도 409 MEDIA_NOT_DELETABLE, 아무것도 지우지 않음 (#362)")
+    void pendingReportEvidence() {
+        long reported = media(ME, MediaStatus.UPLOADED, MediaPurpose.FEED);
+        evidence.add(reported);
+
+        assertThatThrownBy(() -> service.delete(ME, reported)).extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_DELETABLE);
+        assertThat(persistence.findById(reported)).isPresent();
         assertThat(storage.deletedKeys).isEmpty();
     }
 
