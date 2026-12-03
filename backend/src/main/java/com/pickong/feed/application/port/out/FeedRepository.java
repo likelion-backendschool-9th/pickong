@@ -26,6 +26,9 @@ public interface FeedRepository {
 
     Feed findById(Long feedId);
 
+    /** 여러 게시물을 사진 · 텍스트 항목과 함께 한 번에 읽음. 없는 id는 빼고, 삭제된 게시물도 그대로 줌 (순서 보장 없음) */
+    List<Feed> findAllByIds(Collection<Long> feedIds);
+
     Feed findByIdForUpdate(Long feedId);
 
     Feed findByPublicIdForUpdate(UUID publicId);

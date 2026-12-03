@@ -9,10 +9,10 @@ public record ReportView(
         ReportTargetPreview target,
         ReportPartyView reportedUser,
         ReportPartyView reporter,
-        List<String> evidenceImages) {
+        List<ReportEvidenceImage> evidenceImages) {
 
     /**
-     * @param evidenceImages 신고 증거 사진의 서명 주소 (#362, 스냅샷 글의 [사진 n] 순서). 없으면 빈 목록
+     * @param evidenceImages 신고 증거 사진의 서명 주소와 [사진 n] 번호 (#362, 번호 순). 없으면 빈 목록
      */
     public ReportView {
         evidenceImages = evidenceImages == null ? List.of() : List.copyOf(evidenceImages);

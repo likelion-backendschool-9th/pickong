@@ -3,6 +3,7 @@ package com.pickong.moderation.adapter.out.persistence.query;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.moderation.application.dto.ReportEvidenceKey;
 import com.pickong.moderation.application.port.out.ReportEvidenceMediaPort;
 import java.util.List;
 import java.util.Map;
@@ -52,10 +53,11 @@ class ReportEvidenceMediaAdapterIntegrationTest {
         jdbc.update("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, 2), (?, ?, 1), (?, ?, 3)",
                 withPhotos, a, withPhotos, b, withPhotos, pending);
 
-        Map<Long, List<String>> keys = evidence.findStorageKeys(List.of(withPhotos, withoutPhotos));
+        Map<Long, List<ReportEvidenceKey>> keys = evidence.findStorageKeys(List.of(withPhotos, withoutPhotos));
 
         assertThat(keys).containsOnlyKeys(withPhotos);
-        assertThat(keys.get(withPhotos)).containsExactly(second, first);
+        assertThat(keys.get(withPhotos)).containsExactly(
+                new ReportEvidenceKey(second, 1), new ReportEvidenceKey(first, 2));
     }
 
     @Test

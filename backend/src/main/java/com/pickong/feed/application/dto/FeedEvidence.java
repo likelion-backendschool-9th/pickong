@@ -9,11 +9,10 @@ import java.util.Objects;
  * 신고 쪽이 feeds 테이블을 직접 읽지 않고 이걸 받아 가므로, 게시물 구조가 바뀌어도 피드만 고치면 됩니다.
  * 다른 모듈이 받아 가는 DTO라 feed 도메인 타입을 담지 않습니다 (blueprint 6.2).
  *
- * @param authorId 작성자 내부 id
- * @param content  게시물 본문. 본문 없이 한마디, 텍스트만 쓴 글(#308)이면 null
- * @param items    사진, 텍스트 항목 (게시물에 보이는 순서)
+ * @param content 게시물 본문. 본문 없이 한마디, 텍스트만 쓴 글(#308)이면 null
+ * @param items   사진, 텍스트 항목 (게시물에 보이는 순서)
  */
-public record FeedEvidence(long authorId, String content, List<Item> items) {
+public record FeedEvidence(String content, List<Item> items) {
 
     /** 항목 종류 */
     public enum Kind {

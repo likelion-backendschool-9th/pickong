@@ -6,5 +6,5 @@ export function reportBodyNeedsToggle(text: string): boolean {
 }
 
 export function reportChangeLabel(targetType: ReportTargetType): string {
-  return targetType === "POST" || targetType === "COMMENT" ? "본문 변경 감지" : "내용 변경 감지";
+  return targetType === "POST" || targetType === "COMMENT" ? "글 변경 감지" : "내용 변경 감지";
 }

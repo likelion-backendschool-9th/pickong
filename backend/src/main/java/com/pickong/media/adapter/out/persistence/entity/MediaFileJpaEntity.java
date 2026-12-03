@@ -68,6 +68,10 @@ public class MediaFileJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    /** 작성자가 지운 시각 (신고 증거로 보존 중) */
+    @Column(name = "owner_deleted_at")
+    private OffsetDateTime ownerDeletedAt;
+
     /** 도메인 → 엔티티. 새 기록이면 생성 시각을 채우고, 저장할 때마다 수정 시각을 바꿈 */
     public static MediaFileJpaEntity from(MediaFile media) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -86,6 +90,7 @@ public class MediaFileJpaEntity {
         entity.retryCount = media.getRetryCount();
         entity.createdAt = media.getCreatedAt() != null ? media.getCreatedAt() : now;
         entity.updatedAt = now;
+        entity.ownerDeletedAt = media.getOwnerDeletedAt();
         return entity;
     }
 
@@ -106,6 +111,7 @@ public class MediaFileJpaEntity {
                 .retryCount(retryCount)
                 .createdAt(createdAt)
                 .updatedAt(updatedAt)
+                .ownerDeletedAt(ownerDeletedAt)
                 .build();
     }
 }
