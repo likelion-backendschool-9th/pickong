@@ -4,15 +4,13 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.plan.domain.PlanErrorCode;
 import com.pickong.plan.domain.vo.PlanItemDraft;
 import com.pickong.plan.domain.vo.PlanStatus;
+import com.pickong.plan.domain.vo.VisitDraft;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -29,8 +27,8 @@ import lombok.Getter;
  * <pre>
  * PLANNING ⇄ UPCOMING ─(방문 기록)→ DONE ─(방문 기록 다시)→ DONE
  * </pre>
- * 다녀온 일정(DONE)은 순서 · 고정 시간 · 상태를 바꾸지 않고, 방문 기록을 다시 해서 다녀온 곳을 바로잡습니다
- * (계획과 다르게 들른 곳 추가, 안 간 곳 빼기).
+ * 다녀온 일정(DONE)은 장소 목록 저장(PUT) · 상태 변경을 막고, 방문 기록을 다시 해서 바로잡습니다
+ * (계획과 다르게 들른 곳 추가, 안 간 곳 빼기, 실제로 다닌 순서로 옮기기).
  */
 @Getter
 @Builder
@@ -114,49 +112,54 @@ public class Plan {
 
     /**
      * 방문 기록. 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다. 끝나면 일정은 '다녀옴'입니다.
+     * 기록한 뒤의 장소 목록을 순서대로 받습니다 (실제로 다닌 순서로 바꿀 수 있음).
      * <ul>
-     *   <li>visitedItemIds에 있는 항목은 다녀온 곳, 없는 항목은 안 간 곳 (자동으로 빼지 않음)</li>
-     *   <li>removedItemIds는 일정에서 뺌</li>
-     *   <li>extraPlaceIds는 일정에 없었지만 들른 곳. 끝에 붙고 다녀온 곳입니다. 이미 일정에 있으면 그 항목을 다녀온 곳으로 표시</li>
+     *   <li>id가 있는 줄은 그 항목을 남기고 다녀왔는지를 바꿉니다. 다녀오지 않은 곳은 '안 간 곳'으로 남습니다</li>
+     *   <li>목록에 없는 항목은 일정에서 빠집니다 (계획했지만 안 간 곳 빼기)</li>
+     *   <li>id가 없는 줄은 일정에 없었지만 들른 곳이며, 다녀온 곳으로 넣습니다</li>
      * </ul>
      *
      * @return 이번 기록으로 처음 다녀온 곳이 된 장소 id (내 지도 '방문 완료'에 씀)
      */
-    public List<Long> recordVisits(Collection<Long> visitedItemIds, Collection<Long> removedItemIds,
-            Collection<Long> extraPlaceIds, OffsetDateTime now) {
-        Set<Long> visited = new HashSet<>(visitedItemIds);
-        Set<Long> removed = new HashSet<>(removedItemIds);
-        Set<Long> known = items.stream().map(PlanItem::getId).filter(Objects::nonNull).collect(Collectors.toSet());
-        if (!known.containsAll(visited) || !known.containsAll(removed)) {
-            throw new BusinessException(PlanErrorCode.PLAN_ITEM_NOT_FOUND);
-        }
-
-        List<PlanItem> next = new ArrayList<>(items.stream().filter(i -> !removed.contains(i.getId())).toList());
-        List<Long> newlyVisited = new ArrayList<>();
-        for (PlanItem item : next) {
-            if (!visited.contains(item.getId())) {
-                item.markNotVisited();
-            } else if (item.markVisited(now)) {
-                newlyVisited.add(item.getPlaceId());
-            }
-        }
-        Map<Long, PlanItem> byPlace = next.stream().collect(Collectors.toMap(PlanItem::getPlaceId, Function.identity()));
-        for (Long placeId : new LinkedHashSet<>(extraPlaceIds)) {
-            PlanItem existing = byPlace.get(placeId);
-            if (existing == null) {
-                PlanItem extra = PlanItem.extraVisited(placeId, now);
-                next.add(extra);
-                byPlace.put(placeId, extra);
-                newlyVisited.add(placeId);
-            } else if (existing.markVisited(now)) {
-                newlyVisited.add(placeId);
-            }
-        }
-        if (next.isEmpty()) {
+    public List<Long> recordVisits(List<VisitDraft> drafts, OffsetDateTime now) {
+        if (drafts.isEmpty()) {
             throw new BusinessException(PlanErrorCode.EMPTY_PLAN);
         }
-        if (next.size() > MAX_ITEMS) {
+        if (drafts.size() > MAX_ITEMS) {
             throw new BusinessException(PlanErrorCode.TOO_MANY_PLAN_ITEMS);
+        }
+        Set<Long> places = new HashSet<>();
+        Set<Long> itemIds = new HashSet<>();
+        for (VisitDraft draft : drafts) {
+            if (!places.add(draft.placeId())) {
+                throw new BusinessException(PlanErrorCode.DUPLICATE_PLAN_PLACE);
+            }
+            if (draft.itemId() != null && !itemIds.add(draft.itemId())) {
+                throw new BusinessException(PlanErrorCode.PLAN_ITEM_NOT_FOUND);
+            }
+        }
+        Map<Long, PlanItem> current = items.stream().filter(i -> i.getId() != null)
+                .collect(Collectors.toMap(PlanItem::getId, Function.identity()));
+
+        List<PlanItem> next = new ArrayList<>(drafts.size());
+        List<Long> newlyVisited = new ArrayList<>();
+        for (VisitDraft draft : drafts) {
+            if (draft.itemId() == null) {
+                next.add(PlanItem.extraVisited(draft.placeId(), now));
+                newlyVisited.add(draft.placeId());
+                continue;
+            }
+            PlanItem kept = current.get(draft.itemId());
+            // 이 일정의 항목이 아니거나, id와 장소가 맞지 않으면 화면이 오래된 목록을 보낸 것
+            if (kept == null || kept.getPlaceId() != draft.placeId()) {
+                throw new BusinessException(PlanErrorCode.PLAN_ITEM_NOT_FOUND);
+            }
+            if (!draft.visited()) {
+                kept.markNotVisited();
+            } else if (kept.markVisited(now)) {
+                newlyVisited.add(kept.getPlaceId());
+            }
+            next.add(kept);
         }
         renumber(next);
         this.items = next;

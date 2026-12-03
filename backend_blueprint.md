@@ -660,7 +660,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | --- | --- | --- |
 | GET · POST | `/plans` | `PlanQueryUseCase.myPlans` / `PlanCommandUseCase.create` |
 | GET · PUT · DELETE | `/plans/{planId}` | `PlanQueryUseCase.getDetail` / `PlanCommandUseCase.update`(제목 · 장소 목록 · 상태) / `delete` |
-| POST | `/plans/{planId}/visits` | `PlanCommandUseCase.recordVisits` (처음 기록 · 다녀온 일정 고치기) |
+| POST | `/plans/{planId}/visits` | `PlanCommandUseCase.recordVisits` (처음 기록 · 다녀온 일정 고치기. 기록한 뒤의 장소 목록을 순서대로 받음) |
 
 - 저장: `V55__create_plans.sql`(`plans` · `plan_items`). 예약 · 일정 공유 테이블은 만들지 않았고, 그 JPA 엔티티(`PlanItemReservationJpaEntity` · `PlanShareJpaEntity`)는 쓰지 않습니다.
 - 장소 확인은 `PlaceLinkUseCase.resolveLinkable`(plan → place), 내 지도 방문 완료는 `SavedPlaceCommandUseCase.markVisited`(plan → savedplace, 같은 트랜잭션, 저장한 장소만).

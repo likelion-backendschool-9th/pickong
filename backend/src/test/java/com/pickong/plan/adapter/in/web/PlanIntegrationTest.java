@@ -149,7 +149,7 @@ class PlanIntegrationTest {
 
         detail(me, id).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PLAN_NOT_FOUND"));
         update(me, id, "{\"status\":\"UPCOMING\"}").andExpect(status().isNotFound());
-        visits(me, id, "{}").andExpect(status().isNotFound());
+        visits(me, id, visitsOf(visit(null, cafe, true))).andExpect(status().isNotFound());
         mvc.perform(delete("/api/v1/plans/" + id).servletPath("/api/v1").with(csrf()).with(authentication(member(me))))
                 .andExpect(status().isNotFound());
         detail(me, "not-a-uuid").andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PLAN_NOT_FOUND"));
@@ -202,15 +202,16 @@ class PlanIntegrationTest {
     }
 
     @Test
-    @DisplayName("방문 기록: 체크한 곳만 다녀옴, 추가한 곳은 끝에. 내 지도에 저장된 곳만 '방문 완료'가 되고 저장하지 않은 곳은 저장하지 않음")
+    @DisplayName("방문 기록: 체크한 곳만 다녀옴, 새로 추가한 곳은 다녀온 곳. 내 지도에 저장된 곳만 '방문 완료'가 되고 저장하지 않은 곳은 저장하지 않음")
     void recordVisits() throws Exception {
         long savedCafe = save(me, cafe);
         String body = create(me, planWith(item(null, cafe, null), item(null, museum, null)))
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(body, "$.id");
         String cafeItem = JsonPath.read(body, "$.items[0].id");
+        String museumItem = JsonPath.read(body, "$.items[1].id");
 
-        visits(me, id, "{\"visitedItemIds\":[\"%s\"],\"extraPlaceIds\":[\"%s\"]}".formatted(cafeItem, pid(bar)))
+        visits(me, id, visitsOf(visit(cafeItem, cafe, true), visit(museumItem, museum, false), visit(null, bar, true)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DONE"))
                 .andExpect(jsonPath("$.items[*].place.name", contains("카페", "미술관", "바")))
@@ -224,32 +225,35 @@ class PlanIntegrationTest {
     }
 
     @Test
-    @DisplayName("다녀온 일정 고치기: 안 간 곳 빼기 · 들른 곳 추가는 방문 기록으로, 순서 · 상태 변경은 409 PLAN_DONE")
+    @DisplayName("다녀온 일정 고치기: 실제로 다닌 순서로 옮기기 · 안 간 곳 빼기 · 들른 곳 추가는 방문 기록으로, PUT은 409 PLAN_DONE")
     void fixDonePlan() throws Exception {
         String body = create(me, planWith(item(null, cafe, null), item(null, museum, null)))
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(body, "$.id");
         String cafeItem = JsonPath.read(body, "$.items[0].id");
         String museumItem = JsonPath.read(body, "$.items[1].id");
-        visits(me, id, "{\"visitedItemIds\":[\"%s\"]}".formatted(cafeItem)).andExpect(status().isOk());
+        visits(me, id, visitsOf(visit(cafeItem, cafe, true), visit(museumItem, museum, false))).andExpect(status().isOk());
 
         update(me, id, "{\"items\":[]}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_DONE"));
         update(me, id, "{\"status\":\"PLANNING\"}").andExpect(status().isConflict());
 
         long savedBar = save(me, bar);
-        visits(me, id, "{\"visitedItemIds\":[\"%s\"],\"removedItemIds\":[\"%s\"],\"extraPlaceIds\":[\"%s\"]}"
-                .formatted(cafeItem, museumItem, pid(bar)))
+        visits(me, id, visitsOf(visit(null, bar, true), visit(cafeItem, cafe, true)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DONE"))
-                .andExpect(jsonPath("$.items[*].place.name", contains("카페", "바")))
-                .andExpect(jsonPath("$.items[*].visited", contains(true, true)));
+                .andExpect(jsonPath("$.items[*].place.name", contains("바", "카페")))
+                .andExpect(jsonPath("$.items[*].visited", contains(true, true)))
+                .andExpect(jsonPath("$.items[1].id").value(cafeItem));
         assertThat(jdbc.queryForObject("SELECT visit_status FROM saved_places WHERE id = ?", String.class, savedBar))
                 .isEqualTo("VISITED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM plan_items WHERE id = ?", Integer.class, Long.valueOf(museumItem))).isZero();
 
-        visits(me, id, "{\"removedItemIds\":[\"%s\"]}".formatted(museumItem)).andExpect(status().isBadRequest())
+        visits(me, id, visitsOf(visit(museumItem, museum, true))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("PLAN_ITEM_NOT_FOUND"));
-        visits(me, id, "{\"visitedItemIds\":[\"tmp-1\"]}").andExpect(status().isBadRequest())
+        visits(me, id, visitsOf(visit("tmp-1", museum, true))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("PLAN_ITEM_NOT_FOUND"));
+        visits(me, id, visitsOf()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("EMPTY_PLAN"));
     }
 
     @Test
@@ -260,9 +264,10 @@ class PlanIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(body, "$.id");
         String cafeItem = JsonPath.read(body, "$.items[0].id");
-        visits(me, id, "{\"visitedItemIds\":[\"%s\"]}".formatted(cafeItem)).andExpect(status().isOk());
+        String museumItem = JsonPath.read(body, "$.items[1].id");
+        visits(me, id, visitsOf(visit(cafeItem, cafe, true), visit(museumItem, museum, false))).andExpect(status().isOk());
 
-        visits(me, id, "{\"removedItemIds\":[\"%s\"]}".formatted(cafeItem)).andExpect(status().isOk());
+        visits(me, id, visitsOf(visit(museumItem, museum, false))).andExpect(status().isOk());
 
         assertThat(jdbc.queryForObject("SELECT visit_status FROM saved_places WHERE id = ?", String.class, savedCafe))
                 .isEqualTo("VISITED");
@@ -323,6 +328,15 @@ class PlanIntegrationTest {
     private String item(String id, long placeId, String fixedTime) {
         return "{\"id\":%s,\"placeId\":\"%s\",\"fixedTime\":%s,\"visited\":false}".formatted(
                 id == null ? "null" : "\"" + id + "\"", pid(placeId), fixedTime == null ? "null" : "\"" + fixedTime + "\"");
+    }
+
+    private String visitsOf(String... rows) {
+        return "{\"items\":[" + String.join(",", rows) + "]}";
+    }
+
+    private String visit(String itemId, long placeId, boolean visited) {
+        return "{\"id\":%s,\"placeId\":\"%s\",\"visited\":%s}".formatted(
+                itemId == null ? "null" : "\"" + itemId + "\"", pid(placeId), visited);
     }
 
     private String pid(long placeId) {
