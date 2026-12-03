@@ -6,24 +6,28 @@ import {
   applyOrder,
   fixedTimeOrderIssue,
   moveItem,
+  routePath,
   totalTravelEstimate,
+  useRouteLegs,
   useRouteSuggestion,
   type PlanItem,
   type RouteSuggestion,
 } from "@/entities/plan";
 import { errorMessage } from "@/shared/api/errors";
-import { boundsOf } from "@/shared/lib/geo";
+import { boundsOf, type LatLng } from "@/shared/lib/geo";
 import { MapView } from "@/shared/map";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { Notice, Skeleton } from "@/shared/ui/display";
 import { RouteDraftList } from "./RouteDraftList";
 
-const orderKey = (items: PlanItem[]) => items.map((i) => i.id).join(",");
+const ids = (items: PlanItem[]) => items.map((i) => i.id);
+const orderKey = (items: PlanItem[]) => ids(items).join(",");
 
 /**
  * 동선 추천 (#395): 1번 장소에서 출발해 이동이 가장 짧은 순서를 지도에 번호 핀과 경로선으로 보여 줍니다.
- * 목록을 끌어 옮기면 지도와 이동 시간이 바로 바뀌고(브라우저에서 계산, 서버를 다시 부르지 않음),
+ * 시간과 경로선은 순서마다 구간 API(#405)로 받습니다. 2km 이하는 카카오맵 도보 경로의 실제 걷는 시간 · 길, 더 멀면 직선 어림입니다.
+ * 목록을 끌어 옮기면 그 순서의 구간을 받기 전까지 브라우저의 직선 어림으로 바로 보여 주고, 받으면 바꿉니다.
  * ‘이 순서로 바꾸기’를 눌렀을 때만 일정에 저장합니다. 화면이 열 때만 붙이므로(PlanEditor) 열 때마다 새로 추천받습니다.
  */
 export function RouteSuggestionSheet({
@@ -87,6 +91,8 @@ export function RouteSuggestionSheet({
         <Notice tone="warning">장소가 바뀌었어요. 시트를 닫고 다시 추천받아 주세요.</Notice>
       ) : (
         <Draft
+          planId={planId}
+          items={items}
           draft={draft}
           suggested={suggested}
           suggestion={data}
@@ -99,12 +105,17 @@ export function RouteSuggestionSheet({
 }
 
 function Draft({
+  planId,
+  items,
   draft,
   suggested,
   suggestion,
   changed,
   onChange,
 }: {
+  planId: string;
+  /** 일정의 지금 순서 */
+  items: PlanItem[];
   draft: PlanItem[];
   suggested: PlanItem[];
   suggestion: RouteSuggestion;
@@ -114,8 +125,12 @@ function Draft({
 }) {
   /** 추천 순서에서 손으로 옮겼는지 */
   const edited = orderKey(draft) !== orderKey(suggested);
-  const current = suggestion.currentMinutes;
-  const minutes = edited ? totalTravelEstimate(draft) : suggestion.suggestedMinutes;
+  const currentLegs = useRouteLegs(planId, ids(items));
+  const draftLegs = useRouteLegs(planId, ids(draft));
+  const current = currentLegs.data?.totalMinutes ?? suggestion.currentMinutes;
+  // 이 순서의 구간을 받기 전에는 추천 값이나 직선 어림으로 먼저 보여 줍니다.
+  const minutes = draftLegs.data?.totalMinutes ?? (edited ? totalTravelEstimate(draft) : suggestion.suggestedMinutes);
+  const basis = sourceText(draftLegs.data?.legs.map((leg) => leg.estimated));
   const orderIssue = fixedTimeOrderIssue(draft);
 
   return (
@@ -125,7 +140,9 @@ function Draft({
           {changed ? (
             <>
               이동 약 {current}분 → <span className="text-primary-deep">{minutes}분</span>
-              <span className="ml-1 text-[12px] font-normal text-ink-sub">({diffText(current - minutes)})</span>
+              <span className="ml-1 text-[12px] font-normal text-ink-sub">
+                {draftLegs.isFetching && !draftLegs.data ? "(계산 중…)" : `(${diffText(current - minutes)})`}
+              </span>
             </>
           ) : (
             <>
@@ -145,7 +162,7 @@ function Draft({
         )}
       </div>
 
-      <RouteMap items={draft} />
+      <RouteMap items={draft} path={draftLegs.data ? routePath(draftLegs.data.legs) : null} />
 
       <div className="mt-2">
         <RouteDraftList items={draft} onMove={(from, to) => onChange(moveItem(draft, from, to))} />
@@ -159,19 +176,27 @@ function Draft({
         </p>
       )}
       <p className="mt-1.5 text-[11px] text-ink-faint">
-        {suggestion.estimated ? "직선거리로 어림한 이동 시간이에요. " : ""}끌어서 순서를 바꿔 볼 수 있어요.
+        {basis}끌어서 순서를 바꿔 볼 수 있어요.
       </p>
     </>
   );
+}
+
+/** 구간마다 어림값인지에 따라 시간의 근거를 알립니다. 구간을 받기 전이면 직선 어림 */
+function sourceText(estimatedLegs: boolean[] | undefined): string {
+  if (!estimatedLegs || estimatedLegs.every(Boolean)) return "직선거리로 어림한 이동 시간이에요. ";
+  if (estimatedLegs.some(Boolean)) return "카카오맵 도보 경로 기준이고, 2km 넘는 구간 등 일부는 직선거리로 어림했어요. ";
+  return "카카오맵 도보 경로 기준이에요. ";
 }
 
 const diffText = (saved: number) => (saved > 0 ? `${saved}분 줄어요` : saved < 0 ? `${-saved}분 늘어요` : "시간은 같아요");
 
 /**
  * 동선 지도: 순서대로 번호 핀과 경로선을 그리고, 모든 장소가 보이게 범위를 맞춥니다.
+ * 경로선은 받은 구간의 실제 걷는 길이고, 받기 전에는 장소를 이은 직선입니다.
  * 순서만 바뀌면 지도를 움직이지 않고 핀 번호와 선만 다시 그립니다.
  */
-function RouteMap({ items }: { items: PlanItem[] }) {
+function RouteMap({ items, path }: { items: PlanItem[]; path: LatLng[] | null }) {
   const points = items.map((i) => i.place.location);
   const bounds = boundsOf(points);
   if (!bounds) return null;
@@ -190,7 +215,7 @@ function RouteMap({ items }: { items: PlanItem[] }) {
         title: it.place.name,
         tone: it.fixedTime ? ("fixed" as const) : ("primary" as const),
       }))}
-      path={points}
+      path={path && path.length >= 2 ? path : points}
       // 장소가 1곳이면 넓이가 0인 범위라 최대로 확대되므로 그 곳으로만 옮깁니다.
       focus={{ key: placesKey, position: points[0], bounds: points.length > 1 ? bounds : undefined }}
       showZoom={false}

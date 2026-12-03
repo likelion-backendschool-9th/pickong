@@ -1,6 +1,6 @@
 import { db, findPlace, ME_ID, nextId, planDto } from "../db.ts";
 import type { PlanItemRow, PlanRow } from "../fixtures/types.ts";
-import { suggestRoute } from "../lib/routeSuggestion.ts";
+import { routeLegs, suggestRoute } from "../lib/routeSuggestion.ts";
 import { HttpError, type Route } from "../router.ts";
 
 /**
@@ -131,6 +131,29 @@ export const planRoutes: Route[] = [
           fixedTime: item.fixedTime,
         })),
       ),
+  },
+  {
+    /**
+     * 동선 구간 (#405): itemIds(쉼표로 구분) 순서대로 이어지는 구간. mock은 모두 직선 어림입니다.
+     * 일정의 항목을 빠짐없이 한 번씩 보내야 하고, 아니면 400 PLAN_ITEM_NOT_FOUND
+     */
+    method: "GET",
+    path: "/api/v1/plans/:id/route-legs",
+    delay: 200,
+    handler: ({ params, query }) => {
+      const items = planDto(planOr404(params.id)).items;
+      const ids = (query.get("itemIds") ?? "").split(",").filter(Boolean);
+      const byId = new Map(items.map((item) => [item.id, item]));
+      if (ids.length !== items.length || new Set(ids).size !== ids.length || ids.some((id) => !byId.has(id))) {
+        fail(400, "PLAN_ITEM_NOT_FOUND", "일정에 없는 장소예요. 새로고침한 뒤 다시 시도해 주세요.");
+      }
+      return routeLegs(
+        ids.map((id) => {
+          const item = byId.get(id)!;
+          return { id, lat: item.place.lat, lng: item.place.lng, fixedTime: item.fixedTime };
+        }),
+      );
+    },
   },
   {
     /** 제목 · 장소 목록 저장 · 계획 완료(status: UPCOMING) · 다시 수정(status: PLANNING). 보내지 않은 항목은 그대로 */
