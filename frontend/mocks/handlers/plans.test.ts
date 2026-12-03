@@ -74,19 +74,24 @@ describe("일정 mock", () => {
     expect((await call("PUT", `/api/v1/plans/${empty.id}`, { status: "UPCOMING" })).json.code).toBe("EMPTY_PLAN");
   });
 
+  type Row = { id: string; place: { id: string }; visited: boolean };
+  const visits = (planId: string, items: { id: string | null; placeId: string; visited: boolean }[]) =>
+    call("POST", `/api/v1/plans/${planId}/visits`, { items });
+
   it("방문 기록: 체크 안 한 곳은 남고, 저장한 곳만 방문 완료. 저장하지 않은 추가 장소는 저장하지 않음", async () => {
     const mine = savedPlace();
     const [other, extra] = unsavedPlaces();
     const plan = (await create([{ placeId: mine }, { placeId: other }])).json;
+    const [first, second] = plan.items as Row[];
 
-    const res = await call("POST", `/api/v1/plans/${plan.id}/visits`, {
-      visitedItemIds: [plan.items[0].id],
-      removedItemIds: [],
-      extraPlaceIds: [extra],
-    });
+    const res = await visits(plan.id, [
+      { id: first.id, placeId: mine, visited: true },
+      { id: second.id, placeId: other, visited: false },
+      { id: null, placeId: extra, visited: true },
+    ]);
 
     expect(res.json.status).toBe("DONE");
-    expect(res.json.items.map((i: { place: { id: string }; visited: boolean }) => [i.place.id, i.visited])).toEqual([
+    expect(res.json.items.map((i: Row) => [i.place.id, i.visited])).toEqual([
       [mine, true],
       [other, false],
       [extra, true],
@@ -95,25 +100,29 @@ describe("일정 mock", () => {
     expect(savedRow(extra)).toBeUndefined();
   });
 
-  it("다녀온 일정 고치기: 방문 기록으로 빼기 · 추가, PUT은 409 PLAN_DONE, 모르는 항목은 PLAN_ITEM_NOT_FOUND", async () => {
+  it("다녀온 일정 고치기: 보낸 순서대로 옮기고, 목록에 없는 곳은 빼고, PUT은 409 PLAN_DONE", async () => {
     const [a, b, c] = unsavedPlaces();
     const plan = (await create([{ placeId: a }, { placeId: b }])).json;
-    const [first, second] = plan.items.map((i: { id: string }) => i.id);
-    await call("POST", `/api/v1/plans/${plan.id}/visits`, { visitedItemIds: [first], removedItemIds: [], extraPlaceIds: [] });
+    const [first, second] = plan.items as Row[];
+    await visits(plan.id, [
+      { id: first.id, placeId: a, visited: true },
+      { id: second.id, placeId: b, visited: false },
+    ]);
 
     expect((await call("PUT", `/api/v1/plans/${plan.id}`, { items: [] })).status).toBe(409);
     expect((await call("PUT", `/api/v1/plans/${plan.id}`, { status: "PLANNING" })).json.code).toBe("PLAN_DONE");
 
-    const fixed = await call("POST", `/api/v1/plans/${plan.id}/visits`, {
-      visitedItemIds: [first],
-      removedItemIds: [second],
-      extraPlaceIds: [c],
-    });
-    expect(fixed.json.items.map((i: { place: { id: string } }) => i.place.id)).toEqual([a, c]);
+    const fixed = await visits(plan.id, [
+      { id: null, placeId: c, visited: true },
+      { id: first.id, placeId: a, visited: true },
+    ]);
+    expect(fixed.json.items.map((i: Row) => i.place.id)).toEqual([c, a]);
+    expect(fixed.json.items[1].id).toBe(first.id);
 
-    const unknown = await call("POST", `/api/v1/plans/${plan.id}/visits`, { visitedItemIds: [], removedItemIds: [second] });
-    expect([unknown.status, unknown.json.code]).toEqual([400, "PLAN_ITEM_NOT_FOUND"]);
-    const empty = await call("POST", `/api/v1/plans/${plan.id}/visits`, { removedItemIds: fixed.json.items.map((i: { id: string }) => i.id) });
-    expect(empty.json.code).toBe("EMPTY_PLAN");
+    const gone = await visits(plan.id, [{ id: second.id, placeId: b, visited: true }]);
+    expect([gone.status, gone.json.code]).toEqual([400, "PLAN_ITEM_NOT_FOUND"]);
+    const mismatch = await visits(plan.id, [{ id: first.id, placeId: c, visited: true }]);
+    expect(mismatch.json.code).toBe("PLAN_ITEM_NOT_FOUND");
+    expect((await visits(plan.id, [])).json.code).toBe("EMPTY_PLAN");
   });
 });

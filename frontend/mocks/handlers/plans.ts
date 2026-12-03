@@ -82,8 +82,6 @@ function markVisited(placeId: string) {
   if (saved) saved.visitStatus = "VISITED";
 }
 
-const stringList = (raw: unknown): string[] => (Array.isArray(raw) ? raw.map(String) : []);
-
 export const planRoutes: Route[] = [
   {
     method: "GET",
@@ -156,41 +154,38 @@ export const planRoutes: Route[] = [
   {
     /**
      * 방문 기록. 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다.
-     * visitedItemIds에 없는 항목은 ‘안 간 곳’으로 남고, removedItemIds는 일정에서 뺍니다.
-     * 추가한 곳(extraPlaceIds)은 끝에 붙고 다녀온 곳이며, 이미 일정에 있으면 그 항목을 다녀온 곳으로 표시합니다.
+     * 기록한 뒤의 장소 목록(items: [{ id, placeId, visited }])을 순서대로 받습니다.
+     * id가 있는 줄은 그 항목을 남기고 다녀왔는지를 바꾸며(false면 ‘안 간 곳’), 목록에 없는 기존 항목은 빠집니다.
+     * id가 없는 줄은 일정에 없었지만 들른 곳이고 다녀온 곳으로 넣습니다.
      * 처음 다녀온 곳이 된 장소는 내 지도에 저장돼 있으면 ‘방문 완료’가 됩니다.
      */
     method: "POST",
     path: "/api/v1/plans/:id/visits",
     handler: ({ params, body }) => {
       const plan = planOr404(params.id);
-      const visited = new Set(stringList(body?.visitedItemIds));
-      const removed = new Set(stringList(body?.removedItemIds));
-      const extras = [...new Set(stringList(body?.extraPlaceIds))].map(placeOr404);
-      const known = new Set(plan.items.map((i) => i.id));
-      if ([...visited, ...removed].some((id) => !known.has(id))) {
-        fail(400, "PLAN_ITEM_NOT_FOUND", "일정에 없는 장소예요. 새로고침한 뒤 다시 시도해 주세요.");
-      }
+      const rows = (Array.isArray(body?.items) ? body.items : []) as { id?: unknown; placeId?: unknown; visited?: unknown }[];
+      if (rows.length === 0) fail(400, "EMPTY_PLAN", "일정에 장소를 1곳 이상 넣어 주세요.");
+      if (rows.length > MAX_ITEMS) fail(400, "TOO_MANY_PLAN_ITEMS", "일정에는 장소를 30곳까지 넣을 수 있어요.");
+      const placeIds = rows.map((r) => placeOr404(r?.placeId));
+      if (new Set(placeIds).size !== placeIds.length) fail(400, "DUPLICATE_PLAN_PLACE", "같은 장소는 일정에 한 번만 넣을 수 있어요.");
 
-      const next = plan.items.filter((i) => !removed.has(i.id)).map((i) => ({ ...i }));
+      const usedIds = new Set<string>();
       const newly: string[] = [];
-      for (const item of next) {
-        const now = visited.has(item.id);
-        if (now && !item.visited) newly.push(item.placeId);
-        item.visited = now;
-      }
-      for (const placeId of extras) {
-        const existing = next.find((i) => i.placeId === placeId);
-        if (!existing) {
-          next.push({ id: nextId("pi"), placeId, fixedTime: null, visited: true });
+      const next = rows.map((row, i) => {
+        const placeId = placeIds[i];
+        if (row?.id == null || row.id === "") {
           newly.push(placeId);
-        } else if (!existing.visited) {
-          existing.visited = true;
-          newly.push(placeId);
+          return { id: nextId("pi"), placeId, fixedTime: null, visited: true };
         }
-      }
-      if (next.length === 0) fail(400, "EMPTY_PLAN", "일정에 장소를 1곳 이상 넣어 주세요.");
-      if (next.length > MAX_ITEMS) fail(400, "TOO_MANY_PLAN_ITEMS", "일정에는 장소를 30곳까지 넣을 수 있어요.");
+        const before = plan.items.find((it) => it.id === String(row.id));
+        if (!before || before.placeId !== placeId || usedIds.has(before.id)) {
+          fail(400, "PLAN_ITEM_NOT_FOUND", "일정에 없는 장소예요. 새로고침한 뒤 다시 시도해 주세요.");
+        }
+        usedIds.add(before!.id);
+        const visited = row.visited === true;
+        if (visited && !before!.visited) newly.push(placeId);
+        return { ...before!, visited };
+      });
 
       plan.items = next;
       plan.status = "DONE";
