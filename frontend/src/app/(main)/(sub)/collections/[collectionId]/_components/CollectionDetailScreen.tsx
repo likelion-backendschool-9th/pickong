@@ -4,7 +4,7 @@ import { Pencil, Plus, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useCollection } from "@/entities/collection";
+import { useCollection, useReorderCollectionPlaces } from "@/entities/collection";
 import { PlaceListItem } from "@/entities/place";
 import { PurchaseSheet } from "@/features/purchase-collection";
 import { SavePlaceButton } from "@/features/save-place";
@@ -14,11 +14,13 @@ import { visibilityLabel } from "@/shared/config/visibility";
 import { formatWon } from "@/shared/lib/money";
 import { MapView } from "@/shared/map";
 import { Button, ButtonLink } from "@/shared/ui/Button";
-import { Badge, EmptyState, ErrorState, Photo, Skeleton } from "@/shared/ui/display";
+import { Badge, EmptyState, ErrorState, Notice, Photo, Skeleton } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { ClosedLock } from "@/shared/ui/VisibilityIcon";
 import { useToast } from "@/shared/ui/Toast";
+import { applyOrder, isSameOrder, moveId } from "../_lib/placeOrder";
 import { AddPlacesSheet } from "./AddPlacesSheet";
+import { SortablePlaceList } from "./SortablePlaceList";
 
 /**
  * 컬렉션 상세 (공유 링크). 다른 사람의 공개 컬렉션에서도 장소를 내 지도에 저장할 수 있습니다.
@@ -29,11 +31,44 @@ export function CollectionDetailScreen({ id }: { id: string }) {
   const [mapOpen, setMapOpen] = useState(false);
   const [buying, setBuying] = useState(false);
   const [adding, setAdding] = useState(false);
+  /** 소유자가 끌어서 바꾼 장소 순서(장소 id). null이면 서버 순서. '위치 변경 완료'로 저장하기 전까지는 화면에만 있음 */
+  const [order, setOrder] = useState<string[] | null>(null);
+  const reorder = useReorderCollectionPlaces(id);
   const toast = useToast();
   const router = useRouter();
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
+
+  const places = c.isMine ? applyOrder(c.places, order) : c.places;
+  const orderChanged = c.isMine && !isSameOrder(c.places, order);
+  const move = (activeId: string, overId: string) => setOrder(moveId(places.map((p) => p.id), activeId, overId));
+  const revertOrder = () => {
+    setOrder(null);
+    reorder.reset();
+  };
+  const saveOrder = () =>
+    reorder.mutate(
+      places.map((p) => p.id),
+      {
+        onSuccess: () => {
+          // 다시 불러온 서버 순서가 곧 저장한 순서
+          setOrder(null);
+          toast({ message: "장소 순서를 바꿨어요" });
+        },
+      },
+    );
+
+  const renderPlace = (p: (typeof places)[number]) => (
+    <PlaceListItem
+      place={p}
+      onClick={() => router.push(routes.place(p.id))}
+      meta={p.savedByMe ? "내 지도에 저장됨" : undefined}
+      trailing={
+        <SavePlaceButton place={p} source={{ type: "COLLECTION", refId: c.id, label: `${c.owner.username}님의 ‘${c.title}’에서 발견` }} />
+      }
+    />
+  );
 
   const share = async () => {
     const url = window.location.href;
@@ -92,7 +127,7 @@ export function CollectionDetailScreen({ id }: { id: string }) {
         {mapOpen && (
           <MapView
             className="-mx-5 mt-3 h-64"
-            markers={c.places.map((p, i) => ({ id: p.id, position: p.location, label: String(i + 1), title: p.name }))}
+            markers={places.map((p, i) => ({ id: p.id, position: p.location, label: String(i + 1), title: p.name }))}
           />
         )}
 
@@ -102,20 +137,21 @@ export function CollectionDetailScreen({ id }: { id: string }) {
             description={c.isMine ? "장소 추가를 눌러 내 지도에 저장한 장소를 담아 보세요." : undefined}
           />
         ) : (
-          <ul className="mt-3 divide-y divide-line">
-            {c.places.map((p) => (
-              <li key={p.id}>
-                <PlaceListItem
-                  place={p}
-                  onClick={() => router.push(routes.place(p.id))}
-                  meta={p.savedByMe ? "내 지도에 저장됨" : undefined}
-                  trailing={
-                    <SavePlaceButton place={p} source={{ type: "COLLECTION", refId: c.id, label: `${c.owner.username}님의 ‘${c.title}’에서 발견` }} />
-                  }
-                />
-              </li>
-            ))}
-          </ul>
+          <>
+            {c.isMine && places.length > 1 && (
+              <p className="mt-3 text-[12px] text-ink-faint">오른쪽 손잡이를 끌어 장소 순서를 바꿀 수 있어요.</p>
+            )}
+            {c.isMine ? (
+              <SortablePlaceList places={places} onMove={move} renderItem={renderPlace} />
+            ) : (
+              <ul className="mt-3 divide-y divide-line">
+                {places.map((p) => (
+                  <li key={p.id}>{renderPlace(p)}</li>
+                ))}
+              </ul>
+            )}
+            {reorder.isError && <Notice tone="danger" className="mt-3">{errorMessage(reorder.error)}</Notice>}
+          </>
         )}
 
         {c.isLocked && c.lockedPlaceCount > 0 && (
@@ -130,8 +166,17 @@ export function CollectionDetailScreen({ id }: { id: string }) {
           </div>
         )}
       </div>
-      <BottomCta className={c.isLocked ? "grid grid-cols-[auto_1fr] gap-2" : undefined}>
-        {c.isLocked ? (
+      <BottomCta className={orderChanged || c.isLocked ? "grid grid-cols-[auto_1fr] gap-2" : undefined}>
+        {orderChanged ? (
+          <>
+            <Button variant="outline" onClick={revertOrder} disabled={reorder.isPending}>
+              되돌리기
+            </Button>
+            <Button block onClick={saveOrder} loading={reorder.isPending}>
+              위치 변경 완료
+            </Button>
+          </>
+        ) : c.isLocked ? (
           <>
             <Button variant="secondary" onClick={share} icon={<Share2 size={17} />} aria-label="컬렉션 공유하기" />
             <Button block onClick={() => setBuying(true)} icon={<ClosedLock size={17} strokeWidth={2.25} />}>
