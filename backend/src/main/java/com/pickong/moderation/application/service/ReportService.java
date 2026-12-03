@@ -5,6 +5,7 @@ import com.pickong.common.error.CommonErrorCode;
 import com.pickong.feed.application.dto.FeedEvidence;
 import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
+import com.pickong.moderation.application.dto.ReportEvidencePhoto;
 import com.pickong.moderation.application.ReportSnapshots;
 import com.pickong.moderation.application.dto.ReportCommand;
 import com.pickong.moderation.application.dto.ReportReceipt;
@@ -88,7 +89,10 @@ public class ReportService implements ReportUseCase {
                 OffsetDateTime.now(clock)));
         // 5. 게시물 사진은 스냅샷에 복사할 수 없어 사진 id를 증거로 기록 (#362). 작성자가 지워도 처리 전까지 보존됨
         if (evidence != null) {
-            reports.saveEvidenceMedia(saved.getId(), evidence.mediaFileIds());
+            reports.saveEvidenceMedia(saved.getId(), evidence.items().stream()
+                    .filter(item -> item.mediaFileId() != null)
+                    .map(item -> new ReportEvidencePhoto(item.mediaFileId(), item.order()))
+                    .toList());
         }
         return ReportReceipt.from(saved);
     }

@@ -14,6 +14,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import com.pickong.moderation.application.dto.ReportEvidencePhoto;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -72,14 +73,14 @@ public class ReportPersistenceAdapter implements ReportPersistencePort {
     }
 
     @Override
-    public void saveEvidenceMedia(long reportId, List<Long> mediaFileIds) {
-        if (mediaFileIds.isEmpty()) {
+    public void saveEvidenceMedia(long reportId, List<ReportEvidencePhoto> photos) {
+        if (photos.isEmpty()) {
             return;
         }
-        // sort_order는 스냅샷 글의 사진 순서 (1부터)
+        // sort_order는 스냅샷 글의 [사진 n] 번호 (사진과 텍스트를 합친 항목 순서, 1부터)
         jdbc.batchUpdate("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, ?)",
-                java.util.stream.IntStream.range(0, mediaFileIds.size())
-                        .mapToObj(i -> new Object[] {reportId, mediaFileIds.get(i), i + 1})
+                photos.stream()
+                        .map(photo -> new Object[] {reportId, photo.mediaFileId(), photo.order()})
                         .toList());
     }
 

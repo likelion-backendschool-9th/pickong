@@ -9,6 +9,9 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.feed.application.dto.FeedEvidence;
 import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
 import com.pickong.moderation.application.dto.ReportDismissal;
+import com.pickong.moderation.application.dto.ReportEvidenceImage;
+import com.pickong.moderation.application.dto.ReportEvidenceKey;
+import com.pickong.moderation.application.dto.ReportEvidencePhoto;
 import com.pickong.moderation.application.port.in.SanctionUseCase;
 import com.pickong.feed.application.port.in.FeedModerationUseCase;
 import com.pickong.admin.application.port.in.AdminActionLogUseCase;
@@ -113,13 +116,15 @@ class ReportAdminServiceTest {
                         10L, new ReportTargetPreview("글만", null, null, 8L, null, null, null, ReportTargetVisibility.LIVE)),
                 request -> Map.of(),
                 sanctions, contents, logs,
-                reportIds -> Map.of(11L, List.of("feeds/b.webp", "feeds/a.webp")), new FakeDownload(), feedEvidence,
+                reportIds -> Map.of(11L, List.of(
+                        new ReportEvidenceKey("feeds/b.webp", 1), new ReportEvidenceKey("feeds/a.webp", 3))), new FakeDownload(), feedEvidence,
                 Clock.fixed(Instant.parse("2026-11-24T05:00:00Z"), ZoneOffset.UTC));
 
         List<ReportView> views = withEvidence.list("PENDING");
 
         assertThat(views).extracting(view -> view.report().getId(), ReportView::evidenceImages).containsExactly(
-                Tuple.tuple(11L, List.of("signed:feeds/b.webp", "signed:feeds/a.webp")),
+                Tuple.tuple(11L, List.of(
+                        new ReportEvidenceImage("signed:feeds/b.webp", 1), new ReportEvidenceImage("signed:feeds/a.webp", 3))),
                 Tuple.tuple(10L, List.of()));
     }
 
@@ -257,7 +262,7 @@ class ReportAdminServiceTest {
         }
 
         @Override
-        public void saveEvidenceMedia(long reportId, List<Long> mediaFileIds) {
+        public void saveEvidenceMedia(long reportId, List<ReportEvidencePhoto> photos) {
             throw new UnsupportedOperationException();
         }
     }

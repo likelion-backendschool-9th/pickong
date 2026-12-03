@@ -23,6 +23,8 @@ import com.pickong.moderation.domain.model.Report;
 import com.pickong.moderation.domain.vo.ReportAction;
 import com.pickong.moderation.domain.vo.ReportStatus;
 import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
+import com.pickong.moderation.application.dto.ReportEvidenceImage;
+import com.pickong.moderation.application.dto.ReportEvidenceKey;
 import com.pickong.moderation.domain.vo.ReportTargetType;
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -144,7 +146,7 @@ public class ReportAdminService implements ReportAdminUseCase {
         }
         Map<Long, ReportTargetPreview> targets = previews.find(rows, feedTexts(rows));
         Map<Long, ReportPartyView> people = parties.findByUserIds(userIds(rows, targets));
-        Map<Long, List<String>> images = evidenceImages(rows);
+        Map<Long, List<ReportEvidenceImage>> images = evidenceImages(rows);
         return rows.stream().map(row -> {
             ReportTargetPreview target = row.getId() == null ? null : targets.get(row.getId());
             if (target == null) {
@@ -160,16 +162,19 @@ public class ReportAdminService implements ReportAdminUseCase {
      * 신고 증거 사진의 서명 주소 (#362). 1. 신고별 storage key를 한 번에 읽음 → 2. 모두 모아 한 번에 서명 → 3. 신고별로 순서대로 나눔
      * 볼 권한은 관리자 화면(관리자 인증)이 이미 확인함. 처리가 끝나 정리된 사진은 빠짐
      */
-    private Map<Long, List<String>> evidenceImages(List<Report> rows) {
+    private Map<Long, List<ReportEvidenceImage>> evidenceImages(List<Report> rows) {
         List<Long> ids = rows.stream().map(Report::getId).filter(java.util.Objects::nonNull).toList();
-        Map<Long, List<String>> keys = evidenceMedia.findStorageKeys(ids);
+        Map<Long, List<ReportEvidenceKey>> keys = evidenceMedia.findStorageKeys(ids);
         if (keys.isEmpty()) {
             return Map.of();
         }
-        Map<String, String> urls = mediaDownload.feedPhotoUrls(keys.values().stream().flatMap(List::stream).toList());
-        Map<Long, List<String>> images = new java.util.HashMap<>();
-        keys.forEach((reportId, storageKeys) -> images.put(reportId,
-                storageKeys.stream().map(urls::get).filter(java.util.Objects::nonNull).toList()));
+        Map<String, String> urls = mediaDownload.feedPhotoUrls(
+                keys.values().stream().flatMap(List::stream).map(ReportEvidenceKey::storageKey).toList());
+        Map<Long, List<ReportEvidenceImage>> images = new java.util.HashMap<>();
+        keys.forEach((reportId, stored) -> images.put(reportId, stored.stream()
+                .filter(key -> urls.get(key.storageKey()) != null)
+                .map(key -> new ReportEvidenceImage(urls.get(key.storageKey()), key.order()))
+                .toList()));
         return images;
     }
 

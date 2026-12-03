@@ -11,6 +11,7 @@ import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
 import com.pickong.moderation.application.dto.ReportCommand;
 import com.pickong.moderation.application.dto.ReportDismissal;
+import com.pickong.moderation.application.dto.ReportEvidencePhoto;
 import com.pickong.moderation.application.dto.ReportReceipt;
 import com.pickong.moderation.application.dto.ReportTargetLookup;
 import com.pickong.moderation.application.port.out.ReportPersistencePort;
@@ -69,7 +70,7 @@ class ReportServiceTest {
     }
 
     @Test
-    @DisplayName("게시물 신고는 그 순간 붙어 있던 사진을 스냅샷 순서대로 증거로 기록하고, 댓글 신고는 기록하지 않는다 (#362)")
+    @DisplayName("게시물 신고는 그 순간 붙어 있던 사진을 스냅샷 글의 [사진 n] 번호와 함께 증거로 기록하고, 댓글 신고는 기록하지 않는다 (#362)")
     void recordsEvidencePhotos() {
         feedEvidence.found = new FeedEvidence("본문", List.of(
                 new FeedEvidence.Item(FeedEvidence.Kind.PHOTO, 1, null, 102L),
@@ -80,7 +81,8 @@ class ReportServiceTest {
         targets.found = new ReportTargetLookup(ReportTargetType.COMMENT, 8L, 4L, "댓글", 41L);
         ReportReceipt comment = service.report(new ReportCommand(2L, ReportTargetType.COMMENT, 8L, "ABUSE", null));
 
-        assertThat(reports.evidence.get(feed.id())).containsExactly(102L, 101L);
+        assertThat(reports.evidence.get(feed.id())).containsExactly(
+                new ReportEvidencePhoto(102L, 1), new ReportEvidencePhoto(101L, 3));
         assertThat(reports.evidence).doesNotContainKey(comment.id());
     }
 
@@ -327,12 +329,12 @@ class ReportServiceTest {
 
     private static final class FakeReports implements ReportPersistencePort {
         private final List<Report> saved = new ArrayList<>();
-        /** 신고 id → 기록한 증거 사진 id (#362) */
-        private final java.util.Map<Long, List<Long>> evidence = new java.util.HashMap<>();
+        /** 신고 id → 기록한 증거 사진 (#362) */
+        private final java.util.Map<Long, List<ReportEvidencePhoto>> evidence = new java.util.HashMap<>();
 
         @Override
-        public void saveEvidenceMedia(long reportId, List<Long> mediaFileIds) {
-            evidence.put(reportId, List.copyOf(mediaFileIds));
+        public void saveEvidenceMedia(long reportId, List<ReportEvidencePhoto> photos) {
+            evidence.put(reportId, List.copyOf(photos));
         }
 
         @Override
