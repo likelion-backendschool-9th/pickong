@@ -117,7 +117,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `plan` | 일정 · 일정 장소 · 예약, 방문 처리, **방문 순서 최적화 · 일정 충돌 검증**, 날씨 | `plans`, `plan_items`, `plan_item_reservations` | 외부 길찾기 호출 (`route`) |
 | `placeimport` | 링크 수집 → 본문 분석 → LLM 추출 → 장소 검증 작업, 진행 상태, 비용 기록 | `import_jobs`, `import_extraction_runs` | 장소 저장 (`savedplace` 일괄 저장 API) |
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
-| `notification` | 앱 안 알림 생성 · 조회 · 읽음 | `notifications` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
+| `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
 | `creator` | 신청·심사·자격은 구현. 박탈 API·등급 운영·정산 계좌는 미구현 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
 | `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
@@ -157,7 +157,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 ### 2.4 보류 기능의 테이블
 
-`tags`, `feed_tags`, `place_tags`, `user_tag_stats`, `user_devices`는 **지금 어떤 모듈도 소유하지 않습니다.** Flyway 초기 스크립트에 넣을지는 8.7에서 정합니다. 보류를 풀 때의 위치는 부록 A에 있습니다.
+`tags`, `feed_tags`, `place_tags`, `user_tag_stats`는 **지금 어떤 모듈도 소유하지 않습니다.** (`user_devices`는 #383에서 보류를 풀어 notification이 소유합니다, V57) Flyway 초기 스크립트에 넣을지는 8.7에서 정합니다. 보류를 풀 때의 위치는 부록 A에 있습니다.
 
 ---
 
@@ -293,9 +293,9 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **저장:** `user_settings`(V37, 회원마다 한 줄, PK = FK `users(id)` ON DELETE CASCADE). 2단계 테이블이라 domain 모델 없이 `NotificationSettings` dto로 주고받습니다. 저장한 적이 없으면 GET은 기본값(모두 켬)을 주고 행을 만들지 않습니다. PUT은 `INSERT … ON CONFLICT (user_id) DO UPDATE` 한 문장이라 처음 저장하는 요청이 동시에 와도 PK 오류 없이 행은 하나입니다.
 > - **검증:** PUT은 설정 전체를 받습니다. 켜고 끄는 값은 JSON true · false만(빠짐 · 숫자 · 문자열이면 400 `INVALID_INPUT`, 약관 PATCH와 같은 방식).
 > - **지도 표시 범위 (#300):** 같은 `user_settings` 행의 `map_scope`(V50, `VARCHAR(20) NOT NULL DEFAULT 'MINE_AND_FEED'`, CHECK 세 값). 알림 설정과 같이 저장한 적이 없으면 GET은 기본값을 주고 행을 만들지 않으며, PATCH는 `map_scope` · `updated_at`만 바꾸는 `INSERT … ON CONFLICT` 한 문장이라 알림 설정을 덮어쓰지 않습니다. 서버는 값만 저장하고, 어떤 층을 그릴지는 프론트가 정합니다(내 장소 `/saved-places`, 게시물 장소 `/feeds/places/in-bounds`, SYSTEM 장소 `/places?system=true`). 요청은 `JsonNode`로 받아 문자열이 정확히 세 값 중 하나인지 봅니다(enum으로 받으면 숫자 · 대소문자 처리가 Jackson 설정에 따라 달라짐).
-> - **방해 금지 시간은 두지 않았습니다.** 껍데기 화면에만 있던 항목이고 요구사항에 없으며, 푸시 발송이 보류라 저장해도 쓰는 곳이 없습니다. 푸시 발송을 만들 때 필요하면 그때 정합니다.
+> - **방해 금지 시간은 두지 않았습니다.** 껍데기 화면에만 있던 항목이고 요구사항에 없습니다. 푸시 발송(#383)에서도 넣지 않았습니다.
 > - **마케팅 수신은 terms가 기준입니다.** 화면의 '이벤트 · 혜택'은 마케팅 정보 수신 동의 그 자체라, 동의 · 철회 일시를 남기는 `user_terms_agreements`가 하나뿐인 기준입니다. 알림 설정에 따로 두면 두 값을 맞추는 작업이 필요하고, 설정 API가 terms를 부르면 user → terms 의존이 생깁니다(user는 다른 모듈에 의존하지 않음). 그래서 화면이 약관 API(`PATCH /me/agreements`)를 직접 부릅니다. 나중에 마케팅 푸시를 보내는 쪽이 terms의 동의 상태를 확인합니다.
-> - 푸시 발송(디바이스 등록)은 보류라 지금은 값만 저장합니다. 알림 · 푸시 기능을 만들 때 이 설정을 `UserSettingsUseCase`로 읽습니다.
+> - 푸시 발송(#383)이 이 설정을 `UserSettingsUseCase.getNotificationSettings`로 읽어 보낼지 정합니다(notification 'notification' 절의 푸시 구현).
 
 ### social
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -817,16 +817,29 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/notifications/unread-count` | `NotificationUseCase.unreadCount` |
 | PATCH | `/notifications/{notificationId}/read` | `NotificationUseCase.markRead` (204, 남의 알림 404) |
 | POST | `/notifications/read-all` | `NotificationUseCase.markAllRead` (204) |
+| GET | `/me/devices` | `DeviceUseCase.list` (마지막 사용 최근 순) |
+| POST | `/me/devices` | `DeviceUseCase.register` (토큰 기준 한 행, 200) |
+| PATCH | `/me/devices/{deviceId}` | `DeviceUseCase.updatePushEnabled` (남의 기기 404) |
+| DELETE | `/me/devices/{deviceId}` | `DeviceUseCase.remove` (204, 남의 기기 404) |
 
 > **앱 안 알림 구현 (#319, API 계약은 common 5.16):**
 > - **저장:** `notifications`(V47). 받는 사람 · 종류 · 한 사람 · 대상(`target_type` FEED | COMMENT, `target_id`, FK 없음) · 읽음만 두고 **문구 · 링크는 저장하지 않습니다**(8.2 #12). 조회할 때 대상을 읽어 `postId` · `commentId` · `commentText`를 싣고 문구는 프론트가 만듭니다. 팔로우 · 좋아요는 부분 UNIQUE(`ux_notifications_once`, 팔로우는 대상이 NULL이라 `NULLS NOT DISTINCT`) + `INSERT … ON CONFLICT DO NOTHING` 한 문장이라, 취소 후 다시 하거나 동시에 와도 하나만 남습니다.
 > - **만들기:** feed · social이 저장 직후 이벤트를 발행하고(6.4), notification의 `SocialNotificationListener` · `FeedNotificationListener`가 커밋 후(`AFTER_COMMIT`) 받아 `AfterCommitNotifier`로 **새 트랜잭션(REQUIRES_NEW)**에서 저장합니다. 실패하면 로그만 남겨 원래 요청(팔로우 · 좋아요 · 댓글)은 성공으로 끝납니다. 누구에게 무엇을 알릴지(답글이면 원래 댓글 작성자에게 `COMMENT_REPLY` + 게시물 작성자에게 `COMMENT`, 같은 사람이면 하나만)는 리스너가, 나에게 한 일 거르기는 `NotificationService.notify`가 합니다. 서버가 커밋 직후 중단되면 그 알림은 빠질 수 있습니다(알림은 유실을 허용, 6.4).
 > - **보이는 알림:** 목록 · 안 읽은 수가 같은 SQL 조건(`NotificationQueryAdapter.FROM_VISIBLE`)을 씁니다. 한 사람 ACTIVE, 받는 사람과 차단 사이가 아님, 대상 댓글 · 게시물이 지워지거나 숨겨지지 않음, 받는 사람이 게시물을 볼 수 있음(게시물 공개 규칙과 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**). 저장할 때가 아니라 볼 때 판단해서, 차단을 풀거나 팔로우하면 다시 보입니다.
 > - **실시간:** 저장한 트랜잭션이 커밋되면 `StompNotificationPushAdapter`가 `UserPushRelay`로 `/user/queue/notifications`에 `NOTIFICATION_CREATED`만 보냅니다. 보일지는 조회 때 정해져서 내용은 싣지 않습니다.
-> - **수신 설정:** `user_settings`(#100)는 푸시용 값이라 앱 안 알림 저장에는 쓰지 않습니다. 푸시 발송을 만들 때 `UserSettingsUseCase`로 읽습니다.
+> - **수신 설정:** `user_settings`(#100)는 푸시용 값이라 앱 안 알림 저장에는 쓰지 않습니다. 푸시 발송(아래)이 `UserSettingsUseCase`로 읽습니다.
 > - **탈퇴:** `NotificationWithdrawalListener`가 `UserWithdrawnEvent`(동기 · 같은 트랜잭션)를 받아 그 회원이 받은 알림 · 한 일의 알림을 지웁니다.
-> - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 일정 · 구매 · 크리에이터 알림, 오래된 알림 정리, 푸시 발송은 남았습니다.
+> - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 일정 · 구매 · 크리에이터 알림, 오래된 알림 정리는 남았습니다.
 > - **테스트:** `NotificationServiceTest`, HTTP(`NotificationIntegrationTest`: 모양 · 커서 · 보이는 조건 · 읽음 · 중복), 이벤트 흐름(`NotificationEventIntegrationTest`: 실제 커밋 후 생성 · 탈퇴 정리).
+
+> **푸시 구현 (#383, API 계약은 common 5.20):**
+> - **발송:** FCM HTTP v1(`firebase-admin`, Firestore · Cloud Storage 클라이언트는 빼서 의존성을 줄임). `PushSenderPort`의 구현은 `adapter/out/external/fcm/`의 `FcmPushSender`이고, `FcmConfig`가 `pickong.push.fcm.credentials`(`FIREBASE_CREDENTIALS`, 서비스 계정 키 JSON 원문 또는 base64)가 있으면 FCM, 없으면 로그만 남기는 `LoggingPushSender`를 고릅니다(로컬 · 테스트). 값이 있는데 읽을 수 없으면 앱이 시작하지 않습니다. 모든 플랫폼에 같은 `notification { title, body }` + `data { type, link }`를 보내고, 웹만 같은 대화방 겹치기(tag)와 누르면 열 주소(`fcm_options.link`, https일 때만)를 더합니다. 앱이 생기면 apns · android 설정만 더합니다.
+> - **기기:** `user_devices`(V57, 토큰 UNIQUE, 플랫폼 CHECK). 등록은 `INSERT … ON CONFLICT (device_token) DO UPDATE` 한 문장이라 같은 토큰이 동시에 와도 한 행이고, 다른 회원의 토큰이면 그 행을 옮깁니다(SET 안의 `user_devices.*`는 바꾸기 전 값이라 원래 주인과 비교). 등록 뒤 10대를 넘으면 마지막 사용이 오래된 기기를 지웁니다. 예전 user 모듈의 쓰지 않던 `UserDeviceJpaEntity`(보류 때의 자리표시)는 지웠습니다.
+> - **흐름:** ① 앱 안 알림: `NotificationService.notify`가 새로 저장했을 때만(`insertOnce … RETURNING id`) `NotificationCreatedEvent`를 발행합니다. ② 메시지: conversation의 `MessageService.send`가 `MessageSentEvent`를 발행합니다(받을 사람 = 새 메시지를 받는 회원 − 보낸 사람 − 차단으로 숨긴 사람 − 대화방 알림을 끈 사람, `Conversation.pushRecipientsOfNewMessage`. 없으면 발행하지 않고, 같은 clientMessageId 다시 보내기 · 안내 메시지는 발행하지 않음). 두 이벤트 모두 `PushListener`가 커밋 후(`AFTER_COMMIT`) 받아 **자기 실행 스레드(2개, 대기열 1000)**에 넘기고, 스레드가 `PushUseCase`를 부릅니다(`ImportJobRequestedListener`와 같은 방식). 대기열이 가득 차면 그 푸시는 버립니다.
+> - **보낼지 정하기 (`PushService`):** 트랜잭션 없이 ① 받는 사람의 보낼 기기(`PushTargetQueryAdapter`: 기기별 푸시 켬 + 회원 ACTIVE, users를 읽기만 함)를 먼저 찾아 없으면 끝내고 ② 알림 설정(`pushEnabled` + 종류) ③ 앱 안 알림은 목록과 같은 조건(`FROM_VISIBLE`)으로 그 한 줄을 다시 읽어 보이지 않으면 보내지 않습니다. 메시지는 회원마다 설정을 한 번만 읽습니다. 문구는 `PushTexts`(프론트 `notificationText.ts`와 같은 문구, 바뀌면 함께 고침).
+> - **실패:** FCM 호출 동안 DB 연결을 잡지 않으려고 읽기 · 보내기 · 지우기를 따로 합니다. `UNREGISTERED` · `SENDER_ID_MISMATCH`인 기기는 지우고(`deleteByIds`, 이 메서드만 저장소에서 트랜잭션을 엶), `INVALID_ARGUMENT` 등은 메시지 문제일 수 있어 로그만 남깁니다. 다시 보내지 않으며 예외를 밖으로 던지지 않습니다(푸시는 유실 허용, 6.4).
+> - **탈퇴:** `NotificationWithdrawalListener`가 익명화 때 그 회원의 기기도 지웁니다. 탈퇴 유예 · 정지 중에는 ACTIVE가 아니라 보내지 않습니다.
+> - **테스트:** 문구(`PushTextsTest`), 보내는 조건(`PushServiceTest`), FCM 응답별 기기 지우기(`FcmPushSenderTest`), HTTP(`DeviceIntegrationTest`: 등록 · 다시 등록 · 옮기기 · 10대 · 이름 · 오류 · 404 · 401), 실제 커밋 후 발송(`PushEventIntegrationTest`: 팔로우 · 설정 · 비정상 회원 · 1:1 메시지 · 대화방 알림 끔), 이벤트 발행(`MessageServiceTest`).
 
 ### moderation · creator · settlement · payment (관리자 API 포함)
 | 메서드 | 경로 | 모듈 | 입력 포트 · 메서드 |
@@ -1123,17 +1136,24 @@ backend/src/main/java/com/pickong/
 ├── conversation/                             # → 5.4
 │
 ├── notification/                             # 2단계: domain 모델 없음 (#319)
-│   ├── domain/NotificationErrorCode.java
+│   ├── domain/NotificationErrorCode.java · event/NotificationCreatedEvent.java (푸시용, 모듈 안에서만)
 │   ├── application/
-│   │   ├── dto/                              # NotificationType, NotificationTargetType, NewNotification, NotificationResult · Page
-│   │   ├── port/in/NotificationUseCase.java  # 목록 · 안 읽은 수 · 읽음 · 전체 읽음 · 생성(리스너용) · 탈퇴 정리
-│   │   └── port/out/                         # NotificationPersistencePort, NotificationQueryPort, NotificationPushPort
+│   │   ├── dto/                              # NotificationType, NotificationTargetType, NewNotification, NotificationResult · Page,
+│   │   │                                     # DevicePlatform, DeviceResult, PushTarget, PushMessage, NewMessagePush
+│   │   ├── port/in/                          # NotificationUseCase(목록 · 안 읽은 수 · 읽음 · 생성 · 탈퇴 정리),
+│   │   │                                     # DeviceUseCase(내 기기), PushUseCase(푸시 발송, 리스너용)
+│   │   ├── port/out/                         # NotificationPersistencePort, NotificationQueryPort, NotificationPushPort,
+│   │   │                                     # DevicePersistencePort, PushTargetQueryPort, PushSenderPort
+│   │   └── service/                          # NotificationService, DeviceService, PushService, PushTexts(푸시 문구)
 │   └── adapter/
-│       ├── in/web/NotificationController.java
+│       ├── in/web/                           # NotificationController, DeviceController(/me/devices)
 │       ├── in/event/                         # SocialNotificationListener, FeedNotificationListener, AfterCommitNotifier,
-│       │                                     # NotificationWithdrawalListener (후속: Collection · Creator 리스너)
-│       ├── out/persistence/                  # NotificationPersistenceAdapter, query/NotificationQueryAdapter
-│       └── out/websocket/StompNotificationPushAdapter.java
+│       │                                     # NotificationWithdrawalListener, PushListener(커밋 후 → 푸시 스레드)
+│       │                                     # (후속: Collection · Creator 리스너)
+│       ├── out/persistence/                  # NotificationPersistenceAdapter, DevicePersistenceAdapter,
+│       │                                     # query/NotificationQueryAdapter · PushTargetQueryAdapter
+│       ├── out/websocket/StompNotificationPushAdapter.java
+│       └── out/external/fcm/                 # FcmConfig(키가 있으면 FCM), FcmPushSender, LoggingPushSender
 │
 ├── moderation/                               # 회원 접수·신고 처리·사용자 조회·제재·해제 구현
 │   ├── domain/
@@ -2004,7 +2024,8 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | `CollectionPurchasedEvent`, `PurchaseRefundedEvent` | collection | 구매 생성 · 환불 반영 후 | notification | 커밋 후 |
 | `CreatorApprovedEvent`, `CreatorRejectedEvent` | creator | 상태 변경 후 | notification | 커밋 후 |
 | `CreatorSuspendedEvent` | creator | 박탈 후 | collection (정책 미정), notification | 커밋 후 |
-| `MessageSentEvent` | conversation | 저장 후 | 없음 (메시지는 알림 목록에 넣지 않음, #319. 푸시를 만들 때 다시 정함) | 커밋 후 |
+| `MessageSentEvent` | conversation | 회원이 보낸 메시지 저장 후 (받을 사람이 있을 때) | notification (푸시만, 알림 목록에는 넣지 않음) | 커밋 후 + 푸시 스레드 (#383 구현) |
+| `NotificationCreatedEvent` | notification | 앱 안 알림을 새로 저장한 뒤 | notification 자신 (푸시) | 커밋 후 + 푸시 스레드 (#383) |
 | `ImportJobRequestedEvent` | placeimport | 작업 저장 후 | placeimport 자신 | 커밋 후 + `@Async` |
 | `MediaUploadedEvent` | media | 업로드 확인 후 | media 자신 | 커밋 후 + `@Async` |
 
@@ -2289,7 +2310,6 @@ class ArchitectureTest {
 | 기능 | 위치 | 의존 |
 | --- | --- | --- |
 | 태그 (`tags`, `feed_tags`, `place_tags`, `user_tag_stats`) | 새 모듈 `tag`. 게시물 작성·수정 시 `feed`가 `TagUseCase`를 호출해 태그 연결과 통계(`place_tags.count`, `user_tag_stats.score`) 갱신을 같은 트랜잭션에서 요청 | `feed → tag` 한 방향. `tag`가 `feed` 이벤트를 구독하면 순환이 생기므로 이벤트는 쓰지 않음 |
-| 디바이스 · 푸시 (`user_devices`) | `notification`에 `DevicePersistencePort` + `PushSenderPort` (`adapter/out/external/fcm/`) | 변화 없음 (notification은 최상위) |
 | 지도 공개 범위 | `user`의 사용자 설정 (컬럼 추가 필요, 8.1 #3) | `savedplace`가 `UserSettingsUseCase` 조회 |
 | 알림 전체 읽음 | `NotificationUseCase.markAllRead` | 변화 없음 |
 | AI 일정 추천 | `plan`에 `PlanRecommendationUseCase` + `PlanRecommenderPort` (`adapter/out/external/llm/`) | `plan → savedplace, place` (기존) |
