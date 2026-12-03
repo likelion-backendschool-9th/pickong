@@ -1,6 +1,6 @@
 package com.pickong.notification.application.dto;
 
-/** 푸시를 받는 기기의 종류 (user_devices.platform, V57 CHECK) */
+/** 푸시를 받는 기기의 종류 (user_devices.platform, V58 CHECK) */
 public enum DevicePlatform {
     WEB("웹 브라우저"),
     IOS("iOS 앱"),

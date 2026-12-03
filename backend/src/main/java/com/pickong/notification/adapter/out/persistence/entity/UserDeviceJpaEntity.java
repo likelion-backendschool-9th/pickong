@@ -10,7 +10,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * user_devices 테이블 JPA 엔티티 (V57, #383). 푸시를 받는 기기 하나 = FCM 토큰 하나.
+ * user_devices 테이블 JPA 엔티티 (V58, #383). 푸시를 받는 기기 하나 = FCM 토큰 하나.
  * 넣기 · 바꾸기는 토큰 기준 한 문장(UserDeviceJpaRepository.upsert)이라 이 엔티티로 저장하지 않고 읽기만 합니다.
  */
 @Getter
@@ -29,7 +29,7 @@ public class UserDeviceJpaEntity {
     @Column(name = "device_token", nullable = false, length = 1024)
     private String deviceToken;
 
-    /** DevicePlatform 이름 (V57 CHECK) */
+    /** DevicePlatform 이름 (V58 CHECK) */
     @Column(name = "platform", nullable = false, length = 10)
     private String platform;
 
