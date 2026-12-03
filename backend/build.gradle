@@ -51,6 +51,9 @@ dependencies {
     implementation platform("software.amazon.awssdk:bom:${awsSdkVersion}")
     implementation 'software.amazon.awssdk:s3'
 
+    // 링크 가져오기: 웹페이지 HTML에서 본문 글자를 뽑음 (placeimport/adapter/out/external/fetch)
+    implementation 'org.jsoup:jsoup:1.23.2'
+
     // Lombok
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
