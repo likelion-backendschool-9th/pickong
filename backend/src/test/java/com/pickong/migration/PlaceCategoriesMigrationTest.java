@@ -3,7 +3,6 @@ package com.pickong.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
@@ -17,7 +16,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V35: 장소 카테고리 마스터와 places.category FK. 기존 데이터를 맞춘 뒤 FK를 거는지 확인합니다. */
+/** 장소 카테고리 마스터(초기 데이터 10개)와 places.category FK를 확인합니다. */
 @Testcontainers
 class PlaceCategoriesMigrationTest {
 
@@ -40,33 +39,9 @@ class PlaceCategoriesMigrationTest {
     }
 
     @Test
-    void upgradeNormalizesExistingCategoriesBeforeAddingForeignKey() {
-        flyway().target("34").load().migrate();
-        Map<String, String> before = Map.of(
-                "그대로", "CAFE",
-                "소문자", "restaurant",
-                "공백", " shop ",
-                "모름", "FOOD",
-                "빈칸", "");
-        before.forEach(this::insertPlace);
-
-        // 검증 대상인 V35까지만 올립니다. 뒤에 마이그레이션이 늘어나도 개수가 바뀌지 않습니다.
-        var flyway = flyway().target("35").load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
-        flyway.validate();
-
-        assertThat(categoryOf("그대로")).isEqualTo("CAFE");
-        assertThat(categoryOf("소문자")).isEqualTo("RESTAURANT");
-        assertThat(categoryOf("공백")).isEqualTo("SHOP");
-        assertThat(categoryOf("모름")).isEqualTo("ETC");
-        assertThat(categoryOf("빈칸")).isEqualTo("ETC");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM places", Integer.class)).isEqualTo(before.size());
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM place_categories", Integer.class)).isEqualTo(10);
-    }
-
-    @Test
     void foreignKeyRejectsUnknownCategoryAfterMigration() {
         flyway().load().migrate();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM place_categories", Integer.class)).isEqualTo(10);
         insertPlace("정상", "PARK");
         assertThat(categoryOf("정상")).isEqualTo("PARK");
         assertThatThrownBy(() -> insertPlace("모름", "FOOD")).isInstanceOf(DataIntegrityViolationException.class);

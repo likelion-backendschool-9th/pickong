@@ -28,14 +28,12 @@ class PlaceSubmissionSchemaMigrationTest {
     JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("Flyway V5 · V6이 적용되어 장소와 제보 테이블이 생긴다")
+    @DisplayName("Flyway가 적용되어 장소와 제보 테이블이 생긴다")
     void migrationApplied() {
-        Integer places = jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE version = '5' AND success", Integer.class);
-        Integer submissions = jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE version = '6' AND success", Integer.class);
-        assertThat(places).isEqualTo(1);
-        assertThat(submissions).isEqualTo(1);
+        assertThat(jdbc.queryForList("""
+                SELECT table_name FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name IN ('places', 'place_submissions')
+                """, String.class)).containsExactlyInAnyOrder("places", "place_submissions");
     }
 
     @Test
