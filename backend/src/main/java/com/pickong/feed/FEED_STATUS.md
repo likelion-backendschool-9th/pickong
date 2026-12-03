@@ -37,7 +37,7 @@
 | ✅ | DELETE | `/feeds/{feedId}` | 본인만, 하드 삭제, 204 (#185) |
 | ✅ | GET | `/users/{username}/feeds?limit=&cursor=` | 프로필 게시물. 비로그인 허용, 관계에 따라 공개 범위 (#186) |
 | ☐ | GET | `/me/bookmarked-feeds` | 미구현 |
-| ☐ | GET | `/users/{username}/places` | 방문 지도. 백엔드 없음 (프론트는 mock) |
+| 🔄 | GET | `/users/{username}/places` | 프로필 방문 지도. 로그인 필수. 피드 지도와 같은 `{ place, postIds, postCount }`, 프로필 게시물과 같은 공개 범위 (#360) |
 
 ### 1.2 댓글
 
@@ -80,7 +80,7 @@
 - **목록도 같은 규칙** (#186)
   - 팔로잉 탭: 삭제 · 숨김 제외한 내 게시물 + 팔로우한 사람의 PUBLIC · FOLLOWERS
   - 추천 탭: 다른 사람의 PUBLIC만
-  - 프로필: `relationOf` → `Visibility.allows`
+  - 프로필: `relationOf` → `Visibility.allows`. 방문 지도(#360)도 같은 공개 범위
   - 숨김 게시물은 작성자도 목록에서는 안 보임 (상세로만)
 - **신고도 같은 기준** (#187): 신고자가 볼 수 있어야 신고 가능. `FeedAccessQueryUseCase.isReadableBy`는 `FEED_NOT_FOUND`만 false로 바꾸고 다른 오류는 그대로 던짐
 
