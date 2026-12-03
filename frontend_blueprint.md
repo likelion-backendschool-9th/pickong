@@ -587,7 +587,8 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `PlanEditor` 및 하위 컴포넌트 | `/plans/[planId]`만 | 페이지 `_components` |
 | 링크 가져오기 화면 전체 | `/import`만 | 페이지 `_components`, `_api` |
 | `CommentSection`, 댓글 API | `/posts/[postId]`만 | 페이지 `_components`, `_api` |
-| `CollectionForm` | `/collections/new`만 (편집 화면 생기면 승격) | 페이지 `_components` |
+| `CollectionForm` | `/collections/new`, `/collections/[collectionId]/edit` | 공통 부모 `collections/_components` |
+| `AddPlacesSheet`, `SortablePlaceList`, 순서 계산(`placeOrder`) · 담을 장소 거르기(`addablePlaces`) | `/collections/[collectionId]`만 (#146) | 페이지 `_components`, `_lib` |
 | `UserList` | followers, following | 공통 부모 `users/[username]/_components` |
 | `AppHeader`, `BottomTabBar`, `LogoutButton` | `(main)` 레이아웃, settings | `(main)/_components` |
 | `FeedCard` (조합) | feed, users/[username], places/[placeId], explore | `widgets/feed-card` |
@@ -1254,7 +1255,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/places/custom/new` | 커스텀 장소 등록 | 로그인 | 폼 + 지도(Client) | 2차 |
 | `/collections` | 내 컬렉션 목록 | 로그인 | Server | 껍데기 |
 | `/collections/new` | 컬렉션 생성 | 로그인 | 폼(Client) | 껍데기 |
-| `/collections/[collectionId]` | 컬렉션 상세 (공유 링크) | 공개 | Server + 지도·찜(Client) | 껍데기 |
+| `/collections/[collectionId]` | 컬렉션 상세 (공유 링크). 소유자는 장소 추가(내 저장 장소에서 골라 `POST …/items`) · 컬렉션 수정(편집 화면으로) 버튼, 손잡이로 장소 순서를 끌어 바꾸면 하단에 되돌리기 · 위치 변경 완료(`PUT …/items/reorder`)가 나타남(#146). 프로필 컬렉션 탭(본인)에는 컬렉션 만들기 버튼 | 공개 | Server + 지도·찜(Client) | 껍데기 |
 | `/import` | AI 외부 링크 가져오기 | 로그인 | 단계별 흐름(Client) | 껍데기 |
 | `/plans` | 일정 목록 → 내 프로필 일정 탭(`/users/[username]?tab=plans`)으로 이동 | 로그인 | Client 이동 | 껍데기 |
 | `/plans/new` | 일정 생성 (날짜·제목 → 상세로 이동) | 로그인 | 폼(Client) | 껍데기 |
