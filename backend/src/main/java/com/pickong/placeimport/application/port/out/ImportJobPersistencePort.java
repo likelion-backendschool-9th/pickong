@@ -39,6 +39,15 @@ public interface ImportJobPersistencePort {
     /** since 이후 회원이 요청한 작업 수. 결과를 재사용한 작업은 세지 않습니다 */
     int countRequestedSince(long userId, OffsetDateTime since);
 
+    /**
+     * 같은 회원의 요청 확인(동시 · 하루 제한)을 차례로 하도록, 트랜잭션이 끝날 때까지 회원별 잠금을 겁니다.
+     * 같은 회원의 요청이 동시에 와도 한도를 넘겨 저장되지 않습니다.
+     */
+    void lockRequestsOf(long userId);
+
+    /** 이 회원이 같은 대표 주소로 since 이후 끝낸(DONE) 가장 최근 작업 id. 재사용 작업도 포함 */
+    Optional<Long> findRecentDoneOf(long userId, String normalizedUrl, OffsetDateTime since);
+
     /** 같은 대표 주소로 since 이후 끝난(DONE) 가장 최근 작업의 후보 목록 */
     Optional<List<ImportCandidate>> findRecentCandidates(String normalizedUrl, OffsetDateTime since);
 

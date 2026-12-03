@@ -63,7 +63,11 @@ public class CollectionJpaEntity {
     @Column(name = "price")
     private Integer price;
 
-    @Column(name = "place_count", nullable = false)
+    /**
+     * 담긴 장소 수. 만들 때만 넣고, 그 뒤로는 collection_places를 바꾸는 SQL(CollectionPlacePersistenceAdapter)만 바꿉니다.
+     * JPA는 수정 때 모든 컬럼을 UPDATE하므로, 막지 않으면 SQL로 줄인 값을 캐시에 남은 옛 값으로 되돌릴 수 있습니다.
+     */
+    @Column(name = "place_count", nullable = false, updatable = false)
     private int placeCount;
 
     /** 관리자 숨김 처리 일시. */
@@ -99,6 +103,21 @@ public class CollectionJpaEntity {
         entity.createdAt = collection.getCreatedAt();
         entity.updatedAt = collection.getUpdatedAt();
         return entity;
+    }
+
+    /**
+     * 수정 · 삭제 결과 중 바꿀 수 있는 값만 옮깁니다. 소유자 · 가격 · 장소 수 · 숨김 · 표지처럼
+     * 다른 기능(구매 · 장소 추가 · 관리자)이 바꾸는 값은 건드리지 않습니다.
+     */
+    public void apply(Collection collection) {
+        this.title = collection.getTitle();
+        this.description = collection.getDescription();
+        this.visibility = collection.getVisibility().name();
+        this.isListed = collection.isListed();
+        this.pinColor = collection.getPinColor().name();
+        this.pinIcon = collection.getPinIcon();
+        this.deletedAt = collection.getDeletedAt();
+        this.updatedAt = collection.getUpdatedAt();
     }
 
     /** 구성 장소 없이 컬렉션 값만 옮깁니다. */

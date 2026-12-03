@@ -1354,6 +1354,7 @@ interface Collection {
   visibility: Visibility;
   pinColor?: string;
   pinIcon?: string;
+  isListed: boolean;              // 탐색 화면 노출 여부 (#286, 수정은 PUT /collections/{id})
   placeCount: number;
 }
 

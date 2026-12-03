@@ -7,7 +7,7 @@ import com.pickong.placeimport.application.dto.ImportPlace;
 import java.util.List;
 
 /**
- * 가져오기 작업. 프론트 ImportJobDto와 같은 필드입니다 (common_blueprint 5.17).
+ * 가져오기 작업. 프론트 ImportJobDto와 같은 필드입니다 (common_blueprint 5.18).
  *
  * @param id            작업 id. 본인만 쓰는 값이라 내부 id를 문자열로 보냅니다
  * @param status        RUNNING · DONE · FAILED · CANCELED

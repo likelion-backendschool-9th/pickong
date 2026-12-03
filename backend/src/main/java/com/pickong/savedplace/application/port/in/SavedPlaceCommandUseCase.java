@@ -30,4 +30,12 @@ public interface SavedPlaceCommandUseCase {
      * @throws com.pickong.common.error.BusinessException 400 TOO_MANY_PLACES
      */
     void delete(long userId, List<Long> ids);
+
+    /**
+     * 회원의 저장 장소 중 ids를 id 순서로 공유 잠금({@code FOR SHARE})하고, 잠근 id를 돌려줍니다.
+     * 다른 회원 것 · 이미 지워진 것은 빠집니다. 잠금은 부르는 쪽 트랜잭션이 끝날 때 풀리므로 트랜잭션 안에서만 부를 수 있습니다.
+     * <p>컬렉션 담기용(#348): 잠근 동안 저장 장소 삭제가 기다리므로, 담은 뒤 삭제가 FK에 걸리지 않습니다.
+     * 삭제와 같은 순서(저장 장소 → 컬렉션)가 되도록 컬렉션을 잠그기 전에 부릅니다.
+     */
+    List<Long> lockMineForShare(long userId, List<Long> ids);
 }

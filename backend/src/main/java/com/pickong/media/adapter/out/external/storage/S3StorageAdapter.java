@@ -93,7 +93,7 @@ public class S3StorageAdapter implements ObjectStoragePort {
 
     @Override
     public Optional<byte[]> readRange(MediaPurpose purpose, String key, String etag, long offset, int length) {
-        if (offset < 0 || length < 1 || length > 64 || etag == null || etag.isBlank()) {
+        if (offset < 0 || length < 1 || length > MAX_RANGE_BYTES || etag == null || etag.isBlank()) {
             throw new IllegalArgumentException("Invalid image verification range");
         }
         long end = offset + length - 1;

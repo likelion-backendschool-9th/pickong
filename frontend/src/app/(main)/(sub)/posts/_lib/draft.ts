@@ -224,3 +224,28 @@ export function fromPost(post: Post): { items: DraftItem[]; content: string; spl
 export function uploadedIdsOf(items: DraftItem[]): Map<string, number> {
   return new Map(items.flatMap((i) => (i.kind === "photo" && i.photo.mediaFileId != null ? [[i.key, i.photo.mediaFileId] as const] : [])));
 }
+
+/** 바뀐 내용 비교용 모양: 항목 순서 · 종류 · 사진(주소 · 사진 id) · 장소 · 한마디 · 텍스트, 본문, 한마디 쓰기, 공개 범위 */
+function snapshot(d: { items: DraftItem[]; content: string; split: boolean; visibility: Visibility }): string {
+  return JSON.stringify([
+    d.items.map((i) =>
+      i.kind === "photo" ? ["p", i.photo.url, i.photo.mediaFileId ?? null, i.place?.id ?? null, i.caption] : ["n", i.place?.id ?? null, i.text],
+    ),
+    d.content,
+    d.split,
+    d.visibility,
+  ]);
+}
+
+/**
+ * 나갈 때 "그만둘까요?"를 물을지 (#335)
+ * - 작성(initial 없음): 사진 · 텍스트 · 본문 중 하나라도 있으면
+ * - 수정: 원래 내용과 하나라도 다르면 (순서 · 장소 · 한마디 · 텍스트 · 본문 · 한마디 쓰기 · 공개 범위)
+ */
+export function hasDraftChanges(
+  initial: { items: DraftItem[]; content: string; split: boolean; visibility: Visibility } | null,
+  current: { items: DraftItem[]; content: string; split: boolean; visibility: Visibility },
+): boolean {
+  if (!initial) return current.items.length > 0 || current.content.trim() !== "";
+  return snapshot(initial) !== snapshot(current);
+}

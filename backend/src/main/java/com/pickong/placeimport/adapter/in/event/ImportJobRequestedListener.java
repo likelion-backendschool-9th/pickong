@@ -29,7 +29,10 @@ class ImportJobRequestedListener implements DisposableBean {
         this.execution = execution;
         this.executor = new ThreadPoolTaskExecutor();
         executor.setThreadNamePrefix("place-import-");
-        executor.setCorePoolSize(2);
+        // ThreadPoolTaskExecutor는 대기열이 가득 차야 core를 넘어 스레드를 늘리므로, 실제로 일하는 스레드 수는 core입니다.
+        // 한 회원의 동시 실행 한도(2)를 다 써도 다른 회원 작업이 돌 수 있게 4개로 둡니다. 한 작업은 수집 마감 시간(totalTimeout)과
+        // LLM 호출 시간 제한 안에서 끝나므로 스레드가 계속 묶이지 않습니다.
+        executor.setCorePoolSize(4);
         executor.setMaxPoolSize(4);
         executor.setQueueCapacity(100);
         // 종료할 때 진행 중인 작업을 기다리지 않습니다. 멈춘 작업은 다음 실행에서 정리됩니다.

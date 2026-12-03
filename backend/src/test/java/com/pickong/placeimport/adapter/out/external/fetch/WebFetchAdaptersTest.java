@@ -91,7 +91,7 @@ class WebFetchAdaptersTest {
         final List<String> requested = new ArrayList<>();
 
         FakeHttp(Map<String, String> pages) {
-            super(new WebFetchProperties(null, null, null, null, null), host -> new java.net.InetAddress[0]);
+            super(new WebFetchProperties(null, null, null, null, null, null), host -> new java.net.InetAddress[0]);
             this.pages = new java.util.HashMap<>(pages);
         }
 

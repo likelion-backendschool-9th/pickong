@@ -1,7 +1,9 @@
 package com.pickong.placeimport.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -208,6 +210,36 @@ class PlaceImportIntegrationTest {
         verify(extractor, times(1)).extract(anyString());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM import_jobs WHERE user_id = ? AND cache_hit", Integer.class, other))
                 .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("같은 회원이 같은 링크를 다시 보내면 최근에 끝낸 작업을 그대로 돌려주고 새 작업을 만들지 않음")
+    void sameUserSameLinkReturnsExistingJob() throws Exception {
+        when(extractor.extract(anyString())).thenReturn(outcome(new ExtractedCandidate(onyuName, null, null, null)));
+        String first = startAndRun(me, "{\"url\": \"" + BLOG + "\"}");
+
+        for (int i = 0; i < 3; i++) {
+            request(me, "{\"url\": \"" + BLOG + "?fromRss=true\"}")
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.id").value(first))
+                    .andExpect(jsonPath("$.status").value("DONE"));
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM import_jobs WHERE user_id = ?", Integer.class, me)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("저장된 후보의 장소가 그 뒤 지워지거나 공개가 끝나면 읽을 때 빼고, 확인된 장소였으면 확인 필요로 바뀜")
+    void storedCandidatesFollowCurrentPlaces() throws Exception {
+        when(extractor.extract(anyString())).thenReturn(outcome(new ExtractedCandidate(onyuName, null, "성수동", "온유")));
+        String id = startAndRun(me, "{\"text\": \"성수동 카페 온유에 다녀왔어요\"}");
+        job(me, id).andExpect(jsonPath("$.candidates[0].matchedPlace.id").value(onyu.toString()));
+
+        jdbc.update("UPDATE places SET deleted_at = now() WHERE public_id = ?", onyu);
+
+        job(me, id)
+                .andExpect(jsonPath("$.candidates[0].matchedPlace").value(nullValue()))
+                .andExpect(jsonPath("$.candidates[0].needsReview").value(true))
+                .andExpect(jsonPath("$.candidates[0].alternatives[*].id", not(hasItem(onyu.toString()))));
     }
 
     @Test
