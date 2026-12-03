@@ -444,6 +444,7 @@ class MediaUploadServiceTest {
                     .storageKey(media.getStorageKey())
                     .url(media.getUrl()).mimeType(media.getMimeType()).sizeBytes(media.getSizeBytes())
                     .retryCount(media.getRetryCount())
+                    .ownerDeletedAt(media.getOwnerDeletedAt())
                     .build();
             rows.put(id, saved);
             return copy(saved);
@@ -494,6 +495,7 @@ class MediaUploadServiceTest {
                     .id(m.getId()).userId(m.getUserId()).status(m.getStatus()).purpose(m.getPurpose())
                     .storageKey(m.getStorageKey())
                     .url(m.getUrl()).mimeType(m.getMimeType()).sizeBytes(m.getSizeBytes()).retryCount(m.getRetryCount())
+                    .ownerDeletedAt(m.getOwnerDeletedAt())
                     .build();
         }
     }

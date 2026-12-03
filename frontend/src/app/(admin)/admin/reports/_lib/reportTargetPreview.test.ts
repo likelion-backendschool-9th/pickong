@@ -3,8 +3,8 @@ import { reportBodyNeedsToggle, reportChangeLabel } from "./reportTargetPreview"
 
 describe("report card copy", () => {
   it("게시물과 댓글은 본문 변경, 그 외는 내용 변경이다", () => {
-    expect(reportChangeLabel("POST")).toBe("본문 변경 감지");
-    expect(reportChangeLabel("COMMENT")).toBe("본문 변경 감지");
+    expect(reportChangeLabel("POST")).toBe("글 변경 감지");
+    expect(reportChangeLabel("COMMENT")).toBe("글 변경 감지");
     expect(reportChangeLabel("USER")).toBe("내용 변경 감지");
   });
 

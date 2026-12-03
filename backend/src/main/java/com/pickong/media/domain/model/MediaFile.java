@@ -49,6 +49,8 @@ public class MediaFile {
     private int retryCount;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
+    /** 작성자가 지운 시각. 신고 증거라 기록을 남긴 사진에만 있음 (#362) */
+    private OffsetDateTime ownerDeletedAt;
 
     /** 게시물 사진(FEED)으로 새 기록을 만듦 */
     public static MediaFile issue(Long userId, String contentType, long sizeBytes) {
@@ -85,9 +87,9 @@ public class MediaFile {
                 .sizeBytes(sizeBytes);
     }
 
-    /** 남의 사진이면 있다는 사실을 숨기려고 없는 사진과 같은 404를 냄 */
+    /** 남의 사진과 작성자가 지운 사진은 있다는 사실을 숨기려고 없는 사진과 같은 404를 냄 */
     public void ensureOwnedBy(Long viewerId) {
-        if (userId == null || !userId.equals(viewerId)) {
+        if (userId == null || !userId.equals(viewerId) || ownerDeletedAt != null) {
             throw new BusinessException(MediaErrorCode.MEDIA_NOT_FOUND);
         }
     }
@@ -96,6 +98,11 @@ public class MediaFile {
         if (userId != null || !Objects.equals(adminId, viewerId) || purpose != MediaPurpose.ADMIN_PLACE_IMAGE) {
             throw new BusinessException(MediaErrorCode.MEDIA_NOT_FOUND);
         }
+    }
+
+    /** 작성자가 지웠지만 기록은 보존함. 이후 작성자의 삭제 · 연결 요청은 없는 사진으로 처리됨 (#362) */
+    public void markOwnerDeleted(OffsetDateTime deletedAt) {
+        this.ownerDeletedAt = deletedAt;
     }
 
     /** 확인을 이미 통과한 사진인지 (같은 확인 요청이 다시 와도 그대로 돌려주려고 씀) */
