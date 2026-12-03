@@ -84,6 +84,7 @@ class ReportControllerIntegrationTest {
                 "SELECT snapshot FROM reports WHERE id = ?", String.class, reportId));
         assertThat(stored.get("text").asString()).isEqualTo(original);
         assertThat(stored.get("textScope").asString()).isEqualTo("FULL");
+        assertThat(stored.get("textFormat").asString()).isEqualTo("FEED_ITEMS");
         assertThat(stored.get("reportedUserId").asLong()).isEqualTo(author);
         assertThat(jdbc.queryForObject("SELECT target_type FROM reports WHERE id = ?", String.class, reportId))
                 .isEqualTo(ReportTargetType.FEED.name());
@@ -108,6 +109,7 @@ class ReportControllerIntegrationTest {
         long reportId = JSON.readTree(response.getResponse().getContentAsString()).get("id").asLong();
         JsonNode stored = JSON.readTree(jdbc.queryForObject("SELECT snapshot FROM reports WHERE id = ?", String.class, reportId));
         assertThat(stored.get("text").asString()).isEqualTo("[텍스트 1] 항목에만 쓴 욕설");
+        assertThat(stored.get("textFormat").asString()).isEqualTo("FEED_ITEMS");
     }
 
     @Test

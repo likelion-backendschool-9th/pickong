@@ -120,6 +120,14 @@ public class JpaFeedAdapter implements FeedRepository {
     }
 
     @Override
+    public List<Feed> findAllByIds(Collection<Long> feedIds) {
+        if (feedIds.isEmpty()) {
+            return List.of();
+        }
+        return toDomain(feedJpaRepository.findAllById(feedIds));
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Feed findByIdForUpdate(Long feedId) {
         return locked(feedJpaRepository.findByIdForUpdate(feedId)

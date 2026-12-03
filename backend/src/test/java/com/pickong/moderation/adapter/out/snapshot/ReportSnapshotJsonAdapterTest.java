@@ -34,8 +34,24 @@ class ReportSnapshotJsonAdapterTest {
         assertThat(postJson.get("textScope").asString()).isEqualTo("FULL");
         assertThat(commentJson.get("text").asString()).isEqualTo(comment);
         assertThat(commentJson.get("reportedUserId").asLong()).isEqualTo(456L);
+        assertThat(postJson.has("textFormat")).isFalse();
+        assertThat(commentJson.has("textFormat")).isFalse();
         assertThat(postSnapshot.text()).isEqualTo(post);
         assertThat(commentSnapshot.text()).isEqualTo(comment);
+    }
+
+    @Test
+    @DisplayName("게시물 항목 줄 스냅샷은 textFormat FEED_ITEMS를 함께 쓴다 (#362)")
+    void writesFeedItemsFormat() {
+        String text = "본문\n\n[사진 1] 한마디";
+        ReportSnapshot snapshot = ReportSnapshots.feedItems(new ReportTargetLookup(ReportTargetType.FEED, 10L, 123L, "본문", 1L), text);
+
+        JsonNode json = JSON.readTree(writer.write(snapshot));
+
+        assertThat(json.get("text").asString()).isEqualTo(text);
+        assertThat(json.get("reportedUserId").asLong()).isEqualTo(123L);
+        assertThat(json.get("textScope").asString()).isEqualTo("FULL");
+        assertThat(json.get("textFormat").asString()).isEqualTo("FEED_ITEMS");
     }
 
     @Test
@@ -69,7 +85,11 @@ class ReportSnapshotJsonAdapterTest {
         assertThatThrownBy(() -> ReportSnapshots.from(new ReportTargetLookup(ReportTargetType.COLLECTION, 1L, 2L, "제목", 1L)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ReportSnapshot.full("본문", 0L)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ReportSnapshot("본문", "https://example.test/a.jpg", 1L, "FULL"))
+        assertThatThrownBy(() -> new ReportSnapshot("본문", "https://example.test/a.jpg", 1L, "FULL", null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ReportSnapshot("본문", null, 1L, "FULL", "OTHER"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ReportSnapshots.feedItems(new ReportTargetLookup(ReportTargetType.COMMENT, 1L, 2L, "댓글", 1L), "댓글"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }
