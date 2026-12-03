@@ -25,7 +25,7 @@ export const collectionApi = {
   byUser: async (username: string) => (await http.get<CollectionDto[]>(`/users/${username}/collections`)).map(toCollection),
   get: async (id: string) => toCollectionDetail(await http.get<CollectionDetailDto>(`/collections/${id}`)),
   create: async (input: CollectionInput) => toCollection(await http.post<CollectionDto>("/collections", input)),
-  /** 여러 항목을 함께 바꾸므로 PUT. 보내지 않은 항목은 그대로 둡니다. removePlaceIds는 백엔드 #288 전까지 빈 배열만 받습니다. */
+  /** 여러 항목을 함께 바꾸므로 PUT. 보내지 않은 항목은 그대로 둡니다. removePlaceIds(장소 id)는 컬렉션에서만 빼고 저장한 장소는 남깁니다. */
   update: async (id: string, input: Partial<CollectionInput> & { removePlaceIds?: string[] }) =>
     toCollection(await http.put<CollectionDto>(`/collections/${id}`, input)),
   remove: (id: string) => http.delete<void>(`/collections/${id}`),
