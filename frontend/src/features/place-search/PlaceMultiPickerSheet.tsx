@@ -48,7 +48,9 @@ function PickerSheet({
   excludeIds = NO_IDS,
   confirmLabel = (count) => `${count}곳 추가`,
 }: PlaceMultiPickerSheetProps) {
-  const [source, setSource] = useState<Source>("all");
+  // 처음에는 '내가 저장한 장소' 탭: 일정은 내 지도에서 고르는 경우가 많고, 장소 검색(/places/search)은 아직 백엔드가 없어
+  // 실제 백엔드로 연결하면 '전체 검색'에서 고른 장소는 404가 납니다.
+  const [source, setSource] = useState<Source>("saved");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Place[]>([]);
   const debounced = useDebounced(query.trim());

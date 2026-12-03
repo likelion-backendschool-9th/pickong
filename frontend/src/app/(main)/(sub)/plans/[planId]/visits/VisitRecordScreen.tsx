@@ -55,7 +55,8 @@ function VisitForm({ plan }: { plan: Plan }) {
   const notVisited = planned.filter((r) => !r.visited).length;
   const allChecked = planned.length > 0 && notVisited === 0;
   const savedIds = new Set(saved.map((s) => s.place.id));
-  const taken = new Set(rows.map((r) => r.place.id));
+  // ✕로 뺀 곳도 다시 고르지 못하게 막습니다. 새로 넣으면 원래 항목이 지워지고 '들른 곳'으로 다시 생겨 순서 · 고정 시간이 사라지므로 '되돌리기'를 씁니다.
+  const taken = new Set([...rows.map((r) => r.place.id), ...removed.map((it) => it.place.id)]);
 
   const remove = (row: VisitRow) => {
     setRows((list) => list.filter((r) => r.key !== row.key));
