@@ -9,7 +9,8 @@ export const planKeys = {
 };
 
 export const usePlans = () => useQuery({ queryKey: planKeys.list(), queryFn: planApi.list });
-export const usePlan = (id: string) => useQuery({ queryKey: planKeys.detail(id), queryFn: () => planApi.get(id) });
+export const usePlan = (id: string, enabled = true) =>
+  useQuery({ queryKey: planKeys.detail(id), queryFn: () => planApi.get(id), enabled });
 
 export function useCreatePlan() {
   const qc = useQueryClient();
