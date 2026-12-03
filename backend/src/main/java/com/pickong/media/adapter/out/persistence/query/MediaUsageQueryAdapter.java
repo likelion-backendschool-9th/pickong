@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * 사진 사용 여부 SQL. feed_photos(feed) · saved_place_photos(savedplace) 테이블을 읽기만 함
+ * 사진 사용 여부 SQL. feed_photos(feed) · saved_place_photos(savedplace) · collections(collection) 테이블을 읽기만 함
  * blueprint 6.1: 다른 모듈 테이블은 adapter/out/persistence/query/ 의 SQL로만 읽고 JPA 엔티티는 쓰지 않음
  */
 @Repository
@@ -20,6 +20,10 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
     // uk_saved_place_photos_media(media_id) 인덱스를 그대로 씀 (V48)
     private static final String ATTACHED_TO_SAVED_PLACE_SQL =
             "SELECT EXISTS (SELECT 1 FROM saved_place_photos WHERE media_id = ?)";
+
+    // 컬렉션 표지 (V52 cover_media_id, 인덱스 없음. 컬렉션 수가 적고 정리 스케줄러에서만 씀)
+    private static final String COLLECTION_COVER_SQL =
+            "SELECT EXISTS (SELECT 1 FROM collections WHERE cover_media_id = ?)";
 
     // 정리 스케줄러(#307): 연결 없는 저장 장소 사진. uk_saved_place_photos_media(media_id) 인덱스로 연결 여부를 확인
     private static final String ORPHAN_SAVED_PLACE_SQL = """
@@ -34,6 +38,7 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
             """;
 
     // 정리 스케줄러(#171): 연결 없는 게시물 사진. uk_feed_photos_media_file(media_file_id) 인덱스로 연결 여부를 확인 (V25)
+    // 컬렉션 표지로 쓰이는 사진도 뺌 (cover_media_id는 NO ACTION FK라 지우면 파일만 사라지고 기록 삭제가 실패함)
     private static final String ORPHAN_FEED_SQL = """
             SELECT mf.id
               FROM media_files mf
@@ -41,6 +46,7 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
                AND mf.created_at < ?
                AND mf.id > ?
                AND NOT EXISTS (SELECT 1 FROM feed_photos fp WHERE fp.media_file_id = mf.id)
+               AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.cover_media_id = mf.id)
              ORDER BY mf.id
              LIMIT ?
             """;
@@ -59,6 +65,11 @@ public class MediaUsageQueryAdapter implements MediaUsageQueryPort, OrphanMediaQ
     @Override
     public boolean isAttachedToSavedPlace(long mediaId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(ATTACHED_TO_SAVED_PLACE_SQL, Boolean.class, mediaId));
+    }
+
+    @Override
+    public boolean isCollectionCover(long mediaId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(COLLECTION_COVER_SQL, Boolean.class, mediaId));
     }
 
     @Override

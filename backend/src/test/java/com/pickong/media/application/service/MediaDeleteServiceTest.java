@@ -32,6 +32,11 @@ class MediaDeleteServiceTest {
         public boolean isAttachedToSavedPlace(long mediaId) {
             return attached.contains(mediaId);
         }
+
+        @Override
+        public boolean isCollectionCover(long mediaId) {
+            return false;
+        }
     };
     // 트랜잭션이 없으면 커밋 뒤 작업이 바로 돕니다
     private final MediaDeleteService service = new MediaDeleteService(persistence, usage, storage,

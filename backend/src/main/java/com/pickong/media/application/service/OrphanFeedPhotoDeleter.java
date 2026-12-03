@@ -31,7 +31,7 @@ public class OrphanFeedPhotoDeleter {
     }
 
     /**
-     * 1. 사진 행을 잠그고 읽기 → 2. 그 사이 지워졌거나, 게시물 사진이 아니거나, 게시물에 붙었으면 건너뜀 → 3. 저장소 파일 삭제 → 4. 기록 삭제
+     * 1. 사진 행을 잠그고 읽기 → 2. 그 사이 지워졌거나, 게시물 사진이 아니거나, 게시물에 붙었거나, 컬렉션 표지면 건너뜀 → 3. 저장소 파일 삭제 → 4. 기록 삭제
      * <ul>
      *   <li>저장소 삭제가 실패하면 예외로 트랜잭션이 롤백되어 기록이 남고, 다음 실행에서 다시 시도합니다.</li>
      *   <li>저장소 삭제 뒤 기록 삭제나 커밋이 실패하면 파일은 복구되지 않지만 기록이 남아 다음 실행 대상이 됩니다.
@@ -45,7 +45,8 @@ public class OrphanFeedPhotoDeleter {
     @Transactional
     public boolean deleteIfOrphan(long mediaId) {
         MediaFile media = mediaPersistencePort.findByIdForUpdate(mediaId).orElse(null);
-        if (media == null || media.getPurpose() != MediaPurpose.FEED || mediaUsageQueryPort.isAttachedToFeed(mediaId)) {
+        if (media == null || media.getPurpose() != MediaPurpose.FEED || mediaUsageQueryPort.isAttachedToFeed(mediaId)
+                || mediaUsageQueryPort.isCollectionCover(mediaId)) {
             return false;
         }
         // 업로드를 시작하지 않은 기록은 파일 이름이 없을 수 있음 → 기록만 지움
