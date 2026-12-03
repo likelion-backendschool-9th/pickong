@@ -357,7 +357,14 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/media/{mediaId}/confirm` | `MediaUploadUseCase.confirmUpload` |
 | DELETE | `/media/{mediaId}` | `MediaDeleteUseCase.delete` |
 
-**사진 업로드 구현 현황:** 발급(`presigned`) · 확인(`confirm`) · 삭제(`DELETE`, #172)는 구현됨. 저장 장소 사진 정리 스케줄러(#307)는 구현됨(아래). 이미지 처리(`PROCESSED`), 게시물 · 채팅 사진 정리 스케줄러(#171)는 아직 없음.
+**사진 업로드 구현 현황:** 발급(`presigned`) · 확인(`confirm`) · 삭제(`DELETE`, #172)는 구현됨. 저장 장소 사진 정리 스케줄러(#307)와 게시물 사진 정리 스케줄러(#171)는 구현됨(아래). 이미지 처리(`PROCESSED`), 채팅 사진(`MESSAGE` · `GROUP_IMAGE`) · 관리자 장소 사진 정리는 아직 없음.
+
+**게시물 사진 정리 (#171, `FeedPhotoCleanupScheduler`):** 저장 장소 사진 정리(아래)와 같은 구조 · 실패 정책입니다.
+- **대상:** `purpose = FEED`이고 어느 `feed_photos`에도 붙지 않았으며 만든 지 유예 시간(24시간)이 지난 사진. 업로드 상태는 따지지 않음. 올리고 게시하지 않은 사진, 수정에서 뺀 사진, 게시물 삭제로 `feed_photos`가 CASCADE된 사진, 업로드를 멈췄거나 실패한 사진이 여기에 해당. 게시물 삭제는 feed 코드를 바꾸지 않고 다음 실행에서 정리합니다.
+- **시각 · 양:** 매일 04:15(한국 시간, 04:00 작업과 04:30 탈퇴 익명화 사이). 100장씩 id 순, 한 번에 최대 1000장. 설정 `pickong.media.cleanup.feed.{cron, grace, batch-size, max-per-run}`.
+- **삭제:** 사진마다 트랜잭션 하나(`OrphanFeedPhotoDeleter`). 행을 잠그고 여전히 게시물 사진이고 연결이 없는지 다시 확인 → 저장소 파일 삭제 → 기록 삭제. 게시물 작성 · 수정의 사진 확인(`ensureAttachable`)도 같은 행을 잠가 동시에 붙이지 못합니다.
+- 대상 조회는 `OrphanMediaQueryPort.findOrphanFeedMediaIds`(`MediaUsageQueryAdapter`가 `feed_photos`를 읽는 SQL, 6.1 조회 예외, `uk_feed_photos_media_file` 인덱스 사용). (`FeedPhotoCleanupIntegrationTest`, `FeedPhotoCleanupServiceTest`)
+- **범위 밖:** 신고된 게시물의 사진 보존. 게시물을 지우면 연결이 CASCADE로 지워지고 신고 스냅샷도 사진을 저장하지 않아, 어떤 사진이 신고 대상이었는지 알 수 없습니다(별도 이슈).
 
 **저장 장소 사진 정리 (#307, `SavedPlacePhotoCleanupScheduler`):**
 - **대상:** `purpose = SAVED_PLACE`이고 어느 `saved_place_photos`에도 붙지 않았으며 만든 지 유예 시간(24시간)이 지난 사진. 업로드 상태는 따지지 않음(확인됨 · 업로드 중 · 실패). 저장 장소 삭제로 연결이 CASCADE된 사진, 올리고 등록하지 않은 사진, 업로드를 멈췄거나 실패한 사진이 여기에 해당. 게시물 · 채팅 사진은 다루지 않음(#171).
