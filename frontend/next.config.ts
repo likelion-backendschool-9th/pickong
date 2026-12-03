@@ -54,6 +54,12 @@ const BACKEND_PATHS = [
   // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 · 방문 탭은 아래 피드 경로입니다.
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
+  // 컬렉션: 내 목록 · 만들기, 상세 · 수정 · 삭제, 장소 담기 · 순서 바꾸기 (#283 · #286 · #287 · #289, #146).
+  // 유료 구매(/collections/:id/purchase)는 백엔드에 아직 없어 mock입니다(백엔드는 유료 컬렉션을 만들지 않음).
+  "/api/v1/collections",
+  "/api/v1/collections/:id",
+  "/api/v1/collections/:id/items",
+  "/api/v1/collections/:id/items/reorder",
   // 팔로우 · 취소 (#234), 팔로워 · 팔로잉 목록 (#358)
   "/api/v1/users/:username/follow",
   "/api/v1/users/:username/followers",

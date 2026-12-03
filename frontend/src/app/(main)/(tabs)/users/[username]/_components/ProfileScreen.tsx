@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, List, Map as MapIcon, Menu } from "lucide-react";
+import { ChevronDown, List, Map as MapIcon, Menu, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type RefCallback } from "react";
@@ -261,11 +261,29 @@ function CollectionsTab({
 }) {
   const { data, isPending } = useUserCollections(username);
   if (isPending) return <Skeleton className="m-5 h-40" />;
-  if (!data?.length) return <EmptyState title={isMe ? "아직 컬렉션이 없어요" : "공개 컬렉션이 없어요"} />;
+  // 본인에게는 목록이 비어 있어도 만들기 버튼을 보여 줌 (#146)
+  const create = isMe && (
+    <ButtonLink href={routes.newCollection()} variant="secondary" size="md" block icon={<Plus size={17} />}>
+      컬렉션 만들기
+    </ButtonLink>
+  );
+  if (!data?.length) {
+    return (
+      <EmptyState
+        title={isMe ? "아직 컬렉션이 없어요" : "공개 컬렉션이 없어요"}
+        description={isMe ? "저장한 장소를 주제별로 묶어 보세요." : undefined}
+      >
+        {create}
+      </EmptyState>
+    );
+  }
   const collections = data.filter((c) => matchesVisibility(vis, c.visibility));
-  if (!collections.length) return <EmptyState title={`${visibilityFilterLabel(vis)} 컬렉션이 없어요`} />;
+  if (!collections.length) {
+    return <EmptyState title={`${visibilityFilterLabel(vis)} 컬렉션이 없어요`}>{create}</EmptyState>;
+  }
   return (
     <div className="px-5">
+      {create && <div className="pt-3">{create}</div>}
       <p className="pt-3 text-[13px] font-bold">
         {isMe ? (vis === "ALL" ? "내 컬렉션" : `내 컬렉션 · ${visibilityFilterLabel(vis)}`) : `${username}님의 공개 컬렉션`}{" "}
         {collections.length}
