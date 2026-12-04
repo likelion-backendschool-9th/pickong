@@ -216,6 +216,17 @@ class MapPlaceSearchIntegrationTest {
         assertThat(names(null, "ㅋ")).contains("픽콩카");
     }
 
+    @Test
+    @DisplayName("초성으로 이름 전체가 같으면 완전 일치라 앞부분 일치보다 먼저 (#429 리뷰)")
+    void choseongExactMatchFirst() {
+        // 같은 단계였다면 id순이라 먼저 넣은 콩온유카페가 먼저
+        insert("콩온유카페", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("콩온유", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+
+        assertThat(names(null, "ㅋㅇㅇ").stream().filter(name -> name.startsWith("콩온유")))
+                .containsExactly("콩온유", "콩온유카페");
+    }
+
     private List<String> names(Long viewerId, String query) {
         return search.search(viewerId, query, null).stream().map(MapPlaceSearchItem::name).toList();
     }

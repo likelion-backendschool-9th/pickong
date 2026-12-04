@@ -257,6 +257,30 @@ class CollectionSearchIntegrationTest {
         assertThat(titles("온유수선")).containsSubsequence("온유수선집 지도", "온유수서나 모음");
     }
 
+    @Test
+    @DisplayName("초성 · 받침 옮긴 값으로 제목 전체가 같으면 완전 일치라, 더 오래돼도 앞부분 일치보다 먼저 (#429 리뷰)")
+    void choseongExactMatchFirst() {
+        collection(other, "온유 솔길", "PUBLIC", "2026-01-01T00:00:00Z");
+        collection(other, "온유 솔길 모음", "PUBLIC", "2026-02-01T00:00:00Z");
+
+        // 같은 단계였다면 최신순이라 모음이 먼저
+        assertThat(titles("ㅇㅇㅅㄱ")).containsSubsequence("온유 솔길", "온유 솔길 모음");
+    }
+
+    @Test
+    @DisplayName("초성 검색에도 공개 범위 · 차단 · 탐색 비노출 · 삭제 조건이 그대로 걸림 (#429 리뷰)")
+    void choseongKeepsVisibilityRules() {
+        long blocked = user();
+        block(me, blocked);
+        collection(other, "온유솔밭", "PUBLIC", null);
+        collection(other, "온유솔밭 비공개", "PRIVATE", null);
+        collection(blocked, "온유솔밭 차단", "PUBLIC", null);
+        jdbc.update("UPDATE collections SET is_listed = false WHERE id = ?", collection(other, "온유솔밭 비노출", "PUBLIC", null));
+        jdbc.update("UPDATE collections SET deleted_at = now() WHERE id = ?", collection(other, "온유솔밭 삭제", "PUBLIC", null));
+
+        assertThat(titles("ㅇㅇㅅㅂ").stream().filter(title -> title.startsWith("온유솔밭"))).containsExactly("온유솔밭");
+    }
+
     private List<String> titles(String query) {
         return search.search(me, query).stream().map(i -> i.collection().title()).toList();
     }
