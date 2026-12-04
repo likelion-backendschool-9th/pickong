@@ -4,6 +4,7 @@ import java.util.UUID;
 
 /**
  * 프로필 (GET /users/{username} 결과). 내 정보(MyProfile)와 달리 아이디 변경 가능 시각은 없습니다.
+ * 사용자 검색(GET /search?type=user, #367)도 같은 모양으로 돌려줍니다(차단 사이는 빠지므로 blocked는 false).
  *
  * @param publicId  밖에 보여 주는 회원 id (users.public_id)
  * @param name      사용자가 정한 이름. 없으면 null
