@@ -317,3 +317,13 @@ body:has([data-admin]) main [class~="rounded-md"] {
     display: none;
   }
 }
+
+/* 관리자 인쇄 (매출표): 화면 높이를 채우는 틀과 회색 바탕이 빈 쪽을 만들지 않게 함 */
+@media print {
+  body:has([data-admin]) {
+    background: var(--color-bg);
+  }
+  body:has([data-admin]) .min-h-dvh {
+    min-height: 0;
+  }
+}

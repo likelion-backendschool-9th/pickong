@@ -107,6 +107,37 @@ export function groups(kind: "collections" | "sellers", query: URLSearchParams, 
   return { ...paged<object>(kind === "collections" ? byCollection(rows) : bySeller(rows), query), totals: amounts(rows) };
 }
 
+export function monthly(query: URLSearchParams, now = Date.now()) {
+  const year = Number(query.get("year"));
+  const today = koreaDate(now);
+  const thisYear = Number(today.slice(0, 4));
+  if (!Number.isInteger(year) || year < 2000 || year > thisYear) throw new HttpError(400, "INVALID_INPUT", "연도를 확인해 주세요.");
+  const rows = entries(purchases(now)).filter((r) => r.date.startsWith(`${year}-`));
+  const last = year === thisYear ? Number(today.slice(5, 7)) : 12;
+  return {
+    year, generatedAt: new Date(now).toISOString(),
+    months: Array.from({ length: last }, (_, i) => {
+      const month = `${year}-${String(i + 1).padStart(2, "0")}`;
+      return { month, closed: month < today.slice(0, 7), ...amounts(rows.filter((r) => r.date.startsWith(month))) };
+    }),
+    total: amounts(rows),
+  };
+}
+
+export function monthlyCsv(query: URLSearchParams, now = Date.now()) {
+  const { months, total, generatedAt } = monthly(query, now);
+  const line = (label: string, a: ReturnType<typeof amounts>) =>
+    [label, a.salesCount, a.gross, a.refundCount, a.refund, a.net, a.fee, a.refundedFee, a.creatorShare, a.netFee].join(",");
+  const lines = [
+    "월,판매 건수,총 거래액,환불 건수,환불액,순 거래액,판매 수수료,환불 수수료,크리에이터 몫,회사 매출",
+    ...months.map((m) => line(m.closed ? m.month : `${m.month} (진행 중)`, m)),
+    line("연간 합계", total),
+    `집계 시각(UTC),${generatedAt}`,
+    csvText("부가세, PG 수수료, 원천징수를 계산하지 않은 금액"),
+  ];
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
+}
+
 const attachment = (name: string, body: string) =>
   new RawResponse(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"` }, body);
 
@@ -190,6 +221,15 @@ export const adminSalesRoutes: Route[] = [
     handler: superOnly(({ query }) => {
       const { from, to } = period(query);
       return attachment(`sales-ledger-${from}_${to}.csv`, csv(query));
+    }),
+  },
+  { method: "GET", path: "/api/v1/admin/sales/monthly", handler: superOnly(({ query }) => monthly(query)) },
+  {
+    method: "GET",
+    path: "/api/v1/admin/sales/monthly.csv",
+    handler: superOnly(({ query }) => {
+      const body = monthlyCsv(query);
+      return attachment(`sales-monthly-${Number(query.get("year"))}.csv`, body);
     }),
   },
 ].map((route) => requireAdmin(route as Route));

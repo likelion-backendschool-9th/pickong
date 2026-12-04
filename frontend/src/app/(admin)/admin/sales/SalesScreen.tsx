@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -13,7 +13,8 @@ import {
   ledgerCsvUrl, useSalesGroups, useSalesLedger, useSalesReport,
   type Amounts, type CollectionSales, type DailyAmounts, type IssueType, type Period, type SalesPage, type SalesReport, type SellerSales,
 } from "./_api/salesApi";
-import { COMPANY_CELL, koreaDateTime, koreaToday, periodError, presetPeriod, verify, won, type Preset } from "./_lib/salesReport";
+import { Statement } from "./_components/Statement";
+import { COMPANY_CELL, koreaDateTime, koreaToday, monthPeriod, periodError, presetPeriod, verify, won, type Preset } from "./_lib/salesReport";
 
 const PRESETS: { key: Preset; label: string }[] = [
   { key: "thisMonth", label: "이번 달" },
@@ -31,6 +32,7 @@ const ISSUES: Record<IssueType, string> = {
 
 const VIEWS = [
   { key: "", label: "요약" },
+  { key: "statement", label: "회사 매출표" },
   { key: "daily", label: "일별 집계" },
   { key: "collections", label: "컬렉션별" },
   { key: "sellers", label: "크리에이터별" },
@@ -321,6 +323,13 @@ function SalesContent() {
   const [today] = useState(() => koreaToday());
   const [period, setPeriod] = useState<Period>(() => presetPeriod("thisMonth", today));
   const invalid = periodError(period, today);
+  const router = useRouter();
+  // 매출표는 연도로 고르므로 기간 선택을 쓰지 않음
+  const yearly = view === "statement";
+  const openMonth = (month: string) => {
+    setPeriod(monthPeriod(month, today));
+    router.push(viewHref("ledger"));
+  };
   const { data, isError, error, refetch, isPlaceholderData } = useSalesReport(period, !invalid);
   const selected = PRESETS.find(({ key }) => {
     const p = presetPeriod(key, today);
@@ -333,10 +342,10 @@ function SalesContent() {
         <div>
           <h1 className="text-[22px] leading-7 font-bold tracking-[-0.3px]">매출 현황</h1>
           <p className="mt-1 text-[13px] text-ink-sub print:hidden">
-            {data ? `${data.from} ~ ${data.to}, 한국 시간. ${koreaDateTime(data.generatedAt)} 집계` : "최고 관리자만 볼 수 있어요."}
+            {data && !yearly ? `${data.from} ~ ${data.to}, 한국 시간. ${koreaDateTime(data.generatedAt)} 집계` : "최고 관리자만 볼 수 있어요."}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <div className={cn("flex flex-wrap items-center gap-2 print:hidden", yearly && "hidden")}>
           {PRESETS.map(({ key, label }) => (
             <button key={key} type="button" aria-pressed={selected === key} onClick={() => setPeriod(presetPeriod(key, today))}
               className={cn(FIELD, selected === key && "border-primary bg-primary font-bold text-white")}>
@@ -358,7 +367,9 @@ function SalesContent() {
         ))}
       </nav>
 
-      {invalid ? (
+      {yearly ? (
+        <Statement thisYear={Number(today.slice(0, 4))} onMonth={openMonth} />
+      ) : invalid ? (
         <p role="alert" className={cn(CARD, "px-5 py-10 text-center text-[13px] text-danger")}>{invalid}</p>
       ) : isError ? (
         <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />

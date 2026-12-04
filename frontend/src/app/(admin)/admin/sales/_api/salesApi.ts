@@ -135,5 +135,29 @@ export function useSalesGroups<T extends CollectionSales | SellerSales>(kind: "c
   });
 }
 
+export type MonthlyAmounts = Amounts & {
+  /** YYYY-MM */
+  month: string;
+  /** 끝난 달이면 true. 진행 중인 달은 false */
+  closed: boolean;
+};
+
+/** 월별 매출표. 1월부터 이번 달(지난 해는 12월)까지 */
+export interface SalesStatement {
+  year: number;
+  generatedAt: string;
+  months: MonthlyAmounts[];
+  total: Amounts;
+}
+
+export const useSalesStatement = (year: number) =>
+  useQuery({
+    queryKey: ["admin", "sales", "monthly", year],
+    queryFn: () => http.get<SalesStatement>(`/admin/sales/monthly?year=${year}`),
+    retry: false,
+  });
+
+export const statementCsvUrl = (year: number) => `/api/v1/admin/sales/monthly.csv?year=${year}`;
+
 /** 화면의 쪽 나눔과 관계없이 기간의 모든 줄을 서버가 만들어 줌 */
 export const ledgerCsvUrl = (period: Period) => `/api/v1/admin/sales/ledger.csv?${query(period)}`;

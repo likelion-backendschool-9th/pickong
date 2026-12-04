@@ -1,4 +1,4 @@
-import type { Amounts, Period, SalesReport } from "../_api/salesApi";
+import type { Amounts, Period, SalesReport, SalesStatement } from "../_api/salesApi";
 
 const DAY = 86_400_000;
 export const MAX_DAYS = 366;
@@ -55,5 +55,23 @@ export function verify(report: SalesReport): string[] {
   if (differing.length) failures.push("일별 합과 기간 합계");
   const days = (Date.parse(report.to) - Date.parse(report.from)) / DAY + 1;
   if (report.daily.length !== days || report.daily.some((day, i) => day.date !== shift(report.from, i))) failures.push("빠진 날짜");
+  return failures;
+}
+
+/** 그 달의 첫날부터 말일까지. 진행 중인 달은 오늘까지 */
+export function monthPeriod(month: string, today: string): Period {
+  const [year, number] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+  return { from: `${month}-01`, to: last > today ? today : last };
+}
+
+/** 월별 합과 연간 합계, 계산식 확인 (비어 있으면 일치) */
+export function verifyStatement(statement: SalesStatement): string[] {
+  const failures: string[] = [];
+  if (!identities(statement.total)) failures.push("연간 합계의 계산식");
+  const broken = statement.months.filter((m) => !identities(m)).map((m) => m.month);
+  if (broken.length) failures.push(`월별 계산식 (${broken.join(", ")})`);
+  if (KEYS.some((key) => statement.months.reduce((sum, m) => sum + m[key], 0) !== statement.total[key])) failures.push("월별 합과 연간 합계");
+  if (statement.months.some((m, i) => m.month !== `${statement.year}-${String(i + 1).padStart(2, "0")}`)) failures.push("빠진 달");
   return failures;
 }

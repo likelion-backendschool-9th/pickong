@@ -70,7 +70,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const role = useAdminSession()?.role;
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
-      <aside className="flex shrink-0 items-center border-b border-line bg-admin-side lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:flex-col lg:items-stretch lg:border-r lg:border-b-0">
+      <aside className="flex print:hidden shrink-0 items-center border-b border-line bg-admin-side lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:flex-col lg:items-stretch lg:border-r lg:border-b-0">
         <p className="hidden items-center gap-2 px-5 pt-5 pb-3 text-[14px] font-bold lg:flex">
           <span className="flex size-7 items-center justify-center rounded-md bg-ink text-[13px] text-white">찜</span>
           찜콩 관리자

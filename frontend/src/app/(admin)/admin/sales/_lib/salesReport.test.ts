@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Amounts, SalesReport } from "../_api/salesApi";
-import { koreaToday, periodError, presetPeriod, verify, won } from "./salesReport";
+import { koreaToday, monthPeriod, periodError, presetPeriod, verify, verifyStatement, won } from "./salesReport";
 
 const amounts = (gross: number, refund = 0): Amounts => {
   const fee = gross / 10;
@@ -42,6 +42,17 @@ describe("매출 계산 확인", () => {
     expect(periodError({ from: "2026-12-01", to: "2026-12-05" }, "2026-12-04")).not.toBeNull();
     expect(periodError({ from: "2025-12-04", to: "2026-12-04" }, "2026-12-04")).toBeNull();
     expect(periodError({ from: "2025-12-03", to: "2026-12-04" }, "2026-12-04")).not.toBeNull();
+  });
+
+  it("달의 기간은 말일까지이고, 진행 중인 달은 오늘까지다", () => {
+    expect(monthPeriod("2028-02", "2028-12-04")).toEqual({ from: "2028-02-01", to: "2028-02-29" });
+    expect(monthPeriod("2026-12", "2026-12-04")).toEqual({ from: "2026-12-01", to: "2026-12-04" });
+  });
+
+  it("매출표의 월별 합이 연간 합계와 다르면 알려 준다", () => {
+    const statement = { year: 2026, generatedAt: "", months: [{ month: "2026-01", closed: true, ...amounts(1000) }], total: amounts(1000) };
+    expect(verifyStatement(statement)).toEqual([]);
+    expect(verifyStatement({ ...statement, total: amounts(2000) })).toEqual(["월별 합과 연간 합계"]);
   });
 
   it("합계가 맞으면 비어 있고, 1원이라도 다르면 알려 준다", () => {
