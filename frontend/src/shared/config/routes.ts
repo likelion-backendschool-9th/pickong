@@ -79,6 +79,7 @@ export const routes = {
   adminCreators: () => "/admin/creators",
   adminRefunds: () => "/admin/refunds",
   adminSettlements: () => "/admin/settlements",
+  adminSuspendedUsers: () => "/admin/users/suspended",
   adminWithdrawals: () => "/admin/withdrawals",
   adminComments: () => "/admin/comments",
   adminInflow: () => "/admin/analytics/inflow",

@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BadgeCheck, ChartColumn, Flag, Images, Landmark, LayoutDashboard, LogIn, LogOut, Map, MapPinPlus, Megaphone, MessageSquare, ReceiptText, ScrollText, Server, ShieldCheck, UserMinus, Users, Wallet } from "lucide-react";
+import { Activity, BadgeCheck, ChartColumn, Flag, Images, Landmark, LayoutDashboard, LogIn, LogOut, Map, MapPinPlus, Megaphone, MessageSquare, ReceiptText, ScrollText, Server, ShieldCheck, UserLock, UserMinus, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
@@ -15,6 +15,7 @@ const GROUPS = [
     title: "회원",
     items: [
       { href: routes.adminUsers(), label: "회원 관리", icon: Users },
+      { href: routes.adminSuspendedUsers(), label: "정지 회원", icon: UserLock },
       { href: routes.adminWithdrawals(), label: "탈퇴 분석", icon: UserMinus },
     ],
   },
@@ -99,8 +100,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
   );
 }
 
+const matches = (href: string, pathname: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+/** 여러 메뉴가 맞으면 가장 긴 주소만 선택 (/admin/users와 /admin/users/suspended) */
 function isActive(href: string, pathname: string) {
-  return href === routes.admin() ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  if (href === routes.admin()) return pathname === href;
+  return matches(href, pathname) && !GROUPS.some((g) => g.items.some((item) => item.href.length > href.length && matches(item.href, pathname)));
 }
 
 /** 목록은 넓게, 상세와 입력 화면은 읽기 좋은 폭으로 */

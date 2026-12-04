@@ -386,6 +386,12 @@ function adminApplicationDto(app: CreatorApplication) {
   };
 }
 
+/** 댓글 관리 화면용 예시. 숨김 상태만 바뀜 */
+const mockComments = [
+  { id: 2, feedId: "00000000-0000-0000-0000-000000000001", content: "여기 광고 보고 가세요", authorUsername: "mock_ad", authorName: "광고계정", reply: false, hidden: false, reportCount: 3, createdAt: "2026-12-04T03:10:00Z" },
+  { id: 1, feedId: "00000000-0000-0000-0000-000000000001", content: "분위기 좋아 보여요", authorUsername: "mock_user", authorName: "예시회원", reply: true, hidden: false, reportCount: 0, createdAt: "2026-12-03T11:20:00Z" },
+];
+
 export const adminRoutes: Route[] = [
   {
     method: "GET",
@@ -457,6 +463,70 @@ export const adminRoutes: Route[] = [
       importRuns24h: 24,
       importFailures24h: 1,
       alertConfigured: false,
+    }),
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/audit-logs",
+    handler: () => ({
+      hasNext: false,
+      items: [
+        { id: 3, createdAt: "2026-12-04T05:20:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "SANCTION_USER", targetType: "USER", targetId: 2, targetName: "@mock_user", reason: "반복적인 광고 게시", detail: null, sourceReportId: 7 },
+        { id: 2, createdAt: "2026-12-03T09:02:00Z", adminUsername: "mock-admin", adminRole: "OPERATOR", actionType: "HIDE_CONTENT", targetType: "FEED", targetId: 11, targetName: null, reason: "부적절한 사진", detail: null, sourceReportId: null },
+        { id: 1, createdAt: "2026-12-02T01:40:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "CREATE_PLACE", targetType: "PLACE", targetId: 5, targetName: "예시 장소", reason: null, detail: null, sourceReportId: null },
+      ],
+    }),
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/comments",
+    handler: ({ query }) => {
+      const q = (query.get("q") ?? "").trim().toLowerCase();
+      const filter = query.get("filter") ?? "ALL";
+      const items = mockComments.filter(
+        (c) =>
+          (filter !== "REPORTED" || c.reportCount > 0) &&
+          (filter !== "HIDDEN" || c.hidden) &&
+          (!q || `${c.content} ${c.authorUsername} ${c.authorName}`.toLowerCase().includes(q)),
+      );
+      return { items, hasNext: false };
+    },
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/comments/:id",
+    handler: ({ params, body }) => {
+      if (typeof body?.hidden !== "boolean") throw new HttpError(400, "INVALID_INPUT", "숨김 여부를 확인해 주세요.");
+      const validation = reasonError(String(body?.reason ?? ""), body.hidden);
+      if (validation) throw new HttpError(400, "INVALID_INPUT", validation);
+      const comment = mockComments.find((c) => String(c.id) === params.id);
+      if (!comment) notFound("댓글");
+      comment!.hidden = body.hidden;
+      return null;
+    },
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/withdrawals",
+    handler: () => ({
+      totalUsers: 120,
+      withdrawnUsers: 9,
+      reasons: [{ reason: "RARELY_USED", count: 4 }, { reason: "MISSING_FEATURE", count: 3 }, { reason: "ETC", count: 2 }],
+      months: [{ month: "2026-12", count: 3 }, { month: "2026-11", count: 6 }],
+      recentDetails: [{ requestedOn: "2026-12-02", reason: "ETC", detail: "알림이 너무 자주 와요" }],
+    }),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/contents",
+    handler: () => ({
+      feeds: [{ id: "00000000-0000-0000-0000-000000000001", title: "성수 카페 다녀옴", authorUsername: "mock_user", likes: 42, bookmarks: 18, comments: 7 }],
+      places: [{ name: "예시 카페", region: "성동구", saves: 31 }, { name: "예시 공원", region: "마포구", saves: 17 }],
+      regions: [{ name: "성동구", count: 24 }, { name: "마포구", count: 15 }],
+      authors: [{ name: "mock_user", count: 12 }, { name: "mock_walker", count: 8 }],
     }),
   },
 

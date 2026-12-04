@@ -69,11 +69,16 @@ describe("관리자 대시보드 메뉴", () => {
     const markup = renderToStaticMarkup(createElement(AdminNav, { pathname: "/admin/places/1" }));
     expect(markup.indexOf("제보 관리")).toBeLessThan(markup.indexOf("지도 관리"));
     for (const path of ["", "/reports", "/users", "/contents", "/place-submissions", "/places", "/creators", "/refunds", "/settlements",
-      "/withdrawals", "/comments", "/analytics/inflow", "/analytics/activity", "/analytics/contents", "/sales", "/audit-logs", "/accounts", "/notices", "/status"]) {
+      "/withdrawals", "/users/suspended", "/comments", "/analytics/inflow", "/analytics/activity", "/analytics/contents", "/sales", "/audit-logs", "/accounts", "/notices", "/status"]) {
       expect(markup).toContain(`href="/admin${path}"`);
     }
     expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
     expect(markup).toMatch(/aria-current="page"[^>]*href="\/admin\/places"|href="\/admin\/places"[^>]*aria-current="page"/);
+  });
+
+  it("하위 메뉴에서는 상위 메뉴를 함께 선택하지 않는다", () => {
+    const markup = renderToStaticMarkup(createElement(AdminNav, { pathname: "/admin/users/suspended" }));
+    expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
   });
 
   it("방문자 통계를 보여 주고, 불러오지 못하면 숫자를 지어내지 않는다", () => {
