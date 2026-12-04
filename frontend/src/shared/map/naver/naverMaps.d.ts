@@ -77,7 +77,6 @@ declare global {
       setPosition(position: LatLng): void;
       setIcon(icon: MarkerIcon): void;
       setZIndex(zIndex: number): void;
-      setVisible(visible: boolean): void;
       getElement(): HTMLElement;
     }
 
