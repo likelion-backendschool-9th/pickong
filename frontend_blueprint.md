@@ -153,7 +153,7 @@ pickong/
     │   │   ├── (admin)/                    # 관리자
     │   │   │   └── admin/
     │   │   │       ├── page.tsx            # /admin
-    │   │   │       ├── AdminDashboard.tsx  # 제보 관리 · 지도 관리(/admin/places) 메뉴
+    │   │   │       ├── AdminDashboard.tsx  # 통계와 처리할 일. 왼쪽 메뉴는 _components/AdminShell.tsx
     │   │   │       ├── places/             # 지도 관리. 제보 심사와 별도. 파일은 9.4
     │   │   │       └── place-submissions/  # 기존 관리자 제보 목록·상세
     │   │   │           ├── page.tsx        # /admin/place-submissions
@@ -940,7 +940,11 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 **관리자.** 대기 탭은 `PENDING`, 완료 탭은 `REVIEWED`입니다. 카드 id는 신청 공개 UUID입니다. 채널·프로필·심사 시각·반려 사유가 없으면 그 줄을 만들지 않습니다. 로딩, 빈 목록, 오류를 구분합니다. 승인·반려 버튼은 세션 역할이 SUPER_ADMIN 또는 OPERATOR이고, 신청이 PENDING이며 `reviewable`이고, 요청 중이 아닐 때입니다. CS와 역할을 아직 모르거나 알 수 없는 역할은 `조회만 할 수 있어요`입니다. 역할은 맞지만 `reviewable`이 아니면 `이 신청은 지금 심사할 수 없어요`입니다. 완료 탭에는 심사 버튼이 없습니다. 승인은 `{ approve: true }`만 보냅니다. 반려는 ReasonSheet에서 사유를 정규화한 뒤 `{ approve: false, rejectReason }`를 보냅니다. 빈 값·공백·200자를 넘는 사유는 요청 전에 막습니다. 성공 토스트는 승인이 `{닉네임}님을 크리에이터로 승인했어요`, 반려가 `신청을 반려했어요`입니다. 반려 실패 시 시트와 입력은 남습니다. 별도 승인 확인창은 없습니다.
 
-**대시보드.** 크리에이터 배지는 `GET /admin/creators/apply/count`만 사용합니다. 실패하면 `확인 불가`이고 0으로 바꾸지 않습니다. 0이면 배지를 숨깁니다. `mockOnlyApi()`일 때만 `useAdminSummary(true)`로 기존 합계를 냅니다. Mixed·Real은 summary 조회를 끄고 다른 메뉴 건수를 `미연동`으로 두며, 환불·정산이 섞인 합계를 만들지 않습니다. 메뉴 링크는 유지합니다.
+**대시보드.** 크리에이터 배지는 `GET /admin/creators/apply/count`만 사용합니다. 실패하면 `확인 불가`이고 0으로 바꾸지 않습니다. 0이면 배지를 숨깁니다. `mockOnlyApi()`일 때만 `useAdminSummary(true)`로 기존 합계를 냅니다. Mixed·Real은 summary 조회를 끄고 다른 건수를 `미연동`으로 두며, 환불·정산이 섞인 합계를 만들지 않습니다. 처리할 일의 링크는 유지합니다.
+
+**관리자 틀 (#424).** 관리자 화면은 회원용 480px 열을 쓰지 않고 전체 폭입니다. 루트 레이아웃이 `data-admin`을 보고 폭 제한을 풉니다. 메뉴는 `AdminShell`의 왼쪽 패널(1024px 미만은 위쪽 가로 목록)이고, 목록 화면의 뒤로 가기는 넓은 화면에서 숨깁니다. 사용자와 콘텐츠는 표, 나머지 목록은 두 열 카드이며, 바텀시트는 가운데 창으로 뜹니다.
+
+**통계 (#424, #428).** 첫 화면의 방문자, 전체 회원, 게시물, 장소, 일별 방문자는 `GET /admin/stats`(`useAdminStats`)를 씁니다. 불러오지 못하면 `확인 불가`로 두고 숫자를 만들지 않습니다. 응답은 `{ todayVisitors, totalUsers, totalFeeds, totalPlaces, dailyVisitors: [{ date, count }] }`(최근 14일, 오래된 날짜부터)입니다. 방문 기록은 `app/VisitBeacon.tsx`가 관리자 화면을 뺀 화면에서 하루 한 번 `POST /visits`로 보냅니다.
 
 **회원.** `NONE`은 신청 안내와 버튼, `PENDING`은 심사 중, `REJECTED`는 사유와 재신청, `APPROVED`는 활동 중이고 추가 신청이 없습니다. `SUSPENDED`는 정지 안내와 신청 제한입니다. 조회 실패를 NONE으로 바꾸지 않습니다. 신청 폼은 분야, 소개 10자, 활동 계획, 선택 채널을 검사합니다. 빈 채널은 null입니다. 운영 정책 확인은 화면 체크이고 백엔드 약관 재동의(`TERMS_RECONSENT_REQUIRED`)와 다릅니다. 재신청 폼은 이전 소개·계획·분야를 채우지만 POST는 새 회차를 만듭니다. 이력 표시는 최신 회차를 상태 카드에 두고, 같은 id를 이력 목록에서 빼서 두 번 그리지 않습니다.
 
