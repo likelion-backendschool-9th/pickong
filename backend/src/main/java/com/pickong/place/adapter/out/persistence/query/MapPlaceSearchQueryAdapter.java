@@ -3,7 +3,7 @@ package com.pickong.place.adapter.out.persistence.query;
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.place.application.dto.MapPlaceSearchItem;
 import com.pickong.place.application.port.out.MapPlaceSearchPort;
-import com.pickong.place.domain.policy.HangulQueryPolicy;
+import com.pickong.common.domain.HangulQueryPolicy;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
