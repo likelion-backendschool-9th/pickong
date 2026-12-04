@@ -75,6 +75,9 @@ pickong:
     host: ${REDIS_HOST:}
     port: ${REDIS_PORT:6379}
     password: ${REDIS_PASSWORD:}
+  # 서버 상태 알림: Discord 채널의 웹훅 주소(비밀값). 비우면 알림을 보내지 않음
+  monitoring:
+    discord-webhook-url: ${DISCORD_WEBHOOK_URL:}
   # 푸시 알림 (#383, common 5.21)
   push:
     fcm:
