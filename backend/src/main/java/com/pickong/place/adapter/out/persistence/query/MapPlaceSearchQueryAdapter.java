@@ -22,10 +22,12 @@ import org.springframework.stereotype.Component;
 public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
 
     /**
-     * pg_trgm 기본 유사도. {@code 스타벅스}와 {@code 스타벗스}는 자모 기준으로 0.54라 이 값에 걸립니다.
-     * #370에서 조정합니다.
+     * 오타 기준값. pg_trgm {@code word_similarity}의 기본값({@code pg_trgm.word_similarity_threshold})입니다.
+     * 장소 이름에는 지점명이 붙어(스타벅스강남R) 이름 전체를 비교하는 {@code similarity}로는 오타가 거의 걸리지 않아,
+     * 검색어와 이름 안에서 가장 비슷한 부분을 비교합니다. 자모 기준 {@code 스타벗스}는 {@code 스타벅스강남R}과 0.6,
+     * {@code 스타박스}와 0.5입니다. #370에서 조정합니다.
      */
-    static final double MIN_SIMILARITY = 0.3;
+    static final double MIN_WORD_SIMILARITY = 0.6;
 
     /**
      * 순위: 완전 일치(0) > 앞부분 일치(1) > 포함(2) > 유사도(3).
@@ -52,7 +54,7 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
                AND (
                     strpos(p.name_jamo, n.jamo) > 0
                  OR (n.typing IS NOT NULL AND strpos(p.name_jamo, n.typing) > 0)
-                 OR similarity(p.name_jamo, n.jamo) >= ?
+                 OR word_similarity(n.jamo, p.name_jamo) >= ?
                  OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) > 0)
                )
              ORDER BY
@@ -70,7 +72,7 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
                  WHEN CAST(? AS boolean)
                  THEN ST_Distance(p.location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography)
                END,
-               similarity(p.name_jamo, n.jamo) DESC,
+               word_similarity(n.jamo, p.name_jamo) DESC,
                p.id
              LIMIT ?
             """;
@@ -89,7 +91,7 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
         String normalized = HangulQueryPolicy.splitCompoundConsonants(query);
         String typing = HangulQueryPolicy.withLastBatchimAsNextInitial(normalized).orElse(null);
         return jdbc.query(SEARCH, (rs, rowNum) -> toItem(rs),
-                normalized, typing, viewerId, MIN_SIMILARITY, byDistance, longitude, latitude, limit);
+                normalized, typing, viewerId, MIN_WORD_SIMILARITY, byDistance, longitude, latitude, limit);
     }
 
     private static MapPlaceSearchItem toItem(ResultSet rs) throws SQLException {
