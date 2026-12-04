@@ -243,6 +243,8 @@ export function planDto(p: PlanRow) {
       fixedTime: it.fixedTime,
       visited: it.visited,
     })),
+    // 저장한 실제 도보 구간 (#418). mock에는 카카오가 없어 늘 비어 있고, 화면은 직선 어림으로 그립니다.
+    routeLegs: [],
   };
 }
 

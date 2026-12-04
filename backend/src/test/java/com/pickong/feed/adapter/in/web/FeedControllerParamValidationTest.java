@@ -17,6 +17,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -85,7 +86,7 @@ class FeedControllerParamValidationTest {
     @Test
     void getFeeds_limit_정상범위_200반환() throws Exception {
         // given: limit=10 → 정상 → 200
-        given(feedUseCase.getRecommendedFeeds(anyLong(), isNull(), anyInt()))
+        given(feedUseCase.getRecommendedFeedsInRegions(anyLong(), any(), isNull(), anyInt()))
                 .willReturn(new FeedPage(List.of(), null, false));
 
         mockMvc.perform(get("/feeds")

@@ -285,6 +285,135 @@ class FeedListVisibilityIntegrationTest {
                 new LoginUser(userId), null, List.of(new SimpleGrantedAuthority("ROLE_USER")))));
     }
 
+    @Test
+    @DisplayName("장소의 region은 좌표로 채워지고, 위치를 옮기면 다시 계산됨 (#122)")
+    void placeRegionFollowsLocation() {
+        long mapo = insertPlace(126.923, 37.556);
+        assertThat(regionOf(mapo)).isEqualTo("서울특별시 마포구");
+
+        move(mapo, 127.010, 37.301);
+        assertThat(regionOf(mapo)).startsWith("경기도 수원시 ");
+
+        move(mapo, 139.767, 35.681); // 도쿄
+        assertThat(regionOf(mapo)).isNull();
+    }
+
+    @Test
+    @DisplayName("추천 탭 지역 필터: 고른 지역의 장소가 태그된 글과 그 장소만, 앞부분으로도 맞고 페이지를 넘겨도 유지 (#122)")
+    void recommendedRegionFilter() throws Exception {
+        long mapo = insertPlace(126.923, 37.556);
+        long suwon = insertPlace(127.010, 37.301);
+        jdbc.update("UPDATE feed_places SET place_id = ? WHERE feed_id = ?", mapo, feedId("stranger-PUBLIC"));
+        jdbc.update("UPDATE feed_places SET place_id = ? WHERE feed_id = ?", suwon, feedId("followee-PUBLIC"));
+
+        assertThat(contents(as(me, recommended("서울특별시 마포구").param("limit", "50"))))
+                .contains("stranger-PUBLIC").doesNotContain("followee-PUBLIC");
+        assertThat(contents(as(me, recommended("경기도 수원시").param("limit", "50"))))
+                .contains("followee-PUBLIC").doesNotContain("stranger-PUBLIC");
+        assertThat(contents(as(me, recommended("서울특별시 마포구,경기도").param("limit", "50"))))
+                .contains("stranger-PUBLIC", "followee-PUBLIC");
+
+        String first = mvc.perform(as(me, recommended("서울특별시,경기도").param("limit", "1")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String cursor = JsonPath.read(first, "$.nextCursor");
+        assertThat(contents(as(me, recommended("서울특별시,경기도").param("cursor", cursor).param("limit", "1"))))
+                .doesNotContainAnyElementsOf(JsonPath.<List<String>>read(first, "$.feeds[*].content"));
+
+        String map = mvc.perform(as(me, get("/api/v1/feeds/places").param("tab", "recommended")
+                        .param("region", "서울특별시 마포구")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(map, "$[*].place.region")).containsOnly("서울특별시 마포구");
+
+        mvc.perform(as(me, recommended("마포구").param("limit", "50"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("지역 필터: 경계 데이터에 없는 시군구는 목록과 지도 모두 400 (#122)")
+    void unknownRegionIsRejected() throws Exception {
+        for (String unknown : List.of("서울특별시 없는구", "경기도 존재하지않는시", "서울특별시 마포", "서울특별시,경기도 없는구")) {
+            mvc.perform(as(me, recommended(unknown).param("limit", "10"))).andExpect(status().isBadRequest());
+            mvc.perform(as(me, get("/api/v1/feeds/places").param("tab", "recommended").param("region", unknown)))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(as(me, recommended("세종특별자치시,경기도 수원시").param("limit", "10"))).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("지역 필터: 장소가 여러 지역인 글은 한 번만, 지도에는 고른 지역 장소만. 숨김, 삭제, 비활성, 차단은 둘 다에서 빠짐 (#122)")
+    void regionFilterKeepsVisibilityRules() throws Exception {
+        long mapo = insertPlace(126.923, 37.556);
+        long suwon = insertPlace(127.010, 37.301);
+        long feed = feedId("stranger-PUBLIC");
+        jdbc.update("UPDATE feed_places SET place_id = ? WHERE feed_id = ?", mapo, feed);
+        jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?)", feed, suwon);
+
+        assertThat(inMapo()).containsOnlyOnce("stranger-PUBLIC");
+        assertThat(mapRegions("서울특별시 마포구")).containsExactly("서울특별시 마포구");
+        // 두 지역을 모두 골라도 게시물은 한 번
+        assertThat(contents(as(me, recommended("서울특별시,경기도").param("limit", "50"))))
+                .containsOnlyOnce("stranger-PUBLIC");
+
+        assertExcluded("UPDATE feeds SET hidden_at = now() WHERE id = " + feed,
+                "UPDATE feeds SET hidden_at = NULL WHERE id = " + feed);
+        assertExcluded("UPDATE feeds SET deleted_at = now() WHERE id = " + feed,
+                "UPDATE feeds SET deleted_at = NULL WHERE id = " + feed);
+        assertExcluded("UPDATE users SET status = 'SUSPENDED' WHERE id = " + stranger,
+                "UPDATE users SET status = 'ACTIVE' WHERE id = " + stranger);
+        assertExcluded("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (" + stranger + ", " + me + ")",
+                "DELETE FROM user_blocks WHERE blocker_id = " + stranger);
+    }
+
+    @Test
+    @DisplayName("좌표를 그대로 둔 장소 수정은 region을 다시 계산하지 않음 (#122)")
+    void regionIsKeptWhenLocationUnchanged() {
+        long mapo = insertPlace(126.923, 37.556);
+        jdbc.update("UPDATE places SET region = '직접 넣은 값' WHERE id = ?", mapo);
+
+        jdbc.update("UPDATE places SET name = '이름만 바꿈' WHERE id = ?", mapo);
+        move(mapo, 126.923, 37.556);
+
+        assertThat(regionOf(mapo)).isEqualTo("직접 넣은 값");
+    }
+
+    private void assertExcluded(String change, String restore) throws Exception {
+        jdbc.update(change);
+        assertThat(inMapo()).as(change).doesNotContain("stranger-PUBLIC");
+        assertThat(mapRegions("서울특별시 마포구")).as(change).isEmpty();
+        jdbc.update(restore);
+        assertThat(inMapo()).as(restore).contains("stranger-PUBLIC");
+    }
+
+    private List<String> inMapo() throws Exception {
+        return contents(as(me, recommended("서울특별시 마포구").param("limit", "50")));
+    }
+
+    private List<String> mapRegions(String region) throws Exception {
+        String body = mvc.perform(as(me, get("/api/v1/feeds/places").param("tab", "recommended").param("region", region)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$[*].place.region");
+    }
+
+    private MockHttpServletRequestBuilder recommended(String region) {
+        return get("/api/v1/feeds").param("tab", "recommended").param("region", region);
+    }
+
+    private long insertPlace(double lng, double lat) {
+        return jdbc.queryForObject("""
+                INSERT INTO places (source_type, name, location, category, visibility)
+                VALUES ('SYSTEM', '지역 확인용', ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 'CAFE', 'PUBLIC')
+                RETURNING id
+                """, Long.class, lng, lat);
+    }
+
+    private void move(long placeId, double lng, double lat) {
+        jdbc.update("UPDATE places SET location = ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography WHERE id = ?",
+                lng, lat, placeId);
+    }
+
+    private String regionOf(long placeId) {
+        return jdbc.queryForObject("SELECT region FROM places WHERE id = ?", String.class, placeId);
+    }
+
     private void insertFeed(long userId, String content, String visibility) {
         long feedId = jdbc.queryForObject("INSERT INTO feeds (user_id, content, visibility) VALUES (?, ?, ?) RETURNING id",
                 Long.class, userId, content, visibility);

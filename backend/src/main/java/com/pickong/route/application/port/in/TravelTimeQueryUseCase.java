@@ -11,9 +11,19 @@ import java.util.List;
  */
 public interface TravelTimeQueryUseCase {
 
-    /** 좌표 n개 사이 n×n 이동 시간 표(분). 같은 순서로 돌려줍니다 */
-    TravelMatrixResult matrix(List<GeoPoint> points);
+    /** 이동 시간 표를 만들 때 외부 도보 길찾기를 불러야 하는(걸어갈 만하고 캐시에 없는) 쌍의 수. 0이면 부르지 않고 끝납니다 */
+    int walkingCallsNeeded(List<GeoPoint> points);
 
-    /** 이 순서대로 다닐 때 이어지는 구간들(n개면 n-1개). 지도에 그릴 경로 좌표를 함께 줍니다 */
+    /**
+     * 좌표 n개 사이 n×n 이동 시간 표(분). 같은 순서로 돌려줍니다.
+     *
+     * @param allowWalkingCalls false면 외부 도보 길찾기를 부르지 않고 캐시 · 어림값만 씁니다(회원 하루 제한을 다 쓴 경우)
+     */
+    TravelMatrixResult matrix(List<GeoPoint> points, boolean allowWalkingCalls);
+
+    /**
+     * 이 순서대로 다닐 때 이어지는 구간들(n개면 n-1개). 지도에 그릴 경로 좌표를 함께 줍니다.
+     * 외부 도보 길찾기를 부르지 않고 캐시 · 어림값만 씁니다. 동선 추천(matrix)이 먼저 캐시를 채웁니다.
+     */
     List<TravelLegResult> legs(List<GeoPoint> points);
 }

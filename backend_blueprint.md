@@ -123,7 +123,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
 | `feed` | 게시물 · 사진 · 장소 태그, 댓글, 좋아요, 북마크, 피드 | `feeds`, `feed_photos`, `feed_places`, `feed_likes`, `feed_bookmarks`, `comments`, `comment_likes` | |
 | `collection` | 컬렉션 · 구성 장소, 유료 가격, 버전 스냅샷, 구매 권한, 열람 기록, 환불 가능 판정, 정산 대상 판정 | `collections`, `collection_places`, `collection_versions`, `collection_version_places`, `collection_purchases` | PG 호출, 결제·환불 기록 (`payment`) |
-| `plan` | 일정 · 일정 장소 · 예약, 방문 처리, **방문 순서 최적화 · 일정 충돌 검증**, 날씨 | `plans`, `plan_items`, `plan_item_reservations` | 외부 길찾기 호출 (`route`) |
+| `plan` | 일정 · 일정 장소 · 예약, 방문 처리, **방문 순서 최적화 · 일정 충돌 검증**, 동선 추천 회원별 하루 제한, 날씨 | `plans`, `plan_items`, `plan_item_reservations`, `plan_route_walking_uses`, `plan_route_legs` | 외부 길찾기 호출 (`route`) |
 | `placeimport` | 링크 수집 → 본문 분석 → LLM 추출 → 장소 검증 작업, 진행 상태, 비용 기록 | `import_jobs`, `import_extraction_runs` | 장소 저장 (`savedplace` 일괄 저장 API) |
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
@@ -254,6 +254,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **저장은 프로필 컬럼만 UPDATE**(`UserJpaRepository.updateProfile`). 엔티티 전체를 저장하면 같은 순간 다른 모듈이 바꾼 `follower_count` · `feed_count`를 옛 값으로 덮을 수 있어서입니다.
 > - 응답의 `id`는 `users.public_id`(UUID, 순번 노출 방지). `postCount` · `followerCount` · `followingCount`는 users의 집계 컬럼(피드 · 팔로우 기능 전까지 0), `isCreator`는 크리에이터 기능 전까지 false.
 > - `isUsernameAvailable`은 `UserAccountService`(auth 전용)에서 `UserProfileService`로 옮겼습니다(Query · Command 유스케이스를 함께 구현).
+
+> **추천 탭 지역 필터 (#122)**
+> - **지역 이름은 좌표로 DB가 채웁니다.** `region_boundaries`(시군구 경계 252곳, SGIS 2025년 2분기, 약 30m 단순화)와 트리거 `trg_places_region`이 장소를 만들거나 위치를 옮길 때 `places.region`을 "서울특별시 마포구" · "경기도 수원시 장안구" 형식으로 채웁니다. 경계 틈 · 해안은 500m 안의 가장 가까운 곳, 그 밖(해외)은 NULL.
+> - **필터:** `GET /feeds?tab=recommended&region=` · `GET /feeds/places`. 쉼표로 최대 20개, 하나라도 맞는 장소가 태그된 게시물. "경기도 수원시"는 아래 구까지. 경계 데이터에 없는 지역(`서울특별시 없는구`)이거나 20개를 넘으면 400 `FEED_INVALID_REGION`. 팔로잉 탭은 `region`을 무시합니다.
+> - 검토한 다른 안: 지도 API로 좌표 → 행정구역 변환(결과를 DB에 저장하는 것이 이용 정책에 걸릴 수 있음), 주소 글자 비교(핀 · GPS 장소는 주소가 없음).
+> - **경계 근처:** 지역은 주소가 아니라 좌표로 정합니다. 단순화 오차(약 30m)와 좌표 위치 때문에 도로가 구 경계인 곳은 주소와 다를 수 있고, 따로 바로잡지 않습니다.
+> - **한계:** 2026년 행정구역 개편(인천 · 화성 · 광주 · 전남)은 반영 전입니다. 새 경계 파일이 나오면 표를 바꾸고 `region`을 다시 계산하며, 프론트 `regions.ts`도 함께 바꿉니다.
 
 > **회원 탈퇴 결정 (user · auth · feed 구현 완료, #103)**
 > - **30일 유예 후 익명화.** `POST /me/withdrawal` → `WITHDRAWN_PENDING`: 바로 모든 세션을 폐기하고, 프로필 · 게시물이 남에게 보이지 않습니다. 30일이 지나면 예약 작업(`user/adapter/in/scheduler`)이 익명화해 `WITHDRAWN`으로 바꿉니다.
@@ -499,11 +506,17 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 
 ### route
-지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase.matrix(List<GeoPoint>)`(이동 시간 표) · `legs(List<GeoPoint>)`(이어지는 구간 · 경로)만 있습니다(#395 · #405). 동선 구간 API는 plan의 `GET /plans/{planId}/route-legs`입니다(`PlanRouteUseCase.legs`).
+지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase`의 `walkingCallsNeeded(points)`(새로 부를 쌍 수) · `matrix(points, allowWalkingCalls)`(이동 시간 표, 결과에 카카오가 답한 호출 수 `walkingAnswers`) · `legs(points)`(이어지는 구간 · 경로, 카카오를 부르지 않음)만 있습니다(#395 · #405 · #416). 동선 구간 API는 plan의 `GET /plans/{planId}/route-legs`입니다(`PlanRouteUseCase.legs`).
 
-- `TravelTimeQueryService`: 장소 쌍마다 ① 직선거리 × 1.3이 2km 넘으면 `StraightLineEstimator` 어림값(부르지 않음) ② `TravelLegCachePort`에 있으면 그 값 ③ 없으면 `WalkingRoutePort`로 실제 도보, 한 번 계산에 `pickong.route.walking.max-calls-per-request`(60)번까지 동시에 `concurrency`(6)개씩 가상 스레드로, 전체 `timeout`(8초) ④ 키 없음 · 실패 · 길 없음 · 상한 · 시간 초과면 어림값. 걷는 길은 오가는 방향이 같다고 보고 한 쌍에 한 번만 부릅니다. 외부 호출이 있어 트랜잭션이 없고, `PlanRouteService`도 트랜잭션 없이 일정을 읽고 부릅니다.
-- `KakaoWalkingRouteAdapter`(`adapter/out/external/directions`): 카카오맵 도보 경로 조회(카카오디벨로퍼스 `GET https://dapi.kakao.com/v2/routing/walk`, `Authorization: KakaoAK {KAKAO_REST_API_KEY}`). x = 경도 · y = 위도, `totalTime`(초) → 분(반올림, 최소 1), 단계마다의 `path.points`를 이어 경로. `status`가 OK가 아니면 빈 값. 무료 쿼터를 다 쓰면(400, code -10) 그날(한국 시간) 끝까지 부르지 않습니다. 키가 없으면 부르지 않습니다(테스트 설정은 키를 비움).
-- `InMemoryTravelLegCacheAdapter`(`adapter/out/external/cache`): 좌표 소수 6자리로 맞춘 쌍 → 구간, 기본 하루(`cache-ttl`), 최대 2만 칸. 카카오 운영정책 제5조 20호(사용자 경험 개선 목적 외 캐시 · 최신 유지 안 함 금지) 때문에 DB에 쌓지 않습니다. 서버가 여러 대가 되면 공유 캐시로 바꿉니다.
+- `TravelTimeQueryService`: 장소 쌍마다 ① 직선거리 × 1.3이 2km 넘으면 `StraightLineEstimator` 어림값(부르지 않음) ② `TravelLegCachePort`에 있으면 그 값 ③ 없으면 `WalkingRoutePort`로 실제 도보, 한 번 계산에 `pickong.route.walking.max-calls-per-request`(60)번까지 동시에 `concurrency`(6)개씩 가상 스레드로, 전체 `timeout`(8초) ④ 키 없음 · 실패 · 길 없음 · 상한 · 시간 초과 · 부르지 않기로 했으면 어림값. 걷는 길은 오가는 방향이 같다고 보고 한 쌍에 한 번만 부릅니다. 외부 호출이 있어 트랜잭션이 없고, `PlanRouteService`도 트랜잭션 없이 일정을 읽고 부릅니다.
+  - `walkingCallsNeeded(points)`로 새로 부를 쌍 수를 먼저 알려 주고, `matrix(points, allowWalkingCalls)`는 plan이 허락할 때만 부릅니다(#416). `legs`는 언제나 부르지 않습니다(캐시 · 어림값만).
+  - `WalkingRoutePort.walk`는 `WalkingRouteResult`(FOUND · NO_ROUTE · FAILED)를 돌려줍니다. 찾은 길은 `cache.ttl`(하루), 길이 없다는 답은 어림 구간으로 `cache.no-route-ttl`(1시간) 캐시하고, 실패는 캐시하지 않습니다.
+- **회원별 하루 제한 (#416, plan):** `PlanRouteService.suggest`가 새로 부를 쌍이 있을 때만 `PlanRouteUsagePort.tryUse`로 오늘(한국 시간) 횟수를 하나 씁니다(`pickong.plan.route.walking-daily-limit`, 기본 5). `PlanRouteUsageAdapter`가 회원별 `pg_advisory_xact_lock`(`plan-route-walking:` + 회원 id) 안에서 지난날 이력 정리 · 세기 · 남기기를 한 트랜잭션으로 해 동시 요청이 넘지 못하게 합니다(#354와 같은 방식). 다 썼으면 부르지 않고 `walkingLimited: true`. 쓴 뒤 카카오 호출이 모두 실패해(`walkingAnswers` = 0, 장애 · 시간 초과) 실제 도보를 하나도 받지 못하면 그 1번을 되돌립니다(`cancel`). 이력(`plan_route_walking_uses`)은 탈퇴 익명화 때 일정과 함께 지웁니다.
+- **저장한 도보 구간 (#418, plan):** `PlanCommandService.update`가 장소 목록을 바꿨을 때 다시 읽은 순서로 `TravelTimeQueryUseCase.legs`(캐시 · 어림만, 카카오 호출 없음)를 받아, 실제 도보(`estimated=false`)인 이어지는 구간을 `PlanRouteLegPort.sync`로 남깁니다(`plan_route_legs`, 쌍은 작은 항목 id → 큰 항목 id 방향으로 한 번, 경로는 jsonb `[[위도, 경도]]`, `expires_at` = 저장 시각 + `pickong.plan.route.saved-leg-ttl`(7일)). 더는 이어지지 않거나 만료된 행은 지우고, 캐시에 없는 쌍의 기존 행은 둡니다. 다시 저장하지 않는 일정의 만료된 행은 `PlanRouteLegCleanupScheduler`가 매일 04:25(한국 시간, `pickong.plan.route.saved-leg-cleanup-cron`)에 지웁니다. `legs`가 카카오를 부르지 않는다는 전제로 저장 트랜잭션 안에서 부릅니다. 항목 · 일정이 지워지면 외래 키로 함께 지워집니다. `PlanQueryAdapter`가 상세 조회에서만(목록은 빈 배열) 만료되지 않은 행 중 지금 순서에서 이어지는 쌍을 그 방향으로 `PlanResult.routeLegs`에 붙이고, `PlanRouteService.legs`는 어림 구간을 저장 구간으로 바꿔 줍니다.
+- `KakaoWalkingRouteAdapter`(`adapter/out/external/directions`): 카카오맵 도보 경로 조회(카카오디벨로퍼스 `GET https://dapi.kakao.com/v2/routing/walk`, `Authorization: KakaoAK {KAKAO_REST_API_KEY}`). x = 경도 · y = 위도, `totalTime`(초) → 분(반올림, 최소 1), 단계마다의 `path.points`를 이어 경로. 결과는 `WalkingRouteResult`로, `status`가 OK면 FOUND, OK가 아니면(`TOO_FAR_AWAY` 등) NO_ROUTE, 호출 실패 · 응답 오류면 FAILED. 무료 쿼터를 다 쓰면(400, code -10) 그날(한국 시간) 끝까지 부르지 않습니다. 키가 없으면 부르지 않습니다(테스트 설정은 키를 비움).
+- `InMemoryTravelLegCacheAdapter`(`adapter/out/external/cache`): 좌표 소수 6자리로 맞춘 쌍 → 구간, 넣을 때 정한 기한, 최대 `cache.max-entries`(5,000)칸이고 넘으면 오래 안 쓴 것부터 지웁니다(LRU). 구간 하나가 좌표 20점 안팎(실제 응답으로 확인)이라 칸당 수 KB입니다. 카카오 운영정책 제5조 20호(사용자 경험 개선 목적 외 캐시 · 최신 유지 안 함 금지) 때문에 이 route 캐시는 DB에 쌓지 않습니다. 서버가 여러 대가 되면 공유 캐시로 바꿉니다.
+  - 예외는 **사용자가 저장한 동선의 구간**뿐이고, plan이 기한(7일)을 두고 `plan_route_legs`에 남깁니다(#418, 위 '저장한 도보 구간'). 회원이 고른 동선을 일정 화면에 보여 주려는 것(사용자 경험 개선 목적)이고, 본인만 보는 일정이라 다른 사람에게 제공하지 않으며(30호), 기한이 지나면 읽지 않고 지운 뒤 동선 추천을 다시 받아야 새로 남아 최신으로 유지합니다. 카카오 결과를 오래 쌓거나 다른 기능에 재사용하지 않습니다.
+- 설정은 `WalkingRouteProperties`(`pickong.route.walking.*`, 캐시는 `.cache.*`) 하나로 읽고, 모든 값을 `application.yml`에 적어 둡니다.
 
 아래 API는 **만들지 않았습니다**.
 
@@ -628,8 +641,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ### feed
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
 | --- | --- | --- | --- |
-| GET | `/feeds?tab=following\|recommended` | `FeedQueryUseCase.feed` | 로그인 필수(비로그인 401). 두 탭 모두 같음 |
-| GET | `/feeds/places?tab=` | `FeedQueryUseCase.feedPlaces` | 로그인 필수(비로그인 401). SecurityConfig에서 `/feeds/*` 허용보다 먼저 막음 |
+| GET | `/feeds?tab=following\|recommended&region=` | `FeedQueryUseCase.feed` | 로그인 필수(비로그인 401). 두 탭 모두 같음. `region`은 추천 탭만(#122) |
+| GET | `/feeds/places?tab=&region=` | `FeedQueryUseCase.feedPlaces` | 로그인 필수(비로그인 401). SecurityConfig에서 `/feeds/*` 허용보다 먼저 막음 |
 | GET | `/feeds/places/in-bounds?bbox=&category=` | `FeedUseCase.getFeedPlacesInBounds` | 지도 표시 범위의 게시물 장소 층(#300). 로그인 필수. 탭과 관계없이 **내가 볼 수 있는 모든 게시물**(내 글 전부 · 차단 사이 아닌 남의 전체 공개 · 팔로우한 사람의 팔로워 공개, 삭제 · 숨김 제외)에 올라간, 삭제되지 않고 범위 안에 있는 장소. 장소의 visibility는 보지 않음(#312 결정 6). `FeedPlaceQueryAdapter`가 `follows` · `user_blocks` · `places`를 읽는 SQL(6.1), 게시물 최신순 최대 500행을 장소별로 묶음. bbox 규칙은 회원 지도와 같음(common `BoundingBox`: 없음 · 형식 오류 400 `INVALID_INPUT`, 16km 초과 400 `BOUNDS_TOO_LARGE`) |
 | POST | `/feeds` | `FeedCommandUseCase.write` | |
 | GET · PUT · DELETE | `/feeds/{feedId}` | `FeedQueryUseCase.getDetail` / `FeedCommandUseCase.update / delete` | feedId = `feeds.public_id`. 본인 삭제는 하드 삭제(204)라 댓글 · 반응 · 사진 · 장소 연결이 CASCADE로 함께 지워짐(신고는 접수 때 스냅샷이 남음). 탈퇴 회원의 게시물은 30일 유예 뒤 소프트 삭제(`deleted_at`)하는 별도 정책(#103). 저장소 사진 파일 정리는 #171 |
@@ -1309,6 +1322,7 @@ backend/src/main/resources/
 >
 > **동선 추천(#395)은 이 설계대로 들어갔습니다.** `VisitOrderOptimizer`는 체류 시간 없이 이동 시간 합만 줄이고, 1번 장소는 옮기지 않습니다(출발점이 따로 없어서, 바꾸려면 그 장소를 맨 위로 옮김).
 > **실제 도보 시간(#405):** 길찾기는 도보 하나(카카오맵 도보 경로 조회)라 `DirectionsPort` 대신 `WalkingRoutePort`, `TravelTimeCachePort` 대신 `TravelLegCachePort`(경로 좌표까지 캐시)입니다. 2km 넘는 쌍은 대중교통을 가정한 어림값을 그대로 씁니다. `TravelMode` · `GET /travel-times`는 없습니다. 자세한 규칙은 3장 route입니다.
+> 한 번 계산의 호출 상한(60쌍)을 넘는 일정(약 12곳 넘음)은 쌍 순서(i < j)로 뒤쪽이 어림값이라, 실제 시간과 어림값이 섞인 표로 순서를 정합니다. 실제 도보가 어림보다 대체로 길면 어림 쌍 쪽으로 치우칠 수 있어 `estimated: true`로 알립니다. 회원별 하루 제한(#416)을 다 써도 같은 방식으로 섞입니다.
 
 #### 5.1.1 책임 분리
 

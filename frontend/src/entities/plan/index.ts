@@ -1,5 +1,5 @@
 export type { Plan, PlanItem, PlanStatus, RouteLeg, RouteLegs, RouteSuggestion } from "./model/types";
-export { routePath } from "./model/route";
+export { planRoute, routePath, type PlanRoute, type PlanRouteSegment } from "./model/route";
 export {
   appendItem,
   applyOrder,

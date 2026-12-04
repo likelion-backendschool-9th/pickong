@@ -2,6 +2,7 @@ package com.pickong.route.adapter.out.external.directions;
 
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.route.application.port.out.WalkingRoutePort;
+import com.pickong.route.application.port.out.WalkingRouteResult;
 import com.pickong.route.domain.vo.TravelLeg;
 import java.net.http.HttpClient;
 import java.time.Clock;
@@ -10,7 +11,6 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -28,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>좌표는 x = 경도, y = 위도(WGS84, 기본값). 경로 방식은 기본값(넓은 길 우선)</li>
  *   <li>응답의 {@code route.properties.totalTime}(초) · {@code totalDistance}(m)와, 단계마다의 {@code path.points}([x, y])를 이어 경로로 씁니다</li>
- *   <li>{@code status}가 OK가 아니면(너무 멂 · 근처 길 없음 · 결과 없음 등) 빈 값. 부르는 쪽이 어림값으로 채웁니다</li>
+ *   <li>{@code status}가 OK가 아니면(너무 멂 · 근처 길 없음 · 결과 없음 등) NO_ROUTE, 호출이 실패하면 FAILED. 부르는 쪽이 어림값으로 채웁니다</li>
  *   <li>무료 쿼터를 다 쓰면(400, code -10) 그날(한국 시간)이 끝날 때까지 부르지 않습니다</li>
  * </ul>
  * 하루 1,000건 무료(개발자 계정에서 처음 켠 앱), 넘으면 건당 10원입니다.
@@ -62,9 +62,9 @@ public class KakaoWalkingRouteAdapter implements WalkingRoutePort {
     }
 
     @Override
-    public Optional<TravelLeg> walk(GeoPoint from, GeoPoint to) {
+    public WalkingRouteResult walk(GeoPoint from, GeoPoint to) {
         if (!enabled()) {
-            return Optional.empty();
+            return WalkingRouteResult.failed();
         }
         try {
             String body = client().get()
@@ -85,25 +85,25 @@ public class KakaoWalkingRouteAdapter implements WalkingRoutePort {
             } else {
                 log.warn("카카오맵 도보 경로 호출 실패 ({}): {}", e.getStatusCode(), e.getResponseBodyAsString());
             }
-            return Optional.empty();
+            return WalkingRouteResult.failed();
         } catch (RestClientException | JacksonException e) {
             log.warn("카카오맵 도보 경로 호출 실패", e);
-            return Optional.empty();
+            return WalkingRouteResult.failed();
         }
     }
 
-    Optional<TravelLeg> parse(String body, GeoPoint from, GeoPoint to) {
+    WalkingRouteResult parse(String body, GeoPoint from, GeoPoint to) {
         JsonNode root = json.readTree(body);
         String status = root.path("status").asString("");
         if (!OK.equals(status)) {
             log.debug("카카오맵 도보 경로 없음: {}", status);
-            return Optional.empty();
+            return status.isEmpty() ? WalkingRouteResult.failed() : WalkingRouteResult.noRoute();
         }
         JsonNode summary = root.path("route").path("properties");
         int seconds = summary.path("totalTime").asInt(-1);
         int meters = summary.path("totalDistance").asInt(-1);
         if (seconds < 0 || meters < 0) {
-            return Optional.empty();
+            return WalkingRouteResult.failed();
         }
         List<GeoPoint> path = new ArrayList<>();
         path.add(from);
@@ -116,7 +116,7 @@ public class KakaoWalkingRouteAdapter implements WalkingRoutePort {
         }
         add(path, to);
         int minutes = (int) Math.max(1, Math.round(seconds / 60.0));
-        return Optional.of(new TravelLeg(minutes, meters, false, path));
+        return WalkingRouteResult.found(new TravelLeg(minutes, meters, false, path));
     }
 
     /** 바로 앞 점과 같으면 넣지 않습니다 (단계가 바뀌는 곳에서 같은 점이 두 번 옴) */

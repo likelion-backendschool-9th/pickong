@@ -1,16 +1,18 @@
 "use client";
 
 import { Clock3 } from "lucide-react";
-import type { PlanItem } from "@/entities/plan";
+import { planRoute, type PlanItem, type RouteLeg } from "@/entities/plan";
 import { boundsOf } from "@/shared/lib/geo";
 import { MapView } from "@/shared/map";
 
 /**
  * 일정 지도: 번호 핀이 목록 순서와 같고, 고정 시간이 있는 곳은 진한 핀으로 표시합니다.
  * 일정 장소가 모두 보이게 범위를 맞추고, 장소를 넣거나 빼면 다시 맞춥니다(순서만 바꾸면 그대로).
+ * 저장한 실제 도보 구간(#418)이 있으면 그 길로 그리고, 모든 구간이 도보면 반투명 실선, 아니면 순서를 이은 점선입니다.
  */
-export function PlanMap({ items }: { items: PlanItem[] }) {
+export function PlanMap({ items, routeLegs }: { items: PlanItem[]; routeLegs: RouteLeg[] }) {
   const points = items.map((i) => i.place.location);
+  const route = planRoute(items, routeLegs);
   const bounds = boundsOf(points);
   const placesKey = items
     .map((i) => i.place.id)
@@ -30,8 +32,15 @@ export function PlanMap({ items }: { items: PlanItem[] }) {
           title: it.place.name,
           tone: it.fixedTime ? ("fixed" as const) : ("primary" as const),
         }))}
-        path={points}
-        caption="예시 지도 · 경로는 순서를 이은 선이에요"
+        path={route.path}
+        pathStyle={route.allWalked ? "solid" : "dashed"}
+        caption={
+          route.allWalked
+            ? "카카오맵 도보 경로예요"
+            : route.anyWalked
+              ? "일부는 실제 걷는 길, 나머지는 순서를 이은 선이에요"
+              : "예시 지도 · 경로는 순서를 이은 선이에요"
+        }
       />
       <ol className="mt-3 divide-y divide-line">
         {items.map((it, i) => (

@@ -3,6 +3,8 @@ package com.pickong.route.adapter.out.external.directions;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pickong.common.domain.GeoPoint;
+import com.pickong.route.application.port.out.WalkingRouteResult;
+import com.pickong.route.application.port.out.WalkingRouteResult.Status;
 import com.pickong.route.domain.vo.TravelLeg;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -16,7 +18,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -59,13 +60,14 @@ class KakaoWalkingRouteAdapterTest {
     void found() {
         response = ok(754, 610, "[[127.0559,37.5446],[127.0570,37.5450]]", "[[127.0570,37.5450],[127.0600,37.5470]]");
 
-        Optional<TravelLeg> leg = adapter("rest-key").walk(FROM, TO);
+        WalkingRouteResult result = adapter("rest-key").walk(FROM, TO);
 
-        assertThat(leg).isPresent();
-        assertThat(leg.get().minutes()).isEqualTo(10);
-        assertThat(leg.get().meters()).isEqualTo(754);
-        assertThat(leg.get().estimated()).isFalse();
-        assertThat(leg.get().path()).containsExactly(FROM, new GeoPoint(37.5450, 127.0570), TO);
+        assertThat(result.status()).isEqualTo(Status.FOUND);
+        TravelLeg leg = result.leg();
+        assertThat(leg.minutes()).isEqualTo(10);
+        assertThat(leg.meters()).isEqualTo(754);
+        assertThat(leg.estimated()).isFalse();
+        assertThat(leg.path()).containsExactly(FROM, new GeoPoint(37.5450, 127.0570), TO);
         assertThat(queries.get(0)).contains("start_x=127.0559", "start_y=37.5446", "end_x=127.06", "end_y=37.547");
         assertThat(authorizations).containsExactly("KakaoAK rest-key");
     }
@@ -75,15 +77,15 @@ class KakaoWalkingRouteAdapterTest {
     void atLeastOneMinute() {
         response = ok(20, 15, "[[127.0559,37.5446],[127.0600,37.5470]]");
 
-        assertThat(adapter("k").walk(FROM, TO)).get().extracting(TravelLeg::minutes).isEqualTo(1);
+        assertThat(adapter("k").walk(FROM, TO).leg().minutes()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("status가 OK가 아니면(너무 멂 · 근처 길 없음 · 결과 없음) 빈 값")
+    @DisplayName("status가 OK가 아니면(너무 멂 · 근처 길 없음 · 결과 없음) NO_ROUTE (캐시해도 되는 답)")
     void notFound() {
         for (String s : List.of("TOO_FAR_AWAY", "START_LINK_NOT_FOUND", "END_LINK_NOT_FOUND", "ROUTE_RESULT_NOT_FOUND", "SAME_POINT")) {
             response = "{\"status\":\"" + s + "\"}";
-            assertThat(adapter("k").walk(FROM, TO)).as(s).isEmpty();
+            assertThat(adapter("k").walk(FROM, TO).status()).as(s).isEqualTo(Status.NO_ROUTE);
         }
     }
 
@@ -93,7 +95,7 @@ class KakaoWalkingRouteAdapterTest {
         KakaoWalkingRouteAdapter adapter = adapter("");
 
         assertThat(adapter.enabled()).isFalse();
-        assertThat(adapter.walk(FROM, TO)).isEmpty();
+        assertThat(adapter.walk(FROM, TO).status()).isEqualTo(Status.FAILED);
         assertThat(queries).isEmpty();
     }
 
@@ -104,9 +106,9 @@ class KakaoWalkingRouteAdapterTest {
         response = "{\"code\":-10,\"msg\":\"API limit has been exceeded.\"}";
         KakaoWalkingRouteAdapter adapter = adapter("k");
 
-        assertThat(adapter.walk(FROM, TO)).isEmpty();
+        assertThat(adapter.walk(FROM, TO).status()).isEqualTo(Status.FAILED);
         assertThat(adapter.enabled()).isFalse();
-        assertThat(adapter.walk(FROM, TO)).isEmpty();
+        assertThat(adapter.walk(FROM, TO).status()).isEqualTo(Status.FAILED);
         assertThat(queries).hasSize(1);
 
         clock = Clock.fixed(Instant.parse("2026-12-04T14:59:59Z"), ZoneOffset.UTC); // 12-04 23:59:59 (한국 시간)
@@ -116,22 +118,22 @@ class KakaoWalkingRouteAdapterTest {
     }
 
     @Test
-    @DisplayName("다른 오류(키가 틀림 등)는 그 호출만 빈 값이고 계속 부름")
+    @DisplayName("다른 오류(키가 틀림 등)는 그 호출만 FAILED(캐시하지 않음)이고 계속 부름")
     void otherError() {
         status = 401;
         response = "{\"code\":-401,\"msg\":\"wrong appKey\"}";
         KakaoWalkingRouteAdapter adapter = adapter("k");
 
-        assertThat(adapter.walk(FROM, TO)).isEmpty();
+        assertThat(adapter.walk(FROM, TO).status()).isEqualTo(Status.FAILED);
         assertThat(adapter.enabled()).isTrue();
     }
 
     @Test
-    @DisplayName("응답이 JSON이 아니면 빈 값")
+    @DisplayName("응답이 JSON이 아니면 FAILED")
     void brokenBody() {
         response = "<html>oops</html>";
 
-        assertThat(adapter("k").walk(FROM, TO)).isEmpty();
+        assertThat(adapter("k").walk(FROM, TO).status()).isEqualTo(Status.FAILED);
     }
 
     // ── helpers ──────────────────────────────

@@ -1,5 +1,7 @@
 package com.pickong.feed.adapter.in.web;
 
+import com.pickong.feed.application.dto.FeedPlaceGroup;
+import com.pickong.feed.domain.model.RegionFilter;
 import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.feed.application.port.in.FeedCoverUseCase;
 import com.pickong.feed.application.port.in.FeedUseCase;
@@ -113,7 +115,8 @@ public class FeedController {
             @RequestParam @NotNull String tab,
             @CurrentUser LoginUser user,
             @RequestParam(required = false) String cursor,
-            @RequestParam @Min(value = 1, message = "limit은 1 이상이어야 합니다") @Max(value = 50, message = "limit은 50 이하이어야 합니다") int limit) {
+            @RequestParam @Min(value = 1, message = "limit은 1 이상이어야 합니다") @Max(value = 50, message = "limit은 50 이하이어야 합니다") int limit,
+            @RequestParam(required = false) String region) {
         // recommended, following 외 tab 값은 400 반환
         if (!tab.equals("recommended") && !tab.equals("following")) {
             throw new BusinessException(FeedErrorCode.INVALID_TAB);
@@ -121,7 +124,7 @@ public class FeedController {
         Long userId = user.userId();
         FeedPage page = tab.equals("following")
                 ? feedUseCase.getFollowingFeeds(userId, FeedCursor.decode(cursor), limit)
-                : feedUseCase.getRecommendedFeeds(userId, FeedCursor.decode(cursor), limit);
+                : feedUseCase.getRecommendedFeedsInRegions(userId, RegionFilter.parse(region), FeedCursor.decode(cursor), limit);
         return FeedPageResponse.of(
                 feedViewUseCase.viewsOf(page.getFeeds(), userId).stream().map(FeedResponse::from).toList(),
                 page.getNextCursor(),
@@ -133,8 +136,13 @@ public class FeedController {
     @GetMapping("/places")
     public List<FeedPlaceResponse> getFeedPlaces(
             @RequestParam @NotNull String tab,
-            @CurrentUser LoginUser user) {
-        return feedUseCase.getFeedPlaces(tab, user.userId()).stream()
+            @CurrentUser LoginUser user,
+            @RequestParam(required = false) String region) {
+        // 지역 필터는 추천 탭만 (#122). 팔로잉 탭에 온 region은 읽지 않음
+        List<FeedPlaceGroup> groups = tab.equals("recommended")
+                ? feedUseCase.getRecommendedFeedPlacesInRegions(user.userId(), RegionFilter.parse(region))
+                : feedUseCase.getFeedPlaces(tab, user.userId());
+        return groups.stream()
                 .map(FeedPlaceResponse::from)
                 .toList();
     }

@@ -52,6 +52,7 @@ class PlanWithdrawalIntegrationTest {
                     "INSERT INTO plans (user_id, title, plan_date, memo) VALUES (?, '일정', DATE '2026-12-12', '친구와') RETURNING id",
                     Long.class, id);
             jdbc.update("INSERT INTO plan_items (plan_id, place_id, sort_order) VALUES (?, ?, 0)", plan, place);
+            jdbc.update("INSERT INTO plan_route_walking_uses (user_id, used_at) VALUES (?, now())", id);
         }
     }
 
@@ -59,13 +60,14 @@ class PlanWithdrawalIntegrationTest {
     void tearDown() {
         for (long id : new long[] {me, other}) {
             jdbc.update("DELETE FROM plans WHERE user_id = ?", id);
+            jdbc.update("DELETE FROM plan_route_walking_uses WHERE user_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         }
         jdbc.update("DELETE FROM places WHERE id = ?", place);
     }
 
     @Test
-    @DisplayName("익명화하면 그 회원의 일정과 장소가 지워지고, 다른 회원의 일정은 그대로다")
+    @DisplayName("익명화하면 그 회원의 일정과 장소 · 동선 추천 호출 이력(#416)이 지워지고, 다른 회원 것은 그대로다")
     void deletesOnlyWithdrawnUsersPlans() {
         assertThat(withdrawals.anonymize(me)).isTrue();
 
@@ -74,6 +76,12 @@ class PlanWithdrawalIntegrationTest {
         assertThat(items(me)).isZero();
         assertThat(plans(other)).isOne();
         assertThat(items(other)).isOne();
+        assertThat(walkingUses(me)).isZero();
+        assertThat(walkingUses(other)).isOne();
+    }
+
+    private int walkingUses(long userId) {
+        return jdbc.queryForObject("SELECT count(*) FROM plan_route_walking_uses WHERE user_id = ?", Integer.class, userId);
     }
 
     @Test
