@@ -36,8 +36,8 @@ export const creatorState = {
   /** 정산 계좌 (userId → 계좌). 계좌번호는 응답에서 가려서 보냅니다. */
   accounts: {
     "u-jimin": { bank: "국민은행", accountNumber: "123456789012", holder: "김지민" },
-    "u-walker": { bank: "신한은행", accountNumber: "110987654321", holder: "박성수" },
-  } as Record<string, { bank: string; accountNumber: string; holder: string }>,
+    "u-walker": { bank: "신한은행", accountNumber: "110987654321", holder: "박성수", updatedAt: new Date(Date.now() - 2 * 86_400_000).toISOString() },
+  } as Record<string, { bank: string; accountNumber: string; holder: string; updatedAt?: string }>,
 
 };
 
@@ -190,7 +190,7 @@ export const creatorRoutes: Route[] = [
       if (!bank) throw new HttpError(400, "INVALID_INPUT", "은행을 골라 주세요.");
       if (accountNumber.length < 10 || accountNumber.length > 14) throw new HttpError(400, "INVALID_INPUT", "계좌번호는 숫자 10~14자리로 입력해 주세요.");
       if (!holder) throw new HttpError(400, "INVALID_INPUT", "예금주를 입력해 주세요.");
-      creatorState.accounts[ME_ID] = { bank, accountNumber, holder };
+      creatorState.accounts[ME_ID] = { bank, accountNumber, holder, updatedAt: new Date().toISOString() };
       return accountDto(ME_ID);
     },
   },

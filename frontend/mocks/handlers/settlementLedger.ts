@@ -14,7 +14,10 @@ export const HOLD_DAYS = 7;
 
 export interface LedgerSale { id: string; userId: string; collectionTitle: string; buyerUsername: string; soldAt: string; amount: number; fee: number; refunded: boolean }
 
+export interface SettlementEvent { at: string; actor: string; action: "CLOSE" | "HOLD" | "RELEASE" | "FILE_CREATED" | "FILE_DOWNLOADED" | "CANCEL_TRANSFER" | "PAID"; note: string | null }
+
 export interface SettlementRow {
+  holdReason: string | null; events: SettlementEvent[];
   id: string; userId: string; saleIds: string[]; requestedAt: string; periodFrom: string; periodTo: string;
   salesCount: number; salesAmount: number; fee: number; withholding: number; amount: number;
   status: "SCHEDULED" | "HELD" | "TRANSFERRING" | "PAID"; paidAt: string | null; batchId: string | null;
@@ -61,7 +64,11 @@ function row(id: string, userId: string, sales: LedgerSale[], requestedAt: strin
   const dates = sales.map((s) => s.soldAt).sort();
   return {
     id, userId, saleIds: sales.map((s) => s.id), requestedAt, periodFrom: dates[0], periodTo: dates[dates.length - 1],
-    salesCount, salesAmount, fee, withholding, amount, status, paidAt, batchId: null,
+    salesCount, salesAmount, fee, withholding, amount, status, paidAt, batchId: null, holdReason: null,
+    events: [
+      { at: requestedAt, actor: "system", action: "CLOSE", note: null },
+      ...(paidAt ? [{ at: paidAt, actor: "mock-super-admin", action: "PAID" as const, note: null }] : []),
+    ],
   };
 }
 
@@ -109,6 +116,11 @@ const find = (id: string) => {
   return found;
 };
 
+export const record = (r: SettlementRow, actor: string, action: SettlementEvent["action"], note: string | null = null) =>
+  r.events.push({ at: new Date().toISOString(), actor, action, note });
+
+export const settlementById = (id: string) => find(id);
+
 /** 모두 가능할 때만 바꿈. 하나라도 안 되면 아무것도 바뀌지 않음 */
 function selected(ids: string[], status: SettlementRow["status"], message: string) {
   const rows = [...new Set(ids)].map(find);
@@ -118,38 +130,44 @@ function selected(ids: string[], status: SettlementRow["status"], message: strin
 }
 
 /** 송금 파일에 담음. 담은 정산은 이체 중이 되어 다음 파일에 다시 들어가지 않음 */
-export function startTransfer(ids: string[], hasAccount: (userId: string) => boolean) {
+export function startTransfer(ids: string[], hasAccount: (userId: string) => boolean, actor = "mock") {
   const rows = selected(ids, "SCHEDULED", "지급 대상이 아닌 정산이 있어요. 목록을 다시 확인해 주세요.");
   if (rows.some((r) => !hasAccount(r.userId))) throw new HttpError(400, "NO_ACCOUNT", "계좌가 없는 정산이 있어요.");
   const batchId = `tr-${new Set(settlementRows.map((r) => r.batchId).filter(Boolean)).size + 1}-${Date.now()}`;
   for (const r of rows) {
     r.status = "TRANSFERRING";
     r.batchId = batchId;
+    record(r, actor, "FILE_CREATED", batchId);
   }
   return { batchId, count: rows.length, amount: rows.reduce((n, r) => n + r.amount, 0) };
 }
 
-export function markPaid(ids: string[]) {
+export function markPaid(ids: string[], actor = "mock") {
   const rows = selected(ids, "TRANSFERRING", "이체 중이 아닌 정산이 있어요. 목록을 다시 확인해 주세요.");
   for (const r of rows) {
     r.status = "PAID";
     r.paidAt = new Date().toISOString();
+    record(r, actor, "PAID", r.batchId);
   }
   return { count: rows.length };
 }
 
-export function processSettlement(id: string, action: string) {
+export function processSettlement(id: string, action: string, actor = "mock", reason = "") {
   const found = find(id);
   const from = { HOLD: "SCHEDULED", RELEASE: "HELD", CANCEL_TRANSFER: "TRANSFERRING" }[action];
   if (!from) throw new HttpError(400, "INVALID_INPUT", "처리 방법을 확인해 주세요.");
   if (found.status !== from) throw new HttpError(409, "INVALID_STATUS", "이미 상태가 바뀐 정산이에요.");
+  const why = reason.trim();
+  if (action === "HOLD" && (why.length < 2 || why.length > 200)) throw new HttpError(400, "INVALID_INPUT", "보류 사유를 2자 이상 200자 이하로 적어 주세요.");
   found.status = action === "HOLD" ? "HELD" : "SCHEDULED";
+  found.holdReason = action === "HOLD" ? why : null;
+  record(found, actor, action as SettlementEvent["action"], action === "HOLD" ? why : found.batchId);
   if (action === "CANCEL_TRANSFER") found.batchId = null;
   return found;
 }
 
 /** 응답에는 묶인 판매 식별자와 내부 회원 식별자를 보내지 않음 */
 export function publicRow(r: SettlementRow) {
-  const { id, requestedAt, periodFrom, periodTo, salesCount, salesAmount, fee, withholding, amount, status, paidAt, batchId } = r;
-  return { id, requestedAt, periodFrom, periodTo, salesCount, salesAmount, fee, withholding, amount, status, paidAt, batchId };
+  const { id, requestedAt, periodFrom, periodTo, salesCount, salesAmount, fee, withholding, amount, status, paidAt, batchId, holdReason } = r;
+  return { id, requestedAt, periodFrom, periodTo, salesCount, salesAmount, fee, withholding, amount, status, paidAt, batchId, holdReason };
 }

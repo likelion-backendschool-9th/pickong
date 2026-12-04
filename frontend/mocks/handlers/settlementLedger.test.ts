@@ -16,6 +16,14 @@ describe("월 정산 mock", () => {
     expect(closeMonth([ME_ID])).toEqual([]);
   });
 
+  it("보류는 사유가 있어야 하고 처리할 때마다 기록이 남는다", () => {
+    expect(() => processSettlement("st-3", "HOLD", "op", " ")).toThrow("보류 사유");
+    expect(processSettlement("st-3", "HOLD", "op", "계좌 확인 중")).toMatchObject({ status: "HELD", holdReason: "계좌 확인 중" });
+    const released = processSettlement("st-3", "RELEASE", "op");
+    expect(released.holdReason).toBeNull();
+    expect(released.events.map((e) => e.action)).toEqual(["CLOSE", "HOLD", "RELEASE"]);
+  });
+
   it("송금 파일에 담은 정산은 다시 담을 수 없고, 이체 중에서만 지급 완료가 된다", () => {
     const all = () => true;
     expect(() => markPaid(["st-2"])).toThrow("이체 중");

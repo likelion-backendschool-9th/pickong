@@ -79,7 +79,10 @@ export interface RefundRequest {
  * - GET /admin/settlements/transfers/{batchId}/file: 은행 일괄 송금 파일. 열은 은행, 계좌번호, 예금주, 금액, 받는 통장 표시
  *   전체 계좌번호가 담기므로 최고 관리자만, 받을 때마다 감사 기록. 계좌번호는 문자 칸인 엑셀(앞자리 0 보존)
  * - POST /admin/settlements/paid {ids}: 이체 중만, 전부 아니면 하나도 바꾸지 않음
- * - POST /admin/settlements/{id} {action: HOLD|RELEASE|CANCEL_TRANSFER}
+ * - POST /admin/settlements/{id} {action: HOLD|RELEASE|CANCEL_TRANSFER, reason?}: HOLD는 reason 2~200자 필수, 해제하면 holdReason은 null
+ * - GET /admin/settlements/{id}: 한 건과 묶인 판매(sales), 처리 기록(events, 오래된 순). 판매 합계는 salesAmount, fee와 같아야 함
+ * - 마감, 보류, 해제, 파일 생성, 파일 받기, 이체 취소, 지급 완료를 누가 언제 했는지 남김. 기록은 고치거나 지우지 않음
+ * - warnings는 송금 전 확인용이며 막지 않음. 이용 정지, 최근 7일(임시) 안의 계좌 변경 시각, 대기 중인 환불 요청 수
  */
 export interface Settlement {
   id: string;
@@ -94,8 +97,15 @@ export interface Settlement {
   status: "SCHEDULED" | "HELD" | "TRANSFERRING" | "PAID";
   paidAt: string | null;
   batchId: string | null;
+  holdReason: string | null;
   creator: AdminUserSummary | null;
   account: { bank: string; accountNumberMasked: string; holder: string } | null;
+  warnings: { suspended: boolean; accountChangedAt: string | null; pendingRefunds: number };
+}
+
+export interface SettlementDetail extends Settlement {
+  sales: { id: string; soldAt: string; collectionTitle: string; buyerUsername: string; amount: number; fee: number; refunded: boolean }[];
+  events: { at: string; actor: string; action: "CLOSE" | "HOLD" | "RELEASE" | "FILE_CREATED" | "FILE_DOWNLOADED" | "CANCEL_TRANSFER" | "PAID"; note: string | null }[];
 }
 
 export interface AdminSummary {
@@ -276,9 +286,12 @@ export interface Accrual {
 export const useAccruals = () =>
   useQuery({ queryKey: [...adminKey, "settlements", "accruals"], queryFn: () => http.get<Accrual[]>("/admin/settlements/accruals") });
 
+export const useSettlementDetail = (id: string) =>
+  useQuery({ queryKey: [...adminKey, "settlements", "detail", id], queryFn: () => http.get<SettlementDetail>(`/admin/settlements/${encodeURIComponent(id)}`) });
+
 export const useSettlementAction = () =>
-  useAdminMutation(({ id, action }: { id: string; action: "HOLD" | "RELEASE" | "CANCEL_TRANSFER" }) =>
-    http.post<Settlement>(`/admin/settlements/${id}`, { action }));
+  useAdminMutation(({ id, ...body }: { id: string; action: "HOLD" | "RELEASE" | "CANCEL_TRANSFER"; reason?: string }) =>
+    http.post<Settlement>(`/admin/settlements/${id}`, body));
 
 export const useStartTransfer = () =>
   useAdminMutation((ids: string[]) => http.post<{ batchId: string; count: number; amount: number }>("/admin/settlements/transfers", { ids }));

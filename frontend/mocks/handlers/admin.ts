@@ -1,5 +1,5 @@
 import { creatorSales } from "./adminCreatorSales.ts";
-import { accrual, creatorIds, markPaid, processSettlement, publicRow, salesOf, settlementRows, startTransfer, type SettlementRow } from "./settlementLedger.ts";
+import { accrual, creatorIds, markPaid, processSettlement, publicRow, record, salesOf, settlementById, settlementRows, startTransfer, type SettlementRow } from "./settlementLedger.ts";
 import { normalizeReason, reasonError } from "../lib/reason.ts";
 import { excerpt } from "../lib/reportContentComparison.ts";
 import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
@@ -281,7 +281,23 @@ const sanctionDto = (s: MockSanction) => ({ id: s.id, type: s.type, reason: s.re
 /** 관리자가 바꾼 API 월 한도 */
 const apiLimits = new Map<string, { monthlyLimit: number | null; blockOnLimit: boolean }>();
 
-const adminSettlement = (r: SettlementRow) => ({ ...publicRow(r), creator: userSummary(r.userId), account: accountDto(r.userId) });
+/** 임시 기준: 이 기간 안에 계좌를 바꿨으면 송금 전에 확인하게 알림 */
+const ACCOUNT_CHANGE_DAYS = 7;
+
+/** 보내기 전에 사람이 확인해야 하는 것. 송금을 막지는 않음 */
+function payoutWarnings(userId: string) {
+  const changed = creatorState.accounts[userId]?.updatedAt;
+  const own = new Set(db.collections.filter((c) => c.ownerId === userId).map((c) => c.id));
+  const refunds = db.purchases.filter((p) => own.has(p.collectionId) && p.status === "REFUND_REQUESTED").length;
+  return {
+    suspended: activeSanctions(userId).some((s) => s.type !== "WARNING"),
+    accountChangedAt: changed && Date.now() - Date.parse(changed) <= ACCOUNT_CHANGE_DAYS * 86_400_000 ? changed : null,
+    pendingRefunds: refunds,
+  };
+}
+
+const adminSettlement = (r: SettlementRow) =>
+  ({ ...publicRow(r), creator: userSummary(r.userId), account: accountDto(r.userId), warnings: payoutWarnings(r.userId) });
 
 const adminUserDto = (id: string) => {
   const u = findUser(id)!;
@@ -913,15 +929,17 @@ export const adminRoutes: Route[] = [
   {
     method: "POST",
     path: "/api/v1/admin/settlements/transfers",
-    handler: ({ body }) => startTransfer(Array.isArray(body?.ids) ? body.ids.map(String) : [], (userId) => !!creatorState.accounts[userId]),
+    handler: ({ body, adminAccountId }) =>
+      startTransfer(Array.isArray(body?.ids) ? body.ids.map(String) : [], (userId) => !!creatorState.accounts[userId], adminAccountId),
   },
   {
     /** 은행 일괄 송금 파일. mock은 CSV, 실제 서버는 계좌번호를 문자 칸으로 둔 엑셀 */
     method: "GET",
     path: "/api/v1/admin/settlements/transfers/:batchId/file",
-    handler: ({ params }) => {
+    handler: ({ params, adminAccountId }) => {
       const rows = settlementRows.filter((r) => r.batchId === params.batchId);
       if (!rows.length) notFound("송금 묶음");
+      for (const r of rows) record(r, adminAccountId ?? "mock", "FILE_DOWNLOADED", params.batchId);
       const lines = rows.map((r) => {
         const account = creatorState.accounts[r.userId];
         return [account.bank, account.accountNumber, account.holder, r.amount, "찜콩정산"].join(",");
@@ -934,12 +952,25 @@ export const adminRoutes: Route[] = [
   {
     method: "POST",
     path: "/api/v1/admin/settlements/paid",
-    handler: ({ body }) => markPaid(Array.isArray(body?.ids) ? body.ids.map(String) : []),
+    handler: ({ body, adminAccountId }) => markPaid(Array.isArray(body?.ids) ? body.ids.map(String) : [], adminAccountId),
   },
   {
     /** 보류, 보류 해제, 이체 취소(송금하지 않은 건을 지급 대상으로 되돌림) */
     method: "POST",
     path: "/api/v1/admin/settlements/:id",
-    handler: ({ params, body }) => adminSettlement(processSettlement(params.id, String(body?.action ?? ""))),
+    handler: ({ params, body, adminAccountId }) =>
+      adminSettlement(processSettlement(params.id, String(body?.action ?? ""), adminAccountId, String(body?.reason ?? ""))),
+  },
+  {
+    /** 정산 한 건의 근거: 묶인 판매와 처리 기록 */
+    method: "GET",
+    path: "/api/v1/admin/settlements/:id",
+    handler: ({ params }) => {
+      const found = settlementById(params.id);
+      const ids = new Set(found.saleIds);
+      const sales = salesOf(found.userId).filter((s) => ids.has(s.id))
+        .map(({ id, soldAt, collectionTitle, buyerUsername, amount, fee, refunded }) => ({ id, soldAt, collectionTitle, buyerUsername, amount, fee, refunded }));
+      return { ...adminSettlement(found), sales, events: found.events };
+    },
   },
 ];
