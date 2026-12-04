@@ -179,6 +179,8 @@ public class SecurityConfig {
                         // PUT · DELETE는 GET만 여는 이 규칙에 걸리지 않아 anyRequest(로그인 필요)가 적용됨.
                         // /collections/xxx 모양의 로그인 필요 GET을 새로 만들면 이 줄보다 위에 authenticated()로 먼저 막아야 됨 (/feeds/places와 같음)
                         .requestMatchers(HttpMethod.GET, "/collections/*").permitAll()
+                        // 방문 기록 (#428): 비로그인 방문도 남겨야 해서 POST만 엶. CSRF 검사는 그대로 적용됨
+                        .requestMatchers(HttpMethod.POST, "/visits").permitAll()
                         // 관리자 API. 회원(ROLE_USER)은 403, 비로그인은 401. 공개로 열지 않습니다.
                         // POST의 CSRF 검사는 이 규칙보다 먼저라, 토큰이 없으면 403 INVALID_CSRF_TOKEN입니다.
                         .requestMatchers("/admin/**").hasRole("ADMIN")

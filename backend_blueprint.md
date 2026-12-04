@@ -131,6 +131,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `creator` | 신청·심사·자격은 구현. 박탈 API·등급 운영·정산 계좌는 미구현 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
 | `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
+| `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
 | `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
@@ -908,6 +909,8 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/users` | moderation | `UserAdminQueryUseCase.list` (`q`, `filter`, 배열 응답) |
 | POST | `/admin/users/{userId}/sanctions` | moderation | `SanctionUseCase.sanction` → `UserStatusUseCase`, 201 |
 | DELETE | `/admin/users/{userId}/sanctions/{sanctionId}` | moderation | `SanctionUseCase.revoke`, 204 |
+| POST | `/visits` | analytics | `VisitUseCase.record` (비로그인 허용, CSRF 필요, 204) |
+| GET | `/admin/stats` | analytics | `ServiceStatsQueryUseCase.getStats` |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
@@ -2065,12 +2068,21 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 
 피드 사진은 새로 연결하는 ID에 대해 미디어의 소유자·용도·확정 상태를 검증합니다. 수정 요청에서 이미 해당 글에 연결된 ID를 유지하는 경우 기존 참조의 상태를 재검증하지 않습니다. 요청 내 중복 ID와 신규 사진의 다른 글 점유는 계속 차단합니다.
 
+> **방문 기록 (#428)**
+> - 하루에 브라우저와 회원 조합마다 한 줄. 날짜는 한국 시간. 저장하는 것은 브라우저의 임의 값, 회원 id, 유입 출처 이름뿐이고 **IP와 기기 정보는 저장하지 않습니다.**
+> - 방문자 수는 `visitor_id`, 활성 회원 수는 `user_id`를 중복 없이 셉니다.
+> - `GET /admin/stats`는 일별 방문, 가입, 게시물(14일)과 최근 7일 활성 회원, 오늘 회원 방문, 전체 공개 게시물, 장소 태그 게시물, 유입 출처 상위 5개도 줍니다.
+> - 회원 익명화 때 `user_id`를 지우고 `visitor_id`를 새 값으로 바꿉니다. 400일이 지난 행은 매일 지웁니다.
+> - 공개 API라 호출 횟수 제한이 없습니다. 값을 부풀릴 수 있으니 통계는 참고용입니다.
+> - **배포 전 필요:** 개인정보 처리방침의 수집 항목에 서비스 이용 기록을 추가해야 합니다.
+
 ### 6.2 모듈 의존 그래프 (허용 목록)
 
 화살표는 "왼쪽이 오른쪽의 공개 API를 사용"입니다. 이벤트 구독도 의존으로 칩니다.
 
 ```
 notification ──▶ user, social, feed, collection, creator, conversation, plan   (이벤트 구독, 수신 설정 확인)
+analytics    ──▶ user   (탈퇴 이벤트 구독)
 moderation   ──▶ user, feed, collection, conversation, admin, media   (신고 증거 사진 서명 주소, #362)
 settlement   ──▶ creator, collection, admin
 collection   ──▶ user, social, place, savedplace, media, creator, payment

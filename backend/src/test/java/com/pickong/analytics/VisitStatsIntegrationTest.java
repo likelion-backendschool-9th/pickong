@@ -1,0 +1,145 @@
+package com.pickong.analytics;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import com.pickong.TestcontainersConfiguration;
+import com.pickong.analytics.application.port.in.VisitUseCase;
+import com.pickong.common.security.AdminPrincipal;
+import com.pickong.common.security.LoginUser;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 방문 기록과 관리자 통계 (#428) */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@Transactional
+class VisitStatsIntegrationTest {
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    VisitUseCase visits;
+
+    @Test
+    @DisplayName("비로그인 방문은 하루에 한 번만 남고 처음 출처를 유지한다")
+    void recordsOncePerDay() throws Exception {
+        UUID visitor = UUID.randomUUID();
+        mvc.perform(visit(visitor, "Instagram.com")).andExpect(status().isNoContent());
+        mvc.perform(visit(visitor, "other.example")).andExpect(status().isNoContent());
+
+        assertThat(sources(visitor)).containsExactly("instagram.com");
+    }
+
+    @Test
+    @DisplayName("로그인 방문은 회원이 남고, 주소 모양의 출처는 버린다")
+    void recordsMember() throws Exception {
+        long me = user();
+        UUID visitor = UUID.randomUUID();
+        mvc.perform(asUser(me, visit(visitor, "https://a.example/?q=secret"))).andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject("SELECT user_id FROM daily_visits WHERE visitor_id = ?", Long.class, visitor)).isEqualTo(me);
+        assertThat(sources(visitor)).containsExactly((String) null);
+    }
+
+    @Test
+    @DisplayName("CSRF 토큰이 없으면 403, 식별자가 없으면 400")
+    void guards() throws Exception {
+        mvc.perform(post("/api/v1/visits").servletPath("/api/v1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"visitorId\":\"" + UUID.randomUUID() + "\"}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/visits").servletPath("/api/v1").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{}")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 회원과 브라우저 연결을 모두 끊고 방문 수는 남는다")
+    void anonymizes() throws Exception {
+        long me = user();
+        UUID visitor = UUID.randomUUID();
+        mvc.perform(asUser(me, visit(visitor, null))).andExpect(status().isNoContent());
+
+        visits.anonymize(me);
+
+        assertThat(count("SELECT count(*) FROM daily_visits")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM daily_visits WHERE user_id IS NOT NULL")).isZero();
+        assertThat(sources(visitor)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("보관 기간이 지난 기록만 지운다")
+    void purges() {
+        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (CURRENT_DATE - 500, ?)", UUID.randomUUID());
+        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (CURRENT_DATE - 30, ?)", UUID.randomUUID());
+
+        assertThat(visits.purgeExpired()).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM daily_visits")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("관리자 통계는 최근 14일을 빈 날까지 주고, 회원에게는 403")
+    void stats() throws Exception {
+        mvc.perform(visit(UUID.randomUUID(), null)).andExpect(status().isNoContent());
+        mvc.perform(visit(UUID.randomUUID(), null)).andExpect(status().isNoContent());
+        long admin = jdbc.queryForObject(
+                "INSERT INTO admins(username,password_hash,role,status) VALUES (?,'test-only','OPERATOR','ACTIVE') RETURNING id",
+                Long.class, "stats-" + UUID.randomUUID().toString().substring(0, 8));
+
+        String body = mvc.perform(get("/api/v1/admin/stats").servletPath("/api/v1").with(authentication(
+                        new UsernamePasswordAuthenticationToken(new AdminPrincipal(admin), null,
+                                List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(((Number) JsonPath.read(body, "$.todayVisitors")).intValue()).isEqualTo(2);
+        assertThat((List<?>) JsonPath.read(body, "$.dailyVisitors")).hasSize(14);
+        assertThat(((Number) JsonPath.read(body, "$.dailyVisitors[0].count")).intValue()).isZero();
+
+        mvc.perform(asUser(user(), get("/api/v1/admin/stats").servletPath("/api/v1"))).andExpect(status().isForbidden());
+    }
+
+    private MockHttpServletRequestBuilder visit(UUID visitor, String source) {
+        String value = source == null ? "null" : "\"" + source + "\"";
+        return post("/api/v1/visits").servletPath("/api/v1").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"visitorId\":\"" + visitor + "\",\"source\":" + value + "}");
+    }
+
+    private MockHttpServletRequestBuilder asUser(long userId, MockHttpServletRequestBuilder request) {
+        return request.with(authentication(new UsernamePasswordAuthenticationToken(new LoginUser(userId), null,
+                List.of(new SimpleGrantedAuthority("ROLE_USER")))));
+    }
+
+    private List<String> sources(UUID visitor) {
+        return jdbc.queryForList("SELECT source FROM daily_visits WHERE visitor_id = ?", String.class, visitor);
+    }
+
+    private long count(String sql) {
+        return jdbc.queryForObject(sql, Long.class);
+    }
+
+    private long user() {
+        String name = "v" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        return jdbc.queryForObject("INSERT INTO users(username, status) VALUES (?, 'ACTIVE') RETURNING id", Long.class, name);
+    }
+}
