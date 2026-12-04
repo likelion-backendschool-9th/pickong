@@ -295,7 +295,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/me` | `UserQueryUseCase.getMe` | 프론트 UserDto 모양 + `usernameChangeableAt` |
 | PATCH | `/me` | `UserCommandUseCase.updateProfile` | 보낸 항목만 변경 (아이디 · 이름 · 소개 · 활동 지역) |
 | GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
-| GET | `/search?type=user` | `UserSearchUseCase.search` | 이후 설계(#367). 통합 검색 중 사용자(common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
+| GET | `/search?type=user` | `UserSearchUseCase.search` | 통합 검색 중 사용자(#367, common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
 | GET · PATCH | `/me/map-settings` | `UserSettingsUseCase.getMapSettings / updateMapSettings` | 지도 표시 범위(#300) `{ mapScope }`: `MINE_AND_FEED`(기본) · `ALL` · `MINE_ONLY`. 정확한 값이 아니면 400 `INVALID_INPUT` |
 | GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
@@ -499,7 +499,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 
 ### route
-지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase.matrix(List<GeoPoint>)`만 있습니다(#395). 외부 길찾기 없이 `StraightLineEstimator`(직선거리 어림값)로 표를 채웁니다. 아래 API는 **만들지 않았습니다**.
+지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase.matrix(List<GeoPoint>)`(이동 시간 표) · `legs(List<GeoPoint>)`(이어지는 구간 · 경로)만 있습니다(#395 · #405). 동선 구간 API는 plan의 `GET /plans/{planId}/route-legs`입니다(`PlanRouteUseCase.legs`).
+
+- `TravelTimeQueryService`: 장소 쌍마다 ① 직선거리 × 1.3이 2km 넘으면 `StraightLineEstimator` 어림값(부르지 않음) ② `TravelLegCachePort`에 있으면 그 값 ③ 없으면 `WalkingRoutePort`로 실제 도보, 한 번 계산에 `pickong.route.walking.max-calls-per-request`(60)번까지 동시에 `concurrency`(6)개씩 가상 스레드로, 전체 `timeout`(8초) ④ 키 없음 · 실패 · 길 없음 · 상한 · 시간 초과면 어림값. 걷는 길은 오가는 방향이 같다고 보고 한 쌍에 한 번만 부릅니다. 외부 호출이 있어 트랜잭션이 없고, `PlanRouteService`도 트랜잭션 없이 일정을 읽고 부릅니다.
+- `KakaoWalkingRouteAdapter`(`adapter/out/external/directions`): 카카오맵 도보 경로 조회(카카오디벨로퍼스 `GET https://dapi.kakao.com/v2/routing/walk`, `Authorization: KakaoAK {KAKAO_REST_API_KEY}`). x = 경도 · y = 위도, `totalTime`(초) → 분(반올림, 최소 1), 단계마다의 `path.points`를 이어 경로. `status`가 OK가 아니면 빈 값. 무료 쿼터를 다 쓰면(400, code -10) 그날(한국 시간) 끝까지 부르지 않습니다. 키가 없으면 부르지 않습니다(테스트 설정은 키를 비움).
+- `InMemoryTravelLegCacheAdapter`(`adapter/out/external/cache`): 좌표 소수 6자리로 맞춘 쌍 → 구간, 기본 하루(`cache-ttl`), 최대 2만 칸. 카카오 운영정책 제5조 20호(사용자 경험 개선 목적 외 캐시 · 최신 유지 안 함 금지) 때문에 DB에 쌓지 않습니다. 서버가 여러 대가 되면 공유 캐시로 바꿉니다.
+
+아래 API는 **만들지 않았습니다**.
 
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
@@ -637,7 +643,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST · DELETE | `/feeds/{feedId}/bookmarks` | `FeedReactionUseCase.bookmark / unbookmark` | |
 | GET | `/me/bookmarked-feeds` | `FeedQueryUseCase.myBookmarks` | |
 | GET | `/users/{username}/feeds` | `FeedQueryUseCase.feedsOf` | |
-| GET | `/search?type=post` | `FeedSearchUseCase.search` | 이후 설계(#369). 통합 검색 중 게시물(common 5.20). 본문 · 게시물 장소 이름 키워드, 피드 목록과 같은 공개 범위. 장소 이름은 `places`를 읽으므로 `query/` 어댑터 SQL(6.1) |
+| GET | `/search?type=post` | `FeedSearchUseCase.search` | 통합 검색 중 게시물(#369, common 5.20, 3장 '통합 검색 · 장소 검색'). 본문 · 게시물 장소 이름 키워드, 피드 목록과 같은 공개 범위. 장소 이름은 `places`를 읽으므로 `query/` 어댑터 SQL(6.1) |
 | GET | `/users/{username}/places` | `FeedUseCase.getUserFeedPlaces` | 구현됨(#360). 프로필 방문 지도: 이 사람이 게시물에 올린 장소. 응답은 피드 지도와 같은 `{ place, postIds, postCount }`(장소는 최근 게시물 순, `postIds`는 최신부터). 공개 범위는 프로필 피드와 같고(본인 전부, 팔로워 PUBLIC · FOLLOWERS, 그 밖에 PUBLIC) 차단 사이면 빈 목록. 숨김 · 삭제 게시물, 삭제 · 좌표 없는 장소는 뺌. 장소의 visibility는 보지 않음(8.3 #6). 로그인 필수, 없는 아이디 404 `USER_NOT_FOUND` (`UserFeedPlacesIntegrationTest`) |
 
 **게시물 단건 접근의 공개 범위 (이슈 #175):** 게시물 하나에 접근하는 모든 API는 같은 판정(`Feed.ensureReadable`)을 거칩니다. 상세, 댓글 · 대댓글 조회, 좋아요 · 북마크 추가와 취소, 댓글 작성 · 수정 · 삭제, 댓글 좋아요와 취소, 게시물 수정 · 삭제가 대상입니다.
@@ -680,7 +686,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PUT | `/collections/{collectionId}/items/reorder` | `CollectionCommandUseCase.reorderPlaces` | 구현됨(#289). 컬렉션 상세에서 소유자가 끌어서 순서를 바꾼 뒤 "위치 변경 완료"로 저장(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(표지는 순서상 첫 사진이라 바뀔 수 있음). 순서 계산은 `CollectionPlaceOrder`(순수 함수): 보낸 장소를 보낸 순서대로 앞에, **보내지 않은 장소는 기존 순서대로 뒤에** 붙임(상세에 안 보이는 삭제된 장소 · 남의 비공개 장소는 요청에 들어올 수 없어서). 컬렉션에 없는 장소 · 형식이 틀린 id · 중복은 건너뜀. `sort_order`를 0부터 다시 매기고 순서가 그대로면 저장하지 않음, `place_count`는 그대로. 빈 목록 400 `NO_PLACE_SELECTED`. 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 유료 컬렉션은 앞 2곳이 미리보기라 미리보기 장소도 바뀜. 버전 스냅샷은 만들지 않음(#290) |
 | GET | `/collections/{collectionId}/versions`, `/{versionNo}` | `CollectionQueryUseCase.versions / version` | 소유자 전용(제안) |
 | GET | `/users/{username}/collections` | `CollectionQueryUseCase.collectionsOf` | 구현됨. 프론트 `CollectionDto` 배열, 최신순. 본인은 모든 공개 범위, 다른 회원은 `RelationQueryUseCase.relationOf`로 구한 관계에서 `Visibility.allows`가 허용하는 것만(팔로워는 PUBLIC · FOLLOWERS, 그 외 PUBLIC). 차단 사이(양방향)면 `BLOCKED`라 오류 없이 빈 목록(프로필 게시물 탭과 같음, #179). 삭제 · 관리자 숨김은 본인에게도 숨김. 표지가 없으면 보는 사람이 볼 수 있는 첫 장소 사진. 소유자는 프로필과 같은 기준(ACTIVE만, 그 외 404 `USER_NOT_FOUND`), 로그인 필요(이유는 `/users/{username}`과 같음). `isPurchased`는 구매 테이블 전까지 false, `isLocked` = 유료 · 남의 것 · 미구매 |
-| GET | `/search?type=collection` | `CollectionSearchUseCase.search` | 이후 설계(#368). 통합 검색 중 컬렉션(common 5.20). 제목 오타 · 자동완성, `collectionsOf`와 같은 공개 범위 |
+| GET | `/search?type=collection` | `CollectionSearchUseCase.search` | 통합 검색 중 컬렉션(#368, common 5.20, 3장 '통합 검색 · 장소 검색'). 제목 오타 · 자동완성, `collectionsOf`와 같은 공개 범위 + 탐색 비노출(`is_listed = false`) 제외 |
 | GET | `/me/purchases`, `/me/purchases/{purchaseId}` | `PurchaseQueryUseCase.myPurchases / getPurchase` | |
 | GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.openSnapshot` | 첫 열람 기록 (5.2.5) |
 | POST | `/purchases/{purchaseId}/refunds` | `PurchaseRefundUseCase.requestRefund` | 판정 후 payment 호출 |
@@ -979,7 +985,21 @@ API 계약은 common_blueprint 5.20입니다.
   - `type`이 없거나 다른 값이면 맞는 컨트롤러가 없어 Spring이 `UnsatisfiedServletRequestParameterException`을 던집니다. `GlobalExceptionHandler`가 이를 400 `INVALID_INPUT`으로 바꿉니다(공통 모듈 변경이라 리뷰 필수, #367에서 추가).
 - **유스케이스:** `UserSearchUseCase`(user) · `FeedSearchUseCase`(feed) · `CollectionSearchUseCase`(collection) · `MapPlaceSearchUseCase`(place). 검색 쿼리는 검색엔진(외부 시스템)으로 바꿀 수 있도록 out-port(`*SearchPort`)를 따로 두므로 Query 유스케이스에서 나눕니다(4.3 in-port 분리). place의 `PlaceSearchUseCase`는 링크 가져오기 매칭 전용이라 지도 장소 검색에 쓰지 않습니다.
 - **SQL:** `pg_trgm` 확장과 자모 분해 생성 컬럼(`normalize(…, NFKD)`, 초성은 그 값에서 모음 · 받침을 `regexp_replace`로 지운 값)은 Flyway로 만듭니다. 장소 이름은 `V202612040923__add_place_name_search.sql`(`place_name_jamo` · `place_name_choseong`, #366)입니다. 사용자 · 게시물 · 컬렉션은 각 이슈에서 같은 방식으로 만듭니다. 인덱스는 속도 측정(#370) 뒤 추가합니다. 다른 모듈 테이블(차단 · 팔로우 · 장소 이름)을 읽는 SQL은 `adapter/out/persistence/query/`에 둡니다(6.1).
+- **컬렉션 검색 구현 (#368):** `CollectionSearchController` → `CollectionSearchUseCase`(`CollectionSearchService`) → `CollectionSearchPort`(`query/CollectionSearchQueryAdapter`).
+  - `V202612041106__add_collection_title_search.sql`이 `collections.title_jamo`(`collection_title_jamo` = `normalize(lower(title), NFKD)`에서 공백을 지운 값) 생성 컬럼을 만듭니다. 장소의 `place_name_jamo`와 본문은 같지만 모듈마다 함수를 따로 둡니다(collection 컬럼이 place 함수에 묶이지 않게).
+  - 오타는 `word_similarity` 0.6(장소 검색과 같음). 초성 · 입력 도중 받침 처리는 한글 검색어 정책(`HangulQueryPolicy`)을 공통으로 옮기는 #410에서 붙입니다.
+  - 프로필 탭은 소유자 한 명이라 social `relationOf`를 부르지만, 검색은 소유자가 섞여 있어 `Visibility.allows` 규칙을 SQL로 옮겼습니다: PUBLIC은 모두, FOLLOWERS는 본인 · `follows`(보는 사람 → 소유자), PRIVATE는 본인, `user_blocks` 양방향 제외. 삭제 · 관리자 숨김 · 탐색 비노출(`is_listed = false`, 본인 것 포함) 제외, 소유자 ACTIVE.
+  - 카드 값(표지 계산 포함)은 `CollectionQueryAdapter.CARD_COLUMNS` · `toSummary`를 같이 씁니다. 응답은 `CollectionResponse`(카드마다 소유자 · `isMine` · `isLocked`).
+- **게시물 검색 구현 (#369):** `FeedSearchController` → `FeedSearchUseCase`(`FeedSearchService`) → `FeedSearchPort`(`query/FeedSearchQueryAdapter`).
+  - 찾는 곳: `feeds.content` · `feed_notes.content` · `feed_photos.caption`(본문 나누기로 쓴 글도 본문으로 봄) · 게시물 장소 이름(`feed_places` → `places.name`, 삭제된 장소 제외). `strpos(lower(…))` 포함 일치라 `%` · `_` 이스케이프가 필요 없고, 장소 이름은 이름 · 검색어 모두 공백을 지우고 비교합니다. 마이그레이션은 없습니다.
+  - 보이는 조건은 피드 목록과 같은 방법으로 만듭니다: 차단 · 팔로우는 social in-port(`blockedUserIds` · `getFollowingIds`)로 받고, 활동 중이 아닌 작성자는 `FeedAuthorStatusQueryPort.hiddenAuthorIds`(#103)로 받아 SQL에 넘깁니다. 내 글은 공개 범위 · 내 상태와 관계없이 넣고, 남의 글은 빼는 작성자가 아니면서 PUBLIC이거나 팔로우한 사람의 FOLLOWERS입니다. 빈 목록은 `IN ()`을 피하려고 없는 id `0`을 넣습니다(`ExcludedIds`와 같음).
+  - 포트는 게시물 id를 최신순으로 돌려주고, 서비스가 `FeedRepository.findAllByIds`로 읽어 그 순서대로 다시 놓습니다. 응답은 피드 목록처럼 컨트롤러가 `FeedViewUseCase.viewsOf` → `FeedResponse`로 만듭니다.
+  - SQL 통합 테스트(`FeedSearchIntegrationTest`)는 #370에서 속도 측정과 함께 추가합니다.
 - **의존:** 새 화살표는 없습니다. feed → place · social, collection → social은 이미 허용입니다. user는 social을 부를 수 없어 `user_blocks`를 조회 어댑터 SQL로 읽습니다(프로필과 같음).
+- **사용자 검색 구현 (#367):** `UserSearchController` → `UserSearchUseCase`(`UserSearchService`) → `UserSearchPort`(`query/UserSearchQueryAdapter`).
+  - 검색어: 앞뒤 공백을 지우고, 맨 앞의 `@` 하나를 뗀 뒤 소문자로 맞춥니다. 비면 포트를 부르지 않고 빈 목록입니다. 아이디는 영문 소문자로 저장하므로 자모 분해 · 생성 컬럼 · 마이그레이션이 없습니다.
+  - 일치: `lower(username)`에 `strpos`를 씁니다. 아이디의 밑줄(`_`)이 `LIKE`에서는 와일드카드이기 때문입니다. 같은 단계 안에서는 `lower(username) COLLATE "C"` 오름차순입니다(로케일과 관계없이 같은 순서).
+  - 응답 항목은 프로필과 같은 `UserProfile` → `UserProfileResponse`(`isFollowing`은 `follows`를 매번 읽음, 본인이면 `isMe` true). 차단 사이는 빠지므로 `isBlocked`는 늘 false입니다. 본인도 결과에 나옵니다(프로필과 같은 기준).
 
 ## 4. 전체 패키지 트리와 모듈 내부 규칙
 
@@ -1279,7 +1299,8 @@ backend/src/main/resources/
 
 > **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증(`ItineraryTimeline` · `ScheduleConflictChecker`), 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
 >
-> **동선 추천(#395)은 이 설계대로 들어갔습니다.** 다만 지금은 외부 길찾기가 없어 `route`가 `StraightLineEstimator`만으로 표를 채우고(`DirectionsPort` · 캐시 · `TravelMode` · `GET /travel-times` 없음), `VisitOrderOptimizer`는 체류 시간 없이 이동 시간 합만 줄입니다. 1번 장소는 옮기지 않습니다(출발점이 따로 없어서, 바꾸려면 그 장소를 맨 위로 옮김). 길찾기를 붙일 때는 `TravelTimeQueryService`에서 외부 호출을 먼저 하고 실패 · 상한 초과 때 어림값으로 채우며, plan은 고치지 않습니다.
+> **동선 추천(#395)은 이 설계대로 들어갔습니다.** `VisitOrderOptimizer`는 체류 시간 없이 이동 시간 합만 줄이고, 1번 장소는 옮기지 않습니다(출발점이 따로 없어서, 바꾸려면 그 장소를 맨 위로 옮김).
+> **실제 도보 시간(#405):** 길찾기는 도보 하나(카카오맵 도보 경로 조회)라 `DirectionsPort` 대신 `WalkingRoutePort`, `TravelTimeCachePort` 대신 `TravelLegCachePort`(경로 좌표까지 캐시)입니다. 2km 넘는 쌍은 대중교통을 가정한 어림값을 그대로 씁니다. `TravelMode` · `GET /travel-times`는 없습니다. 자세한 규칙은 3장 route입니다.
 
 #### 5.1.1 책임 분리
 

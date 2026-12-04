@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateMinutes, suggestRoute, type RouteStop } from "./routeSuggestion.ts";
+import { estimateMinutes, routeLegs, suggestRoute, type RouteStop } from "./routeSuggestion.ts";
 
 /** 위도 37.5 한 줄 위의 장소. 백엔드 PlanRouteIntegrationTest와 같은 좌표입니다. */
 const stop = (id: string, lng: number, fixedTime: string | null = null): RouteStop => ({ id, lat: 37.5, lng, fixedTime });
@@ -40,5 +40,19 @@ describe("동선 추천 mock", () => {
   it("장소가 없거나 하나면 0분", () => {
     expect(suggestRoute([])).toMatchObject({ itemIds: [], currentMinutes: 0, improved: false });
     expect(suggestRoute([stop("A", 127.0)])).toMatchObject({ itemIds: ["A"], currentMinutes: 0 });
+  });
+
+  it("구간 (#405): 순서대로 직선 어림 구간, 경로는 두 점, 합계는 구간 시간의 합", () => {
+    const result = routeLegs([stop("A", 127.0), stop("C", 127.01), stop("B", 127.03)]);
+    expect(result.legs.map((l) => [l.fromItemId, l.toItemId, l.minutes, l.estimated])).toEqual([
+      ["A", "C", 15, true],
+      ["C", "B", 19, true],
+    ]);
+    expect(result.legs[0].path).toEqual([
+      { lat: 37.5, lng: 127.0 },
+      { lat: 37.5, lng: 127.01 },
+    ]);
+    expect(result).toMatchObject({ totalMinutes: 34, estimated: true });
+    expect(routeLegs([stop("A", 127.0)])).toEqual({ legs: [], totalMinutes: 0, estimated: false });
   });
 });
