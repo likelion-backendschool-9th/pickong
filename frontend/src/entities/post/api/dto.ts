@@ -3,7 +3,7 @@ import type { PlaceDto } from "@/entities/place";
 
 /** 게시물 작성자 요약. 백엔드 FeedResponse.Author (화면은 아이디 · 프로필 사진 · 지역만 씀) */
 export interface PostAuthorDto {
-  /** users.public_id */
+  /** users.public_id. 탈퇴한 사용자의 댓글은 null (#103) */
   id: string;
   username: string;
   /** 이름 ?? 아이디 (서버가 계산) */
