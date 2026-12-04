@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * 지도 검색 · 장소 고르기가 함께 쓰는 장소 검색 (common 5.20, #366).
- * HTTP({@code GET /places/search})와 복합건물 범위는 #262에서 붙입니다.
+ * HTTP는 {@code GET /places/search}(#430, {@code MapPlaceSearchController}), 복합건물 범위는 #262입니다.
  * 링크 가져오기의 {@code PlaceSearchUseCase}와는 별개입니다.
  */
 public interface MapPlaceSearchUseCase {

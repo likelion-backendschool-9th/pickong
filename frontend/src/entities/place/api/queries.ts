@@ -1,8 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { LatLngBounds } from "@/shared/lib/geo";
+import type { LatLng, LatLngBounds } from "@/shared/lib/geo";
 import { isPlaceBoundsQueryAllowed, placeBoundsCacheKey, quantizePlaceBounds } from "../boundsQuery";
 import { FILTER_CATEGORIES } from "../categories";
 import { DEFAULT_PIN_COLORS } from "../pinColors";
+import { roundSearchCenter } from "../searchCenter";
 import type { PlaceCategory, PlaceCluster, PlacesInBounds } from "../model";
 import { mapCategoryApi, pinColorApi, placeApi, savedPlaceApi, type SavePlacesInput, type UpdateSavedPlacesInput } from "./placeApi";
 
@@ -10,7 +11,7 @@ export const placeKeys = {
   all: ["places"] as const,
   details: () => [...placeKeys.all, "detail"] as const,
   detail: (id: string) => [...placeKeys.details(), id] as const,
-  search: (q: string) => [...placeKeys.all, "search", q] as const,
+  search: (q: string, center: LatLng | null = null) => [...placeKeys.all, "search", q, center] as const,
   bounds: () => [...placeKeys.all, "bounds"] as const,
   clusters: () => [...placeKeys.all, "cluster"] as const,
   inBounds: (key: string, category: PlaceCategory | null, options: PlaceBoundsOptions = {}) =>
@@ -117,13 +118,19 @@ export function usePlacesInCluster(
 export const usePlaceDetail = (id: string) =>
   useQuery({ queryKey: placeKeys.detail(id), queryFn: ({ signal }) => placeApi.detail(id, signal) });
 
-export const usePlaceSearch = (q: string) =>
-  useQuery({
-    queryKey: placeKeys.search(q),
-    queryFn: ({ signal }) => placeApi.search(q, signal),
+/**
+ * 장소 이름 검색. center(지도 중심)를 주면 가까운 순을 섞어 정렬합니다(#430).
+ * 중심은 약 100m 단위로 반올림해 캐시 키와 요청에 씁니다(searchCenter.ts).
+ */
+export const usePlaceSearch = (q: string, center: LatLng | null = null) => {
+  const rounded = roundSearchCenter(center);
+  return useQuery({
+    queryKey: placeKeys.search(q, rounded),
+    queryFn: ({ signal }) => placeApi.search(q, rounded, signal),
     enabled: q.trim().length > 0,
     staleTime: 60_000,
   });
+};
 
 /** 저장 장소가 바뀌면 영향받는 데이터: 저장 목록, 장소 상세, 컬렉션 장소 수 */
 function useInvalidateSaved() {
