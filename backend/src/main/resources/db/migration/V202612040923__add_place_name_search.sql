@@ -10,6 +10,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 -- 중성 U+1161–U+1175, 종성 U+11A8–U+11C2. 초성(U+1100–U+1112)과 그 외 문자는 남깁니다.
 -- NFKD라 키보드로 친 단독 자음(ㅅ)과 음절을 분해한 초성이 같은 문자가 됩니다.
 -- 공백은 지웁니다. 장소 이름은 대부분 붙여 쓰지만(한국맥도날드강남2호점) 검색어는 띄어 쓰기 때문입니다(맥도날드 강남).
+-- 함수 안의 함수 호출은 스키마를 붙입니다. pg_restore 등 search_path가 빈 세션에서도 생성 컬럼을 계산하기 위해서입니다.
 CREATE FUNCTION place_name_jamo(value text) RETURNS text
     LANGUAGE sql
     IMMUTABLE
@@ -25,7 +26,7 @@ CREATE FUNCTION place_name_choseong(value text) RETURNS text
     PARALLEL SAFE
     STRICT
 AS $$
-    SELECT regexp_replace(place_name_jamo(value), U&'[\1161-\1175\11A8-\11C2]', '', 'g')
+    SELECT regexp_replace(public.place_name_jamo(value), U&'[\1161-\1175\11A8-\11C2]', '', 'g')
 $$;
 
 ALTER TABLE places
