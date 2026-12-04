@@ -74,7 +74,7 @@ docker compose -f compose.yml -f compose.prod.yml up -d --build
 
 **확인:** `docker compose -f compose.yml -f compose.prod.yml ps`(전부 running · healthy), `curl -fsS http://127.0.0.1:3015/api/v1/actuator/health`
 
-**외부 콘솔에 운영 도메인 등록:** 카카오 · Google 로그인 Redirect URI(`https://pickong.newlecture.com/api/v1/auth/oauth2/callback/kakao`, `.../google`), 네이버 지도 Web 서비스 URL, Firebase 승인 도메인.
+**외부 콘솔에 운영 도메인 등록:** 카카오 · Google 로그인 Redirect URI(`https://pickong.newlecture.com/api/v1/auth/oauth2/callback/kakao`, `.../google`), 네이버 지도 Web 서비스 URL. 웹 푸시는 Firebase Cloud Messaging만 쓰고 Firebase 로그인은 쓰지 않아 승인 도메인 등록이 필요 없습니다.
 
 `FRONTEND_BASE_URL` · `COOKIE_SECURE` · DB · Redis 주소는 `compose.prod.yml`이 넣으므로 `backend/.env`의 값은 쓰이지 않습니다.
 
