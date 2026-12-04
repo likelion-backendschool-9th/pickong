@@ -13,6 +13,7 @@ import com.pickong.social.domain.event.UserFollowedEvent;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.out.UserPersistencePort;
 import com.pickong.user.domain.model.User;
+import com.pickong.user.domain.vo.UserStatus;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,8 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
     @Transactional
     public void follow(Long followerId, String targetUsername) {
         User target = userPersistencePort.findByUsername(targetUsername)
+                // 탈퇴 유예, 탈퇴 회원은 없는 회원처럼 404: 익명화 때 지운 팔로우가 다시 생기지 않게 (#103)
+                .filter(user -> user.getStatus() != UserStatus.WITHDRAWN_PENDING && user.getStatus() != UserStatus.WITHDRAWN)
                 .orElseThrow(() -> new BusinessException(SocialErrorCode.USER_NOT_FOUND));
 
         if (followerId.equals(target.getId())) {
