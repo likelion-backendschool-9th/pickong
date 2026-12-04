@@ -517,6 +517,25 @@ class CollectionIntegrationTest {
 
 
     @Test
+    void emptySnapshotLocationRollsBackWithoutPersistingZero() throws Exception {
+        approve(creatorApplication());
+        String id = paidAssembledCollection();
+        long place = jdbc.queryForObject("""
+                SELECT place_id FROM collection_places cp
+                  JOIN collections c ON c.id = cp.collection_id
+                 WHERE c.public_id = ?::uuid ORDER BY cp.sort_order LIMIT 1
+                """, Long.class, id);
+        jdbc.update("UPDATE places SET location = ST_GeogFromText('POINT EMPTY') WHERE id = ?", place);
+        update(id, "{\"saleStatus\":\"ON_SALE\"}").andExpect(status().isOk());
+
+        assertThatThrownBy(() -> versionService.createOrReuse(me, UUID.fromString(id)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(CollectionErrorCode.COLLECTION_SNAPSHOT_LOCATION_INVALID);
+        assertThat(versionCount(id)).isZero();
+    }
+
+    @Test
     void versionCopiesPublicContentOnlyAndRetainsItThroughSourceChanges() throws Exception {
         approve(creatorApplication());
         String id = paidAssembledCollection();

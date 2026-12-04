@@ -6,7 +6,9 @@ import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionPreview;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
+import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.collection.domain.policy.CollectionPlaceOrder;
+import com.pickong.common.error.BusinessException;
 import com.pickong.collection.domain.policy.CollectionAccessPolicy;
 import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.common.domain.Visibility;
@@ -246,9 +248,21 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
             String details = rs.getString("details");
             return new CollectionVersionPlace(rs.getLong("id"), rs.getObject("public_id", UUID.class), position,
                     rs.getString("name"), rs.getString("address"),
-                    new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")), rs.getString("category"),
+                    snapshotPoint(rs), rs.getString("category"),
                     details == null ? null : json.readValue(details, Details.class));
         });
+    }
+
+    private static GeoPoint snapshotPoint(ResultSet rs) throws SQLException {
+        double lat = rs.getDouble("lat");
+        if (rs.wasNull()) {
+            throw new BusinessException(CollectionErrorCode.COLLECTION_SNAPSHOT_LOCATION_INVALID);
+        }
+        double lng = rs.getDouble("lng");
+        if (rs.wasNull()) {
+            throw new BusinessException(CollectionErrorCode.COLLECTION_SNAPSHOT_LOCATION_INVALID);
+        }
+        return new GeoPoint(lat, lng);
     }
 
     private static CollectionPlaceItem toPlace(ResultSet rs) throws SQLException {

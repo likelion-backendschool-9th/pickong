@@ -716,7 +716,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 판매 시작·재개는 자격과 공개 적격 장소 3곳 이상이 필요합니다. 공개 적격은 삭제되지 않은 PUBLIC 장소입니다. 회원 비활성, 크리에이터 승인 상실, 장소 비공개·삭제, 숨김·컬렉션 삭제로 조건이 깨지면 DB 트리거 또는 같은 트랜잭션에서 `sale_enabled=false`가 됩니다. 조건이 복구돼도 자동으로 다시 켜지 않습니다.
 - Flyway: `V202612040933__add_collection_sale_enabled.sql`, `V202612041000__add_collection_version_snapshots.sql`. ERDCloud 원본은 이 변경에 대해 확인하지 않았고, 기준은 이 DDL과 JPA 매핑입니다.
 - `collection_versions` · `collection_version_places`는 추가만 가능합니다(UPDATE·DELETE 트리거). 장소 행은 이름·주소·좌표·카테고리와 `detail_snapshot`(phone·description·businessHours만)을 복사합니다. 사진 URL·미디어 id는 저장하지 않습니다(사진 보존 DEFERRED). fingerprint는 SHA-256 v1이고, 최신 버전과 같으면 행을 재사용합니다.
-- `CollectionVersionService.createOrReuse`는 구매 확정 트랜잭션용입니다. HTTP·스케줄러는 호출하지 않습니다. 판매 중이 아니면 내부 오류 `COLLECTION_NOT_ON_SALE`입니다. 버전 목록·상세 API(#290·#291)는 없습니다.
+- `CollectionVersionService.createOrReuse`는 구매 확정 트랜잭션용입니다. HTTP·스케줄러는 호출하지 않습니다. 판매 중이 아니면 내부 오류 `COLLECTION_NOT_ON_SALE`입니다. 좌표가 SQL NULL이면 `COLLECTION_SNAPSHOT_LOCATION_INVALID`로 실패하고 버전 행은 남지 않습니다. `(0, 0)`은 정상 좌표입니다. 버전 목록·상세 API(#290·#291)는 없습니다.
 - 저장 장소 출처는 컬렉션에서 장소를 빼거나 컬렉션을 지워도 `saved_places` 행을 지우지 않습니다. 삭제된 컬렉션 출처는 기존 `deleted_at` 조건으로 가립니다.
 
 ### plan
