@@ -14,11 +14,6 @@ public interface MediaUploadUseCase {
      */
     UploadTicket issueUploadUrl(Long userId, String contentType, long sizeBytes, MediaPurpose purpose);
 
-    /** 게시물 사진(FEED)으로 발급 */
-    default UploadTicket issueUploadUrl(Long userId, String contentType, long sizeBytes) {
-        return issueUploadUrl(userId, contentType, sizeBytes, MediaPurpose.FEED);
-    }
-
     /**
      * 저장소에 사진이 실제로 올라갔는지 확인하고 UPLOADED로 바꿈. 이미 확인된 사진이면 그대로 돌려줌
      *
