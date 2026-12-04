@@ -1,4 +1,5 @@
 import type { Place } from "@/entities/place";
+import type { LatLng } from "@/shared/lib/geo";
 
 /**
  * 일정 상태
@@ -34,6 +35,27 @@ export interface RouteSuggestion {
   /** 추천 순서가 지금보다 나은지: 이동이 짧아지거나, 어긋난 고정 시간 순서를 바로잡음 */
   improved: boolean;
   /** 이동 시간이 직선거리 어림값인지 (지금은 늘 true) */
+  estimated: boolean;
+}
+
+/**
+ * 이 순서로 다닐 때의 구간 하나 (#405). 2km 이하는 카카오맵 도보 경로의 실제 걷는 시간 · 길이고,
+ * 더 멀거나 길을 못 찾으면 직선거리 어림값(경로는 출발 · 도착 두 점)입니다.
+ */
+export interface RouteLeg {
+  fromItemId: string;
+  toItemId: string;
+  minutes: number;
+  meters: number;
+  estimated: boolean;
+  path: LatLng[];
+}
+
+export interface RouteLegs {
+  legs: RouteLeg[];
+  /** 구간 이동 시간 합(분) */
+  totalMinutes: number;
+  /** 어림 구간이 하나라도 있는지 */
   estimated: boolean;
 }
 
