@@ -504,6 +504,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - `NotificationDto`: `{ id, type, actor: UserSummaryDto, postId, commentId, commentText, postHasPhoto, read, createdAt }`. `id` · `commentId`는 문자열, `postId`는 게시물 공개 id입니다. `actor.nickname`은 이름이고 없으면 아이디입니다.
 - **문구와 이동 경로는 프론트가 `type`으로 만듭니다.** 서버는 문구를 저장하지 않습니다. `commentText`는 댓글 본문의 첫 줄을 100자까지 자른 값이고, `postHasPhoto`가 true이면 게시물 대표 사진(`/feeds/{postId}/cover`)을 보여 줄 수 있습니다.
 - **숨긴 댓글(#233):** `CommentDto.hidden: true`. 작성자 본인과 관리자가 아니면 `author` · `content`가 `null`이고, 화면은 "숨김 처리된 댓글입니다" 자리만 보여 줍니다(메뉴 · 답글 달기 없음). 본인에게는 내용과 "숨김 처리됨"을 보여 주고 삭제만 할 수 있습니다. 수정 · 답글 · 좋아요는 400 `COMMENT_HIDDEN`, 댓글 수에는 포함합니다.
+- **내 북마크 목록(#420):** `GET /api/v1/me/bookmarked-feeds?cursor=&limit=`(로그인 필수, limit 1~50) → 게시물 목록과 같은 `{ feeds, nextCursor, hasNext }`. 북마크한 시각 최신순이고, 지금 볼 수 없는 글은 빠지되 북마크는 남습니다.
 - **탈퇴한 사용자(#103):** 작성자가 탈퇴 유예 또는 탈퇴 회원이면 `author`는 `{ id: null, username: "탈퇴한 사용자", nickname: "탈퇴한 사용자", profileImageUrl: null, region: null }`이고 내용은 그대로입니다. 화면은 `author.id`가 null이면 프로필 링크와 답글의 `@아이디`를 넣지 않습니다.
 - **댓글 알림은 그 댓글로 바로 갑니다.** 화면은 `/posts/{postId}?comment={commentId}`로 열고, 댓글 시트에서 `GET /feeds/{postId}/comments/{commentId}`(200 `{ comment: CommentDto, reply: CommentDto | null }`)로 받은 댓글을 맨 위에 강조합니다. 답글이면 `comment`가 원래 댓글(지웠으면 `deleted: true`), `reply`가 그 답글입니다. 댓글 목록과 같은 기준으로 볼 수 없으면 404 `COMMENT_NOT_FOUND`이고, 화면은 "알림의 댓글이 지워졌거나 볼 수 없어요"만 보여 줍니다.
 - **보이는 알림:** 한 사람이 정상(ACTIVE) 회원이고 나와 차단 사이가 아니며(누가 차단했든), 대상 댓글이 지워지거나 숨겨지지 않았고, 대상 게시물이 지워지거나 숨겨지지 않았으면서 내가 아직 볼 수 있는 것(게시물 상세와 같은 공개 범위 기준)만 목록에 나옵니다. **안 읽은 수도 같은 기준**이라 목록에 없는 알림이 점에 세어지지 않습니다. 조건이 풀리면(차단 해제 · 팔로우) 다시 보입니다.
@@ -860,7 +861,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 탈퇴 사유는 회원과 연결하지 않고 저장. 결제 · 정산 안내는 그 기능을 만들 때 추가
   - API: `POST /me/withdrawal` `{ reason, detail }` → 204, 모든 기기에서 로그아웃(쿠키 삭제). `reason`은 `RARELY_USED` · `MISSING_FEATURE` · `PRIVACY` · `OTHER_SERVICE` · `ETC`(ETC는 `detail` 필수, 300자까지). 400 `INVALID_WITHDRAWAL_REASON`, 401(비ACTIVE 계정 인증 거절), 409 `WITHDRAWAL_NOT_ALLOWED`(인증 후 요청 중 상태 변경 등 도메인 거절)
   - 탈퇴 취소: 유예 중 소셜 로그인하면 로그인 세션 대신 탈퇴 취소 쿠키(10분)를 받고 `/account/restore`로 이동. `GET /auth/withdrawal` → `{ username, requestedAt, anonymizeAt }` · `POST /auth/withdrawal/cancel` → `{ username }` + 세션 쿠키 · `DELETE /auth/withdrawal` → 204(그만두기). 쿠키가 없거나 만료면 401 `RESTORE_SESSION_EXPIRED`(로그인 화면으로), 30일이 지났으면 409 `WITHDRAWAL_NOT_CANCELLABLE`(로그인은 `/login?error=ACCOUNT_UNAVAILABLE`)
-- [껍데기] 프로필 페이지: 게시물 · 컬렉션 · 방문 탭 (본인 프로필에는 일정 탭 추가)
+- [껍데기] 프로필 페이지: 게시물 · 컬렉션 · 방문 탭 (본인 프로필에는 일정 · 북마크 탭 추가)
   - 방문: 그 사용자가 게시물에 연결한 장소를 기록(목록) ↔ 지도로 전환해서 봄 (`GET /api/users/:username/posts`, `GET /api/users/:username/places`, 내가 볼 수 있는 게시물만). 저장한 장소 전체를 다루는 ‘내 지도’와 별개
   - 일정: 곧 떠나는 하루 + 지난 일정(방문 기록). 본인만 조회. `/plans`는 내 프로필 일정 탭으로 이동
 - [껍데기] DM (1:1 메시지): 대화 목록(`/messages`, 대화 · 사람 검색) · 대화방(`/messages/[conversationId]`), 게시물 · 장소 공유 카드, 입력창 + 버튼으로 사진 · 장소 첨부, 프로필의 ‘메시지’ 버튼이나 검색으로 시작

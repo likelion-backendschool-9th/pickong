@@ -329,6 +329,19 @@ export const postRoutes: Route[] = [
     },
   },
   {
+    /** 내 북마크 목록 (#420). mock은 북마크 시각을 저장하지 않아 게시물 순서대로 줌 */
+    method: "GET",
+    path: "/api/v1/me/bookmarked-feeds",
+    handler: ({ query }) => {
+      const limit = Math.min(50, Math.max(1, Number(query.get("limit") ?? "10")));
+      const startIdx = query.get("cursor") ? Number(query.get("cursor")) : 0;
+      const all = db.posts.filter((p) => p.bookmarkedByMe);
+      const nextIdx = startIdx + limit;
+      const hasNext = nextIdx < all.length;
+      return { feeds: all.slice(startIdx, nextIdx).map(postDto), nextCursor: hasNext ? String(nextIdx) : null, hasNext };
+    },
+  },
+  {
     method: "POST",
     path: "/api/v1/feeds/:id/bookmarks",
     handler: ({ params }) => {

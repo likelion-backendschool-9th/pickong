@@ -69,6 +69,13 @@ export const postApi = {
     const page = await http.get<FeedPageDto>(`/users/${username}/feeds`, { query });
     return { items: page.feeds.map(toPost), nextCursor: page.nextCursor };
   },
+  /** 내 프로필 북마크 탭 (#420): 북마크한 시각 최신순. 지금 볼 수 없는 글은 서버가 뺌 */
+  bookmarked: async (cursor?: string) => {
+    const query: Record<string, string> = { limit: "30" };
+    if (cursor != null) query.cursor = cursor;
+    const page = await http.get<FeedPageDto>("/me/bookmarked-feeds", { query });
+    return { items: page.feeds.map(toPost), nextCursor: page.nextCursor };
+  },
   /** 방문 지도: 이 사용자의 게시물에 연결된 장소 */
   placesByUser: async (username: string) =>
     (await http.get<FeedPlaceDto[]>(`/users/${username}/places`)).map(toFeedPlace),

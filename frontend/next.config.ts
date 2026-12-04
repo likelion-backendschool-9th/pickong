@@ -82,6 +82,8 @@ const BACKEND_PATHS = [
   "/api/v1/feeds/:id/comments",
   "/api/v1/feeds/:id/comments/:path*",
   "/api/v1/users/:username/feeds",
+  // 내 프로필 북마크 탭 (#420)
+  "/api/v1/me/bookmarked-feeds",
   // 프로필 방문 지도: 게시물에 올린 장소 (#360)
   "/api/v1/users/:username/places",
   "/api/v1/media/:path*",

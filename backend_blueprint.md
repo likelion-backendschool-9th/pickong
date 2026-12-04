@@ -654,7 +654,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST · DELETE | `/feeds/{feedId}/likes` | `FeedReactionUseCase.likeFeed / unlikeFeed` | |
 | POST · DELETE | `/feeds/{feedId}/comments/{commentId}/likes` | `FeedReactionUseCase.likeComment / unlikeComment` | |
 | POST · DELETE | `/feeds/{feedId}/bookmarks` | `FeedReactionUseCase.bookmark / unbookmark` | |
-| GET | `/me/bookmarked-feeds` | `FeedQueryUseCase.myBookmarks` | |
+| GET | `/me/bookmarked-feeds?cursor=&limit=` | `FeedBookmarkQueryUseCase.getBookmarkedFeeds` | 로그인 필수. 북마크한 시각 최신순, 응답은 게시물 목록과 같음. 지금 볼 수 없는 글(삭제, 비공개 전환, 숨김, 차단, 작성자 비활성)은 빼고 북마크는 남김. 관리자가 숨긴 글은 내 글이어도 뺌. cursor는 북마크 시각과 게시물 공개 id (#420) |
 | GET | `/users/{username}/feeds` | `FeedQueryUseCase.feedsOf` | |
 | GET | `/search?type=post` | `FeedSearchUseCase.search` | 통합 검색 중 게시물(#369, common 5.20, 3장 '통합 검색 · 장소 검색'). 본문 · 게시물 장소 이름 키워드, 피드 목록과 같은 공개 범위. 장소 이름은 `places`를 읽으므로 `query/` 어댑터 SQL(6.1) |
 | GET | `/users/{username}/places` | `FeedUseCase.getUserFeedPlaces` | 구현됨(#360). 프로필 방문 지도: 이 사람이 게시물에 올린 장소. 응답은 피드 지도와 같은 `{ place, postIds, postCount }`(장소는 최근 게시물 순, `postIds`는 최신부터). 공개 범위는 프로필 피드와 같고(본인 전부, 팔로워 PUBLIC · FOLLOWERS, 그 밖에 PUBLIC) 차단 사이면 빈 목록. 숨김 · 삭제 게시물, 삭제 · 좌표 없는 장소는 뺌. 장소의 visibility는 보지 않음(8.3 #6). 로그인 필수, 없는 아이디 404 `USER_NOT_FOUND` (`UserFeedPlacesIntegrationTest`) |

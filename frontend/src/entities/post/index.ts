@@ -6,6 +6,7 @@ export {
   removePostFromCache,
   postKeys,
   useAddComment,
+  useBookmarkedPosts,
   useComments,
   useCommentThread,
   useRecentReplies,

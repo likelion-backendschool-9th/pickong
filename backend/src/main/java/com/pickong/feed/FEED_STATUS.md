@@ -36,7 +36,7 @@
 | 🔄 | PUT | `/feeds/{feedId}` | 본인만. 사진 · 사진별 장소를 통째로 다시 받음. 검증은 작성과 같음 (#213 · #214) |
 | ✅ | DELETE | `/feeds/{feedId}` | 본인만, 하드 삭제, 204 (#185) |
 | ✅ | GET | `/users/{username}/feeds?limit=&cursor=` | 프로필 게시물. 비로그인 허용, 관계에 따라 공개 범위 (#186) |
-| ☐ | GET | `/me/bookmarked-feeds` | 미구현 |
+| ☑ | GET | `/me/bookmarked-feeds` | 내 북마크 목록. 내 프로필 북마크 탭 (#420) |
 | 🔄 | GET | `/users/{username}/places` | 프로필 방문 지도. 로그인 필수. 피드 지도와 같은 `{ place, postIds, postCount }`, 프로필 게시물과 같은 공개 범위 (#360) |
 
 ### 1.2 댓글
