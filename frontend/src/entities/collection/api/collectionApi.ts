@@ -28,6 +28,9 @@ export type PaymentMethod = "TEST";
 export const collectionApi = {
   mine: async () => (await http.get<CollectionDto[]>("/collections")).map(toCollection),
   byUser: async (username: string) => (await http.get<CollectionDto[]>(`/users/${username}/collections`)).map(toCollection),
+  /** 컬렉션 제목 검색 (최대 50개, 탐색 비노출 제외, common 5.20). 항목은 프로필 컬렉션 탭과 같은 모양입니다. */
+  search: async (q: string, signal?: AbortSignal) =>
+    (await http.get<{ items: CollectionDto[] }>("/search", { query: { q, type: "collection" }, signal })).items.map(toCollection),
   get: async (id: string) => toCollectionDetail(await http.get<CollectionDetailDto>(`/collections/${id}`)),
   create: async (input: CollectionInput) => toCollection(await http.post<CollectionDto>("/collections", input)),
   /** 여러 항목을 함께 바꾸므로 PUT. 보내지 않은 항목은 그대로 둡니다. removePlaceIds(장소 id)는 컬렉션에서만 빼고 저장한 장소는 남깁니다. */

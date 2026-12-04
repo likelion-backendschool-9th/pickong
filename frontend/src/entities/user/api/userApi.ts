@@ -19,7 +19,7 @@ export const userApi = {
   // 차단 201 · 해제 204: 응답 본문 없음 (백엔드 BlockController, #179). 화면은 프로필 차단 버튼이 먼저 바꾸고 다시 불러옴
   block: async (username: string) => http.post<void>(`/users/${username}/block`),
   unblock: async (username: string) => http.delete<void>(`/users/${username}/block`),
-  /** 사용자 검색 (아이디 · 이름 · 지역 · 소개) */
+  /** 사용자 검색 (아이디만, 맨 앞의 `@` 하나는 서버가 뗌, 최대 50개, common 5.20) */
   search: async (q: string, signal?: AbortSignal) =>
     (await http.get<{ items: UserDto[] }>("/search", { query: { q, type: "user" }, signal })).items.map(toUser),
 };

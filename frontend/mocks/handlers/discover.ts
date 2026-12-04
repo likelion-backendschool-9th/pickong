@@ -1,58 +1,52 @@
-import { currentUserId } from "./auth.ts";
-import { canView, canReadCollection, collectionDto, db, findUser, placeDto, postDto, userDto } from "../db.ts";
-import { searchPlaces } from "../lib/placeSearch.ts";
-import type { Route } from "../router.ts";
+import { requireUser } from "./auth.ts";
+import { canReadCollection, canView, collectionDto, db, findPlace, isBlocking, postDto, postPlaceIds, userDto } from "../db.ts";
+import { isSearchType, searchCollections, searchPosts, searchUsers } from "../lib/search.ts";
+import { HttpError, type Route } from "../router.ts";
 
-const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
-const PLACE_SEARCH_LIMIT = 50;
+/** 둘 중 한쪽이라도 다른 쪽을 차단했는지 */
+const blockedBetween = (a: string, b: string) => isBlocking(a, b) || isBlocking(b, a);
 
 export const discoverRoutes: Route[] = [
   {
-    /** 통합 검색: 장소 / 사용자 / 게시물 / 컬렉션 */
+    /**
+     * 통합 검색: 사용자 · 게시물 · 컬렉션 (common 5.20). 장소는 지도 장소 검색(/places/search)에서 찾습니다.
+     * 찾는 규칙은 mocks/lib/search.ts, 보이는 조건은 각 목록 화면과 같습니다.
+     */
     method: "GET",
     path: "/api/v1/search",
     delay: 250,
     handler: (ctx) => {
       const { query } = ctx;
-      const q = norm(query.get("q") ?? "");
-      const type = query.get("type") ?? "place";
-      if (!q) return { type, items: [] };
+      const type = query.get("type");
+      if (!isSearchType(type)) throw new HttpError(400, "INVALID_INPUT", "검색 대상을 확인해 주세요.");
+      const q = query.get("q") ?? "";
+      // 백엔드처럼 로그인 필수입니다(비로그인 401). 세 대상 모두 로그인한 회원 기준으로 봅니다.
+      const me = requireUser(ctx);
 
       if (type === "user") {
-        return {
-          type,
-          items: db.users
-            .filter((u) => norm(u.nickname + u.username + u.region + u.bio).includes(q))
-            .map(userDto),
-        };
+        // 프로필과 같은 기준: 차단 사이(양방향) 제외
+        const visible = db.users.filter((u) => u.id === me || !blockedBetween(me, u.id));
+        return { type, items: searchUsers(visible, q).map(userDto) };
       }
       if (type === "post") {
-        return {
-          type,
-          items: db.posts
-            .filter((p) => canView(p.authorId, p.visibility))
-            .filter((p) => {
-              const placeNames = p.photos.map((ph) => db.places.find((pl) => pl.id === ph.placeId)?.name ?? "");
-              return norm(p.content + placeNames.join("") + (findUser(p.authorId)?.region ?? "")).includes(q);
-            })
-            .map(postDto),
-        };
+        // 피드 목록과 같은 기준: 내 글 전부, 남의 글은 공개 범위 + 차단 사이 제외
+        const docs = db.posts
+          .filter((p) => p.authorId === me || (canView(p.authorId, p.visibility, me) && !blockedBetween(me, p.authorId)))
+          .map((post) => ({
+            id: post.id,
+            createdAt: post.createdAt,
+            texts: [
+              post.content,
+              ...(post.items ?? []).map((it) => (it.type === "NOTE" ? it.text : (it.caption ?? ""))),
+            ],
+            placeNames: postPlaceIds(post).map((id) => findPlace(id)?.name ?? ""),
+            post,
+          }));
+        return { type, items: searchPosts(docs, q).map((doc) => postDto(doc.post)) };
       }
-      if (type === "collection") {
-        return {
-          type,
-          items: db.collections
-            .filter((c) => canReadCollection(c, currentUserId(ctx)))
-            .filter((c) => norm(c.title + c.description).includes(q))
-            .map((c) => collectionDto(c, currentUserId(ctx))),
-        };
-      }
-      // 실제 상가 정보가 들어 있어 "카페"처럼 넓은 검색어는 수천 곳이 걸립니다. 가까운 순으로 50곳까지만 돌려줍니다.
-      const candidates = db.places.filter((p) => p.category !== "STATION" && canView(p.ownerId ?? "", p.visibility));
-      return {
-        type: "place",
-        items: searchPlaces(candidates, q, PLACE_SEARCH_LIMIT).map(placeDto),
-      };
+      // 프로필 컬렉션 탭과 같은 기준 + 탐색 비노출(isListed: false) 제외. 본인 것도 검색에는 나오지 않습니다.
+      const visible = db.collections.filter((c) => (c.isListed ?? true) && canReadCollection(c, me));
+      return { type, items: searchCollections(visible, q).map((c) => collectionDto(c, me)) };
     },
   },
 ];
