@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { http } from "@/shared/api/http";
-import type { SanctionType, UserStatus } from "../_lib/models";
+import type { SanctionType } from "../_lib/models";
 import type { AdminUserDto } from "./dto";
 import { toAdminUser } from "./mapper";
 import { adminKey } from "./cache";
@@ -26,7 +26,6 @@ export interface MemberDetailDto {
 }
 
 export type MemberDetail = Omit<MemberDetailDto, "user"> & { user: ReturnType<typeof toAdminUser> };
-export type MemberStatus = UserStatus;
 
 export const useMemberDetail = (id: string) =>
   useQuery({
