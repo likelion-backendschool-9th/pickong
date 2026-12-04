@@ -117,7 +117,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 지도 카테고리 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings`, `user_map_category_settings` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
 | `social` | 팔로우 · 차단, 관계 판정(팔로워인가, 차단했는가) | `follows`, `user_blocks` | 팔로워 수 저장 (`users.follower_count`는 `user`가 갱신) |
 | `terms` | 약관 버전 · 현재 약관 판정 · 약관 본문 · 동의 · 철회 | `terms`, `terms_sections`, `user_terms_agreements` | |
-| `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
+| `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files`, `media_upload_issues` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
 | `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 본인 장소 기반 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
 | `route` | 외부 길찾기 호출, 이동 시간 · 거리 · 행렬, 캐시 | 없음 | 방문 순서 최적화 (`plan`) |
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
@@ -374,6 +374,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | DELETE | `/media/{mediaId}` | `MediaDeleteUseCase.delete` |
 
 **사진 업로드 구현 현황:** 발급(`presigned`) · 확인(`confirm`) · 삭제(`DELETE`, #172)는 구현됨. 저장 장소 사진 정리 스케줄러(#307)와 게시물 사진 정리 스케줄러(#171)는 구현됨(아래). 이미지 처리(`PROCESSED`), 채팅 사진(`MESSAGE` · `GROUP_IMAGE`) · 관리자 장소 사진 정리는 아직 없음.
+
+**업로드 주소 발급 횟수 제한 (#354, `UploadLimit`):** 회원당 최근 10분 30번 · 24시간 200번(용도 합산), 넘으면 429 `UPLOAD_LIMIT_EXCEEDED`. 사진을 지워도 줄지 않게 `media_files`가 아니라 발급 이력 `media_upload_issues`를 셉니다. 회원별 트랜잭션 잠금(`pg_advisory_xact_lock`)으로 동시 요청을 줄 세우고, 24시간이 지난 이력은 그 회원의 다음 발급 때 지웁니다. 관리자 장소 사진 발급은 대상이 아닙니다.
 
 **게시물 사진 정리 (#171, `FeedPhotoCleanupScheduler`):** 저장 장소 사진 정리(아래)와 같은 구조 · 실패 정책입니다.
 - **대상:** `purpose = FEED`이고 어느 `feed_photos`에도 붙지 않았고 컬렉션 표지(`collections.cover_media_id`)도 아니고 처리 대기(PENDING) 신고의 증거(`report_media`, #362)도 아니며 만든 지 유예 시간(24시간)이 지난 사진. 업로드 상태는 따지지 않음. 올리고 게시하지 않은 사진, 수정에서 뺀 사진, 게시물 삭제로 `feed_photos`가 CASCADE된 사진, 업로드를 멈췄거나 실패한 사진이 여기에 해당. 게시물 삭제는 feed 코드를 바꾸지 않고 다음 실행에서 정리합니다.
