@@ -21,6 +21,7 @@ export const postKeys = {
     [...postKeys.all, "feed-places-in-bounds", boundsKey, category] as const,
   detail: (id: string) => [...postKeys.all, "detail", id] as const,
   byUser: (username: string) => [...postKeys.all, "user", username] as const,
+  bookmarked: () => [...postKeys.all, "bookmarked"] as const,
   placesByUser: (username: string) => [...postKeys.all, "user-places", username] as const,
   /** 정렬을 빼면 그 게시물의 모든 댓글 캐시(정렬별 최상위 댓글 + 답글)를 가리킴 (작성 · 수정 · 삭제 후 함께 고칠 때) */
   comments: (id: string, sort?: CommentSort) =>
@@ -82,6 +83,15 @@ export const useUserPosts = (username: string) =>
     queryFn: ({ pageParam }) => postApi.byUser(username, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
+/** 내 북마크 목록 (#420). 다른 화면에서 저장하거나 해제한 것이 보이게 탭을 열 때마다 다시 불러옴 */
+export const useBookmarkedPosts = () =>
+  useInfiniteQuery({
+    queryKey: postKeys.bookmarked(),
+    queryFn: ({ pageParam }) => postApi.bookmarked(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    refetchOnMount: "always",
   });
 /** 방문 지도: 이 사용자의 게시물에 연결된 장소 (게시물을 올리면 postKeys.all 무효화로 함께 갱신) */
 export const useUserPlaces = (username: string) =>

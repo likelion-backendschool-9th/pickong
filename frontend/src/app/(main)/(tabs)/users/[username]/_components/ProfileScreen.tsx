@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type RefCallback } from "react";
 import { CollectionCard, useUserCollections } from "@/entities/collection";
 import { useStartConversation } from "@/entities/conversation";
-import { PostGrid, PostPlaceRow, useUserPosts } from "@/entities/post";
+import { PostGrid, PostPlaceRow, useBookmarkedPosts, useUserPosts } from "@/entities/post";
 import { useUser, type User } from "@/entities/user";
 import { UnblockButton } from "@/features/block-user";
 import { FollowButton } from "@/features/follow-user";
@@ -33,15 +33,19 @@ import { BlockMenu } from "./BlockUser";
 import { PlansTab } from "./PlansTab";
 import { VisitMap } from "./VisitMap";
 
-type Tab = "posts" | "collections" | "visits" | "plans";
+type Tab = "posts" | "collections" | "visits" | "plans" | "bookmarks";
 
 const BASE_TABS: { value: Tab; label: string }[] = [
   { value: "posts", label: "게시물" },
   { value: "collections", label: "컬렉션" },
   { value: "visits", label: "방문" },
 ];
-/** 일정(지난 일정 · 방문 기록 포함)은 본인만 볼 수 있어서 내 프로필에만 있습니다. */
-const MY_TABS: { value: Tab; label: string }[] = [...BASE_TABS, { value: "plans", label: "일정" }];
+/** 일정(지난 일정, 방문 기록 포함)과 북마크는 본인만 볼 수 있어서 내 프로필에만 있습니다. */
+const MY_TABS: { value: Tab; label: string }[] = [
+  ...BASE_TABS,
+  { value: "plans", label: "일정" },
+  { value: "bookmarks", label: "북마크" },
+];
 
 export function ProfileScreen({ username }: { username: string }) {
   const { data: user, isPending, isError, error } = useUser(username);
@@ -211,6 +215,7 @@ export function ProfileScreen({ username }: { username: string }) {
           {tab === "collections" && <CollectionsTab username={username} isMe={user.isMe} vis={vis} />}
           {tab === "visits" && (visitView === "map" ? <VisitMap user={user} /> : <VisitList user={user} />)}
           {tab === "plans" && user.isMe && <PlansTab />}
+          {tab === "bookmarks" && user.isMe && <BookmarksTab />}
         </>
       )}
 
@@ -293,6 +298,25 @@ function CollectionsTab({
           <CollectionCard key={c.id} collection={c} />
         ))}
       </div>
+    </div>
+  );
+}
+
+/** 내가 북마크한 게시물 (#420): 북마크한 시각 최신순 그리드. 해제는 게시물 화면에서 */
+function BookmarksTab() {
+  const query = useBookmarkedPosts();
+  const loadMoreRef = useLoadMore(query);
+  if (query.isPending) return <Skeleton className="m-5 h-40" />;
+  if (query.isError) return <ErrorState message={errorMessage(query.error)} />;
+  const posts = query.data.pages.flatMap((p) => p.items);
+  if (posts.length === 0) {
+    return <EmptyState title="저장한 게시물이 없어요" description="게시물의 '글 저장'을 누르면 여기에 모여요." />;
+  }
+  return (
+    <div className="pt-0.5">
+      <PostGrid posts={posts} />
+      <div ref={loadMoreRef} className="h-4" />
+      {query.isFetchingNextPage && <Skeleton className="m-5 h-20" />}
     </div>
   );
 }
