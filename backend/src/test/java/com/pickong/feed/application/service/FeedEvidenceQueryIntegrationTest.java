@@ -55,7 +55,6 @@ class FeedEvidenceQueryIntegrationTest {
 
         FeedEvidence result = evidence.evidenceOf(feed).orElseThrow();
 
-        assertThat(result.authorId()).isEqualTo(me);
         assertThat(result.content()).isNull();
         assertThat(result.items()).containsExactly(
                 new Item(Kind.PHOTO, 1, "첫 사진 한마디", first),
@@ -74,6 +73,29 @@ class FeedEvidenceQueryIntegrationTest {
 
         assertThat(evidence.evidenceOf(9_999_999L)).isEmpty();
         assertThat(evidence.evidenceOf(deleted)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("여러 게시물을 한 번에 읽어도 게시물마다 항목이 섞이지 않고, 없음 · 삭제는 빠짐")
+    void readsManyAtOnce() {
+        long withNote = jdbc.queryForObject(
+                "INSERT INTO feeds (user_id, content, visibility, split_content) VALUES (?, '첫 글', 'PUBLIC', true) RETURNING id",
+                Long.class, me);
+        jdbc.update("INSERT INTO feed_notes (feed_id, sort_order, content) VALUES (?, 0, '첫 글 텍스트')", withNote);
+        long withPhoto = jdbc.queryForObject(
+                "INSERT INTO feeds (user_id, content, visibility, split_content) VALUES (?, NULL, 'PUBLIC', true) RETURNING id",
+                Long.class, me);
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, caption) VALUES (?, ?, 0, '둘째 글 한마디')",
+                withPhoto, media());
+        long deleted = jdbc.queryForObject(
+                "INSERT INTO feeds (user_id, content, visibility, deleted_at) VALUES (?, '지운 글', 'PUBLIC', now()) RETURNING id",
+                Long.class, me);
+
+        var found = evidence.evidenceOf(java.util.List.of(withNote, withPhoto, deleted, 9_999_999L));
+
+        assertThat(found).containsOnlyKeys(withNote, withPhoto);
+        assertThat(found.get(withNote).fullText()).isEqualTo("첫 글\n\n[텍스트 1] 첫 글 텍스트");
+        assertThat(found.get(withPhoto).fullText()).isEqualTo("[사진 1] 둘째 글 한마디");
     }
 
     private long media() {

@@ -48,7 +48,8 @@ export function useSavePinColors() {
 }
 
 /** 내 지도·저장 목록·일정 후보가 함께 쓰는 저장 장소 데이터 (지도와 목록은 같은 데이터) */
-export const useSavedPlaces = (enabled = true) => useQuery({ queryKey: placeKeys.saved(), queryFn: savedPlaceApi.list, enabled });
+export const useSavedPlaces = (enabled = true, refetchOnMount?: "always") =>
+  useQuery({ queryKey: placeKeys.saved(), queryFn: savedPlaceApi.list, enabled, refetchOnMount });
 
 /**
  * 지도 범위 조회 옵션.

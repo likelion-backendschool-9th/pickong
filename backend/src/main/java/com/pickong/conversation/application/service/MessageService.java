@@ -2,6 +2,7 @@ package com.pickong.conversation.application.service;
 
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
+import com.pickong.conversation.application.dto.MessageResult;
 import com.pickong.conversation.application.dto.ReadReceipt;
 import com.pickong.conversation.application.dto.SendMessageCommand;
 import com.pickong.conversation.application.dto.SentMessage;
@@ -12,6 +13,7 @@ import com.pickong.conversation.application.port.out.MessagePersistencePort;
 import com.pickong.conversation.application.port.out.MessagePersistencePort.StoredMessage;
 import com.pickong.conversation.application.port.out.MessagePushPort;
 import com.pickong.conversation.domain.ConversationErrorCode;
+import com.pickong.conversation.domain.event.MessageSentEvent;
 import com.pickong.conversation.domain.model.Conversation;
 import com.pickong.conversation.domain.model.ConversationMember;
 import com.pickong.conversation.domain.model.Message;
@@ -26,6 +28,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,11 +49,13 @@ public class MessageService implements MessageUseCase {
     private final MediaAttachmentUseCase media;
     private final FeedAccessQueryUseCase feeds;
     private final RelationQueryUseCase relations;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public MessageService(ConversationPersistencePort conversations, MessagePersistencePort messages,
                           ConversationQueryPort queries, MessagePushPort push, MediaAttachmentUseCase media,
-                          FeedAccessQueryUseCase feeds, RelationQueryUseCase relations, Clock clock) {
+                          FeedAccessQueryUseCase feeds, RelationQueryUseCase relations,
+                          ApplicationEventPublisher events, Clock clock) {
         this.conversations = conversations;
         this.messages = messages;
         this.queries = queries;
@@ -58,6 +63,7 @@ public class MessageService implements MessageUseCase {
         this.media = media;
         this.feeds = feeds;
         this.relations = relations;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -112,7 +118,22 @@ public class MessageService implements MessageUseCase {
 
         Collection<Long> recipients = conversation.recipientsOfNewMessage().stream()
                 .filter(userId -> !hiddenFrom.contains(userId)).toList();
-        push.pushMessage(recipients, withPostViewers(loadSent(id), recipients));
+        SentMessage sent = withPostViewers(loadSent(id), recipients);
+        push.pushMessage(recipients, sent);
+        publishSent(conversation, sent, hiddenFrom);
+    }
+
+    /** 기기 푸시는 notification이 커밋 후에 보냅니다 (#383). 받을 사람이 없으면 발행하지 않습니다 */
+    private void publishSent(Conversation conversation, SentMessage sent, Set<Long> hiddenFrom) {
+        List<Long> pushTo = conversation.pushRecipientsOfNewMessage(sent.senderId()).stream()
+                .filter(userId -> !hiddenFrom.contains(userId)).toList();
+        if (pushTo.isEmpty()) {
+            return;
+        }
+        MessageResult m = sent.message();
+        events.publishEvent(new MessageSentEvent(conversation.getId(),
+                conversation.isDirect() ? null : conversation.getTitle(), m.sender().username(), m.text(),
+                m.attachment(), pushTo));
     }
 
     /**

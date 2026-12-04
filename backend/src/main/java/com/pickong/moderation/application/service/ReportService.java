@@ -5,6 +5,7 @@ import com.pickong.common.error.CommonErrorCode;
 import com.pickong.feed.application.dto.FeedEvidence;
 import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
+import com.pickong.moderation.application.dto.ReportEvidencePhoto;
 import com.pickong.moderation.application.ReportSnapshots;
 import com.pickong.moderation.application.dto.ReportCommand;
 import com.pickong.moderation.application.dto.ReportReceipt;
@@ -16,6 +17,7 @@ import com.pickong.moderation.application.port.out.ReportTargetLookupPort;
 import com.pickong.moderation.domain.ModerationErrorCode;
 import com.pickong.moderation.domain.ReportRules;
 import com.pickong.moderation.domain.model.Report;
+import com.pickong.moderation.domain.model.ReportSnapshot;
 import com.pickong.moderation.domain.vo.ReportReason;
 import com.pickong.moderation.domain.vo.ReportTargetType;
 import java.time.Clock;
@@ -71,7 +73,12 @@ public class ReportService implements ReportUseCase {
             throw new BusinessException(ModerationErrorCode.DUPLICATE_REPORT);
         }
         // 4. 스냅샷: 게시물은 feed가 주는 지금 모습(본문 + 한마디 + 텍스트, #362), 댓글은 조회한 본문 그대로
-        String snapshot = snapshots.write(ReportSnapshots.from(target, snapshotText(target)));
+        FeedEvidence evidence = target.targetType() == ReportTargetType.FEED ? feedEvidenceOf(target) : null;
+        // 게시물은 항목까지 이은 글과 FEED_ITEMS 형식 표시를 저장해 관리자 화면이 지금 글과 같은 기준으로 비교 (#362)
+        ReportSnapshot snapshotValue = evidence == null
+                ? ReportSnapshots.from(target)
+                : ReportSnapshots.feedItems(target, evidence.fullText());
+        String snapshot = snapshots.write(snapshotValue);
         Report saved = reports.save(Report.pending(
                 command.reporterId(),
                 target.targetType(),
@@ -80,19 +87,22 @@ public class ReportService implements ReportUseCase {
                 detail,
                 snapshot,
                 OffsetDateTime.now(clock)));
+        // 5. 게시물 사진은 스냅샷에 복사할 수 없어 사진 id를 증거로 기록 (#362). 작성자가 지워도 처리 전까지 보존됨
+        if (evidence != null) {
+            reports.saveEvidenceMedia(saved.getId(), evidence.items().stream()
+                    .filter(item -> item.mediaFileId() != null)
+                    .map(item -> new ReportEvidencePhoto(item.mediaFileId(), item.order()))
+                    .toList());
+        }
         return ReportReceipt.from(saved);
     }
 
     /**
-     * 게시물 신고의 스냅샷 글 (#362). feeds.content만 읽으면 #308 이후 본문 없이 한마디, 텍스트만 쓴 글이 비어 저장돼서
-     * feed의 FeedEvidenceQueryUseCase로 항목까지 이은 글을 받습니다. 검사와 저장 사이에 지워졌으면 404
+     * 게시물의 지금 모습 (#362). feeds.content만 읽으면 #308 이후 본문 없이 한마디, 텍스트만 쓴 글이 비어 저장돼서
+     * feed의 FeedEvidenceQueryUseCase로 항목과 사진 id까지 받습니다. 검사와 저장 사이에 지워졌으면 404
      */
-    private String snapshotText(ReportTargetLookup target) {
-        if (target.targetType() != ReportTargetType.FEED) {
-            return target.text();
-        }
+    private FeedEvidence feedEvidenceOf(ReportTargetLookup target) {
         return feedEvidence.evidenceOf(target.feedId())
-                .map(FeedEvidence::fullText)
                 .orElseThrow(() -> new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND));
     }
 }

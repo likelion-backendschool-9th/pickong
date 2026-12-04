@@ -35,11 +35,20 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 프레임워크 | Spring Boot | ⚠️ **버전 확정 필요**: 요청서는 3.4, 현재 `backend/build.gradle`은 4.1.2 (8.7 #1) |
 | DB | PostgreSQL 16 + PostGIS | `GEOGRAPHY(Point, 4326)`, GiST 인덱스, 부분 UNIQUE 인덱스 |
 | 영속성 | Spring Data JPA (+ Hibernate Spatial) | 화면 조회는 JdbcClient 네이티브 SQL 또는 QueryDSL (팀 결정) |
-| 마이그레이션 | Flyway (`spring-boot-starter-flyway`) | `resources/db/migration`. V1은 인증 테이블만, 나머지는 각 모듈이 V2부터 추가. 스키마는 Flyway만 만들고 `ddl-auto: none` |
+| 마이그레이션 | Flyway (`spring-boot-starter-flyway`) | `resources/db/migration`. 스키마는 Flyway만 만들고 `ddl-auto: none`. 파일 이름 · 순서 규칙은 아래 '마이그레이션' |
 | 보안 | Spring Security 7, OAuth2 Client(카카오 · Google), JWT(Spring Security의 Nimbus 인코더 · 디코더) | 이메일 · 비밀번호 로그인 없음. 보안 설정 상세는 아래 '보안 결정' |
 | 실시간 | Spring WebSocket + STOMP (SockJS 없음) | DM · 그룹 채팅. 서버마다 simple broker, 서버 간 전달은 Redis Pub/Sub (5.4) |
 | Redis | Redis 7 + Spring Data Redis | 지금은 WebSocket 서버 간 전달(Pub/Sub)만. **선택:** 정하지 않으면 서버 안에서만 전달합니다(5.4.5). 지도 캐시 등 다른 용도는 쓰는 기능이 생길 때 추가 |
 | 테스트 | JUnit 5, ArchUnit, Testcontainers(PostGIS 16, Redis 7은 중계 테스트만) | `TestcontainersConfiguration`. Docker가 없으면 DB 테스트는 실패(건너뛰지 않음) |
+
+#### 마이그레이션
+
+- **처음 스키마는 `V1__init_schema.sql`(테이블 · 제약 · 인덱스) + `V2__init_seed_data.sql`(장소 카테고리 · 약관 1.0 · 1.1과 조항)입니다.** 2026-12-03에 V1~V58을 이 둘로 합쳤습니다. 합치기 전 파일과 이 문서에 남은 `V숫자` 언급(예: "V22에서 추가")은 그때의 변경 이력이며 git 기록에서 볼 수 있습니다.
+- **두 파일은 고치지 않습니다.** 스키마 · 초기 데이터를 바꿀 때는 새 파일을 추가합니다. 적용된 파일을 고치면 Flyway 체크섬 검사가 실패해 앱이 뜨지 않습니다.
+- **새 파일 이름은 `V{yyyyMMddHHmm}__{설명}.sql`**, 버전은 파일을 만든 시각(한국 시간)입니다. 예: `V202612041530__add_place_name_search.sql`. 브랜치끼리 번호가 겹치지 않아 병합 전에 번호를 바꿀 일이 없습니다.
+- 늦게 병합된 파일이 이미 적용된 파일보다 앞선 버전일 수 있어 `spring.flyway.out-of-order: true`로 둡니다. 그래서 **한 마이그레이션이 다른 열린 브랜치의 마이그레이션에 기대면 안 됩니다.** 기대야 하면 그 브랜치가 병합된 뒤 파일을 만듭니다.
+- **로컬 DB를 처음부터 다시 만들 때:** `docker compose rm -sf db && docker volume rm pickong_db_data`로 DB 볼륨만 지우고 다시 띄우면 Flyway가 V1부터 적용합니다. 합치기 전에 만든 로컬 DB는 체크섬이 달라 한 번 다시 만들어야 합니다.
+- 마이그레이션 테스트(`src/test/java/com/pickong/migration`)는 최종 스키마의 제약을 검사합니다. 특정 버전까지만 올리는(`target`) 테스트는 버전이 시각이라 쓰지 않습니다.
 
 패키지 구조는 Spring Boot 3.4와 4.x 어느 쪽이어도 똑같이 적용됩니다.
 
@@ -109,7 +118,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `social` | 팔로우 · 차단, 관계 판정(팔로워인가, 차단했는가) | `follows`, `user_blocks` | 팔로워 수 저장 (`users.follower_count`는 `user`가 갱신) |
 | `terms` | 약관 버전 · 현재 약관 판정 · 약관 본문 · 동의 · 철회 | `terms`, `terms_sections`, `user_terms_agreements` | |
 | `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
-| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 좌표 장소 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
+| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 본인 장소 기반 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
 | `route` | 외부 길찾기 호출, 이동 시간 · 거리 · 행렬, 캐시 | 없음 | 방문 순서 최적화 (`plan`) |
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
 | `feed` | 게시물 · 사진 · 장소 태그, 댓글, 좋아요, 북마크, 피드 | `feeds`, `feed_photos`, `feed_places`, `feed_likes`, `feed_bookmarks`, `comments`, `comment_likes` | |
@@ -117,7 +126,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `plan` | 일정 · 일정 장소 · 예약, 방문 처리, **방문 순서 최적화 · 일정 충돌 검증**, 날씨 | `plans`, `plan_items`, `plan_item_reservations` | 외부 길찾기 호출 (`route`) |
 | `placeimport` | 링크 수집 → 본문 분석 → LLM 추출 → 장소 검증 작업, 진행 상태, 비용 기록 | `import_jobs`, `import_extraction_runs` | 장소 저장 (`savedplace` 일괄 저장 API) |
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
-| `notification` | 앱 안 알림 생성 · 조회 · 읽음 | `notifications` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
+| `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
 | `creator` | 신청·심사·자격은 구현. 박탈 API·등급 운영·정산 계좌는 미구현 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
 | `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
@@ -157,7 +166,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 ### 2.4 보류 기능의 테이블
 
-`tags`, `feed_tags`, `place_tags`, `user_tag_stats`, `user_devices`는 **지금 어떤 모듈도 소유하지 않습니다.** Flyway 초기 스크립트에 넣을지는 8.7에서 정합니다. 보류를 풀 때의 위치는 부록 A에 있습니다.
+`tags`, `feed_tags`, `place_tags`, `user_tag_stats`는 **지금 어떤 모듈도 소유하지 않습니다.** (`user_devices`는 #383에서 보류를 풀어 notification이 소유합니다, V58) Flyway 초기 스크립트에 넣을지는 8.7에서 정합니다. 보류를 풀 때의 위치는 부록 A에 있습니다.
 
 ---
 
@@ -224,7 +233,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - 이메일 · 비밀번호 로그인과 비밀번호 재설정은 소셜 로그인 전환으로 없앴습니다(위 표에서 제거). `password_reset_tokens` 엔티티는 남아 있지만 V1에 테이블이 없습니다.
 > - 가입 흐름은 `auth.SignUpService`가 맡고, 회원 생성은 `user`의 `UserAccountUseCase.register`, 약관 동의는 `terms`의 `TermsUseCase.agreeOnSignup`으로 처리합니다. 회원 생성 · 소셜 계정 연결 · 약관 동의가 **한 트랜잭션**이라 하나라도 실패하면 아무것도 남지 않습니다. 세션 발급은 커밋 뒤 컨트롤러가 `TokenUseCase.issue`로.
 > - **아이디 규칙은 `user.domain.vo.Username`**: 영문으로 시작 3~20자, 영문 소문자 · 숫자 · `_` · `.`, 끝 · 연속 마침표 금지, 소문자로 저장. 예약어(admin · pickong · official 등)는 '사용 중'. 이름은 `User.register`에서 공백 정리 · 비면 null · 20자(코드 포인트) 초과 금지.
-> - **약관 초기 데이터는 Flyway `V2__seed_terms.sql`**(SERVICE · PRIVACY 필수, MARKETING 선택, 1.0). SERVICE · PRIVACY **1.1**은 `V12__add_terms_v1_1.sql`(2026-11-25 시행, 탈퇴 · 재가입 · 파기 조항, `requires_reconsent = false`라 1.0 동의를 그대로 인정). 필수 여부는 DB(`is_required`)를 따르고, 종류마다 시행일이 지난 최신 버전으로 동의를 기록. 약관을 바꿀 때는 새 버전 행을 넣는 새 마이그레이션 추가. **버전 행과 그 조항(`terms_sections`)은 같은 마이그레이션에 넣습니다** (조항 없이 버전만 넣으면 시행일부터 전문 조회가 빈 본문으로 200을 줌).
+> - **약관 초기 데이터는 Flyway `V2__init_seed_data.sql`**(SERVICE · PRIVACY 필수, MARKETING 선택, 1.0). SERVICE · PRIVACY **1.1**도 같은 파일에 있습니다(2026-11-25 시행, 탈퇴 · 재가입 · 파기 조항, `requires_reconsent = false`라 1.0 동의를 그대로 인정). 필수 여부는 DB(`is_required`)를 따르고, 종류마다 시행일이 지난 최신 버전으로 동의를 기록. 약관을 바꿀 때는 새 버전 행을 넣는 새 마이그레이션 추가. **버전 행과 그 조항(`terms_sections`)은 같은 마이그레이션에 넣습니다** (조항 없이 버전만 넣으면 시행일부터 전문 조회가 빈 본문으로 200을 줌).
 > - **동시 가입:** 서비스가 먼저 확인해 정확한 사유를 알려 주고, 동시에 사전 확인을 통과한 경우는 DB UNIQUE가 막습니다. 어댑터가 `saveAndFlush` 후 제약 이름(`uk_users_username_lower` · `uk_users_email_lower` · `uk_user_social_accounts_provider_id`)으로 `USERNAME_TAKEN` · `EMAIL_ALREADY_REGISTERED` · `SOCIAL_ACCOUNT_ALREADY_LINKED`로 바꿉니다.
 > - 사진은 클라이언트가 주소를 보내지 않고 `useSocialProfileImage` 여부만 보내며, 서버는 임시 가입 토큰에 있는 주소만 씁니다(임의 URL 저장 방지).
 
@@ -272,7 +281,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **탈퇴 취소:** 유예 중 회원이 소셜 로그인하면(`LoginService`) 로그인 세션 대신 **탈퇴 취소 토큰**(서명 JWT `token_type=withdrawal_restore`, 10분, 쿠키 `pickong_restore`, Path=/api/v1/auth)을 주고 `/account/restore`로 보냅니다. 탈퇴 중인 계정에 로그인 세션을 만들지 않고, 로그인 · 재발급 규칙(`canLogin`: ACTIVE만)을 바꾸지 않으려는 것입니다. 가입 토큰과 같은 방식입니다.
 >   - `GET /auth/withdrawal`(탈퇴 상태) · `POST /auth/withdrawal/cancel`(취소 → ACTIVE, 세션 발급, 취소 쿠키 삭제) · `DELETE /auth/withdrawal`(그만두기, 쿠키만 삭제). 쿠키가 없거나 만료면 401 `RESTORE_SESSION_EXPIRED`.
 >   - **30일이 지나면 익명화 전이라도 취소할 수 없습니다**(409 `WITHDRAWAL_NOT_CANCELLABLE`, 로그인은 `ACCOUNT_UNAVAILABLE`). 예약 작업이 하루 한 번이라 생기는 틈에 취소되면 정책(30일)과 어긋나기 때문입니다.
-> - **익명화 예약 작업:** `user/adapter/in/scheduler/WithdrawalAnonymizationScheduler`, 매일 04:30(한국 시간, `pickong.user.withdrawal.anonymize-cron`). 만료 토큰 정리(04:00)와 겹치지 않게 30분 뒤입니다. 대상 id를 먼저 읽고 **회원마다 트랜잭션**(`UserWithdrawalUseCase.anonymize`)으로 처리하며, 그 안에서 다시 읽어 지금도 대상인지 확인합니다. 실패한 회원은 로그(error)에 남기고 다음 회원으로 넘어갑니다.
+> - **익명화 예약 작업:** `user/adapter/in/scheduler/WithdrawalAnonymizationScheduler`, 매일 04:30(한국 시간, `pickong.user.withdrawal.anonymize-cron`). 만료 토큰 정리(04:00)와 겹치지 않게 30분 뒤입니다. 대상 id를 500명씩(`pickong.user.withdrawal.anonymize-batch-size`) 마지막으로 읽은 id 다음부터 나눠 읽어 한 번 실행에서 모두 처리하고(#111), **회원마다 트랜잭션**(`UserWithdrawalUseCase.anonymize`)으로 처리하며, 그 안에서 다시 읽어 지금도 대상인지 확인합니다. 실패한 회원은 로그(error)에 남기고 다음 회원으로 넘어갑니다.
 >   - 순서: `UserWithdrawnEvent` 동기 발행(auth `UserWithdrawnListener`: 소셜 연결 · Refresh Token 삭제, 이후 feed 등) → 회원 행 익명화(`updateAnonymized`, 개인정보 컬럼만 UPDATE해 집계 컬럼을 덮어쓰지 않음).
 >   - 익명화 아이디는 `deleted_{id}`이고, **`deleted_`로 시작하는 아이디는 예약어**(`Username.isReserved`)라 회원이 가져갈 수 없습니다. 겹치면 UNIQUE 위반으로 익명화가 실패하기 때문입니다.
 
@@ -293,9 +302,9 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **저장:** `user_settings`(V37, 회원마다 한 줄, PK = FK `users(id)` ON DELETE CASCADE). 2단계 테이블이라 domain 모델 없이 `NotificationSettings` dto로 주고받습니다. 저장한 적이 없으면 GET은 기본값(모두 켬)을 주고 행을 만들지 않습니다. PUT은 `INSERT … ON CONFLICT (user_id) DO UPDATE` 한 문장이라 처음 저장하는 요청이 동시에 와도 PK 오류 없이 행은 하나입니다.
 > - **검증:** PUT은 설정 전체를 받습니다. 켜고 끄는 값은 JSON true · false만(빠짐 · 숫자 · 문자열이면 400 `INVALID_INPUT`, 약관 PATCH와 같은 방식).
 > - **지도 표시 범위 (#300):** 같은 `user_settings` 행의 `map_scope`(V50, `VARCHAR(20) NOT NULL DEFAULT 'MINE_AND_FEED'`, CHECK 세 값). 알림 설정과 같이 저장한 적이 없으면 GET은 기본값을 주고 행을 만들지 않으며, PATCH는 `map_scope` · `updated_at`만 바꾸는 `INSERT … ON CONFLICT` 한 문장이라 알림 설정을 덮어쓰지 않습니다. 서버는 값만 저장하고, 어떤 층을 그릴지는 프론트가 정합니다(내 장소 `/saved-places`, 게시물 장소 `/feeds/places/in-bounds`, SYSTEM 장소 `/places?system=true`). 요청은 `JsonNode`로 받아 문자열이 정확히 세 값 중 하나인지 봅니다(enum으로 받으면 숫자 · 대소문자 처리가 Jackson 설정에 따라 달라짐).
-> - **방해 금지 시간은 두지 않았습니다.** 껍데기 화면에만 있던 항목이고 요구사항에 없으며, 푸시 발송이 보류라 저장해도 쓰는 곳이 없습니다. 푸시 발송을 만들 때 필요하면 그때 정합니다.
+> - **방해 금지 시간은 두지 않았습니다.** 껍데기 화면에만 있던 항목이고 요구사항에 없습니다. 푸시 발송(#383)에서도 넣지 않았습니다.
 > - **마케팅 수신은 terms가 기준입니다.** 화면의 '이벤트 · 혜택'은 마케팅 정보 수신 동의 그 자체라, 동의 · 철회 일시를 남기는 `user_terms_agreements`가 하나뿐인 기준입니다. 알림 설정에 따로 두면 두 값을 맞추는 작업이 필요하고, 설정 API가 terms를 부르면 user → terms 의존이 생깁니다(user는 다른 모듈에 의존하지 않음). 그래서 화면이 약관 API(`PATCH /me/agreements`)를 직접 부릅니다. 나중에 마케팅 푸시를 보내는 쪽이 terms의 동의 상태를 확인합니다.
-> - 푸시 발송(디바이스 등록)은 보류라 지금은 값만 저장합니다. 알림 · 푸시 기능을 만들 때 이 설정을 `UserSettingsUseCase`로 읽습니다.
+> - 푸시 발송(#383)이 이 설정을 `UserSettingsUseCase.getNotificationSettings`로 읽어 보낼지 정합니다(notification 'notification' 절의 푸시 구현).
 
 ### social
 | 메서드 | 경로 | 입력 포트 · 메서드 |
@@ -367,7 +376,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 **사진 업로드 구현 현황:** 발급(`presigned`) · 확인(`confirm`) · 삭제(`DELETE`, #172)는 구현됨. 저장 장소 사진 정리 스케줄러(#307)와 게시물 사진 정리 스케줄러(#171)는 구현됨(아래). 이미지 처리(`PROCESSED`), 채팅 사진(`MESSAGE` · `GROUP_IMAGE`) · 관리자 장소 사진 정리는 아직 없음.
 
 **게시물 사진 정리 (#171, `FeedPhotoCleanupScheduler`):** 저장 장소 사진 정리(아래)와 같은 구조 · 실패 정책입니다.
-- **대상:** `purpose = FEED`이고 어느 `feed_photos`에도 붙지 않았고 컬렉션 표지(`collections.cover_media_id`)도 아니며 만든 지 유예 시간(24시간)이 지난 사진. 업로드 상태는 따지지 않음. 올리고 게시하지 않은 사진, 수정에서 뺀 사진, 게시물 삭제로 `feed_photos`가 CASCADE된 사진, 업로드를 멈췄거나 실패한 사진이 여기에 해당. 게시물 삭제는 feed 코드를 바꾸지 않고 다음 실행에서 정리합니다.
+- **대상:** `purpose = FEED`이고 어느 `feed_photos`에도 붙지 않았고 컬렉션 표지(`collections.cover_media_id`)도 아니고 처리 대기(PENDING) 신고의 증거(`report_media`, #362)도 아니며 만든 지 유예 시간(24시간)이 지난 사진. 업로드 상태는 따지지 않음. 올리고 게시하지 않은 사진, 수정에서 뺀 사진, 게시물 삭제로 `feed_photos`가 CASCADE된 사진, 업로드를 멈췄거나 실패한 사진이 여기에 해당. 게시물 삭제는 feed 코드를 바꾸지 않고 다음 실행에서 정리합니다.
 - **시각 · 양:** 매일 04:15(한국 시간, 04:00 작업과 04:30 탈퇴 익명화 사이). 100장씩 id 순, 한 번에 최대 1000장. 설정 `pickong.media.cleanup.feed.{cron, grace, batch-size, max-per-run}`.
 - **삭제:** 사진마다 트랜잭션 하나(`OrphanFeedPhotoDeleter`). 행을 잠그고 여전히 게시물 사진이고 연결이 없는지 다시 확인 → 저장소 파일 삭제 → 기록 삭제. 게시물 작성 · 수정의 사진 확인(`ensureAttachable`)도 같은 행을 잠가 동시에 붙이지 못합니다.
 - 대상 조회는 `OrphanMediaQueryPort.findOrphanFeedMediaIds`(`MediaUsageQueryAdapter`가 `feed_photos`를 읽는 SQL, 6.1 조회 예외, `uk_feed_photos_media_file` 인덱스 사용). (`FeedPhotoCleanupIntegrationTest`, `FeedPhotoCleanupServiceTest`)
@@ -378,7 +387,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - **시각 · 양:** 매일 04:00(한국 시간, 만료 토큰 정리와 같은 시각이지만 예약 작업 스레드에서 차례로 돔). 100장씩 id 순으로 골라 한 번에 최대 1000장, 남은 사진은 다음 날 이어서. 설정 `pickong.media.cleanup.saved-place.{cron, grace, batch-size, max-per-run}`.
 - **삭제 순서:** 사진마다 트랜잭션 하나(`OrphanSavedPlacePhotoDeleter`). 행을 잠그고 여전히 저장 장소 사진이고 연결이 없는지 다시 확인 → **저장소 파일 삭제 → 기록 삭제**. 게시물 사진 삭제 API와 달리 파일을 먼저 지웁니다. **실패 정책:** ① 저장소 삭제가 실패하면 롤백으로 기록이 남아 다음 실행에서 다시 시도 ② 저장소 삭제 뒤 기록 삭제 · 커밋이 실패하면 파일은 복구되지 않지만 기록이 남아 다음 실행 대상이 됨. 저장소에 객체가 없어도 `deleteObject`는 성공(S3 호환)이므로 그때 기록을 지워 맞춤 ③ 삭제 중에는 행을 잠가 등록이 기다리고, 커밋되면 404. 기록 삭제 · 커밋이 실패한 뒤에는 붙일 수 있어 깨진 주소가 될 수 있음(연결되면 정리 대상에서 빠짐). 대상은 유예 시간이 지난 미연결 사진이고 이 실패는 드물어, 지금 규모에서는 상태 플래그 · 삭제 큐 없이 감수함. 연결이 없는 사진이라 파일을 먼저 지워도 깨지는 화면이 없고, 저장 장소 사진 삭제 · 바꾸기도 커밋 뒤 이 코드로 바로 지웁니다(파일 삭제가 실패하면 기록이 남아 여기서 다시 지움). 한 장이 실패해도 나머지는 계속하고, 실패한 사진은 같은 실행에서 다시 고르지 않음(id 순으로 이어서 고름).
 - 대상 조회는 out-port `OrphanMediaQueryPort`(`MediaUsageQueryAdapter`가 `saved_place_photos`를 읽는 SQL, 6.1 조회 예외). 서버가 한 대라 분산 잠금은 없음(`SchedulingConfig`). (`SavedPlacePhotoCleanupIntegrationTest`, `SavedPlacePhotoCleanupServiceTest`)
-- 삭제(#172): 204. 행을 잠그고 읽은 뒤(게시물 연결과 같은 잠금이라 동시에 붙이지 못함) 없는 사진 · 남의 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진(`FEED`)이 아니면 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있으면 409 `MEDIA_IN_USE`(`query/MediaUsageQueryAdapter`가 `feed_photos`를 읽음, 6.1). 업로드 중 · 실패한 사진도 지울 수 있음. 기록을 지우고 **커밋된 뒤에** 저장소 파일을 지움(파일을 먼저 지우면 롤백 때 기록만 남음). 파일 삭제가 실패해도 응답은 204이고 남은 파일은 정리 스케줄러가 지움
+- 삭제(#172): 204. 행을 잠그고 읽은 뒤(게시물 연결과 같은 잠금이라 동시에 붙이지 못함) 없는 사진 · 남의 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진(`FEED`)이 아니면 400 `MEDIA_PURPOSE_MISMATCH`, 처리 대기 신고의 증거 사진(#362, `report_media`)이면 지우지 않고 `media_files.owner_deleted_at`만 남긴 뒤 204(응답이 다르면 신고 여부가 드러나므로 지운 것처럼 답함). 값이 있는 사진은 `MediaFile.ensureOwnedBy`에서 404 `MEDIA_NOT_FOUND`라 다시 삭제 · 업로드 확인 · 연결할 수 없음. 기록 · 파일은 신고 처리 뒤 정리 스케줄러가 지움, 게시물에 붙어 있으면 409 `MEDIA_IN_USE`(`query/MediaUsageQueryAdapter`가 `feed_photos`를 읽음, 6.1). 업로드 중 · 실패한 사진도 지울 수 있음. 기록을 지우고 **커밋된 뒤에** 저장소 파일을 지움(파일을 먼저 지우면 롤백 때 기록만 남음). 파일 삭제가 실패해도 응답은 204이고 남은 파일은 정리 스케줄러가 지움
 - 흐름: 발급 → 브라우저가 저장소(Supabase Storage, S3 호환 API)에 직접 PUT → 확인. 로그인 필수(비로그인 401). 서버는 파일 내용을 받지 않음
 - 발급: 요청 `{contentType, sizeBytes}`, 응답 201 `{mediaId, uploadUrl, uploadHeaders}`. 저장소 설정값이 하나라도 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`이고 기록을 만들지 않음. `image/jpeg` · `image/png` · `image/webp`만, 10MB 이하(`MediaFile.issue`). 그 외 400 `MEDIA_TYPE_NOT_ALLOWED` · `MEDIA_TOO_LARGE`. `media_files`(V21)에 PENDING 저장. 파일 이름은 `feeds/{랜덤 UUID}.{확장자}`이고 회원 id를 넣지 않음
 - Presigned PUT URL: 5분(`pickong.media.storage.upload-url-ttl`) 유효하고 `Content-Type` · `Content-Length` · `If-None-Match: *`가 서명에 들어감. 브라우저는 `uploadHeaders`(`Content-Type`, `If-None-Match`)를 그대로 넣어 PUT해야 하고, 빠지거나 다르면 403. Presigned URL은 일회용이 아니어서 `If-None-Match: *`(key에 객체가 없을 때만 저장)로 같은 URL의 두 번째 PUT을 412로 막음(AWS S3 · R2). **Supabase Storage는 이 조건을 무시해서 업로드 주소 유효 시간(5분) 안에는 같은 크기 · 종류로 덮어쓸 수 있음**(2026-12-01 실제 확인). 주소는 올린 본인만 받고, 크기 · 종류는 서명에 묶여 있음. AWS S3로 옮기면 다시 412로 막힘
@@ -420,7 +429,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ### place
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
 | --- | --- | --- | --- |
-| POST | `/place-submissions` | `PlaceSubmissionUseCase.submit` | 구현됨. 로그인한 회원의 대기 제보만 만듦. 본문의 회원 id는 쓰지 않음 |
+| POST | `/place-submissions` | `PlaceSubmissionUseCase.submit` | 구현됨 (#311). 본인 소유의 활성 CUSTOM · PRIVATE 장소를 `sourcePlaceId`로 제보. 201 `PENDING`. [공통 API 계약](common_blueprint.md#회원-장소-제보-311) 참고 |
 | GET | `/admin/place-submissions` | `PlaceSubmissionUseCase.list` | 구현됨. 배열 전체. `page` · `size` · `totalCount` 없음. 검색 · 집계 · 정렬은 화면 |
 | GET | `/admin/place-submissions/{id}` | `PlaceSubmissionUseCase.get` | 구현됨. `{id}`는 DB id 문자열. 승인된 `placeId`는 장소 `public_id` |
 | POST | `/admin/place-submissions/{id}/approve` | `PlaceSubmissionUseCase.approve` | 구현됨. 본문 없음. 심사자 id는 인증된 관리자 주체 |
@@ -451,7 +460,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 방문 상태는 savedplace의 개념이지만, place 도메인이 다른 모듈의 domain을 쓰지 않도록 핀 색 설정의 키(`SavedPinTarget`)로 따로 둡니다(6.1).
 - 회원이 탈퇴해 익명화되면 `PinColorWithdrawalListener`가 `UserWithdrawnEvent`(user)를 같은 트랜잭션에서 받아 그 회원의 핀 색 설정 두 테이블을 지웁니다(#260). 실패하면 익명화도 되돌아가고, 이미 지웠으면 아무것도 하지 않습니다.
 
-제보 상태 전이는 대기 → 승인 또는 대기 → 반려만입니다. 승인하면 `places` 행을 만들고 `place_submissions.place_id`를 같은 트랜잭션에서 연결합니다. 반려는 사유 · 심사자 · 처리 시각만 남기고 장소는 만들지 않습니다. 이미 처리한 제보의 재심사는 409입니다. 관리자 API는 비로그인 401, 회원 403입니다. 제보 흐름에서 `admin_action_logs` 기록은 만들지 않았고, 심사자 id는 제보 행의 `reviewer_admin_id`에 남습니다. 승인된 장소에는 `visibility` · `owner_id`를 두지 않습니다. 이 두 컬럼의 일반 규칙은 8.3에 그대로 열려 있습니다.
+**회원 장소 제보와 관리자 심사 (#311)**
+- `PlaceSubmissionService.submit`은 인증 회원 소유의 활성 CUSTOM · PRIVATE 원본을 공개 UUID로 조회하고, 같은 트랜잭션에서 `FOR SHARE` 잠금을 잡아 주소 · 좌표를 복사합니다. 이름 · 카테고리 · 설명은 검증한 요청값을 쓰고 제보자 id는 인증 주체에서 읽습니다. 새 제보의 `imageUrl`은 `null`입니다.
+- `place_submissions.source_place_public_id UUID NULL`은 접수 원본을 식별합니다. 원본 삭제 후에도 UUID와 접수 시점 스냅샷을 보존하기 위해 FK를 두지 않습니다. `place_id`는 승인으로 생성한 공개 장소의 내부 id를 참조하는 FK이며, 응답의 `placeId`는 그 장소의 공개 UUID입니다.
+- 부분 유니크 인덱스 `ux_place_submissions_active_source`는 원본 UUID가 있고 상태가 `PENDING` 또는 `APPROVED`인 행에 적용합니다. `ON CONFLICT ... DO NOTHING RETURNING id`가 결과를 반환하지 않으면 409 `PLACE_SUBMISSION_ALREADY_EXISTS`입니다. 동시 접수도 동일하게 처리하며, `REJECTED` 이력만 있는 원본은 다시 제보할 수 있습니다.
+- 승인은 스냅샷으로 새 UUID의 SYSTEM · PUBLIC 장소(`owner_id=null`)를 만들고, 제보가 여전히 `PENDING`일 때만 승인으로 갱신합니다. 같은 트랜잭션에서 갱신에 실패하면 새 장소도 롤백됩니다. 동시 심사나 재심사는 409 `ALREADY_REVIEWED`입니다. 반려는 사유 · 심사자 · 심사 시각을 기록하고 공개 장소를 만들지 않습니다. 제보 행의 `reviewer_admin_id`에 심사자를 기록하며 별도 `admin_action_logs`는 추가하지 않습니다.
+- 승인 장소는 일반 공개 지도와 `system=true` 조회에 포함됩니다. 원본 CUSTOM · PRIVATE 장소와 그 소유자, 기존 저장 장소 · 컬렉션 · 메모 · 사진 · 방문 상태를 유지하며 승인으로 저장 장소를 추가하지 않습니다.
+- 마이그레이션 파일은 `V57__track_place_submission_sources.sql`입니다. 기존 제보의 원본 UUID는 `NULL`로 남고 기존 승인 장소도 유지합니다.
 
 **관리자 장소 관리 (#165~#167)**
 
@@ -479,6 +494,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 
 ### route
+지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase.matrix(List<GeoPoint>)`만 있습니다(#395). 외부 길찾기 없이 `StraightLineEstimator`(직선거리 어림값)로 표를 채웁니다. 아래 API는 **만들지 않았습니다**.
+
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | GET | `/travel-times?originPlaceId&destinationPlaceId&mode` | `TravelTimeQueryUseCase.between` |
@@ -488,7 +505,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 | 메서드 | 경로 | 입력 포트 · 메서드 | 상태 |
 | --- | --- | --- | --- |
-| GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨 |
+| GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨. 항목별 `canSubmitPlace`를 일괄 계산. 인증 회원 소유의 활성 CUSTOM · PRIVATE 장소이고 대기 · 승인 이력이 없으면 `true`. 원본 소유자 id와 타인의 제보 상태는 반환하지 않음 |
 | GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`. 비인증 401, 잘못된 UUID 400, 미존재 · 볼 수 없는 PRIVATE · 소프트 삭제 404. 내가 만든 PRIVATE 장소, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200(#312, 8.3 #6) (`MemberPlaceDetailControllerIntegrationTest`, #149) |
 | POST | `/places` | `MyPlaceUseCase.create` | 구현됨 (#312). 내 장소 만들기: place의 `CustomPlaceUseCase`로 CUSTOM · 비공개 장소를 만들고 같은 트랜잭션에서 내 지도에 저장(`source_type` CUSTOM). 본문 `{ name, lat, lng, category, description }`(visibility · imageUrl은 받지 않음) → 201 `PlaceDto` + `savedPlaceId`. 400 `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY`(place_categories) · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`. 장소 직접 추가 · 게시물 작성의 장소 연결 · 링크 가져오기의 위치 바로잡기가 함께 씀 (`MyPlaceIntegrationTest`) |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
@@ -608,7 +625,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/feeds/{feedId}/cover` | `FeedCoverUseCase.coverPhotoUrl` | 대표 사진(첫 사진) 302 → 1시간 서명 주소. 상세와 같은 공개 범위(비로그인은 전체 공개만). 사진 없음 404 `FEED_PHOTO_NOT_FOUND` |
 | GET | `/feeds/{feedId}/comments` | `CommentQueryUseCase.list` | 댓글 + 대댓글 일부 |
 | GET | `/feeds/{feedId}/comments/{commentId}/replies` | `CommentQueryUseCase.replies` | |
-| GET | `/feeds/{feedId}/comments/{commentId}` | `CommentUseCase.getThread` | 댓글 하나 (#319, 알림에서 바로 갈 때). `{ comment, reply }`: 답글이면 comment는 원래 댓글(답글 수 포함, 지웠으면 `deleted`), reply는 그 답글. 목록 · 답글 목록과 같은 기준(게시물 공개 범위, 남의 숨김, 차단 사이 작성자, 원래 댓글이 숨김 · 차단이면 답글도)으로 볼 수 없으면 404 `COMMENT_NOT_FOUND`. 다른 게시물의 댓글 번호도 404 |
+| GET | `/feeds/{feedId}/comments/{commentId}` | `CommentUseCase.getThread` | 댓글 하나 (#319, 알림에서 바로 갈 때). `{ comment, reply }`: 답글이면 comment는 원래 댓글(답글 수 포함, 지웠으면 `deleted`), reply는 그 답글. 목록 · 답글 목록과 같은 기준(게시물 공개 범위, 차단 사이 작성자, 원래 댓글이 차단이면 답글도. 숨긴 댓글은 가린 모습으로 줌)으로 볼 수 없으면 404 `COMMENT_NOT_FOUND`. 다른 게시물의 댓글 번호도 404 |
 | POST · PUT · DELETE | `/feeds/{feedId}/comments/**` | `CommentCommandUseCase.write / edit / delete` | |
 | POST · DELETE | `/feeds/{feedId}/likes` | `FeedReactionUseCase.likeFeed / unlikeFeed` | |
 | POST · DELETE | `/feeds/{feedId}/comments/{commentId}/likes` | `FeedReactionUseCase.likeComment / unlikeComment` | |
@@ -643,8 +660,9 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - **신고용 게시물 모습 (#362):** `FeedEvidenceQueryUseCase.evidenceOf(feedId)`가 작성자 · 본문 · 사진과 텍스트 항목(보이는 순서, 1부터 번호, 사진 id · 한마디)을 `FeedEvidence`로 줌. `fullText()`는 본문 뒤에 `[사진 1] 한마디` · `[텍스트 2] 내용` 줄을 이은 글(신고 스냅샷 text용), `mediaFileIds()`는 사진 기록용. 없거나 삭제된 게시물은 빈 값, 숨김 게시물은 그대로(볼 수 있는지는 `isReadableBy`). 다른 모듈이 받는 DTO라 feed 도메인 타입 없이 자체 `Kind`(PHOTO · NOTE)를 씀. 신고 쪽이 `feeds.content`를 직접 읽으면 #308 이후 한마디 · 텍스트가 스냅샷에서 빠져서 이 in-port로 바꾸도록 요청함
   - 목록(추천 · 팔로잉 · 프로필) 순서는 (작성 시각, 공개 id) 내림차순이고, 다음 페이지는 `(created_at, public_id) < (cursor)` 묶음 비교(native SQL)입니다. 숫자 id cursor는 번호 차이로 볼 수 없는 글의 개수와 전체 게시물 수가 드러나서 바꿨습니다(#200). `FeedCursor`가 두 값을 base64url 문자열로 만들고, 첫 페이지는 어댑터가 아주 먼 미래 값을 넣어 같은 조건 하나로 읽습니다(`cursor IS NULL OR …`는 인덱스를 잘 못 탐). 인덱스는 V42의 부분 인덱스 2개(전체 · 회원별, 삭제 · 숨김 제외)이고, 같은 V42에서 `feeds.created_at` 기본값을 `clock_timestamp()`로 바꿨습니다(한 트랜잭션에서 SQL로 넣은 글의 시각이 같아지지 않게).
 - 댓글 응답은 프론트 `CommentDto` 모양입니다(#207). 목록 · 대댓글 · 작성 · 수정 응답에 `author`(게시물 응답과 같은 작성자 요약)와 `postId`를 담고, 내부 순번 `userId`는 내보내지 않습니다. 작성자는 `CommentViewUseCase`가 `FeedViewQueryPort.findAuthors`로 한 번에 조회합니다.
+- 관리자가 숨긴 댓글(#233)은 목록 · 답글 · 댓글 하나 조회에서 빼지 않고 `hidden: true`로 자리를 남깁니다. 작성자 본인과 관리자가 아니면 `author` · `content`가 `null`이고 `likeCount`는 0입니다(`Comment.isMaskedFor`). 숨긴 댓글의 답글은 그대로 보이고, 새 답글 · 좋아요 · 수정은 400 `COMMENT_HIDDEN`, 작성자 삭제는 됩니다. 숨김 + 삭제면 삭제 표시가 우선입니다. `replyCount`와 `commentCount`는 숨김을 포함하고 삭제를 뺍니다.
 - 최상위 댓글 목록은 `sort`로 정렬을 고릅니다(#225): `oldest`(기본, `id ASC`, 다음 페이지 = `id > cursor`) · `newest`(`id DESC`, `id < cursor`). 그 밖의 값은 400 `INVALID_COMMENT_SORT`. 답글은 항상 오래된순입니다. 정렬만 다르고 조건이 같아 비용 차이가 없습니다.
-- 화면 숫자(#184): 프로필 "게시물 N"(`users.feed_count`)은 user 모듈 숫자라 feed가 게시물 작성 · 본인 삭제 · 공개 범위 변경 때 `UserCounterUseCase`로 +1 · -1을 요청합니다(feed → user, 6.2). 삭제되지 않은 게시물 중 **나만 보기(PRIVATE)를 뺀 것**을 셉니다(#233, 다른 사람에게 비공개 글 수가 드러나지 않게). 셀지는 `Feed.countsInProfile()`이 정하고, 공개 범위를 나만 보기 ↔ 그 밖으로 바꾸면 수정 때 -1 · +1 합니다. 관리자 숨김은 지금처럼 셉니다(추후 논의). V26 · V39가 그동안 틀어진 값을 한 번 맞췄습니다. 피드 카드 "댓글 N개"(`commentCount`)는 게시물과 같은 feed 모듈이라 `FeedViewQueryAdapter`가 보여 줄 때 셉니다(삭제 · 숨김 제외, 답글 포함, 페이지마다 `GROUP BY` 한 번). `feeds.comment_count` 컬럼은 쓰지 않습니다. `comments`에는 V27에서 `(feed_id, id)` · `(parent_id, id)` 인덱스를 추가했습니다.
+- 화면 숫자(#184): 프로필 "게시물 N"(`users.feed_count`)은 user 모듈 숫자라 feed가 게시물 작성 · 본인 삭제 · 공개 범위 변경 때 `UserCounterUseCase`로 +1 · -1을 요청합니다(feed → user, 6.2). 삭제되지 않은 게시물 중 **나만 보기(PRIVATE)와 관리자 숨김을 뺀 것**을 셉니다(#233, 다른 사람에게 보이지 않는 글 수가 드러나지 않게). 셀지는 `Feed.countsInProfile()`이 정하고, 공개 범위를 나만 보기 ↔ 그 밖으로 바꾸면 수정 때 -1 · +1 합니다. 관리자가 숨기면 -1, 해제하면 +1 합니다(나만 보기 글은 변화 없음). `V202612040033`이 이미 숨겨진 게시물만큼 기존 값을 맞춥니다. 피드 카드 "댓글 N개"(`commentCount`)는 게시물과 같은 feed 모듈이라 `FeedViewQueryAdapter`가 보여 줄 때 셉니다(삭제 제외, 숨김 · 답글 포함, 페이지마다 `GROUP BY` 한 번). `feeds.comment_count` 컬럼은 쓰지 않습니다. `comments`에는 V27에서 `(feed_id, id)` · `(parent_id, id)` 인덱스를 추가했습니다.
 
 ### collection
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
@@ -691,12 +709,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 장소 목록 저장은 `PlanPersistenceAdapter.update`가 ① 빠진 항목 DELETE(바로 실행) ② 남은 항목 수정 ③ 새 항목 INSERT 순서로 합니다. JPA는 flush할 때 INSERT를 DELETE보다 먼저 보내므로, 같은 요청에서 뺐다가 다시 넣은 장소가 `UNIQUE(plan_id, place_id)`에 걸리지 않게 하려는 것입니다.
 - 화면은 `PlanQueryAdapter`가 `places`를 JOIN해 읽습니다(6.1). 장소는 삭제되지 않았고 공개이거나 내가 만든 것만 보여 줍니다(넣을 때와 같은 기준).
 
+동선 추천(#395)은 `PlanRouteController` → `PlanRouteUseCase.suggest`입니다(`GET /plans/{planId}/route-suggestion`, common 5.19). 이전 설계의 `POST /route-optimizations` 대신 GET으로 만들었습니다. DB를 바꾸지 않고 저장된 일정만 보고 계산하기 때문입니다. `PlanRouteService`가 `PlanQueryPort`로 일정을 읽고, route의 `TravelTimeQueryUseCase.matrix`로 이동 시간 표를 받아 `TravelTimeTable`(plan VO)로 바꾼 뒤 `VisitOrderOptimizer`(plan policy)를 부릅니다(5.1.1).
+
 아래는 이전 설계의 API로, **만들지 않았습니다**(2차 · 보류).
 
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | POST | `/plans/{planId}/route-preview` | `PlanRouteUseCase.preview` |
-| POST | `/plans/{planId}/route-optimizations` | `PlanRouteUseCase.optimize` |
 | GET | `/plans/{planId}/weather` | `PlanQueryUseCase.weather` |
 | GET | `/users/{username}/plans` | 일정은 본인만 (8.1 #1) |
 
@@ -821,16 +840,29 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/notifications/unread-count` | `NotificationUseCase.unreadCount` |
 | PATCH | `/notifications/{notificationId}/read` | `NotificationUseCase.markRead` (204, 남의 알림 404) |
 | POST | `/notifications/read-all` | `NotificationUseCase.markAllRead` (204) |
+| GET | `/me/devices` | `DeviceUseCase.list` (마지막 사용 최근 순) |
+| POST | `/me/devices` | `DeviceUseCase.register` (토큰 기준 한 행, 200) |
+| PATCH | `/me/devices/{deviceId}` | `DeviceUseCase.updatePushEnabled` (남의 기기 404) |
+| DELETE | `/me/devices/{deviceId}` | `DeviceUseCase.remove` (204, 남의 기기 404) |
 
 > **앱 안 알림 구현 (#319, API 계약은 common 5.16):**
 > - **저장:** `notifications`(V47). 받는 사람 · 종류 · 한 사람 · 대상(`target_type` FEED | COMMENT, `target_id`, FK 없음) · 읽음만 두고 **문구 · 링크는 저장하지 않습니다**(8.2 #12). 조회할 때 대상을 읽어 `postId` · `commentId` · `commentText`를 싣고 문구는 프론트가 만듭니다. 팔로우 · 좋아요는 부분 UNIQUE(`ux_notifications_once`, 팔로우는 대상이 NULL이라 `NULLS NOT DISTINCT`) + `INSERT … ON CONFLICT DO NOTHING` 한 문장이라, 취소 후 다시 하거나 동시에 와도 하나만 남습니다.
 > - **만들기:** feed · social이 저장 직후 이벤트를 발행하고(6.4), notification의 `SocialNotificationListener` · `FeedNotificationListener`가 커밋 후(`AFTER_COMMIT`) 받아 `AfterCommitNotifier`로 **새 트랜잭션(REQUIRES_NEW)**에서 저장합니다. 실패하면 로그만 남겨 원래 요청(팔로우 · 좋아요 · 댓글)은 성공으로 끝납니다. 누구에게 무엇을 알릴지(답글이면 원래 댓글 작성자에게 `COMMENT_REPLY` + 게시물 작성자에게 `COMMENT`, 같은 사람이면 하나만)는 리스너가, 나에게 한 일 거르기는 `NotificationService.notify`가 합니다. 서버가 커밋 직후 중단되면 그 알림은 빠질 수 있습니다(알림은 유실을 허용, 6.4).
 > - **보이는 알림:** 목록 · 안 읽은 수가 같은 SQL 조건(`NotificationQueryAdapter.FROM_VISIBLE`)을 씁니다. 한 사람 ACTIVE, 받는 사람과 차단 사이가 아님, 대상 댓글 · 게시물이 지워지거나 숨겨지지 않음, 받는 사람이 게시물을 볼 수 있음(게시물 공개 규칙과 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**). 저장할 때가 아니라 볼 때 판단해서, 차단을 풀거나 팔로우하면 다시 보입니다.
 > - **실시간:** 저장한 트랜잭션이 커밋되면 `StompNotificationPushAdapter`가 `UserPushRelay`로 `/user/queue/notifications`에 `NOTIFICATION_CREATED`만 보냅니다. 보일지는 조회 때 정해져서 내용은 싣지 않습니다.
-> - **수신 설정:** `user_settings`(#100)는 푸시용 값이라 앱 안 알림 저장에는 쓰지 않습니다. 푸시 발송을 만들 때 `UserSettingsUseCase`로 읽습니다.
+> - **수신 설정:** `user_settings`(#100)는 푸시용 값이라 앱 안 알림 저장에는 쓰지 않습니다. 푸시 발송(아래)이 `UserSettingsUseCase`로 읽습니다.
 > - **탈퇴:** `NotificationWithdrawalListener`가 `UserWithdrawnEvent`(동기 · 같은 트랜잭션)를 받아 그 회원이 받은 알림 · 한 일의 알림을 지웁니다.
-> - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 일정 · 구매 · 크리에이터 알림, 오래된 알림 정리, 푸시 발송은 남았습니다.
+> - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 일정 · 구매 · 크리에이터 알림, 오래된 알림 정리는 남았습니다.
 > - **테스트:** `NotificationServiceTest`, HTTP(`NotificationIntegrationTest`: 모양 · 커서 · 보이는 조건 · 읽음 · 중복), 이벤트 흐름(`NotificationEventIntegrationTest`: 실제 커밋 후 생성 · 탈퇴 정리).
+
+> **푸시 구현 (#383, API 계약은 common 5.21):**
+> - **발송:** FCM HTTP v1(`firebase-admin`, Firestore · Cloud Storage 클라이언트는 빼서 의존성을 줄임). `PushSenderPort`의 구현은 `adapter/out/external/fcm/`의 `FcmPushSender`이고, `FcmConfig`가 `pickong.push.fcm.credentials`(`FIREBASE_CREDENTIALS`, 서비스 계정 키 JSON 원문 또는 base64)가 있으면 FCM, 없으면 로그만 남기는 `LoggingPushSender`를 고릅니다(로컬 · 테스트). 값이 있는데 읽을 수 없으면 앱이 시작하지 않습니다. 모든 플랫폼에 같은 `notification { title, body }` + `data { type, link }`를 보내고, 웹만 같은 대화방 겹치기(tag)와 누르면 열 주소(`fcm_options.link`, https일 때만)를 더합니다. 앱이 생기면 apns · android 설정만 더합니다.
+> - **기기:** `user_devices`(V58, 토큰 UNIQUE, 플랫폼 CHECK). 등록은 `INSERT … ON CONFLICT (device_token) DO UPDATE` 한 문장이라 같은 토큰이 동시에 와도 한 행이고, 다른 회원의 토큰이면 그 행을 옮깁니다(SET 안의 `user_devices.*`는 바꾸기 전 값이라 원래 주인과 비교). 등록 뒤 10대를 넘으면 마지막 사용이 오래된 기기를 지웁니다. 예전 user 모듈의 쓰지 않던 `UserDeviceJpaEntity`(보류 때의 자리표시)는 지웠습니다.
+> - **흐름:** ① 앱 안 알림: `NotificationService.notify`가 새로 저장했을 때만(`insertOnce … RETURNING id`) `NotificationCreatedEvent`를 발행합니다. ② 메시지: conversation의 `MessageService.send`가 `MessageSentEvent`를 발행합니다(받을 사람 = 새 메시지를 받는 회원 − 보낸 사람 − 차단으로 숨긴 사람 − 대화방 알림을 끈 사람, `Conversation.pushRecipientsOfNewMessage`. 없으면 발행하지 않고, 같은 clientMessageId 다시 보내기 · 안내 메시지는 발행하지 않음). 두 이벤트 모두 `PushListener`가 커밋 후(`AFTER_COMMIT`) 받아 **자기 실행 스레드(2개, 대기열 1000)**에 넘기고, 스레드가 `PushUseCase`를 부릅니다(`ImportJobRequestedListener`와 같은 방식). 대기열이 가득 차면 그 푸시는 버립니다.
+> - **보낼지 정하기 (`PushService`):** 트랜잭션 없이 ① 받는 사람의 보낼 기기(`PushTargetQueryAdapter`: 기기별 푸시 켬 + 회원 ACTIVE, users를 읽기만 함)를 먼저 찾아 없으면 끝내고 ② 알림 설정(`pushEnabled` + 종류) ③ 앱 안 알림은 목록과 같은 조건(`FROM_VISIBLE`)으로 그 한 줄을 다시 읽어 보이지 않으면 보내지 않습니다. 메시지는 회원마다 설정을 한 번만 읽습니다. 문구는 `PushTexts`(프론트 `notificationText.ts`와 같은 문구, 바뀌면 함께 고침).
+> - **실패:** FCM 호출 동안 DB 연결을 잡지 않으려고 읽기 · 보내기 · 지우기를 따로 합니다. `UNREGISTERED` · `SENDER_ID_MISMATCH`인 기기는 지우고(`deleteByIds`, 이 메서드만 저장소에서 트랜잭션을 엶), `INVALID_ARGUMENT` 등은 메시지 문제일 수 있어 로그만 남깁니다. 다시 보내지 않으며 예외를 밖으로 던지지 않습니다(푸시는 유실 허용, 6.4).
+> - **탈퇴:** `NotificationWithdrawalListener`가 익명화 때 그 회원의 기기도 지웁니다. 탈퇴 유예 · 정지 중에는 ACTIVE가 아니라 보내지 않습니다.
+> - **테스트:** 문구(`PushTextsTest`), 보내는 조건(`PushServiceTest`), FCM 응답별 기기 지우기(`FcmPushSenderTest`), HTTP(`DeviceIntegrationTest`: 등록 · 다시 등록 · 옮기기 · 10대 · 이름 · 오류 · 404 · 401), 실제 커밋 후 발송(`PushEventIntegrationTest`: 팔로우 · 설정 · 비정상 회원 · 1:1 메시지 · 대화방 알림 끔), 이벤트 발행(`MessageServiceTest`).
 
 ### moderation · creator · settlement · payment (관리자 API 포함)
 | 메서드 | 경로 | 모듈 | 입력 포트 · 메서드 |
@@ -927,9 +959,9 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 - V14는 `admins`, `admin_action_logs`, V15는 `user_sanctions`, V16은 users의 BANNED CHECK 확장을 담당합니다. 원인 신고는 신규 테이블의 nullable 참조로 보존하고, 제재의 원인 신고 UNIQUE는 해제 후에도 유지합니다. 미종료 이용 제한 UNIQUE는 `ended_at IS NULL`이며 현재 시각을 인덱스 조건으로 사용하지 않습니다. 기존 V1~V13과 신고 스냅샷·V13 부분 UNIQUE는 변경하지 않았습니다.
 - 컬렉션, 관리자 계정 프로비저닝과 다중 인스턴스 세션 정책, 경고 알림, 사용자 상세·제재 이력 전용 화면, 페이지네이션과 기간 연장은 후속 범위입니다.
 
-신고 목록은 `?status=PENDING|RESOLVED`이고 응답은 배열입니다. 공통 목록 규칙의 `page · size`는 이 화면에 페이지가 생기기 전까지 쓰지 않습니다. 정렬은 접수 시각 내림차순, 같으면 id 내림차순입니다. 저장 상태와 처리 액션은 분리합니다. 상태는 `PENDING · RESOLVED`, 액션은 `DISMISS · HIDE_CONTENT · SANCTION_USER`입니다. 도메인의 게시물 대상은 `FEED`이고 관리자 응답에서만 `POST`로 바꿉니다. 기각·사용자 제재·게시물 및 댓글 숨김을 저장합니다. 기각은 선택한 신고만 `SELECT … FOR UPDATE`로 잠그고, 그 행이 아직 `PENDING`일 때만 `RESOLVED`로 바꿉니다. 같은 대상의 다른 대기 신고, 이미 완료된 행, 처리 중에 새로 들어온 신고는 바꾸지 않습니다. 같은 신고를 동시에 기각하면 한쪽만 성공하고 다른 쪽은 409 `ALREADY_RESOLVED`입니다. 사용자 제재는 `SanctionUseCase`, 게시물·댓글 숨김은 `FeedModerationUseCase`를 재사용합니다. 컬렉션 숨김·제재만 501 `REPORT_ACTION_NOT_SUPPORTED`로 대기에 남습니다. mock도 어떤 액션이든 선택한 신고만 닫습니다. 대상 미리보기는 신고 id마다 따로 만듭니다. 같은 대상이라도 신고마다 저장된 `snapshot`을 유지하고, 현재 글을 읽을 때는 대상 종류별로 한 번씩 조회합니다. `target.text`는 스냅샷 첫 줄이고, 스냅샷이 없으면 현재 첫 줄, 그것도 없으면 상태별 안내입니다. `target.imageUrl`은 스냅샷에 저장된 이미지만 쓰고 현재 내용으로 채우지 않습니다. `target.link`는 `visibility`가 `LIVE`일 때만 둡니다. `target.snapshot`은 저장된 원문 `{text, imageUrl}`이고 비어 있으면 null입니다. 현재 글을 복사해 채우지 않습니다. 컬럼은 기존 `snapshot TEXT`입니다. 회원 접수가 저장하는 전체 본문 스냅샷은 `{text, imageUrl: null, reportedUserId, textScope:"FULL"}`입니다. `text`가 null이면 본문 누락이고 빈 문자열은 빈 본문입니다. 이미지는 넣지 않고 비교하지 않습니다. 저장한 스냅샷은 글이 바뀌거나 신고를 기각해도 고치지 않습니다. 응답 `reportedUser.id`는 게시물·댓글 행이 있으면 그 `user_id`이고 숨김·소프트 삭제도 같습니다. 행이 없으면 스냅샷의 `reportedUserId`를 쓰며, 대상 id를 작성자 id로 쓰지 않습니다. `textScope`는 관리자 응답과 접수 응답 어디에도 넣지 않습니다. `target.current`는 `LIVE`·`HIDDEN`일 때만 `{text, imageUrl: null}`이고, `DELETED`·`UNAVAILABLE`이면 null입니다. 게시물·댓글의 `current.text`는 현재 본문 전체이고, 회원은 `닉네임 (@username)`입니다. 값은 비교용으로 자른 문자열이 아니라 조회한 원문입니다. `target.modified`는 `true`·`false`·`null`입니다. 게시물·댓글에서 `textScope`가 정확히 `"FULL"`이면 본문 전체를 비교합니다. 평문 스냅샷, `textScope`가 없는 스냅샷, null, `"FULL"`이 아닌 값은 첫 줄만 비교합니다. 회원은 표시 이름의 첫 줄만 비교합니다. 컬렉션과 이미지는 비교하지 않아 null입니다. 스냅샷이 없거나 본문이 누락됐거나 현재 본문을 읽을 수 없거나 스냅샷을 해석할 수 없으면 null입니다. 양쪽이 빈 문자열이면 false이고, 한쪽만 빈 문자열이면 true입니다. 비교 전에 CRLF와 단독 CR을 LF로 맞추고 본문 양끝 공백만 제거합니다. 중간 공백, 빈 줄, 대소문자, HTML, Markdown은 유지합니다. `false`는 그 범위의 글이 지금과 같다는 뜻입니다. `target.visibility`는 `LIVE · HIDDEN · DELETED · UNAVAILABLE`입니다. `deleted_at`이 있으면 `DELETED`이고 현재 글은 비웁니다. `hidden_at`만 있으면 `HIDDEN`이며 현재 글은 보여 주고 링크는 없습니다. 행이 없거나 컬렉션이면 `UNAVAILABLE`이고 "삭제됨"으로 쓰지 않습니다. 알려진 삭제 안내는 게시물·댓글 "삭제된 …", 사용자 "탈퇴한 사용자"입니다. `handled_by`에는 과거 데이터 검증 없는 FK를 추가하지 않았습니다. 신고 결과·제재·숨김·관리자 작업 로그는 같은 트랜잭션으로 저장하고, 알림 발송은 구현하지 않았습니다.
+신고 목록은 `?status=PENDING|RESOLVED`이고 응답은 배열입니다. 공통 목록 규칙의 `page · size`는 이 화면에 페이지가 생기기 전까지 쓰지 않습니다. 정렬은 접수 시각 내림차순, 같으면 id 내림차순입니다. 저장 상태와 처리 액션은 분리합니다. 상태는 `PENDING · RESOLVED`, 액션은 `DISMISS · HIDE_CONTENT · SANCTION_USER`입니다. 도메인의 게시물 대상은 `FEED`이고 관리자 응답에서만 `POST`로 바꿉니다. 기각·사용자 제재·게시물 및 댓글 숨김을 저장합니다. 기각은 선택한 신고만 `SELECT … FOR UPDATE`로 잠그고, 그 행이 아직 `PENDING`일 때만 `RESOLVED`로 바꿉니다. 같은 대상의 다른 대기 신고, 이미 완료된 행, 처리 중에 새로 들어온 신고는 바꾸지 않습니다. 같은 신고를 동시에 기각하면 한쪽만 성공하고 다른 쪽은 409 `ALREADY_RESOLVED`입니다. 사용자 제재는 `SanctionUseCase`, 게시물·댓글 숨김은 `FeedModerationUseCase`를 재사용합니다. 컬렉션 숨김·제재만 501 `REPORT_ACTION_NOT_SUPPORTED`로 대기에 남습니다. mock도 어떤 액션이든 선택한 신고만 닫습니다. 대상 미리보기는 신고 id마다 따로 만듭니다. 같은 대상이라도 신고마다 저장된 `snapshot`을 유지하고, 현재 글을 읽을 때는 대상 종류별로 한 번씩 조회합니다. `target.text`는 스냅샷 첫 줄이고, 스냅샷이 없으면 현재 첫 줄, 그것도 없으면 상태별 안내입니다. `target.imageUrl`은 스냅샷에 저장된 이미지만 쓰고 현재 내용으로 채우지 않습니다. 저장된 이미지가 없으면 증거 사진 첫 장입니다(#362). **`target.images`는 신고 증거 사진(`report_media`, #362)의 `{url, order}` 배열**입니다. `url`은 서명 주소, `order`는 스냅샷 글의 `[사진 n]` 번호(`report_media.sort_order`, 사진과 텍스트를 합친 항목 순서)이고 번호 순입니다. 관리자 화면은 이 번호로 글과 사진을 맞춰 봅니다. 접수 때 사진 id를 읽은 뒤 사진이 지워져 `report_media` 기록이 FK 위반(23503)이면 신고 전체를 되돌리고 404 `REPORT_TARGET_NOT_FOUND`입니다. `ReportEvidenceMediaAdapter`가 `report_media` · `media_files.storage_key`(업로드 확인된 사진만)를 읽고(6.1), 서비스가 media의 `MediaDownloadUseCase.feedPhotoUrls`로 한 번에 서명합니다(1시간 유효, moderation → media). 작성자가 게시물을 지워도 처리 전까지 볼 수 있고, 처리 뒤 정리된 사진은 빠집니다. 사진이 없으면 빈 배열입니다. `target.link`는 `visibility`가 `LIVE`일 때만 둡니다. `target.snapshot`은 저장된 원문 `{text, imageUrl}`이고 비어 있으면 null입니다. 현재 글을 복사해 채우지 않습니다. 컬럼은 기존 `snapshot TEXT`입니다. 회원 접수가 저장하는 전체 본문 스냅샷은 `{text, imageUrl: null, reportedUserId, textScope:"FULL"}`입니다. 게시물은 feed의 `FeedEvidenceQueryUseCase`가 이어 준 본문 + `[사진 n]` · `[텍스트 n]` 항목 줄을 `text`로 저장하고 `textFormat:"FEED_ITEMS"`를 붙입니다(#362). 댓글과 #362 이전 게시물 스냅샷에는 `textFormat`이 없습니다. `text`가 null이면 본문 누락이고 빈 문자열은 빈 본문입니다. 이미지는 넣지 않고 비교하지 않습니다. 저장한 스냅샷은 글이 바뀌거나 신고를 기각해도 고치지 않습니다. 응답 `reportedUser.id`는 게시물·댓글 행이 있으면 그 `user_id`이고 숨김·소프트 삭제도 같습니다. 행이 없으면 스냅샷의 `reportedUserId`를 쓰며, 대상 id를 작성자 id로 쓰지 않습니다. `textScope`는 관리자 응답과 접수 응답 어디에도 넣지 않습니다. `target.current`는 `LIVE`·`HIDDEN`일 때만 `{text, imageUrl: null}`이고, `DELETED`·`UNAVAILABLE`이면 null입니다. 게시물·댓글의 `current.text`는 현재 본문 전체이고, 회원은 `닉네임 (@username)`입니다. 값은 비교용으로 자른 문자열이 아니라 조회한 원문입니다. `target.modified`는 `true`·`false`·`null`이고 **글만 비교합니다**(한마디가 같고 사진만 바꾸면 `false`). 게시물·댓글에서 `textScope`가 정확히 `"FULL"`이면 본문 전체를 비교합니다. `textFormat`이 `"FEED_ITEMS"`인 게시물 스냅샷은 본문이 아니라 feed가 같은 형식으로 이어 준 지금 글(`evidenceOf(feedIds)`로 목록 한 번에 조회)과 비교하고, `current.text`도 그 글입니다. 지금 글을 받지 못하면 null입니다. 평문 스냅샷, `textScope`가 없는 스냅샷, null, `"FULL"`이 아닌 값은 첫 줄만 비교합니다. 회원은 표시 이름의 첫 줄만 비교합니다. 컬렉션과 이미지는 비교하지 않아 null입니다. 스냅샷이 없거나 본문이 누락됐거나 현재 본문을 읽을 수 없거나 스냅샷을 해석할 수 없으면 null입니다. 양쪽이 빈 문자열이면 false이고, 한쪽만 빈 문자열이면 true입니다. 비교 전에 CRLF와 단독 CR을 LF로 맞추고 본문 양끝 공백만 제거합니다. 중간 공백, 빈 줄, 대소문자, HTML, Markdown은 유지합니다. `false`는 그 범위의 글이 지금과 같다는 뜻입니다. `target.visibility`는 `LIVE · HIDDEN · DELETED · UNAVAILABLE`입니다. `deleted_at`이 있으면 `DELETED`이고 현재 글은 비웁니다. `hidden_at`만 있으면 `HIDDEN`이며 현재 글은 보여 주고 링크는 없습니다. 행이 없거나 컬렉션이면 `UNAVAILABLE`이고 "삭제됨"으로 쓰지 않습니다. 알려진 삭제 안내는 게시물·댓글 "삭제된 …", 사용자 "탈퇴한 사용자"입니다. `handled_by`에는 과거 데이터 검증 없는 FK를 추가하지 않았습니다. 신고 결과·제재·숨김·관리자 작업 로그는 같은 트랜잭션으로 저장하고, 알림 발송은 구현하지 않았습니다.
 
-회원 접수 `POST /reports`는 `ReportService`가 처리합니다. 로그인 회원(`LoginUser`)만 호출하고, 신고자 id는 요청 본문이 아니라 인증 주체에서 읽습니다. 본문에 신고자 · 작성자 · 본문 · 이미지를 넣어도 저장하지 않습니다. 로그인하지 않으면 401이고, POST의 CSRF와 필수 약관 재동의는 기존 필터를 그대로 탑니다. 컨트롤러 경로는 `/reports`이고 서블릿 `/api/v1`과 겹치지 않아 공개 주소는 `/api/v1/reports`입니다. 요청은 `{targetType, targetId, reason, detail}`입니다. `targetId`는 게시물이면 공개 id(UUID, 컨트롤러가 `FeedAccessQueryUseCase.idOf`로 내부 id로 바꿈, 없으면 404 `REPORT_TARGET_NOT_FOUND`), 댓글이면 댓글 id 숫자 문자열입니다(#200). 응답의 `targetId`는 요청에 보낸 값 그대로라 게시물 내부 id를 내보내지 않습니다. `targetType`은 `POST`와 `FEED`를 게시물로 받고 `COMMENT`만 댓글입니다. 응답 201은 `{id, targetType, targetId, reason, status, createdAt}`이고 게시물은 `POST`, 상태는 `PENDING`입니다. 스냅샷 · 상세 · 작성자는 응답에 없습니다. 접수 사유는 `SPAM · ABUSE · IMPERSONATION · COPYRIGHT · INAPPROPRIATE · ETC`만 받습니다. `reports.reason` 컬럼은 문자열이라 이 목록으로 바꾸지 않았고, 관리자 목록은 기존 다른 문자열도 그대로 보여 줍니다. 상세는 선택이고 `ETC`만 필수입니다. 공백만 있으면 빈 값이며 500자(코드 포인트)를 넘으면 400 `REPORT_DETAIL_TOO_LONG`입니다. 관리자 처리 메모 200자와는 별개입니다. 대상은 있고, 삭제 · 숨김이 아니고, 현재 회원이 볼 수 있어야 합니다. 볼 수 있는지는 게시물 상세 열람과 같은 기준(`Feed.ensureReadable`)이고, 접수 서비스가 feed의 `FeedAccessQueryUseCase.isReadableBy`에 물어봅니다(#178). 그래서 팔로워는 `FOLLOWERS` 게시물과 그 댓글을 신고할 수 있고, 팔로우를 끊으면 다음 신고부터 404입니다. 작성자 본인 글은 공개 범위와 관계없이 조회한 뒤 400 `SELF_REPORT`로 거절합니다. 없거나 볼 수 없으면 둘 다 404 `REPORT_TARGET_NOT_FOUND`이고 작성자 · 본문을 알려 주지 않습니다. 댓글은 부모 게시물도 같은 조건으로 볼 수 있어야 하고, 자기 신고 여부는 댓글 작성자 id로 판단합니다. 상위 게시물 작성자는 타인의 댓글을 신고할 수 있습니다. 알 수 없는 공개 범위는 아무도 신고할 수 없습니다. 볼 수 있는지 확인은 자기 신고 확인보다 먼저라, 볼 수 없는 글의 작성자가 `SELF_REPORT`로도 드러나지 않습니다. moderation은 `follows`를 직접 읽지 않습니다(6.2에 moderation → social이 없음). 판단을 feed 한 곳에 둬서 차단(#179) 같은 규칙이 생겨도 신고가 따로 고칠 필요가 없습니다. 회원 · 컬렉션은 400 `INVALID_REPORT_TARGET`입니다. 같은 신고자 · 대상 · `PENDING`이 있으면 사유가 달라도 409 `DUPLICATE_REPORT`입니다. 앱의 `existsPending`과 부분 유니크 인덱스 `ux_reports_pending_reporter_target`(V13, `reporter_id, target_type, target_id`, `status = 'PENDING'`)가 같이 막고, 그 인덱스 위반(`SQLState 23505`)만 중복으로 바꿉니다. V7과 약관 V12는 수정하지 않습니다. 같은 신고자·대상의 `PENDING`이 이미 둘 이상이면 V13 적용은 실패하고, 기존 행·스냅샷·처리 이력은 지우거나 바꾸지 않습니다. 그 데이터가 확인되면 배포를 보류합니다. `RESOLVED` 뒤에는 같은 대상을 새 행으로 다시 신고할 수 있고, 이전 행과 스냅샷은 다시 열지 않습니다. 대상 조회는 `ReportTargetLookupPort`를 JDBC로 구현하고 feed · social 엔티티를 주입하지 않습니다. 조회는 없음 · 삭제 · 숨김 · 알 수 없는 공개 범위만 거르고 공개 범위 판단은 하지 않으며, 댓글이면 상위 게시물 id(`feedId`)를 함께 돌려줍니다. 두 검사는 역할이 다릅니다. feed의 `isReadableBy`는 **신고자가 그 게시물을 볼 수 있는지**이고, 신고 조회의 삭제 · 숨김 확인은 **그 게시물이 지금 신고 대상이 될 수 있는 상태인지**입니다. 그래서 작성자는 자기 숨김 게시물을 상세로 볼 수 있지만, 숨김 게시물은 누구도 신고할 수 없습니다(이미 관리자가 처리한 글). 스냅샷은 `ReportSnapshot.full`로 만든 뒤 `ReportSnapshotWriter`가 저장 트랜잭션 안에서 JSON으로 씁니다. **게시물 스냅샷 글은 feed의 `FeedEvidenceQueryUseCase.evidenceOf(feedId).fullText()`(본문 + `[사진 n] 한마디` · `[텍스트 n] 내용`)를 씁니다(#362).** 대상 조회가 읽는 `feeds.content`만 쓰면 #308 이후 본문 없이 한마디 · 텍스트만 쓴 글이 비어 저장됐기 때문입니다. 검사와 저장 사이에 게시물이 지워져 빈 값이면 404 `REPORT_TARGET_NOT_FOUND`. 댓글은 지금처럼 조회한 본문 그대로입니다. 관리자 미리보기는 그 `snapshot` 컬럼을 신고 id마다 읽고, `textScope`가 정확히 `"FULL"`인 게시물 · 댓글만 전체 본문을 비교합니다. 관리자 숨김·제재 API는 구현되어 있으며 회원 신고 화면은 아직 없습니다.
+회원 접수 `POST /reports`는 `ReportService`가 처리합니다. 로그인 회원(`LoginUser`)만 호출하고, 신고자 id는 요청 본문이 아니라 인증 주체에서 읽습니다. 본문에 신고자 · 작성자 · 본문 · 이미지를 넣어도 저장하지 않습니다. 로그인하지 않으면 401이고, POST의 CSRF와 필수 약관 재동의는 기존 필터를 그대로 탑니다. 컨트롤러 경로는 `/reports`이고 서블릿 `/api/v1`과 겹치지 않아 공개 주소는 `/api/v1/reports`입니다. 요청은 `{targetType, targetId, reason, detail}`입니다. `targetId`는 게시물이면 공개 id(UUID, 컨트롤러가 `FeedAccessQueryUseCase.idOf`로 내부 id로 바꿈, 없으면 404 `REPORT_TARGET_NOT_FOUND`), 댓글이면 댓글 id 숫자 문자열입니다(#200). 응답의 `targetId`는 요청에 보낸 값 그대로라 게시물 내부 id를 내보내지 않습니다. `targetType`은 `POST`와 `FEED`를 게시물로 받고 `COMMENT`만 댓글입니다. 응답 201은 `{id, targetType, targetId, reason, status, createdAt}`이고 게시물은 `POST`, 상태는 `PENDING`입니다. 스냅샷 · 상세 · 작성자는 응답에 없습니다. 접수 사유는 `SPAM · ABUSE · IMPERSONATION · COPYRIGHT · INAPPROPRIATE · ETC`만 받습니다. `reports.reason` 컬럼은 문자열이라 이 목록으로 바꾸지 않았고, 관리자 목록은 기존 다른 문자열도 그대로 보여 줍니다. 상세는 선택이고 `ETC`만 필수입니다. 공백만 있으면 빈 값이며 500자(코드 포인트)를 넘으면 400 `REPORT_DETAIL_TOO_LONG`입니다. 관리자 처리 메모 200자와는 별개입니다. 대상은 있고, 삭제 · 숨김이 아니고, 현재 회원이 볼 수 있어야 합니다. 볼 수 있는지는 게시물 상세 열람과 같은 기준(`Feed.ensureReadable`)이고, 접수 서비스가 feed의 `FeedAccessQueryUseCase.isReadableBy`에 물어봅니다(#178). 그래서 팔로워는 `FOLLOWERS` 게시물과 그 댓글을 신고할 수 있고, 팔로우를 끊으면 다음 신고부터 404입니다. 작성자 본인 글은 공개 범위와 관계없이 조회한 뒤 400 `SELF_REPORT`로 거절합니다. 없거나 볼 수 없으면 둘 다 404 `REPORT_TARGET_NOT_FOUND`이고 작성자 · 본문을 알려 주지 않습니다. 댓글은 부모 게시물도 같은 조건으로 볼 수 있어야 하고, 자기 신고 여부는 댓글 작성자 id로 판단합니다. 상위 게시물 작성자는 타인의 댓글을 신고할 수 있습니다. 알 수 없는 공개 범위는 아무도 신고할 수 없습니다. 볼 수 있는지 확인은 자기 신고 확인보다 먼저라, 볼 수 없는 글의 작성자가 `SELF_REPORT`로도 드러나지 않습니다. moderation은 `follows`를 직접 읽지 않습니다(6.2에 moderation → social이 없음). 판단을 feed 한 곳에 둬서 차단(#179) 같은 규칙이 생겨도 신고가 따로 고칠 필요가 없습니다. 회원 · 컬렉션은 400 `INVALID_REPORT_TARGET`입니다. 같은 신고자 · 대상 · `PENDING`이 있으면 사유가 달라도 409 `DUPLICATE_REPORT`입니다. 앱의 `existsPending`과 부분 유니크 인덱스 `ux_reports_pending_reporter_target`(V13, `reporter_id, target_type, target_id`, `status = 'PENDING'`)가 같이 막고, 그 인덱스 위반(`SQLState 23505`)만 중복으로 바꿉니다. V7과 약관 V12는 수정하지 않습니다. 같은 신고자·대상의 `PENDING`이 이미 둘 이상이면 V13 적용은 실패하고, 기존 행·스냅샷·처리 이력은 지우거나 바꾸지 않습니다. 그 데이터가 확인되면 배포를 보류합니다. `RESOLVED` 뒤에는 같은 대상을 새 행으로 다시 신고할 수 있고, 이전 행과 스냅샷은 다시 열지 않습니다. 대상 조회는 `ReportTargetLookupPort`를 JDBC로 구현하고 feed · social 엔티티를 주입하지 않습니다. 조회는 없음 · 삭제 · 숨김 · 알 수 없는 공개 범위만 거르고 공개 범위 판단은 하지 않으며, 댓글이면 상위 게시물 id(`feedId`)를 함께 돌려줍니다. 두 검사는 역할이 다릅니다. feed의 `isReadableBy`는 **신고자가 그 게시물을 볼 수 있는지**이고, 신고 조회의 삭제 · 숨김 확인은 **그 게시물이 지금 신고 대상이 될 수 있는 상태인지**입니다. 그래서 작성자는 자기 숨김 게시물을 상세로 볼 수 있지만, 숨김 게시물은 누구도 신고할 수 없습니다(이미 관리자가 처리한 글). 스냅샷은 `ReportSnapshot.full`로 만든 뒤 `ReportSnapshotWriter`가 저장 트랜잭션 안에서 JSON으로 씁니다. **게시물 스냅샷 글은 feed의 `FeedEvidenceQueryUseCase.evidenceOf(feedId).fullText()`(본문 + `[사진 n] 한마디` · `[텍스트 n] 내용`)를 씁니다(#362).** 대상 조회가 읽는 `feeds.content`만 쓰면 #308 이후 본문 없이 한마디 · 텍스트만 쓴 글이 비어 저장됐기 때문입니다. 검사와 저장 사이에 게시물이 지워져 빈 값이면 404 `REPORT_TARGET_NOT_FOUND`. 댓글은 지금처럼 조회한 본문 그대로입니다. **게시물 사진은 증거로 기록합니다(#362):** 같은 트랜잭션에서 `evidence.mediaFileIds()`를 `report_media(report_id, media_file_id, sort_order)`(V56)에 스냅샷의 사진 순서대로 저장합니다. 사진 파일은 스냅샷에 복사할 수 없어 id를 남기고, media의 정리 스케줄러 · 사진 삭제 API가 처리 대기 신고의 사진을 지우지 않아 작성자가 게시물을 지워도 관리자가 확인할 때까지 남습니다. 외래키는 둘 다 `ON DELETE CASCADE`: 정리 스케줄러는 파일을 먼저 지워 RESTRICT로는 파일을 지키지 못하고, RESTRICT는 처리 뒤에도 사진을 영원히 남기기 때문입니다. 신고가 처리되면 사진은 다른 고아 사진처럼 정리되고 연결 줄도 함께 지워집니다. **보관 기간:** 처리되지 않은 신고도 접수 후 90일이 지나면 보존을 풀어(정리 · 삭제 API 조건의 `reports.created_at > now() - 90일`) 쌓인 신고 때문에 사진이 영원히 남지 않게 합니다. 개인정보처리방침에 "신고된 콘텐츠는 처리 완료 또는 접수 후 90일까지 보관" 문구가 필요한지는 팀이 확인합니다. 관리자 미리보기는 그 `snapshot` 컬럼을 신고 id마다 읽고, `textScope`가 정확히 `"FULL"`인 게시물 · 댓글만 전체 본문을 비교합니다. 관리자 숨김·제재 API는 구현되어 있으며 회원 신고 화면은 아직 없습니다.
 
 ---
 
@@ -1138,17 +1170,24 @@ backend/src/main/java/com/pickong/
 ├── conversation/                             # → 5.4
 │
 ├── notification/                             # 2단계: domain 모델 없음 (#319)
-│   ├── domain/NotificationErrorCode.java
+│   ├── domain/NotificationErrorCode.java · event/NotificationCreatedEvent.java (푸시용, 모듈 안에서만)
 │   ├── application/
-│   │   ├── dto/                              # NotificationType, NotificationTargetType, NewNotification, NotificationResult · Page
-│   │   ├── port/in/NotificationUseCase.java  # 목록 · 안 읽은 수 · 읽음 · 전체 읽음 · 생성(리스너용) · 탈퇴 정리
-│   │   └── port/out/                         # NotificationPersistencePort, NotificationQueryPort, NotificationPushPort
+│   │   ├── dto/                              # NotificationType, NotificationTargetType, NewNotification, NotificationResult · Page,
+│   │   │                                     # DevicePlatform, DeviceResult, PushTarget, PushMessage, NewMessagePush
+│   │   ├── port/in/                          # NotificationUseCase(목록 · 안 읽은 수 · 읽음 · 생성 · 탈퇴 정리),
+│   │   │                                     # DeviceUseCase(내 기기), PushUseCase(푸시 발송, 리스너용)
+│   │   ├── port/out/                         # NotificationPersistencePort, NotificationQueryPort, NotificationPushPort,
+│   │   │                                     # DevicePersistencePort, PushTargetQueryPort, PushSenderPort
+│   │   └── service/                          # NotificationService, DeviceService, PushService, PushTexts(푸시 문구)
 │   └── adapter/
-│       ├── in/web/NotificationController.java
+│       ├── in/web/                           # NotificationController, DeviceController(/me/devices)
 │       ├── in/event/                         # SocialNotificationListener, FeedNotificationListener, AfterCommitNotifier,
-│       │                                     # NotificationWithdrawalListener (후속: Collection · Creator 리스너)
-│       ├── out/persistence/                  # NotificationPersistenceAdapter, query/NotificationQueryAdapter
-│       └── out/websocket/StompNotificationPushAdapter.java
+│       │                                     # NotificationWithdrawalListener, PushListener(커밋 후 → 푸시 스레드)
+│       │                                     # (후속: Collection · Creator 리스너)
+│       ├── out/persistence/                  # NotificationPersistenceAdapter, DevicePersistenceAdapter,
+│       │                                     # query/NotificationQueryAdapter · PushTargetQueryAdapter
+│       ├── out/websocket/StompNotificationPushAdapter.java
+│       └── out/external/fcm/                 # FcmConfig(키가 있으면 FCM), FcmPushSender, LoggingPushSender
 │
 ├── moderation/                               # 회원 접수·신고 처리·사용자 조회·제재·해제 구현
 │   ├── domain/
@@ -1233,7 +1272,9 @@ backend/src/main/resources/
 
 ### 5.1 Plan + Route + Place
 
-> **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증 · 순서 최적화(`policy/`), `route` 연동, 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
+> **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증(`ItineraryTimeline` · `ScheduleConflictChecker`), 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
+>
+> **동선 추천(#395)은 이 설계대로 들어갔습니다.** 다만 지금은 외부 길찾기가 없어 `route`가 `StraightLineEstimator`만으로 표를 채우고(`DirectionsPort` · 캐시 · `TravelMode` · `GET /travel-times` 없음), `VisitOrderOptimizer`는 체류 시간 없이 이동 시간 합만 줄입니다. 1번 장소는 옮기지 않습니다(출발점이 따로 없어서, 바꾸려면 그 장소를 맨 위로 옮김). 길찾기를 붙일 때는 `TravelTimeQueryService`에서 외부 호출을 먼저 하고 실패 · 상한 초과 때 어림값으로 채우며, plan은 고치지 않습니다.
 
 #### 5.1.1 책임 분리
 
@@ -1297,7 +1338,7 @@ plan/
     ├── in/web/
     │   ├── PlanController.java             # /plans, /plans/{planId}, /weather
     │   ├── PlanItemController.java         # /items/**, /reservation, /visit
-    │   ├── PlanRouteController.java        # /route-preview, /route-optimizations
+    │   ├── PlanRouteController.java        # GET /route-suggestion (#395). 이전 설계의 /route-preview는 만들지 않음
     │   ├── UserPlanController.java         # /users/{username}/plans
     │   ├── request/ · response/
     ├── out/persistence/
@@ -1312,7 +1353,7 @@ plan/
 - `Plan.reorder()`가 도메인에 있는 이유: "모든 항목이 정확히 한 번씩 포함", "0부터 연속 번호" 같은 불변식은 화면·API가 바뀌어도 같아야 합니다.
 - `ScheduleConflictChecker`가 policy인 이유: 일정(Plan)만으로 판정할 수 없고 이동 시간 표라는 **외부에서 온 값**이 필요합니다. 모델 메서드로 두면 Plan이 이동 시간을 필드로 가져야 합니다.
 - `PlanRouteUseCase`를 분리한 이유: 외부 호출이 있는 유일한 기능이라 실패·지연·비용 특성이 다릅니다. 테스트에서 이 서비스만 Fake `TravelTimeQueryUseCase`가 필요합니다.
-- 최적화 결과를 저장하지 않는 이유: 명세서상 "추천"입니다. 사용자가 받아들이면 프론트가 `PUT /items/reorder`로 저장합니다. 그래서 `route-optimizations`는 DB를 바꾸지 않고 여러 번 호출해도 같습니다.
+- 최적화 결과를 저장하지 않는 이유: 명세서상 "추천"입니다. 사용자가 받아들이면 프론트가 장소 목록 저장(`PUT /plans/{planId}`)으로 저장합니다. 그래서 `GET /route-suggestion`은 DB를 바꾸지 않고 여러 번 호출해도 같습니다.
 
 #### 5.1.3 고정 · 유동 장소와 충돌 검증
 
@@ -1344,8 +1385,8 @@ plan/
 
 | 장소 수 | 방법 | 이유 |
 | --- | --- | --- |
-| ≤ 9 (유동 장소 기준) | 고정 장소 순서를 유지한 상태에서 유동 장소 배치 완전 탐색 (또는 Held-Karp DP) | 하루 일정은 대부분 이 범위. 결과가 항상 최적이라 설명하기 쉬움 |
-| > 9 | 최근접 이웃으로 시작 → 2-opt 개선, 고정 장소 순서 제약 유지 | 계산량 제한 |
+| ≤ 12 (1번 장소를 뺀 장소 수) | 고정 장소 순서를 지키며 비트마스크 DP(Held-Karp)로 완전 탐색 | 하루 일정은 대부분 이 범위. 결과가 항상 최적이라 설명하기 쉬움. 2^12 × 12 × 12 ≈ 59만 번 |
+| > 12 (일정은 30곳까지) | 최근접 이웃으로 시작 → 2-opt(구간 뒤집기) · 한 곳 옮기기로 개선, 고정 장소 순서 제약 유지 | 계산량 제한 |
 
 - 입력 장소 수 상한과 외부 API 호출 수 상한(장소 n개면 n×(n−1)쌍)을 설정값으로 둡니다. 상한을 넘으면 `route`가 직선거리 추정치로 채웁니다.
 - 결과에는 순서와 함께 **이전 대비 이동 시간 차이**, 남은 경고를 돌려줍니다.
@@ -1973,7 +2014,7 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 
 ```
 notification ──▶ user, social, feed, collection, creator, conversation, plan   (이벤트 구독, 수신 설정 확인)
-moderation   ──▶ user, feed, collection, conversation, admin
+moderation   ──▶ user, feed, collection, conversation, admin, media   (신고 증거 사진 서명 주소, #362)
 settlement   ──▶ creator, collection, admin
 collection   ──▶ user, social, place, savedplace, media, creator, payment
 creator      ──▶ user, admin
@@ -2019,7 +2060,8 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | `CollectionPurchasedEvent`, `PurchaseRefundedEvent` | collection | 구매 생성 · 환불 반영 후 | notification | 커밋 후 |
 | `CreatorApprovedEvent`, `CreatorRejectedEvent` | creator | 상태 변경 후 | notification | 커밋 후 |
 | `CreatorSuspendedEvent` | creator | 박탈 후 | collection (정책 미정), notification | 커밋 후 |
-| `MessageSentEvent` | conversation | 저장 후 | 없음 (메시지는 알림 목록에 넣지 않음, #319. 푸시를 만들 때 다시 정함) | 커밋 후 |
+| `MessageSentEvent` | conversation | 회원이 보낸 메시지 저장 후 (받을 사람이 있을 때) | notification (푸시만, 알림 목록에는 넣지 않음) | 커밋 후 + 푸시 스레드 (#383 구현) |
+| `NotificationCreatedEvent` | notification | 앱 안 알림을 새로 저장한 뒤 | notification 자신 (푸시) | 커밋 후 + 푸시 스레드 (#383) |
 | `ImportJobRequestedEvent` | placeimport | 작업 저장 후 | placeimport 자신 | 커밋 후 + `@Async` |
 | `MediaUploadedEvent` | media | 업로드 확인 후 | media 자신 | 커밋 후 + `@Async` |
 
@@ -2175,7 +2217,7 @@ class ArchitectureTest {
 | 3 | 프로필 방문 지도(`/users/{username}/places`)의 기준 | **결정 (#360):** feed (게시물에 연결한 장소, 프론트 부록 A.1 기준). 저장 장소(`saved_places`)의 VISITED와는 별개 | — |
 | 4 | `payments.collection_id` | payment 소유, 값은 SPI가 채움 | 결제 목적이 늘면 목적별 컬럼이 늘어남 → 범용 `target_id` 검토 |
 | 5 | `reports.target_type/target_id`, `notifications.target_*` | 다형 참조 (FK 없음) | 대상 삭제 시 처리 (신고는 스냅샷이 있어 유지) |
-| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 SYSTEM 장소로 편입)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** `PUBLIC` 값은 SYSTEM 장소(관리자 등록 · 제보 승인)에만 쓰이고, 컬럼은 아래 조회 조건이 쓰고 있어 남겨 둔다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 공개(SYSTEM) 장소만, 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |
+| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 별도 SYSTEM 장소 생성)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** 신규 공개 장소(관리자 등록 · 제보 승인)는 SYSTEM · PUBLIC으로 생성한다. 기존 승인 데이터는 보존하고, 컬럼은 아래 조회 조건에서 사용한다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 활성 공개 장소(`system=true`면 SYSTEM만), 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |
 
 ### 8.4 트랜잭션 · 제약 조건 누락
 
@@ -2304,7 +2346,6 @@ class ArchitectureTest {
 | 기능 | 위치 | 의존 |
 | --- | --- | --- |
 | 태그 (`tags`, `feed_tags`, `place_tags`, `user_tag_stats`) | 새 모듈 `tag`. 게시물 작성·수정 시 `feed`가 `TagUseCase`를 호출해 태그 연결과 통계(`place_tags.count`, `user_tag_stats.score`) 갱신을 같은 트랜잭션에서 요청 | `feed → tag` 한 방향. `tag`가 `feed` 이벤트를 구독하면 순환이 생기므로 이벤트는 쓰지 않음 |
-| 디바이스 · 푸시 (`user_devices`) | `notification`에 `DevicePersistencePort` + `PushSenderPort` (`adapter/out/external/fcm/`) | 변화 없음 (notification은 최상위) |
 | 지도 공개 범위 | `user`의 사용자 설정 (컬럼 추가 필요, 8.1 #3) | `savedplace`가 `UserSettingsUseCase` 조회 |
 | 알림 전체 읽음 | `NotificationUseCase.markAllRead` | 변화 없음 |
 | AI 일정 추천 | `plan`에 `PlanRecommendationUseCase` + `PlanRecommenderPort` (`adapter/out/external/llm/`) | `plan → savedplace, place` (기존) |

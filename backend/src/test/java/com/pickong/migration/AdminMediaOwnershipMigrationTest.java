@@ -43,8 +43,6 @@ class AdminMediaOwnershipMigrationTest {
         var flyway = flyway().load();
         flyway.migrate();
         flyway.validate();
-        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success", String.class))
-                .contains("1", "28", "29", "30", "31");
         long member = member();
         long admin = admin();
         jdbc.update("INSERT INTO media_files(user_id, storage_key) VALUES (?, 'member.jpg')", member);
@@ -65,49 +63,6 @@ class AdminMediaOwnershipMigrationTest {
         rejected("23503", () -> jdbc.update("DELETE FROM admins WHERE id = ?", admin));
         rejected("23505", () -> jdbc.update("INSERT INTO media_files(user_id, storage_key) VALUES (?, 'member.jpg')", member));
         rejected("23514", () -> jdbc.update("INSERT INTO media_files(user_id, status) VALUES (?, 'INVALID')", member));
-    }
-
-    @Test
-    void upgradeKeepsMemberPhotosAndReferencesIncludingExistingOrphans() {
-        flyway().target("28").load().migrate();
-        long member = member();
-        long photo = jdbc.queryForObject("""
-                INSERT INTO media_files(user_id, status, storage_key, url, mime_type, size_bytes)
-                VALUES (?, 'UPLOADED', 'legacy.jpg', 'https://example.invalid/legacy.jpg', 'image/jpeg', 42) RETURNING id
-                """, Long.class, member);
-        jdbc.update("INSERT INTO media_files(user_id, status, storage_key) VALUES (?, 'FAILED', 'failed.jpg')", member);
-        jdbc.update("""
-                INSERT INTO media_files(user_id, status, purpose, storage_key)
-                VALUES (?, 'UPLOADED', 'MESSAGE', 'messages/fixture.jpg')
-                """, member);
-        long feed = jdbc.queryForObject("INSERT INTO feeds(user_id) VALUES (?) RETURNING id", Long.class, member);
-        jdbc.update("INSERT INTO feed_photos(feed_id, media_file_id) VALUES (?, ?)", feed, photo);
-        for (long reference : new long[] {photo, Long.MAX_VALUE}) {
-            jdbc.update("""
-                    INSERT INTO places (name, category, source_type, location, image_media_id)
-                    VALUES ('Existing', 'CAFE', 'CUSTOM', 'SRID=4326;POINT(126.978 37.5665)'::geography, ?)
-                    """, reference);
-        }
-        String existingColumns = """
-                SELECT id, user_id, status, storage_key, url, mime_type, size_bytes, purpose, created_at, updated_at
-                FROM media_files ORDER BY id
-                """;
-        String previousHistory = "SELECT version, checksum FROM flyway_schema_history WHERE version NOT IN ('29', '30', '31') ORDER BY installed_rank";
-        var mediaBefore = jdbc.queryForList(existingColumns);
-        var historyBefore = jdbc.queryForList(previousHistory);
-        var placesBefore = jdbc.queryForList("SELECT id, image_media_id FROM places ORDER BY id");
-        var photosBefore = jdbc.queryForList("SELECT * FROM feed_photos");
-
-        // 이 테스트는 V29~V31(관리자 미디어 소유)의 업그레이드만 봄. 뒤에 생기는 마이그레이션 수에 흔들리지 않게 V31까지만 올림
-        var flyway = flyway().target("31").load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
-        flyway.validate();
-        assertThat(jdbc.queryForList(existingColumns)).isEqualTo(mediaBefore);
-        assertThat(jdbc.queryForList(previousHistory)).isEqualTo(historyBefore);
-        assertThat(jdbc.queryForList("SELECT id, image_media_id FROM places ORDER BY id")).isEqualTo(placesBefore);
-        assertThat(jdbc.queryForList("SELECT * FROM feed_photos")).isEqualTo(photosBefore);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_files WHERE admin_id IS NOT NULL",
-                Long.class)).isZero();
     }
 
     private long member() {

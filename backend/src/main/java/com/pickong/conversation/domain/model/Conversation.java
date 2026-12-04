@@ -161,6 +161,20 @@ public class Conversation {
                 : activeMemberIds();
     }
 
+    /**
+     * 새 메시지 푸시를 받을 회원: 새 메시지를 받을 회원 중 보낸 사람과 이 대화방 알림을 끈(muted) 회원을 뺌 (#383).
+     * 차단으로 숨긴 회원은 서비스가 뺍니다.
+     */
+    public List<Long> pushRecipientsOfNewMessage(long senderId) {
+        Set<Long> muted = new LinkedHashSet<>();
+        for (ConversationMember m : members) {
+            if (m.isMuted()) {
+                muted.add(m.getUserId());
+            }
+        }
+        return recipientsOfNewMessage().stream().filter(id -> id != senderId && !muted.contains(id)).toList();
+    }
+
     /** 지금 참여 중인 회원 (읽음 알림을 받을 회원) */
     public List<Long> activeMemberIds() {
         return members.stream().filter(ConversationMember::isActive).map(ConversationMember::getUserId).toList();

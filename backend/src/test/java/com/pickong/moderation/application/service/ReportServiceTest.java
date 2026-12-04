@@ -11,6 +11,7 @@ import com.pickong.feed.application.port.in.FeedAccessQueryUseCase;
 import com.pickong.feed.application.port.in.FeedEvidenceQueryUseCase;
 import com.pickong.moderation.application.dto.ReportCommand;
 import com.pickong.moderation.application.dto.ReportDismissal;
+import com.pickong.moderation.application.dto.ReportEvidencePhoto;
 import com.pickong.moderation.application.dto.ReportReceipt;
 import com.pickong.moderation.application.dto.ReportTargetLookup;
 import com.pickong.moderation.application.port.out.ReportPersistencePort;
@@ -50,20 +51,39 @@ class ReportServiceTest {
     void reportableFeed() {
         targets.found = new ReportTargetLookup(ReportTargetType.FEED, 41L, 9L, ORIGINAL, 41L);
         // feed가 주는 지금 모습: 본문만 있는 글 (전체 글 = 본문 원문 그대로)
-        feedEvidence.found = new FeedEvidence(9L, ORIGINAL, List.of());
+        feedEvidence.found = new FeedEvidence(ORIGINAL, List.of());
     }
 
     @Test
     @DisplayName("게시물 스냅샷은 feed가 준 전체 글: 본문 없이 한마디, 텍스트만 쓴 글도 비지 않는다 (#362)")
     void feedSnapshotIncludesItems() {
-        feedEvidence.found = new FeedEvidence(9L, null, List.of(
+        feedEvidence.found = new FeedEvidence(null, List.of(
                 new FeedEvidence.Item(FeedEvidence.Kind.PHOTO, 1, "욕설 한마디", 101L),
                 new FeedEvidence.Item(FeedEvidence.Kind.NOTE, 2, "텍스트 항목", null)));
 
         service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "ABUSE", null));
 
         assertThat(writer.last.text()).isEqualTo("[사진 1] 욕설 한마디\n[텍스트 2] 텍스트 항목");
+        assertThat(writer.last.textFormat()).isEqualTo("FEED_ITEMS");
+        assertThat(writer.last.reportedUserId()).isEqualTo(9L);
         assertThat(feedEvidence.askedFeedId).isEqualTo(41L);
+    }
+
+    @Test
+    @DisplayName("게시물 신고는 그 순간 붙어 있던 사진을 스냅샷 글의 [사진 n] 번호와 함께 증거로 기록하고, 댓글 신고는 기록하지 않는다 (#362)")
+    void recordsEvidencePhotos() {
+        feedEvidence.found = new FeedEvidence("본문", List.of(
+                new FeedEvidence.Item(FeedEvidence.Kind.PHOTO, 1, null, 102L),
+                new FeedEvidence.Item(FeedEvidence.Kind.NOTE, 2, "텍스트", null),
+                new FeedEvidence.Item(FeedEvidence.Kind.PHOTO, 3, "한마디", 101L)));
+
+        ReportReceipt feed = service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "ABUSE", null));
+        targets.found = new ReportTargetLookup(ReportTargetType.COMMENT, 8L, 4L, "댓글", 41L);
+        ReportReceipt comment = service.report(new ReportCommand(2L, ReportTargetType.COMMENT, 8L, "ABUSE", null));
+
+        assertThat(reports.evidence.get(feed.id())).containsExactly(
+                new ReportEvidencePhoto(102L, 1), new ReportEvidencePhoto(101L, 3));
+        assertThat(reports.evidence).doesNotContainKey(comment.id());
     }
 
     @Test
@@ -86,6 +106,7 @@ class ReportServiceTest {
         service.report(new ReportCommand(2L, ReportTargetType.COMMENT, 8L, "ABUSE", null));
 
         assertThat(writer.last.text()).isEqualTo("댓글 원문");
+        assertThat(writer.last.textFormat()).isNull();
         assertThat(feedEvidence.askedFeedId).isNull();
     }
 
@@ -131,7 +152,7 @@ class ReportServiceTest {
         ReportReceipt first = service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "ETC", "처음"));
         reports.resolveFirst();
         targets.found = new ReportTargetLookup(ReportTargetType.FEED, 41L, 9L, "수정된 본문", 41L);
-        feedEvidence.found = new FeedEvidence(9L, "수정된 본문", List.of());
+        feedEvidence.found = new FeedEvidence("수정된 본문", List.of());
 
         ReportReceipt again = service.report(new ReportCommand(2L, ReportTargetType.FEED, 41L, "ETC", "다시"));
 
@@ -289,6 +310,11 @@ class ReportServiceTest {
             askedFeedId = feedId;
             return Optional.ofNullable(found);
         }
+
+        @Override
+        public java.util.Map<Long, FeedEvidence> evidenceOf(java.util.Collection<Long> feedIds) {
+            throw new UnsupportedOperationException("신고 접수는 게시물 하나만 물어봄");
+        }
     }
 
     private static final class FakeWriter implements ReportSnapshotWriter {
@@ -303,6 +329,13 @@ class ReportServiceTest {
 
     private static final class FakeReports implements ReportPersistencePort {
         private final List<Report> saved = new ArrayList<>();
+        /** 신고 id → 기록한 증거 사진 (#362) */
+        private final java.util.Map<Long, List<ReportEvidencePhoto>> evidence = new java.util.HashMap<>();
+
+        @Override
+        public void saveEvidenceMedia(long reportId, List<ReportEvidencePhoto> photos) {
+            evidence.put(reportId, List.copyOf(photos));
+        }
 
         @Override
         public Optional<Report> findByIdForUpdate(long id) { return findById(id); }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { geolocationErrorMessage, getCurrentPosition, inBounds } from "./geo";
+import { boundsOf, geolocationErrorMessage, getCurrentPosition, inBounds } from "./geo";
 
 describe("inBounds", () => {
   const seongsu = { north: 37.55, south: 37.54, east: 127.06, west: 127.04 };
@@ -14,6 +14,21 @@ describe("inBounds", () => {
 
   it("범위 밖(다른 동네)은 false", () => {
     expect(inBounds({ lat: 37.5826, lng: 126.9836 }, seongsu)).toBe(false);
+  });
+});
+
+describe("boundsOf", () => {
+  it("모든 좌표를 담는 가장 작은 범위", () => {
+    expect(boundsOf([{ lat: 37.54, lng: 127.05 }, { lat: 37.58, lng: 126.98 }, { lat: 37.5, lng: 127.0 }])).toEqual({
+      north: 37.58,
+      south: 37.5,
+      east: 127.05,
+      west: 126.98,
+    });
+  });
+
+  it("좌표가 없으면 null", () => {
+    expect(boundsOf([])).toBeNull();
   });
 });
 

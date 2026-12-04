@@ -36,14 +36,14 @@ public class JpaCommentAdapter implements CommentRepository {
     }
 
     @Override
-    public List<Comment> findByFeedId(Long feedId, Long cursor, int limit, Long viewerId, boolean admin, CommentSort sort,
+    public List<Comment> findByFeedId(Long feedId, Long cursor, int limit, CommentSort sort,
             Collection<Long> excludedAuthorIds) {
         // Object[0] = CommentJpaEntity, Object[1] = 대댓글 수(Long)
         PageRequest page = PageRequest.of(0, limit);
         Collection<Long> excluded = ExcludedIds.orNone(excludedAuthorIds);
         List<Object[]> rows = sort == CommentSort.NEWEST
-                ? commentJpaRepository.findTopLevelByFeedId(feedId, cursor, viewerId, admin, excluded, page)
-                : commentJpaRepository.findTopLevelByFeedIdOldest(feedId, cursor, viewerId, admin, excluded, page);
+                ? commentJpaRepository.findTopLevelByFeedId(feedId, cursor, excluded, page)
+                : commentJpaRepository.findTopLevelByFeedIdOldest(feedId, cursor, excluded, page);
         return rows
                 .stream()
                 .map(row -> {
@@ -55,9 +55,8 @@ public class JpaCommentAdapter implements CommentRepository {
     }
 
     @Override
-    public List<Comment> findRepliesByParentId(Long parentId, Long cursor, int limit, Long viewerId, boolean admin,
-            Collection<Long> excludedAuthorIds) {
-        return commentJpaRepository.findRepliesByParentId(parentId, cursor, viewerId, admin,
+    public List<Comment> findRepliesByParentId(Long parentId, Long cursor, int limit, Collection<Long> excludedAuthorIds) {
+        return commentJpaRepository.findRepliesByParentId(parentId, cursor,
                         ExcludedIds.orNone(excludedAuthorIds), PageRequest.of(0, limit))
                 .stream().map(CommentJpaEntity::toDomain).toList();
     }
@@ -70,10 +69,10 @@ public class JpaCommentAdapter implements CommentRepository {
     }
 
     @Override
-    public Comment findByIdWithReplyCount(Long commentId, Long viewerId, boolean admin, Collection<Long> excludedAuthorIds) {
+    public Comment findByIdWithReplyCount(Long commentId, Collection<Long> excludedAuthorIds) {
         CommentJpaEntity entity = commentJpaRepository.findById(commentId)
                 .orElseThrow(() -> new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND));
-        long replyCount = commentJpaRepository.countVisibleReplies(commentId, viewerId, admin,
+        long replyCount = commentJpaRepository.countVisibleReplies(commentId,
                 ExcludedIds.orNone(excludedAuthorIds));
         return entity.toDomainWithReplyCount(replyCount);
     }

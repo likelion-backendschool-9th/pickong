@@ -14,6 +14,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import com.pickong.moderation.application.dto.ReportEvidencePhoto;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -68,6 +69,27 @@ public class ReportPersistenceAdapter implements ReportPersistencePort {
             return toDomain(repository.saveAndFlush(ReportJpaEntity.forInsert(report)));
         } catch (DataIntegrityViolationException exception) {
             throw translate(exception);
+        }
+    }
+
+    @Override
+    public void saveEvidenceMedia(long reportId, List<ReportEvidencePhoto> photos) {
+        if (photos.isEmpty()) {
+            return;
+        }
+        // sort_order는 스냅샷 글의 [사진 n] 번호 (사진과 텍스트를 합친 항목 순서, 1부터)
+        try {
+            jdbc.batchUpdate("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, ?)",
+                    photos.stream()
+                            .map(photo -> new Object[] {reportId, photo.mediaFileId(), photo.order()})
+                            .toList());
+        } catch (DataIntegrityViolationException exception) {
+            // 사진 id를 읽은 뒤 작성자가 사진을 빼고 정리 스케줄러가 지웠으면 FK 위반(23503). 신고 전체를 되돌리고 404
+            Throwable cause = exception.getMostSpecificCause();
+            if (cause instanceof SQLException sql && "23503".equals(sql.getSQLState())) {
+                throw new BusinessException(ModerationErrorCode.REPORT_TARGET_NOT_FOUND);
+            }
+            throw exception;
         }
     }
 

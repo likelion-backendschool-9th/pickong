@@ -28,6 +28,7 @@ import com.pickong.conversation.application.port.out.MessagePersistencePort;
 import com.pickong.conversation.application.port.out.MessagePersistencePort.StoredMessage;
 import com.pickong.conversation.application.port.out.MessagePushPort;
 import com.pickong.conversation.domain.ConversationErrorCode;
+import com.pickong.conversation.domain.event.MessageSentEvent;
 import com.pickong.conversation.domain.model.Conversation;
 import com.pickong.conversation.domain.model.ConversationMember;
 import com.pickong.conversation.domain.model.Message;
@@ -48,6 +49,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 
 class MessageServiceTest {
 
@@ -64,10 +66,11 @@ class MessageServiceTest {
     private final MediaAttachmentUseCase media = mock(MediaAttachmentUseCase.class);
     private final FeedAccessQueryUseCase feeds = mock(FeedAccessQueryUseCase.class);
     private final RelationQueryUseCase relations = mock(RelationQueryUseCase.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     // 게시물 77의 공개 id (#200)
     private static final UUID POST_77 = UUID.fromString("00000000-0000-0000-0000-000000000077");
     private final MessageService service = new MessageService(conversations, messages, queries, push, media, feeds,
-            relations, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+            relations, events, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
 
     @Test
     @DisplayName("보내기: 잠금 → 저장 → 대화방 시각 · 내 읽음 위치 → 참여자 전원에게 전달")
@@ -96,7 +99,7 @@ class MessageServiceTest {
         when(clock.instant()).thenReturn(NOW.toInstant());
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
         MessageService withClock = new MessageService(conversations, messages, queries, push, media, feeds, relations,
-                clock);
+                events, clock);
         direct(member(10, ME, null), member(11, PARTNER, null));
         when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
         when(messages.save(any())).thenReturn(900L);
@@ -222,6 +225,52 @@ class MessageServiceTest {
         verify(messages).hideFrom(900, Set.of(PARTNER));
         verify(push).pushMessage(List.of(ME, 3L), sent);
         verify(relations, never()).hasBlocked(anyLong(), anyLong());
+    }
+
+    @Test
+    @DisplayName("푸시(#383): 1:1이면 그룹 이름 없이 보낸 사람 아이디 · 본문과 함께 상대에게만 MessageSentEvent")
+    void publishesSentEventForDirect() {
+        direct(member(10, ME, null), member(11, PARTNER, null));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(messages.save(any())).thenReturn(900L);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent(900)));
+
+        service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "안녕"));
+
+        verify(events).publishEvent(new MessageSentEvent(CONVERSATION, null, "me", "안녕", null, List.of(PARTNER)));
+    }
+
+    @Test
+    @DisplayName("푸시(#383): 그룹은 그룹 이름을 싣고, 대화방 알림을 끈 회원 · 차단으로 숨긴 회원은 뺀다")
+    void sentEventSkipsMutedAndHidden() {
+        ConversationMember muted = ConversationMember.builder().id(13L).userId(4L).joinedAt(NOW.minusDays(3)).muted(true)
+                .build();
+        Conversation group = Conversation.builder().id(CONVERSATION).type(ConversationType.GROUP).title("그룹")
+                .members(List.of(member(10, ME, null), member(11, PARTNER, null), member(12, 3, null), muted)).build();
+        when(conversations.findByIdForUpdate(CONVERSATION)).thenReturn(Optional.of(group));
+        when(relations.blockedUserIds(ME)).thenReturn(List.of(PARTNER));
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(messages.save(any())).thenReturn(900L);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent(900)));
+
+        service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "안녕"));
+
+        verify(events).publishEvent(new MessageSentEvent(CONVERSATION, "그룹", "me", "안녕", null, List.of(3L)));
+    }
+
+    @Test
+    @DisplayName("푸시(#383): 받을 사람이 없으면(상대가 알림을 끔) 이벤트를 발행하지 않고, 다시 보내기도 발행하지 않는다")
+    void noSentEventWithoutRecipients() {
+        ConversationMember muted = ConversationMember.builder().id(11L).userId(PARTNER).joinedAt(NOW.minusDays(3))
+                .muted(true).build();
+        direct(member(10, ME, null), muted);
+        when(messages.findBySenderAndClientMessageId(ME, CLIENT_ID)).thenReturn(Optional.empty());
+        when(messages.save(any())).thenReturn(900L);
+        when(queries.findSentMessage(900)).thenReturn(Optional.of(sent(900)));
+
+        service.send(new SendMessageCommand(ME, CONVERSATION, CLIENT_ID, "안녕"));
+
+        verifyNoInteractions(events);
     }
 
     @Test

@@ -61,5 +61,7 @@ export function usePlanEditor(plan: Plan) {
     setFixedTime: (id: string, time: string | null) => commit(setFixedTime(items, id, time)),
     /** 여러 곳을 한 번에 맨 뒤에 넣고 한 번만 저장합니다. */
     add: (added: PlanItem[]) => commit(added.reduce(appendItem, items)),
+    /** 동선 추천 순서로 바꿉니다(이미 같은 항목을 다시 늘어놓은 목록). */
+    reorder: (ordered: PlanItem[]) => commit(ordered),
   };
 }

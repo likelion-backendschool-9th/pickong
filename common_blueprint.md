@@ -100,7 +100,7 @@ pickong/
 - **WebSocket은 Next rewrites를 거치지 않습니다.** Next는 WebSocket 업그레이드 요청을 전달하지 않기 때문입니다. 로컬은 백엔드(`ws://localhost:8080/api/v1/ws`)로 바로 연결하고(쿠키는 포트를 구분하지 않아 같은 쿠키가 실립니다), 운영은 프론트 도메인의 `/api/v1/ws`를 리버스 프록시가 백엔드로 전달합니다. 백엔드는 프론트 주소에서 온 핸드셰이크(Origin)만 받습니다. 경로가 `/ws`가 아닌 이유는 백엔드의 서블릿 경로가 `/api/v1`이기 때문이고(STOMP 엔드포인트도 그 아래에 열림), 덕분에 REST와 같은 보안 설정 · 프록시 규칙(`/api/v1/**`)을 함께 씁니다.
 - **URL에는 DB 테이블 이름이 아니라 화면 용어를 씁니다.** 예: 게시물 테이블은 `posts`지만 경로는 `/feeds`입니다 (6장 용어표).
 
-> **현재 부분 연동:** 프론트와 mock도 `/api/v1/**`를 사용합니다. `BACKEND_URL` 설정 시 `frontend/next.config.ts`의 `BACKEND_PATHS`에 있는 회원 인증·약관·관리자 사용자/게시물/신고 API만 백엔드로 전달하고 나머지는 mock을 사용합니다. 관리자 API의 현재 계약은 5.8에 기록합니다. 회원용 게시물 API의 Long ID와 공개 UUID 통합 등 나머지 연동 범위는 별도 협의하며, 아직 전환하지 않은 화면을 실제 백엔드 연동 완료로 취급하지 않습니다.
+> **현재 부분 연동:** 프론트와 mock도 `/api/v1/**`를 사용합니다. `BACKEND_URL` 설정 시 `frontend/next.config.ts`의 `BACKEND_PATHS`에 있는 경로를 백엔드로 전달합니다. 저장 장소 목록, 회원 제보 접수와 관리자 제보 심사는 모두 같은 백엔드로 갑니다. 기타 경로와 회원 지도 조회는 [Frontend Blueprint의 실행 모드](frontend_blueprint.md)의 라우팅 규칙을 따릅니다. 관리자 API의 현재 계약은 5.8에 기록합니다. 회원용 게시물 API의 Long ID와 공개 UUID 통합 등 나머지 연동 범위는 별도 협의하며, 아직 전환하지 않은 화면을 실제 백엔드 연동 완료로 취급하지 않습니다.
 
 ### 5.2 오류 응답
 
@@ -143,7 +143,7 @@ pickong/
 | --- | --- |
 | 게시물 · 장소 · 컬렉션 · 일정 | `public_id` (UUID). `{feedId}`, `{placeId}`, `{collectionId}`, `{planId}`는 모두 이 값 |
 | 사용자 | `username` (`/users/{username}`) |
-| 그 외 (댓글, 저장 장소, 일정 장소, 구매, 알림, 대화방, 추출 작업, 미디어, 정산, 신고, 제재, 약관) | DB `id`. 백엔드가 소유자·권한을 항상 확인 |
+| 그 외 (댓글, 저장 장소, 일정 장소, 구매, 알림, 기기, 대화방, 추출 작업, 미디어, 정산, 신고, 제재, 약관) | DB `id`. 백엔드가 소유자·권한을 항상 확인 |
 
 - JSON에서 모든 ID는 **문자열**로 보냅니다 (프론트 `Id = string`, 큰 숫자 정밀도 문제 방지).
 - 공유 링크에 들어가는 리소스만 `public_id`를 씁니다. 순번 `id`가 밖에 노출되면 전체 개수나 다른 리소스 주소를 추측할 수 있기 때문입니다.
@@ -187,7 +187,7 @@ pickong/
 | 특정 제재 해제 | `DELETE /admin/users/{userId}/sanctions/{sanctionId}` | 본문 생략 가능. 선택 본문 `{reason}` | 204, 본문 없음 |
 | 게시물 목록 | `GET /admin/feeds` | `q?` | 200 `AdminContent[]` |
 | 게시물 숨김·복구 | `PATCH /admin/feeds/{feedId}` | `{hidden, reason?}`. 숨김은 사유 필수 | 200 변경된 `AdminContent` |
-| 신고 목록 | `GET /admin/reports` | `status=PENDING\|RESOLVED` | 200 기존 신고 배열 |
+| 신고 목록 | `GET /admin/reports` | `status=PENDING\|RESOLVED` | 200 기존 신고 배열. `target.images`(#362): 신고 증거 사진 `{url, order}` 배열(`url`은 서명 주소로 받은 시점부터 최소 30분 유효, `order`는 스냅샷 글의 `[사진 n]` 번호, 번호 순, 없으면 `[]`). `target.imageUrl`은 저장된 대표 이미지가 없으면 증거 사진 첫 장의 `url` |
 | 신고 처리 | `POST /admin/reports/{reportId}/resolve` | 기존 `{action, memo, sanctionType?}` | 200 처리된 기존 신고 표현 |
 
 - `AdminUser`는 `{id, username, nickname, profileImageUrl, isCreator, reportCount, postCount, status, sanction, sanctions}`입니다. `isCreator`는 기반 조회 구현 전까지 null(확인 불가)이며 신고 수·게시물 수는 실제 조회값입니다. 탈퇴 상태를 숨기거나 ACTIVE로 바꾸지 않습니다.
@@ -273,7 +273,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
 | 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`FEED` · `MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
-| 삭제 (게시물 사진만, #172) | `DELETE /media/{mediaId}` | 204. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진이 아님 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있음 409 `MEDIA_IN_USE` |
+| 삭제 (게시물 사진만, #172) | `DELETE /media/{mediaId}` | 204. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 게시물 사진이 아님 400 `MEDIA_PURPOSE_MISMATCH`, 게시물에 붙어 있음 409 `MEDIA_IN_USE`. 처리 대기 신고의 증거 사진은 신고 여부가 드러나지 않게 204로 답하고 지우지 않으며, 이후 그 사진의 삭제 · 연결 요청은 404 `MEDIA_NOT_FOUND`(#362, 신고 처리 뒤 정리 스케줄러가 지움) |
 
 - 사진 한 장은 메시지 하나에만 보낼 수 있습니다. 다시 보내려면 새로 올립니다.
 
@@ -380,12 +380,27 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | --- | --- | --- |
 | `POST /places` | `{ name, lat, lng, category, description }` | 201 `PlaceDto` + `savedPlaceId` |
 
+- 인증 회원을 소유자로 지정하며, 장소 생성과 내 지도 저장은 한 트랜잭션으로 처리합니다.
 - 내 장소는 **항상 비공개**(`visibility: "PRIVATE"`, `isCustom: true`)로 만들어지고, 만들기 · 수정 모두 공개 범위를 고르지 않습니다(보내도 무시).
 - **게시물에 올리면 그 게시물의 공개 범위를 따릅니다.** 공개 게시물이면 모두, 팔로워 공개면 팔로워, 나만 보기면 작성자만 게시물 · 장소 상세에서 그 장소를 보고 내 지도에 저장할 수 있습니다. 게시물이 지워지거나 숨겨지거나 차단 사이면 다시 안 보이고, 저장해 둔 회원의 목록에서도 빠집니다.
-- 공개 지도(회원 지도 · 검색)에 올리는 길은 제보뿐입니다. `places.visibility`의 `PUBLIC`은 SYSTEM 장소에만 쓰이며, 컬럼은 조회 조건이 쓰고 있어 남겨 둡니다(backend_blueprint 8.3 #6).
+- 회원이 만든 내 장소를 바탕으로 공개 지도에 올리는 경로는 제보입니다. 승인 시 별도 SYSTEM · PUBLIC 장소를 만들고 원본은 그대로 둡니다(backend_blueprint 8.3 #6).
 - 사진은 `imageUrl`로 받지 않고, 만든 뒤 저장 장소 사진(`POST /saved-places/{savedPlaceId}/photos`)으로 올립니다.
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
+
+#### 회원 장소 제보 (#311)
+
+| 요청 | 본문 | 응답 |
+| --- | --- | --- |
+| `POST /place-submissions` | `{ sourcePlaceId, name, category, description? }` | 201 `PlaceSubmissionResponse`, 상태 `PENDING` |
+| `GET /saved-places` | 없음 | 기존 저장 목록 항목에 `canSubmitPlace: boolean` 추가 |
+| `GET /admin/place-submissions` · `GET /admin/place-submissions/{id}` | 없음 | 200 제보 배열(페이지 없음) · 제보 상세 |
+| `POST /admin/place-submissions/{id}/approve` · `POST /admin/place-submissions/{id}/reject` | 승인 없음 · 반려 `{ reason }` | 200 갱신한 제보 |
+
+- `sourcePlaceId`는 본인 소유의 활성 CUSTOM · PRIVATE 원본 장소 공개 UUID입니다. `name`은 필수(최대 40 Unicode 코드 포인트), `category`는 등록된 카테고리 코드, `description`은 선택(최대 200 코드 포인트)입니다. 서버는 인증된 회원과 원본 주소 · 좌표를 사용합니다. 개인 메모 · 사진은 포함하지 않으며 신규 제보의 `imageUrl`은 `null`입니다.
+- `PlaceSubmissionResponse`는 `id`(제보 id 문자열), `name`, `category`, `address`, `lat`, `lng`, `description`, `imageUrl`, `submitter`(`{ id, username, nickname }` 또는 `null`), `submittedAt`, `status`, `reviewedAt`, `rejectReason`, `placeId`를 반환합니다. 접수 시 `reviewedAt` · `rejectReason` · `placeId`는 `null`입니다. 승인 결과의 `placeId`는 새 SYSTEM · PUBLIC 장소의 공개 UUID입니다. 반려는 사유와 심사 시각을 남기고 같은 원본의 재제보를 허용합니다.
+- `canSubmitPlace`는 원본 소유권 · 활성 상태 · 장소 유형/공개 범위와 대기 · 승인 제보를 기준으로 일괄 계산합니다. 이 필드는 저장 목록 항목에 포함되고 상세 · 수정 응답에는 생략될 수 있습니다. 서버는 접수 시 자격을 다시 검사합니다.
+- 기존 인증 쿠키와 CSRF 계약(5.3)을 사용합니다. 제보자와 심사자는 요청 본문에서 받지 않습니다. 오류 형식은 `{ status, code, message }`입니다. 누락 · 잘못된 원본 UUID 및 원본 UUID 없는 기존 좌표 기반 요청은 400 `INVALID_INPUT`, 접근 불가 원본은 404 `PLACE_NOT_FOUND`, 중복 제보는 409 `PLACE_SUBMISSION_ALREADY_EXISTS`, 재심사는 409 `ALREADY_REVIEWED`입니다. 반려 사유는 필수이고 최대 200 Unicode 코드 포인트입니다. 이름 · 카테고리 · 설명 · 좌표 검증은 위 직접 추가와 같은 코드로 응답합니다.
 
 **저장 장소 사진 (#292)**
 
@@ -467,7 +482,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 ### 5.16 앱 안 알림 (#319)
 
-팔로우 · 좋아요 · 댓글을 받은 회원에게 알림 목록(`/notifications`)과 종 아이콘 점으로 알립니다. 푸시 발송은 보류(7장)이고, 알림 설정(`/me/notification-settings`)은 푸시에만 적용할 값이라 앱 안 알림 목록에는 적용하지 않습니다.
+팔로우 · 좋아요 · 댓글을 받은 회원에게 알림 목록(`/notifications`)과 종 아이콘 점으로 알립니다. 푸시는 5.21이고, 알림 설정(`/me/notification-settings`)은 푸시에만 적용할 값이라 앱 안 알림 목록에는 적용하지 않습니다.
 
 | 기능 | Method · 경로 | 성공 응답 |
 | --- | --- | --- |
@@ -488,6 +503,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 - `NotificationDto`: `{ id, type, actor: UserSummaryDto, postId, commentId, commentText, postHasPhoto, read, createdAt }`. `id` · `commentId`는 문자열, `postId`는 게시물 공개 id입니다. `actor.nickname`은 이름이고 없으면 아이디입니다.
 - **문구와 이동 경로는 프론트가 `type`으로 만듭니다.** 서버는 문구를 저장하지 않습니다. `commentText`는 댓글 본문의 첫 줄을 100자까지 자른 값이고, `postHasPhoto`가 true이면 게시물 대표 사진(`/feeds/{postId}/cover`)을 보여 줄 수 있습니다.
+- **숨긴 댓글(#233):** `CommentDto.hidden: true`. 작성자 본인과 관리자가 아니면 `author` · `content`가 `null`이고, 화면은 "숨김 처리된 댓글입니다" 자리만 보여 줍니다(메뉴 · 답글 달기 없음). 본인에게는 내용과 "숨김 처리됨"을 보여 주고 삭제만 할 수 있습니다. 수정 · 답글 · 좋아요는 400 `COMMENT_HIDDEN`, 댓글 수에는 포함합니다.
 - **댓글 알림은 그 댓글로 바로 갑니다.** 화면은 `/posts/{postId}?comment={commentId}`로 열고, 댓글 시트에서 `GET /feeds/{postId}/comments/{commentId}`(200 `{ comment: CommentDto, reply: CommentDto | null }`)로 받은 댓글을 맨 위에 강조합니다. 답글이면 `comment`가 원래 댓글(지웠으면 `deleted: true`), `reply`가 그 답글입니다. 댓글 목록과 같은 기준으로 볼 수 없으면 404 `COMMENT_NOT_FOUND`이고, 화면은 "알림의 댓글이 지워졌거나 볼 수 없어요"만 보여 줍니다.
 - **보이는 알림:** 한 사람이 정상(ACTIVE) 회원이고 나와 차단 사이가 아니며(누가 차단했든), 대상 댓글이 지워지거나 숨겨지지 않았고, 대상 게시물이 지워지거나 숨겨지지 않았으면서 내가 아직 볼 수 있는 것(게시물 상세와 같은 공개 범위 기준)만 목록에 나옵니다. **안 읽은 수도 같은 기준**이라 목록에 없는 알림이 점에 세어지지 않습니다. 조건이 풀리면(차단 해제 · 팔로우) 다시 보입니다.
 - 내가 나에게 한 일은 알리지 않습니다. 팔로우 · 좋아요는 같은 사람이 취소했다가 다시 해도 알림이 하나만 남고, 취소해도 알림은 지우지 않습니다. 댓글은 쓸 때마다 하나씩 생깁니다.
@@ -577,6 +593,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 계획 완료 · 다시 수정 | `PUT /plans/{planId} { status: "UPCOMING" \| "PLANNING" }` | 200 `PlanDto`. `title`도 같은 요청으로 바꿀 수 있음 |
 | 삭제 | `DELETE /plans/{planId}` | 204. 내 지도의 저장 · 방문 표시는 그대로 |
 | 방문 기록 | `POST /plans/{planId}/visits { items: [{ id, placeId, visited }] }` | 200 `PlanDto`, 상태 `DONE` |
+| 동선 추천 (#395) | `GET /plans/{planId}/route-suggestion` | 200 `{ itemIds, currentMinutes, suggestedMinutes, improved, estimated }`. DB는 바꾸지 않음 |
 
 - `PlanDto` = `{ id, title, date(YYYY-MM-DD), region(없으면 ""), memo(없으면 null), status, items: [{ id, place: PlaceDto, fixedTime(HH:mm | null), visited }] }`. 항목 `id`는 DB id 문자열입니다. 일정 공개 id(`{planId}`) 아래에서만 쓰고 서버가 일정 주인을 확인하므로 `public_id`를 따로 두지 않습니다(댓글 id와 같은 판단).
 - **방문 기록은 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다.** 기록한 뒤의 장소 목록을 순서대로 보내므로 실제로 다닌 순서로 옮길 수 있습니다. `id`가 있는 줄은 그 항목을 남기고 `visited`로 다녀왔는지를 바꾸며(`false`면 '안 간 곳'으로 남음, 자동으로 빼지 않음), 목록에 없는 기존 항목은 일정에서 빠집니다. `id`가 없는 줄은 일정에 없었지만 들른 곳이고 다녀온 곳으로 넣습니다.
@@ -584,7 +601,99 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - **내 지도 '방문 완료':** 방문 기록으로 처음 다녀온 곳이 된 장소가 내 지도에 저장돼 있으면 `VISITED`로 바꿉니다. 저장하지 않은 장소는 저장하지 않습니다(화면이 "저장할까요?"를 묻고 `POST /saved-places`로 먼저 저장). 기록에서 빼거나 체크를 풀어도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
 - 넣을 수 있는 장소는 삭제되지 않았고 공개이거나 내가 만든 장소입니다(게시물의 장소 태그와 같은 `PlaceLinkUseCase`). 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 응답에서 빠집니다. 이런 보이지 않는 항목은 고칠 때(장소 목록 저장 · 상태 바꾸기 · 방문 기록) 서버가 먼저 빼므로, 계획 완료의 빈 일정 확인 · 30곳 제한에 잡히지 않고 저장하면 함께 지워집니다.
 - 오류: 400 `PLAN_TITLE_REQUIRED` · `PLAN_TITLE_TOO_LONG`(40자) · `INVALID_PLAN_DATE` · `PLAN_REGION_TOO_LONG`(30자) · `PLAN_MEMO_TOO_LONG`(100자) · `PLAN_PLACE_REQUIRED` · `DUPLICATE_PLAN_PLACE` · `TOO_MANY_PLAN_ITEMS`(30곳) · `INVALID_FIXED_TIME` · `INVALID_PLAN_STATUS` · `EMPTY_PLAN`(장소 없이 계획 완료, 방문 기록에서 모두 뺌) · `PLAN_ITEM_NOT_FOUND`(이 일정의 항목이 아니거나 장소가 맞지 않는 id), 404 `PLAN_NOT_FOUND` · `PLACE_NOT_FOUND`, 409 `PLAN_DONE`.
-- 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 이동 시간 · 순서 최적화 · 날씨(2차 · 보류).
+- **동선 추천 (#395):** 지금 1번 장소에서 출발해 이동 시간 합이 가장 짧은 순서를 돌려줍니다. 1번 장소는 옮기지 않고, 고정 시간이 있는 장소끼리는 시간 순서를 지킵니다(같은 시간이면 지금 순서). **1번 장소의 고정 시간은 따지지 않습니다**(옮기지 않으므로). 돌아오는 길은 세지 않습니다.
+  - `itemIds`는 추천 순서의 항목 id(`PlanDto.items[].id`)입니다. 화면에서 보이지 않는 항목은 조회와 같이 빠집니다.
+  - `improved`는 추천 순서가 지금 순서보다 나을 때 `true`입니다: 이동이 짧아지거나, **지금 순서가 고정 시간 순서를 어겼을 때 바로잡는** 경우입니다. 뒤의 경우 `suggestedMinutes`가 `currentMinutes`보다 클 수 있습니다. `false`면 지금 순서 그대로이고 두 값이 같습니다.
+  - 이동 시간은 외부 길찾기 없이 **직선거리 어림값**이라 `estimated`는 늘 `true`입니다. 직선거리 × 1.3, 2km까지 걷기(분당 75m, 최소 3분), 그보다 멀면 12분 + 분당 333m. 화면의 "이동 약 N분"과 같은 식이라 `currentMinutes`는 화면 구간 값의 합과 같습니다.
+  - 받아들이면 화면이 그 순서로 `PUT /plans/{planId} { items }`를 보냅니다. 오류는 404 `PLAN_NOT_FOUND`뿐입니다.
+- 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 외부 길찾기 이동 시간 · 날씨(2차 · 보류).
+
+### 5.20 통합 검색과 장소 검색 (#364)
+
+검색엔진 없이 PostgreSQL(`pg_trgm` + 자모 분해)로 구현합니다. 검색 쿼리는 모듈마다 out-port 뒤에 두어, 나중에 검색엔진을 도입하면 어댑터만 바꿉니다. 설계 근거는 #364, 계약 결정은 #365에 있습니다.
+
+**통합 검색: `GET /api/v1/search?q=&type=`**
+
+| 항목 | 규칙 |
+| --- | --- |
+| 대상 | `type` = `user` · `post` · `collection`. **장소는 통합 검색에서 찾지 않습니다**(아래 지도 장소 검색) |
+| 쓰는 곳 | 홈 통합 검색(`/search`), DM 대화 상대 찾기(`type=user`) |
+| 접근 | 로그인 필수(비로그인 401) |
+| 검색어 | 앞뒤 공백을 지웁니다. 비면 빈 목록입니다. `type=user`는 맨 앞의 `@` 하나를 떼고 찾습니다(프론트도 떼고 보냄) |
+| 개수 | 대상마다 최대 50개, 페이지 없음 |
+| 응답 | `{ "type": "user", "items": [...] }`. `items`는 대상별 기존 응답 모양입니다: 사용자 = 프로필과 같은 `UserDto`(`isFollowing` 포함), 게시물 = 피드 목록과 같은 `PostDto`, 컬렉션 = 프로필 컬렉션 탭과 같은 `CollectionDto` |
+| 오류 | `type`이 없거나 세 값이 아니면(`place` 포함) 400 `INVALID_INPUT` |
+
+| 대상 | 찾는 곳 | 기능 | 정렬 | 보이는 조건 |
+| --- | --- | --- | --- | --- |
+| `user` | 아이디(`username`)만. 이름 · 닉네임은 찾지 않습니다(화면에 보이는 이름이 아이디, 6장 "회원의 아이디와 이름") | 자동완성(대소문자 무시) | 완전 일치 > 앞부분 일치 > 포함, 같으면 아이디 오름차순 | 프로필(`/users/{username}`)과 같은 기준: ACTIVE 회원만, 차단 사이(양방향) 제외 |
+| `post` | 본문 · 게시물에 올라간 장소 이름. 작성자 이름은 찾지 않습니다(사람은 `type=user`) | 키워드 포함 | 최신순(작성 시각, 공개 id 내림차순) | 피드 목록과 같은 기준(내 글 전부, 남의 PUBLIC, 팔로우한 사람의 FOLLOWERS, 삭제 · 숨김 · 차단 사이 제외) |
+| `collection` | 제목 | 오타 · 자동완성 | 완전 일치 > 앞부분 일치 > 포함 > 유사도, 같으면 최신순 | 프로필 컬렉션 탭과 같은 기준(관계에 따른 공개 범위, 차단 사이 · 삭제 · 관리자 숨김 제외, 소유자 ACTIVE) |
+
+- 오타 · 자동완성은 자모 분해 값(`normalize(…, NFKD)`)에 `pg_trgm`을 씁니다. 검색어도 같은 방식으로 정규화합니다. 유사도 기준값은 `pg_trgm` 기본값 0.3에서 시작해 속도 · 품질 측정(#370) 뒤 조정합니다.
+- 게시물 의미검색은 게시물 데이터가 쌓일 때까지 보류합니다(#373).
+
+**지도 장소 검색 (로직만 준비, #366)**
+
+통합 검색에서는 빠지지만, 지도 검색 · 복합건물 안 검색(#262) · 장소 직접 추가 · DM 장소 첨부 · 일정 장소 고르기가 같은 장소 검색 로직을 씁니다. 로직은 #366에서 준비하고, HTTP 연결(`GET /api/v1/places/search`)과 복합건물 범위 조건은 #262에서 붙입니다.
+
+| 항목 | 규칙 |
+| --- | --- |
+| 찾는 곳 | 장소 이름 |
+| 기능 | 오타 · 자동완성 · 초성(`ㅅㅌㅂㅅ`, 초성만 뽑은 값과 비교) |
+| 개수 | 최대 20곳. 50곳 넘게 보이면 목록이 어지럽습니다 |
+| 역(`STATION`) | 검색어에 "역"이 들어 있을 때만 넣습니다 |
+| 정렬 | 완전 일치 > 앞부분 일치 > 포함 > 유사도. 지도 중심 좌표를 받으면 같은 단계 안에서 가까운 순 |
+| 보이는 조건 | 삭제되지 않은 공개 장소 + 보는 회원이 만든 비공개 장소(장소 상세와 같은 기준) |
+
+- 링크 가져오기의 장소 매칭(`PlaceSearchUseCase.searchByName`, 5.18)과는 **별개 유스케이스**입니다. 규칙(개수 · 오타 · 초성 · 거리)이 다르고, 링크 가져오기는 진행 중인 작업이라 그 유스케이스를 바꾸지 않습니다.
+
+**mock:** 테스트용으로 위 규칙에 맞춥니다. `/search`는 `user` · `post` · `collection`만 최대 50개(`type=place` 없음), `/places/search`는 최대 20곳과 역 규칙. 사용자는 아이디만, 게시물은 본문 · 장소 이름만 찾습니다. 프론트 연결과 mock 정리는 #371 · #372입니다.
+
+### 5.21 푸시 알림 · 기기 등록 (#383)
+
+앱을 열어 두지 않아도 앱 안 알림(5.16)과 메시지를 푸시로 받습니다. 발송은 **FCM**(Firebase Cloud Messaging)입니다. 웹 · iOS · Android 앱이 같은 토큰 형식과 발송 경로를 쓰므로, 나중에 앱이 생겨도 앱이 토큰을 등록하기만 하면 됩니다. 웹은 Firebase JS SDK와 서비스 워커로 토큰을 받고, iOS 웹은 홈 화면에 추가한 PWA(iOS 16.4 이상)에서만 받을 수 있습니다. 모두 로그인이 필요하고 쓰기는 CSRF 헤더가 필요합니다.
+
+| 할 일 | 요청 | 응답 |
+| --- | --- | --- |
+| 내 기기 목록 | `GET /me/devices` | 200 `DeviceDto[]`, 마지막 사용 최근 순 |
+| 등록 · 갱신 | `POST /me/devices { token, platform, name }` | 200 `DeviceDto` |
+| 기기별 켬/끔 | `PATCH /me/devices/{deviceId} { pushEnabled }` | 200 `DeviceDto` |
+| 등록 해제 | `DELETE /me/devices/{deviceId}` | 204 |
+
+- `DeviceDto` = `{ id, name, platform, pushEnabled, lastActiveAt, createdAt }`. `id`는 DB id 문자열, `platform`은 `WEB` · `IOS` · `ANDROID`입니다. 토큰은 응답에 넣지 않습니다.
+- **등록은 토큰 기준으로 한 행입니다.** 같은 토큰이 내 기기로 있으면 이름 · 마지막 사용 시각만 바꾸고 기기별 푸시 값은 그대로 둡니다. 다른 회원의 기기로 있으면 그 행을 나에게 옮기고 기기별 푸시를 켭니다(같은 브라우저에서 다른 계정으로 로그인). 처음 등록하면 기기별 푸시가 켜집니다. 토큰은 바뀔 수 있어서 프론트는 앱을 열 때마다(권한이 있으면) 다시 등록합니다.
+- 한 회원은 10대까지 등록합니다. 넘으면 가장 오래 쓰지 않은 기기를 지웁니다.
+- `name`은 프론트가 만든 기기 이름(예: `Chrome · macOS`)입니다. 앞뒤 공백을 지우고 50자까지 자르며, 비어 있으면 플랫폼 이름(`웹 브라우저` · `iOS 앱` · `Android 앱`)을 씁니다.
+- **'이 기기' 표시는 프론트가 합니다.** 서버는 어느 기기가 요청했는지 모르므로, 프론트가 등록 응답의 `id`를 이 브라우저에 기억해 목록과 비교합니다.
+- **로그아웃:** 프론트가 로그아웃하기 전에 이 기기를 등록 해제합니다. 실패해도 로그아웃은 계속합니다.
+- 오류: 400 `INVALID_DEVICE_TOKEN`(빠짐 · 빈 값 · 1,024자 초과) · `INVALID_DEVICE_PLATFORM` · `INVALID_INPUT`(`pushEnabled`가 true · false가 아님), 404 `DEVICE_NOT_FOUND`(내 기기가 아님).
+
+**보내는 조건 (모두 맞아야 보냄)**
+
+1. 받는 사람이 정상(ACTIVE) 회원입니다. 탈퇴 유예 · 정지 중에는 보내지 않고, 익명화할 때 기기를 지웁니다.
+2. 알림 설정(`/me/notification-settings`)의 `pushEnabled`와 그 종류의 항목이 켜져 있습니다. 좋아요 = `FEED_LIKE` · `COMMENT_LIKE`, 댓글 = `COMMENT` · `COMMENT_REPLY`, 새 팔로워 = `FOLLOW`, 메시지 = 새 메시지입니다. 일정 알림(`planReminder`)은 아직 보내는 곳이 없습니다.
+3. 기기별 `pushEnabled`가 켜진 기기에만 보냅니다.
+4. 앱 안 알림은 **새로 저장된 알림만** 보냅니다. 같은 사람이 다시 좋아요 · 다시 팔로우해서 하나로 합쳐지면 보내지 않습니다. 또한 알림 목록에 보일 알림(5.16의 '보이는 알림')만 보냅니다.
+5. 메시지는 새 메시지가 전달되는 참여자(차단으로 숨긴 사람 제외)에게 보내고, 그 대화방의 알림을 끈(`muted`) 사람에게는 보내지 않습니다. 그룹 안내 메시지(만들기 · 초대 · 나가기 등)는 보내지 않습니다.
+
+**내용** — 문구는 서버가 만듭니다(앱 안 알림 목록의 문구와 같음). 메시지는 `notification { title, body }` + `data { type, link }`이고, 웹은 누르면 `link`를 엽니다.
+
+| `type` | 제목 | 본문 | `link` |
+| --- | --- | --- | --- |
+| `FOLLOW` | 찜콩 | `{아이디}님이 회원님을 팔로우했어요.` | `/users/{아이디}` |
+| `FEED_LIKE` | 찜콩 | `{아이디}님이 회원님의 게시물을 좋아해요.` | `/posts/{postId}` |
+| `COMMENT` | 찜콩 | `{아이디}님이 회원님의 게시물에 댓글을 남겼어요: {댓글 첫 줄}` | `/posts/{postId}?comment={commentId}` |
+| `COMMENT_REPLY` | 찜콩 | `{아이디}님이 회원님의 댓글에 답글을 남겼어요: {답글 첫 줄}` | 위와 같음 |
+| `COMMENT_LIKE` | 찜콩 | `{아이디}님이 회원님의 댓글을 좋아해요: {내 댓글 첫 줄}` | 위와 같음 |
+| `MESSAGE` (1:1) | `{보낸 사람 아이디}` | 본문 첫 줄. 첨부만 있으면 `사진을 보냈어요.` · `장소를 공유했어요.` · `게시물을 공유했어요.` | `/messages/{conversationId}` |
+| `MESSAGE` (그룹) | `{그룹 이름}` | `{보낸 사람 아이디}: {1:1과 같은 본문}` | 위와 같음 |
+
+- 댓글 · 메시지 본문은 첫 줄을 100자까지 자릅니다. 웹에서는 같은 대화방의 메시지 알림이 하나로 겹칩니다(최신 것만 보임).
+- 앱이 앞에 떠 있으면 프론트는 푸시를 띄우지 않습니다. 종 아이콘(5.16)과 대화 목록(5.9)이 실시간으로 바뀌기 때문입니다.
+- **발송은 커밋 뒤 비동기**로 합니다. 실패해도 원래 작업과 앱 안 알림은 그대로이고, 다시 보내지 않습니다. FCM이 무효 토큰이라고 답하면(`UNREGISTERED` 등) 그 기기를 지웁니다.
+- 서버에 Firebase 키가 없으면(로컬 · 테스트) 보내지 않고 로그만 남깁니다. 기기 등록 API는 그대로 동작합니다.
+- 만들지 않은 것: 일정 알림(스케줄러가 먼저 필요), 마케팅 푸시, 방해 금지 시간, 다른 기기 로그아웃(로그인 세션 관리는 별도 기능).
 
 ### 5.20 통합 검색과 장소 검색 (#364)
 
@@ -664,13 +773,14 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 | 기능 | API | 관련 테이블 |
 | --- | --- | --- |
 | 태그 (검색·인기·태그별 게시물/장소·내 태그 통계) | `/api/v1/tags/**`, `GET /api/v1/me/tag-stats` | `tags`, `feed_tags`, `place_tags`, `user_tag_stats` |
-| 디바이스 등록·삭제 (푸시 토큰) | `POST /api/v1/me/devices`, `DELETE /api/v1/me/devices/{deviceId}` | `user_devices` |
 | AI 일정 추천 | `POST /api/v1/plans/recommendations` | — |
 | 일정 자동 점검 | — | 부록 A.7 |
 
 보류를 풀 때는 명세서의 상태를 먼저 바꾸고, 백엔드 모듈 위치는 [backend_blueprint.md](backend_blueprint.md) 부록 A를 따릅니다.
 
-> **예외:** 개인 태그(`/tags`, 장소별 태그 편집)와 디바이스 관리(`/settings/devices`)는 프론트 화면과 mock만 먼저 만들어 두었습니다. 명세서 상태는 바뀌지 않았으므로 백엔드는 계속 보류이고, API 경로도 mock 기준(`/api/me/tags`, `/api/me/devices`)입니다.
+> **예외:** 개인 태그(`/tags`, 장소별 태그 편집)는 프론트 화면과 mock만 먼저 만들어 두었습니다. 명세서 상태는 바뀌지 않았으므로 백엔드는 계속 보류이고, API 경로도 mock 기준(`/api/me/tags`)입니다.
+>
+> 디바이스 등록·삭제(푸시 토큰, `user_devices`)는 #383에서 보류를 풀었습니다(5.21).
 
 ---
 
@@ -717,9 +827,9 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 선택 약관(마케팅): 예전에 동의했던 회원에게만 다시 묻고, 거절해도 서비스는 그대로. 거절하면 예전 동의를 철회해 다시 묻지 않음
   - 로그인 직후 동의 받을 약관이 있으면 `/feed` 대신 `/terms/consent`로 이동
   - API: `GET /me/agreements/pending` → `[{ type, title, required, version }]`(지금 시행 중인 버전, 없으면 빈 배열) · `POST /me/agreements` `{ agreedTerms: ["SERVICE", "PRIVACY"] }` → 바뀐 동의 목록(`GET /me/agreements`와 같은 모양). 동의 받을 필수 약관이 빠지면 400 `REQUIRED_TERMS_NOT_AGREED`, 모르는 종류 400 `UNKNOWN_TERMS`
-- 푸시 알림 설정(`/settings/notifications`): 푸시 전체 켜기, 좋아요 · 댓글 · 새 팔로워 · 메시지 · 일정 알림. 푸시 발송(디바이스 등록)은 보류라 지금은 값만 저장하고, 나중에 알림 · 푸시 기능이 읽음
+- 푸시 알림 설정(`/settings/notifications`): 푸시 전체 켜기, 좋아요 · 댓글 · 새 팔로워 · 메시지 · 일정 알림. 푸시를 보낼 때 이 값을 확인함(5.21)
   - API: `GET /me/notification-settings` → `{ pushEnabled, items: { like, comment, follow, message, planReminder } }`(저장한 적이 없으면 기본값: 모두 켬) · `PUT /me/notification-settings` 같은 모양 전체 → 저장한 값. 항목이 빠지거나 true · false가 아니면 400 `INVALID_INPUT`
-  - 방해 금지 시간은 넣지 않음. 껍데기 화면에만 있던 항목이고 요구사항에 없어, 푸시 발송을 만들 때 필요하면 그때 정함
+  - 방해 금지 시간은 넣지 않음. 껍데기 화면에만 있던 항목이고 요구사항에 없음(푸시 발송 #383에서도 넣지 않음)
   - **이벤트 · 혜택(마케팅 수신)은 이 API에 없음.** 마케팅 정보 수신 동의 그 자체라 동의 · 철회 일시를 남기는 약관 동의 기록이 하나뿐인 기준이고, 화면의 스위치는 `PATCH /me/agreements { type: "MARKETING" }`를 부름 (#100)
 - [껍데기] 회원 탈퇴(`/settings/withdraw`) · 탈퇴 취소(`/account/restore`): 백엔드(user · auth) 구현, 화면 연동 · feed 처리는 남음 (자세한 내용 `backend_blueprint.md` '회원 탈퇴 결정' · '회원 탈퇴 구현')
   - 탈퇴하면 바로 로그아웃되고 30일 유예. 유예 기간에 같은 소셜 계정으로 로그인하면 탈퇴를 취소할 수 있음. 30일 뒤 이름 · 이메일 · 사진 · 소셜 연결을 지워 익명화하고, 아이디는 다른 사람이 다시 쓸 수 있게 풂
@@ -815,7 +925,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - 백엔드 구현 (#342, 5.19). 장소 검색(`GET /places/search`)은 백엔드가 없어 검색으로 고른 장소는 아직 mock
 - 장소별 영업시간 · 휴무일 확인 (2차)
 - 장소 간 이동 시간 · 거리 표시 (2차)
-- 기본 동선 추천 및 최적화 (2차)
+- 기본 동선 추천 및 최적화 (2차): 직선거리 어림값으로 동선 추천 (#395, 5.19). 외부 길찾기는 나중에 `route` 모듈에 붙임
 - 일정 공유 (2차)
 - 방문 완료 기록, 종료된 일정 보관 · 재사용(다녀온 일정의 장소만 가져와 새 일정 만들기, #375)
 
@@ -839,5 +949,5 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 지금은 테스트 결제만 (`POST /api/collections/:id/purchase` `{ method: "TEST", amount }`, 금액이 서버 가격과 다르면 거절). PG 연결 시 결제창 승인 결과를 서버에서 확인한 뒤 기록
   - 컬렉션 응답에 `price` · `isPurchased` · `isLocked`, 상세에 `lockedPlaceCount`
 - Plus 구독 화면
-- 알림: 앱 안 알림(팔로우 · 좋아요 · 댓글) 백엔드 · 화면 연동 (#319, 5.16). 일정 · 구매 알림 · 푸시는 남음
+- 알림: 앱 안 알림(팔로우 · 좋아요 · 댓글) 백엔드 · 화면 연동 (#319, 5.16), 푸시(팔로우 · 좋아요 · 댓글 · 메시지, FCM, #383, 5.21). 일정 · 구매 알림은 남음
 - 모바일 네이티브 앱, 다국어, 해외 지도

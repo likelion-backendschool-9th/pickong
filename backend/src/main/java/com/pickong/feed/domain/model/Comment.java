@@ -47,10 +47,12 @@ public class Comment {
         return parentId != null;
     }
 
-    public void ensureReadable(Long viewerId, boolean admin) {
-        if (hiddenAt != null && !admin && !userId.equals(viewerId)) {
-            throw new BusinessException(FeedErrorCode.COMMENT_NOT_FOUND);
-        }
+    /**
+     * 숨긴 댓글의 내용과 작성자를 가려야 하는지 (#233)
+     * 목록에는 자리가 남고 작성자 본인과 관리자만 내용을 봄. 삭제된 댓글은 삭제 표시가 우선
+     */
+    public boolean isMaskedFor(Long viewerId, boolean admin) {
+        return hiddenAt != null && deletedAt == null && !admin && !userId.equals(viewerId);
     }
 
     public boolean changeHidden(boolean hidden, OffsetDateTime now) {

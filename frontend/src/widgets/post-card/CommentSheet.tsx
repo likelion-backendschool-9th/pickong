@@ -86,14 +86,14 @@ export function CommentSheet({
 
   /** 답글 달기 클릭: @username 삽입 + 답글 대상 세팅 */
   const handleReply = (comment: PostComment) => {
-    setText(`@${comment.author.username} `);
+    setText(`@${comment.author?.username} `);
     setReplyTo(comment);
   };
 
   const handleChange = (val: string) => {
     setText(val);
     // @username이 지워지면 답글 대상 해제
-    if (replyTo && !val.startsWith(`@${replyTo.author.username}`)) {
+    if (replyTo && !val.startsWith(`@${replyTo.author?.username}`)) {
       setReplyTo(null);
     }
   };
@@ -114,7 +114,7 @@ export function CommentSheet({
         <CommentItem
           postId={postId}
           comment={c}
-          isMine={me?.id === c.author.id}
+          isMine={me?.id === c.author?.id}
           onReply={() => handleReply(c)}
           onDelete={() => { if (replyTo?.id === c.id) setReplyTo(null); }}
         />
@@ -125,7 +125,7 @@ export function CommentSheet({
             <CommentItem
               postId={postId}
               comment={pinnedReply}
-              isMine={me?.id === pinnedReply.author.id}
+              isMine={me?.id === pinnedReply.author?.id}
               onReply={() => handleReply(pinnedReply)}
               onDelete={() => { if (replyTo?.id === pinnedReply.id) setReplyTo(null); }}
               small
@@ -173,7 +173,7 @@ export function CommentSheet({
         <form onSubmit={submit} className="space-y-2">
           {replyTo && (
             <div className="flex items-center justify-between text-[12px] text-ink-sub">
-              <span>{replyTo.author.username}님에게 답글 남기는 중</span>
+              <span>{replyTo.author?.username}님에게 답글 남기는 중</span>
               <button type="button" onClick={handleCancel} className="font-bold">취소</button>
             </div>
           )}
@@ -291,7 +291,7 @@ function Replies({
               <CommentItem
                 postId={postId}
                 comment={r}
-                isMine={meId === r.author.id}
+                isMine={meId === r.author?.id}
                 onReply={() => onReply(r)}
                 onDelete={() => onDelete(r)}
                 small
@@ -387,25 +387,38 @@ function CommentItem({
   const handleDeleteConfirm = () => remove.mutate(comment, { onSuccess: onDelete });
 
   // ⋯ 메뉴: 내 댓글은 수정 · 삭제, 남의 댓글은 신고. 삭제된 댓글 · 수정 중 · 삭제 확인 중에는 메뉴 없음
+  // 숨긴 댓글(#233)은 내 것만 삭제할 수 있고, 남의 것은 메뉴 없음
   const menuItems = isMine
     ? [
-        { label: "수정", onSelect: () => { setEditText(comment.content ?? ""); setEditing(true); } },
+        ...(comment.hidden ? [] : [{ label: "수정", onSelect: () => { setEditText(comment.content ?? ""); setEditing(true); } }]),
         { label: "삭제", danger: true, onSelect: () => setConfirmDelete(true) },
       ]
     : [{ label: "신고", danger: true, onSelect: () => setReporting(true) }];
 
+  // 남이 숨긴 댓글: 작성자와 내용 없이 자리만 남김
+  const { author } = comment;
+  if (!author) {
+    return (
+      <div className="flex gap-3">
+        <div className={`${small ? "size-7" : "size-8"} shrink-0 rounded-full bg-soft`} />
+        <p className="min-w-0 flex-1 self-center text-[14px] text-ink-faint italic">숨김 처리된 댓글입니다</p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex gap-3">
-      <Link href={routes.user(comment.author.username)}>
-        <Avatar src={comment.author.profileImageUrl} name={comment.author.username} size={small ? 28 : 32} />
+      <Link href={routes.user(author.username)}>
+        <Avatar src={author.profileImageUrl} name={author.username} size={small ? 28 : 32} />
       </Link>
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between">
           <div className="text-[13px]">
-            <span className="font-bold">{comment.author.username}</span>
+            <span className="font-bold">{author.username}</span>
             <span className="ml-1.5 text-[11px] text-ink-faint">{formatRelative(comment.createdAt)}</span>
+            {comment.hidden && <span className="ml-1.5 text-[11px] font-bold text-danger">숨김 처리됨</span>}
           </div>
-          {!editing && !comment.deleted &&
+          {!editing && !comment.deleted && (!comment.hidden || isMine) &&
             (confirmDelete ? (
               <div className="flex items-center gap-2 text-[12px]">
                 <span className="text-ink-sub">삭제할까요?</span>
@@ -451,14 +464,14 @@ function CommentItem({
           <p className="mt-0.5 text-[14px] leading-relaxed whitespace-pre-line">{renderContent(comment.content ?? "")}</p>
         )}
 
-        {!editing && !comment.deleted && (
+        {!editing && !comment.deleted && !comment.hidden && (
           <button type="button" onClick={onReply} className="mt-1 text-[12px] font-medium text-ink-sub">
             답글 달기
           </button>
         )}
         {remove.isError && <p className="mt-1 text-[12px] text-danger">{errorMessage(remove.error)}</p>}
       </div>
-      {!isMine && <ReportSheet target={{ type: "COMMENT", id: comment.id }} open={reporting} onClose={() => setReporting(false)} />}
+      {!isMine && !comment.hidden && <ReportSheet target={{ type: "COMMENT", id: comment.id }} open={reporting} onClose={() => setReporting(false)} />}
     </div>
   );
 }

@@ -75,8 +75,8 @@ public class UserWithdrawalService implements UserWithdrawalUseCase {
 
     @Override
     @Transactional(readOnly = true)
-    public List<Long> findWithdrawalsDueForAnonymization() {
-        return users.findWithdrawalIdsRequestedBefore(OffsetDateTime.now(clock).minus(User.WITHDRAWAL_GRACE_PERIOD));
+    public List<Long> findWithdrawalsDueForAnonymization(long afterId, int limit) {
+        return users.findWithdrawalIdsRequestedBefore(OffsetDateTime.now(clock).minus(User.WITHDRAWAL_GRACE_PERIOD), afterId, limit);
     }
 
     /**

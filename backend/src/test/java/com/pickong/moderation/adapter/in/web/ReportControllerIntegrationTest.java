@@ -49,6 +49,8 @@ class ReportControllerIntegrationTest {
         jdbc.update("DELETE FROM feeds WHERE content LIKE 'report-api-%'");
         // 본문 없는 게시물(#362)은 content로 찾을 수 없어 테스트 회원의 게시물을 지움 (항목은 CASCADE)
         jdbc.update("DELETE FROM feeds WHERE user_id IN (SELECT id FROM users WHERE display_name = '접수API테스트')");
+        // 증거 사진(#362) 기록은 신고 · 사진이 지워질 때 CASCADE. 테스트 회원의 사진을 지움
+        jdbc.update("DELETE FROM media_files WHERE user_id IN (SELECT id FROM users WHERE display_name = '접수API테스트')");
         jdbc.update("DELETE FROM user_terms_agreements WHERE user_id IN (SELECT id FROM users WHERE display_name = '접수API테스트')");
         jdbc.update("DELETE FROM users WHERE display_name = '접수API테스트'");
     }
@@ -82,6 +84,7 @@ class ReportControllerIntegrationTest {
                 "SELECT snapshot FROM reports WHERE id = ?", String.class, reportId));
         assertThat(stored.get("text").asString()).isEqualTo(original);
         assertThat(stored.get("textScope").asString()).isEqualTo("FULL");
+        assertThat(stored.get("textFormat").asString()).isEqualTo("FEED_ITEMS");
         assertThat(stored.get("reportedUserId").asLong()).isEqualTo(author);
         assertThat(jdbc.queryForObject("SELECT target_type FROM reports WHERE id = ?", String.class, reportId))
                 .isEqualTo(ReportTargetType.FEED.name());
@@ -106,6 +109,33 @@ class ReportControllerIntegrationTest {
         long reportId = JSON.readTree(response.getResponse().getContentAsString()).get("id").asLong();
         JsonNode stored = JSON.readTree(jdbc.queryForObject("SELECT snapshot FROM reports WHERE id = ?", String.class, reportId));
         assertThat(stored.get("text").asString()).isEqualTo("[텍스트 1] 항목에만 쓴 욕설");
+        assertThat(stored.get("textFormat").asString()).isEqualTo("FEED_ITEMS");
+    }
+
+    @Test
+    @DisplayName("게시물 신고는 그 순간 붙어 있던 사진을 report_media에 순서대로 기록하고, 게시물을 지워도 기록은 남는다 (#362)")
+    void recordsEvidencePhotos() throws Exception {
+        long author = insertUser();
+        long reporter = insertUser();
+        agree(reporter);
+        long feed = insertFeed(author, "report-api-사진 글");
+        long second = photo(author);
+        long first = photo(author);
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0), (?, ?, 1)", feed, first, feed, second);
+
+        var response = mvc.perform(report(reporter, """
+                        {"targetType":"POST","targetId":"%s","reason":"ABUSE"}
+                        """.formatted(FeedTestIds.publicId(jdbc, feed))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long reportId = JSON.readTree(response.getResponse().getContentAsString()).get("id").asLong();
+        jdbc.update("DELETE FROM feeds WHERE id = ?", feed);
+
+        assertThat(jdbc.queryForList(
+                "SELECT media_file_id FROM report_media WHERE report_id = ? ORDER BY sort_order", Long.class, reportId))
+                .containsExactly(first, second);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_files WHERE id IN (?, ?)", Long.class, first, second))
+                .isEqualTo(2L);
     }
 
     @Test
@@ -163,6 +193,12 @@ class ReportControllerIntegrationTest {
         return jdbc.queryForObject(
                 "INSERT INTO feeds (user_id, content) VALUES (?, ?) RETURNING id",
                 Long.class, userId, content);
+    }
+
+    private long photo(long userId) {
+        return jdbc.queryForObject(
+                "INSERT INTO media_files (user_id, status, storage_key, purpose) VALUES (?, 'UPLOADED', ?, 'FEED') RETURNING id",
+                Long.class, userId, "feeds/" + UUID.randomUUID() + ".webp");
     }
 
     private static MockHttpServletRequestBuilder api(MockHttpServletRequestBuilder builder) {

@@ -266,39 +266,45 @@ class ReportActionIntegrationTest {
     }
 
     @Test
-    void hiddenCommentIsVisibleOnlyToItsAuthorAndAdminAndCannotReceiveRepliesOrLikes() throws Exception {
+    void hiddenCommentIsMaskedForOthersAndCannotBeEditedOrReceiveRepliesOrLikes() throws Exception {
         long id=report(reporter,"COMMENT",comment,snapshot(commenter));
         mvc.perform(resolve(id,"HIDE_CONTENT","숨김",null)).andExpect(status().isOk());
         String path="/api/v1/feeds/"+FeedTestIds.publicId(jdbc, feed)+"/comments";
-        mvc.perform(member(get(path),owner).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments").isEmpty());
-        mvc.perform(member(get(path),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments.length()").value(1));
-        mvc.perform(adminRequest(get(path)).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments.length()").value(1));
-        mvc.perform(member(get(path+"/"+comment+"/replies"),owner).param("limit","20")).andExpect(status().isNotFound());
+        mvc.perform(member(get(path),owner).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].hidden").value(true))
+                .andExpect(jsonPath("$.comments[0].content").doesNotExist()).andExpect(jsonPath("$.comments[0].author").doesNotExist());
+        mvc.perform(member(get(path),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].content").isNotEmpty());
+        mvc.perform(adminRequest(get(path)).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].content").isNotEmpty());
+        jdbc.update("INSERT INTO comments(feed_id,user_id,parent_id,content) VALUES (?,?,?,'기존 답글')",feed,owner,comment);
+        mvc.perform(member(get(path+"/"+comment+"/replies"),owner).param("limit","20")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.comments[0].content").value("기존 답글"));
         mvc.perform(member(post(path),owner).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"새 답글\",\"parentId\":"+comment+"}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMENT_HIDDEN"));
-        mvc.perform(member(post(path+"/"+comment+"/likes"),owner).with(csrf())).andExpect(status().isBadRequest());
-        comments.updateComment(feed,comment,commenter,new UpdateCommentCommand("작성자 수정"));
+        mvc.perform(member(post(path+"/"+comment+"/likes"),owner).with(csrf()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMENT_HIDDEN"));
+        assertThat(outcome(() -> comments.updateComment(feed,comment,commenter,new UpdateCommentCommand("작성자 수정")))).isEqualTo("COMMENT_HIDDEN");
         assertThat(jdbc.queryForObject("SELECT hidden_at FROM comments WHERE id=?",OffsetDateTime.class,comment)).isEqualTo(NOW);
         assertThat(jdbc.queryForObject("SELECT like_count FROM comments WHERE id=?",Long.class,comment)).isEqualTo(1);
     }
 
     @Test
-    void hiddenReplyIsFilteredFromReplyCountsAndListsForOtherViewers() throws Exception {
+    void hiddenReplyStaysInReplyCountsAndListsAsMaskedPlaceholder() throws Exception {
         long reply=jdbc.queryForObject("INSERT INTO comments(feed_id,user_id,parent_id,content) VALUES (?,?,?,'대댓글') RETURNING id",Long.class,feed,owner,comment);
         long id=report(reporter,"COMMENT",reply,snapshot(owner));
         mvc.perform(resolve(id,"HIDE_CONTENT","대댓글 숨김",null)).andExpect(status().isOk());
         String path="/api/v1/feeds/"+FeedTestIds.publicId(jdbc, feed)+"/comments";
-        mvc.perform(member(get(path),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].replyCount").value(0));
-        mvc.perform(member(get(path+"/"+comment+"/replies"),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments").isEmpty());
-        mvc.perform(member(get(path+"/"+comment+"/replies"),owner).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments.length()").value(1));
+        mvc.perform(member(get(path),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].replyCount").value(1));
+        mvc.perform(member(get(path+"/"+comment+"/replies"),commenter).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].hidden").value(true))
+                .andExpect(jsonPath("$.comments[0].content").doesNotExist());
+        mvc.perform(member(get(path+"/"+comment+"/replies"),owner).param("limit","20")).andExpect(status().isOk()).andExpect(jsonPath("$.comments[0].content").value("대댓글"));
     }
 
     @Test
     void moderationAndAuthorEditUseSameCommentLockWithoutLosingHiddenState() throws Exception {
         long id=report(reporter,"COMMENT",comment,snapshot(commenter));
-        race(() -> reports.resolve(id,admin,"HIDE_CONTENT","숨김",null), () -> comments.updateComment(feed,comment,commenter,new UpdateCommentCommand("동시 수정")));
+        var edited=race(() -> outcome(() -> reports.resolve(id,admin,"HIDE_CONTENT","숨김",null)), () -> outcome(() -> comments.updateComment(feed,comment,commenter,new UpdateCommentCommand("동시 수정")))).get(1);
         assertThat(jdbc.queryForObject("SELECT hidden_at FROM comments WHERE id=?",OffsetDateTime.class,comment)).isEqualTo(NOW);
-        assertThat(jdbc.queryForObject("SELECT content FROM comments WHERE id=?",String.class,comment)).isEqualTo("동시 수정");
+        assertThat(edited).isIn("OK","COMMENT_HIDDEN");
+        assertThat("동시 수정".equals(jdbc.queryForObject("SELECT content FROM comments WHERE id=?",String.class,comment))).isEqualTo("OK".equals(edited));
     }
 
     @Test

@@ -163,7 +163,7 @@ export function postDto(p: PostRow) {
     splitContent: p.splitContent ?? false,
     visibility: p.visibility,
     likeCount: p.likeCount,
-    commentCount: db.comments.filter((c) => c.postId === p.id).length,
+    commentCount: db.comments.filter((c) => c.postId === p.id && !c.deleted).length,
     isLiked: p.likedByMe,
     isBookmarked: p.bookmarkedByMe,
     createdAt: p.createdAt,

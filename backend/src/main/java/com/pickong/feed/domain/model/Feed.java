@@ -155,9 +155,10 @@ public class Feed {
     /**
      * 프로필 "게시물 N"(users.feed_count)에 세는 게시물인지 (#233)
      * 나만 보기(PRIVATE)는 세지 않음: 다른 사람에게 비공개 글이 몇 개인지 드러나지 않게 (인스타그램 보관함과 같은 방식)
+     * 관리자가 숨긴 게시물도 세지 않음: 목록에서 안 보이는 글이 숫자에만 남지 않게
      */
     public boolean countsInProfile() {
-        return visibility != Visibility.PRIVATE;
+        return visibility != Visibility.PRIVATE && hiddenAt == null;
     }
 
     public List<FeedPlace> getPlaces() {

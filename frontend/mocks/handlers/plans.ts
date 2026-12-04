@@ -1,5 +1,6 @@
 import { db, findPlace, ME_ID, nextId, planDto } from "../db.ts";
 import type { PlanItemRow, PlanRow } from "../fixtures/types.ts";
+import { suggestRoute } from "../lib/routeSuggestion.ts";
 import { HttpError, type Route } from "../router.ts";
 
 /**
@@ -116,6 +117,21 @@ export const planRoutes: Route[] = [
     },
   },
   { method: "GET", path: "/api/v1/plans/:id", handler: ({ params }) => planDto(planOr404(params.id)) },
+  {
+    /** 동선 추천 (#395): 1번에서 출발해 이동이 가장 짧은 순서. DB를 바꾸지 않습니다 */
+    method: "GET",
+    path: "/api/v1/plans/:id/route-suggestion",
+    delay: 300,
+    handler: ({ params }) =>
+      suggestRoute(
+        planDto(planOr404(params.id)).items.map((item) => ({
+          id: item.id,
+          lat: item.place.lat,
+          lng: item.place.lng,
+          fixedTime: item.fixedTime,
+        })),
+      ),
+  },
   {
     /** 제목 · 장소 목록 저장 · 계획 완료(status: UPCOMING) · 다시 수정(status: PLANNING). 보내지 않은 항목은 그대로 */
     method: "PUT",

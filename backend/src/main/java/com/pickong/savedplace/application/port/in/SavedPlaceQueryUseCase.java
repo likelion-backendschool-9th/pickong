@@ -7,5 +7,8 @@ import java.util.List;
 public interface SavedPlaceQueryUseCase {
 
     /** 내 저장 장소 전체. 최근에 저장한 순서입니다. */
-    List<SavedPlaceResult> myList(long userId);
+    List<ListItem> myList(long userId);
+
+    record ListItem(SavedPlaceResult savedPlace, boolean canSubmitPlace) {
+    }
 }

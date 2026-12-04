@@ -10,7 +10,7 @@ import { HttpError, type Route } from "../router.ts";
 const firstLine = (text: string | null) => (text === null ? null : text.split("\n")[0].slice(0, 100));
 
 const commentOf = (n: NotificationRow) =>
-  n.commentId ? db.comments.find((c) => c.id === n.commentId && !c.deleted) : undefined;
+  n.commentId ? db.comments.find((c) => c.id === n.commentId && !c.deleted && !c.hidden) : undefined;
 
 const visible = () =>
   db.notifications

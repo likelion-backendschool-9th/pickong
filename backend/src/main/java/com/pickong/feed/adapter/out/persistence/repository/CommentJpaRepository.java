@@ -30,18 +30,17 @@ public interface CommentJpaRepository extends JpaRepository<CommentJpaEntity, Lo
 
     // 최상위 댓글 + 대댓글 개수의 공통 부분 (정렬 · 커서 방향만 아래 두 쿼리가 다름)
     // 삭제된 댓글도 살아있는 대댓글이 있으면 포함 (대댓글 고아 방지)
+    // 숨긴 댓글도 포함 (#233). 내용과 작성자는 응답을 만들 때 가림 (Comment.isMaskedFor)
     // 차단 사이인 회원(excluded)의 댓글은 최상위 · 답글 수 · 남은 대댓글 판단에서 모두 뺌 (#179, 인스타그램과 같이 서로 안 보임)
     // 차단 사이인 회원의 최상위 댓글이면 그 아래 답글까지 통째로 안 보임 (답글 목록 API도 서비스가 404로 막음)
     // Object[0] = CommentJpaEntity, Object[1] = 대댓글 수(Long)
     // JPQL은 LIMIT를 직접 지원하지 않으므로 Pageable로 개수 제한
     String TOP_LEVEL = "SELECT c, (SELECT COUNT(r) FROM CommentJpaEntity r WHERE r.parentId = c.id " +
-            "  AND r.deletedAt IS NULL AND (r.hiddenAt IS NULL OR r.userId=:viewer OR :admin=true) " +
-            "  AND r.userId NOT IN :excluded) " +
+            "  AND r.deletedAt IS NULL AND r.userId NOT IN :excluded) " +
             "FROM CommentJpaEntity c WHERE c.feedId = :feedId AND c.parentId IS NULL " +
-            "AND (c.hiddenAt IS NULL OR c.userId=:viewer OR :admin=true) " +
             "AND c.userId NOT IN :excluded " +
             "AND (c.deletedAt IS NULL OR EXISTS (" +
-            "  SELECT r FROM CommentJpaEntity r WHERE r.parentId = c.id AND r.deletedAt IS NULL AND (r.hiddenAt IS NULL OR r.userId=:viewer OR :admin=true)" +
+            "  SELECT r FROM CommentJpaEntity r WHERE r.parentId = c.id AND r.deletedAt IS NULL " +
             "  AND r.userId NOT IN :excluded" +
             ")) ";
 
@@ -49,8 +48,6 @@ public interface CommentJpaRepository extends JpaRepository<CommentJpaEntity, Lo
     @Query(TOP_LEVEL + "AND (:cursor IS NULL OR c.id < :cursor) ORDER BY c.id DESC")
     List<Object[]> findTopLevelByFeedId(@Param("feedId") Long feedId,
             @Param("cursor") Long cursor,
-            @Param("viewer") Long viewer,
-            @Param("admin") boolean admin,
             @Param("excluded") Collection<Long> excluded,
             Pageable pageable);
 
@@ -58,30 +55,23 @@ public interface CommentJpaRepository extends JpaRepository<CommentJpaEntity, Lo
     @Query(TOP_LEVEL + "AND (:cursor IS NULL OR c.id > :cursor) ORDER BY c.id ASC")
     List<Object[]> findTopLevelByFeedIdOldest(@Param("feedId") Long feedId,
             @Param("cursor") Long cursor,
-            @Param("viewer") Long viewer,
-            @Param("admin") boolean admin,
             @Param("excluded") Collection<Long> excluded,
             Pageable pageable);
 
     // 한 댓글의 답글 수. 목록(TOP_LEVEL)의 답글 수와 같은 기준 (#319 댓글 하나 조회)
     @Query("SELECT COUNT(r) FROM CommentJpaEntity r WHERE r.parentId = :parentId " +
-            "AND r.deletedAt IS NULL AND (r.hiddenAt IS NULL OR r.userId=:viewer OR :admin=true) " +
-            "AND r.userId NOT IN :excluded")
+            "AND r.deletedAt IS NULL AND r.userId NOT IN :excluded")
     long countVisibleReplies(@Param("parentId") Long parentId,
-            @Param("viewer") Long viewer,
-            @Param("admin") boolean admin,
             @Param("excluded") Collection<Long> excluded);
 
     // 대댓글 — parentId 기준 오래된순으로 조회 (대화 흐름 유지)
     // cursor 이후(id > cursor)를 오래된순으로 조회
     @Query("SELECT c FROM CommentJpaEntity c WHERE c.parentId = :parentId " +
-            "AND (:cursor IS NULL OR c.id > :cursor) AND c.deletedAt IS NULL AND (c.hiddenAt IS NULL OR c.userId=:viewer OR :admin=true) " +
+            "AND (:cursor IS NULL OR c.id > :cursor) AND c.deletedAt IS NULL " +
             "AND c.userId NOT IN :excluded " +
             "ORDER BY c.id ASC")
     List<CommentJpaEntity> findRepliesByParentId(@Param("parentId") Long parentId,
             @Param("cursor") Long cursor,
-            @Param("viewer") Long viewer,
-            @Param("admin") boolean admin,
             @Param("excluded") Collection<Long> excluded,
             Pageable pageable);
 

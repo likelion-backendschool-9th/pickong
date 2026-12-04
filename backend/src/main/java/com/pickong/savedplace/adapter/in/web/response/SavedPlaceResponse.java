@@ -1,5 +1,6 @@
 package com.pickong.savedplace.adapter.in.web.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.pickong.savedplace.adapter.in.web.SourceTypes;
 import com.pickong.savedplace.application.dto.SavedPlaceInfo;
 import com.pickong.savedplace.application.dto.SavedPlaceResult;
@@ -22,9 +23,14 @@ public record SavedPlaceResponse(
         String memo,
         OffsetDateTime savedAt,
         SourceResponse source,
-        SavedPlacePhotoResponse photo) {
+        SavedPlacePhotoResponse photo,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean canSubmitPlace) {
 
     public static SavedPlaceResponse from(SavedPlaceResult result) {
+        return from(result, null);
+    }
+
+    public static SavedPlaceResponse from(SavedPlaceResult result, Boolean canSubmitPlace) {
         return new SavedPlaceResponse(
                 String.valueOf(result.id()),
                 PlaceResponse.from(result.place()),
@@ -33,7 +39,8 @@ public record SavedPlaceResponse(
                 result.memo(),
                 result.savedAt(),
                 SourceResponse.from(result.source(), result.sourceRefId(), result.sourceLabel()),
-                result.photo() == null ? null : SavedPlacePhotoResponse.from(result.photo()));
+                result.photo() == null ? null : SavedPlacePhotoResponse.from(result.photo()),
+                canSubmitPlace);
     }
 
     /**

@@ -87,7 +87,7 @@ class CommentServiceTest {
         given(feedRepository.findById(10L)).willReturn(sampleFeed());
         // given: 댓글 2개 반환 (hasNext = false)
         // 정렬을 정하지 않으면 오래된순 (#225)
-        given(commentRepository.findByFeedId(10L, null, 11, null, false, CommentSort.OLDEST, List.of()))
+        given(commentRepository.findByFeedId(10L, null, 11, CommentSort.OLDEST, List.of()))
                 .willReturn(List.of(sampleComment(), sampleComment()));
 
         // when
@@ -196,6 +196,17 @@ class CommentServiceTest {
         assertThatThrownBy(() -> commentService.updateComment(10L, 1L, 99L, new UpdateCommentCommand("수정 내용")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(FeedErrorCode.COMMENT_NOT_OWNER);
+    }
+
+    @Test
+    void updateComment_관리자가_숨긴_내댓글은_수정_불가() {
+        given(feedRepository.findByIdForUpdate(10L)).willReturn(sampleFeed());
+        given(commentRepository.findByIdForUpdate(1L)).willReturn(commentWithState(1L, null, OffsetDateTime.now()));
+
+        assertThatThrownBy(() -> commentService.updateComment(10L, 1L, 1L, new UpdateCommentCommand("수정 내용")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(FeedErrorCode.COMMENT_HIDDEN);
+        verify(commentRepository, never()).save(any());
     }
 
     @Test

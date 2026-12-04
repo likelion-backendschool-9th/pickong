@@ -1,10 +1,10 @@
 "use client";
 
-import { CalendarCheck, CopyPlus, List, Map as MapIcon, Pencil, Plus } from "lucide-react";
+import { CalendarCheck, CopyPlus, List, Map as MapIcon, Pencil, Plus, Route } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { fixedTimeOrderIssue, PLAN_STATUS_LABEL, usePlan, useSetPlanStatus, type Plan } from "@/entities/plan";
+import { fixedTimeOrderIssue, PLAN_STATUS_LABEL, totalTravelEstimate, usePlan, useSetPlanStatus, type Plan } from "@/entities/plan";
 import { useMe } from "@/entities/user";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -18,6 +18,7 @@ import { useToast } from "@/shared/ui/Toast";
 import { usePlanEditor } from "../_hooks/usePlanEditor";
 import { PlanList } from "./PlanList";
 import { PlanMap } from "./PlanMap";
+import { RouteSuggestionSheet } from "./RouteSuggestionSheet";
 import { AddPlaceSheet, ItemSheet } from "./sheets";
 
 export function PlanEditor({ planId }: { planId: string }) {
@@ -29,7 +30,7 @@ export function PlanEditor({ planId }: { planId: string }) {
 
 /**
  * 일정 화면
- * - 계획 중: 장소 순서를 끌어서 정하고, 장소를 눌러 고정 시간(예약 시간)을 적은 뒤 ‘계획 완료’
+ * - 계획 중: 장소 순서를 끌어서 정하고(‘동선 추천’으로 이동이 가장 짧은 순서를 받을 수 있음, #395), 장소를 눌러 고정 시간(예약 시간)을 적은 뒤 ‘계획 완료’
  * - 계획 완료: 보기 전용. 방문 기록하기 · 계획 수정
  * - 다녀옴: 방문 기록 고치기(안 간 곳 빼기 · 들른 곳 추가) · 이 장소로 새 일정 만들기(장소만 복사, #375) · 게시물로 공유
  */
@@ -40,6 +41,7 @@ function Editor({ plan }: { plan: Plan }) {
   const [view, setView] = useState<"list" | "map">("list");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const toast = useToast();
   const router = useRouter();
   const { data: me } = useMe();
@@ -94,6 +96,15 @@ function Editor({ plan }: { plan: Plan }) {
           <Notice tone="warning" className="mt-3">
             {orderIssue.earlier.place.name}({orderIssue.earlier.fixedTime})이 {orderIssue.later.place.name}({orderIssue.later.fixedTime})보다 앞에 있어요.
           </Notice>
+        )}
+
+        {planning && items.length >= 3 && (
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <p className="text-[12px] text-ink-sub">이동 약 {totalTravelEstimate(items)}분 (직선거리 어림)</p>
+            <Chip icon={<Route size={14} />} disabled={editor.saving} onClick={() => setSuggesting(true)} className="disabled:opacity-40">
+              동선 추천
+            </Chip>
+          </div>
         )}
 
         <div className="mt-4">
@@ -163,6 +174,20 @@ function Editor({ plan }: { plan: Plan }) {
           toast({ message: `${selected.place.name}을(를) 일정에서 뺐어요` });
         }}
       />
+      {/* 열 때만 붙입니다. 계속 붙어 있으면 조회가 남아 다시 열 때 지난 추천이 잠깐 보이고 저장까지 될 수 있습니다. */}
+      {suggesting && (
+        <RouteSuggestionSheet
+          open
+          planId={plan.id}
+          items={items}
+          onClose={() => setSuggesting(false)}
+          onApply={(ordered) => {
+            editor.reorder(ordered);
+            setSuggesting(false);
+            toast({ message: "동선 순서를 바꿨어요" });
+          }}
+        />
+      )}
       <AddPlaceSheet
         open={adding}
         items={items}

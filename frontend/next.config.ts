@@ -31,6 +31,9 @@ const BACKEND_PATHS = [
   "/api/v1/me/notification-settings",
   // 지도 표시 범위 (#300). 게시물 장소 층(/feeds/places/in-bounds)은 아래 피드 경로와 함께 백엔드로 갑니다
   "/api/v1/me/map-settings",
+  // 푸시를 받는 기기 (#383, common 5.21)
+  "/api/v1/me/devices",
+  "/api/v1/me/devices/:path*",
   // 저장 장소(내 지도 목록 · 저장 · 수정 · 삭제)와 저장 장소 사진 등록 · 삭제 (#292 · #293 · #301).
   // 지도 · 장소 검색은 MEMBER_MAP_BACKEND=1이 아니면 mock이라, mock 장소(p-momo 등)를 저장하면 백엔드가 거절합니다(400 · 404).
   "/api/v1/saved-places",
@@ -97,7 +100,9 @@ const BACKEND_PATHS = [
   "/api/v1/plans/:path*",
   // 회원 신고 접수(게시물 · 댓글). 관리자 신고 처리는 위 /admin/reports
   "/api/v1/reports",
-  // 장소 제보 화면은 관리자 로그인이 없어 mock에 둡니다. 백엔드로 보내면 목록이 비거나 로그인으로 이동합니다.
+  // 저장 장소 자격 조회와 회원 접수 · 관리자 심사는 같은 백엔드를 사용합니다.
+  "/api/v1/place-submissions",
+  "/api/v1/admin/place-submissions/:path*",
 ];
 
 const nextConfig: NextConfig = {

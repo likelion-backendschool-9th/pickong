@@ -12,10 +12,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.security.AdminPrincipal;
+import com.pickong.moderation.application.dto.ReportCommand;
 import com.pickong.moderation.application.port.in.ReportAdminUseCase;
+import com.pickong.moderation.application.port.in.ReportUseCase;
 import com.pickong.moderation.application.port.out.ReportPersistencePort;
 import com.pickong.moderation.domain.ModerationErrorCode;
 import com.pickong.moderation.domain.vo.ReportStatus;
+import com.pickong.moderation.domain.vo.ReportTargetType;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,6 +70,9 @@ class ReportAdminIntegrationTest {
     ReportAdminUseCase reports;
 
     @Autowired
+    ReportUseCase intake;
+
+    @Autowired
     ReportPersistencePort persistence;
 
     @Autowired
@@ -87,6 +93,9 @@ class ReportAdminIntegrationTest {
         jdbc.update("DELETE FROM reports");
         jdbc.update("DELETE FROM comments WHERE content LIKE 'report-it-%'");
         jdbc.update("DELETE FROM feeds WHERE content LIKE 'report-it-%'");
+        // 이 테스트는 커밋하므로, 넣은 사진 기록을 지우지 않으면 다른 테스트의 DELETE FROM users가 외래 키에 막힙니다.
+        // 게시물을 먼저 지워 feed_photos가 지워진 뒤에 지웁니다(report_media는 신고 · 사진 삭제로 함께 지워짐).
+        jdbc.update("DELETE FROM media_files WHERE storage_key LIKE 'feeds/report-it-%'");
         jdbc.execute("DROP INDEX IF EXISTS uq_reports_test_one_resolved");
         jdbc.execute("ALTER TABLE reports DROP CONSTRAINT IF EXISTS ck_reports_test_reject_memo");
         jdbc.update("DELETE FROM admins WHERE id IN (7,8) AND username IN ('report-it-admin-7','report-it-admin-8')");
@@ -733,6 +742,70 @@ class ReportAdminIntegrationTest {
         assertThat(find(items, invalidText).get("target").get("modified").isNull()).isTrue();
         assertThat(find(items, broken).get("target").get("modified").isNull()).isTrue();
         assertThat(find(items, broken).get("target").get("snapshot").get("text").asString()).isEqualTo("{broken");
+    }
+
+    @Test
+    @DisplayName("항목이 있는 게시물은 고치지 않으면 modified=false, 항목 한마디만 고쳐도 true")
+    void feedItemsSnapshotComparesWithCurrentItems() throws Exception {
+        long reporter = insertUser("신고자", null);
+        long author = insertUser("작성자", null);
+        long feed = insertFeed(author, "report-it-본문 그대로");
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, caption) VALUES (?, ?, 0, '처음 한마디')",
+                feed, insertMedia(author));
+        jdbc.update("INSERT INTO feed_notes (feed_id, sort_order, content) VALUES (?, 1, '항목 글')", feed);
+        long report = intake.report(new ReportCommand(reporter, ReportTargetType.FEED, feed, "ABUSE", null)).id();
+
+        JsonNode before = find(pendingItems(), report).get("target");
+        assertThat(before.get("snapshot").get("text").asString()).contains("[사진 1] 처음 한마디", "[텍스트 2] 항목 글");
+        assertThat(before.get("current").get("text").asString()).isEqualTo(before.get("snapshot").get("text").asString());
+        assertThat(before.get("modified").asBoolean()).isFalse();
+
+        jdbc.update("UPDATE feed_photos SET caption = '바꾼 한마디' WHERE feed_id = ?", feed);
+
+        assertThat(find(pendingItems(), report).get("target").get("modified").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("형식 표시가 없는 예전 게시물 스냅샷은 본문만 비교한다")
+    void legacyFullFeedSnapshotComparesBodyOnly() throws Exception {
+        long reporter = insertUser("신고자", null);
+        long author = insertUser("작성자", null);
+        long feed = insertFeed(author, "report-it-예전 본문");
+        jdbc.update("INSERT INTO feed_notes (feed_id, sort_order, content) VALUES (?, 0, '항목 글')", feed);
+        long report = insertPending(reporter, "FEED", feed, "ABUSE", "", jsonText("report-it-예전 본문", "FULL"), NEWER);
+
+        JsonNode before = find(pendingItems(), report).get("target");
+        assertThat(before.get("current").get("text").asString()).contains("항목 글");
+        assertThat(before.get("modified").asBoolean()).isFalse();
+
+        jdbc.update("UPDATE feeds SET content = 'report-it-바꾼 본문' WHERE id = ?", feed);
+
+        assertThat(find(pendingItems(), report).get("target").get("modified").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("증거 사진은 [사진 n] 번호와 함께 images로 내려가고, 저장 이미지가 없으면 첫 사진이 imageUrl이 된다")
+    void evidenceImagesCarryPhotoOrder() throws Exception {
+        long reporter = insertUser("신고자", null);
+        long author = insertUser("작성자", null);
+        long feed = insertFeed(author, "report-it-증거 사진");
+        long report = insertPending(reporter, "FEED", feed, "ABUSE", "", jsonText("report-it-증거 사진", "FULL"), NEWER);
+        jdbc.update("INSERT INTO report_media (report_id, media_file_id, sort_order) VALUES (?, ?, 3), (?, ?, 1)",
+                report, insertMedia(author), report, insertMedia(author));
+
+        JsonNode target = find(pendingItems(), report).get("target");
+
+        assertThat(target.get("images")).hasSize(2);
+        assertThat(target.get("images").get(0).get("order").asInt()).isEqualTo(1);
+        assertThat(target.get("images").get(1).get("order").asInt()).isEqualTo(3);
+        assertThat(target.get("images").get(0).get("url").asString()).isNotBlank();
+        assertThat(target.get("imageUrl").asString()).isEqualTo(target.get("images").get(0).get("url").asString());
+    }
+
+    private long insertMedia(long userId) {
+        return jdbc.queryForObject("""
+                INSERT INTO media_files (user_id, status, storage_key, purpose) VALUES (?, 'UPLOADED', ?, 'FEED') RETURNING id
+                """, Long.class, userId, "feeds/report-it-" + UUID.randomUUID() + ".webp");
     }
 
     private JsonNode pendingItems() throws Exception {

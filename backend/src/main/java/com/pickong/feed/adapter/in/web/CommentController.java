@@ -57,7 +57,7 @@ public class CommentController {
         CommentPage page = commentUseCase.getComments(feedAccessQueryUseCase.idOf(feedId), cursor, limit, viewer == null ? null : viewer.userId(),
                 isAdmin(authentication), CommentSort.from(sort));
         return CommentPageResponse.of(
-                commentViewUseCase.viewsOf(page.getComments()).stream().map(view -> CommentResponse.from(view, postIdOf(feedId))).toList(),
+                commentViewUseCase.viewsOf(page.getComments()).stream().map(view -> CommentResponse.from(view, postIdOf(feedId), viewerIdOf(viewer), isAdmin(authentication))).toList(),
                 page.getNextCursor(),
                 page.isHasNext()
         );
@@ -73,7 +73,7 @@ public class CommentController {
             @CurrentUser(required = false) LoginUser viewer, Authentication authentication) {
         CommentPage page = commentUseCase.getReplies(feedAccessQueryUseCase.idOf(feedId), commentId, cursor, limit, viewer == null ? null : viewer.userId(), isAdmin(authentication));
         return CommentPageResponse.of(
-                commentViewUseCase.viewsOf(page.getComments()).stream().map(view -> CommentResponse.from(view, postIdOf(feedId))).toList(),
+                commentViewUseCase.viewsOf(page.getComments()).stream().map(view -> CommentResponse.from(view, postIdOf(feedId), viewerIdOf(viewer), isAdmin(authentication))).toList(),
                 page.getNextCursor(),
                 page.isHasNext()
         );
@@ -90,7 +90,7 @@ public class CommentController {
                 viewer == null ? null : viewer.userId(), isAdmin(authentication));
         List<Comment> comments = thread.reply() == null ? List.of(thread.comment()) : List.of(thread.comment(), thread.reply());
         List<CommentResponse> views = commentViewUseCase.viewsOf(comments).stream()
-                .map(view -> CommentResponse.from(view, postIdOf(feedId))).toList();
+                .map(view -> CommentResponse.from(view, postIdOf(feedId), viewerIdOf(viewer), isAdmin(authentication))).toList();
         return new CommentThreadResponse(views.get(0), views.size() > 1 ? views.get(1) : null);
     }
 
@@ -101,7 +101,7 @@ public class CommentController {
             @CurrentUser LoginUser user,
             @Valid @RequestBody CreateCommentRequest request) {
         CommentResponse response = CommentResponse.from(
-                commentViewUseCase.viewOf(commentUseCase.createComment(feedAccessQueryUseCase.idOf(feedId), request.toCommand(user.userId()))), postIdOf(feedId));
+                commentViewUseCase.viewOf(commentUseCase.createComment(feedAccessQueryUseCase.idOf(feedId), request.toCommand(user.userId()))), postIdOf(feedId), user.userId(), false);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -113,7 +113,7 @@ public class CommentController {
             @CurrentUser LoginUser user,
             @Valid @RequestBody UpdateCommentRequest request) {
         return CommentResponse.from(
-                commentViewUseCase.viewOf(commentUseCase.updateComment(feedAccessQueryUseCase.idOf(feedId), commentId, user.userId(), request.toCommand())), postIdOf(feedId));
+                commentViewUseCase.viewOf(commentUseCase.updateComment(feedAccessQueryUseCase.idOf(feedId), commentId, user.userId(), request.toCommand())), postIdOf(feedId), user.userId(), false);
     }
 
     // 댓글 삭제 — 로그인 필수, 본인 댓글만 가능, 삭제 성공 시 204 No Content
@@ -129,6 +129,10 @@ public class CommentController {
     // 응답에 넣을 게시물 공개 id. idOf가 형식을 이미 확인해서 여기서는 표준 모양(소문자)으로만 맞춤
     private static String postIdOf(String feedId) {
         return UUID.fromString(feedId).toString();
+    }
+
+    private static Long viewerIdOf(LoginUser viewer) {
+        return viewer == null ? null : viewer.userId();
     }
 
     private static boolean isAdmin(Authentication authentication) {

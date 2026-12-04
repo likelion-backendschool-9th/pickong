@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "@/entities/place";
-import { fixedTimeOrderIssue, moveItem, removeItem, setFixedTime } from "./reorder";
+import { applyOrder, fixedTimeOrderIssue, moveItem, removeItem, setFixedTime, totalTravelEstimate } from "./reorder";
 import type { PlanItem } from "./types";
 
 const item = (id: string, fixedTime: string | null = null): PlanItem => ({
@@ -38,5 +38,31 @@ describe("plan reorder", () => {
 
   it("고정 시간이 없는 곳은 순서 확인에서 빠진다", () => {
     expect(fixedTimeOrderIssue([item("a"), item("b", "12:00"), item("c")])).toBeNull();
+  });
+});
+
+describe("동선 추천 적용", () => {
+  const list = [item("cafe"), item("movie", "19:00"), item("food", "18:00")];
+
+  it("추천 순서대로 늘어놓고 고정 시간은 그대로", () => {
+    const next = applyOrder(list, ["cafe", "food", "movie"]);
+    expect(next?.map((i) => [i.id, i.fixedTime])).toEqual([
+      ["cafe", null],
+      ["food", "18:00"],
+      ["movie", "19:00"],
+    ]);
+  });
+
+  it("추천을 받은 뒤 장소를 넣거나 빼서 id가 맞지 않으면 null", () => {
+    expect(applyOrder(list, ["cafe", "food"])).toBeNull();
+    expect(applyOrder(list, ["cafe", "food", "bar"])).toBeNull();
+    expect(applyOrder(list, ["cafe", "cafe", "food"])).toBeNull();
+  });
+
+  it("이동 시간 합은 구간 어림값의 합 (장소가 1곳 이하면 0)", () => {
+    expect(totalTravelEstimate([])).toBe(0);
+    expect(totalTravelEstimate([item("cafe")])).toBe(0);
+    // 같은 좌표끼리는 구간마다 최소 3분
+    expect(totalTravelEstimate(list)).toBe(6);
   });
 });

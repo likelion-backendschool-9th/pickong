@@ -17,6 +17,7 @@ function report(patch: Partial<Report["target"]> & { targetType?: Report["target
       current: { text: "첫 줄\n현재", imageUrl: null },
       modified: false,
       visibility: "LIVE",
+      images: [],
       ...patch,
     },
     reportedUser: null,
@@ -38,7 +39,7 @@ describe("ReportChangeNote", () => {
     const markup = html(report({ modified: true, current: { text: "첫 줄\n현재 본문", imageUrl: null } }));
 
     expect(markup).toContain("신고 당시 전체 본문 보기");
-    expect(markup).toContain("본문 변경 감지");
+    expect(markup).toContain("글 변경 감지");
     expect(markup).toContain("현재 본문");
     expect(markup).not.toContain("둘째 줄");
   });
@@ -47,7 +48,7 @@ describe("ReportChangeNote", () => {
     const markup = html(report({ modified: false }));
 
     expect(markup).toContain("신고 당시 전체 본문 보기");
-    expect(markup).not.toContain("본문 변경 감지");
+    expect(markup).not.toContain("글 변경 감지");
     expect(markup).not.toContain("현재:");
     expect(markup).not.toContain("둘째 줄");
   });
@@ -61,7 +62,7 @@ describe("ReportChangeNote", () => {
     }));
 
     expect(markup).toContain("신고 당시 전체 본문 보기");
-    expect(markup).not.toContain("본문 변경 감지");
+    expect(markup).not.toContain("글 변경 감지");
     expect(markup).not.toContain("삭제 전 본문");
     expect(markup).not.toContain("변경되지 않");
   });
@@ -82,7 +83,7 @@ describe("ReportChangeNote", () => {
     expect(emptySnapshot).toContain("신고 당시 전체 본문 보기");
     expect(emptySnapshot).not.toContain("신고 당시 내용 없음");
     expect(emptyCurrent).toContain("현재 내용 없음");
-    expect(emptyCurrent).toContain("본문 변경 감지");
+    expect(emptyCurrent).toContain("글 변경 감지");
   });
 
   it("회원 신고의 변경 문구는 내용 변경 감지다", () => {

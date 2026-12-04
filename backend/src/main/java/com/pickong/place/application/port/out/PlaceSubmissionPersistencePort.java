@@ -1,8 +1,11 @@
 package com.pickong.place.application.port.out;
 
 import com.pickong.place.domain.model.PlaceSubmission;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * 장소 제보 저장소. 구현은 place 모듈 어댑터만 가집니다.
@@ -11,7 +14,9 @@ import java.util.Optional;
 public interface PlaceSubmissionPersistencePort {
 
     /** 심사 대기 제보를 새로 저장하고, DB가 부여한 id가 채워진 값을 돌려줍니다. */
-    PlaceSubmission save(PlaceSubmission submission);
+    Optional<PlaceSubmission> save(PlaceSubmission submission);
+
+    Set<UUID> findEligibleSourceIds(long ownerId, Collection<UUID> publicIds);
 
     Optional<PlaceSubmission> findById(long id);
 
