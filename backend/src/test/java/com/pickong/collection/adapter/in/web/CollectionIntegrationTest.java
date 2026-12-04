@@ -27,6 +27,7 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.savedplace.application.port.in.SavedPlaceCommandUseCase;
 import jakarta.persistence.EntityManager;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -35,6 +36,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -92,12 +95,59 @@ class CollectionIntegrationTest {
     private long me;
     private String myName;
     private long other;
+    private final List<Long> fixtureAdmins = new ArrayList<>();
+    private final List<Long> fixtureGrades = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
         myName = randomUsername();
         me = insertUser(myName, "서연");
         other = insertUser(randomUsername(), null);
+    }
+
+    /**
+     * 커밋하는 판매·스냅샷 테스트가 불변 버전 행을 남기면 다른 테스트의 DELETE FROM users가 막힙니다.
+     * 트리거를 끈 삭제는 이 정리에서만 하고, 테스트 본문의 불변성 검증은 그대로 둡니다.
+     */
+    @AfterEach
+    void removeCommittedFixtures() {
+        if (me == 0 || TransactionSynchronizationManager.isActualTransactionActive()) {
+            return;
+        }
+        jdbc.execute("ALTER TABLE collection_version_places DISABLE TRIGGER collection_immutable_version_places");
+        jdbc.execute("ALTER TABLE collection_versions DISABLE TRIGGER collection_immutable_versions");
+        try {
+            jdbc.update("""
+                    DELETE FROM collection_version_places
+                     WHERE version_id IN (
+                       SELECT v.id FROM collection_versions v
+                       JOIN collections c ON c.id = v.collection_id
+                      WHERE c.owner_id IN (?, ?))
+                    """, me, other);
+            jdbc.update("""
+                    DELETE FROM collection_versions
+                     WHERE collection_id IN (SELECT id FROM collections WHERE owner_id IN (?, ?))
+                    """, me, other);
+        } finally {
+            jdbc.execute("ALTER TABLE collection_version_places ENABLE TRIGGER collection_immutable_version_places");
+            jdbc.execute("ALTER TABLE collection_versions ENABLE TRIGGER collection_immutable_versions");
+        }
+        List<Long> placeIds = jdbc.queryForList("""
+                SELECT place_id FROM collection_places
+                 WHERE collection_id IN (SELECT id FROM collections WHERE owner_id IN (?, ?))
+                UNION
+                SELECT place_id FROM saved_places WHERE user_id IN (?, ?)
+                """, Long.class, me, other, me, other);
+        jdbc.update("DELETE FROM collection_places WHERE collection_id IN (SELECT id FROM collections WHERE owner_id IN (?, ?))", me, other);
+        jdbc.update("DELETE FROM collections WHERE owner_id IN (?, ?)", me, other);
+        jdbc.update("DELETE FROM saved_places WHERE user_id IN (?, ?)", me, other);
+        placeIds.forEach(id -> jdbc.update("DELETE FROM places WHERE id = ?", id));
+        jdbc.update("DELETE FROM creators WHERE user_id IN (?, ?)", me, other);
+        jdbc.update("DELETE FROM creator_applications WHERE user_id IN (?, ?)", me, other);
+        fixtureGrades.forEach(id -> jdbc.update("DELETE FROM creator_grades WHERE id = ?", id));
+        fixtureAdmins.forEach(id -> jdbc.update("DELETE FROM admins WHERE id = ?", id));
+        jdbc.update("DELETE FROM user_terms_agreements WHERE user_id IN (?, ?)", me, other);
+        jdbc.update("DELETE FROM users WHERE id IN (?, ?)", me, other);
     }
 
     // ── POST /collections ──────────────────────────────
@@ -714,6 +764,7 @@ class CollectionIntegrationTest {
                 INSERT INTO admins (username, password_hash, role, status)
                 VALUES (?, 'fixture', 'OPERATOR', 'ACTIVE') RETURNING id
                 """, Long.class, randomUsername());
+        fixtureAdmins.add(admin);
         jdbc.update("""
                 UPDATE creator_applications SET status = 'APPROVED', reviewer_admin_id = ?, reviewed_at = now()
                  WHERE id = ?
@@ -721,6 +772,7 @@ class CollectionIntegrationTest {
         long grade = jdbc.queryForObject("""
                 INSERT INTO creator_grades (name, fee_rate) VALUES (?, 0.10) RETURNING id
                 """, Long.class, randomUsername());
+        fixtureGrades.add(grade);
         return jdbc.queryForObject("""
                 INSERT INTO creators (user_id, approved_application_id, grade_id, status, approved_at)
                 VALUES (?, ?, ?, 'APPROVED', now()) RETURNING id
