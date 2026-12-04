@@ -3,6 +3,7 @@ package com.pickong.place.adapter.out.persistence.query;
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.place.application.dto.MapPlaceSearchItem;
 import com.pickong.place.application.port.out.MapPlaceSearchPort;
+import com.pickong.place.domain.policy.HangulQueryPolicy;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -13,6 +14,8 @@ import org.springframework.stereotype.Component;
 /**
  * 장소 이름 검색. 자모 분해 · 초성은 마이그레이션 {@code add_place_name_search}의
  * {@code place_name_jamo} · {@code place_name_choseong}과 같은 함수로 검색어를 바꿉니다.
+ * <p>한글 입력 상태는 {@link HangulQueryPolicy}로 맞춥니다: 겹자음은 풀고({@code ㅅㅌㅄ}),
+ * 마지막 받침을 다음 글자 첫 자음으로 옮긴 검색어({@code 블룹} → {@code 블루ㅂ})로도 앞부분 · 포함 일치를 봅니다.
  * <p>인덱스는 걸지 않습니다. 속도 측정(#370) 뒤에 정합니다.
  */
 @Component
@@ -26,15 +29,16 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
 
     /**
      * 순위: 완전 일치(0) > 앞부분 일치(1) > 포함(2) > 유사도(3).
-     * 초성만 친 검색어({@code ㅅㅌㅂㅅ})는 초성 컬럼으로 같은 단계를 매깁니다.
+     * 초성만 친 검색어({@code ㅅㅌㅂㅅ})는 초성 컬럼으로, 입력 도중 검색어({@code 블룹})는 받침을 옮긴 값으로 같은 단계를 매깁니다.
      * 거리 정렬은 좌표가 있을 때만, 같은 단계 안에서 적용합니다.
      */
     private static final String SEARCH = """
             WITH norm AS (
                 SELECT raw,
                        place_name_jamo(raw) AS jamo,
-                       place_name_choseong(raw) AS choseong
-                  FROM (SELECT CAST(? AS text) AS raw) input
+                       place_name_choseong(raw) AS choseong,
+                       place_name_jamo(typing) AS typing
+                  FROM (SELECT CAST(? AS text) AS raw, CAST(? AS text) AS typing) input
             )
             SELECT p.public_id, p.name, p.address, p.region, p.category, p.source_type, p.visibility,
                    p.description, p.image_url,
@@ -47,6 +51,7 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
                AND n.jamo <> ''
                AND (
                     strpos(p.name_jamo, n.jamo) > 0
+                 OR (n.typing IS NOT NULL AND strpos(p.name_jamo, n.typing) > 0)
                  OR similarity(p.name_jamo, n.jamo) >= ?
                  OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) > 0)
                )
@@ -54,8 +59,10 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
                CASE
                  WHEN p.name_jamo = n.jamo THEN 0
                  WHEN strpos(p.name_jamo, n.jamo) = 1
+                   OR (n.typing IS NOT NULL AND strpos(p.name_jamo, n.typing) = 1)
                    OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) = 1) THEN 1
                  WHEN strpos(p.name_jamo, n.jamo) > 1
+                   OR (n.typing IS NOT NULL AND strpos(p.name_jamo, n.typing) > 1)
                    OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) > 1) THEN 2
                  ELSE 3
                END,
@@ -79,8 +86,10 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
         boolean byDistance = center != null;
         double longitude = byDistance ? center.longitude() : 0;
         double latitude = byDistance ? center.latitude() : 0;
+        String normalized = HangulQueryPolicy.splitCompoundConsonants(query);
+        String typing = HangulQueryPolicy.withLastBatchimAsNextInitial(normalized).orElse(null);
         return jdbc.query(SEARCH, (rs, rowNum) -> toItem(rs),
-                query, viewerId, MIN_SIMILARITY, byDistance, longitude, latitude, limit);
+                normalized, typing, viewerId, MIN_SIMILARITY, byDistance, longitude, latitude, limit);
     }
 
     private static MapPlaceSearchItem toItem(ResultSet rs) throws SQLException {
