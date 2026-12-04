@@ -1,0 +1,40 @@
+# PR 검사 · 백엔드: dev · main으로 가는 PR에서 백엔드가 바뀌면 ./gradlew build(테스트 포함)를 돌립니다.
+# 테스트는 Testcontainers(PostGIS · Redis)를 쓰고, GitHub 러너에는 Docker가 있어 그대로 동작합니다.
+name: CI · 백엔드
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/ci-backend.yml"
+
+permissions:
+  contents: read
+
+# 같은 PR에 새로 push하면 이전 검사는 멈춥니다.
+concurrency:
+  group: ci-backend-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: gradle build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - run: ./gradlew build --no-daemon
