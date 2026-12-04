@@ -292,7 +292,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/me` | `UserQueryUseCase.getMe` | 프론트 UserDto 모양 + `usernameChangeableAt` |
 | PATCH | `/me` | `UserCommandUseCase.updateProfile` | 보낸 항목만 변경 (아이디 · 이름 · 소개 · 활동 지역) |
 | GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
-| GET | `/search?type=user` | `UserSearchUseCase.search` | 이후 설계(#367). 통합 검색 중 사용자(common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
+| GET | `/search?type=user` | `UserSearchUseCase.search` | 통합 검색 중 사용자(#367, common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
 | GET · PATCH | `/me/map-settings` | `UserSettingsUseCase.getMapSettings / updateMapSettings` | 지도 표시 범위(#300) `{ mapScope }`: `MINE_AND_FEED`(기본) · `ALL` · `MINE_ONLY`. 정확한 값이 아니면 400 `INVALID_INPUT` |
 | GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
@@ -982,6 +982,10 @@ API 계약은 common_blueprint 5.20입니다.
   - 프로필 탭은 소유자 한 명이라 social `relationOf`를 부르지만, 검색은 소유자가 섞여 있어 `Visibility.allows` 규칙을 SQL로 옮겼습니다: PUBLIC은 모두, FOLLOWERS는 본인 · `follows`(보는 사람 → 소유자), PRIVATE는 본인, `user_blocks` 양방향 제외. 삭제 · 관리자 숨김 · 탐색 비노출(`is_listed = false`, 본인 것 포함) 제외, 소유자 ACTIVE.
   - 카드 값(표지 계산 포함)은 `CollectionQueryAdapter.CARD_COLUMNS` · `toSummary`를 같이 씁니다. 응답은 `CollectionResponse`(카드마다 소유자 · `isMine` · `isLocked`).
 - **의존:** 새 화살표는 없습니다. feed → place · social, collection → social은 이미 허용입니다. user는 social을 부를 수 없어 `user_blocks`를 조회 어댑터 SQL로 읽습니다(프로필과 같음).
+- **사용자 검색 구현 (#367):** `UserSearchController` → `UserSearchUseCase`(`UserSearchService`) → `UserSearchPort`(`query/UserSearchQueryAdapter`).
+  - 검색어: 앞뒤 공백을 지우고, 맨 앞의 `@` 하나를 뗀 뒤 소문자로 맞춥니다. 비면 포트를 부르지 않고 빈 목록입니다. 아이디는 영문 소문자로 저장하므로 자모 분해 · 생성 컬럼 · 마이그레이션이 없습니다.
+  - 일치: `lower(username)`에 `strpos`를 씁니다. 아이디의 밑줄(`_`)이 `LIKE`에서는 와일드카드이기 때문입니다. 같은 단계 안에서는 `lower(username) COLLATE "C"` 오름차순입니다(로케일과 관계없이 같은 순서).
+  - 응답 항목은 프로필과 같은 `UserProfile` → `UserProfileResponse`(`isFollowing`은 `follows`를 매번 읽음, 본인이면 `isMe` true). 차단 사이는 빠지므로 `isBlocked`는 늘 false입니다. 본인도 결과에 나옵니다(프로필과 같은 기준).
 
 ## 4. 전체 패키지 트리와 모듈 내부 규칙
 
