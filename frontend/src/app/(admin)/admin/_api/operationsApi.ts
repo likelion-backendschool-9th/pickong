@@ -71,14 +71,16 @@ export const useSystemStatus = () =>
     retry: false,
   });
 
+export const fetchAuditLogs = (filter: AuditLogFilter, page: number) => {
+  const params = new URLSearchParams({ page: String(page) });
+  for (const [key, value] of Object.entries(filter)) if (value.trim()) params.set(key, value.trim());
+  return http.get<{ items: AuditLog[]; hasNext: boolean }>(`/admin/audit-logs?${params}`);
+};
+
 export const useAuditLogs = (filter: AuditLogFilter, page: number) =>
   useQuery({
     queryKey: ["admin", "audit-logs", filter, page],
-    queryFn: () => {
-      const params = new URLSearchParams({ page: String(page) });
-      for (const [key, value] of Object.entries(filter)) if (value.trim()) params.set(key, value.trim());
-      return http.get<{ items: AuditLog[]; hasNext: boolean }>(`/admin/audit-logs?${params}`);
-    },
+    queryFn: () => fetchAuditLogs(filter, page),
     placeholderData: keepPreviousData,
     retry: false,
   });
