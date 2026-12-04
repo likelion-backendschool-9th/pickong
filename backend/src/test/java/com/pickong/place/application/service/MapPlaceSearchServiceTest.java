@@ -14,7 +14,6 @@ import com.pickong.place.application.port.in.MapPlaceSearchUseCase;
 import com.pickong.place.application.port.out.MapPlaceSearchPort;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
 /** 검색어가 비었을 때 조회하지 않는지와 건물 범위를 넘기는 모양을 봅니다. 순위 · 초성 · 거리 · 건물 조건 SQL은 통합 테스트입니다. */
 class MapPlaceSearchServiceTest {
@@ -51,7 +50,7 @@ class MapPlaceSearchServiceTest {
     }
 
     @Test
-    @DisplayName("건물 범위가 있으면 주소와, 사방으로 10m 넓힌 영역을 넘김")
+    @DisplayName("건물 범위가 있으면 주소와 영역을 넓히지 않고 그대로 넘김 (보이는 건물 기준)")
     void buildingScope() {
         MapPlaceSearchPort port = mock(MapPlaceSearchPort.class);
         MapPlaceSearchService service = new MapPlaceSearchService(port);
@@ -59,26 +58,7 @@ class MapPlaceSearchServiceTest {
 
         service.search(7L, "카페", null, new BuildingScope(" 올림픽로 300 ", box));
 
-        ArgumentCaptor<BoundingBox> area = ArgumentCaptor.forClass(BoundingBox.class);
-        verify(port).search(eq(7L), eq("카페"), isNull(), eq("올림픽로 300"), area.capture(),
+        verify(port).search(eq(7L), eq("카페"), isNull(), eq("올림픽로 300"), eq(box),
                 eq(MapPlaceSearchUseCase.MAX_RESULTS));
-        BoundingBox expanded = area.getValue();
-        // 넓힌 만큼이 10m 이상이고 10m보다 크게 넓지 않음
-        assertThat(BoundingBox.distanceMeters(box.south(), box.west(), expanded.south(), box.west()))
-                .isBetween(9.999, 10.01);
-        assertThat(BoundingBox.distanceMeters(box.north(), box.east(), expanded.north(), box.east()))
-                .isBetween(9.999, 10.01);
-        assertThat(BoundingBox.distanceMeters(box.north(), box.west(), box.north(), expanded.west()))
-                .isBetween(9.999, 10.01);
-        assertThat(BoundingBox.distanceMeters(box.south(), box.east(), box.south(), expanded.east()))
-                .isBetween(9.999, 10.01);
-    }
-
-    @Test
-    @DisplayName("넓힌 영역은 좌표 범위를 넘지 않음")
-    void expandClampsToWorld() {
-        BoundingBox expanded = MapPlaceSearchService.expand(new BoundingBox(-180, -90, 180, 90), 10);
-
-        assertThat(expanded).isEqualTo(new BoundingBox(-180, -90, 180, 90));
     }
 }

@@ -230,13 +230,15 @@ class MapPlaceSearchIntegrationTest {
     }
 
     @Test
-    @DisplayName("건물 범위: 주소가 같고 건물 영역(10m 넓힘) 안의 장소만 찾음 (#264)")
+    @DisplayName("건물 범위: 주소가 같고 건물 영역 안(경계 포함)의 장소만 찾고, 영역 밖은 가까워도 뺌 (#264)")
     void buildingScope() {
         String address = "픽콩로 300";
-        // 건물 영역: 경도 131.0000~131.0010, 위도 10.0000~10.0010 (위도 0.0001도 ≈ 11m)
+        // 건물 영역: 경도 131.0000~131.0010, 위도 10.0000~10.0010 (위도 0.0001도 ≈ 11m).
+        // 프론트가 보이는 장소들의 좌표를 꼭 맞게 감싸 보내므로, 가장자리 장소는 경계 위에 있음
         BuildingScope building = new BuildingScope(address, new BoundingBox(131.0000, 10.0000, 131.0010, 10.0010));
         insertAt("픽콩건물카페 안", " " + address + " ", "PUBLIC", null, 131.0005, 10.0005, false);
         insertAt("픽콩건물카페 가장자리", address, "PUBLIC", null, 131.0010, 10.0010, false);
+        insertAt("픽콩건물카페 반대 가장자리", address, "PUBLIC", null, 131.0000, 10.0000, false);
         insertAt("픽콩건물카페 5m 밖", address, "PUBLIC", null, 131.0005, 10.00105, false);
         insertAt("픽콩건물카페 30m 밖", address, "PUBLIC", null, 131.0005, 10.0013, false);
         insertAt("픽콩건물카페 옆 건물", "픽콩로 302", "PUBLIC", null, 131.0005, 10.0005, false);
@@ -250,7 +252,7 @@ class MapPlaceSearchIntegrationTest {
                 .toList();
 
         assertThat(found).containsExactlyInAnyOrder(
-                "픽콩건물카페 안", "픽콩건물카페 가장자리", "픽콩건물카페 5m 밖", "픽콩건물카페 내 비공개");
+                "픽콩건물카페 안", "픽콩건물카페 가장자리", "픽콩건물카페 반대 가장자리", "픽콩건물카페 내 비공개");
         // 범위가 없으면 지금처럼 전체에서 찾음
         assertThat(names(me, "픽콩건물카페")).contains("픽콩건물카페 30m 밖", "픽콩건물카페 옆 건물");
     }
