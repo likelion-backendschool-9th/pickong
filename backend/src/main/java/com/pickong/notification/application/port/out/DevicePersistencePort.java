@@ -32,4 +32,7 @@ public interface DevicePersistencePort {
     void deleteByIds(Collection<Long> deviceIds);
 
     void deleteAllOf(long userId);
+
+    /** 마지막 사용이 cutoff보다 이른 기기들 (주인과 상관없이). 지운 수 */
+    int deleteInactiveBefore(OffsetDateTime cutoff);
 }

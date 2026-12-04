@@ -34,7 +34,7 @@ self.addEventListener("push", (event) => {
         // 같은 tag(같은 대화방)는 하나로 겹치고, 새 알림이 오면 다시 알려 줌
         tag: notification.tag || undefined,
         renotify: Boolean(notification.tag),
-        icon: "/favicon.ico",
+        icon: "/icons/icon-192.png",
         data: { link: safeLink(data.link) },
       });
     })(),

@@ -44,6 +44,7 @@ class DeviceIntegrationTest {
     @Autowired
     TokenUseCase tokenUseCase;
 
+
     private long me;
     private long other;
     private Cookie myCookie;
