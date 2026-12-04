@@ -6,7 +6,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.pickong.collection.application.dto.GrantPurchaseCommand;
 import com.pickong.collection.application.port.in.PurchaseGrantUseCase;
-import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import com.pickong.payment.application.port.out.PaymentPurposeHandler.PaidOrder;
@@ -22,10 +21,18 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class CollectionPaymentHandlerTest {
 
     @Mock PurchaseGrantUseCase grants;
+    @Mock com.pickong.collection.application.port.out.CollectionPersistencePort collections;
+    @Mock com.pickong.collection.application.port.out.PurchasePersistencePort purchases;
+    @Mock com.pickong.creator.application.port.in.SellerQueryUseCase sellers;
+    @Mock com.pickong.user.application.port.in.UserStatusUseCase users;
+
+    private CollectionPaymentHandler handler() {
+        return new CollectionPaymentHandler(grants, collections, purchases, sellers, users);
+    }
 
     @Test
     void grantsFromAnApprovedCollectionPayment() {
-        var handler = new CollectionPaymentHandler(grants);
+        var handler = handler();
         var approvedAt = OffsetDateTime.parse("2026-12-04T10:00:00Z");
         handler.onApproved(new PaidOrder(30L, "order-1", 2L, PaymentPurpose.COLLECTION, 20L, 1500, approvedAt));
 
@@ -36,17 +43,16 @@ class CollectionPaymentHandlerTest {
     }
 
     @Test
-    void doesNotPrepareAPayment() {
-        var handler = new CollectionPaymentHandler(grants);
-        assertThatThrownBy(() -> handler.prepare(2L, 20L)).isInstanceOf(BusinessException.class)
+    void rejectsANumericCollectionId() {
+        assertThatThrownBy(() -> handler().resolveTarget("20")).isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getErrorCode())
-                .isEqualTo(CollectionErrorCode.COLLECTION_PURCHASE_PREPARE_UNAVAILABLE);
+                .isEqualTo(CommonErrorCode.INVALID_INPUT);
         verifyNoInteractions(grants);
     }
 
     @Test
     void ignoresADifferentPurpose() {
-        var handler = new CollectionPaymentHandler(grants);
+        var handler = handler();
         assertThatThrownBy(() -> handler.onApproved(new PaidOrder(30L, "order-1", 2L, null, 20L, 1500,
                 OffsetDateTime.parse("2026-12-04T10:00:00Z"))))
                 .isInstanceOf(BusinessException.class)
@@ -57,8 +63,7 @@ class CollectionPaymentHandlerTest {
 
     @Test
     void refundsByPaymentId() {
-        var handler = new CollectionPaymentHandler(grants);
-        handler.onRefunded(30L);
+        handler().onRefunded(30L);
         verify(grants).refundByPayment(30L);
     }
 }

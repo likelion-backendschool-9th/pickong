@@ -31,4 +31,60 @@ public class Payment {
     private String pgRawResponse;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
+
+    public static Payment ready(String orderId, long userId, PaymentPurpose purpose, long targetId, int amount,
+            OffsetDateTime now) {
+        return Payment.builder()
+                .orderId(orderId)
+                .userId(userId)
+                .purpose(purpose)
+                .targetId(targetId)
+                .amount(amount)
+                .status(PaymentStatus.READY)
+                .createdAt(now)
+                .updatedAt(now)
+                .build();
+    }
+
+    public Payment approving(OffsetDateTime now) {
+        if (status != PaymentStatus.READY) {
+            throw new IllegalStateException("READY 결제만 승인을 시작할 수 있습니다.");
+        }
+        return copy(PaymentStatus.APPROVING, paymentKey, method, approvedAt, failedCode, failedMessage, now);
+    }
+
+    public Payment approved(String key, String approvedMethod, OffsetDateTime approvedAt, OffsetDateTime now) {
+        if (status != PaymentStatus.APPROVING) {
+            throw new IllegalStateException("APPROVING 결제만 승인 완료할 수 있습니다.");
+        }
+        return copy(PaymentStatus.APPROVED, key, approvedMethod, approvedAt, null, null, now);
+    }
+
+    public Payment failed(String code, String message, OffsetDateTime now) {
+        if (status == PaymentStatus.APPROVED) {
+            throw new IllegalStateException("승인된 결제를 실패로 바꾸지 않습니다.");
+        }
+        return copy(PaymentStatus.FAILED, paymentKey, method, approvedAt, code, message, now);
+    }
+
+    private Payment copy(PaymentStatus next, String key, String approvedMethod, OffsetDateTime approvedAt,
+            String code, String message, OffsetDateTime now) {
+        return Payment.builder()
+                .id(id)
+                .orderId(orderId)
+                .userId(userId)
+                .purpose(purpose)
+                .targetId(targetId)
+                .amount(amount)
+                .status(next)
+                .paymentKey(key)
+                .method(approvedMethod)
+                .approvedAt(approvedAt)
+                .failedCode(code)
+                .failedMessage(message)
+                .pgRawResponse(null)
+                .createdAt(createdAt)
+                .updatedAt(now)
+                .build();
+    }
 }

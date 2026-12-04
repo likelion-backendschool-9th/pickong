@@ -1,5 +1,7 @@
 package com.pickong.payment.application.port.out;
 
+import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.payment.domain.vo.PaymentPurpose;
 import java.time.OffsetDateTime;
 
@@ -15,6 +17,27 @@ public interface PaymentPurposeHandler {
 
     /** 판매 가능 여부와 서버 금액, 주문명을 확인한다. */
     Preparation prepare(long userId, long targetId);
+
+    /**
+     * 요청에 담긴 대상 식별자를 {@code payments.target_id}에 저장할 내부 BIGINT로 바꿉니다.
+     * 기본 구현은 숫자만 받습니다. 공개 식별자를 쓰는 목적은 이 메서드에서만 바꿉니다.
+     */
+    default long resolveTarget(String rawTarget) {
+        try {
+            long id = Long.parseLong(rawTarget);
+            if (id > 0 && Long.toString(id).equals(rawTarget)) {
+                return id;
+            }
+        } catch (RuntimeException ignored) {
+            // 숫자가 아니면 목적 구현이 다른 식별자를 해석해야 합니다.
+        }
+        throw new BusinessException(CommonErrorCode.INVALID_INPUT);
+    }
+
+    /** 응답에 돌려줄 대상 식별자. 기본은 내부 id의 문자열입니다. */
+    default String presentTarget(long targetId) {
+        return Long.toString(targetId);
+    }
 
     /** 결제 APPROVED와 같은 트랜잭션에서 목적별 권한을 부여한다. */
     void onApproved(PaidOrder paidOrder);

@@ -1,11 +1,13 @@
 package com.pickong.payment.adapter.out.persistence.entity;
 
+import com.pickong.payment.domain.model.Payment;
+import com.pickong.payment.domain.vo.PaymentPurpose;
+import com.pickong.payment.domain.vo.PaymentStatus;
 import jakarta.persistence.*;
+import java.time.OffsetDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-
-import java.time.OffsetDateTime;
 
 /**
  * payments 테이블 JPA 엔티티.
@@ -69,4 +71,48 @@ public class PaymentJpaEntity {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    public static PaymentJpaEntity from(Payment payment) {
+        PaymentJpaEntity entity = new PaymentJpaEntity();
+        entity.id = payment.getId();
+        entity.apply(payment);
+        return entity;
+    }
+
+    public void apply(Payment payment) {
+        this.orderId = payment.getOrderId();
+        this.userId = payment.getUserId();
+        this.purpose = payment.getPurpose().name();
+        this.targetId = payment.getTargetId();
+        this.amount = payment.getAmount();
+        this.status = payment.getStatus().name();
+        this.paymentKey = payment.getPaymentKey();
+        this.method = payment.getMethod();
+        this.approvedAt = payment.getApprovedAt();
+        this.failedCode = payment.getFailedCode();
+        this.failedMessage = payment.getFailedMessage();
+        this.pgRawResponse = payment.getPgRawResponse();
+        this.createdAt = payment.getCreatedAt();
+        this.updatedAt = payment.getUpdatedAt();
+    }
+
+    public Payment toDomain() {
+        return Payment.builder()
+                .id(id)
+                .orderId(orderId)
+                .userId(userId)
+                .purpose(PaymentPurpose.valueOf(purpose))
+                .targetId(targetId)
+                .amount(amount)
+                .status(PaymentStatus.valueOf(status))
+                .paymentKey(paymentKey)
+                .method(method)
+                .approvedAt(approvedAt)
+                .failedCode(failedCode)
+                .failedMessage(failedMessage)
+                .pgRawResponse(pgRawResponse)
+                .createdAt(createdAt)
+                .updatedAt(updatedAt)
+                .build();
+    }
 }

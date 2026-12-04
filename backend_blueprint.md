@@ -1619,9 +1619,13 @@ payment/
     ├── in/scheduler/PaymentReconcileScheduler.java   # APPROVING · REQUESTED가 N분 넘게 남은 건 PG 조회
     ├── out/persistence/
     └── out/external/pg/
-        ├── TestPaymentGatewayAdapter.java  # 지금: 테스트 결제 (local · test 프로필)
+        ├── TestPaymentGatewayAdapter.java  # 설계: 테스트 결제. 운영 코드에는 두지 않음
         └── PgPaymentGatewayAdapter.java    # PG 확정 후 구현. 승인·취소 요청에 멱등 키(orderId · refundId) 전달
 ```
+
+> **구현 상태 (결제 준비·승인, PG 미연동):** `PaymentService`, `PaymentApprovalSteps`, `PaymentController`, 컬렉션 `CollectionPaymentHandler`가 아래 5.2.4 흐름으로 준비·승인과 구매 권한 부여를 연결합니다. 컬렉션 요청의 `targetId`는 공개 UUID이고, `payments.target_id`에는 내부 BIGINT를 저장합니다. `pg_raw_response`에는 PG 원문을 넣지 않습니다. 이 승인 경로는 `APPROVED`일 때 `payment_key`와 `approved_at`이 없으면 승인하지 않습니다. 기존 결제 스키마 테스트는 승인 행의 결제 키 공백을 허용하므로 그 제약을 DB CHECK로 추가하지 않았습니다. `payments.amount > 0`만 `V202612041900`에서 강제합니다.
+>
+> 운영 코드의 `UnconfiguredPaymentGatewayAdapter`는 승인을 성공으로 처리하지 않습니다. 테스트가 쓰는 Mockito 대체는 운영 코드에 없습니다. 그래서 지금은 운영 환경에서 실제 결제를 완료할 수 없습니다. PG 사업자와 승인·취소 명세가 확정되기 전에는 실제 PG 어댑터를 만들지 않습니다. `APPROVING`으로 남은 건을 PG에 다시 조회해 끝내는 스케줄러는 아직 없습니다. `payment_key` 중복 제약, 환불 API, 정산은 후속입니다. `FAILED` 주문은 같은 `orderId`로 다시 승인하지 않습니다.
 
 #### 5.2.4 결제 승인과 구매 권한 확정 (정합성)
 
@@ -1663,7 +1667,7 @@ POST /payments/confirm { orderId, paymentKey, amount }
 
 #### 5.2.5 버전 스냅샷 · 첫 열람 · 환불
 
-**버전 저장 (구현됨, 구매 연결 전):** `CollectionVersionService.createOrReuse`가 `VersionSnapshotPolicy`(SHA-256 fingerprint v1)로 최신 버전과 현재 내용을 비교합니다. 같으면 그 버전 id를 재사용하고, 다르면 `collection_versions` · `collection_version_places`를 한 트랜잭션에 추가합니다. HTTP 핸들러와 스케줄러는 이 서비스를 호출하지 않으며, 구매 권한 부여(`PurchaseGrantService`)는 아직 없습니다. 수수료율 복사는 구매 구현 때 `SellerQueryUseCase` 값을 `fee_rate`에 남기는 기존 설계를 유지합니다. 스냅샷에는 사진이 없습니다 (8.4 #1). 실제 구매 공개 전에 미디어 보존과 구매자 권한 검증이 필요합니다.
+**버전 저장:** `CollectionVersionService.createOrReuse`가 `VersionSnapshotPolicy`(SHA-256 fingerprint v1)로 최신 버전과 현재 내용을 비교합니다. 같으면 그 버전 id를 재사용하고, 다르면 `collection_versions` · `collection_version_places`를 한 트랜잭션에 추가합니다. HTTP 핸들러와 스케줄러는 이 서비스를 직접 호출하지 않습니다. 결제 승인 트랜잭션의 `PurchaseGrantService`가 구매 시점 버전을 확보하고, `SellerQueryUseCase.lockEligibility().feeRate()`와 원 단위 HALF_UP 수수료 금액, 당시 `seller_id`를 `collection_purchases`에 남깁니다. 스냅샷에는 사진이 없습니다 (8.4 #1). 실제 구매 공개 전에 미디어 보존과 구매자 권한 검증이 필요합니다. 환불 요청 API와 정산은 아직 없습니다. `onRefunded`는 구매 상태를 `REFUNDED`로 바꾸는 입구만 있습니다.
 
 **첫 열람 기록:**
 - 잠긴 장소(미리보기 2곳 외)를 **처음 응답에 담는 순간** `first_viewed_at`을 기록합니다. 조건부 UPDATE(`WHERE first_viewed_at IS NULL`)라 여러 번 불러도 처음 시각만 남습니다.
