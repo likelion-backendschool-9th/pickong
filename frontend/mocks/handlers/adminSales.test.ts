@@ -47,7 +47,8 @@ describe("매출 mock", () => {
     expect(csvText('가,"나"')).toBe('"가,""나"""');
   });
 
-  it("거꾸로 된 기간은 거절한다", () => {
+  it("거꾸로 된 기간과 모르는 거래 종류는 거절한다", () => {
+    expect(() => ledger(new URLSearchParams({ from: "2026-12-01", to: "2026-12-04", type: "ALL" }), now)).toThrow();
     expect(() => report(new URLSearchParams({ from: "2026-12-04", to: "2026-12-01" }), now)).toThrow();
   });
 });

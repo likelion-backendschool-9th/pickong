@@ -179,6 +179,7 @@ export function report(query: URLSearchParams, now = Date.now()) {
 export function ledger(query: URLSearchParams, now = Date.now()) {
   const { from, to } = period(query);
   const type = query.get("type");
+  if (type && type !== "SALE" && type !== "REFUND") throw new HttpError(400, "INVALID_INPUT", "거래 종류를 확인해 주세요.");
   return within(entries(purchases(now)), from, to).filter((r) => !type || r.type === type).sort(newest);
 }
 
