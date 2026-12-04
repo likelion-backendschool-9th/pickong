@@ -52,6 +52,20 @@ class AdminExploreIntegrationTest {
     }
 
     @Test
+    @DisplayName("비공개, 숨긴 게시물과 숨긴 댓글은 최근 활동에 나오지 않는다")
+    void activityHidesPrivate() {
+        long user = user();
+        jdbc.update("INSERT INTO feeds (user_id, content, visibility) VALUES (?, '비공개', 'PRIVATE')", user);
+        jdbc.update("INSERT INTO feeds (user_id, content, hidden_at) VALUES (?, '숨김', now())", user);
+        long open = jdbc.queryForObject("INSERT INTO feeds (user_id, content) VALUES (?, '공개') RETURNING id", Long.class, user);
+        jdbc.update("INSERT INTO comments (feed_id, user_id, content, hidden_at) VALUES (?, ?, '숨긴 댓글', now())", open, user);
+
+        assertThat(explore.recentActivity()).filteredOn(event -> name.equals(event.username()))
+                .extracting(AdminExplore.Event::type)
+                .containsExactlyInAnyOrder(AdminExplore.EventType.SIGNUP, AdminExplore.EventType.FEED);
+    }
+
+    @Test
     @DisplayName("시간대 분포는 한국 시간의 요일과 시각으로 세고, 정해진 기간만 받는다")
     void heatmap() {
         long user = user();

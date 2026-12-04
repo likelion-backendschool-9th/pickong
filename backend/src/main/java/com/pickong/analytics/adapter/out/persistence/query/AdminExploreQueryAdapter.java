@@ -55,6 +55,7 @@ public class AdminExploreQueryAdapter implements AdminExploreQueryPort {
 
     @Override
     public List<AdminExplore.Event> recentActivity(int limit) {
+        // 게시물과 댓글은 지금 모두에게 보이는 것만. 비공개, 팔로워 공개, 숨김 글은 작성 사실도 드러내지 않음
         return jdbc.query("""
                 SELECT type, at, username, feed_id FROM (
                     (SELECT 'SIGNUP' AS type, u.created_at AS at, u.username, NULL::uuid AS feed_id
@@ -63,12 +64,14 @@ public class AdminExploreQueryAdapter implements AdminExploreQueryPort {
                     UNION ALL
                     (SELECT 'FEED', f.created_at, u.username, f.public_id
                        FROM feeds f JOIN users u ON u.id = f.user_id
-                      WHERE f.deleted_at IS NULL AND u.status NOT IN ('WITHDRAWN', 'WITHDRAWN_PENDING')
+                      WHERE f.deleted_at IS NULL AND f.hidden_at IS NULL AND f.visibility = 'PUBLIC'
+                        AND u.status NOT IN ('WITHDRAWN', 'WITHDRAWN_PENDING')
                       ORDER BY f.created_at DESC LIMIT ?)
                     UNION ALL
                     (SELECT 'COMMENT', c.created_at, u.username, f.public_id
                        FROM comments c JOIN users u ON u.id = c.user_id JOIN feeds f ON f.id = c.feed_id
-                      WHERE c.deleted_at IS NULL AND f.deleted_at IS NULL AND u.status NOT IN ('WITHDRAWN', 'WITHDRAWN_PENDING')
+                      WHERE c.deleted_at IS NULL AND c.hidden_at IS NULL AND f.deleted_at IS NULL AND f.hidden_at IS NULL
+                        AND f.visibility = 'PUBLIC' AND u.status NOT IN ('WITHDRAWN', 'WITHDRAWN_PENDING')
                       ORDER BY c.created_at DESC LIMIT ?)
                     UNION ALL
                     (SELECT 'REPORT', r.created_at, u.username, NULL::uuid
