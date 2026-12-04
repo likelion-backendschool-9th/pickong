@@ -64,6 +64,32 @@ class MapPlaceSearchIntegrationTest {
     }
 
     @Test
+    @DisplayName("지점명이 붙은 이름도 오타로 찾고, 앞부분만 비슷한 이름은 뺌")
+    void typoInBranchName() {
+        insert("스타벅스강남R", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("스타벅스케이스퀘어강남", "CAFE", "PUBLIC", null, 127.1, 37.5, false);
+        insert("스타박스", "SHOP", "PUBLIC", null, 127.2, 37.5, false);
+        insert("스타", "SHOP", "PUBLIC", null, 127.3, 37.5, false);
+
+        assertThat(names(null, "스타벗스"))
+                .contains("스타벅스강남R", "스타벅스케이스퀘어강남")
+                .doesNotContain("스타박스", "스타");
+    }
+
+    @Test
+    @DisplayName("띄어쓰기가 달라도 포함 일치로 찾음")
+    void ignoresSpaces() {
+        insert("한국맥도날드강남2호점", "RESTAURANT", "PUBLIC", null, 127.0, 37.5, false);
+        insert("블루보틀 성수 카페", "CAFE", "PUBLIC", null, 127.1, 37.5, false);
+        insert("맥도날드 강남역점", "RESTAURANT", "PUBLIC", null, 127.2, 37.5, false);
+
+        assertThat(names(null, "맥도날드 강남")).containsExactly("맥도날드 강남역점", "한국맥도날드강남2호점");
+        assertThat(names(null, "블루보틀성수")).containsExactly("블루보틀 성수 카페");
+        assertThat(jdbc.queryForObject("SELECT name_jamo FROM places WHERE name = '블루보틀 성수 카페'", String.class))
+                .doesNotContain(" ");
+    }
+
+    @Test
     @DisplayName("입력 도중 다음 글자 자음이 받침으로 붙어도 찾음")
     void typingBatchim() {
         insert("블루보틀 성수 카페", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
@@ -173,9 +199,9 @@ class MapPlaceSearchIntegrationTest {
                 name, longitude, latitude, category, visibility, ownerId, deleted);
     }
 
-    /** 자모 분해에서 중성 · 종성을 뺀 값. 마이그레이션 {@code place_name_choseong}과 같은 규칙입니다. */
+    /** 자모 분해(공백 제거)에서 중성 · 종성을 뺀 값. 마이그레이션 {@code place_name_choseong}과 같은 규칙입니다. */
     private static String choseongOf(String name) {
-        String jamo = Normalizer.normalize(name.toLowerCase(), Normalizer.Form.NFKD);
+        String jamo = Normalizer.normalize(name.toLowerCase(), Normalizer.Form.NFKD).replaceAll("\\s+", "");
         return jamo.replaceAll("[\u1161-\u1175\u11A8-\u11C2]", "");
     }
 }
