@@ -1,31 +1,25 @@
 package com.pickong.collection.domain.model;
 
+import com.pickong.collection.domain.vo.PinColor;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.List;
-import lombok.AccessLevel;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
 
-/**
- * 컬렉션 버전 애그리거트 (Collection과 별도). 구매 시점의 스냅샷이며 추가만 하고 수정 · 삭제하지 않습니다.
- */
-@Getter
-@Builder
-@AllArgsConstructor(access = AccessLevel.PRIVATE)
-public class CollectionVersion {
-    private Long id;
-    private Long collectionId;
-    private int versionNo;
-    private String title;
-    private String description;
-    private int placeCount;
-    private OffsetDateTime createdAt;
-    @Builder.Default
-    private List<CollectionVersionPlace> places = new ArrayList<>();
+/** A purchase-time copy of a collection. Its place count is derived from its immutable children. */
+public record CollectionVersion(Long id, long collectionId, int versionNo, String title, String description,
+        PinColor pinColor, String pinIcon, short fingerprintVersion, byte[] contentFingerprint,
+        OffsetDateTime createdAt, List<CollectionVersionPlace> places) {
 
-    public List<CollectionVersionPlace> getPlaces() {
-        return List.copyOf(places);
+    public CollectionVersion {
+        contentFingerprint = contentFingerprint.clone();
+        places = List.copyOf(places);
+    }
+
+    @Override
+    public byte[] contentFingerprint() {
+        return contentFingerprint.clone();
+    }
+
+    public int placeCount() {
+        return places.size();
     }
 }

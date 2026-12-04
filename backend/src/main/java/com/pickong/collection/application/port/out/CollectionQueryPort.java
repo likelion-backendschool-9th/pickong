@@ -3,8 +3,10 @@ package com.pickong.collection.application.port.out;
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
 import com.pickong.collection.application.dto.CollectionPlaceSource;
+import com.pickong.collection.application.dto.CollectionPreview;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.domain.policy.CollectionPlaceOrder;
+import com.pickong.collection.domain.model.CollectionVersionPlace;
 import com.pickong.common.domain.Visibility;
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +36,10 @@ public interface CollectionQueryPort {
      * @param viewerId savedByMe · 비공개 장소 판단 기준. 비로그인이면 null
      */
     List<CollectionPlaceItem> findPlaces(long collectionId, Long viewerId);
+
+    CollectionPreview findPreview(long collectionId, Long viewerId);
+
+    List<CollectionVersionPlace> findSnapshotPlaces(long collectionId);
 
     /**
      * 컬렉션에 담긴 장소 중 공개 id가 placePublicIds에 들어가는 구성 행(collection_places.id).

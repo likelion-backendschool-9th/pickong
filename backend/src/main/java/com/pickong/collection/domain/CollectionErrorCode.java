@@ -21,6 +21,7 @@ public enum CollectionErrorCode implements ErrorCode {
     PAID_COLLECTION_REQUIRES_PUBLIC(400, "유료 컬렉션은 전체 공개만 가능해요."),
     INVALID_COLLECTION_SALE_STATUS(400, "판매 상태를 확인해 주세요."),
     CREATOR_SELLING_NOT_ALLOWED(403, "활동 중인 승인 크리에이터만 판매할 수 있어요."),
+    COLLECTION_NOT_ON_SALE(409, "판매 중인 컬렉션만 구매 버전을 만들 수 있어요."),
     COLLECTION_NOT_READY_FOR_SALE(409, "판매할 수 있는 공개 장소가 3곳 이상 필요해요."),
     COLLECTION_SALE_CONFLICT(409, "장소 정보가 변경 중이에요. 다시 시도해 주세요."),
     /** 핀 아이콘이 Collection.MAX_PIN_ICON_LENGTH(30자, ERD pin_icon 길이)를 넘음 */

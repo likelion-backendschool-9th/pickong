@@ -387,7 +387,7 @@ class SavedPlaceCommandIntegrationTest {
         }
 
         @Test
-        @DisplayName("무료 컬렉션에서 저장한 뒤 컬렉션이 유료로 바뀌면 refId는 내보내지 않는다. 작성자 본인은 계속 받는다 (#195 리뷰)")
+        @DisplayName("무료 컬렉션에서 저장한 뒤 유료로 바뀌면 비소유자에게 출처 링크와 기존 문구를 내보내지 않는다")
         void refIdHidesCollectionTurnedPaid() throws Exception {
             long me = insertUser();
             long owner = insertUser();
@@ -404,10 +404,12 @@ class SavedPlaceCommandIntegrationTest {
 
             jdbc.update("UPDATE collections SET price = 3000 WHERE id = ?", collection.id());
 
-            mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(me))))
-                    .andExpect(jsonPath("$[0].source.type").value("COLLECTION"))
+            String redacted = mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(me))))
+                    .andExpect(jsonPath("$[0].source.type").value("SEARCH"))
                     .andExpect(jsonPath("$[0].source.refId").value(nullValue()))
-                    .andExpect(jsonPath("$[0].source.label").value("성수 카페 모음"));
+                    .andExpect(jsonPath("$[0].source.label").value("직접 저장"))
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(redacted).doesNotContain(collection.publicId().toString(), "성수 카페 모음");
             assertThat(jdbc.queryForObject("SELECT source_collection_id FROM saved_places WHERE user_id = ?", Long.class, me))
                     .isEqualTo(collection.id());
             mvc.perform(api(get("/api/v1/saved-places")).with(authentication(member(owner))))

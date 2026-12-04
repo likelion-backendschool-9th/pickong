@@ -2,7 +2,7 @@ package com.pickong.collection.application.service;
 
 import com.pickong.collection.application.dto.CollectionDetailResult;
 import com.pickong.collection.application.dto.CollectionDetailSource;
-import com.pickong.collection.application.dto.CollectionPlaceItem;
+import com.pickong.collection.application.dto.CollectionPreview;
 import com.pickong.collection.application.dto.UserCollectionsResult;
 import com.pickong.collection.application.port.in.CollectionQueryUseCase;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
@@ -18,6 +18,7 @@ import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import org.springframework.transaction.annotation.Isolation;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -27,9 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class CollectionQueryService implements CollectionQueryUseCase {
-
-    /** 구매 기록(collection_purchases)이 아직 없어 아무도 구매하지 않은 것으로 봅니다. 구매 작업에서 실제 조회로 바꿉니다. */
-    private static final boolean PURCHASE_TABLE_NOT_READY = false;
 
     private final UserQueryUseCase userQueryUseCase;
     // 보는 사람과 주인의 관계 (팔로워 · 차단, collection → social, blueprint 6.2)
@@ -44,6 +42,7 @@ public class CollectionQueryService implements CollectionQueryUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CollectionDetailResult getDetail(Long viewerId, String collectionId) {
         // 1. 삭제되지 않았고 소유자가 정상 회원인 컬렉션 (형식이 틀린 id · 없음 → 404)
         CollectionDetailSource source = collectionQueryPort.findDetail(CollectionInputs.publicId(collectionId), viewerId)
@@ -52,17 +51,17 @@ public class CollectionQueryService implements CollectionQueryUseCase {
         // 2. 관계 → 어디까지 보여 줄지. 볼 수 없으면 있다는 사실도 숨김(404)
         ViewerRelation relation = relationQueryUseCase.relationOf(viewerId, owner.id());
         AccessLevel access = CollectionAccessPolicy.decide(source.visibility(), relation, source.hidden(),
-                source.price(), PURCHASE_TABLE_NOT_READY);
+                source.price());
         if (access == AccessLevel.NONE) {
             throw new BusinessException(CollectionErrorCode.COLLECTION_NOT_FOUND);
         }
-        // 3. 장소: 잠긴 유료 컬렉션은 앞 몇 곳만 보여 주고 나머지는 개수만
-        List<CollectionPlaceItem> places = collectionQueryPort.findPlaces(source.id(), viewerId);
-        List<CollectionPlaceItem> shown = access == AccessLevel.PREVIEW
-                ? places.subList(0, Math.min(places.size(), CollectionAccessPolicy.PREVIEW_PLACE_COUNT))
-                : places;
+        if (access == AccessLevel.PREVIEW) {
+            CollectionPreview preview = collectionQueryPort.findPreview(source.id(), viewerId);
+            return new CollectionDetailResult(owner, false, source.summary().withPreview(preview),
+                    preview.places(), preview.lockedPlaceCount());
+        }
         return new CollectionDetailResult(owner, relation == ViewerRelation.OWNER, source.summary(),
-                List.copyOf(shown), places.size() - shown.size());
+                collectionQueryPort.findPlaces(source.id(), viewerId), 0);
     }
 
     @Override

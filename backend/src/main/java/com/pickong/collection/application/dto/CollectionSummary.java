@@ -25,4 +25,8 @@ public record CollectionSummary(
         boolean listed,
         String pinIcon,
         CollectionSaleStatus saleStatus) {
+    public CollectionSummary withPreview(CollectionPreview preview) {
+        return new CollectionSummary(publicId, title, description, preview.coverImageUrl(), visibility, pinColor,
+                preview.places().size() + preview.lockedPlaceCount(), price, listed, pinIcon, saleStatus);
+    }
 }

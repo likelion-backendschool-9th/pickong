@@ -190,7 +190,7 @@ public class CollectionCommandService implements CollectionCommandUseCase {
         }
         ViewerRelation relation = relationQueryUseCase.relationOf(userId, collection.getOwnerId());
         AccessLevel access = CollectionAccessPolicy.decide(collection.getVisibility(), relation, collection.isHidden(),
-                collection.getPrice(), false);
+                collection.getPrice());
         throw new BusinessException(access == AccessLevel.NONE
                 ? CollectionErrorCode.COLLECTION_NOT_FOUND
                 : CollectionErrorCode.COLLECTION_NOT_OWNER);

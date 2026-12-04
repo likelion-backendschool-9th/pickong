@@ -1,25 +1,30 @@
 package com.pickong.collection.domain.model;
 
 import com.pickong.common.domain.GeoPoint;
-import lombok.AccessLevel;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
 
-/**
- * 버전 스냅샷에 담긴 장소. CollectionVersion 애그리거트 안에서만 다룹니다.
- * <p>detailSnapshot은 영업시간 · 전화 · 웹 등 비정형 스냅샷(JSON)입니다.
- */
-@Getter
-@Builder
-@AllArgsConstructor(access = AccessLevel.PRIVATE)
-public class CollectionVersionPlace {
-    private Long id;
-    private Long placeId;
-    private int sortOrder;
-    private String name;
-    private String address;
-    private GeoPoint location;
-    private String category;
-    private String detailSnapshot;
+/** Only whitelisted public place data is accepted as a snapshot. */
+public record CollectionVersionPlace(long placeId, UUID placePublicId, int position, String name, String address,
+        GeoPoint location, String category, Details details) {
+
+    public CollectionVersionPlace {
+        if (!Double.isFinite(location.latitude()) || !Double.isFinite(location.longitude())) {
+            throw new IllegalArgumentException("Snapshot coordinates must be finite");
+        }
+        if (details != null && details.phone() == null && details.description() == null
+                && details.businessHours().isEmpty()) {
+            details = null;
+        }
+    }
+
+    public record Details(String phone, String description, List<OpeningHours> businessHours) {
+        public Details {
+            businessHours = businessHours == null ? List.of() : businessHours.stream()
+                    .sorted(Comparator.comparingInt(OpeningHours::dayOfWeek)).toList();
+        }
+    }
+
+    public record OpeningHours(int dayOfWeek, int openTime, int closeTime, boolean closed) {}
 }
