@@ -912,6 +912,11 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | DELETE | `/admin/users/{userId}/sanctions/{sanctionId}` | moderation | `SanctionUseCase.revoke`, 204 |
 | POST | `/visits` | analytics | `VisitUseCase.record` (비로그인 허용, CSRF 필요, 204) |
 | GET | `/admin/stats` | analytics | `ServiceStatsQueryUseCase.getStats` |
+| GET | `/admin/audit-logs` | admin | `AdminAuditLogQueryUseCase.list` (최고 관리자만, `action`, `adminUsername`, `from`, `to`, `page`, 50개씩) |
+| GET | `/admin/comments` | feed | `AdminCommentQueryUseCase.list` (`q`, `filter`=ALL, REPORTED, HIDDEN, `page`) |
+| PATCH | `/admin/comments/{commentId}` | feed | `FeedModerationUseCase.setCommentHidden` (204, 숨길 때 사유 필수) |
+| GET | `/admin/stats/withdrawals` | analytics | `AdminInsightQueryUseCase.withdrawals` |
+| GET | `/admin/stats/contents` | analytics | `AdminInsightQueryUseCase.contentPerformance` |
 | GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
