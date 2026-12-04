@@ -1,5 +1,5 @@
 import { http } from "@/shared/api/http";
-import type { LatLngBounds } from "@/shared/lib/geo";
+import type { LatLng, LatLngBounds } from "@/shared/lib/geo";
 import type { MapPlace, PlaceCategory, PlacesInBounds, SavedPlace, SavedPlacePhoto, SavedPlaceSourceType, SaveResult, VisitStatus } from "../model";
 import type { PinColors } from "../pinColors";
 import type { PinColorsDto, PinColorsUpdateDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, SavedPlaceDto, SavedPlacePhotoDto } from "./dto";
@@ -47,8 +47,15 @@ const boundsQuery = (b: LatLngBounds, { category, system }: PlaceBoundsFilter) =
 });
 
 export const placeApi = {
-  search: async (q: string, signal?: AbortSignal) =>
-    (await http.get<PlaceDto[]>("/places/search", { query: { q }, signal })).map(toPlace),
+  /**
+   * 장소 이름 검색 (common 5.20, #430). center(지도 중심)를 주면 같은 순위 단계 안에서 가까운 순입니다.
+   * 백엔드는 BACKEND_URL + MEMBER_MAP_BACKEND=1일 때만 쓰고(장소 상세와 같은 그룹, src/proxy.ts), 그 밖에는 mock입니다.
+   */
+  search: async (q: string, center: LatLng | null = null, signal?: AbortSignal) =>
+    (await http.get<PlaceDto[]>("/places/search", {
+      query: { q, ...(center && { lat: String(center.lat), lng: String(center.lng) }) },
+      signal,
+    })).map(toPlace),
   detail: async (id: string, signal?: AbortSignal) =>
     toPlaceDetail(await http.get<PlaceDetailDto>("/places/" + encodeURIComponent(id), { signal })),
   /** 지도 범위 안의 장소 (일반 지도처럼 주변 장소를 깔아 두는 용도). 많으면 서버가 묶어서 돌려줍니다. */

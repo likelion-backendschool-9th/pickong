@@ -1,14 +1,17 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
+import { useMemo, useSyncExternalStore } from "react";
 import { categoryLabel, usePlaceSearch, type Place } from "@/entities/place";
 import { SavePlaceButton } from "@/features/save-place";
 import { useDebounced } from "@/shared/lib/useDebounced";
 import { Badge, EmptyState, Spinner, Thumb } from "@/shared/ui/display";
+import { getMapSessionSnapshot, getServerMapSessionSnapshot, subscribeMapSession, type MapSessionState } from "../../../_lib/mapSession";
 
 /**
  * 일반 장소 검색 결과 (카카오맵 검색처럼 모든 장소). 저장한 곳은 배지로 표시하고, 바로 찜콩할 수 있습니다.
  * 결과를 누르면 지도에서 그 장소를 보여 줍니다.
+ * 검색하는 동안 지도는 내려가 있으므로, 세션에 남은 마지막 지도 중심을 함께 보내 가까운 곳을 먼저 보여 줍니다(#430).
  */
 export function PlaceSearchResults({
   query,
@@ -20,7 +23,9 @@ export function PlaceSearchResults({
   onPick: (place: Place) => void;
 }) {
   const debounced = useDebounced(query.trim());
-  const { data: results, isFetching } = usePlaceSearch(debounced);
+  const snapshot = useSyncExternalStore(subscribeMapSession, getMapSessionSnapshot, getServerMapSessionSnapshot);
+  const center = useMemo(() => (snapshot ? (JSON.parse(snapshot) as MapSessionState).camera?.center ?? null : null), [snapshot]);
+  const { data: results, isFetching } = usePlaceSearch(debounced, center);
   const waiting = debounced !== query.trim() || (isFetching && !results);
 
   if (waiting) {
