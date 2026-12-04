@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import com.pickong.common.error.BusinessException;
 import com.pickong.media.TestImages;
 import com.pickong.media.application.dto.UploadTicket;
 import com.pickong.media.application.dto.UploadedMedia;
@@ -20,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
-import com.pickong.common.error.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -56,6 +56,21 @@ class MediaUploadServiceTest {
         assertThat(persistence.count()).isEqualTo(30);
         service.issueUploadUrl(2L, "image/jpeg", 100, MediaPurpose.FEED);
         assertThat(persistence.count()).isEqualTo(31);
+    }
+
+    @Test
+    @DisplayName("24시간에 200번을 넘으면 429, 24시간이 지난 발급은 세지 않음 (#354)")
+    void dailyUploadLimit() {
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
+        for (int i = 0; i < 200; i++) {
+            persistence.recordIssue(1L, now.minusHours(2));
+            persistence.recordIssue(2L, now.minusHours(25));
+        }
+
+        assertThatThrownBy(() -> service.issueUploadUrl(1L, "image/jpeg", 100, MediaPurpose.FEED))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.UPLOAD_LIMIT_EXCEEDED);
+        service.issueUploadUrl(2L, "image/jpeg", 100, MediaPurpose.FEED);
+        assertThat(persistence.count()).isEqualTo(1);
     }
 
     @Test
@@ -451,8 +466,8 @@ class MediaUploadServiceTest {
         private long nextId = 1;
         /** 행을 잠그고 읽은 횟수 (#363 저장소 확인 중 잠금 여부) */
         int lockCalls;
-        /** 발급 기록 (회원, 시각). 횟수 제한 확인용 (#354) */
-        private final java.util.List<Long> issuedBy = new java.util.ArrayList<>();
+        /** 발급 이력 (회원, 시각). 횟수 제한 확인용 (#354) */
+        private final java.util.List<Map.Entry<Long, java.time.OffsetDateTime>> issues = new java.util.ArrayList<>();
 
         @Override
         public void lockUploadsOf(Long userId) {
@@ -460,14 +475,21 @@ class MediaUploadServiceTest {
 
         @Override
         public long countIssuedSince(Long userId, java.time.OffsetDateTime since) {
-            return issuedBy.stream().filter(userId::equals).count();
+            return issues.stream().filter(i -> i.getKey().equals(userId) && !i.getValue().isBefore(since)).count();
+        }
+
+        @Override
+        public void recordIssue(Long userId, java.time.OffsetDateTime issuedAt) {
+            issues.add(Map.entry(userId, issuedAt));
+        }
+
+        @Override
+        public void forgetIssuesBefore(Long userId, java.time.OffsetDateTime before) {
+            issues.removeIf(i -> i.getKey().equals(userId) && i.getValue().isBefore(before));
         }
 
         @Override
         public MediaFile save(MediaFile media) {
-            if (media.getId() == null) {
-                issuedBy.add(media.getUserId());
-            }
             Long id = media.getId() != null ? media.getId() : nextId++;
             MediaFile saved = MediaFile.builder()
                     .id(id).userId(media.getUserId()).status(media.getStatus()).purpose(media.getPurpose())

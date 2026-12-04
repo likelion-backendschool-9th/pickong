@@ -44,7 +44,30 @@ public class JpaMediaFileAdapter implements MediaPersistencePort {
 
     @Override
     public long countIssuedSince(Long userId, OffsetDateTime since) {
-        return mediaFileJpaRepository.countByUserIdAndCreatedAtGreaterThanEqual(userId, since);
+        Number count = (Number) entityManager.createNativeQuery(
+                        "SELECT count(*) FROM media_upload_issues WHERE user_id = :userId AND issued_at >= :since")
+                .setParameter("userId", userId)
+                .setParameter("since", since)
+                .getSingleResult();
+        return count.longValue();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordIssue(Long userId, OffsetDateTime issuedAt) {
+        entityManager.createNativeQuery("INSERT INTO media_upload_issues (user_id, issued_at) VALUES (:userId, :issuedAt)")
+                .setParameter("userId", userId)
+                .setParameter("issuedAt", issuedAt)
+                .executeUpdate();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void forgetIssuesBefore(Long userId, OffsetDateTime before) {
+        entityManager.createNativeQuery("DELETE FROM media_upload_issues WHERE user_id = :userId AND issued_at < :before")
+                .setParameter("userId", userId)
+                .setParameter("before", before)
+                .executeUpdate();
     }
 
     @Override

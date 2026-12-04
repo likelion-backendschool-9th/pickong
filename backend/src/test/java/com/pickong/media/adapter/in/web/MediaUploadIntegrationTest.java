@@ -115,6 +115,23 @@ class MediaUploadIntegrationTest {
     }
 
     @Test
+    @DisplayName("발급: 10분에 30번을 넘으면 429이고, 발급받은 사진을 지워도 횟수는 줄지 않음 (#354)")
+    void issueOverLimit() throws Exception {
+        long first = issueAndGetId(me, "image/jpeg", 2048);
+        for (int i = 1; i < 30; i++) {
+            issue(me, "image/jpeg", 2048).andExpect(status().isCreated());
+        }
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/media/" + first)
+                        .servletPath("/api/v1").with(csrf()).with(authentication(member(me))))
+                .andExpect(status().isNoContent());
+
+        issue(me, "image/jpeg", 2048)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("UPLOAD_LIMIT_EXCEEDED"));
+        issue(other, "image/jpeg", 2048).andExpect(status().isCreated());
+    }
+
+    @Test
     @DisplayName("발급: 크기가 없으면 400")
     void issueRequiresSize() throws Exception {
         mvc.perform(post("/api/v1/media/presigned").servletPath("/api/v1")

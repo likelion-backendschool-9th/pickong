@@ -7,7 +7,7 @@ import java.time.Duration;
 /**
  * 한 회원이 업로드 주소를 발급받을 수 있는 횟수 (#354). 대량 발급으로 사진 기록과 저장소가 늘어나는 것을 막음
  * 기준: 최근 10분에 30번, 최근 24시간에 200번. 게시물 한 개의 사진은 최대 10장이라 보통 사용에는 닿지 않음
- * 따로 세지 않고 남아 있는 사진 기록(media_files)을 셈. 사용자가 지운 사진은 저장 공간도 비므로 빠져도 됨
+ * 사진 기록(media_files)이 아니라 발급 이력(media_upload_issues)을 셈. 사진 기록을 세면 발급 직후 지우는 것으로 제한을 피할 수 있음
  */
 public enum UploadLimit {
     SHORT(Duration.ofMinutes(10), 30),

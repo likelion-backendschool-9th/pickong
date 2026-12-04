@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 업로드 발급 횟수를 세는 쿼리와 잠금을 실제 DB로 확인함 (#354) */
+/** 업로드 발급 이력 쿼리와 잠금을 실제 DB로 확인함 (#354) */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 @Transactional
@@ -27,24 +27,25 @@ class MediaUploadCountIntegrationTest {
     JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("기간 안에 만든 내 사진 기록만 셈. 지난 기록과 남의 기록은 빠짐")
+    @DisplayName("기간 안의 내 발급 이력만 셈. 지난 이력과 남의 이력은 빠지고, 오래된 이력은 지울 수 있음")
     void countsOnlyMineWithinWindow() {
         long me = insertUser();
         long other = insertUser();
-        insertMedia(me, 1);
-        insertMedia(me, 5);
-        insertMedia(me, 60);
-        insertMedia(other, 1);
+        OffsetDateTime now = OffsetDateTime.now();
 
         media.lockUploadsOf(me);
+        media.recordIssue(me, now.minusMinutes(1));
+        media.recordIssue(me, now.minusMinutes(5));
+        media.recordIssue(me, now.minusHours(1));
+        media.recordIssue(me, now.minusHours(25));
+        media.recordIssue(other, now.minusMinutes(1));
 
-        assertThat(media.countIssuedSince(me, OffsetDateTime.now().minusMinutes(10))).isEqualTo(2);
-        assertThat(media.countIssuedSince(me, OffsetDateTime.now().minusHours(24))).isEqualTo(3);
-    }
+        assertThat(media.countIssuedSince(me, now.minusMinutes(10))).isEqualTo(2);
+        assertThat(media.countIssuedSince(me, now.minusHours(24))).isEqualTo(3);
 
-    private void insertMedia(long userId, int minutesAgo) {
-        jdbc.update("INSERT INTO media_files (user_id, storage_key, created_at) VALUES (?, ?, ?)",
-                userId, "feeds/" + UUID.randomUUID() + ".jpg", OffsetDateTime.now().minusMinutes(minutesAgo));
+        media.forgetIssuesBefore(me, now.minusHours(24));
+        assertThat(media.countIssuedSince(me, now.minusDays(30))).isEqualTo(3);
+        assertThat(media.countIssuedSince(other, now.minusDays(30))).isEqualTo(1);
     }
 
     private long insertUser() {

@@ -2,7 +2,6 @@ package com.pickong.media.adapter.out.persistence.repository;
 
 import com.pickong.media.adapter.out.persistence.entity.MediaFileJpaEntity;
 import jakarta.persistence.LockModeType;
-import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -21,8 +20,6 @@ public interface MediaFileJpaRepository extends JpaRepository<MediaFileJpaEntity
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from MediaFileJpaEntity m where m.id in :ids order by m.id")
     List<MediaFileJpaEntity> findAllByIdInForUpdate(@Param("ids") Collection<Long> ids);
-
-    long countByUserIdAndCreatedAtGreaterThanEqual(Long userId, OffsetDateTime createdAt);
 
     Optional<MediaFileJpaEntity> findByIdAndAdminIdAndPurpose(long id, long adminId, String purpose);
 
