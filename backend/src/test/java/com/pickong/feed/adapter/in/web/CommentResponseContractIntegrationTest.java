@@ -89,6 +89,27 @@ class CommentResponseContractIntegrationTest {
         assertThat((String) JsonPath.read(created, "$.author.username")).isEqualTo(usernameOf(second));
     }
 
+    @Test
+    @DisplayName("탈퇴 유예 · 탈퇴 회원의 댓글: author.id는 null, 이름은 '탈퇴한 사용자', 내용은 그대로 (#103)")
+    void masksWithdrawnAuthorInResponse() throws Exception {
+        long comment = insertComment(second, "남긴 댓글", null);
+        String path = "/api/v1/feeds/" + FeedTestIds.publicId(jdbc, feed) + "/comments";
+
+        for (String withdrawn : List.of("WITHDRAWN_PENDING", "WITHDRAWN")) {
+            jdbc.update("UPDATE users SET status = ? WHERE id = ?", withdrawn, second);
+
+            String body = getBody(as(first, get(path).param("limit", "10")));
+
+            String target = "$.comments[?(@.id == '" + comment + "')]";
+            assertThat(JsonPath.<List<Object>>read(body, target + ".author.id")).hasSize(1).containsOnlyNulls();
+            assertThat(authorUsername(body, comment)).isEqualTo("탈퇴한 사용자");
+            assertThat(JsonPath.<List<String>>read(body, target + ".author.nickname")).containsExactly("탈퇴한 사용자");
+            assertThat(JsonPath.<List<Object>>read(body, target + ".author.profileImageUrl")).containsOnlyNulls();
+            assertThat(JsonPath.<List<String>>read(body, target + ".content")).containsExactly("남긴 댓글");
+            assertThat(body).doesNotContain(usernameOf(second));
+        }
+    }
+
     private String authorUsername(String body, long commentId) {
         List<String> usernames = JsonPath.read(body, "$.comments[?(@.id == '" + commentId + "')].author.username");
         assertThat(usernames).hasSize(1);

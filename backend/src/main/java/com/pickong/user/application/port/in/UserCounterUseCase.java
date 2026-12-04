@@ -12,6 +12,9 @@ public interface UserCounterUseCase {
 
     void decrementFeedCount(Long userId);
 
+    // 게시물 수를 한 번에 count만큼 줄임 (탈퇴 익명화에서 게시물을 모두 지울 때, #103). 0 아래로는 내려가지 않음
+    void decrementFeedCountBy(Long userId, int count);
+
     void incrementFollowerCount(Long userId);
 
     void decrementFollowerCount(Long userId);

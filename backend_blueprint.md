@@ -262,7 +262,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **경계 근처:** 지역은 주소가 아니라 좌표로 정합니다. 단순화 오차(약 30m)와 좌표 위치 때문에 도로가 구 경계인 곳은 주소와 다를 수 있고, 따로 바로잡지 않습니다.
 > - **한계:** 2026년 행정구역 개편(인천 · 화성 · 광주 · 전남)은 반영 전입니다. 새 경계 파일이 나오면 표를 바꾸고 `region`을 다시 계산하며, 프론트 `regions.ts`도 함께 바꿉니다.
 
-> **회원 탈퇴 결정 (user · auth 구현 완료, feed 쪽은 #103)**
+> **회원 탈퇴 결정 (user · auth · feed 구현 완료, #103)**
 > - **30일 유예 후 익명화.** `POST /me/withdrawal` → `WITHDRAWN_PENDING`: 바로 모든 세션을 폐기하고, 프로필 · 게시물이 남에게 보이지 않습니다. 30일이 지나면 예약 작업(`user/adapter/in/scheduler`)이 익명화해 `WITHDRAWN`으로 바꿉니다.
 >   - 익명화: 이름 · 이메일 · 프로필 사진 · 소개 · 활동 지역을 지우고, 소셜 연결(`user_social_accounts`)을 삭제하고, 아이디를 내부 값(예: `deleted_{id}`)으로 바꿉니다. **원래 아이디는 다른 사람이 다시 쓸 수 있습니다.** `users` 행은 남깁니다(댓글 · 신고 등이 FK로 가리킴).
 >   - 검토한 다른 안: 즉시 익명화(실수로 탈퇴해도 복구 불가, 제재 회피 재가입을 못 막음), 유예하되 복구 없음(회원에게 유예의 이점이 없음).
@@ -271,6 +271,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **게시물 · 댓글:** 게시물은 유예 기간에 숨기고 익명화할 때 삭제(`deleted_at`). 댓글은 남기고 작성자를 "탈퇴한 사용자"로 보여 줍니다(다른 사람의 대화 흐름 유지).
 >   - **숨김은 작성자 상태로 합니다.** feed의 게시물 조회는 작성자(`users.status`)가 `ACTIVE`가 아닌 게시물을 빼고 보여 줍니다(`WITHDRAWN_PENDING` · `WITHDRAWN` 제외). 게시물 데이터를 바꾸지 않으므로 탈퇴를 취소하면 바로 다시 보이고, 숨김 · 해제 이벤트가 필요 없어 이벤트가 유실돼도 어긋나지 않습니다. 댓글의 "탈퇴한 사용자" 표시도 같은 기준입니다.
 >   - **피드 구현 (#103 PR A):** 정지(`SUSPENDED`) · 영구 정지(`BANNED`)도 `ACTIVE`가 아니라 같이 숨깁니다. 작성자 본인과 관리자는 봅니다. 상세 · 좋아요 · 북마크 · 댓글은 `Feed.ensureReadable`이 판단합니다(`JpaFeedAdapter`가 `FeedAuthorStatusQueryPort`로 작성자 상태를 채움). 목록은 SQL에 넘겨 페이지 크기가 어긋나지 않게 합니다: 추천 탭은 차단 회원과 함께 제외 목록으로, 팔로잉 탭은 팔로우 목록에서 빼고, 프로필은 남이 보면 `UserQueryUseCase.getActiveByUsername`(404 `USER_NOT_FOUND`), 지도는 `FeedPlaceQueryAdapter` SQL의 `users.status` 조건. `users`는 피드의 `query/FeedAuthorStatusQueryAdapter`에서만 읽습니다(6.1). **다른 모듈이 `feeds`를 직접 읽는 SQL(채팅 게시물 카드, 저장 장소 출처, 알림)은 각 모듈이 같은 조건을 넣어야 합니다(#103에 목록).**
+>   - **피드 익명화 정리 (#103):** `feed/adapter/in/event/FeedWithdrawalListener`가 `UserWithdrawnEvent`를 받아 그 회원의 게시물을 소프트 삭제하고 `users.feed_count`를 맞춥니다. 댓글 작성자는 `WITHDRAWN_PENDING` · `WITHDRAWN`이면 응답의 `author.id`가 null, 이름이 "탈퇴한 사용자"입니다(아이디 · 사진 · 지역 없음). `social/adapter/in/event/SocialWithdrawalListener`는 같은 이벤트로 팔로우를 양쪽 모두 지우고 상대의 팔로워 · 팔로잉 수를 줄입니다(차단은 남김). 지운 팔로우가 다시 생기지 않게 `follow()`는 대상이 `WITHDRAWN_PENDING` · `WITHDRAWN`이면 404 `USER_NOT_FOUND`입니다(정지 회원은 그대로). **좋아요 · 북마크와 그 숫자는 남깁니다**(남의 화면에 이름이 드러나지 않고, 지우면 집계 보정이 필요). 게시물 사진은 연결(`feed_photos`, 한마디 포함)을 지워 게시물 사진 정리 작업(#171)이 기록 · 저장소 파일을 파기합니다. 처리 대기 신고의 증거 사진(#362)과 컬렉션 표지는 그 작업이 남깁니다.
 >   - 검토한 다른 안: `feeds.hidden_at`(신고 숨김과 섞여 탈퇴를 취소할 때 신고로 숨긴 글까지 다시 보임), 별도 컬럼 `withdrawal_hidden_at`(마이그레이션과 숨김 · 해제 이벤트가 필요하고, 이벤트가 유실되면 어긋남), `hidden_at` + `hidden_reason`(신고로 숨긴 글의 작성자가 탈퇴하면 사유를 하나밖에 담지 못해 같은 문제가 남음).
 > - **각 모듈의 회원 데이터:** 회원이 만든 개인 데이터(게시물 · 저장 장소 · 컬렉션 · 일정 등)는 각 모듈이 익명화 이벤트(`UserWithdrawnEvent`)를 받아 지웁니다. 남의 화면에 남는 기록(댓글 · 신고 · 장소 제보)은 지우지 않습니다.
 >   - **정리는 익명화와 같은 트랜잭션의 동기 이벤트(`@EventListener`)로 합니다.** 한 모듈이라도 실패하면 익명화까지 되돌아가 회원이 `WITHDRAWN_PENDING`으로 남고, 다음 날 예약 작업이 그 회원을 다시 집어 처음부터 처리합니다(회원마다 트랜잭션을 나눠 한 명의 실패가 다른 회원을 막지 않음). 그래서 '익명화됐는데 데이터가 남음' 상태가 생기지 않고 모듈별 재처리 작업이 필요 없습니다. 실패한 회원은 로그에 남깁니다.
@@ -279,6 +280,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **소셜 제공자:** 찜콩 DB에서만 연결을 지웁니다(카카오 unlink · Google revoke 호출 안 함). 카카오 · Google 계정 설정의 '연결된 앱'은 회원이 직접 끊습니다.
 > - **탈퇴 사유:** 사유와 기타 입력, 날짜만 저장하고 회원 id는 남기지 않습니다(통계용, 익명화 뒤에도 개인과 연결되지 않게). `withdrawal_reasons`(V11)는 **시각 대신 날짜(`requested_on DATE`)**만 둡니다. 정확한 시각을 남기면 `users.withdrawal_requested_at`과 맞춰 보고 누구의 사유인지 알아낼 수 있기 때문입니다.
 > - **안내 문구:** 결제 기록 보관 · 크리에이터 정산 안내는 그 기능을 만들 때 약관과 함께 넣습니다. 탈퇴 · 재가입 · 파기 조항은 약관 1.1에 넣습니다(먼저 새 버전 재동의 #99).
+>
+> **볼 수 없게 된 게시물의 내 댓글 · 반응 (#233 결정):** 게시물을 볼 수 없으면(비공개 전환 · 숨김 · 차단 · 작성자 비활성) 내 댓글 삭제 · 좋아요 · 북마크 취소도 같은 404입니다. 삭제만 따로 열면 게시물이 아직 있는지 드러나고 별도 경로가 필요해, 지금 동작을 유지합니다.
 >
 > **회원 탈퇴 구현 (user · auth)**
 > - **탈퇴 신청 `POST /me/withdrawal {reason, detail}`:** 컨트롤러는 auth(`WithdrawalController`)에 있습니다. 회원 상태는 user가 바꾸지만, 세션 폐기 · 쿠키 삭제는 auth가 해야 해서입니다(가입 완료와 같은 방식). 순서: `UserWithdrawalUseCase.requestWithdrawal`(사유 확인 → `WITHDRAWN_PENDING` → 사유 저장, 한 트랜잭션) → 커밋 뒤 `TokenUseCase.revokeAllSessions`(모든 기기) → 이 브라우저의 쿠키 삭제 → 204.
@@ -455,7 +458,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 **이름으로 장소 찾기 (#333):** `PlaceSearchUseCase.searchByName(name, limit)`은 공백을 빼고 소문자로 바꾼 이름이 서로 포함되는 공개 · 삭제되지 않은 장소를 돌려줍니다(이름이 같은 곳 먼저, 그다음 이름 길이가 가까운 순, 2자 미만이면 빈 목록). 링크 가져오기의 매칭(5.3.4) 전용입니다. 지도 장소 검색(`/places/search`)은 규칙(개수 · 오타 · 초성 · 거리)이 달라 `MapPlaceSearchUseCase`로 따로 둡니다(#365). SQL은 `PlaceSearchQueryAdapter`이고 인덱스 없이 훑습니다.
 
-**지도 장소 검색 (#366):** `MapPlaceSearchUseCase.search(viewerId, query, center)`는 장소 이름으로 최대 20곳을 찾습니다. HTTP와 복합건물 범위는 #262입니다. 검색어의 앞뒤 공백을 빼고, 비어 있으면 빈 목록입니다. 삭제되지 않은 공개 장소와 보는 회원이 만든 비공개 장소만 나옵니다(`viewerId`가 없으면 공개만). 역(`STATION`)은 검색어에 "역"이 있을 때만 넣습니다. 정렬은 완전 일치 > 앞부분 일치 > 포함 > 유사도이고, `center`가 있으면 같은 단계 안에서 가까운 순입니다. 오타는 `word_similarity`(검색어와 이름 안에서 가장 비슷한 부분의 유사도)로 보고 기준값은 `pg_trgm` 기본값 0.6입니다. 장소 이름에는 지점명이 붙어(`스타벅스강남R`) 이름 전체를 비교하는 `similarity`로는 오타가 거의 걸리지 않기 때문입니다. `V202612040923__add_place_name_search.sql`이 `pg_trgm`과 `name_jamo`(`place_name_jamo` = `normalize(lower(name), NFKD)`에서 공백을 지운 값. 이름은 대부분 붙여 쓰고 검색어는 띄어 쓰므로) · `name_choseong`(그 값에서 중성 · 종성을 지움) 생성 컬럼을 만듭니다. 함수 안에서 다른 함수는 `public.`을 붙여 부릅니다(`search_path`가 빈 `pg_restore` 세션에서도 계산되도록). `lower()`는 STABLE이라 생성 컬럼에 바로 쓰지 못하고, 같은 식을 IMMUTABLE 함수로 감쌌습니다. 검색어도 그 함수로 정규화합니다. 초성만 있는 검색어(`ㅅㅌㅂㅅ`)는 `name_choseong`과 비교하고, 겹자음 한 글자(`ㅄ`)는 자음 두 개로 풀어 비교합니다. 입력 도중 다음 글자의 첫 자음이 받침으로 붙은 검색어(`블룹`)는 그 받침을 옮긴 값(`블루ㅂ`)으로도 앞부분 · 포함 일치를 봅니다(겹받침은 뒤 자음만). 같은 단계 안에서는 원래 검색어로 일치한 곳이 먼저입니다(`수선` → `보리수선릉점`이 `수서난원`보다 먼저). 이 두 가지는 `HangulQueryPolicy`(순수 함수)입니다. SQL은 `MapPlaceSearchQueryAdapter`이고 인덱스는 #370 뒤에 둡니다. 검색엔진으로 바꿀 때는 `MapPlaceSearchPort` 어댑터만 바꿉니다.
+**지도 장소 검색 (#366):** `MapPlaceSearchUseCase.search(viewerId, query, center)`는 장소 이름으로 최대 20곳을 찾습니다. HTTP와 복합건물 범위는 #262입니다. 검색어의 앞뒤 공백을 빼고, 비어 있으면 빈 목록입니다. 삭제되지 않은 공개 장소와 보는 회원이 만든 비공개 장소만 나옵니다(`viewerId`가 없으면 공개만). 역(`STATION`)은 검색어에 "역"이 있을 때만 넣습니다. 정렬은 완전 일치 > 앞부분 일치 > 포함 > 유사도이고, `center`가 있으면 같은 단계 안에서 가까운 순입니다. 오타는 `word_similarity`(검색어와 이름 안에서 가장 비슷한 부분의 유사도)로 보고 기준값은 `pg_trgm` 기본값 0.6입니다. 장소 이름에는 지점명이 붙어(`스타벅스강남R`) 이름 전체를 비교하는 `similarity`로는 오타가 거의 걸리지 않기 때문입니다. `V202612040923__add_place_name_search.sql`이 `pg_trgm`과 `name_jamo`(`place_name_jamo` = `normalize(lower(name), NFKD)`에서 공백을 지운 값. 이름은 대부분 붙여 쓰고 검색어는 띄어 쓰므로) · `name_choseong`(그 값에서 중성 · 종성을 지움) 생성 컬럼을 만듭니다. 함수 안에서 다른 함수는 `public.`을 붙여 부릅니다(`search_path`가 빈 `pg_restore` 세션에서도 계산되도록). `lower()`는 STABLE이라 생성 컬럼에 바로 쓰지 못하고, 같은 식을 IMMUTABLE 함수로 감쌌습니다. 검색어도 그 함수로 정규화합니다. 초성만 있는 검색어(`ㅅㅌㅂㅅ`)는 `name_choseong`과 비교하고, 겹자음 한 글자(`ㅄ`)는 자음 두 개로 풀어 비교합니다. 입력 도중 다음 글자의 첫 자음이 받침으로 붙은 검색어(`블룹`)는 그 받침을 옮긴 값(`블루ㅂ`)으로도 앞부분 · 포함 일치를 봅니다(겹받침은 뒤 자음만). 같은 단계 안에서는 원래 검색어로 일치한 곳이 먼저입니다(`수선` → `보리수선릉점`이 `수서난원`보다 먼저). 이 두 가지는 `HangulQueryPolicy`(순수 함수)입니다. SQL은 `MapPlaceSearchQueryAdapter`이고, 찾는 조건은 인덱스를 쓰는 연산자(`LIKE` · `<%`)로만 씁니다(아래 "검색 인덱스 (#370)"). 자모 3자 미만 검색어는 오타 조건을 보지 않습니다(인덱스를 못 쓰고, 0.6을 넘는 이름은 어차피 포함 일치로 걸림). 거리 정렬은 구면 거리(`ST_Distance(…, false)`)입니다. 회전타원체 계산은 프로세스마다 처음 한 번 준비에 약 100ms가 들고 병렬 작업자는 매번 새 프로세스라, 검색마다 그 비용을 냈습니다(#370). 검색엔진으로 바꿀 때는 `MapPlaceSearchPort` 어댑터만 바꿉니다.
 
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
@@ -989,21 +992,28 @@ API 계약은 common_blueprint 5.20입니다.
   - 세 모듈의 in-port를 부르기만 하는 검색 모듈(파사드)을 만들지 않는 이유: 1.3 #1(관리자 파사드)과 같은 문제가 생깁니다. 위임만 하는 계층이 생기고, 새 모듈과 의존 화살표 3개(6.2)가 늘어납니다. 공개 범위 규칙이 각 모듈에 있으므로 검색도 그 모듈에서 합니다.
   - `type`이 없거나 다른 값이면 맞는 컨트롤러가 없어 Spring이 `UnsatisfiedServletRequestParameterException`을 던집니다. `GlobalExceptionHandler`가 이를 400 `INVALID_INPUT`으로 바꿉니다(공통 모듈 변경이라 리뷰 필수, #367에서 추가).
 - **유스케이스:** `UserSearchUseCase`(user) · `FeedSearchUseCase`(feed) · `CollectionSearchUseCase`(collection) · `MapPlaceSearchUseCase`(place). 검색 쿼리는 검색엔진(외부 시스템)으로 바꿀 수 있도록 out-port(`*SearchPort`)를 따로 두므로 Query 유스케이스에서 나눕니다(4.3 in-port 분리). place의 `PlaceSearchUseCase`는 링크 가져오기 매칭 전용이라 지도 장소 검색에 쓰지 않습니다.
-- **SQL:** `pg_trgm` 확장과 자모 분해 생성 컬럼(`normalize(…, NFKD)`, 초성은 그 값에서 모음 · 받침을 `regexp_replace`로 지운 값)은 Flyway로 만듭니다. 장소 이름은 `V202612040923__add_place_name_search.sql`(`place_name_jamo` · `place_name_choseong`, #366)입니다. 사용자 · 게시물 · 컬렉션은 각 이슈에서 같은 방식으로 만듭니다. 인덱스는 속도 측정(#370) 뒤 추가합니다. 다른 모듈 테이블(차단 · 팔로우 · 장소 이름)을 읽는 SQL은 `adapter/out/persistence/query/`에 둡니다(6.1).
+- **SQL:** `pg_trgm` 확장과 자모 분해 생성 컬럼(`normalize(…, NFKD)`, 초성은 그 값에서 모음 · 받침을 `regexp_replace`로 지운 값)은 Flyway로 만듭니다. 장소 이름은 `V202612040923__add_place_name_search.sql`(`place_name_jamo` · `place_name_choseong`, #366)입니다. 사용자 · 게시물 · 컬렉션은 각 이슈에서 같은 방식으로 만듭니다. 다른 모듈 테이블(차단 · 팔로우 · 장소 이름)을 읽는 SQL은 `adapter/out/persistence/query/`에 둡니다(6.1).
+- **검색 인덱스 (#370):** `V202612041250__add_search_trgm_indexes.sql`이 찾는 곳마다 trigram GIN 인덱스(`gin_trgm_ops`)를 만듭니다: 장소 `name_jamo` · `name_choseong`, 컬렉션 `title_jamo`, 게시물 `lower(feeds.content)` · `lower(feed_notes.content)` · `lower(feed_photos.caption)` · 장소 이름 `regexp_replace(lower(name), '\s+', '', 'g')`. 사용자(`username`)는 측정값(회원 1,001명, p95 7ms 이하)이 낮아 두지 않습니다.
+  - 인덱스는 **연산자 조건에만** 쓰입니다. 포함 일치는 `strpos(…) > 0` 대신 `LIKE '%…%'`, 오타는 `word_similarity(…) >= ?` 대신 `<%`로 씁니다. `OR`로 묶은 조건은 갈래 하나라도 함수 비교면 표 전체를 읽습니다. 순위 계산(ORDER BY)은 찾은 행에만 하므로 `strpos` · `word_similarity`를 그대로 씁니다.
+  - 식 인덱스는 SQL의 비교식과 글자까지 같아야 쓰입니다. 비교식을 바꾸면 인덱스도 같은 마이그레이션에서 바꿉니다.
+  - `LIKE` 패턴은 SQL 안에서 검색어의 `\` · `%` · `_`를 이스케이프해 만듭니다(`replace(replace(replace(q, '\', '\\'), '%', '\%'), '_', '\_')`). `String.formatted`로 조립하는 SQL(컬렉션)은 `%`를 `%%`로 씁니다.
+  - `<%`는 DB 설정 `pg_trgm.word_similarity_threshold`(기본 0.6)로 후보를 고르므로, `AND word_similarity(…) >= ?`로 어댑터의 기준값을 한 번 더 겁니다. 기준값을 DB 설정보다 낮추면 DB 설정값이 적용됩니다.
+  - trigram은 3글자 단위라 3글자 미만 검색어(자모 분해 컬럼은 자모 3자 미만: 초성 2자, 받침 없는 한 음절 `카`, 영문 1~2자)는 인덱스를 쓰지 못하고 표를 훑습니다.
+  - 게시물은 테이블별 결과를 `UNION`하는 구조보다 지금 구조(하위 테이블은 hashed SubPlan, 게시물은 최신순으로 읽다가 50개에서 멈춤)가 빨랐습니다. 한국어 1~2음절 검색어는 인덱스를 못 쓰는데, `UNION`은 이때 멈추지 못하고 모두 모읍니다.
 - **컬렉션 검색 구현 (#368):** `CollectionSearchController` → `CollectionSearchUseCase`(`CollectionSearchService`) → `CollectionSearchPort`(`query/CollectionSearchQueryAdapter`).
   - `V202612041106__add_collection_title_search.sql`이 `collections.title_jamo`(`collection_title_jamo` = `normalize(lower(title), NFKD)`에서 공백을 지운 값) 생성 컬럼을 만듭니다. 장소의 `place_name_jamo`와 본문은 같지만 모듈마다 함수를 따로 둡니다(collection 컬럼이 place 함수에 묶이지 않게).
   - 오타는 `word_similarity` 0.6(장소 검색과 같음). 초성 · 입력 도중 받침 처리는 한글 검색어 정책(`HangulQueryPolicy`)을 공통으로 옮기는 #410에서 붙입니다.
   - 프로필 탭은 소유자 한 명이라 social `relationOf`를 부르지만, 검색은 소유자가 섞여 있어 `Visibility.allows` 규칙을 SQL로 옮겼습니다: PUBLIC은 모두, FOLLOWERS는 본인 · `follows`(보는 사람 → 소유자), PRIVATE는 본인, `user_blocks` 양방향 제외. 삭제 · 관리자 숨김 · 탐색 비노출(`is_listed = false`, 본인 것 포함) 제외, 소유자 ACTIVE.
   - 카드 값(표지 계산 포함)은 `CollectionQueryAdapter.CARD_COLUMNS` · `toSummary`를 같이 씁니다. 응답은 `CollectionResponse`(카드마다 소유자 · `isMine` · `isLocked`).
 - **게시물 검색 구현 (#369):** `FeedSearchController` → `FeedSearchUseCase`(`FeedSearchService`) → `FeedSearchPort`(`query/FeedSearchQueryAdapter`).
-  - 찾는 곳: `feeds.content` · `feed_notes.content` · `feed_photos.caption`(본문 나누기로 쓴 글도 본문으로 봄) · 게시물 장소 이름(`feed_places` → `places.name`, 삭제된 장소 제외). `strpos(lower(…))` 포함 일치라 `%` · `_` 이스케이프가 필요 없고, 장소 이름은 이름 · 검색어 모두 공백을 지우고 비교합니다. 마이그레이션은 없습니다.
+  - 찾는 곳: `feeds.content` · `feed_notes.content` · `feed_photos.caption`(본문 나누기로 쓴 글도 본문으로 봄) · 게시물 장소 이름(`feed_places` → `places.name`, 삭제된 장소 제외). `lower(…) LIKE` 포함 일치(검색어의 `%` · `_` · `\`는 이스케이프)이고, 장소 이름은 이름 · 검색어 모두 공백을 지우고 비교합니다. 인덱스는 "검색 인덱스 (#370)"의 게시물 인덱스 네 개입니다.
   - 보이는 조건은 피드 목록과 같은 방법으로 만듭니다: 차단 · 팔로우는 social in-port(`blockedUserIds` · `getFollowingIds`)로 받고, 활동 중이 아닌 작성자는 `FeedAuthorStatusQueryPort.hiddenAuthorIds`(#103)로 받아 SQL에 넘깁니다. 내 글은 공개 범위 · 내 상태와 관계없이 넣고, 남의 글은 빼는 작성자가 아니면서 PUBLIC이거나 팔로우한 사람의 FOLLOWERS입니다. 빈 목록은 `IN ()`을 피하려고 없는 id `0`을 넣습니다(`ExcludedIds`와 같음).
   - 포트는 게시물 id를 최신순으로 돌려주고, 서비스가 `FeedRepository.findAllByIds`로 읽어 그 순서대로 다시 놓습니다. 응답은 피드 목록처럼 컨트롤러가 `FeedViewUseCase.viewsOf` → `FeedResponse`로 만듭니다.
-  - SQL 통합 테스트(`FeedSearchIntegrationTest`)는 #370에서 속도 측정과 함께 추가합니다.
+  - SQL 통합 테스트는 `FeedSearchIntegrationTest`입니다(#370에서 추가).
 - **의존:** 새 화살표는 없습니다. feed → place · social, collection → social은 이미 허용입니다. user는 social을 부를 수 없어 `user_blocks`를 조회 어댑터 SQL로 읽습니다(프로필과 같음).
 - **사용자 검색 구현 (#367):** `UserSearchController` → `UserSearchUseCase`(`UserSearchService`) → `UserSearchPort`(`query/UserSearchQueryAdapter`).
   - 검색어: 앞뒤 공백을 지우고, 맨 앞의 `@` 하나를 뗀 뒤 소문자로 맞춥니다. 비면 포트를 부르지 않고 빈 목록입니다. 아이디는 영문 소문자로 저장하므로 자모 분해 · 생성 컬럼 · 마이그레이션이 없습니다.
-  - 일치: `lower(username)`에 `strpos`를 씁니다. 아이디의 밑줄(`_`)이 `LIKE`에서는 와일드카드이기 때문입니다. 같은 단계 안에서는 `lower(username) COLLATE "C"` 오름차순입니다(로케일과 관계없이 같은 순서).
+  - 일치: `lower(username)`에 `strpos`를 씁니다. 아이디의 밑줄(`_`)이 `LIKE`에서는 와일드카드이기 때문입니다. 인덱스가 없어 `LIKE`로 바꿀 이유가 없습니다(#370). 같은 단계 안에서는 `lower(username) COLLATE "C"` 오름차순입니다(로케일과 관계없이 같은 순서).
   - 응답 항목은 프로필과 같은 `UserProfile` → `UserProfileResponse`(`isFollowing`은 `follows`를 매번 읽음, 본인이면 `isMe` true). 차단 사이는 빠지므로 `isBlocked`는 늘 false입니다. 본인도 결과에 나옵니다(프로필과 같은 기준).
 
 ## 4. 전체 패키지 트리와 모듈 내부 규칙

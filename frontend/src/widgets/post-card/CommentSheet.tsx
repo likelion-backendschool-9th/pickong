@@ -26,6 +26,9 @@ import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Chip } from "@/shared/ui/controls";
 import { Avatar, Skeleton, Spinner } from "@/shared/ui/display";
 
+/** 답글 입력창에 넣는 @아이디. 탈퇴한 사용자(id 없음)는 넣지 않음 (#103) */
+const mentionOf = (comment: PostComment) => (comment.author?.id ? `@${comment.author.username} ` : "");
+
 /**
  * 댓글 시트: 댓글 · 답글 보기와 작성
  * 최상위 댓글은 20개씩 무한 스크롤, 답글은 접어 두고 "답글 N개 보기"를 누르면 불러옴 (#233)
@@ -86,14 +89,14 @@ export function CommentSheet({
 
   /** 답글 달기 클릭: @username 삽입 + 답글 대상 세팅 */
   const handleReply = (comment: PostComment) => {
-    setText(`@${comment.author?.username} `);
+    setText(mentionOf(comment));
     setReplyTo(comment);
   };
 
   const handleChange = (val: string) => {
     setText(val);
     // @username이 지워지면 답글 대상 해제
-    if (replyTo && !val.startsWith(`@${replyTo.author?.username}`)) {
+    if (replyTo && !val.startsWith(mentionOf(replyTo).trimEnd())) {
       setReplyTo(null);
     }
   };
@@ -406,11 +409,12 @@ function CommentItem({
     );
   }
 
+  const avatar = <Avatar src={author.profileImageUrl} name={author.username} size={small ? 28 : 32} />;
+
   return (
     <div className="flex gap-3">
-      <Link href={routes.user(author.username)}>
-        <Avatar src={author.profileImageUrl} name={author.username} size={small ? 28 : 32} />
-      </Link>
+      {/* 탈퇴한 사용자는 id가 없고 갈 프로필도 없음 (#103) */}
+      {author.id ? <Link href={routes.user(author.username)}>{avatar}</Link> : <div className="self-start">{avatar}</div>}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between">
           <div className="text-[13px]">
