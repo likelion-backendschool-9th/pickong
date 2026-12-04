@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { errorMessage } from "@/shared/api/errors";
+import { ApiError, errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatDotDate } from "@/shared/lib/date";
 import { formatWon } from "@/shared/lib/money";
@@ -15,14 +15,8 @@ import { useProcessRefund, useRefundRequests, type RefundRequest } from "../_api
 import { ConfirmSheet } from "../_components/ConfirmSheet";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { downloadCsv } from "../_lib/csv";
-
-const REASON: Record<string, string> = {
-  WRONG_PURCHASE: "실수로 잘못 구매",
-  NOT_AS_DESCRIBED: "소개와 내용이 다름",
-  CLOSED_PLACES: "폐업한 장소가 많음",
-  DUPLICATE: "중복 결제",
-  ETC: "기타",
-};
+import { RefundDetailSheet } from "./_components/RefundDetailSheet";
+import { BLOCK_LABEL, REASON } from "./_lib/labels";
 
 export function RefundsScreen() {
   const [status, setStatus] = useState<"PENDING" | "DONE">("PENDING");
@@ -32,16 +26,28 @@ export function RefundsScreen() {
   const [rejecting, setRejecting] = useState<RefundRequest | null>(null);
   const [approving, setApproving] = useState<RefundRequest | null>(null);
   const [query, setQuery] = useState("");
+  const [detail, setDetail] = useState<RefundRequest | null>(null);
   const keyword = query.trim().toLowerCase();
   const rows = (data ?? []).filter((p) => !keyword
     || [p.buyer?.nickname, p.buyer?.username, p.collection?.title, p.collection?.ownerNickname].join(" ").toLowerCase().includes(keyword));
   const total = rows.reduce((sum, p) => sum + p.amount, 0);
   const exportRows = () =>
-    downloadCsv("환불", ["번호", "컬렉션", "구매자", "판매자", "금액", "구매일", "사유", "상세", "신청일", "처리일", "상태", "거절 사유"],
+    downloadCsv("환불", ["번호", "컬렉션", "구매자", "판매자", "금액", "구매일", "사유", "상세", "신청일", "처리일", "상태", "거절 사유", "첫 열람", "승인 불가 이유", "처리자"],
       rows.map((p) => [p.id, p.collection?.title, p.buyer?.username, p.collection?.ownerNickname, p.amount, formatDotDate(p.purchasedAt),
         p.refund && (REASON[p.refund.reason] ?? p.refund.reason), p.refund?.detail, p.refund && formatDotDate(p.refund.requestedAt),
         p.refund?.processedAt && formatDotDate(p.refund.processedAt),
-        p.status === "REFUNDED" ? "환불 완료" : p.status === "REFUND_REJECTED" ? "거절" : "대기", p.refund?.rejectReason]));
+        p.status === "REFUNDED" ? "환불 완료" : p.status === "REFUND_REJECTED" ? "거절" : "대기", p.refund?.rejectReason, p.viewedAt && formatDotDate(p.viewedAt),
+        p.blockedReason && BLOCK_LABEL[p.blockedReason], p.processedBy]));
+
+  // 백엔드 연결 전에는 예시 환불 대신 안내만 보여 줌
+  if (error instanceof ApiError && error.status === 404) {
+    return (
+      <div>
+        <TopBar title="환불 처리" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
+        <EmptyState title="환불은 아직 서버에 연결되지 않았어요" />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -111,6 +117,7 @@ export function RefundsScreen() {
                   <td className="text-right font-bold tabular-nums">{formatWon(p.amount)}</td>
                   <td>
                     <div className="flex justify-end gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => setDetail(p)}>상세</Button>
                       {p.status === "REFUNDED" && <Badge tone="neutral">환불 완료</Badge>}
                       {p.status === "REFUND_REJECTED" && <Badge tone="danger">거절</Badge>}
                       {p.status === "REFUND_REQUESTED" && (
@@ -118,12 +125,17 @@ export function RefundsScreen() {
                           <Button size="sm" variant="outline" disabled={process.isPending} onClick={() => { process.reset(); setRejecting(p); }}>
                             거절
                           </Button>
-                          <Button size="sm" disabled={process.isPending} onClick={() => { process.reset(); setApproving(p); }}>
+                          <Button size="sm" disabled={process.isPending || !!p.blockedReason} onClick={() => { process.reset(); setApproving(p); }}>
                             승인 · 결제 취소
                           </Button>
                         </>
                       )}
                     </div>
+                    {p.status === "REFUND_REQUESTED" && (
+                      <p className={`mt-1 text-right text-[12px] ${p.blockedReason ? "text-danger" : "text-ink-faint"}`}>
+                        {p.blockedReason ? `승인 불가: ${BLOCK_LABEL[p.blockedReason]}` : "승인 가능"}
+                      </p>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -134,6 +146,7 @@ export function RefundsScreen() {
       {process.isError && !rejecting && !approving && <Notice tone="danger" className="mx-5 mt-3">{errorMessage(process.error)}</Notice>}
 
       </div>
+      {detail && <RefundDetailSheet refund={detail} onClose={() => setDetail(null)} />}
       {approving && (
         <ConfirmSheet title="환불 승인" confirmLabel="승인하고 결제 취소" loading={process.isPending} error={process.isError ? process.error : null}
           rows={[["컬렉션", approving.collection?.title ?? "삭제된 컬렉션"], ["구매자", approving.buyer?.nickname ?? "알 수 없음"], ["환불 금액", formatWon(approving.amount)]]}

@@ -60,7 +60,20 @@ export interface CreatorApplicationReview {
   rejectReason: string | null;
 }
 
+/**
+ * 환불 규정 (#445). 서버가 꼭 검사하고, 화면의 버튼 잠금만 믿지 않음
+ * - 승인 가능: 첫 열람 전, 구매 후 7일 안에 신청(처리일이 아닌 신청일), 정산 전. 열람한 구매는 예외 없이 불가
+ * - 안 되면 POST 승인은 409 REFUND_BLOCKED. 거절은 사유 필수
+ * - 환불 대기 중인 판매는 월 마감에 넣지 않음 (넣으면 이중 지급). 거절되면 다시 정산 대상
+ * - 카드 취소에 실패하면 대기 상태를 유지하고 실패를 기록. 동시에 처리하면 나중 요청은 409
+ * - 누가 언제 처리했는지(processedBy, processedAt) 남김
+ */
 export interface RefundRequest {
+  viewedAt: string | null;
+  settlementId: string | null;
+  blockedReason: "VIEWED" | "EXPIRED" | "SETTLED" | null;
+  processedBy: string | null;
+  refundDeadline: string;
   id: string;
   collection: { id: string; title: string; coverImageUrl: string | null; ownerNickname: string } | null;
   buyer: { username: string; nickname: string } | null;

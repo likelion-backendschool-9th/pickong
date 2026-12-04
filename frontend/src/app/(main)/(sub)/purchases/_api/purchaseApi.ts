@@ -15,6 +15,8 @@ export interface Purchase {
   status: PurchaseStatus;
   refundDeadline: string;
   refundable: boolean;
+  /** 장소 목록을 연 구매. 환불할 수 없음 */
+  viewed?: boolean;
   refund: { reason: string; detail: string; requestedAt: string; processedAt: string | null; rejectReason: string | null } | null;
 }
 

@@ -30,7 +30,7 @@ export function RefundScreen({ purchaseId }: { purchaseId: string }) {
     return (
       <Screen>
         <TopBar title="환불 신청" backHref={routes.purchases()} />
-        <ErrorState message={p.status !== "PAID" ? "이미 환불을 신청한 구매예요." : "구매 후 7일이 지나 환불을 신청할 수 없어요."} />
+        <ErrorState message={p.status !== "PAID" ? "이미 환불을 신청한 구매예요." : p.viewed ? "장소 목록을 연 구매는 환불할 수 없어요." : "구매 후 7일이 지나 환불을 신청할 수 없어요."} />
       </Screen>
     );
   }
@@ -54,7 +54,7 @@ export function RefundScreen({ purchaseId }: { purchaseId: string }) {
           </div>
         )}
         <p className="mt-3 text-[12px] text-ink-sub">
-          {formatDotDate(p.refundDeadline)}까지 신청할 수 있어요 ({refundDaysLeft(p.refundDeadline)}일 남음)
+          {formatDotDate(p.refundDeadline)}까지 신청할 수 있어요 ({refundDaysLeft(p.refundDeadline)}일 남음). 장소 목록을 한 번이라도 열면 환불할 수 없어요.
         </p>
 
         <fieldset className="mt-6">
