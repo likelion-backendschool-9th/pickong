@@ -49,4 +49,10 @@ public interface FeedUseCase {
 
     // 특정 사용자의 피드 목록 (본인이면 전체 visibility, 아니면 PUBLIC만)
     FeedPage getUserFeeds(String username, Long viewerUserId, FeedCursor cursor, int limit);
+
+    /**
+     * 탈퇴 익명화 때 그 회원의 게시물을 모두 소프트 삭제함 (#103). 익명화 트랜잭션 안에서 부름(UserWithdrawnEvent 구독).
+     * 이미 지운 글은 건너뛰어 여러 번 불러도 결과가 같음. 댓글, 좋아요, 북마크는 남김
+     */
+    void deleteAllOf(Long userId);
 }

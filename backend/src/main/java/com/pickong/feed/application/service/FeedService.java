@@ -24,6 +24,8 @@ import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import com.pickong.common.domain.BoundingBox;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -176,6 +178,15 @@ public class FeedService implements FeedUseCase {
         // 나만 보기 글은 처음부터 세지 않았으므로 줄이지 않음 (#233)
         if (feed.countsInProfile()) {
             userCounterUseCase.decrementFeedCount(feed.getUserId());
+        }
+    }
+
+    @Override
+    @Transactional
+    public void deleteAllOf(Long userId) {
+        int counted = feedRepository.softDeleteAllOf(userId, OffsetDateTime.now(ZoneOffset.UTC));
+        for (int i = 0; i < counted; i++) {
+            userCounterUseCase.decrementFeedCount(userId);
         }
     }
 

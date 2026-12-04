@@ -177,6 +177,12 @@ public class JpaFeedAdapter implements FeedRepository {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int softDeleteAllOf(Long ownerUserId, OffsetDateTime now) {
+        return feedJpaRepository.softDeleteAllByUserId(ownerUserId, now);
+    }
+
+    @Override
     public void incrementLikeCount(Long feedId) {
         feedJpaRepository.incrementLikeCount(feedId);
     }

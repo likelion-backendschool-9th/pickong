@@ -40,6 +40,13 @@ public interface FeedRepository {
 
     void deleteById(Long feedId);
 
+    /**
+     * ownerUserId의 아직 지우지 않은 게시물을 모두 소프트 삭제(deleted_at)함 (#103)
+     *
+     * @return 이번에 지운 글 중 프로필 "게시물 N"에 세던 글 수 (Feed.countsInProfile과 같은 기준)
+     */
+    int softDeleteAllOf(Long ownerUserId, OffsetDateTime now);
+
     // 사진 중 하나라도 다른 게시물(exceptFeedId 제외, 새 게시물이면 null)에 이미 연결됐는지
     boolean existsPhotoInOtherFeed(java.util.Collection<Long> mediaFileIds, Long exceptFeedId);
 

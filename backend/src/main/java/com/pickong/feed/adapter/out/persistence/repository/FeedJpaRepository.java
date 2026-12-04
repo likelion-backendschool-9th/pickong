@@ -35,6 +35,16 @@ public interface FeedJpaRepository extends JpaRepository<FeedJpaEntity, Long> {
     int updateHiddenAt(@Param("id") long id, @Param("previous") OffsetDateTime previous,
             @Param("hiddenAt") OffsetDateTime hiddenAt, @Param("now") OffsetDateTime now);
 
+    // 탈퇴 익명화 (#103): 한 문장으로 지우면서, 지운 글 중 게시물 수에 세던 글(나만 보기, 숨김 제외)만 셈
+    @Query(value = """
+            WITH deleted AS (
+                UPDATE feeds SET deleted_at = :now, updated_at = :now
+                 WHERE user_id = :userId AND deleted_at IS NULL
+             RETURNING visibility, hidden_at)
+            SELECT count(*) FROM deleted WHERE visibility <> 'PRIVATE' AND hidden_at IS NULL
+            """, nativeQuery = true)
+    int softDeleteAllByUserId(@Param("userId") Long userId, @Param("now") OffsetDateTime now);
+
     List<FeedJpaEntity> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
     // 추천 탭: 다른 사람의 PUBLIC 게시물 최신순 (내 글 제외, 차단 사이인 회원 글 제외, 삭제·숨김 제외, cursor 없으면 첫 페이지)
