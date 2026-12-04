@@ -32,7 +32,7 @@ export interface MapMarker {
   tone?: MarkerTone;
   /** tone이 place일 때의 색 · 아이콘 */
   appearance?: MarkerAppearance;
-  /** 핀(primary · muted)의 색. 없으면 tone의 기본 색 */
+  /** 핀(primary · muted)과 묶음(cluster)의 색. 없으면 tone의 기본 색 */
   pinColor?: MarkerPinColor;
 }
 
