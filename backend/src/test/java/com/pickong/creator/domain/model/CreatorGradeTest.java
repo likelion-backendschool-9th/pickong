@@ -56,5 +56,7 @@ class CreatorGradeTest {
         var stored = CreatorGrade.restore(3L, "등급", new BigDecimal("0.30"), NOW);
         assertThat(stored.getId()).isEqualTo(3L);
         assertThat(stored.getFeeRate()).isEqualTo(new BigDecimal("0.30"));
+        assertThat(stored.changeFeeRate(new BigDecimal("0.25")).getFeeRate()).isEqualByComparingTo("0.25");
+        assertThat(stored.changeFeeRate(new BigDecimal("0.25")).getName()).isEqualTo("등급");
     }
 }
