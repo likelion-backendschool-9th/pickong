@@ -153,7 +153,7 @@ class MapPlaceSearchIntegrationTest {
                 name, longitude, latitude, category, visibility, ownerId, deleted);
     }
 
-    /** 자모 분해에서 중성 · 종성을 뺀 값. V56 {@code place_name_choseong}과 같은 규칙입니다. */
+    /** 자모 분해에서 중성 · 종성을 뺀 값. 마이그레이션 {@code place_name_choseong}과 같은 규칙입니다. */
     private static String choseongOf(String name) {
         String jamo = Normalizer.normalize(name.toLowerCase(), Normalizer.Form.NFKD);
         return jamo.replaceAll("[\u1161-\u1175\u11A8-\u11C2]", "");

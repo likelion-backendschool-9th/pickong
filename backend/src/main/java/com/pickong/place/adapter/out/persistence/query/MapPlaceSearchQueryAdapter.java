@@ -11,7 +11,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 장소 이름 검색. 자모 분해 · 초성은 V56의 {@code place_name_jamo} · {@code place_name_choseong}과 같은 함수로 검색어를 바꿉니다.
+ * 장소 이름 검색. 자모 분해 · 초성은 마이그레이션 {@code add_place_name_search}의
+ * {@code place_name_jamo} · {@code place_name_choseong}과 같은 함수로 검색어를 바꿉니다.
  * <p>인덱스는 걸지 않습니다. 속도 측정(#370) 뒤에 정합니다.
  */
 @Component
