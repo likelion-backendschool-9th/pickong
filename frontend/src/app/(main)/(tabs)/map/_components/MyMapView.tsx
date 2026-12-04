@@ -50,8 +50,10 @@ import { findBuilding, markerToHighlight, toBuildingMarker } from "../_lib/build
 import { buildingOf, COMPLEX_BUILDING_LABEL, groupComplexBuildings, type ComplexBuilding } from "../_lib/complexBuildings";
 import { layerLoadErrorMessage, mapLayers, type MapScope } from "../_lib/mapScope";
 import { nearbyToShow, systemPlaceView, type PickedPlace } from "../_lib/nearbyToShow";
+import { findSavedCluster, layoutSavedPins, toSavedClusterMarker, type SavedPinCluster } from "../_lib/savedPinClusters";
 import { ComplexBuildingSheet } from "./ComplexBuildingSheet";
 import { PinColorSheet } from "./PinColorSheet";
+import { SavedClusterSheet } from "./SavedClusterSheet";
 
 const POI = "poi:";
 /** 게시물 장소 핀 (#300): 사진 아이콘 원. 내 장소(번호 핀) · SYSTEM 장소(카테고리 색)와 구분합니다 */
@@ -64,7 +66,7 @@ type FocusRequest = { key: string; position: LatLng; keepZoom?: boolean; bounds?
 
 /**
  * 내 지도 (지도 우선형). 그리는 핀은 지도 표시 범위(#300)를 따릅니다.
- * - 내 장소(찜콩한 장소): 늘 번호 핀 (방문 상태별 색)
+ * - 내 장소(찜콩한 장소): 번호 핀 (방문 상태별 색). SYSTEM 장소와 같은 격자 · 줌 기준으로 묶고(#437), 화면 밖 핀은 그리지 않음
  * - 게시물 장소(내가 볼 수 있는 게시물에 올라간 장소): MINE_AND_FEED · ALL에서 사진 아이콘 원
  * - SYSTEM 장소: ALL에서만, 줌 규칙(12 이상, 12~16 묶음)에 따라 카테고리 색 원
  * 내 장소와 겹치는 게시물 · SYSTEM 장소는 내 장소 핀으로만 그립니다.
@@ -107,6 +109,8 @@ export const MyMapView = memo(function MyMapView({
   const [openClusterSystem, setOpenClusterSystem] = useState(false);
   /** 목록으로 열어 둔 복합 건물 (같은 주소 · 좌표의 여러 장소) */
   const [openBuilding, setOpenBuilding] = useState<ComplexBuilding | null>(null);
+  /** 목록으로 열어 둔 저장 장소 묶음 (확대해도 나뉘지 않는 묶음, #437) */
+  const [openSavedCluster, setOpenSavedCluster] = useState<SavedPinCluster | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [pinColorOpen, setPinColorOpen] = useState(false);
@@ -247,6 +251,12 @@ export const MyMapView = memo(function MyMapView({
   // 주소와 좌표가 모두 같은 장소들은 복합 건물 하나로 그립니다 (확대해도 나뉘지 않으므로)
   const complex = useMemo(() => groupComplexBuildings(pois), [pois]);
 
+  // 찜콩한 핀도 SYSTEM 핀과 같은 기준으로 묶고, 화면 밖 핀은 그리지 않습니다(#437). 선택한 핀은 묶지 않습니다.
+  const keepSavedIds = useMemo(() => new Set(selectedId && !selectedId.startsWith(POI) ? [selectedId] : []), [selectedId]);
+  const savedLayout = useMemo(() => layoutSavedPins(saved, bounds, zoom, keepSavedIds), [saved, bounds, zoom, keepSavedIds]);
+  /** 저장 핀 번호는 묶음과 관계없이 저장 목록 전체의 순서입니다. */
+  const savedOrder = useMemo(() => new Map(saved.map((s, i) => [s.id, i + 1])), [saved]);
+
   // 렌더링마다 배열이 새로 생기면 지도가 매번 모든 마커를 비교하므로, 내용이 바뀔 때만 만듭니다.
   const markers = useMemo<MapMarker[]>(
     () => [
@@ -259,17 +269,19 @@ export const MyMapView = memo(function MyMapView({
       ),
       // 복합 건물: 둥근 사각형 + 건물 아이콘, 배지는 장소 수
       ...complex.buildings.map(toBuildingMarker),
+      // 저장 장소 묶음은 저장 핀(가고 싶은 곳) 색 숫자 원
+      ...savedLayout.clusters.map((c) => toSavedClusterMarker(c, savedPinSwatch(pinColors.saved, "WANT_TO_GO"))),
       // 저장 핀은 회원이 방문 상태별로 고른 색 (핀 색상 설정)
-      ...saved.map((s, i) => ({
+      ...savedLayout.singles.map((s) => ({
         id: s.id,
         position: s.place.location,
-        label: String(i + 1),
+        label: String(savedOrder.get(s.id)),
         title: s.place.name,
         tone: s.visitStatus === "VISITED" ? ("muted" as const) : ("primary" as const),
         pinColor: savedPinSwatch(pinColors.saved, s.visitStatus),
       })),
     ],
-    [nearby.clusters, nearby.systemIds, complex, saved, pinColors],
+    [nearby.clusters, nearby.systemIds, complex, savedLayout, savedOrder, pinColors],
   );
 
   const selectedSaved = saved.find((s) => s.id === selectedId) ?? null;
@@ -295,6 +307,14 @@ export const MyMapView = memo(function MyMapView({
       setOpenBuilding(building);
       return;
     }
+    // 저장 장소 묶음: SYSTEM 묶음과 같게 그 범위로 확대하고, 확대해도 나뉘지 않으면 목록을 엽니다.
+    const savedCluster = findSavedCluster(savedLayout.clusters, id);
+    if (savedCluster) {
+      clearSelection();
+      if (isStackedCluster(savedCluster)) setOpenSavedCluster(savedCluster);
+      else setMapFocus({ key: `saved-cluster:${savedCluster.id}:${Date.now()}`, position: savedCluster.location, bounds: savedCluster.bounds });
+      return;
+    }
     const cluster = findCluster(nearby.clusters, id);
     if (cluster) {
       clearSelection();
@@ -315,6 +335,15 @@ export const MyMapView = memo(function MyMapView({
     setPicked(poi ? { place: poi, system: nearby.systemIds.has(poi.id), version: versionOf(nearby.systemIds.has(poi.id)) } : null);
     const place = poi ?? saved.find((s) => s.id === id)?.place;
     if (place) setMapFocus({ key: `tap:${id}:${Date.now()}`, position: place.location, keepZoom: true });
+  };
+
+  /** 저장 장소 묶음 목록에서 고르면 그 저장 핀을 선택합니다(선택한 핀은 묶지 않으므로 낱개로 보입니다). */
+  const selectSavedFromList = (s: SavedPlace) => {
+    setOpenSavedCluster(null);
+    setSelectedId(s.id);
+    setPicked(null);
+    setExpanded(false);
+    setMapFocus({ key: `tap:${s.id}:${Date.now()}`, position: s.place.location, keepZoom: true });
   };
 
   /** 묶음 · 복합 건물 목록에서 장소를 고릅니다. 저장한 장소면 그 핀을 선택합니다. */
@@ -512,6 +541,8 @@ export const MyMapView = memo(function MyMapView({
       <PinColorSheet open={pinColorOpen} onClose={() => setPinColorOpen(false)} current={pinColors} />
 
       <ComplexBuildingSheet building={openBuilding} onClose={() => setOpenBuilding(null)} onSelect={selectFromList} />
+
+      <SavedClusterSheet cluster={openSavedCluster} onClose={() => setOpenSavedCluster(null)} onSelect={selectSavedFromList} />
 
       <PlaceClusterSheet
         cluster={openCluster}

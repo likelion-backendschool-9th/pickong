@@ -637,7 +637,10 @@ function createMarkerElement(
   if (m.tone === "cluster") {
     const circle = document.createElement("span");
     const d = clusterDiameter(m);
-    circle.style.cssText = `display:flex;align-items:center;justify-content:center;width:${d}px;height:${d}px;border-radius:9999px;border:2px solid #fff;background:color-mix(in srgb, ${ink} 82%, transparent);color:#fff;font-size:11px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,0.3);`;
+    // 화면이 색을 정해 준 묶음(예: 저장 장소 묶음은 저장 핀 색)은 그 색을, 없으면 진한 회색을 씁니다.
+    const bg = m.pinColor ? colorOf(m.pinColor.colorToken) : `color-mix(in srgb, ${ink} 82%, transparent)`;
+    const color = m.pinColor ? colorOf(m.pinColor.textColorToken) : "#fff";
+    circle.style.cssText = `display:flex;align-items:center;justify-content:center;width:${d}px;height:${d}px;border-radius:9999px;border:2px solid #fff;background:${bg};color:${color};font-size:11px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,0.3);`;
     circle.textContent = m.label ?? "";
     wrap.appendChild(circle);
     return wrap;
