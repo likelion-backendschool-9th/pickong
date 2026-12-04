@@ -2,9 +2,9 @@ import type { Visibility } from "@/shared/config/visibility";
 import type { PlaceDto } from "@/entities/place";
 
 /** 게시물 작성자 요약. 백엔드 FeedResponse.Author (화면은 아이디 · 프로필 사진 · 지역만 씀) */
-export interface PostAuthorDto {
-  /** users.public_id. 탈퇴한 사용자의 댓글은 null (#103) */
-  id: string;
+export interface PostAuthorDto<Id extends string | null = string> {
+  /** users.public_id */
+  id: Id;
   username: string;
   /** 이름 ?? 아이디 (서버가 계산) */
   nickname: string;
@@ -45,8 +45,8 @@ export interface CommentDto {
   id: string;
   postId: string;
   parentId: string | null;
-  /** 숨긴 댓글을 남이 볼 때는 null (#233) */
-  author: PostAuthorDto | null;
+  /** 숨긴 댓글을 남이 볼 때는 null (#233). 탈퇴한 사용자는 author.id만 null (#103) */
+  author: PostAuthorDto<string | null> | null;
   content: string | null;
   // 소프트 삭제된 댓글 여부 — true면 대댓글이 남아있어 목록에 보이는 상태
   deleted: boolean;
