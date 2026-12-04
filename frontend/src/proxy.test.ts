@@ -16,7 +16,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-it("선택적 회원 지도 모드는 URL 힌트 없이 지도 GET만 백엔드로 보냅니다 (저장 장소는 BACKEND_PATHS, #301)", () => {
+it("선택적 회원 지도 모드는 URL 힌트 없이 지도 GET · 장소 검색만 백엔드로 보냅니다 (저장 장소는 BACKEND_PATHS, #301 · #430)", () => {
   vi.stubEnv("MEMBER_MAP_BACKEND", "1");
   vi.stubEnv("BACKEND_URL", backend);
   expect(rewrite(list)).toBe(backend + list);
@@ -25,7 +25,9 @@ it("선택적 회원 지도 모드는 URL 힌트 없이 지도 GET만 백엔드�
     expect(rewrite(saved, method)).toBeNull();
   }
   expect(rewrite("/api/v1/places", "POST")).toBe(backend + "/api/v1/places");
-  expect(rewrite("/api/v1/places/search?q=test")).toBeNull();
+  // 장소 검색은 상세와 같이 백엔드로: 검색 결과(백엔드 id)를 눌러 여는 상세도 백엔드라야 하기 때문 (#430)
+  expect(rewrite("/api/v1/places/search?q=test&lat=37.5&lng=127")).toBe(backend + "/api/v1/places/search?q=test&lat=37.5&lng=127");
+  expect(rewrite("/api/v1/places/search", "POST")).toBeNull();
   expect(rewrite("/api/v1/places/p42")).toBeNull();
   expect(rewrite(detail, "POST")).toBeNull();
 });
@@ -66,6 +68,7 @@ it("기본 설정은 기존 회원 지도·상세·저장 라우팅을 유지합
   vi.stubEnv("BACKEND_URL", backend);
   expect(rewrite(list)).toBeNull();
   expect(rewrite(detail)).toBeNull();
+  expect(rewrite("/api/v1/places/search?q=test")).toBeNull();
   expect(rewrite(saved, "POST")).toBeNull();
 });
 
