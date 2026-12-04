@@ -1017,12 +1017,15 @@ app/(main)/map/
 │   ├── MyMap.tsx               # 'use client' Map + MarkerCluster + PlacePin. 선택된 장소는 useState
 │   ├── MapFilterBar.tsx        # 'use client' 필터를 URL searchParams로 변경
 │   ├── MapSearch.tsx           # 'use client' place-search + save-place를 이 페이지에서 조합
+│   ├── SavedClusterSheet.tsx   # 확대해도 나뉘지 않는 저장 장소 묶음의 목록 (이미 받은 저장 장소, #437)
 │   └── PlaceSummarySheet.tsx   # BottomSheet + PlaceCard + SavePlaceButton
 └── _lib/
     ├── filterSavedPlaces.ts    # 카테고리·방문 상태 필터 (순수 함수)
     ├── filterSavedPlaces.test.ts
     ├── visitStatus.ts          # 방문 완료 ↔ 가고 싶은 곳 전환 (순수 함수). 장소 카드 · 선택 관리 버튼이 씀
-    └── visitStatus.test.ts
+    ├── visitStatus.test.ts
+    ├── savedPinClusters.ts     # 저장 핀 묶기: SYSTEM 핀과 같은 격자 · 줌 기준, 화면 밖 핀 빼기 (순수 함수, #437)
+    └── savedPinClusters.test.ts
 
 shared/map/
 ├── index.ts                    # Map, MapMarker, MarkerCluster, LatLng, Bounds만 export
@@ -1037,6 +1040,12 @@ shared/map/
 ```
 
 **흐름:** 필터는 URL에 있으므로 서버가 처음부터 필터된 결과를 그릴 수 있고, 링크를 공유해도 같은 화면이 열립니다. 1차에는 저장 장소 수가 적으므로 전부 불러오고, 많아지면 `savedPlaceQueries.inBounds(bounds)`(지도 화면 범위 조회, 기획서 8.1)로 바꿉니다. 이때 바뀌는 곳은 `MyMap.tsx`와 `entities/place/api`뿐입니다.
+
+**저장 핀 묶기 (#437):** 저장 장소는 모두 받아 오지만 지도에는 화면 안(SYSTEM 조회와 같이 `quantizePlaceBounds`로 넓힌 범위)의 핀만 올리고, SYSTEM 핀과 같은 기준으로 묶습니다(`map/_lib/savedPinClusters.ts`, 순수 함수).
+- 격자: 백엔드 `MapGridPolicy.cellSize`와 같은 식(긴 변 최대 10칸, 칸 크기는 2의 거듭제곱, 위도는 메르카토르)으로 `floor(lng / 칸)` · `floor(메르카토르 위도 / 칸)`마다 묶습니다. 한 칸에 1곳이면 낱개 핀입니다.
+- 줌: 17 이상은 모두 낱개 핀, 16 이하는 격자 묶음입니다. SYSTEM 핀은 11 이하에서 숨기지만 저장 핀은 사라지면 안 되므로 같은 격자로 계속 묶습니다.
+- 묶음은 저장 핀(가고 싶은 곳) 색 숫자 원(`saved-cluster:` id)으로 SYSTEM 묶음(진한 회색)과 구분합니다. 누르면 SYSTEM 묶음처럼 그 범위로 확대하고, 확대해도 나뉘지 않으면(`isStackedCluster`) `SavedClusterSheet` 목록을 엽니다. 선택한 핀은 묶지 않습니다.
+- 이유: 네이버 지도는 마커가 많을수록 마커를 떼고 붙이는 비용이 커져, 저장 장소가 많으면(시드 회원 1,523곳) '내 장소만' 검색 · 축소가 1초 넘게 멈췄습니다(#436).
 
 | 수정 상황 | 바뀌는 파일 |
 | --- | --- |
