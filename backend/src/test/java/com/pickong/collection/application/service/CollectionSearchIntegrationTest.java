@@ -206,6 +206,20 @@ class CollectionSearchIntegrationTest {
         assertThat(titles("온유개수")).hasSize(CollectionSearchUseCase.MAX_RESULTS);
     }
 
+    @Test
+    @DisplayName("검색어의 % · _ · \\는 글자 그대로 찾음 (LIKE 이스케이프, #370)")
+    void likeWildcardsAreLiteral() {
+        collection(other, "온유할인 50% 모음", "PUBLIC", null);
+        collection(other, "온유메뉴 a_b", "PUBLIC", null);
+        collection(other, "온유경로 c\\d", "PUBLIC", null);
+        collection(other, "온유보통 제목", "PUBLIC", null);
+
+        // 한 글자라 오타 조건은 보지 않음: 이스케이프가 빠지면 %와 _는 모든 제목에 걸림
+        assertThat(titles("%")).contains("온유할인 50% 모음").allMatch(title -> title.contains("%"));
+        assertThat(titles("_")).contains("온유메뉴 a_b").allMatch(title -> title.contains("_"));
+        assertThat(titles("\\")).contains("온유경로 c\\d").allMatch(title -> title.contains("\\"));
+    }
+
     private List<String> titles(String query) {
         return search.search(me, query).stream().map(i -> i.collection().title()).toList();
     }

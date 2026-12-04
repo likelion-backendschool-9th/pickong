@@ -34,8 +34,10 @@ export interface RouteSuggestion {
   suggestedMinutes: number;
   /** 추천 순서가 지금보다 나은지: 이동이 짧아지거나, 어긋난 고정 시간 순서를 바로잡음 */
   improved: boolean;
-  /** 이동 시간이 직선거리 어림값인지 (지금은 늘 true) */
+  /** 이동 시간에 직선거리 어림값이 섞였는지 */
   estimated: boolean;
+  /** 오늘 도보 경로 조회 횟수(회원별 하루 5번)를 다 써서, 새로 구해야 했던 구간을 직선 어림으로 채웠는지 (#416) */
+  walkingLimited: boolean;
 }
 
 /**

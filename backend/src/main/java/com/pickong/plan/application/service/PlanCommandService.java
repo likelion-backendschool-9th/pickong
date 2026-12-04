@@ -11,6 +11,7 @@ import com.pickong.plan.application.dto.VisitInput;
 import com.pickong.plan.application.port.in.PlanCommandUseCase;
 import com.pickong.plan.application.port.out.PlanPersistencePort;
 import com.pickong.plan.application.port.out.PlanQueryPort;
+import com.pickong.plan.application.port.out.PlanRouteUsagePort;
 import com.pickong.plan.domain.PlanErrorCode;
 import com.pickong.plan.domain.model.Plan;
 import com.pickong.plan.domain.vo.PlanItemDraft;
@@ -42,11 +43,14 @@ public class PlanCommandService implements PlanCommandUseCase {
     private final PlanQueryPort planQueryPort;
     private final PlaceLinkUseCase placeLinkUseCase;
     private final SavedPlaceCommandUseCase savedPlaceCommandUseCase;
+    private final PlanRouteUsagePort routeUsagePort;
     private final Clock clock;
 
     public PlanCommandService(PlanPersistencePort planPersistencePort, PlanQueryPort planQueryPort,
-            PlaceLinkUseCase placeLinkUseCase, SavedPlaceCommandUseCase savedPlaceCommandUseCase, Clock clock) {
+            PlaceLinkUseCase placeLinkUseCase, SavedPlaceCommandUseCase savedPlaceCommandUseCase,
+            PlanRouteUsagePort routeUsagePort, Clock clock) {
         this.planPersistencePort = planPersistencePort;
+        this.routeUsagePort = routeUsagePort;
         this.planQueryPort = planQueryPort;
         this.placeLinkUseCase = placeLinkUseCase;
         this.savedPlaceCommandUseCase = savedPlaceCommandUseCase;
@@ -112,6 +116,7 @@ public class PlanCommandService implements PlanCommandUseCase {
     @Override
     public void deleteAllOf(long userId) {
         planPersistencePort.deleteAllOf(userId);
+        routeUsagePort.deleteAllOf(userId);
     }
 
     /**

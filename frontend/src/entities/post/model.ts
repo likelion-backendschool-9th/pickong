@@ -24,8 +24,8 @@ export type PostItem =
   | { type: "note"; placeId: string | null; text: string };
 
 /** 게시물 작성자 요약 (화면에 아이디 · 프로필 사진 · 지역만 보여 줌) */
-export interface PostAuthor {
-  id: string;
+export interface PostAuthor<Id extends string | null = string> {
+  id: Id;
   username: string;
   nickname: string;
   profileImageUrl: string | null;
@@ -57,8 +57,8 @@ export interface PostComment {
   id: string;
   postId: string;
   parentId: string | null;
-  /** 숨긴 댓글을 남이 볼 때는 null (#233) */
-  author: PostAuthor | null;
+  /** 숨긴 댓글을 남이 볼 때는 null (#233). 탈퇴한 사용자는 author.id만 null (#103) */
+  author: PostAuthor<string | null> | null;
   content: string | null;
   // 소프트 삭제 여부 — true면 대댓글이 남아있어 "삭제된 댓글입니다"로 표시
   deleted: boolean;

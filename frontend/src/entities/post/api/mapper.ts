@@ -2,7 +2,7 @@ import { toPlace } from "@/entities/place";
 import type { FeedPlace, Post, PostAuthor, PostComment, PostItem } from "../model";
 import type { CommentDto, FeedPlaceDto, PostAuthorDto, PostDto } from "./dto";
 
-export const toPostAuthor = (dto: PostAuthorDto): PostAuthor => ({
+export const toPostAuthor = <Id extends string | null>(dto: PostAuthorDto<Id>): PostAuthor<Id> => ({
   id: dto.id,
   username: dto.username,
   nickname: dto.nickname,

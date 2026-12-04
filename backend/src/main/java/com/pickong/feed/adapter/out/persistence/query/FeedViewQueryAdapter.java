@@ -26,7 +26,7 @@ import org.springframework.stereotype.Repository;
 public class FeedViewQueryAdapter implements FeedViewQueryPort {
 
     private static final String AUTHORS_SQL = """
-            SELECT u.id, u.public_id::text AS public_id, u.username, u.display_name, u.profile_image_url, u.region
+            SELECT u.id, u.public_id::text AS public_id, u.username, u.display_name, u.profile_image_url, u.region, u.status
             FROM users u
             WHERE u.id IN (:ids)
             """;
@@ -98,6 +98,11 @@ public class FeedViewQueryAdapter implements FeedViewQueryPort {
         }
         Map<Long, FeedAuthor> authors = new HashMap<>();
         jdbc.query(AUTHORS_SQL, new MapSqlParameterSource("ids", userIds), rs -> {
+            if (rs.getString("status").startsWith("WITHDRAWN")) {
+                // 탈퇴 유예(WITHDRAWN_PENDING)와 탈퇴(WITHDRAWN) 모두 (#103)
+                authors.put(rs.getLong("id"), FeedAuthor.withdrawn());
+                return;
+            }
             authors.put(rs.getLong("id"), new FeedAuthor(
                     rs.getString("public_id"),
                     rs.getString("username"),

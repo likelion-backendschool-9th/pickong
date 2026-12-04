@@ -28,4 +28,12 @@ public interface DeviceUseCase {
 
     /** 탈퇴 익명화: 이 회원의 기기를 모두 지웁니다. 여러 번 불려도 결과가 같습니다 */
     void deleteAllOf(long userId);
+
+    /**
+     * 정리 작업: 마지막 사용이 {@code pickong.push.device.stale-after}보다 오래된 기기를 회원과 상관없이 지웁니다.
+     * 로그인이 저절로 풀린 브라우저는 로그아웃 때의 등록 해제를 거치지 않으므로 여기서 지웁니다.
+     *
+     * @return 지운 기기 수
+     */
+    int deleteStale();
 }
