@@ -269,7 +269,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 단계 | 요청 | 응답 |
 | --- | --- | --- |
-| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
+| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`. 회원당 최근 10분 30번 · 24시간 200번(용도 합산)을 넘으면 429 `UPLOAD_LIMIT_EXCEEDED`(#354, 발급 이력 `media_upload_issues`로 세어 사진을 지워도 줄지 않음) |
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
 | 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`FEED` · `MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
@@ -630,20 +630,20 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | `post` | 본문 · 게시물에 올라간 장소 이름. 작성자 이름은 찾지 않습니다(사람은 `type=user`) | 키워드 포함 | 최신순(작성 시각, 공개 id 내림차순) | 피드 목록과 같은 기준(내 글 전부, 남의 PUBLIC, 팔로우한 사람의 FOLLOWERS, 삭제 · 숨김 · 차단 사이 제외) |
 | `collection` | 제목 | 오타 · 자동완성 | 완전 일치 > 앞부분 일치 > 포함 > 유사도, 같으면 최신순 | 프로필 컬렉션 탭과 같은 기준(관계에 따른 공개 범위, 차단 사이 · 삭제 · 관리자 숨김 제외, 소유자 ACTIVE) |
 
-- 오타 · 자동완성은 자모 분해 값(`normalize(…, NFKD)`)에 `pg_trgm`을 씁니다. 검색어도 같은 방식으로 정규화합니다. 유사도 기준값은 `pg_trgm` 기본값 0.3에서 시작해 속도 · 품질 측정(#370) 뒤 조정합니다.
+- 오타 · 자동완성은 자모 분해 값(`normalize(…, NFKD)`)에 `pg_trgm`을 씁니다. 검색어도 같은 방식으로 정규화합니다. 통합 검색(`collection`)의 유사도 기준값은 `pg_trgm` `similarity` 기본값 0.3에서 시작해 속도 · 품질 측정(#370) 뒤 조정합니다.
 - 게시물 의미검색은 게시물 데이터가 쌓일 때까지 보류합니다(#373).
 
-**지도 장소 검색 (로직만 준비, #366)**
+**지도 장소 검색 (유스케이스 #366, HTTP는 #262)**
 
-통합 검색에서는 빠지지만, 지도 검색 · 복합건물 안 검색(#262) · 장소 직접 추가 · DM 장소 첨부 · 일정 장소 고르기가 같은 장소 검색 로직을 씁니다. 로직은 #366에서 준비하고, HTTP 연결(`GET /api/v1/places/search`)과 복합건물 범위 조건은 #262에서 붙입니다.
+통합 검색에서는 빠지지만, 지도 검색 · 복합건물 안 검색(#262) · 장소 직접 추가 · DM 장소 첨부 · 일정 장소 고르기가 같은 장소 검색 로직을 씁니다. 로직은 #366에서 준비했고, HTTP 연결(`GET /api/v1/places/search`)과 복합건물 범위 조건은 #262에서 붙입니다.
 
 | 항목 | 규칙 |
 | --- | --- |
 | 찾는 곳 | 장소 이름 |
-| 기능 | 오타 · 자동완성 · 초성(`ㅅㅌㅂㅅ`, 초성만 뽑은 값과 비교) |
+| 기능 | 오타 · 자동완성 · 초성(`ㅅㅌㅂㅅ`, 초성만 뽑은 값과 비교). 띄어쓰기는 무시합니다(`맥도날드 강남` = `맥도날드강남`). 오타는 이름 전체가 아니라 이름 안에서 가장 비슷한 부분과 비교합니다(`스타벗스` → `스타벅스강남점`). 기준은 `word_similarity` 0.6(`pg_trgm` 기본값)이고 #370에서 조정합니다 |
 | 개수 | 최대 20곳. 50곳 넘게 보이면 목록이 어지럽습니다 |
 | 역(`STATION`) | 검색어에 "역"이 들어 있을 때만 넣습니다 |
-| 정렬 | 완전 일치 > 앞부분 일치 > 포함 > 유사도. 지도 중심 좌표를 받으면 같은 단계 안에서 가까운 순 |
+| 정렬 | 완전 일치 > 앞부분 일치 > 포함 > 유사도. 같은 단계 안에서는 원래 검색어 일치가 입력 도중 받침을 옮긴 값(`블룹` → `블루ㅂ`)으로만 일치한 곳보다 먼저이고, 지도 중심 좌표를 받으면 그다음 가까운 순 |
 | 보이는 조건 | 삭제되지 않은 공개 장소 + 보는 회원이 만든 비공개 장소(장소 상세와 같은 기준) |
 
 - 링크 가져오기의 장소 매칭(`PlaceSearchUseCase.searchByName`, 5.18)과는 **별개 유스케이스**입니다. 규칙(개수 · 오타 · 초성 · 거리)이 다르고, 링크 가져오기는 진행 중인 작업이라 그 유스케이스를 바꾸지 않습니다.

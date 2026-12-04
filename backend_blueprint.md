@@ -117,7 +117,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 지도 카테고리 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings`, `user_map_category_settings` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
 | `social` | 팔로우 · 차단, 관계 판정(팔로워인가, 차단했는가) | `follows`, `user_blocks` | 팔로워 수 저장 (`users.follower_count`는 `user`가 갱신) |
 | `terms` | 약관 버전 · 현재 약관 판정 · 약관 본문 · 동의 · 철회 | `terms`, `terms_sections`, `user_terms_agreements` | |
-| `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
+| `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files`, `media_upload_issues` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
 | `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 본인 장소 기반 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
 | `route` | 외부 길찾기 호출, 이동 시간 · 거리 · 행렬, 캐시 | 없음 | 방문 순서 최적화 (`plan`) |
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
@@ -375,6 +375,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 **사진 업로드 구현 현황:** 발급(`presigned`) · 확인(`confirm`) · 삭제(`DELETE`, #172)는 구현됨. 저장 장소 사진 정리 스케줄러(#307)와 게시물 사진 정리 스케줄러(#171)는 구현됨(아래). 이미지 처리(`PROCESSED`), 채팅 사진(`MESSAGE` · `GROUP_IMAGE`) · 관리자 장소 사진 정리는 아직 없음.
 
+**업로드 주소 발급 횟수 제한 (#354, `UploadLimit`):** 회원당 최근 10분 30번 · 24시간 200번(용도 합산), 넘으면 429 `UPLOAD_LIMIT_EXCEEDED`. 사진을 지워도 줄지 않게 `media_files`가 아니라 발급 이력 `media_upload_issues`를 셉니다. 회원별 트랜잭션 잠금(`pg_advisory_xact_lock`)으로 동시 요청을 줄 세우고, 24시간이 지난 이력은 그 회원의 다음 발급 때 지웁니다. 관리자 장소 사진 발급은 대상이 아닙니다.
+
 **게시물 사진 정리 (#171, `FeedPhotoCleanupScheduler`):** 저장 장소 사진 정리(아래)와 같은 구조 · 실패 정책입니다.
 - **대상:** `purpose = FEED`이고 어느 `feed_photos`에도 붙지 않았고 컬렉션 표지(`collections.cover_media_id`)도 아니고 처리 대기(PENDING) 신고의 증거(`report_media`, #362)도 아니며 만든 지 유예 시간(24시간)이 지난 사진. 업로드 상태는 따지지 않음. 올리고 게시하지 않은 사진, 수정에서 뺀 사진, 게시물 삭제로 `feed_photos`가 CASCADE된 사진, 업로드를 멈췄거나 실패한 사진이 여기에 해당. 게시물 삭제는 feed 코드를 바꾸지 않고 다음 실행에서 정리합니다.
 - **시각 · 양:** 매일 04:15(한국 시간, 04:00 작업과 04:30 탈퇴 익명화 사이). 100장씩 id 순, 한 번에 최대 1000장. 설정 `pickong.media.cleanup.feed.{cron, grace, batch-size, max-per-run}`.
@@ -440,11 +442,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
-| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 로직은 #366, HTTP 연결은 #262. 지도 장소 검색(common 5.20). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
+| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 유스케이스까지 구현(#366). HTTP 연결은 #262. 지도 장소 검색(common 5.20). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
 
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 단, `system=true`(SYSTEM 장소)는 개수와 관계없이 **항상 격자로** 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고, 한 칸에 한 곳뿐이면 장소로 돌려줍니다(#255). 내 지도는 이 묶음을 GL 줌 12~16에서 쓰고, 17 이상에서는 묶지 않은 목록(`cluster=false`)을 씁니다. 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 지도 표시 범위가 `ALL`일 때만 `system=true`로 SYSTEM 장소를 조회하고, `SYSTEM`이 아닌 장소는 이 API로 그리지 않습니다. 게시물 장소는 `GET /feeds/places/in-bounds`, #300). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy` → common `BoundingBox`, `/feeds/places/in-bounds`와 같은 규칙. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
 **이름으로 장소 찾기 (#333):** `PlaceSearchUseCase.searchByName(name, limit)`은 공백을 빼고 소문자로 바꾼 이름이 서로 포함되는 공개 · 삭제되지 않은 장소를 돌려줍니다(이름이 같은 곳 먼저, 그다음 이름 길이가 가까운 순, 2자 미만이면 빈 목록). 링크 가져오기의 매칭(5.3.4) 전용입니다. 지도 장소 검색(`/places/search`)은 규칙(개수 · 오타 · 초성 · 거리)이 달라 `MapPlaceSearchUseCase`로 따로 둡니다(#365). SQL은 `PlaceSearchQueryAdapter`이고 인덱스 없이 훑습니다.
+
+**지도 장소 검색 (#366):** `MapPlaceSearchUseCase.search(viewerId, query, center)`는 장소 이름으로 최대 20곳을 찾습니다. HTTP와 복합건물 범위는 #262입니다. 검색어의 앞뒤 공백을 빼고, 비어 있으면 빈 목록입니다. 삭제되지 않은 공개 장소와 보는 회원이 만든 비공개 장소만 나옵니다(`viewerId`가 없으면 공개만). 역(`STATION`)은 검색어에 "역"이 있을 때만 넣습니다. 정렬은 완전 일치 > 앞부분 일치 > 포함 > 유사도이고, `center`가 있으면 같은 단계 안에서 가까운 순입니다. 오타는 `word_similarity`(검색어와 이름 안에서 가장 비슷한 부분의 유사도)로 보고 기준값은 `pg_trgm` 기본값 0.6입니다. 장소 이름에는 지점명이 붙어(`스타벅스강남R`) 이름 전체를 비교하는 `similarity`로는 오타가 거의 걸리지 않기 때문입니다. `V202612040923__add_place_name_search.sql`이 `pg_trgm`과 `name_jamo`(`place_name_jamo` = `normalize(lower(name), NFKD)`에서 공백을 지운 값. 이름은 대부분 붙여 쓰고 검색어는 띄어 쓰므로) · `name_choseong`(그 값에서 중성 · 종성을 지움) 생성 컬럼을 만듭니다. 함수 안에서 다른 함수는 `public.`을 붙여 부릅니다(`search_path`가 빈 `pg_restore` 세션에서도 계산되도록). `lower()`는 STABLE이라 생성 컬럼에 바로 쓰지 못하고, 같은 식을 IMMUTABLE 함수로 감쌌습니다. 검색어도 그 함수로 정규화합니다. 초성만 있는 검색어(`ㅅㅌㅂㅅ`)는 `name_choseong`과 비교하고, 겹자음 한 글자(`ㅄ`)는 자음 두 개로 풀어 비교합니다. 입력 도중 다음 글자의 첫 자음이 받침으로 붙은 검색어(`블룹`)는 그 받침을 옮긴 값(`블루ㅂ`)으로도 앞부분 · 포함 일치를 봅니다(겹받침은 뒤 자음만). 같은 단계 안에서는 원래 검색어로 일치한 곳이 먼저입니다(`수선` → `보리수선릉점`이 `수서난원`보다 먼저). 이 두 가지는 `HangulQueryPolicy`(순수 함수)입니다. SQL은 `MapPlaceSearchQueryAdapter`이고 인덱스는 #370 뒤에 둡니다. 검색엔진으로 바꿀 때는 `MapPlaceSearchPort` 어댑터만 바꿉니다.
 
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
@@ -803,7 +807,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **마이그레이션 V34** (V29~V31 · V33은 #216 · #235 · #237이 씀): `messages.attachment_place_id`(`places` FK **`ON DELETE SET NULL`**, 부분 인덱스 `ix_messages_attachment_place`). `ck_messages_attachment`는 "사진은 사진 id만, 장소는 장소 id만(지워지면 null 허용)"으로 바뀝니다. 본문 CHECK는 그대로입니다.
 - **보내기 순서:** 사진과 같고, 첨부 확인에서 장소 공개 id → 내부 id(`ConversationQueryPort.findShareablePlaceId`, 조회 어댑터가 `places`를 읽기만 함). 지워지지 않은 공개 장소만, 아니면 404 `PLACE_NOT_FOUND`(대화 모듈 오류 코드). 장소는 잠그지 않습니다(보낸 뒤 지워져도 카드가 null이 될 뿐). 확인과 저장 사이에 장소 행이 실제로 지워지면 FK 위반을 `MessagePersistenceAdapter`가 404 `PLACE_NOT_FOUND`로 바꿉니다(지금 장소 삭제는 soft delete라 드묾).
 - **응답:** 메시지 SQL이 `places`를 LEFT JOIN해 `SharedPlace`를 싣고, `MessageAttachmentResponse`가 `{ type: "PLACE", place: PlaceDto | null }`로 바꿉니다. 메시지 목록 API와 실시간 `MESSAGE_CREATED`가 같은 형식을 씁니다(out-adapter `DmEventPayload`가 in-adapter의 이 클래스를 일부러 공유함. 클래스 주석에 기록). JOIN 조건은 `deleted_at IS NULL AND visibility = 'PUBLIC'`이고, 보는 사람에 따라 다르게 하지 않습니다(대화방 모두에게 같은 카드).
-- **남은 것:** 장소 검색(`GET /places/search`, #366 · #262)은 아직 없어서, 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
+- **남은 것:** 장소 검색 로직(`MapPlaceSearchUseCase`, #366)은 준비됐고, HTTP(`GET /places/search`)는 #262가 남아 있습니다. 그래서 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
 
 #### 게시물 공유 첨부 (2026-11-30, #241)
 
@@ -971,7 +975,7 @@ API 계약은 common_blueprint 5.20입니다.
   - 세 모듈의 in-port를 부르기만 하는 검색 모듈(파사드)을 만들지 않는 이유: 1.3 #1(관리자 파사드)과 같은 문제가 생깁니다. 위임만 하는 계층이 생기고, 새 모듈과 의존 화살표 3개(6.2)가 늘어납니다. 공개 범위 규칙이 각 모듈에 있으므로 검색도 그 모듈에서 합니다.
   - `type`이 없거나 다른 값이면 맞는 컨트롤러가 없어 Spring이 `UnsatisfiedServletRequestParameterException`을 던집니다. `GlobalExceptionHandler`가 이를 400 `INVALID_INPUT`으로 바꿉니다(공통 모듈 변경이라 리뷰 필수, #367에서 추가).
 - **유스케이스:** `UserSearchUseCase`(user) · `FeedSearchUseCase`(feed) · `CollectionSearchUseCase`(collection) · `MapPlaceSearchUseCase`(place). 검색 쿼리는 검색엔진(외부 시스템)으로 바꿀 수 있도록 out-port(`*SearchPort`)를 따로 두므로 Query 유스케이스에서 나눕니다(4.3 in-port 분리). place의 `PlaceSearchUseCase`는 링크 가져오기 매칭 전용이라 지도 장소 검색에 쓰지 않습니다.
-- **SQL:** `pg_trgm` 확장과 자모 분해 생성 컬럼(`normalize(…, NFKD)`, 초성은 그 값에서 모음 · 받침을 `regexp_replace`로 지운 값)은 Flyway로 만듭니다. 인덱스는 속도 측정(#370) 뒤 추가합니다. 다른 모듈 테이블(차단 · 팔로우 · 장소 이름)을 읽는 SQL은 `adapter/out/persistence/query/`에 둡니다(6.1).
+- **SQL:** `pg_trgm` 확장과 자모 분해 생성 컬럼(`normalize(…, NFKD)`, 초성은 그 값에서 모음 · 받침을 `regexp_replace`로 지운 값)은 Flyway로 만듭니다. 장소 이름은 `V202612040923__add_place_name_search.sql`(`place_name_jamo` · `place_name_choseong`, #366)입니다. 사용자 · 게시물 · 컬렉션은 각 이슈에서 같은 방식으로 만듭니다. 인덱스는 속도 측정(#370) 뒤 추가합니다. 다른 모듈 테이블(차단 · 팔로우 · 장소 이름)을 읽는 SQL은 `adapter/out/persistence/query/`에 둡니다(6.1).
 - **의존:** 새 화살표는 없습니다. feed → place · social, collection → social은 이미 허용입니다. user는 social을 부를 수 없어 `user_blocks`를 조회 어댑터 SQL로 읽습니다(프로필과 같음).
 
 ## 4. 전체 패키지 트리와 모듈 내부 규칙
@@ -1129,9 +1133,9 @@ backend/src/main/java/com/pickong/
 │   │   └── policy/OpeningHoursPolicy.java    # 특정 일시 영업 여부 (일정 자동 점검 보류 해제 시 사용)
 │   ├── application/
 │   │   ├── port/in/                          # PlaceQueryUseCase, PlaceSubmissionUseCase
-│   │   │                                     # PlaceSearchUseCase(링크 가져오기 매칭, #333). PlaceCommandUseCase · MapPlaceSearchUseCase(#366)는 이후 설계
-│   │   ├── port/out/                         # PlacePersistencePort, PlaceSubmissionPersistencePort, SubmitterLookupPort
-│   │   ├── service/                          # PlaceQueryService, PlaceSubmissionService
+│   │   │                                     # PlaceSearchUseCase(링크 가져오기 매칭, #333). MapPlaceSearchUseCase(#366). PlaceCommandUseCase는 이후 설계
+│   │   ├── port/out/                         # PlacePersistencePort, PlaceSubmissionPersistencePort, SubmitterLookupPort, MapPlaceSearchPort(#366)
+│   │   ├── service/                          # PlaceQueryService, PlaceSubmissionService, MapPlaceSearchService(#366)
 │   │   └── dto/                              # SubmitPlaceCommand, PlaceSubmissionView, SubmitterView
 │   └── adapter/
 │       ├── in/web/                           # PlaceController, PlaceSubmissionController

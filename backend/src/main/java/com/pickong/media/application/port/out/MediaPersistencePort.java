@@ -1,6 +1,7 @@
 package com.pickong.media.application.port.out;
 
 import com.pickong.media.domain.model.MediaFile;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -10,6 +11,18 @@ public interface MediaPersistencePort {
 
     /** 새 기록이면 id를 채워서, 있던 기록이면 바뀐 값을 저장해서 돌려줌 */
     MediaFile save(MediaFile media);
+
+    /** 한 회원의 발급 요청을 줄 세움. 트랜잭션이 끝나면 풀림 (동시에 요청해 횟수 제한을 넘지 못하게, #354) */
+    void lockUploadsOf(Long userId);
+
+    /** 그 시각 이후 이 회원의 발급 횟수 (용도는 가리지 않음). 발급 이력을 세므로 사진을 지워도 줄지 않음 */
+    long countIssuedSince(Long userId, OffsetDateTime since);
+
+    /** 발급 이력 한 건을 남김 */
+    void recordIssue(Long userId, OffsetDateTime issuedAt);
+
+    /** 이 회원의 그 시각보다 오래된 발급 이력을 지움 (더 셀 일이 없음) */
+    void forgetIssuesBefore(Long userId, OffsetDateTime before);
 
     /** 잠그지 않고 읽음 (비공개 사진의 서명된 주소를 만들 때) */
     Optional<MediaFile> findById(Long mediaId);
