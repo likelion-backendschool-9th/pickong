@@ -89,6 +89,12 @@ export interface ApplyInput {
 export { creatorKey };
 export const creatorOverviewQuery = () => overviewQuery<CreatorOverview>();
 
+/**
+ * 계좌 필수 계약 (#445, 백엔드 연결 전)
+ * - PUT /me/creator/account는 크리에이터가 아니어도 받음 (정지된 자격은 403)
+ * - POST /creators/apply는 계좌가 없으면 409 PAYOUT_ACCOUNT_REQUIRED. 화면에서 막는 것만으로는 부족해 서버가 꼭 검사
+ * - 관리자 승인 때도 계좌가 있는지 다시 확인
+ */
 export function applyCreatorMutation(qc: QueryClient) {
   return {
     mutationFn: (input: ApplyInput) => http.post<CreatorApplication>("/creators/apply", {

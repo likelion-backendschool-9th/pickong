@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
@@ -14,7 +15,7 @@ import { useApplyCreator, useCreator, type CreatorCategory } from "../_api/creat
 import { claimSubmit } from "@/shared/lib/claimSubmit";
 import { CREATOR_CATEGORIES, INTRO_MIN, applyPayload, channelUrlError, introError, planError, trimEdges } from "../_lib/creator";
 
-export function CreatorApplyScreen() {
+export function CreatorApplyScreen({ requireAccount = false }: { requireAccount?: boolean }) {
   const { data, isPending, isError, error } = useCreator();
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
@@ -32,10 +33,10 @@ export function CreatorApplyScreen() {
       </Screen>
     );
   }
-  return <ApplyForm previous={data.application} />;
+  return <ApplyForm previous={data.application} missingAccount={requireAccount && !data.account} />;
 }
 
-function ApplyForm({ previous }: { previous: { category: CreatorCategory | null; channelUrl: string | null; intro: string | null; plan: string | null } | null }) {
+function ApplyForm({ previous, missingAccount }: { missingAccount: boolean; previous: { category: CreatorCategory | null; channelUrl: string | null; intro: string | null; plan: string | null } | null }) {
   const router = useRouter();
   const toast = useToast();
   const apply = useApplyCreator();
@@ -59,7 +60,7 @@ function ApplyForm({ previous }: { previous: { category: CreatorCategory | null;
   const submit = () => {
     setSubmitted(true);
     const payload = applyPayload({ category, channelUrl, intro, plan });
-    if (!payload || !claimSubmit(submitting, !apply.isPending && agreed)) return;
+    if (!payload || !claimSubmit(submitting, !apply.isPending && agreed && !missingAccount)) return;
     apply.mutate(
       payload,
       {
@@ -82,6 +83,13 @@ function ApplyForm({ previous }: { previous: { category: CreatorCategory | null;
           <h2 className="text-[22px] leading-snug font-bold">어떤 장소를 소개하고 싶나요?</h2>
           <p className="mt-2 text-[13px] text-ink-sub">운영팀이 내용을 확인한 뒤 결과를 알려 드려요.</p>
         </div>
+
+        {missingAccount && (
+          <Notice tone="danger">
+            정산 계좌를 먼저 등록해야 신청할 수 있어요.{" "}
+            <Link href={routes.creatorAccount()} className="font-bold underline">계좌 등록하기</Link>
+          </Notice>
+        )}
 
         <div>
           <p className="mb-2 text-[13px] font-bold">활동 분야</p>
@@ -124,7 +132,7 @@ function ApplyForm({ previous }: { previous: { category: CreatorCategory | null;
         {apply.isError && <Notice tone="danger">{errorMessage(apply.error)}</Notice>}
       </div>
       <BottomCta>
-        <Button block loading={apply.isPending} disabled={apply.isPending} onClick={submit}>
+        <Button block loading={apply.isPending} disabled={apply.isPending || missingAccount} onClick={submit}>
           신청하기
         </Button>
       </BottomCta>

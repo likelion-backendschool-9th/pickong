@@ -110,6 +110,8 @@ function submitApplication(userId: string, body: { category?: unknown; intro?: u
   if (creatorState.applications.some((app) => app.userId === userId && app.status === "PENDING")) {
     throw new HttpError(409, "ALREADY_PENDING", "이미 심사 중인 신청이 있어요.");
   }
+  // 계좌가 없으면 승인돼도 정산금을 보낼 수 없어 신청부터 막음
+  if (!creatorState.accounts[userId]) throw new HttpError(409, "PAYOUT_ACCOUNT_REQUIRED", "정산 계좌를 먼저 등록해 주세요.");
   const category = typeof body?.category === "string" ? body.category : "";
   const intro = typeof body?.intro === "string" ? trimEdges(body.intro) : "";
   const plan = typeof body?.plan === "string" ? trimEdges(body.plan) : "";
@@ -181,7 +183,8 @@ export const creatorRoutes: Route[] = [
     path: "/api/v1/me/creator/account",
     delay: 500,
     handler: ({ body }) => {
-      if (!findUser(ME_ID)!.isCreator) throw new HttpError(403, "NOT_CREATOR", "크리에이터 승인 후 등록할 수 있어요.");
+      // 신청 전에 등록해야 해서 크리에이터가 아니어도 받음. 정지된 자격은 바꿀 수 없음
+      if (qualificationOf(ME_ID) === "SUSPENDED") throw new HttpError(403, "NOT_CREATOR", "정지된 동안에는 계좌를 바꿀 수 없어요.");
       const bank = String(body?.bank ?? "").trim();
       const accountNumber = String(body?.accountNumber ?? "").replace(/\D/g, "");
       const holder = String(body?.holder ?? "").trim();
