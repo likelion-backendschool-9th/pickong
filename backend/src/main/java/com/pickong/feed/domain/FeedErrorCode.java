@@ -11,6 +11,7 @@ public enum FeedErrorCode implements ErrorCode {
     FEED_HIDE_REASON_REQUIRED(400, "숨김 사유를 입력해 주세요."),
     FEED_MODERATION_REASON_TOO_LONG(400, "사유는 200자까지 쓸 수 있어요."),
     FEED_STATE_CONFLICT(409, "게시물 상태가 변경되었어요. 다시 확인해 주세요."),
+    FEED_INVALID_REGION(400, "지역을 다시 골라 주세요."),
     INVALID_TAB(400, "tab은 recommended 또는 following만 허용됩니다"),
     /** 지도 범위 게시물 장소(#300): 한 변이 16km를 넘음 (place의 지도 조회와 같은 코드 · 문구) */
     BOUNDS_TOO_LARGE(400, "지도를 조금 더 확대해 주세요."),

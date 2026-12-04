@@ -1,5 +1,6 @@
 package com.pickong.feed.application.port.in;
 
+import com.pickong.feed.domain.model.RegionFilter;
 import com.pickong.common.domain.BoundingBox;
 
 import com.pickong.feed.domain.model.Feed;
@@ -29,6 +30,11 @@ public interface FeedUseCase {
 
     // 피드 지도용: 탭 기준 장소 목록 (장소별로 연결된 피드 ID 묶음)
     List<FeedPlaceGroup> getFeedPlaces(String tab, Long userId);
+
+    // 추천 탭 지역 필터 (#122): 고른 지역의 장소가 태그된 게시물과 그 장소. regions가 비면 필터 없는 추천과 같음
+    FeedPage getRecommendedFeedsInRegions(Long viewerId, RegionFilter regions, FeedCursor cursor, int limit);
+
+    List<FeedPlaceGroup> getRecommendedFeedPlacesInRegions(Long viewerId, RegionFilter regions);
 
     /**
      * 지도 범위 게시물 장소 (#300): 내가 볼 수 있는 모든 게시물에 올라간 장소 중 화면 범위 안의 것을 장소별로 묶어

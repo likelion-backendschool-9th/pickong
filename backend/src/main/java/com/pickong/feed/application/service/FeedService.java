@@ -1,5 +1,8 @@
 package com.pickong.feed.application.service;
 
+import java.util.function.Function;
+import com.pickong.feed.domain.model.RegionFilter;
+import com.pickong.feed.application.port.out.FeedRegionQueryPort;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
@@ -51,6 +54,7 @@ public class FeedService implements FeedUseCase {
     private final PlaceLinkUseCase placeLinkUseCase;
     // 활동 중이 아닌 작성자(탈퇴 유예 · 탈퇴 · 정지 · 영구 정지)의 글을 목록에서 뺌 (#103)
     private final FeedAuthorStatusQueryPort authorStatus;
+    private final FeedRegionQueryPort feedRegionQueryPort;
 
     public FeedService(FeedRepository feedRepository,
                        FeedPlaceQueryPort feedPlaceQueryPort,
@@ -59,7 +63,9 @@ public class FeedService implements FeedUseCase {
                        MediaAttachmentUseCase mediaAttachmentUseCase,
                        UserCounterUseCase userCounterUseCase,
                        PlaceLinkUseCase placeLinkUseCase,
-                       FeedAuthorStatusQueryPort authorStatus) {
+                       FeedAuthorStatusQueryPort authorStatus,
+                       FeedRegionQueryPort feedRegionQueryPort) {
+        this.feedRegionQueryPort = feedRegionQueryPort;
         this.authorStatus = authorStatus;
         this.feedRepository = feedRepository;
         this.feedPlaceQueryPort = feedPlaceQueryPort;
@@ -91,11 +97,37 @@ public class FeedService implements FeedUseCase {
         // 추천 탭은 처음 보는 사람의 글을 발견하는 곳이라 다른 사람의 PUBLIC만 (팔로워 공개 글은 팔로잉 탭에서만 보임)
         // 차단 사이인 회원(양방향)의 글은 뺌. 요청마다 새로 받아서 차단 · 해제가 바로 반영됨
         // limit+1개 조회해서 hasNext 판별
-        // 활동 중이 아닌 작성자의 글도 뺌 (#103). 차단 회원과 같은 방식으로 SQL에 넘겨 페이지 크기가 어긋나지 않게 함
+        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, excludedFromRecommended(userId), cursor, limit + 1);
+        return toPage(feeds, limit);
+    }
+
+    // 추천에서 뺄 회원: 차단 사이 + 활동 중이 아닌 작성자 (#103). SQL에 넘겨 페이지 크기가 어긋나지 않게 함
+    private List<Long> excludedFromRecommended(Long userId) {
         Set<Long> excluded = new HashSet<>(relationQueryUseCase.blockedUserIds(userId));
         excluded.addAll(authorStatus.hiddenAuthorIds());
-        List<Feed> feeds = feedRepository.findRecommendedFeeds(userId, List.copyOf(excluded), cursor, limit + 1);
-        return toPage(feeds, limit);
+        return List.copyOf(excluded);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FeedPage getRecommendedFeedsInRegions(Long userId, RegionFilter regions, FeedCursor cursor, int limit) {
+        if (regions.isEmpty()) {
+            return getRecommendedFeeds(userId, cursor, limit);
+        }
+        // 1. 지역에 맞는 id를 최신순으로 받음 -> 2. 게시물을 한 번에 읽음 -> 3. id 순서대로 다시 맞춤
+        List<Long> ids = feedRegionQueryPort.findRecommendedFeedIds(
+                userId, excludedFromRecommended(userId), regions, cursor, limit + 1);
+        Map<Long, Feed> byId = feedRepository.findAllByIds(ids).stream()
+                .collect(Collectors.toMap(Feed::getId, Function.identity()));
+        return toPage(ids.stream().map(byId::get).filter(Objects::nonNull).toList(), limit);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FeedPlaceGroup> getRecommendedFeedPlacesInRegions(Long userId, RegionFilter regions) {
+        return groupByPlace(regions.isEmpty()
+                ? feedPlaceQueryPort.findRecommendedFeedPlaces(userId)
+                : feedPlaceQueryPort.findRecommendedFeedPlacesInRegions(userId, regions));
     }
 
     @Override
