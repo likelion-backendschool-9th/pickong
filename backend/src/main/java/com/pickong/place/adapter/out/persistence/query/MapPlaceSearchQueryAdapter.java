@@ -1,5 +1,6 @@
 package com.pickong.place.adapter.out.persistence.query;
 
+import com.pickong.common.domain.BoundingBox;
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.place.application.dto.MapPlaceSearchItem;
 import com.pickong.place.application.port.out.MapPlaceSearchPort;
@@ -75,6 +76,7 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
              WHERE p.deleted_at IS NULL
                AND (p.visibility = 'PUBLIC' OR p.owner_id = CAST(? AS bigint))
                AND (p.category <> 'STATION' OR strpos(n.raw, '역') > 0)
+               /*building*/
                AND n.jamo <> ''
                AND (
                     p.name_jamo LIKE n.jamo_like
@@ -109,6 +111,16 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
              LIMIT ?
             """;
 
+    /**
+     * 복합 건물 범위 (#264): 주소가 같고(앞뒤 공백 무시) 건물 영역 안. 영역은 {@code ix_places_location_geom}(GiST)을 쓰는
+     * {@code &&} 연산자로 거릅니다. 범위가 없을 때는 이 조건을 빼서, 지도 검색의 쿼리 계획이 바뀌지 않게 합니다.
+     */
+    private static final String BUILDING_CONDITION =
+            "AND btrim(p.address) = ? AND p.location::geometry && ST_MakeEnvelope(?, ?, ?, ?, 4326)";
+
+    private static final String SEARCH_ALL = SEARCH.replace("/*building*/", "");
+    private static final String SEARCH_IN_BUILDING = SEARCH.replace("/*building*/", BUILDING_CONDITION);
+
     private final JdbcTemplate jdbc;
 
     public MapPlaceSearchQueryAdapter(JdbcTemplate jdbc) {
@@ -116,14 +128,23 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
     }
 
     @Override
-    public List<MapPlaceSearchItem> search(Long viewerId, String query, GeoPoint center, int limit) {
+    public List<MapPlaceSearchItem> search(Long viewerId, String query, GeoPoint center, String address,
+            BoundingBox area, int limit) {
+        if ((address == null) != (area == null)) {
+            throw new IllegalArgumentException("건물 주소와 영역은 함께 주어야 합니다");
+        }
         boolean byDistance = center != null;
         double longitude = byDistance ? center.longitude() : 0;
         double latitude = byDistance ? center.latitude() : 0;
         String normalized = HangulQueryPolicy.splitCompoundConsonants(query);
         String typing = HangulQueryPolicy.withLastBatchimAsNextInitial(normalized).orElse(null);
-        return jdbc.query(SEARCH, (rs, rowNum) -> toItem(rs),
-                normalized, typing, viewerId, MIN_WORD_SIMILARITY, byDistance, longitude, latitude, limit);
+        if (area == null) {
+            return jdbc.query(SEARCH_ALL, (rs, rowNum) -> toItem(rs),
+                    normalized, typing, viewerId, MIN_WORD_SIMILARITY, byDistance, longitude, latitude, limit);
+        }
+        return jdbc.query(SEARCH_IN_BUILDING, (rs, rowNum) -> toItem(rs),
+                normalized, typing, viewerId, address, area.west(), area.south(), area.east(), area.north(),
+                MIN_WORD_SIMILARITY, byDistance, longitude, latitude, limit);
     }
 
     private static MapPlaceSearchItem toItem(ResultSet rs) throws SQLException {
