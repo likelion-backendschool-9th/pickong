@@ -11,7 +11,6 @@ import static org.mockito.Mockito.verify;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
 import com.pickong.collection.application.port.out.CollectionVersionPersistencePort;
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
-import com.pickong.collection.domain.model.Collection;
 import com.pickong.collection.domain.model.CollectionPurchase;
 import com.pickong.collection.domain.model.CollectionVersion;
 import com.pickong.collection.domain.model.CollectionVersionPlace;
@@ -44,7 +43,6 @@ class PurchaseQueryServiceTest {
     @Mock PurchasePersistencePort purchases;
     @Mock CollectionPersistencePort collections;
     @Mock CollectionVersionPersistencePort versions;
-    @Mock Collection collection;
 
     private PurchaseQueryService service;
 
@@ -60,14 +58,34 @@ class PurchaseQueryServiceTest {
         given(purchases.listOwned(BUYER)).willReturn(List.of(purchase));
         given(purchases.findOwned(BUYER, 1L)).willReturn(Optional.of(purchase));
         given(purchases.findOwned(OTHER, 1L)).willReturn(Optional.empty());
-        given(collections.findActiveById(20L)).willReturn(Optional.of(collection));
-        given(collection.getPublicId()).willReturn(PUBLIC_ID);
+        given(collections.findPublicIdById(20L)).willReturn(Optional.of(PUBLIC_ID));
+        given(versions.findById(77L)).willReturn(Optional.of(version()));
 
-        assertThat(service.myPurchases(BUYER)).singleElement()
-                .extracting(item -> item.collectionPublicId()).isEqualTo(PUBLIC_ID);
+        assertThat(service.myPurchases(BUYER)).singleElement().satisfies(item -> {
+            assertThat(item.collectionPublicId()).isEqualTo(PUBLIC_ID);
+            assertThat(item.title()).isEqualTo("구매 버전");
+            assertThat(item.sellerId()).isEqualTo(9L);
+        });
         assertThat(service.getPurchase(BUYER, 1L).id()).isEqualTo(1L);
         assertThatThrownBy(() -> service.getPurchase(OTHER, 1L)).isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getErrorCode()).isEqualTo(PURCHASE_NOT_FOUND);
+    }
+
+    @Test
+    void keepsPurchasesWhenTheCurrentCollectionOrVersionIsMissing() {
+        given(purchases.listOwned(BUYER)).willReturn(List.of(active(null), refunded()));
+        given(collections.findPublicIdById(20L)).willReturn(Optional.empty());
+        given(versions.findById(77L)).willReturn(Optional.empty());
+
+        assertThat(service.myPurchases(BUYER)).satisfies(items -> {
+            assertThat(items).hasSize(2);
+            assertThat(items).allSatisfy(item -> {
+                assertThat(item.collectionPublicId()).isNull();
+                assertThat(item.title()).isNull();
+                assertThat(item.amount()).isEqualTo(1500);
+            });
+            assertThat(items).extracting(item -> item.status()).containsExactly(PurchaseStatus.ACTIVE, PurchaseStatus.REFUNDED);
+        });
     }
 
     @Test
@@ -114,6 +132,7 @@ class PurchaseQueryServiceTest {
                 .id(1L)
                 .collectionId(20L)
                 .userId(BUYER)
+                .sellerId(9L)
                 .paymentId(30L)
                 .collectionVersionId(77L)
                 .amount(1500)
@@ -124,6 +143,10 @@ class PurchaseQueryServiceTest {
                 .createdAt(BOUGHT)
                 .updatedAt(viewedAt == null ? BOUGHT : viewedAt)
                 .build();
+    }
+
+    private static CollectionPurchase refunded() {
+        return active(null).refund(BOUGHT.plusDays(1));
     }
 
     private static CollectionVersion version() {

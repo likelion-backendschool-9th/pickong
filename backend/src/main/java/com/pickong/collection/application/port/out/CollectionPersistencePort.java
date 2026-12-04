@@ -20,6 +20,12 @@ public interface CollectionPersistencePort {
     /** 결제 target_id(내부 id)로 삭제되지 않은 컬렉션을 읽습니다. 잠그지 않습니다. */
     Optional<Collection> findActiveById(long id);
 
+    /**
+     * 구매 기록에 남길 공개 id입니다. 삭제·비공개 여부와 관계없이 행이 있으면 반환합니다.
+     * 구매 목록은 현재 판매 상태가 아니라 이 식별자만 사용합니다.
+     */
+    Optional<UUID> findPublicIdById(long id);
+
     /** {@link #findActiveById}와 같은 컬렉션을 행 잠금과 함께 읽습니다. */
     Optional<Collection> findActiveByIdForUpdate(long id);
 

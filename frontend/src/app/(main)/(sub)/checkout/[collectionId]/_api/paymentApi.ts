@@ -1,39 +1,63 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { collectionKeys } from "@/entities/collection";
 import { http } from "@/shared/api/http";
+import { routes } from "@/shared/config/routes";
 
-/*
- * 카드 결제. 실제로는 ① 서버에서 주문 생성 → ② PG 결제창에서 카드 인증 → ③ 서버가 PG 승인 API로 확인 순서입니다.
- * 카드 번호는 PG 결제창에서만 입력받고 찜콩 서버 · 화면은 다루지 않습니다. 지금은 ②를 mock 결제창으로 대신합니다.
+/** 백엔드 PaymentResponse. 결제 준비와 승인이 같은 모양입니다. */
+export interface PaymentResult {
+  orderId: string;
+  amount: number;
+  status: "READY" | "APPROVING" | "APPROVED" | "FAILED";
+  purpose: string;
+  targetId: string | null;
+  orderName: string | null;
+  paymentKey: string | null;
+  approvedAt: string | null;
+  purchaseId: number | null;
+}
+
+export interface PreparePaymentInput {
+  purpose: "COLLECTION";
+  targetId: string;
+}
+
+export interface ConfirmPaymentInput {
+  orderId: string;
+  paymentKey: string;
+  amount: number;
+}
+
+export const preparePayment = (input: PreparePaymentInput) => http.post<PaymentResult>("/payments/prepare", input);
+
+export const confirmPayment = (input: ConfirmPaymentInput) => http.post<PaymentResult>("/payments/confirm", input);
+
+export const listMyPayments = () => http.get<PaymentResult[]>("/me/payments");
+
+/**
+ * 컬렉션 결제가 승인되고 구매 ID가 있을 때만 스냅샷 경로를 만듭니다.
+ * 구매 ID가 없거나 다른 목적이거나 승인이 아니면 이동하지 않습니다.
  */
-
-export interface PaymentOrder {
-  orderId: string;
-  collectionId: string;
-  amount: number;
-  orderName: string;
-  sellerUsername: string;
-  cardCompanies: string[];
+export function snapshotPathAfterPayment(payment: {
+  status?: string | null;
+  purpose?: string | null;
+  purchaseId?: number | string | null;
+}): string | null {
+  if (payment.status !== "APPROVED" || payment.purpose !== "COLLECTION") return null;
+  if (payment.purchaseId == null || payment.purchaseId === "") return null;
+  return routes.purchaseSnapshot(String(payment.purchaseId));
 }
 
-export interface ConfirmInput {
-  orderId: string;
-  amount: number;
-  cardCompany: string;
-  installment: number;
+export function usePreparePayment() {
+  return useMutation({ mutationFn: preparePayment });
 }
 
-export const useCreateOrder = () =>
-  useMutation({ mutationFn: (collectionId: string) => http.post<PaymentOrder>("/payments/orders", { collectionId }) });
-
-export function useConfirmPayment(collectionId: string) {
-  const qc = useQueryClient();
+export function useConfirmPayment() {
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: ConfirmInput) => http.post<{ id: string }>("/payments/confirm", input),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: collectionKeys.detail(collectionId) });
-      qc.invalidateQueries({ queryKey: collectionKeys.all });
-      qc.invalidateQueries({ queryKey: ["me", "purchases"] });
+    mutationFn: confirmPayment,
+    onSuccess: (payment) => {
+      if (snapshotPathAfterPayment(payment) == null) return;
+      queryClient.invalidateQueries({ queryKey: ["me", "purchases"] });
+      if (payment.targetId) queryClient.invalidateQueries({ queryKey: ["collections", payment.targetId] });
     },
   });
 }

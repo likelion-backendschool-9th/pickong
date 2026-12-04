@@ -9,7 +9,6 @@ import com.pickong.collection.application.port.in.PurchaseQueryUseCase;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
 import com.pickong.collection.application.port.out.CollectionVersionPersistencePort;
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
-import com.pickong.collection.domain.model.Collection;
 import com.pickong.collection.domain.model.CollectionPurchase;
 import com.pickong.collection.domain.model.CollectionVersion;
 import com.pickong.collection.domain.vo.PurchaseStatus;
@@ -19,6 +18,7 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -81,9 +81,12 @@ public class PurchaseQueryService implements PurchaseQueryUseCase {
     }
 
     private PurchaseHistoryItem toItem(CollectionPurchase purchase) {
-        Collection collection = collections.findActiveById(purchase.getCollectionId())
-                .orElseThrow(() -> new BusinessException(PURCHASE_NOT_FOUND));
-        return new PurchaseHistoryItem(purchase.getId(), collection.getPublicId(), purchase.getAmount(),
+        UUID publicId = collections.findPublicIdById(purchase.getCollectionId()).orElse(null);
+        String title = versions.findById(purchase.getCollectionVersionId())
+                .filter(found -> found.collectionId() == purchase.getCollectionId())
+                .map(CollectionVersion::title)
+                .orElse(null);
+        return new PurchaseHistoryItem(purchase.getId(), publicId, title, purchase.getSellerId(), purchase.getAmount(),
                 purchase.getFeeRate(), purchase.getFeeAmount(), purchase.getStatus(), purchase.getFirstViewedAt(),
                 purchase.getCreatedAt());
     }

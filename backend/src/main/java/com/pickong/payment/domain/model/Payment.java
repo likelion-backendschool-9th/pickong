@@ -47,10 +47,18 @@ public class Payment {
     }
 
     public Payment approving(OffsetDateTime now) {
+        return approving(paymentKey, now);
+    }
+
+    /** PG 호출 전에 결제 키를 남깁니다. 승인 중에는 다른 키로 바꾸지 않습니다. */
+    public Payment approving(String key, OffsetDateTime now) {
         if (status != PaymentStatus.READY) {
             throw new IllegalStateException("READY 결제만 승인을 시작할 수 있습니다.");
         }
-        return copy(PaymentStatus.APPROVING, paymentKey, method, approvedAt, failedCode, failedMessage, now);
+        if (key == null || key.isBlank()) {
+            throw new IllegalStateException("승인 시작에는 결제 키가 필요합니다.");
+        }
+        return copy(PaymentStatus.APPROVING, key, method, approvedAt, failedCode, failedMessage, now);
     }
 
     public Payment approved(String key, String approvedMethod, OffsetDateTime approvedAt, OffsetDateTime now) {
@@ -58,6 +66,11 @@ public class Payment {
             throw new IllegalStateException("APPROVING 결제만 승인 완료할 수 있습니다.");
         }
         return copy(PaymentStatus.APPROVED, key, approvedMethod, approvedAt, null, null, now);
+    }
+
+    /** 상태는 유지하고 조회 불일치를 남깁니다. 구매 권한은 바꾸지 않습니다. */
+    public Payment note(String code, String message, OffsetDateTime now) {
+        return copy(status, paymentKey, method, approvedAt, code, message, now);
     }
 
     public Payment failed(String code, String message, OffsetDateTime now) {

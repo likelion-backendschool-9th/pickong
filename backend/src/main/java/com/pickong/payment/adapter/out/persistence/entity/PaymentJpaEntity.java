@@ -46,7 +46,7 @@ public class PaymentJpaEntity {
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 
-    /** PG 승인 키. APPROVED 상태일 때 세팅. */
+    /** PG 승인 키. APPROVING으로 바꿀 때 저장하고, APPROVED에서도 유지합니다. */
     @Column(name = "payment_key")
     private String paymentKey;
 

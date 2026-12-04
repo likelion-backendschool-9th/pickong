@@ -36,7 +36,7 @@ class PaymentServiceTest {
 
     private static final OffsetDateTime APPROVED_AT = OffsetDateTime.parse("2026-12-04T12:00:00Z");
     private static final PaymentResult DONE = new PaymentResult("order-1", 500, PaymentStatus.APPROVED,
-            PaymentPurpose.COLLECTION, "public", null, "pay-key", APPROVED_AT);
+            PaymentPurpose.COLLECTION, "public", null, "pay-key", APPROVED_AT, 15L);
 
     @Mock PaymentApprovalSteps steps;
     @Mock PaymentGatewayPort gateway;
@@ -55,21 +55,23 @@ class PaymentServiceTest {
                 .willReturn(GatewayApproval.succeeded("pay-key", "order-1", 500, APPROVED_AT, "CARD"));
         given(steps.complete("order-1", GatewayApproval.succeeded("pay-key", "order-1", 500, APPROVED_AT, "CARD")))
                 .willReturn(DONE);
+        given(steps.withGrantedReference(DONE)).willReturn(DONE);
 
         assertThat(service.confirm(2L, "order-1", "pay-key", 500)).isEqualTo(DONE);
-        verify(gateway, never()).cancel(anyString(), anyString(), anyInt());
+        verify(gateway, never()).cancel(anyString(), anyString(), anyInt(), any());
     }
 
     @Test
     void returnsAnExistingApprovalWithoutCallingTheGateway() {
-        given(steps.begin(2L, "order-1", 500)).willReturn(ApprovalStart.done(DONE));
+        given(steps.begin(2L, "order-1", 500, "pay-key")).willReturn(ApprovalStart.done(DONE));
+        given(steps.withGrantedReference(DONE)).willReturn(DONE);
         assertThat(service.confirm(2L, "order-1", "pay-key", 500)).isEqualTo(DONE);
         verify(gateway, never()).approve(anyString(), anyString(), anyInt());
     }
 
     @Test
     void doesNotCallTheGatewayWhenApprovalIsAlreadyInProgress() {
-        given(steps.begin(2L, "order-1", 500)).willThrow(new BusinessException(PAYMENT_IN_PROGRESS));
+        given(steps.begin(2L, "order-1", 500, "pay-key")).willThrow(new BusinessException(PAYMENT_IN_PROGRESS));
         assertCode(PAYMENT_IN_PROGRESS, () -> service.confirm(2L, "order-1", "pay-key", 500));
         verify(gateway, never()).approve(anyString(), anyString(), anyInt());
     }
@@ -97,7 +99,7 @@ class PaymentServiceTest {
         approving();
         given(gateway.approve("order-1", "pay-key", 500))
                 .willReturn(GatewayApproval.succeeded("pay-key", "order-1", 900, APPROVED_AT, "CARD"));
-        given(gateway.cancel("pay-key", "order-1", 500)).willReturn(GatewayCancellation.succeeded());
+        given(gateway.cancel("pay-key", "order-1", 500, "PG_RESPONSE_MISMATCH")).willReturn(GatewayCancellation.succeeded());
         assertCode(PAYMENT_AMOUNT_MISMATCH, () -> service.confirm(2L, "order-1", "pay-key", 500));
         verify(steps).markFailed("order-1", "PG_RESPONSE_MISMATCH", "PG 승인을 취소했습니다.");
         verify(steps, never()).complete(anyString(), any());
@@ -109,7 +111,7 @@ class PaymentServiceTest {
         var approval = GatewayApproval.succeeded("pay-key", "order-1", 500, APPROVED_AT, "CARD");
         given(gateway.approve("order-1", "pay-key", 500)).willReturn(approval);
         given(steps.complete("order-1", approval)).willThrow(new BusinessException(CollectionErrorCode.ALREADY_PURCHASED));
-        given(gateway.cancel("pay-key", "order-1", 500)).willReturn(GatewayCancellation.succeeded());
+        given(gateway.cancel("pay-key", "order-1", 500, "GRANT_FAILED")).willReturn(GatewayCancellation.succeeded());
         assertCode(CollectionErrorCode.ALREADY_PURCHASED, () -> service.confirm(2L, "order-1", "pay-key", 500));
         verify(steps).markFailed("order-1", "GRANT_FAILED", "PG 승인을 취소했습니다.");
     }
@@ -120,14 +122,14 @@ class PaymentServiceTest {
         var approval = GatewayApproval.succeeded("pay-key", "order-1", 500, APPROVED_AT, "CARD");
         given(gateway.approve("order-1", "pay-key", 500)).willReturn(approval);
         given(steps.complete("order-1", approval)).willThrow(new BusinessException(CollectionErrorCode.ALREADY_PURCHASED));
-        given(gateway.cancel("pay-key", "order-1", 500)).willReturn(GatewayCancellation.unknown("TIMEOUT"));
+        given(gateway.cancel("pay-key", "order-1", 500, "GRANT_FAILED")).willReturn(GatewayCancellation.unknown("TIMEOUT"));
         assertCode(PAYMENT_COMPENSATION_UNKNOWN, () -> service.confirm(2L, "order-1", "pay-key", 500));
         verify(steps, never()).markFailed(anyString(), any(), any());
     }
 
     private void approving() {
-        given(steps.begin(2L, "order-1", 500)).willReturn(ApprovalStart.started(Payment.ready(
-                "order-1", 2L, PaymentPurpose.COLLECTION, 20L, 500, APPROVED_AT).approving(APPROVED_AT)));
+        given(steps.begin(2L, "order-1", 500, "pay-key")).willReturn(ApprovalStart.started(Payment.ready(
+                "order-1", 2L, PaymentPurpose.COLLECTION, 20L, 500, APPROVED_AT).approving("pay-key", APPROVED_AT)));
     }
 
     private static void assertCode(com.pickong.common.error.ErrorCode code, Runnable action) {

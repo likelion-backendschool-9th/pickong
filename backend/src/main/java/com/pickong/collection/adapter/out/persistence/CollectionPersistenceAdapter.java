@@ -34,6 +34,11 @@ public class CollectionPersistenceAdapter implements CollectionPersistencePort {
     }
 
     @Override
+    public Optional<UUID> findPublicIdById(long id) {
+        return repository.findPublicIdById(id);
+    }
+
+    @Override
     public Optional<Collection> findActiveByIdForUpdate(long id) {
         return repository.findActiveByIdForUpdate(id).map(CollectionJpaEntity::toDomain);
     }

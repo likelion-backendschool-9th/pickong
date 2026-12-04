@@ -19,6 +19,9 @@ public interface CollectionJpaRepository extends JpaRepository<CollectionJpaEnti
     @Query("SELECT c FROM CollectionJpaEntity c WHERE c.id = :id AND c.deletedAt IS NULL")
     Optional<CollectionJpaEntity> findActiveById(@Param("id") long id);
 
+    @Query("SELECT c.publicId FROM CollectionJpaEntity c WHERE c.id = :id")
+    Optional<UUID> findPublicIdById(@Param("id") long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM CollectionJpaEntity c WHERE c.id = :id AND c.deletedAt IS NULL")
     Optional<CollectionJpaEntity> findActiveByIdForUpdate(@Param("id") long id);

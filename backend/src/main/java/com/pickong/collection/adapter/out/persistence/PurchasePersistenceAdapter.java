@@ -36,6 +36,11 @@ public class PurchasePersistenceAdapter implements PurchasePersistencePort {
     }
 
     @Override
+    public Optional<Long> findActivePurchaseId(long userId, long collectionId) {
+        return purchases.findActiveId(userId, collectionId);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public CollectionPurchase insert(CollectionPurchase purchase) {
         if (purchase.getId() != null) {

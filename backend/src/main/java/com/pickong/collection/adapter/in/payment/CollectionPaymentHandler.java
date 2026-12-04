@@ -61,8 +61,12 @@ public class CollectionPaymentHandler implements PaymentPurposeHandler {
 
     @Override
     public String presentTarget(long targetId) {
-        return collections.findActiveById(targetId).orElseThrow(() -> new BusinessException(COLLECTION_NOT_FOUND))
-                .getPublicId().toString();
+        return collections.findPublicIdById(targetId).map(UUID::toString).orElse(null);
+    }
+
+    @Override
+    public Long grantedReferenceId(long paymentId) {
+        return purchases.findByPaymentId(paymentId).map(purchase -> purchase.getId()).orElse(null);
     }
 
     @Override

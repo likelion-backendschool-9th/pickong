@@ -16,13 +16,18 @@ import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CollectionPreview;
 import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
+import com.pickong.collection.application.port.out.PurchasePersistencePort;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
+import com.pickong.creator.application.dto.SellerEligibility;
+import com.pickong.creator.application.port.in.SellerQueryUseCase;
+import com.pickong.creator.domain.vo.CreatorStatus;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.dto.UserSummary;
 import com.pickong.user.application.port.in.UserQueryUseCase;
+import com.pickong.user.application.port.in.UserStatusUseCase;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,6 +57,15 @@ class CollectionDetailServiceTest {
 
     @Mock
     CollectionQueryPort collectionQueryPort;
+
+    @Mock
+    PurchasePersistencePort purchases;
+
+    @Mock
+    UserStatusUseCase userStatusUseCase;
+
+    @Mock
+    SellerQueryUseCase sellers;
 
     @InjectMocks
     CollectionQueryService service;
@@ -143,6 +157,7 @@ class CollectionDetailServiceTest {
         assertThat(result.mine()).isFalse();
         assertThat(result.places()).containsExactly(all.get(0), all.get(1));
         assertThat(result.lockedPlaceCount()).isEqualTo(3);
+        assertThat(result.activePurchaseId()).isNull();
         verify(collectionQueryPort, never()).findPlaces(anyLong(), any());
     }
 
@@ -170,6 +185,8 @@ class CollectionDetailServiceTest {
         assertThat(result.mine()).isFalse();
         assertThat(result.places()).hasSize(3);
         assertThat(result.lockedPlaceCount()).isZero();
+        assertThat(result.activePurchaseId()).isNull();
+        verify(purchases, never()).findActivePurchaseId(anyLong(), anyLong());
     }
 
     @Test
@@ -179,5 +196,73 @@ class CollectionDetailServiceTest {
 
         assertThatThrownBy(() -> service.getDetail(null, PUBLIC_ID.toString()))
                 .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("ACTIVE 구매만 구매 ID를 붙이고 미리보기는 유지한다")
+    void activePurchaseIsAttachedWithoutOpeningTheLiveCollection() {
+        stubDetail(source(Visibility.PUBLIC, false, 3000), VIEWER_ID, ViewerRelation.OTHER);
+        given(collectionQueryPort.findPreview(COLLECTION_ID, VIEWER_ID))
+                .willReturn(new CollectionPreview(places(2), 1));
+        given(purchases.findActivePurchaseId(VIEWER_ID, COLLECTION_ID)).willReturn(Optional.of(44L));
+
+        CollectionDetailResult result = service.getDetail(VIEWER_ID, PUBLIC_ID.toString());
+
+        assertThat(result.activePurchaseId()).isEqualTo(44L);
+        assertThat(result.places()).hasSize(2);
+        assertThat(result.lockedPlaceCount()).isEqualTo(1);
+        assertThat(result.canPurchase()).isFalse();
+        verify(collectionQueryPort, never()).findPlaces(anyLong(), any());
+        verify(sellers, never()).readEligibility(anyLong());
+    }
+
+    @Test
+    @DisplayName("판매 중이고 수수료가 있는 판매자의 컬렉션은 다른 활성 회원이 구매할 수 있다")
+    void eligibleBuyerCanPurchase() {
+        stubDetail(onSale(500), VIEWER_ID, ViewerRelation.OTHER);
+        given(collectionQueryPort.findPreview(COLLECTION_ID, VIEWER_ID))
+                .willReturn(new CollectionPreview(places(2), 1));
+        given(userStatusUseCase.isActive(VIEWER_ID)).willReturn(true);
+        given(sellers.readEligibility(OWNER_ID)).willReturn(seller(CreatorStatus.APPROVED, new java.math.BigDecimal("0.10")));
+
+        CollectionDetailResult result = service.getDetail(VIEWER_ID, PUBLIC_ID.toString());
+
+        assertThat(result.canPurchase()).isTrue();
+        assertThat(result.activePurchaseId()).isNull();
+    }
+
+    @Test
+    @DisplayName("소유자, 비활성 구매자, 수수료 없는 판매자는 구매할 수 없다")
+    void purchaseStaysClosedForOwnerInactiveBuyerAndMissingFee() {
+        stubDetail(onSale(500), OWNER_ID, ViewerRelation.OWNER);
+        given(collectionQueryPort.findPlaces(COLLECTION_ID, OWNER_ID)).willReturn(places(3));
+        assertThat(service.getDetail(OWNER_ID, PUBLIC_ID.toString()).canPurchase()).isFalse();
+        verify(sellers, never()).readEligibility(anyLong());
+
+        stubDetail(onSale(500), VIEWER_ID, ViewerRelation.OTHER);
+        given(collectionQueryPort.findPreview(COLLECTION_ID, VIEWER_ID))
+                .willReturn(new CollectionPreview(places(2), 1));
+        given(userStatusUseCase.isActive(VIEWER_ID)).willReturn(false);
+        assertThat(service.getDetail(VIEWER_ID, PUBLIC_ID.toString()).canPurchase()).isFalse();
+
+        given(userStatusUseCase.isActive(VIEWER_ID)).willReturn(true);
+        given(sellers.readEligibility(OWNER_ID)).willReturn(seller(CreatorStatus.APPROVED, null));
+        assertThat(service.getDetail(VIEWER_ID, PUBLIC_ID.toString()).canPurchase()).isFalse();
+
+        given(sellers.readEligibility(OWNER_ID)).willReturn(seller(CreatorStatus.SUSPENDED, new java.math.BigDecimal("0.10")));
+        assertThat(service.getDetail(VIEWER_ID, PUBLIC_ID.toString()).canPurchase()).isFalse();
+
+        stubDetail(onSale(150), VIEWER_ID, ViewerRelation.OTHER);
+        given(sellers.readEligibility(OWNER_ID)).willReturn(seller(CreatorStatus.APPROVED, new java.math.BigDecimal("0.10")));
+        assertThat(service.getDetail(VIEWER_ID, PUBLIC_ID.toString()).canPurchase()).isFalse();
+    }
+
+    private static CollectionDetailSource onSale(int price) {
+        return new CollectionDetailSource(COLLECTION_ID, false, OWNER, new CollectionSummary(PUBLIC_ID, "성수 카페", null,
+                null, Visibility.PUBLIC, "GREEN", 3, price, true, null, CollectionSaleStatus.ON_SALE));
+    }
+
+    private static SellerEligibility seller(CreatorStatus status, java.math.BigDecimal feeRate) {
+        return new SellerEligibility(true, status, 1L, feeRate == null ? null : 1L, feeRate);
     }
 }

@@ -5,12 +5,10 @@ import { RefundScreen } from "./RefundScreen";
 
 export const metadata: Metadata = { title: "환불 신청" };
 
-export default function RefundPage({ params }: PageProps<"/purchases/[purchaseId]/refund">) {
+export default function RefundPage() {
   return (
     <Suspense fallback={<Skeleton className="h-dvh rounded-none" />}>
-      {params.then(({ purchaseId }) => (
-        <RefundScreen purchaseId={purchaseId} />
-      ))}
+      <RefundScreen />
     </Suspense>
   );
 }

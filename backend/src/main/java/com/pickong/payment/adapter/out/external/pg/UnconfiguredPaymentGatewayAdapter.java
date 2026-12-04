@@ -2,11 +2,10 @@ package com.pickong.payment.adapter.out.external.pg;
 
 import com.pickong.payment.application.port.out.GatewayApproval;
 import com.pickong.payment.application.port.out.GatewayCancellation;
+import com.pickong.payment.application.port.out.GatewayInquiry;
 import com.pickong.payment.application.port.out.PaymentGatewayPort;
-import org.springframework.stereotype.Component;
 
-/** PG 사업자가 정해지기 전에는 승인을 성공으로 처리하지 않습니다. 테스트는 이 빈을 대체합니다. */
-@Component
+/** 시크릿 키가 없으면 승인을 성공으로 처리하지 않습니다. 테스트는 이 구현을 대체합니다. */
 public class UnconfiguredPaymentGatewayAdapter implements PaymentGatewayPort {
     @Override
     public GatewayApproval approve(String orderId, String paymentKey, int amount) {
@@ -14,7 +13,17 @@ public class UnconfiguredPaymentGatewayAdapter implements PaymentGatewayPort {
     }
 
     @Override
-    public GatewayCancellation cancel(String paymentKey, String orderId, int amount) {
+    public GatewayCancellation cancel(String paymentKey, String orderId, int amount, String reason) {
         return GatewayCancellation.unknown("PG_NOT_CONFIGURED");
+    }
+
+    @Override
+    public GatewayInquiry inquireByPaymentKey(String paymentKey) {
+        return GatewayInquiry.unknown("PG_NOT_CONFIGURED");
+    }
+
+    @Override
+    public GatewayInquiry inquireByOrderId(String orderId) {
+        return GatewayInquiry.unknown("PG_NOT_CONFIGURED");
     }
 }

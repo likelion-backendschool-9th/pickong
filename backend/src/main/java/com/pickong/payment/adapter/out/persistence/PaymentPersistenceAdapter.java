@@ -4,8 +4,10 @@ import com.pickong.payment.adapter.out.persistence.entity.PaymentJpaEntity;
 import com.pickong.payment.adapter.out.persistence.repository.PaymentJpaRepository;
 import com.pickong.payment.application.port.out.PaymentPersistencePort;
 import com.pickong.payment.domain.model.Payment;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,5 +51,13 @@ public class PaymentPersistenceAdapter implements PaymentPersistencePort {
     @Override
     public List<Payment> listOwned(long userId) {
         return payments.findByUserIdOrderByCreatedAtDescIdDesc(userId).stream().map(PaymentJpaEntity::toDomain).toList();
+    }
+
+    @Override
+    public List<String> findApprovingOrderIds(OffsetDateTime updatedBefore, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        return payments.findApprovingOrderIds(updatedBefore, PageRequest.of(0, limit));
     }
 }

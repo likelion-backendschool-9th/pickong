@@ -1,5 +1,5 @@
 import { rejectCollectionPurchase } from "../lib/collectionPurchase.ts";
-import { collectionDto, db, findUser, ME_ID } from "../db.ts";
+import { collectionDto, collectionPlaceIds, db, findPlace, findUser, ME_ID } from "../db.ts";
 import type { PurchaseRow } from "../fixtures/types.ts";
 import { HttpError, notFound, type Route } from "../router.ts";
 
@@ -25,6 +25,43 @@ const statusOf = (p: PurchaseRow) => p.status ?? "PAID";
 
 export function refundDeadline(p: PurchaseRow) {
   return new Date(new Date(p.purchasedAt).getTime() + REFUND_DAYS * 86_400_000).toISOString();
+}
+
+/** 사용자 구매 내역. 백엔드는 ACTIVE · REFUNDED와 구매 당시 제목만 돌려줍니다. */
+export function purchaseHistoryDto(p: PurchaseRow) {
+  const c = db.collections.find((x) => x.id === p.collectionId);
+  return {
+    id: p.id,
+    collectionId: p.collectionId,
+    title: c?.title ?? null,
+    sellerId: null,
+    amount: p.amount,
+    status: p.status === "REFUNDED" ? "REFUNDED" : "ACTIVE",
+    firstViewedAt: p.firstViewedAt ?? null,
+    purchasedAt: p.purchasedAt,
+  };
+}
+
+function snapshotDto(p: PurchaseRow) {
+  if (p.status === "REFUNDED") {
+    throw new HttpError(403, "PURCHASE_SNAPSHOT_CLOSED", "환불된 구매는 콘텐츠를 볼 수 없어요.");
+  }
+  const c = db.collections.find((x) => x.id === p.collectionId);
+  const places = c
+    ? collectionPlaceIds(c).flatMap((id, position) => {
+        const place = findPlace(id);
+        return place ? [{ position, name: place.name, address: place.address, category: place.category }] : [];
+      })
+    : [];
+  return {
+    purchaseId: p.id,
+    versionId: 1,
+    versionNo: 1,
+    title: c?.title ?? null,
+    description: c?.description ?? null,
+    firstViewedAt: p.firstViewedAt ?? null,
+    places,
+  };
 }
 
 export function purchaseDto(p: PurchaseRow) {
@@ -60,9 +97,24 @@ export const paymentRoutes: Route[] = [
       db.purchases
         .filter((p) => p.userId === ME_ID)
         .sort((a, b) => b.purchasedAt.localeCompare(a.purchasedAt))
-        .map(purchaseDto),
+        .map(purchaseHistoryDto),
   },
-  { method: "GET", path: "/api/v1/me/purchases/:id", handler: ({ params }) => purchaseDto(purchaseOr404(params.id)) },
+  {
+    method: "GET",
+    path: "/api/v1/me/purchases/:id/snapshot",
+    handler: ({ params }) => snapshotDto(purchaseOr404(params.id)),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/me/purchases/:id/snapshot/open",
+    handler: ({ params }) => {
+      const p = purchaseOr404(params.id);
+      const current = snapshotDto(p);
+      if (!p.firstViewedAt) p.firstViewedAt = new Date().toISOString();
+      return { ...current, firstViewedAt: p.firstViewedAt };
+    },
+  },
+  { method: "GET", path: "/api/v1/me/purchases/:id", handler: ({ params }) => purchaseHistoryDto(purchaseOr404(params.id)) },
   {
     method: "POST",
     path: "/api/v1/purchases/:id/refunds",
