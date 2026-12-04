@@ -918,6 +918,9 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/withdrawals` | analytics | `AdminInsightQueryUseCase.withdrawals` |
 | GET | `/admin/stats/contents` | analytics | `AdminInsightQueryUseCase.contentPerformance` |
 | GET | `/admin/stats/usage` | analytics | `UsageTrendQueryUseCase.getTrend` (`days`=7, 30, 90) |
+| GET | `/admin/stats/regions`, `/admin/stats/region-shapes` | analytics | 지역별 게시물과 저장 수, 시군구 경계(GeoJSON) |
+| GET | `/admin/stats/activity` | analytics | 최근 가입, 게시물, 댓글, 신고 12건 |
+| GET | `/admin/stats/heatmap` | analytics | 요일과 시간대별 활동 (`days`=7, 30, 90) |
 | GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |

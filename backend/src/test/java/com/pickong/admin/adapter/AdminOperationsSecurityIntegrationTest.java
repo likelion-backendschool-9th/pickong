@@ -35,7 +35,8 @@ class AdminOperationsSecurityIntegrationTest {
 
     /** 모든 활성 관리자가 보는 조회 API (감사 기록은 최고 관리자만) */
     private static final List<String> ADMIN_APIS = List.of("/admin/stats", "/admin/stats/withdrawals",
-            "/admin/stats/contents", "/admin/system-status", "/admin/comments");
+            "/admin/stats/contents", "/admin/stats/usage", "/admin/stats/regions", "/admin/stats/activity",
+            "/admin/stats/heatmap", "/admin/system-status", "/admin/comments");
 
     @Autowired
     private MockMvc mvc;
