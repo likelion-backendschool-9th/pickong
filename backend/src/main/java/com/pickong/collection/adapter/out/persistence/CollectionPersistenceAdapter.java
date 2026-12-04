@@ -28,6 +28,16 @@ public class CollectionPersistenceAdapter implements CollectionPersistencePort {
         return repository.findActiveForUpdate(publicId).map(CollectionJpaEntity::toDomain);
     }
 
+    @Override
+    public Optional<Collection> findActiveById(long id) {
+        return repository.findActiveById(id).map(CollectionJpaEntity::toDomain);
+    }
+
+    @Override
+    public Optional<Collection> findActiveByIdForUpdate(long id) {
+        return repository.findActiveByIdForUpdate(id).map(CollectionJpaEntity::toDomain);
+    }
+
     /**
      * 같은 트랜잭션에서 잠가 둔 엔티티(영속성 컨텍스트에 있음)에 바꿀 수 있는 값만 옮기고 바로 반영합니다.
      * 반영(flush) 뒤 응답용 조회 SQL이 바뀐 값을 읽습니다.

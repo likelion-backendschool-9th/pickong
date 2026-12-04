@@ -1,12 +1,13 @@
 package com.pickong.collection.adapter.out.persistence.entity;
 
+import com.pickong.collection.domain.model.CollectionPurchase;
+import com.pickong.collection.domain.vo.PurchaseStatus;
 import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-
-import java.math.BigDecimal;
-import java.time.OffsetDateTime;
 
 /**
  * collection_purchases 테이블 JPA 엔티티.
@@ -27,6 +28,9 @@ public class CollectionPurchaseJpaEntity {
 
     @Column(name = "user_id", nullable = false)
     private Long userId;
+
+    @Column(name = "seller_id", nullable = false)
+    private Long sellerId;
 
     @Column(name = "payment_id", nullable = false)
     private Long paymentId;
@@ -59,4 +63,47 @@ public class CollectionPurchaseJpaEntity {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    public static CollectionPurchaseJpaEntity from(CollectionPurchase purchase) {
+        CollectionPurchaseJpaEntity entity = new CollectionPurchaseJpaEntity();
+        entity.id = purchase.getId();
+        entity.collectionId = purchase.getCollectionId();
+        entity.userId = purchase.getUserId();
+        entity.sellerId = purchase.getSellerId();
+        entity.paymentId = purchase.getPaymentId();
+        entity.collectionVersionId = purchase.getCollectionVersionId();
+        entity.amount = purchase.getAmount();
+        entity.feeRate = purchase.getFeeRate();
+        entity.feeAmount = purchase.getFeeAmount();
+        entity.status = purchase.getStatus().name();
+        entity.firstViewedAt = purchase.getFirstViewedAt();
+        entity.settlementId = purchase.getSettlementId();
+        entity.createdAt = purchase.getCreatedAt();
+        entity.updatedAt = purchase.getUpdatedAt();
+        return entity;
+    }
+
+    public CollectionPurchase toDomain() {
+        return CollectionPurchase.builder()
+                .id(id)
+                .collectionId(collectionId)
+                .userId(userId)
+                .sellerId(sellerId)
+                .paymentId(paymentId)
+                .collectionVersionId(collectionVersionId)
+                .amount(amount)
+                .feeRate(feeRate)
+                .feeAmount(feeAmount)
+                .status(PurchaseStatus.valueOf(status))
+                .firstViewedAt(firstViewedAt)
+                .settlementId(settlementId)
+                .createdAt(createdAt)
+                .updatedAt(updatedAt)
+                .build();
+    }
+
+    public void refund(OffsetDateTime refundedAt) {
+        this.status = PurchaseStatus.REFUNDED.name();
+        this.updatedAt = refundedAt;
+    }
 }
