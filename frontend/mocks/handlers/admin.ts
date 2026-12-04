@@ -523,20 +523,26 @@ export const adminRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/admin/stats/contents",
-    handler: () => {
+    handler: ({ query }) => {
+      const days = Number(query.get("days") ?? 0);
+      const limit = Number(query.get("limit") ?? 10);
       const photo = (name: string) => `/images/photos/${name}.jpg`;
       const feed = (n: number, title: string, user: string, likes: number, image: string | null) => ({
         id: `00000000-0000-0000-0000-00000000000${n}`, title, authorUsername: user, likes,
         bookmarks: Math.round(likes / 3), comments: Math.round(likes / 6), imageUrl: image && photo(image),
       });
+      const feeds = [
+        feed(1, "성수 카페 다녀옴", "mock_user", 42, "cafe"),
+        feed(2, "주말에 걷기 좋은 길", "mock_walker", 35, "park"),
+        feed(3, "숨은 소품샵 발견", "mock_user", 28, "shop"),
+        feed(4, "퇴근길 골목", "mock_walker", 19, "street"),
+        feed(5, "사진 없는 후기", "mock_user", 11, null),
+      ];
+      // 예시 데이터는 5건뿐이라 기간은 값만 줄여 바뀌는 것을 확인함
+      const scale = days ? days / 120 : 1;
       return {
-        feeds: [
-          feed(1, "성수 카페 다녀옴", "mock_user", 42, "cafe"),
-          feed(2, "주말에 걷기 좋은 길", "mock_walker", 35, "park"),
-          feed(3, "숨은 소품샵 발견", "mock_user", 28, "shop"),
-          feed(4, "퇴근길 골목", "mock_walker", 19, "street"),
-          feed(5, "사진 없는 후기", "mock_user", 11, null),
-        ],
+        applied: { days, limit },
+        feeds: feeds.slice(0, limit).map((f) => ({ ...f, likes: Math.round(f.likes * scale) })),
         places: [
           { name: "예시 카페", region: "성동구", saves: 31, imageUrl: photo("cafe") },
           { name: "예시 공원", region: "마포구", saves: 17, imageUrl: photo("park") },
