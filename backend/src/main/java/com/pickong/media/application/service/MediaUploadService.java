@@ -12,8 +12,11 @@ import com.pickong.media.domain.MediaErrorCode;
 import com.pickong.media.domain.model.ImageDimensions;
 import com.pickong.media.domain.model.ImageFileSignature;
 import com.pickong.media.domain.model.MediaFile;
+import com.pickong.media.domain.model.UploadLimit;
 import com.pickong.media.domain.vo.MediaAccess;
 import com.pickong.media.domain.vo.MediaPurpose;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -43,7 +46,8 @@ public class MediaUploadService implements MediaUploadUseCase {
 
     /**
      * 1. 그 용도의 저장소 설정이 없으면 503 (쓸 수 없는 URL과 PENDING 기록을 만들지 않음)
-     * → 2. 종류와 크기 검사 후 PENDING 기록 저장 → 3. 그 용도의 버킷 · key로 Presigned URL 서명
+     * → 2. 종류와 크기 검사 → 3. 이 회원의 발급을 잠그고 횟수 확인, 넘으면 429 (#354)
+     * → 4. PENDING 기록 저장 → 5. 그 용도의 버킷, key로 Presigned URL 서명
      */
     @Override
     @Transactional
@@ -51,10 +55,20 @@ public class MediaUploadService implements MediaUploadUseCase {
         if (!objectStoragePort.isConfigured(purpose)) {
             throw new BusinessException(MediaErrorCode.MEDIA_STORAGE_UNAVAILABLE);
         }
-        MediaFile media = mediaPersistencePort.save(MediaFile.issue(userId, contentType, sizeBytes, purpose));
+        MediaFile issued = MediaFile.issue(userId, contentType, sizeBytes, purpose);
+        ensureWithinUploadLimit(userId);
+        MediaFile media = mediaPersistencePort.save(issued);
         UploadUrl upload = objectStoragePort.createUploadUrl(media.getPurpose(), media.getStorageKey(), media.getMimeType(),
                 sizeBytes);
         return new UploadTicket(media.getId(), upload.url(), upload.headers());
+    }
+
+    private void ensureWithinUploadLimit(Long userId) {
+        mediaPersistencePort.lockUploadsOf(userId);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        for (UploadLimit limit : UploadLimit.values()) {
+            limit.ensureAllows(mediaPersistencePort.countIssuedSince(userId, now.minus(limit.window())));
+        }
     }
 
     /**

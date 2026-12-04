@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
+import com.pickong.common.error.BusinessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -40,6 +41,21 @@ class MediaUploadServiceTest {
         storage = new FakeObjectStorage();
         // 트랜잭션 경계는 통합 테스트에서 확인하고, 여기서는 TransactionTemplate이 부를 껍데기만 넘김
         service = new MediaUploadService(persistence, storage, mock(PlatformTransactionManager.class));
+    }
+
+    @Test
+    @DisplayName("10분에 30번을 넘겨 발급하면 429이고 사진 기록이 생기지 않음, 다른 회원은 발급됨 (#354)")
+    void uploadLimit() {
+        for (int i = 0; i < 30; i++) {
+            service.issueUploadUrl(1L, "image/jpeg", 100, MediaPurpose.FEED);
+        }
+
+        assertThatThrownBy(() -> service.issueUploadUrl(1L, "image/jpeg", 100, MediaPurpose.FEED))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(MediaErrorCode.UPLOAD_LIMIT_EXCEEDED);
+        assertThat(persistence.count()).isEqualTo(30);
+        service.issueUploadUrl(2L, "image/jpeg", 100, MediaPurpose.FEED);
+        assertThat(persistence.count()).isEqualTo(31);
     }
 
     @Test
@@ -435,9 +451,23 @@ class MediaUploadServiceTest {
         private long nextId = 1;
         /** 행을 잠그고 읽은 횟수 (#363 저장소 확인 중 잠금 여부) */
         int lockCalls;
+        /** 발급 기록 (회원, 시각). 횟수 제한 확인용 (#354) */
+        private final java.util.List<Long> issuedBy = new java.util.ArrayList<>();
+
+        @Override
+        public void lockUploadsOf(Long userId) {
+        }
+
+        @Override
+        public long countIssuedSince(Long userId, java.time.OffsetDateTime since) {
+            return issuedBy.stream().filter(userId::equals).count();
+        }
 
         @Override
         public MediaFile save(MediaFile media) {
+            if (media.getId() == null) {
+                issuedBy.add(media.getUserId());
+            }
             Long id = media.getId() != null ? media.getId() : nextId++;
             MediaFile saved = MediaFile.builder()
                     .id(id).userId(media.getUserId()).status(media.getStatus()).purpose(media.getPurpose())

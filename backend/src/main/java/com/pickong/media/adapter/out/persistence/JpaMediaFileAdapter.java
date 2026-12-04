@@ -6,6 +6,7 @@ import com.pickong.media.application.port.out.MediaPersistencePort;
 import com.pickong.media.domain.model.MediaFile;
 import com.pickong.media.domain.vo.MediaPurpose;
 import jakarta.persistence.EntityManager;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -19,6 +20,9 @@ public class JpaMediaFileAdapter implements MediaPersistencePort {
     private final MediaFileJpaRepository mediaFileJpaRepository;
     private final EntityManager entityManager;
 
+    /** 발급 잠금의 키 공간 (pg_advisory_xact_lock의 첫 번째 값) */
+    private static final int UPLOAD_LOCK_SPACE = 354;
+
     public JpaMediaFileAdapter(MediaFileJpaRepository mediaFileJpaRepository, EntityManager entityManager) {
         this.mediaFileJpaRepository = mediaFileJpaRepository;
         this.entityManager = entityManager;
@@ -27,6 +31,20 @@ public class JpaMediaFileAdapter implements MediaPersistencePort {
     @Override
     public MediaFile save(MediaFile media) {
         return mediaFileJpaRepository.save(MediaFileJpaEntity.from(media)).toDomain();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockUploadsOf(Long userId) {
+        entityManager.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:space, :key)) AS locked")
+                .setParameter("space", UPLOAD_LOCK_SPACE)
+                .setParameter("key", Long.hashCode(userId))
+                .getSingleResult();
+    }
+
+    @Override
+    public long countIssuedSince(Long userId, OffsetDateTime since) {
+        return mediaFileJpaRepository.countByUserIdAndCreatedAtGreaterThanEqual(userId, since);
     }
 
     @Override
