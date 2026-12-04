@@ -4,7 +4,7 @@ import { CalendarCheck, CopyPlus, List, Map as MapIcon, Pencil, Plus, Route } fr
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { fixedTimeOrderIssue, PLAN_STATUS_LABEL, totalTravelEstimate, usePlan, useSetPlanStatus, type Plan } from "@/entities/plan";
+import { fixedTimeOrderIssue, PLAN_STATUS_LABEL, planRoute, usePlan, useSetPlanStatus, type Plan } from "@/entities/plan";
 import { useMe } from "@/entities/user";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -48,6 +48,7 @@ function Editor({ plan }: { plan: Plan }) {
   const planning = plan.status === "PLANNING";
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const orderIssue = planning ? fixedTimeOrderIssue(items) : null;
+  const route = planRoute(items, plan.routeLegs);
 
   const changeStatus = (status: "PLANNING" | "UPCOMING") =>
     setStatus.mutate(status, {
@@ -100,7 +101,9 @@ function Editor({ plan }: { plan: Plan }) {
 
         {planning && items.length >= 3 && (
           <div className="mt-3 flex items-center justify-between gap-2">
-            <p className="text-[12px] text-ink-sub">이동 약 {totalTravelEstimate(items)}분 (직선거리 어림)</p>
+            <p className="text-[12px] text-ink-sub">
+              이동 약 {route.totalMinutes}분 ({route.allWalked ? "카카오맵 도보" : route.anyWalked ? "일부 직선 어림" : "직선거리 어림"})
+            </p>
             <Chip icon={<Route size={14} />} disabled={editor.saving} onClick={() => setSuggesting(true)} className="disabled:opacity-40">
               동선 추천
             </Chip>
@@ -111,9 +114,9 @@ function Editor({ plan }: { plan: Plan }) {
           {items.length === 0 ? (
             <EmptyState title="아직 넣은 장소가 없어요" description="아래에서 장소를 추가해 보세요." />
           ) : view === "list" ? (
-            <PlanList items={items} editable={planning} onMove={editor.move} onSelect={setSelectedId} />
+            <PlanList items={items} routeLegs={plan.routeLegs} editable={planning} onMove={editor.move} onSelect={setSelectedId} />
           ) : (
-            <PlanMap items={items} />
+            <PlanMap items={items} routeLegs={plan.routeLegs} />
           )}
         </div>
 

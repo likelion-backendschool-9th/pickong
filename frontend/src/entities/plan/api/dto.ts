@@ -38,4 +38,6 @@ export interface PlanDto {
   memo: string | null;
   status: PlanStatus;
   items: PlanItemDto[];
+  /** 저장한 실제 도보 구간 (#418). 예전 응답 · mock에는 없을 수 있음 */
+  routeLegs?: { fromItemId: string; toItemId: string; minutes: number; meters: number; path: { lat: number; lng: number }[] }[];
 }

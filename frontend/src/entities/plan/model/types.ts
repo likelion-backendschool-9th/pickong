@@ -69,4 +69,6 @@ export interface Plan {
   memo: string;
   status: PlanStatus;
   items: PlanItem[];
+  /** 저장한 실제 도보 구간 중 지금 순서에서 이어지고 만료(7일)되지 않은 것 (#418). 없는 쌍은 직선 어림 */
+  routeLegs: RouteLeg[];
 }

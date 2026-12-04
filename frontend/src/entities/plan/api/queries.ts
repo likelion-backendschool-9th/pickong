@@ -52,6 +52,8 @@ export function useUpdatePlanItems(planId: string) {
     onError: (_e, _items, ctx) => {
       if (ctx?.previous) qc.setQueryData(planKeys.detail(planId), ctx.previous);
     },
+    // 저장하면 서버가 새 순서의 도보 구간(routeLegs, #418)을 돌려주므로 상세를 그 응답으로 바꿉니다.
+    onSuccess: (saved) => qc.setQueryData(planKeys.detail(planId), saved),
     onSettled: () => qc.invalidateQueries({ queryKey: planKeys.list() }),
   });
 }
