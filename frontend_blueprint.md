@@ -598,7 +598,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `requestBlockChange` · `withBlocked` · `isAlreadyBlockState` (차단 · 해제), `useBlockUser` · `BlockUserSheet` · `UnblockUserSheet` · `UnblockButton` (확인 창 · 버튼, #256) | 프로필 ⋯ 메뉴 · 차단 해제 버튼, 설정 차단 목록, 1:1 대화방 | `features/block-user` |
 | `LikeButton` | FeedCard, 게시물 상세 | `features/like-feed` |
 | `ReportSheet` (게시물 · 댓글 신고) | 댓글 시트의 남의 댓글 ⋯ 메뉴 (피드 · 프로필 · 게시물 상세 등 PostCard를 쓰는 모든 화면) | `features/report-content` |
-| 이 기기에서 푸시 받기 · 등록 해제 (`ThisDevicePushCard` · `PushDeviceSync` · `unregisterThisDevice`, #383) | 푸시 알림 설정 · 디바이스 관리, 탭 레이아웃, 로그아웃(설정 메뉴 · 약관 재동의) | `features/push-device` |
+| 이 기기에서 푸시 받기 · 등록 해제 (`ThisDevicePushCard` · `PushDeviceSync` · `unregisterThisDevice`, #383) | 푸시 알림 설정 · 디바이스 관리, 회원 화면 공통 레이아웃(`(main)/layout.tsx`), 로그아웃(설정 메뉴 · 약관 재동의) | `features/push-device` |
 | 웹 푸시(Firebase SDK) · 기기 이름 | `features/push-device` | `shared/push` (8.11) |
 | 장소 검색 | 게시물 작성(장소 태그), 지도, 링크 추출 후보 수정 | `features/place-search` |
 | 영업시간 판정 | 장소 상세, 일정 점검 | `entities/place/businessHours.ts` |
@@ -965,12 +965,12 @@ export async function getFeed(id: Id): Promise<Feed> {
 | `shared/push/webPush.ts` | Firebase SDK 경계. 받을 수 있는지(`pushSupport`), 권한(`pushPermission` · `requestPushPermission`), 서비스 워커 등록 + FCM 토큰(`getPushToken`). SDK는 토큰을 받을 때만 동적 import라 첫 화면 번들에 없음 |
 | `shared/push/pushSupport.ts` · `deviceName.ts` | 순수 함수(+ 테스트): 설정값 없음 · iOS 홈 화면 앱이 아님 · API 없음 판정, userAgent로 기기 이름(`Chrome · macOS`) |
 | `public/push-sw.js` | 서비스 워커(범위 `/`). `notification { title, body, tag }`를 띄우고 누르면 `data.link`(사이트 안 경로만) 열기. **포커스된 창이 있으면 띄우지 않음**(종 아이콘 · 대화 목록이 실시간으로 바뀜). 번들 밖 정적 파일이라 `src`를 쓰지 않음 |
-| `features/push-device` | 이 브라우저 등록(`POST /me/devices`) · 해제, 등록 id를 `localStorage`(`pickong.pushDeviceId`)에 기억('이 기기' 표시 · 로그아웃 해제). `ThisDevicePushCard`(설정 화면 카드), `PushDeviceSync`(탭 레이아웃, 이미 허용한 브라우저면 앱을 열 때 다시 등록) |
+| `features/push-device` | 이 브라우저 등록(`POST /me/devices`) · 해제, 등록 id를 `localStorage`(`pickong.pushDeviceId`)에 기억('이 기기' 표시 · 로그아웃 해제). `ThisDevicePushCard`(설정 화면 카드), `PushDeviceSync`(`(main)/layout.tsx`: 탭 · 하위 화면 모두. 이미 허용한 브라우저면 앱을 열 때 다시 등록) |
 | `app/manifest.ts` · 루트 `appleWebApp` | 홈 화면에 추가했을 때 앱처럼 열림. iOS는 이때만 웹 푸시를 받음 |
 
 - `firebase` · `firebase/*`는 `shared/push/` 밖에서 import하지 않습니다(ESLint, 지도 SDK · STOMP와 같은 경계). Firebase의 서비스 워커(`firebase-messaging-sw.js`)는 쓰지 않습니다. 설정값을 정적 파일에 넣지 않아도 되고, '앱이 앞에 있으면 띄우지 않음'을 직접 정할 수 있어서입니다.
-- **권한은 '이 기기에서 알림 받기 → 켜기'를 눌렀을 때만** 묻습니다(iOS는 사용자 동작 안에서만 물을 수 있음). 처음 접속 때 자동으로 묻지 않습니다. 이미 허용한 브라우저는 `PushDeviceSync`가 조용히 다시 등록하므로 토큰이 바뀌거나 다른 계정으로 로그인해도 서버가 토큰 기준으로 맞춥니다. 서버가 마지막 사용 15일이 지난 기기를 지우므로(common 5.21), `PushDeviceSync`는 켜 둔 탭으로 돌아왔을 때(`visibilitychange`)도 하루에 한 번 다시 등록합니다.
-- **권한이 바뀌면 새로고침 없이 반영합니다.** `onPushPermissionChange`(Permissions API의 change + 창 focus)로 카드가 바로 바뀌고, 허용된 상태가 되면(처음부터 · 사이트 설정에서 바꿈 · 켜기) 카드가 토큰을 다시 등록합니다. 차단했다가 다시 허용하면 브라우저가 푸시 구독을 새로 만들 수 있어서입니다. 설정 화면은 탭 레이아웃 밖이라 `PushDeviceSync`가 없으므로 카드가 이 일을 합니다.
+- **권한은 '이 기기에서 알림 받기 → 켜기'를 눌렀을 때만** 묻습니다(iOS는 사용자 동작 안에서만 물을 수 있음). 처음 접속 때 자동으로 묻지 않습니다. 이미 허용한 브라우저는 `PushDeviceSync`가 조용히 다시 등록하므로 토큰이 바뀌거나 다른 계정으로 로그인해도 서버가 토큰 기준으로 맞춥니다. 서버가 마지막 사용 15일이 지난 기기를 지우므로(common 5.21), `PushDeviceSync`는 회원 화면 공통 레이아웃(`(main)/layout.tsx`)에 둬서 푸시를 눌러 바로 여는 대화방 · 게시물(`(sub)`)에서도 등록하고, 켜 둔 탭으로 돌아오거나(`visibilitychange`) 창에 포커스가 오면(`focus`) 하루에 한 번 다시 등록합니다(`shouldResync`, + 테스트).
+- **권한이 바뀌면 새로고침 없이 반영합니다.** `onPushPermissionChange`(Permissions API의 change + 창 focus)로 카드가 바로 바뀌고, 허용된 상태가 되면(처음부터 · 사이트 설정에서 바꿈 · 켜기) 카드가 토큰을 다시 등록합니다. 차단했다가 다시 허용하면 브라우저가 푸시 구독을 새로 만들 수 있어서입니다. `PushDeviceSync`는 앱을 열 때와 하루에 한 번만 등록하므로, 권한이 바뀐 그 순간은 설정 화면의 카드가 다시 등록합니다.
 - 개발 중 푸시가 안 오면 먼저 `chrome://gcm-internals`의 Connection State를 봅니다. `CONNECTED`가 아니면 FCM이 접수해도 브라우저에 오지 않으며, Chrome을 완전히 다시 시작하면 풀립니다(2026-12-03 확인).
 - **로그아웃**(설정 메뉴 · 약관 재동의 화면)은 먼저 이 기기를 등록 해제하고 기억한 id를 지웁니다. 실패해도 로그아웃은 계속합니다.
 - 디바이스 관리 화면은 **푸시를 받는 기기 목록**입니다(로그인 세션 목록이 아님). 기기별 켬/끔과 '목록에서 빼기'만 있고, 다른 기기 로그아웃은 세션 관리 기능으로 따로 만듭니다.
