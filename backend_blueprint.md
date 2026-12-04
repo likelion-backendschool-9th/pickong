@@ -496,7 +496,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 
 ### route
-지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase.matrix(List<GeoPoint>)`만 있습니다(#395). 외부 길찾기 없이 `StraightLineEstimator`(직선거리 어림값)로 표를 채웁니다. 아래 API는 **만들지 않았습니다**.
+지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase.matrix(List<GeoPoint>)`(이동 시간 표) · `legs(List<GeoPoint>)`(이어지는 구간 · 경로)만 있습니다(#395 · #405). 동선 구간 API는 plan의 `GET /plans/{planId}/route-legs`입니다(`PlanRouteUseCase.legs`).
+
+- `TravelTimeQueryService`: 장소 쌍마다 ① 직선거리 × 1.3이 2km 넘으면 `StraightLineEstimator` 어림값(부르지 않음) ② `TravelLegCachePort`에 있으면 그 값 ③ 없으면 `WalkingRoutePort`로 실제 도보, 한 번 계산에 `pickong.route.walking.max-calls-per-request`(60)번까지 동시에 `concurrency`(6)개씩 가상 스레드로, 전체 `timeout`(8초) ④ 키 없음 · 실패 · 길 없음 · 상한 · 시간 초과면 어림값. 걷는 길은 오가는 방향이 같다고 보고 한 쌍에 한 번만 부릅니다. 외부 호출이 있어 트랜잭션이 없고, `PlanRouteService`도 트랜잭션 없이 일정을 읽고 부릅니다.
+- `KakaoWalkingRouteAdapter`(`adapter/out/external/directions`): 카카오맵 도보 경로 조회(카카오디벨로퍼스 `GET https://dapi.kakao.com/v2/routing/walk`, `Authorization: KakaoAK {KAKAO_REST_API_KEY}`). x = 경도 · y = 위도, `totalTime`(초) → 분(반올림, 최소 1), 단계마다의 `path.points`를 이어 경로. `status`가 OK가 아니면 빈 값. 무료 쿼터를 다 쓰면(400, code -10) 그날(한국 시간) 끝까지 부르지 않습니다. 키가 없으면 부르지 않습니다(테스트 설정은 키를 비움).
+- `InMemoryTravelLegCacheAdapter`(`adapter/out/external/cache`): 좌표 소수 6자리로 맞춘 쌍 → 구간, 기본 하루(`cache-ttl`), 최대 2만 칸. 카카오 운영정책 제5조 20호(사용자 경험 개선 목적 외 캐시 · 최신 유지 안 함 금지) 때문에 DB에 쌓지 않습니다. 서버가 여러 대가 되면 공유 캐시로 바꿉니다.
+
+아래 API는 **만들지 않았습니다**.
 
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
@@ -864,7 +870,8 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 > - **보낼지 정하기 (`PushService`):** 트랜잭션 없이 ① 받는 사람의 보낼 기기(`PushTargetQueryAdapter`: 기기별 푸시 켬 + 회원 ACTIVE, users를 읽기만 함)를 먼저 찾아 없으면 끝내고 ② 알림 설정(`pushEnabled` + 종류) ③ 앱 안 알림은 목록과 같은 조건(`FROM_VISIBLE`)으로 그 한 줄을 다시 읽어 보이지 않으면 보내지 않습니다. 메시지는 회원마다 설정을 한 번만 읽습니다. 문구는 `PushTexts`(프론트 `notificationText.ts`와 같은 문구, 바뀌면 함께 고침).
 > - **실패:** FCM 호출 동안 DB 연결을 잡지 않으려고 읽기 · 보내기 · 지우기를 따로 합니다. `UNREGISTERED` · `SENDER_ID_MISMATCH`인 기기는 지우고(`deleteByIds`, 이 메서드만 저장소에서 트랜잭션을 엶), `INVALID_ARGUMENT` 등은 메시지 문제일 수 있어 로그만 남깁니다. 다시 보내지 않으며 예외를 밖으로 던지지 않습니다(푸시는 유실 허용, 6.4).
 > - **탈퇴:** `NotificationWithdrawalListener`가 익명화 때 그 회원의 기기도 지웁니다. 탈퇴 유예 · 정지 중에는 ACTIVE가 아니라 보내지 않습니다.
-> - **테스트:** 문구(`PushTextsTest`), 보내는 조건(`PushServiceTest`), FCM 응답별 기기 지우기(`FcmPushSenderTest`), HTTP(`DeviceIntegrationTest`: 등록 · 다시 등록 · 옮기기 · 10대 · 이름 · 오류 · 404 · 401), 실제 커밋 후 발송(`PushEventIntegrationTest`: 팔로우 · 설정 · 비정상 회원 · 1:1 메시지 · 대화방 알림 끔), 이벤트 발행(`MessageServiceTest`).
+> - **오래 쓰지 않은 기기:** `StaleDeviceCleanupScheduler`(`adapter/in/scheduler`, 매일 04:20)가 `DeviceUseCase.deleteStale`로 마지막 사용이 `pickong.push.device.stale-after`(15일)보다 오래된 기기를 회원과 상관없이 지웁니다. 로그인이 저절로 풀린 브라우저는 로그아웃 때의 해제를 거치지 않아서입니다. 로그인 유지 기간(`refresh-token.ttl` 14일)보다 길게 두어, 앱을 열 때마다 다시 등록하는 아직 로그인된 기기는 지우지 않습니다.
+> - **테스트:** 문구(`PushTextsTest`), 보내는 조건(`PushServiceTest`), FCM 응답별 기기 지우기(`FcmPushSenderTest`), HTTP(`DeviceIntegrationTest`: 등록 · 다시 등록 · 옮기기 · 10대 · 오래 쓰지 않은 기기 정리 · 이름 · 오류 · 404 · 401), 실제 커밋 후 발송(`PushEventIntegrationTest`: 팔로우 · 설정 · 비정상 회원 · 1:1 메시지 · 대화방 알림 끔), 이벤트 발행(`MessageServiceTest`).
 
 ### moderation · creator · settlement · payment (관리자 API 포함)
 | 메서드 | 경로 | 모듈 | 입력 포트 · 메서드 |
@@ -1297,7 +1304,8 @@ backend/src/main/resources/
 
 > **현재 구현(#342)은 이 설계보다 단순합니다.** 일정 편집을 '순서 + 시간이 정해진 곳만 고정 시간'으로 줄여(프론트 9.3), `Plan` · `PlanItem`과 상태 · 방문 기록 규칙만 만들었습니다. 예약(`Reservation`), 시간표 · 충돌 검증(`ItineraryTimeline` · `ScheduleConflictChecker`), 날씨는 없습니다. 지금 API와 규칙은 3장 plan 표와 common 5.19를 봅니다. 아래는 그 기능들을 다시 넣을 때의 설계입니다.
 >
-> **동선 추천(#395)은 이 설계대로 들어갔습니다.** 다만 지금은 외부 길찾기가 없어 `route`가 `StraightLineEstimator`만으로 표를 채우고(`DirectionsPort` · 캐시 · `TravelMode` · `GET /travel-times` 없음), `VisitOrderOptimizer`는 체류 시간 없이 이동 시간 합만 줄입니다. 1번 장소는 옮기지 않습니다(출발점이 따로 없어서, 바꾸려면 그 장소를 맨 위로 옮김). 길찾기를 붙일 때는 `TravelTimeQueryService`에서 외부 호출을 먼저 하고 실패 · 상한 초과 때 어림값으로 채우며, plan은 고치지 않습니다.
+> **동선 추천(#395)은 이 설계대로 들어갔습니다.** `VisitOrderOptimizer`는 체류 시간 없이 이동 시간 합만 줄이고, 1번 장소는 옮기지 않습니다(출발점이 따로 없어서, 바꾸려면 그 장소를 맨 위로 옮김).
+> **실제 도보 시간(#405):** 길찾기는 도보 하나(카카오맵 도보 경로 조회)라 `DirectionsPort` 대신 `WalkingRoutePort`, `TravelTimeCachePort` 대신 `TravelLegCachePort`(경로 좌표까지 캐시)입니다. 2km 넘는 쌍은 대중교통을 가정한 어림값을 그대로 씁니다. `TravelMode` · `GET /travel-times`는 없습니다. 자세한 규칙은 3장 route입니다.
 
 #### 5.1.1 책임 분리
 

@@ -598,7 +598,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `requestBlockChange` · `withBlocked` · `isAlreadyBlockState` (차단 · 해제), `useBlockUser` · `BlockUserSheet` · `UnblockUserSheet` · `UnblockButton` (확인 창 · 버튼, #256) | 프로필 ⋯ 메뉴 · 차단 해제 버튼, 설정 차단 목록, 1:1 대화방 | `features/block-user` |
 | `LikeButton` | FeedCard, 게시물 상세 | `features/like-feed` |
 | `ReportSheet` (게시물 · 댓글 신고) | 댓글 시트의 남의 댓글 ⋯ 메뉴 (피드 · 프로필 · 게시물 상세 등 PostCard를 쓰는 모든 화면) | `features/report-content` |
-| 이 기기에서 푸시 받기 · 등록 해제 (`ThisDevicePushCard` · `PushDeviceSync` · `unregisterThisDevice`, #383) | 푸시 알림 설정 · 디바이스 관리, 탭 레이아웃, 로그아웃(설정 메뉴 · 약관 재동의) | `features/push-device` |
+| 이 기기에서 푸시 받기 · 등록 해제 (`ThisDevicePushCard` · `PushDeviceSync` · `unregisterThisDevice`, #383) | 푸시 알림 설정 · 디바이스 관리, 회원 화면 공통 레이아웃(`(main)/layout.tsx`), 로그아웃(설정 메뉴 · 약관 재동의) | `features/push-device` |
 | 웹 푸시(Firebase SDK) · 기기 이름 | `features/push-device` | `shared/push` (8.11) |
 | 장소 검색 | 게시물 작성(장소 태그), 지도, 링크 추출 후보 수정 | `features/place-search` |
 | 영업시간 판정 | 장소 상세, 일정 점검 | `entities/place/businessHours.ts` |
@@ -965,18 +965,18 @@ export async function getFeed(id: Id): Promise<Feed> {
 | `shared/push/webPush.ts` | Firebase SDK 경계. 받을 수 있는지(`pushSupport`), 권한(`pushPermission` · `requestPushPermission`), 서비스 워커 등록 + FCM 토큰(`getPushToken`). SDK는 토큰을 받을 때만 동적 import라 첫 화면 번들에 없음 |
 | `shared/push/pushSupport.ts` · `deviceName.ts` | 순수 함수(+ 테스트): 설정값 없음 · iOS 홈 화면 앱이 아님 · API 없음 판정, userAgent로 기기 이름(`Chrome · macOS`) |
 | `public/push-sw.js` | 서비스 워커(범위 `/`). `notification { title, body, tag }`를 띄우고 누르면 `data.link`(사이트 안 경로만) 열기. **포커스된 창이 있으면 띄우지 않음**(종 아이콘 · 대화 목록이 실시간으로 바뀜). 번들 밖 정적 파일이라 `src`를 쓰지 않음 |
-| `features/push-device` | 이 브라우저 등록(`POST /me/devices`) · 해제, 등록 id를 `localStorage`(`pickong.pushDeviceId`)에 기억('이 기기' 표시 · 로그아웃 해제). `ThisDevicePushCard`(설정 화면 카드), `PushDeviceSync`(탭 레이아웃, 이미 허용한 브라우저면 앱을 열 때 다시 등록) |
+| `features/push-device` | 이 브라우저 등록(`POST /me/devices`) · 해제, 등록 id를 `localStorage`(`pickong.pushDeviceId`)에 기억('이 기기' 표시 · 로그아웃 해제). `ThisDevicePushCard`(설정 화면 카드), `PushDeviceSync`(`(main)/layout.tsx`: 탭 · 하위 화면 모두. 이미 허용한 브라우저면 앱을 열 때 다시 등록) |
 | `app/manifest.ts` · 루트 `appleWebApp` | 홈 화면에 추가했을 때 앱처럼 열림. iOS는 이때만 웹 푸시를 받음 |
 
 - `firebase` · `firebase/*`는 `shared/push/` 밖에서 import하지 않습니다(ESLint, 지도 SDK · STOMP와 같은 경계). Firebase의 서비스 워커(`firebase-messaging-sw.js`)는 쓰지 않습니다. 설정값을 정적 파일에 넣지 않아도 되고, '앱이 앞에 있으면 띄우지 않음'을 직접 정할 수 있어서입니다.
-- **권한은 '이 기기에서 알림 받기 → 켜기'를 눌렀을 때만** 묻습니다(iOS는 사용자 동작 안에서만 물을 수 있음). 처음 접속 때 자동으로 묻지 않습니다. 이미 허용한 브라우저는 `PushDeviceSync`가 조용히 다시 등록하므로 토큰이 바뀌거나 다른 계정으로 로그인해도 서버가 토큰 기준으로 맞춥니다.
-- **권한이 바뀌면 새로고침 없이 반영합니다.** `onPushPermissionChange`(Permissions API의 change + 창 focus)로 카드가 바로 바뀌고, 허용된 상태가 되면(처음부터 · 사이트 설정에서 바꿈 · 켜기) 카드가 토큰을 다시 등록합니다. 차단했다가 다시 허용하면 브라우저가 푸시 구독을 새로 만들 수 있어서입니다. 설정 화면은 탭 레이아웃 밖이라 `PushDeviceSync`가 없으므로 카드가 이 일을 합니다.
+- **권한은 '이 기기에서 알림 받기 → 켜기'를 눌렀을 때만** 묻습니다(iOS는 사용자 동작 안에서만 물을 수 있음). 처음 접속 때 자동으로 묻지 않습니다. 이미 허용한 브라우저는 `PushDeviceSync`가 조용히 다시 등록하므로 토큰이 바뀌거나 다른 계정으로 로그인해도 서버가 토큰 기준으로 맞춥니다. 서버가 마지막 사용 15일이 지난 기기를 지우므로(common 5.21), `PushDeviceSync`는 회원 화면 공통 레이아웃(`(main)/layout.tsx`)에 둬서 푸시를 눌러 바로 여는 대화방 · 게시물(`(sub)`)에서도 등록하고, 켜 둔 탭으로 돌아오거나(`visibilitychange`) 창에 포커스가 오면(`focus`) 하루에 한 번 다시 등록합니다(`shouldResync`, + 테스트).
+- **권한이 바뀌면 새로고침 없이 반영합니다.** `onPushPermissionChange`(Permissions API의 change + 창 focus)로 카드가 바로 바뀌고, 허용된 상태가 되면(처음부터 · 사이트 설정에서 바꿈 · 켜기) 카드가 토큰을 다시 등록합니다. 차단했다가 다시 허용하면 브라우저가 푸시 구독을 새로 만들 수 있어서입니다. `PushDeviceSync`는 앱을 열 때와 하루에 한 번만 등록하므로, 권한이 바뀐 그 순간은 설정 화면의 카드가 다시 등록합니다.
 - 개발 중 푸시가 안 오면 먼저 `chrome://gcm-internals`의 Connection State를 봅니다. `CONNECTED`가 아니면 FCM이 접수해도 브라우저에 오지 않으며, Chrome을 완전히 다시 시작하면 풀립니다(2026-12-03 확인).
 - **로그아웃**(설정 메뉴 · 약관 재동의 화면)은 먼저 이 기기를 등록 해제하고 기억한 id를 지웁니다. 실패해도 로그아웃은 계속합니다.
 - 디바이스 관리 화면은 **푸시를 받는 기기 목록**입니다(로그인 세션 목록이 아님). 기기별 켬/끔과 '목록에서 빼기'만 있고, 다른 기기 로그아웃은 세션 관리 기능으로 따로 만듭니다.
   - **이 기기를 목록에서 빼면** 등록 id를 지우고 `localStorage`에 뺀 표시(`pickong.pushOptedOut`)를 남겨, 알림 권한이 남아 있어도 `PushDeviceSync` · 카드가 자동으로 다시 등록하지 않습니다. '이 기기' 카드에서 다시 켜면 표시를 지웁니다. 로그아웃은 등록만 해제하고 표시는 남기지 않습니다(다음에 로그인한 계정은 자동 등록).
   - **다른 기기를 빼면** 서버에 해제 상태가 없어, 그 기기에서 권한을 허용한 채 앱을 다시 열면 다시 등록됩니다. 확인 시트가 이를 안내하고, 계속 받지 않으려면 스위치(기기별 끔)를 쓰라고 합니다.
-- 앱 아이콘(192 · 512px PNG)은 아직 없어 매니페스트는 파비콘만 씁니다. 디자인이 정해지면 `public/icons`에 넣고 `manifest.ts`에 추가합니다.
+- 앱 아이콘은 `public/icons`의 192 · 512px PNG와 maskable 512px(Android가 원 · 둥근 사각형으로 잘라도 그림이 남도록 여백을 더 둔 판)이고, 푸시 알림 아이콘도 192px을 씁니다. iPhone 홈 화면 아이콘은 `app/apple-icon.png`(180px, Next가 `<link rel="apple-touch-icon">`을 넣음)입니다. 브라우저 탭의 파비콘(`app/favicon.ico`)은 그대로입니다.
 - mock(`mocks/handlers/account.ts`)도 5.21과 같은 계약이고(`devices.test.ts`), `BACKEND_URL`을 정하면 `/me/devices`는 `BACKEND_PATHS`로 백엔드에 갑니다. 실제로 푸시를 받으려면 백엔드에 `FIREBASE_CREDENTIALS`가 있어야 합니다.
 
 ## 9. 실제 파일 배치 예시
@@ -1079,7 +1079,8 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 2. 계획 중: 핸들을 끌어 순서를 바꾸고, 장소를 누르면 고정 시간을 적거나 일정에서 뺍니다. 다 정하면 ‘계획 완료’.
    - **동선 추천 (#395):** 장소가 3곳 이상이면 목록 위에 전체 이동 어림값과 ‘동선 추천’ 버튼이 보입니다(저장 중에는 막음). 누르면 `RouteSuggestionSheet`가 `GET /plans/:id/route-suggestion`을 불러 추천 순서를 지도에 번호 핀과 경로선으로 그리고(모든 장소가 보이게 범위를 맞춤, `boundsOf`) "이동 약 N분 → M분"을 보여 주고, ‘이 순서로 바꾸기’를 눌렀을 때만 기존 장소 목록 저장(`PUT`)으로 반영합니다.
      - 시트의 작은 목록(`RouteDraftList`)을 끌어 옮기면 지도의 핀 번호 · 경로선과 이동 시간이 바로 바뀝니다. 이동 시간은 `totalTravelEstimate`로 브라우저에서 계산하고 서버를 다시 부르지 않습니다. ‘추천 순서로’로 되돌릴 수 있고, 손으로 옮긴 순서는 추천 규칙(1번 고정 · 고정 시간 순서)을 따르지 않으므로 고정 시간 순서가 어긋나면 안내만 합니다. 지도는 순서만 바뀌면 움직이지 않고 선만 다시 그립니다. 1번 장소는 옮기지 않고(출발지를 바꾸려면 그 장소를 맨 위로 옮긴 뒤 추천), 고정 시간이 있는 곳끼리는 시간 순서를 지킵니다. 더 짧은 순서가 없으면 “지금 순서가 가장 짧아요”. 지금 순서가 고정 시간 순서를 어겼으면 이동이 늘더라도 시간 순서를 맞춘 동선을 추천하고 그렇게 안내합니다.
-   - 이동 시간은 직선거리 어림값이고, 서버도 화면의 "이동 약 N분"(`shared/lib/geo.ts`)과 같은 식이라 추천의 지금 이동 시간이 화면 구간 값의 합과 같습니다. 추천은 시트를 열 때마다 새로 계산하고(`useRouteSuggestion`, 시트를 열 때만 붙여 닫으면 캐시를 버림), 그사이 장소가 바뀌어 id가 맞지 않으면 적용하지 않고 다시 추천받게 합니다.
+   - **실제 도보 (#405):** 시트의 시간과 경로선은 순서마다 구간 API(`GET /plans/:id/route-legs?itemIds=`, `useRouteLegs`)로 받습니다. 2km 이하 구간은 카카오맵 도보 경로의 실제 걷는 시간 · 길이고, 더 멀거나 길을 못 찾으면 직선 어림(두 점)입니다. 지금 순서와 시트의 순서를 각각 받아 "이동 약 N분 → M분"을 보여 주고, 구간들의 경로를 이어(`routePath`) 지도에 그립니다. 끌어 옮긴 순서는 구간을 받기 전까지 직선 어림(`totalTravelEstimate` · 장소를 이은 선)으로 먼저 보여 줍니다. 순서마다 캐시하므로 되돌리면 다시 부르지 않습니다. 시간의 근거(모두 도보 · 일부 어림 · 모두 어림)를 아래에 안내합니다.
+   - 일정 화면의 지도 · "이동 약 N분"은 지금처럼 직선 어림(`shared/lib/geo.ts`)이라 시트의 도보 시간과 다를 수 있습니다. 추천은 시트를 열 때마다 새로 계산하고(`useRouteSuggestion`, 시트를 열 때만 붙여 닫으면 캐시를 버림), 그사이 장소가 바뀌어 id가 맞지 않으면 적용하지 않고 다시 추천받게 합니다.
 3. 계획 완료: 보기 전용. ‘계획 수정’으로 다시 계획 중이 되고, ‘방문 기록하기’로 이어집니다.
 4. 방문 기록: 다녀온 곳 체크(전체 선택 가능) + 일정에 없었지만 들른 곳 추가 → 일정이 ‘다녀옴’이 되고, 내 지도에 저장된 곳은 ‘방문 완료’. 핸들을 끌어 실제로 다닌 순서로 옮길 수 있고(`VisitRows.tsx`, 드래그 라이브러리), 체크하지 않은 곳은 ‘안 간 곳’으로 남고(자동으로 빼지 않음), ✕로 일정에서 뺄 수 있습니다. 추가한 곳이 내 지도에 없으면 기록하기 전에 “내 지도에 저장할까요?”를 묻고, ‘저장하고 기록하기’면 `POST /saved-places`로 먼저 저장합니다(서버는 저장하지 않은 곳을 저장하지 않음).
    - 다녀온 일정도 같은 화면(‘방문 기록 고치기’)에서 고칩니다: 실제로 다닌 순서로 옮기기, 계획과 다르게 들른 곳 추가, 계획했지만 안 간 곳 빼기. 순서 · 고정 시간 편집은 다녀온 일정에서는 막힙니다(409 `PLAN_DONE`). 기록에서 빼도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
@@ -1096,6 +1097,7 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 | `PUT /api/v1/plans/:id` | `{ items }` 순서 · 고정 시간 저장, `{ status: 'UPCOMING' \| 'PLANNING' }` 계획 완료 · 다시 수정. 다녀온 일정은 409 `PLAN_DONE` |
 | `DELETE /api/v1/plans/:id` | 삭제 |
 | `POST /api/v1/plans/:id/visits` | `{ items: [{ id, placeId, visited }] }` 기록한 뒤의 장소 목록을 순서대로. 목록에 없는 기존 항목은 빠지고, `id`가 없는 줄은 들른 곳으로 추가 |
+| `GET /api/v1/plans/:id/route-legs?itemIds=` | 동선 구간 (#405) `{ legs: [{ fromItemId, toItemId, minutes, meters, estimated, path }], totalMinutes, estimated }`. 항목을 빠짐없이 순서대로, 아니면 400 `PLAN_ITEM_NOT_FOUND`. mock은 모두 직선 어림(`routeLegs`) |
 | `GET /api/v1/plans/:id/route-suggestion` | 동선 추천 (#395) `{ itemIds, currentMinutes, suggestedMinutes, improved, estimated }`. DB는 바꾸지 않음. mock은 `mocks/lib/routeSuggestion.ts`(같은 규칙, 옮길 곳이 12곳을 넘으면 개선 단계 없이 가까운 곳부터) |
 
 장소 검색(`GET /places/search`)은 백엔드가 없어 mock이라, 실제 백엔드에서 검색으로 고른 mock 장소를 넣으면 404 `PLACE_NOT_FOUND`입니다. 저장한 장소로는 끝까지 동작합니다.

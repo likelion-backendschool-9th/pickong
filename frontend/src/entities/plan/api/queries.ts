@@ -7,6 +7,7 @@ export const planKeys = {
   list: () => [...planKeys.all, "list"] as const,
   detail: (id: string) => [...planKeys.all, "detail", id] as const,
   routeSuggestion: (id: string) => [...planKeys.all, "route-suggestion", id] as const,
+  routeLegs: (id: string, itemIds: string[]) => [...planKeys.all, "route-legs", id, itemIds.join(",")] as const,
 };
 
 export const usePlans = () => useQuery({ queryKey: planKeys.list(), queryFn: planApi.list });
@@ -19,6 +20,18 @@ export const usePlan = (id: string, enabled = true) =>
  */
 export const useRouteSuggestion = (id: string, enabled: boolean) =>
   useQuery({ queryKey: planKeys.routeSuggestion(id), queryFn: () => planApi.routeSuggestion(id), enabled, gcTime: 0, staleTime: 0 });
+
+/**
+ * 이 순서의 구간들 (#405). 순서마다 따로 캐시하므로, 시트에서 옮겼다가 되돌리면 다시 부르지 않습니다.
+ * 장소가 2곳 미만이면 부르지 않습니다.
+ */
+export const useRouteLegs = (id: string, itemIds: string[]) =>
+  useQuery({
+    queryKey: planKeys.routeLegs(id, itemIds),
+    queryFn: () => planApi.routeLegs(id, itemIds),
+    enabled: itemIds.length >= 2,
+    staleTime: 5 * 60_000,
+  });
 
 export function useCreatePlan() {
   const qc = useQueryClient();

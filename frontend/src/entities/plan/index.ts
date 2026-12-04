@@ -1,4 +1,5 @@
-export type { Plan, PlanItem, PlanStatus, RouteSuggestion } from "./model/types";
+export type { Plan, PlanItem, PlanStatus, RouteLeg, RouteLegs, RouteSuggestion } from "./model/types";
+export { routePath } from "./model/route";
 export {
   appendItem,
   applyOrder,
@@ -19,6 +20,7 @@ export {
   usePlan,
   usePlans,
   useRecordVisits,
+  useRouteLegs,
   useRouteSuggestion,
   useSetPlanStatus,
   useUpdatePlanItems,
