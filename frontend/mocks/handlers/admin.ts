@@ -533,6 +533,31 @@ export const adminRoutes: Route[] = [
   // ── 신고 ──────────────────────────────────────────
   {
     method: "GET",
+    path: "/api/v1/admin/stats/usage",
+    handler: ({ query }) => {
+      const days = Number(query.get("days") ?? 30);
+      if (![7, 30, 90].includes(days)) throw new HttpError(400, "INVALID_INPUT", "기간을 확인해 주세요.");
+      // 화면 확인용 예시: 날짜마다 조금씩 달라지는 값
+      const value = (base: number, i: number) => Math.round(base * (1 + 0.35 * Math.sin(i / 3) + i / days / 4));
+      const daily = Array.from({ length: days }, (_, i) => ({
+        date: new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+        visitors: value(180, i), signups: value(6, i), feeds: value(20, i), likes: value(90, i),
+        comments: value(30, i), feedBookmarks: value(18, i), placeSaves: value(40, i),
+      }));
+      return {
+        days,
+        daily,
+        previous: { visitors: 165 * days, signups: 5 * days, feeds: 19 * days, likes: 80 * days, comments: 32 * days, feedBookmarks: 15 * days, placeSaves: 33 * days },
+        activation: { signups: 6 * days, savedPlace: 4 * days, posted: 2 * days },
+        waiting: { oldestReportAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), oldestSubmissionAt: new Date().toISOString() },
+        ai: { runs: 14 * days, failures: days, costUsd: 0.08 * days, previousCostUsd: 0.06 * days },
+      };
+    },
+  },
+
+  // ── 신고 ──────────────────────────────────────────
+  {
+    method: "GET",
     path: "/api/v1/admin/reports",
     handler: ({ query }) => {
       const status = query.get("status") ?? "PENDING";

@@ -36,7 +36,7 @@ export function RankList({ rows, unit, empty = "아직 데이터가 없어요" }
             <span className="shrink-0 text-ink-faint tabular-nums">{row.count.toLocaleString()}{unit}</span>
           </p>
           <div className="mt-1 h-1.5 rounded-full bg-fill">
-            <div className={cn("h-full rounded-full bg-primary")} style={{ width: `${(row.count / max) * 100}%` }} />
+            <div className={cn("h-full rounded-full bg-admin-gauge")} style={{ width: `${(row.count / max) * 100}%` }} />
           </div>
         </li>
       ))}

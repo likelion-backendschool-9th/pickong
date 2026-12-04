@@ -41,6 +41,10 @@ vi.mock("./_api/adminApi", () => ({
   usePendingCreatorApplicationCount: () => state.count,
 }));
 
+vi.mock("./_api/operationsApi", () => ({
+  useUsageTrend: () => ({ data: undefined, isError: false }),
+}));
+
 vi.mock("@/entities/place-submission", () => ({
   usePlaceSubmissions: () => ({ data: [] }),
 }));

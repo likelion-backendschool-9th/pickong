@@ -116,3 +116,23 @@ export const useContentPerformance = () =>
     queryFn: () => http.get<ContentPerformance>("/admin/stats/contents"),
     retry: false,
   });
+
+export type UsageMetric = "visitors" | "signups" | "feeds" | "likes" | "comments" | "feedBookmarks" | "placeSaves";
+
+/** 고른 기간의 이용 추이 (#441). previous는 바로 앞의 같은 길이 기간 */
+export interface UsageTrend {
+  days: number;
+  daily: ({ date: string } & Record<UsageMetric, number>)[];
+  previous: Record<UsageMetric, number>;
+  activation: { signups: number; savedPlace: number; posted: number };
+  waiting: { oldestReportAt: string | null; oldestSubmissionAt: string | null };
+  ai: { runs: number; failures: number; costUsd: number; previousCostUsd: number };
+}
+
+export const useUsageTrend = (days: number) =>
+  useQuery({
+    queryKey: ["admin", "stats", "usage", days],
+    queryFn: () => http.get<UsageTrend>(`/admin/stats/usage?days=${days}`),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
