@@ -3,6 +3,7 @@
 import { BadgeCheck, ChevronRight, Clock, Landmark, ReceiptText, Sparkles, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
+import { useMe } from "@/entities/user";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatDotDate } from "@/shared/lib/date";
@@ -11,6 +12,7 @@ import { ButtonLink } from "@/shared/ui/Button";
 import { Badge, ErrorState, SectionTitle, Skeleton } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 import { useCreator, useEarnings, useRefreshMeOnApproval, type CreatorApplication } from "./_api/creatorApi";
+import { MemberCard } from "./_components/MemberCard";
 import { CREATOR_CATEGORIES, creatorHistoryRows } from "./_lib/creator";
 import { CREATOR_FEE_PERCENT } from "@/shared/config/feeRate";
 
@@ -28,6 +30,7 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
   const approved = data?.status === "APPROVED";
   const { data: earnings } = useEarnings(mockExtras && approved);
   const refreshMe = useRefreshMeOnApproval();
+  const { data: me } = useMe();
 
   useEffect(() => {
     if (approved) refreshMe();
@@ -42,6 +45,8 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
         <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : (
         <div className="px-5 pt-2">
+          {me && <MemberCard me={me} approved={approved} application={data.application} />}
+
           {data.status === "NONE" && (
             <section className="rounded-card bg-soft px-5 py-6">
               <Sparkles size={26} className="text-primary-deep" aria-hidden />
