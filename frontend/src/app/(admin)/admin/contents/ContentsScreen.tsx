@@ -32,7 +32,7 @@ export function ContentsScreen() {
 
   return (
     <div>
-      <TopBar title="콘텐츠 관리" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
+      <TopBar title="게시물 · 컬렉션" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
       <div className="admin-panel">
       <div className="admin-tabs">
         <Tabs

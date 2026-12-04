@@ -1,47 +1,105 @@
-/** 비율 하나를 보여 주는 도넛. 분모가 0이면 비율을 만들지 않음 */
+"use client";
+
+import { useState } from "react";
+import { cn } from "@/shared/lib/cn";
+
+/** 비율 하나를 보여 주는 도넛 카드. 분모가 0이면 비율을 만들지 않음 */
 export function Ring({ label, part, whole, unit }: { label: string; part?: number; whole?: number; unit: string }) {
   const ratio = part !== undefined && whole ? Math.min(1, part / whole) : null;
-  const r = 34;
+  const percent = ratio === null ? null : Math.round(ratio * 100);
+  const r = 52;
   const length = 2 * Math.PI * r;
   return (
-    <div className="flex items-center gap-4 px-5 py-4">
-      <svg viewBox="0 0 88 88" className="size-[88px] shrink-0 text-primary-deep" role="img" aria-label={`${label} ${ratio === null ? "계산할 값 없음" : `${Math.round(ratio * 100)}%`}`}>
-        <circle cx={44} cy={44} r={r} fill="none" strokeWidth={9} className="stroke-line" />
-        {ratio !== null && ratio > 0 && (
-          <circle cx={44} cy={44} r={r} fill="none" stroke="currentColor" strokeWidth={9} strokeLinecap="round" strokeDasharray={`${length * ratio} ${length}`} transform="rotate(-90 44 44)" />
-        )}
-        <text x={44} y={49} textAnchor="middle" className="fill-ink text-[16px] font-bold tabular-nums">
-          {ratio === null ? "-" : `${Math.round(ratio * 100)}%`}
-        </text>
-      </svg>
-      <div className="min-w-0">
-        <p className="text-[13px] font-bold">{label}</p>
-        <p className="mt-0.5 text-[12px] text-ink-faint tabular-nums">
-          {part === undefined || whole === undefined ? "확인 불가" : `${part.toLocaleString()} / ${whole.toLocaleString()}${unit}`}
+    <section className="flex flex-col items-center rounded-lg border border-line bg-bg px-4 pt-4 pb-4">
+      <h2 className="self-start text-[13px] font-medium text-ink-sub">{label}</h2>
+      <div className="relative mt-3 size-[124px]">
+        <svg viewBox="0 0 124 124" className="size-full -rotate-90 text-primary" role="img" aria-label={`${label} ${percent === null ? "계산할 값 없음" : `${percent}%`}`}>
+          <circle cx={62} cy={62} r={r} fill="none" strokeWidth={8} className="stroke-fill" />
+          {ratio !== null && ratio > 0 && (
+            <circle cx={62} cy={62} r={r} fill="none" stroke="currentColor" strokeWidth={8} strokeLinecap="round" strokeDasharray={`${length * ratio} ${length}`} />
+          )}
+        </svg>
+        <p className="absolute inset-0 flex items-center justify-center text-[28px] font-bold tracking-[-1px] tabular-nums" aria-hidden>
+          {percent ?? "-"}
+          {percent !== null && <span className="ml-0.5 text-[14px] font-medium text-ink-faint">%</span>}
         </p>
       </div>
-    </div>
+      <p className="mt-3 text-[12px] text-ink-faint tabular-nums">
+        {part === undefined || whole === undefined ? (
+          "확인 불가"
+        ) : (
+          <>
+            <b className="text-ink">{part.toLocaleString()}</b> / {whole.toLocaleString()}
+            {unit}
+          </>
+        )}
+      </p>
+    </section>
   );
 }
 
-/** 일별 막대. 값은 마우스를 올리면 보이고 합계는 위에 적음 */
+/** 눈금이 깔끔하도록 최댓값을 올림. 절반 눈금도 정수가 되게 짝수로 맞춤 */
+function niceMax(value: number) {
+  const unit = 10 ** Math.floor(Math.log10(Math.max(value, 4)));
+  const top = Math.ceil(Math.max(value, 4) / unit) * unit;
+  return top % 2 ? top + 1 : top;
+}
+
+const sum = (days: { count: number }[]) => days.reduce((total, d) => total + d.count, 0);
+
+/** 일별 막대. 오늘만 진하게 그리고, 가리킨 날의 값을 위에 보여 줌 */
 export function DailyBars({ days, unit }: { days?: { date: string; count: number }[]; unit: string }) {
-  if (!days || days.length === 0) return <p className="flex h-28 items-center justify-center text-[13px] text-ink-faint">확인 불가</p>;
-  const max = Math.max(1, ...days.map((d) => d.count));
+  const [hover, setHover] = useState<number | null>(null);
+  if (!days || days.length === 0) return <p className="flex h-44 items-center justify-center text-[13px] text-ink-faint">확인 불가</p>;
+
+  const max = niceMax(Math.max(...days.map((d) => d.count)));
+  const recent = sum(days.slice(-7));
+  const before = sum(days.slice(-14, -7));
+  // 앞 7일이 0이면 증감률을 만들 수 없음
+  const change = before > 0 ? Math.round(((recent - before) / before) * 100) : null;
+  const shown = hover === null ? null : days[hover];
+  const active = hover ?? days.length - 1;
+
   return (
     <>
-      <p className="text-[22px] font-bold tabular-nums">
-        {days.reduce((sum, d) => sum + d.count, 0).toLocaleString()}
-        <span className="ml-0.5 text-[13px] font-medium text-ink-faint">{unit}</span>
-      </p>
-      <div className="mt-3 flex h-24 items-end gap-0.5 border-b border-line">
-        {days.map((d) => (
-          <div key={d.date} title={`${d.date.slice(5)} · ${d.count.toLocaleString()}${unit}`} className="group flex h-full flex-1 items-end">
-            <div className="w-full rounded-t-[3px] bg-primary-deep group-hover:opacity-70" style={{ height: `${(d.count / max) * 100}%` }} />
-          </div>
-        ))}
+      <div className="flex items-baseline gap-2">
+        <p className="text-[24px] font-bold tracking-[-0.5px] tabular-nums">
+          {(shown ? shown.count : sum(days)).toLocaleString()}
+          <span className="ml-0.5 text-[13px] font-medium text-ink-faint">{unit}</span>
+        </p>
+        <p className="text-[12px] text-ink-faint tabular-nums">{shown ? shown.date.slice(5) : "14일 합계"}</p>
+        {!shown && change !== null && (
+          <p className={cn("ml-auto text-[12px] font-medium tabular-nums", change >= 0 ? "text-primary" : "text-danger")}>
+            {change >= 0 ? "▲" : "▼"} {Math.abs(change)}% <span className="font-normal text-ink-faint">이전 7일 대비</span>
+          </p>
+        )}
       </div>
-      <div className="mt-1 flex justify-between text-[11px] text-ink-faint tabular-nums">
+
+      <div className="mt-4 flex gap-2">
+        <div className="flex h-28 flex-col justify-between text-right text-[10px] leading-none text-ink-faint tabular-nums" aria-hidden>
+          <span>{max.toLocaleString()}</span>
+          <span>{(max / 2).toLocaleString()}</span>
+          <span>0</span>
+        </div>
+        <div className="relative h-28 flex-1" onMouseLeave={() => setHover(null)}>
+          <div className="absolute inset-0 flex flex-col justify-between" aria-hidden>
+            <span className="border-t border-dashed border-line" />
+            <span className="border-t border-dashed border-line" />
+            <span className="border-t border-line" />
+          </div>
+          <div className="relative flex h-full items-end">
+            {days.map((d, i) => (
+              <div key={d.date} className="flex h-full flex-1 items-end justify-center" onMouseEnter={() => setHover(i)}>
+                <div
+                  className={cn("w-[55%] max-w-3 rounded-t-full bg-primary transition-opacity", i === active ? "opacity-100" : "opacity-30")}
+                  style={{ height: `${(d.count / max) * 100}%` }}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="mt-1.5 flex justify-between pl-7 text-[11px] text-ink-faint tabular-nums">
         <span>{days[0].date.slice(5)}</span>
         <span>{days[days.length - 1].date.slice(5)}</span>
       </div>

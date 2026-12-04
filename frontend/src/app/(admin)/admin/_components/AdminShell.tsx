@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeCheck, EyeOff, Flag, Landmark, LayoutDashboard, LogOut, Map, MapPinPlus, ReceiptText, UserX } from "lucide-react";
+import { Activity, BadgeCheck, ChartColumn, Flag, Images, Landmark, LayoutDashboard, LogIn, LogOut, Map, MapPinPlus, Megaphone, MessageSquare, ReceiptText, ScrollText, Server, ShieldCheck, UserMinus, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
@@ -12,21 +12,51 @@ import { useAdminBadges } from "../_lib/useAdminBadges";
 const GROUPS = [
   { title: null, items: [{ href: routes.admin(), label: "대시보드", icon: LayoutDashboard }] },
   {
-    title: "운영",
+    title: "회원",
     items: [
+      { href: routes.adminUsers(), label: "회원 관리", icon: Users },
+      { href: routes.adminWithdrawals(), label: "탈퇴 분석", icon: UserMinus },
+    ],
+  },
+  {
+    title: "콘텐츠",
+    items: [
+      { href: routes.adminContents(), label: "게시물 · 컬렉션", icon: Images },
+      { href: routes.adminComments(), label: "댓글 관리", icon: MessageSquare },
       { href: routes.adminReports(), label: "신고 처리", icon: Flag },
-      { href: routes.adminUsers(), label: "사용자 제재", icon: UserX },
-      { href: routes.adminContents(), label: "콘텐츠 관리", icon: EyeOff },
+    ],
+  },
+  {
+    title: "장소",
+    items: [
       { href: routes.adminPlaceSubmissions(), label: "제보 관리", icon: MapPinPlus },
       { href: routes.adminPlaces(), label: "지도 관리", icon: Map },
     ],
   },
   {
-    title: "크리에이터 · 결제",
+    title: "분석",
+    items: [
+      { href: routes.adminInflow(), label: "유입 분석", icon: LogIn },
+      { href: routes.adminActivity(), label: "활성 · 재방문", icon: Activity },
+      { href: routes.adminPerformance(), label: "콘텐츠 성과", icon: ChartColumn },
+    ],
+  },
+  {
+    title: "크리에이터 · 매출",
     items: [
       { href: routes.adminCreators(), label: "크리에이터 심사", icon: BadgeCheck },
+      { href: routes.adminSales(), label: "매출 현황", icon: Wallet },
       { href: routes.adminRefunds(), label: "환불 처리", icon: ReceiptText },
       { href: routes.adminSettlements(), label: "정산 처리", icon: Landmark },
+    ],
+  },
+  {
+    title: "시스템",
+    items: [
+      { href: routes.adminAuditLogs(), label: "감사 기록", icon: ScrollText },
+      { href: routes.adminAccounts(), label: "관리자 계정", icon: ShieldCheck },
+      { href: routes.adminNotices(), label: "약관 · 공지", icon: Megaphone },
+      { href: routes.adminStatus(), label: "운영 상태", icon: Server },
     ],
   },
 ];
@@ -75,7 +105,7 @@ function isActive(href: string, pathname: string) {
 
 /** 목록은 넓게, 상세와 입력 화면은 읽기 좋은 폭으로 */
 function AdminContent({ children }: { children: ReactNode }) {
-  const detail = (usePathname() ?? "").split("/").filter(Boolean).length > 2;
+  const detail = /^\/admin\/(places|place-submissions)\/./.test(usePathname() ?? "");
   return <div className={cn("w-full py-2", detail ? "mx-auto my-4 max-w-3xl rounded-card border border-line bg-bg" : "max-w-[1440px]")}>{children}</div>;
 }
 

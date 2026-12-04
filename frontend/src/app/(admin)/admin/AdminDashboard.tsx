@@ -32,10 +32,10 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
 
   return (
     <div className="mx-auto max-w-[1200px] px-8 py-8">
-      <header className="flex flex-wrap items-end justify-between gap-2">
+      <div className="flex flex-wrap items-end justify-between gap-2">
         <h1 className="text-[22px] leading-7 font-bold tracking-[-0.3px]">대시보드</h1>
         <p className="text-[13px] text-ink-faint tabular-nums">{stats?.dailyVisitors.at(-1)?.date} 기준 (한국 시간)</p>
-      </header>
+      </div>
       {statsFailed && <p className="mt-3 rounded-md border border-danger/30 bg-danger-soft px-4 py-2.5 text-[13px] text-danger">통계를 불러오지 못했어요.</p>}
 
       <dl className="mt-6 grid grid-cols-2 divide-line overflow-hidden rounded-lg border border-line bg-bg max-lg:divide-y lg:grid-cols-4 lg:divide-x">
@@ -45,7 +45,7 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
         <Stat label="전체 장소" value={stats?.totalPlaces} unit="곳" note={statsNote} hint="삭제 제외" />
       </dl>
 
-      <div className="mt-6 grid divide-line overflow-hidden rounded-lg border border-line bg-bg max-xl:divide-y sm:grid-cols-2 xl:grid-cols-4 xl:divide-x">
+      <div className="mt-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Ring label="최근 7일 활성 회원" part={stats?.activeUsers7d} whole={stats?.totalUsers} unit="명" />
         <Ring label="오늘 방문 중 회원" part={stats?.todayMemberVisitors} whole={stats?.todayVisitors} unit="명" />
         <Ring label="전체 공개 게시물" part={stats?.publicFeeds} whole={stats?.totalFeeds} unit="개" />

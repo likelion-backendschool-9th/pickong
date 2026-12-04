@@ -68,7 +68,8 @@ describe("관리자 대시보드 메뉴", () => {
   it("왼쪽 메뉴에 모든 관리 화면을 두고 지금 화면을 표시한다", () => {
     const markup = renderToStaticMarkup(createElement(AdminNav, { pathname: "/admin/places/1" }));
     expect(markup.indexOf("제보 관리")).toBeLessThan(markup.indexOf("지도 관리"));
-    for (const path of ["", "/reports", "/users", "/contents", "/place-submissions", "/places", "/creators", "/refunds", "/settlements"]) {
+    for (const path of ["", "/reports", "/users", "/contents", "/place-submissions", "/places", "/creators", "/refunds", "/settlements",
+      "/withdrawals", "/comments", "/analytics/inflow", "/analytics/activity", "/analytics/contents", "/sales", "/audit-logs", "/accounts", "/notices", "/status"]) {
       expect(markup).toContain(`href="/admin${path}"`);
     }
     expect(markup.match(/aria-current="page"/g)).toHaveLength(1);

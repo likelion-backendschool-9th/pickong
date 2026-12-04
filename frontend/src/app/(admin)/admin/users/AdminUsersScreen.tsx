@@ -40,7 +40,7 @@ export function AdminUsersScreen() {
 
   return (
     <div>
-      <TopBar title="사용자 제재" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
+      <TopBar title="회원 관리" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
       <div className="admin-panel">
       <div className="admin-toolbar">
         <SearchInput value={query} onChange={(e) => setParam("q", e.target.value)} placeholder="이름 · 아이디 검색" aria-label="사용자 검색" />
