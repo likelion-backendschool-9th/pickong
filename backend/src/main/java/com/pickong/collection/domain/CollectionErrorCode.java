@@ -38,7 +38,15 @@ public enum CollectionErrorCode implements ErrorCode {
     /** 볼 수는 있지만 내 컬렉션이 아님 (수정 · 삭제) */
     COLLECTION_NOT_OWNER(403, "내 컬렉션만 수정 · 삭제할 수 있어요."),
     /** 관리자가 숨긴 컬렉션은 소유자도 수정 · 장소 추가를 할 수 없음 (삭제는 가능) */
-    COLLECTION_HIDDEN(400, "숨김 처리된 컬렉션은 수정할 수 없어요.");
+    COLLECTION_HIDDEN(400, "숨김 처리된 컬렉션은 수정할 수 없어요."),
+    COLLECTION_PURCHASE_PREPARE_UNAVAILABLE(409, "결제 준비를 아직 사용할 수 없어요."),
+    COLLECTION_PRICE_MISMATCH(409, "결제 금액이 현재 판매 가격과 달라요."),
+    SELF_COLLECTION_PURCHASE(403, "내 컬렉션은 구매할 수 없어요."),
+    BUYER_NOT_ACTIVE(403, "구매할 수 없는 계정 상태예요."),
+    CREATOR_FEE_RATE_UNAVAILABLE(409, "판매자의 수수료율을 확인할 수 없어요."),
+    ALREADY_PURCHASED(409, "이미 구매한 컬렉션이에요."),
+    PURCHASE_NOT_FOUND(404, "구매 내역을 찾을 수 없어요."),
+    PURCHASE_SNAPSHOT_CLOSED(403, "환불된 구매의 내용은 볼 수 없어요.");
 
     private final int status;
     private final String message;

@@ -17,6 +17,12 @@ public interface CollectionPersistencePort {
      */
     Optional<Collection> findActiveForUpdate(UUID publicId);
 
+    /** 결제 target_id(내부 id)로 삭제되지 않은 컬렉션을 읽습니다. 잠그지 않습니다. */
+    Optional<Collection> findActiveById(long id);
+
+    /** {@link #findActiveById}와 같은 컬렉션을 행 잠금과 함께 읽습니다. */
+    Optional<Collection> findActiveByIdForUpdate(long id);
+
     /** {@link #findActiveForUpdate}로 읽은 컬렉션의 바꿀 수 있는 값(노출 · 제목 · 설명 · 공개 범위 · 핀 · 삭제 시각)을 저장합니다. */
     void update(Collection collection);
 }
