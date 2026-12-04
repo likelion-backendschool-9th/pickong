@@ -43,10 +43,24 @@ public class FeedRegionQueryAdapter implements FeedRegionQueryPort {
              LIMIT :limit
             """;
 
+    // 어떤 경계 이름과도 맞지 않는 값의 수. 필터(PLACE_IN_REGIONS)와 같은 비교
+    private static final String UNKNOWN_SQL = """
+            SELECT count(*)
+              FROM unnest(string_to_array(CAST(:regions AS TEXT), ',')) AS r(name)
+             WHERE NOT EXISTS (SELECT 1 FROM region_boundaries b
+                                WHERE b.name = r.name OR starts_with(b.name, r.name || ' '))
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public FeedRegionQueryAdapter(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Override
+    public boolean allKnown(RegionFilter regions) {
+        Long unknown = jdbc.queryForObject(UNKNOWN_SQL, new MapSqlParameterSource("regions", regions.joined()), Long.class);
+        return unknown != null && unknown == 0;
     }
 
     @Override

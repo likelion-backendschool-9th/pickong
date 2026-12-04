@@ -114,6 +114,7 @@ public class FeedService implements FeedUseCase {
         if (regions.isEmpty()) {
             return getRecommendedFeeds(userId, cursor, limit);
         }
+        ensureKnown(regions);
         // 1. 지역에 맞는 id를 최신순으로 받음 -> 2. 게시물을 한 번에 읽음 -> 3. id 순서대로 다시 맞춤
         List<Long> ids = feedRegionQueryPort.findRecommendedFeedIds(
                 userId, excludedFromRecommended(userId), regions, cursor, limit + 1);
@@ -125,9 +126,18 @@ public class FeedService implements FeedUseCase {
     @Override
     @Transactional(readOnly = true)
     public List<FeedPlaceGroup> getRecommendedFeedPlacesInRegions(Long userId, RegionFilter regions) {
-        return groupByPlace(regions.isEmpty()
-                ? feedPlaceQueryPort.findRecommendedFeedPlaces(userId)
-                : feedPlaceQueryPort.findRecommendedFeedPlacesInRegions(userId, regions));
+        if (regions.isEmpty()) {
+            return groupByPlace(feedPlaceQueryPort.findRecommendedFeedPlaces(userId));
+        }
+        ensureKnown(regions);
+        return groupByPlace(feedPlaceQueryPort.findRecommendedFeedPlacesInRegions(userId, regions));
+    }
+
+    // 시/도만 맞고 없는 시군구("서울특별시 없는구")는 빈 목록 대신 400 (#122)
+    private void ensureKnown(RegionFilter regions) {
+        if (!feedRegionQueryPort.allKnown(regions)) {
+            throw new BusinessException(FeedErrorCode.FEED_INVALID_REGION);
+        }
     }
 
     @Override
