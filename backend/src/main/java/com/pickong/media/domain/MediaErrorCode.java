@@ -21,6 +21,8 @@ public enum MediaErrorCode implements ErrorCode {
     MEDIA_IN_USE(409, "게시물에 붙어 있는 사진은 지울 수 없어요. 게시물에서 먼저 빼 주세요."),
     // 처리 대기 신고의 증거 사진 (#362). 작성자에게 신고 여부가 드러나지 않게 이유를 말하지 않음
     MEDIA_NOT_DELETABLE(409, "지금은 이 사진을 지울 수 없어요."),
+    // 업로드 주소 발급 횟수 초과 (#354). 접두사 MEDIA_를 붙이지 않음: 프론트는 MEDIA_* 오류면 올린 사진을 버리고 다시 올림
+    UPLOAD_LIMIT_EXCEEDED(429, "사진을 너무 많이 올렸어요. 잠시 후 다시 시도해 주세요."),
     // 저장소 설정값이 없는 서버. 쓸 수 없는 Presigned URL을 내주지 않으려고 발급 전에 막음
     MEDIA_STORAGE_UNAVAILABLE(503, "지금은 사진을 올릴 수 없어요. 잠시 후 다시 시도해 주세요.");
 

@@ -62,7 +62,7 @@
 
 | 상태 | 메서드 | 경로 | 비고 |
 | :---: | --- | --- | --- |
-| ✅ | POST | `/media/presigned` | 201 `{ mediaId, uploadUrl, uploadHeaders }` (#168) |
+| ✅ | POST | `/media/presigned` | 201 `{ mediaId, uploadUrl, uploadHeaders }` (#168). 회원당 10분 30번 · 24시간 200번, 넘으면 429 `UPLOAD_LIMIT_EXCEEDED` (#354) |
 | ✅ | POST | `/media/{mediaId}/confirm` | 저장소 HEAD로 크기 · 형식 확인 → UPLOADED (#168) |
 | ✅ | DELETE | `/media/{mediaId}` | #172 |
 

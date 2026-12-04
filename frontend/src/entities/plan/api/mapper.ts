@@ -1,6 +1,6 @@
 import { toPlace } from "@/entities/place";
-import type { Plan, PlanItem, RouteSuggestion } from "../model/types";
-import type { PlanDto, PlanItemDto, RouteSuggestionDto } from "./dto";
+import type { Plan, PlanItem, RouteLegs, RouteSuggestion } from "../model/types";
+import type { PlanDto, PlanItemDto, RouteLegsDto, RouteSuggestionDto } from "./dto";
 
 const toPlanItem = (dto: PlanItemDto): PlanItem => ({
   id: dto.id,
@@ -32,5 +32,18 @@ export const toRouteSuggestion = (dto: RouteSuggestionDto): RouteSuggestion => (
   currentMinutes: dto.currentMinutes,
   suggestedMinutes: dto.suggestedMinutes,
   improved: dto.improved,
+  estimated: dto.estimated,
+});
+
+export const toRouteLegs = (dto: RouteLegsDto): RouteLegs => ({
+  legs: dto.legs.map((leg) => ({
+    fromItemId: leg.fromItemId,
+    toItemId: leg.toItemId,
+    minutes: leg.minutes,
+    meters: leg.meters,
+    estimated: leg.estimated,
+    path: leg.path.map((p) => ({ lat: p.lat, lng: p.lng })),
+  })),
+  totalMinutes: dto.totalMinutes,
   estimated: dto.estimated,
 });

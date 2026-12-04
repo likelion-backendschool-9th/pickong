@@ -21,7 +21,15 @@ pickong:
     juso:
       search-key: ""
       coord-key: ""
+  # 개발자 backend/.env의 카카오 REST API 키로 테스트가 실제 도보 경로 API를 부르지 않게 비웁니다
+  route:
+    kakao:
+      rest-api-key: ""
     # 재시도 테스트가 기다리지 않게
     retry-backoff: 0s
     # 테스트 중에 오래 멈춘 작업 정리가 돌지 않게
     stale-check-interval-ms: 3600000
+  # 개발자 backend/.env의 REDIS_HOST(compose 서비스 이름)로 테스트가 Redis에 붙지 않게 비웁니다.
+  # Redis가 필요한 테스트는 DynamicPropertySource로 주소를 넣습니다.
+  redis:
+    host: ""

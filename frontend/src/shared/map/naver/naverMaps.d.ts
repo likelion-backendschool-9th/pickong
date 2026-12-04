@@ -87,12 +87,15 @@ declare global {
       strokeColor?: string;
       strokeOpacity?: number;
       strokeStyle?: string;
+      strokeLineCap?: "butt" | "round" | "square";
+      strokeLineJoin?: "miter" | "round" | "bevel";
       zIndex?: number;
     }
 
     class Polyline {
       constructor(options: PolylineOptions);
       setMap(map: Map | null): void;
+      getMap(): Map | null;
       setPath(path: LatLng[]): void;
     }
 

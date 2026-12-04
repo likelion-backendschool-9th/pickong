@@ -16,6 +16,19 @@ export interface RouteSuggestionDto {
   estimated: boolean;
 }
 
+export interface RouteLegsDto {
+  legs: {
+    fromItemId: string;
+    toItemId: string;
+    minutes: number;
+    meters: number;
+    estimated: boolean;
+    path: { lat: number; lng: number }[];
+  }[];
+  totalMinutes: number;
+  estimated: boolean;
+}
+
 export interface PlanDto {
   id: string;
   title: string;

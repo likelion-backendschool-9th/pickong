@@ -183,6 +183,18 @@ pickong:
     juso:
       search-key: ${JUSO_SEARCH_API_KEY:}
       coord-key: ${JUSO_COORD_API_KEY:}
+  # 동선 추천의 실제 도보 경로 (#405). 2km 이하 장소 쌍만 부르고, 더 멀거나 키가 없으면 직선거리 어림값
+  route:
+    kakao:
+      # 카카오디벨로퍼스 REST API 키 (카카오맵 사용 설정 ON 필요). 비밀값이라 backend/.env 또는 배포 환경변수로만 넣습니다.
+      rest-api-key: ${KAKAO_REST_API_KEY:}
+    walking:
+      # 이동 시간 표 · 구간 계산 한 번에 부르는 최대 수(캐시에 없는 쌍만). 하루 무료 1,000건
+      max-calls-per-request: 60
+      concurrency: 6
+      timeout: 8s
+      # 카카오 운영정책상 최신 데이터로 유지해야 해서 짧게 둡니다
+      cache-ttl: 24h
 
 server:
   port: 8080
