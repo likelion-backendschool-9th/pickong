@@ -2,7 +2,7 @@
 
 import { ChevronDown, ChevronUp, Images, Info, Link2, LocateFixed, MapPinPlus, Settings } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   categoryLabel,
   categoryPin,
@@ -72,8 +72,9 @@ type FocusRequest = { key: string; position: LatLng; keepZoom?: boolean; bounds?
  * 내 장소와 겹치는 게시물 · SYSTEM 장소는 내 장소 핀으로만 그립니다.
  * 세션 최초 진입 때만 GPS로 중심을 잡고, 이후 재진입은 마지막 카메라(중심·줌)를 복원합니다.
  * 장소를 누르면 지도가 그 핀으로 옮겨지고(카드에 가리지 않게), 아래에 작은 요약 카드가 뜹니다.
+ * 지도 탭 검색어를 입력하는 동안 다시 그리지 않도록 memo로 감쌉니다(#436). props는 부모가 바뀔 때만 새로 만듭니다.
  */
-export function MyMapView({
+export const MyMapView = memo(function MyMapView({
   saved,
   savedPlaceIds,
   category,
@@ -563,7 +564,7 @@ export function MyMapView({
       </BottomSheet>
     </div>
   );
-}
+});
 
 /**
  * 장소 카드: 기본은 높이 80px 남짓의 요약(사진 · 이름 · 지역/카테고리), 누르면 펼쳐서 children을 보여 줍니다.
