@@ -63,6 +63,9 @@ public class CollectionJpaEntity {
     @Column(name = "price")
     private Integer price;
 
+    @Column(name = "sale_enabled", nullable = false)
+    private boolean saleEnabled;
+
     /**
      * 담긴 장소 수. 만들 때만 넣고, 그 뒤로는 collection_places를 바꾸는 SQL(CollectionPlacePersistenceAdapter)만 바꿉니다.
      * JPA는 수정 때 모든 컬럼을 UPDATE하므로, 막지 않으면 SQL로 줄인 값을 캐시에 남은 옛 값으로 되돌릴 수 있습니다.
@@ -97,6 +100,7 @@ public class CollectionJpaEntity {
         entity.pinIcon = collection.getPinIcon();
         entity.coverMediaId = collection.getCoverMediaId();
         entity.price = collection.getPrice();
+        entity.saleEnabled = collection.isSaleEnabled();
         entity.placeCount = collection.getPlaceCount();
         entity.hiddenAt = collection.getHiddenAt();
         entity.deletedAt = collection.getDeletedAt();
@@ -106,7 +110,7 @@ public class CollectionJpaEntity {
     }
 
     /**
-     * 수정 · 삭제 결과 중 바꿀 수 있는 값만 옮깁니다. 소유자 · 가격 · 장소 수 · 숨김 · 표지처럼
+     * 수정 · 삭제 결과 중 바꿀 수 있는 값만 옮깁니다. 소유자 · 장소 수 · 숨김 · 표지처럼
      * 다른 기능(구매 · 장소 추가 · 관리자)이 바꾸는 값은 건드리지 않습니다.
      */
     public void apply(Collection collection) {
@@ -116,6 +120,8 @@ public class CollectionJpaEntity {
         this.isListed = collection.isListed();
         this.pinColor = collection.getPinColor().name();
         this.pinIcon = collection.getPinIcon();
+        this.price = collection.getPrice();
+        this.saleEnabled = collection.isSaleEnabled();
         this.deletedAt = collection.getDeletedAt();
         this.updatedAt = collection.getUpdatedAt();
     }
@@ -134,6 +140,7 @@ public class CollectionJpaEntity {
                 .pinIcon(pinIcon)
                 .coverMediaId(coverMediaId)
                 .price(price)
+                .saleEnabled(saleEnabled)
                 .placeCount(placeCount)
                 .hiddenAt(hiddenAt)
                 .deletedAt(deletedAt)

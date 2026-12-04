@@ -41,6 +41,7 @@ public class Collection {
     private String pinIcon;
     private Long coverMediaId;
     private Integer price;
+    private boolean saleEnabled;
     private int placeCount;
     private OffsetDateTime hiddenAt;
     private OffsetDateTime deletedAt;
@@ -72,6 +73,27 @@ public class Collection {
 
     public List<CollectionPlace> getPlaces() {
         return List.copyOf(places);
+    }
+
+    public void configureSale(Integer price, boolean enabled, int publicPlaceCount) {
+        if (price != null) {
+            if (price < 500 || price > 50_000 || price % 100 != 0) {
+                throw new BusinessException(CollectionErrorCode.INVALID_COLLECTION_PRICE);
+            }
+            if (visibility != Visibility.PUBLIC) {
+                throw new BusinessException(CollectionErrorCode.PAID_COLLECTION_REQUIRES_PUBLIC);
+            }
+        }
+        if (enabled) {
+            if (price == null) {
+                throw new BusinessException(CollectionErrorCode.INVALID_COLLECTION_SALE_STATUS);
+            }
+            if (publicPlaceCount < 3) {
+                throw new BusinessException(CollectionErrorCode.COLLECTION_NOT_READY_FOR_SALE);
+            }
+        }
+        this.price = price;
+        this.saleEnabled = enabled;
     }
 
     public boolean isOwnedBy(Long userId) {
@@ -126,6 +148,7 @@ public class Collection {
 
     /** 소프트 삭제. 구성 장소(collection_places)와 저장 장소는 지우지 않습니다. 숨김 컬렉션도 지울 수 있습니다. */
     public void delete(OffsetDateTime now) {
+        this.saleEnabled = false;
         this.deletedAt = now;
         this.updatedAt = now;
     }

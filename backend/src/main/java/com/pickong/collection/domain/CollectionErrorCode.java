@@ -17,11 +17,12 @@ public enum CollectionErrorCode implements ErrorCode {
     INVALID_VISIBILITY(400, "공개 범위를 확인해 주세요."),
     /** LIME · GREEN · BROWN이 아님 */
     INVALID_PIN_COLOR(400, "핀 색을 확인해 주세요."),
-    /**
-     * 유료 컬렉션(price)은 크리에이터 판매 자격 확인(creator 모듈의 SellerQueryUseCase)이 생긴 뒤 받습니다.
-     * 받고 무시하면 무료로 만들어져 성공처럼 보이므로 명시적으로 거절합니다.
-     */
-    PAID_COLLECTION_NOT_SUPPORTED(400, "유료 컬렉션은 아직 만들 수 없어요."),
+    INVALID_COLLECTION_PRICE(400, "가격은 500원부터 50,000원까지 100원 단위로 입력해 주세요."),
+    PAID_COLLECTION_REQUIRES_PUBLIC(400, "유료 컬렉션은 전체 공개만 가능해요."),
+    INVALID_COLLECTION_SALE_STATUS(400, "판매 상태를 확인해 주세요."),
+    CREATOR_SELLING_NOT_ALLOWED(403, "활동 중인 승인 크리에이터만 판매할 수 있어요."),
+    COLLECTION_NOT_READY_FOR_SALE(409, "판매할 수 있는 공개 장소가 3곳 이상 필요해요."),
+    COLLECTION_SALE_CONFLICT(409, "장소 정보가 변경 중이에요. 다시 시도해 주세요."),
     /** 핀 아이콘이 Collection.MAX_PIN_ICON_LENGTH(30자, ERD pin_icon 길이)를 넘음 */
     PIN_ICON_TOO_LONG(400, "핀 아이콘을 확인해 주세요."),
     /** 담을 · 순서를 바꿀 장소를 하나도 보내지 않음 */

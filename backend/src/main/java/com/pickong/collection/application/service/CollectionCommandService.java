@@ -6,6 +6,7 @@ import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
+import com.pickong.collection.application.dto.CollectionPriceUpdate.Action;
 import com.pickong.collection.application.dto.ReorderCollectionPlacesCommand;
 import com.pickong.collection.application.dto.UpdateCollectionCommand;
 import com.pickong.collection.application.port.in.CollectionCommandUseCase;
@@ -18,6 +19,8 @@ import com.pickong.collection.domain.policy.CollectionAccessPolicy;
 import com.pickong.collection.domain.policy.CollectionAccessPolicy.AccessLevel;
 import com.pickong.collection.domain.policy.CollectionPlaceOrder;
 import com.pickong.collection.domain.vo.PinColor;
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
+import com.pickong.creator.application.port.in.SellerQueryUseCase;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
@@ -27,6 +30,7 @@ import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -34,7 +38,6 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 컬렉션 만들기 · 수정 · 삭제 · 장소 담기 · 장소 순서 바꾸기. 유료 가격은 판매 자격 확인(SellerQueryUseCase)이 생긴 뒤 받습니다. */
 @Service
 @Transactional
 public class CollectionCommandService implements CollectionCommandUseCase {
@@ -46,6 +49,7 @@ public class CollectionCommandService implements CollectionCommandUseCase {
     static final int MAX_PLACES_PER_ADD = 100;
 
     private final UserQueryUseCase userQueryUseCase;
+    private final SellerQueryUseCase sellerQueryUseCase;
     // 남의 컬렉션을 수정 · 삭제하려 할 때 403(볼 수 있음)과 404(볼 수 없음)를 가르는 관계 판정 (collection → social, blueprint 6.2)
     private final RelationQueryUseCase relationQueryUseCase;
     private final CollectionPersistencePort collectionPersistencePort;
@@ -56,8 +60,10 @@ public class CollectionCommandService implements CollectionCommandUseCase {
 
     public CollectionCommandService(UserQueryUseCase userQueryUseCase, RelationQueryUseCase relationQueryUseCase,
             CollectionPersistencePort collectionPersistencePort, CollectionQueryPort collectionQueryPort,
-            CollectionPlaceCommandPort collectionPlaceCommandPort, SavedPlaceCommandUseCase savedPlaceCommandUseCase) {
+            CollectionPlaceCommandPort collectionPlaceCommandPort, SavedPlaceCommandUseCase savedPlaceCommandUseCase,
+            SellerQueryUseCase sellerQueryUseCase) {
         this.userQueryUseCase = userQueryUseCase;
+        this.sellerQueryUseCase = sellerQueryUseCase;
         this.relationQueryUseCase = relationQueryUseCase;
         this.collectionPersistencePort = collectionPersistencePort;
         this.collectionQueryPort = collectionQueryPort;
@@ -67,33 +73,48 @@ public class CollectionCommandService implements CollectionCommandUseCase {
 
     @Override
     public CollectionResult create(CreateCollectionCommand command) {
-        rejectPrice(command.price());
         Visibility visibility = CollectionInputs.visibilityOrNull(command.visibility());
-        Collection collection = collectionPersistencePort.save(Collection.create(
+        Collection collection = Collection.create(
                 command.userId(), command.title(), command.description(),
                 visibility == null ? DEFAULT_VISIBILITY : visibility,
-                PinColor.fromNullable(command.pinColor()), OffsetDateTime.now()));
-        return new CollectionResult(CollectionOwners.me(userQueryUseCase, command.userId()), true, created(collection));
+                PinColor.fromNullable(command.pinColor()), OffsetDateTime.now());
+        collection.configureSale(command.price(), false, 0);
+        if (command.price() != null) {
+            requireSeller(sellerQueryUseCase.lockEligibility(command.userId()).canSell());
+        }
+        Collection saved = collectionPersistencePort.save(collection);
+        return new CollectionResult(CollectionOwners.me(userQueryUseCase, command.userId()), true, created(saved));
     }
 
     @Override
     public CollectionResult update(UpdateCollectionCommand command) {
-        // 1. 요청 자체가 지원하지 않는 내용이면 컬렉션을 읽기 전에 거절
-        rejectPrice(command.price());
+        CollectionSaleStatus requestedSale = requestedSale(command.saleStatus());
+        boolean starting = requestedSale == CollectionSaleStatus.ON_SALE;
+        boolean needsSeller = starting || command.price().action() == Action.SET;
+        // Take seller locks before the collection lock, but check authorization and the final input first.
+        boolean eligible = !needsSeller || sellerQueryUseCase.lockEligibility(command.userId()).canSell();
         Visibility visibility = CollectionInputs.visibilityOrNull(command.visibility());
         PinColor pinColor = command.pinColor() == null ? null : PinColor.fromNullable(command.pinColor());
         Set<UUID> removePlaceIds = CollectionInputs.placePublicIds(command.removePlaceIds());
 
-        // 2. 잠그고 읽기 → 내 것인지 → 값 바꾸기(숨김 · 입력 확인은 도메인)
         Collection collection = loadOwnedForUpdate(command.userId(), command.collectionId());
         collection.update(command.listed(), command.title(), command.description(), visibility, pinColor,
                 command.pinIcon(), OffsetDateTime.now());
-        collectionPersistencePort.update(collection);
+        Integer previousPrice = collection.getPrice();
+        Integer price = command.price().applyTo(previousPrice);
+        if (price == null && requestedSale != null) {
+            throw new BusinessException(CollectionErrorCode.INVALID_COLLECTION_SALE_STATUS);
+        }
+        boolean keepSelling = price != null && requestedSale == null && collection.isSaleEnabled();
+        collection.configureSale(price, false, 0);
+        requireSeller(eligible || (!starting && Objects.equals(price, previousPrice)));
 
-        // 3. 장소 빼기 (값 확인 · 저장이 끝난 뒤라 실패한 수정에서는 장소도 빠지지 않음)
         removePlaces(collection.getId(), removePlaceIds);
-
-        // 4. 응답은 목록과 같은 카드 (표지 · 장소 수는 장소를 뺀 뒤 기준)
+        if (starting || keepSelling) {
+            int publicPlaces = collectionPlaceCommandPort.lockPublicPlacesForSale(collection.getId());
+            collection.configureSale(price, starting || publicPlaces >= 3, publicPlaces);
+        }
+        collectionPersistencePort.update(collection);
         return card(collection, command.userId());
     }
 
@@ -125,6 +146,11 @@ public class CollectionCommandService implements CollectionCommandUseCase {
 
         // 5. 보낸 순서대로 맨 뒤에 담기 (이미 담긴 장소는 건너뜀)
         collectionPlaceCommandPort.addItems(collection.getId(), placeIds.stream().map(saved::get).toList());
+        // A place disappearing concurrently must either observe this new membership or make this write retry.
+        if (collection.isSaleEnabled() && collectionPlaceCommandPort.lockPublicPlacesForSale(collection.getId()) < 3) {
+            collection.configureSale(collection.getPrice(), false, 0);
+            collectionPersistencePort.update(collection);
+        }
         return card(collection, command.userId());
     }
 
@@ -211,15 +237,27 @@ public class CollectionCommandService implements CollectionCommandUseCase {
         }
     }
 
-    private static void rejectPrice(Integer price) {
-        if (price != null) {
-            throw new BusinessException(CollectionErrorCode.PAID_COLLECTION_NOT_SUPPORTED);
+    private static void requireSeller(boolean eligible) {
+        if (!eligible) {
+            throw new BusinessException(CollectionErrorCode.CREATOR_SELLING_NOT_ALLOWED);
         }
+    }
+
+    private static CollectionSaleStatus requestedSale(String value) {
+        if (value == null) {
+            return null;
+        }
+        return switch (value) {
+            case "PAUSED" -> CollectionSaleStatus.PAUSED;
+            case "ON_SALE" -> CollectionSaleStatus.ON_SALE;
+            default -> throw new BusinessException(CollectionErrorCode.INVALID_COLLECTION_SALE_STATUS);
+        };
     }
 
     /** 방금 만든 컬렉션은 장소가 없어 표지도 없습니다. */
     private static CollectionSummary created(Collection c) {
         return new CollectionSummary(c.getPublicId(), c.getTitle(), c.getDescription(), null,
-                c.getVisibility(), c.getPinColor().name(), c.getPlaceCount(), c.getPrice(), c.isListed(), c.getPinIcon());
+                c.getVisibility(), c.getPinColor().name(), c.getPlaceCount(), c.getPrice(), c.isListed(), c.getPinIcon(),
+                c.getPrice() == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED);
     }
 }

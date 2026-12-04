@@ -1,5 +1,6 @@
 package com.pickong.collection.application.dto;
 
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.common.domain.Visibility;
 import java.util.UUID;
 
@@ -22,5 +23,6 @@ public record CollectionSummary(
         int placeCount,
         Integer price,
         boolean listed,
-        String pinIcon) {
+        String pinIcon,
+        CollectionSaleStatus saleStatus) {
 }

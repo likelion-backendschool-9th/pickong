@@ -13,6 +13,7 @@ import com.pickong.collection.application.dto.CollectionDetailResult;
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
 import com.pickong.collection.application.dto.CollectionSummary;
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.common.domain.ViewerRelation;
@@ -56,7 +57,7 @@ class CollectionDetailServiceTest {
 
     private static CollectionDetailSource source(Visibility visibility, boolean hidden, Integer price) {
         return new CollectionDetailSource(COLLECTION_ID, hidden, OWNER, new CollectionSummary(PUBLIC_ID, "성수 카페", null,
-                null, visibility, "GREEN", 5, price, true, null));
+                null, visibility, "GREEN", 5, price, true, null, price == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED));
     }
 
     private static List<CollectionPlaceItem> places(int count) {

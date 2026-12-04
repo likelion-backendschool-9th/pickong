@@ -36,6 +36,11 @@ public class CreatorQualificationPersistenceAdapter implements CreatorQualificat
     }
 
     @Override
+    public Optional<Creator> findByUserIdForUpdate(long userId) {
+        return creators.findByUserIdForUpdate(userId).map(CreatorJpaEntity::toDomain);
+    }
+
+    @Override
     public Optional<Creator> findById(long id) {
         return creators.findById(id).map(CreatorJpaEntity::toDomain);
     }

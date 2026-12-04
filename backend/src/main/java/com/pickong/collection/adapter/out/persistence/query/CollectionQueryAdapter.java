@@ -6,6 +6,7 @@ import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
 import com.pickong.collection.domain.policy.CollectionPlaceOrder;
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.common.domain.Visibility;
 import com.pickong.user.application.dto.UserSummary;
 import java.sql.ResultSet;
@@ -40,6 +41,15 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
     private static final String CARD_COLUMNS = """
             c.public_id, c.title, c.description, c.visibility, c.pin_color, c.pin_icon, c.is_listed,
                    c.place_count, c.price,
+                   CASE
+                     WHEN c.price IS NULL THEN 'FREE'
+                     WHEN c.sale_enabled AND c.visibility = 'PUBLIC' AND c.hidden_at IS NULL
+                          AND EXISTS (SELECT 1 FROM users seller JOIN creators cr ON cr.user_id = seller.id
+                                       WHERE seller.id = c.owner_id AND seller.status = 'ACTIVE'
+                                         AND cr.status = 'APPROVED')
+                          AND collection_public_place_count(c.id) >= 3 THEN 'ON_SALE'
+                     ELSE 'PAUSED'
+                   END AS sale_status,
                    (   SELECT p.image_url
                          FROM collection_places cp
                          JOIN places p ON p.id = cp.place_id
@@ -208,6 +218,7 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                 rs.getInt("place_count"),
                 rs.getObject("price", Integer.class),
                 rs.getBoolean("is_listed"),
-                rs.getString("pin_icon"));
+                rs.getString("pin_icon"),
+                CollectionSaleStatus.valueOf(rs.getString("sale_status")));
     }
 }

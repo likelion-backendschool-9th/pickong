@@ -14,6 +14,9 @@ import com.pickong.collection.application.dto.AddCollectionPlacesCommand;
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionResult;
+import com.pickong.collection.application.dto.CollectionPriceUpdate;
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
+import com.pickong.creator.application.port.in.SellerQueryUseCase;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
 import com.pickong.collection.application.dto.ReorderCollectionPlacesCommand;
@@ -76,6 +79,9 @@ class CollectionCommandServiceTest {
     @Mock
     SavedPlaceCommandUseCase savedPlaceCommandUseCase;
 
+    @Mock
+    SellerQueryUseCase sellerQueryUseCase;
+
     @InjectMocks
     CollectionCommandService service;
 
@@ -98,14 +104,14 @@ class CollectionCommandServiceTest {
     private void detailFound(long viewerId) {
         UserSummary owner = new UserSummary(OWNER_ID, UUID.randomUUID(), "seoyeon", "서연", null);
         CollectionSummary card = new CollectionSummary(PUBLIC_ID, "성수 카페", null, null,
-                Visibility.PUBLIC, "GREEN", 0, null, true, null);
+                Visibility.PUBLIC, "GREEN", 0, null, true, null, CollectionSaleStatus.FREE);
         given(collectionQueryPort.findDetail(PUBLIC_ID, viewerId))
                 .willReturn(Optional.of(new CollectionDetailSource(1L, false, owner, card)));
     }
 
     private static UpdateCollectionCommand update(long userId, String title, Integer price, List<String> removePlaceIds) {
-        return new UpdateCollectionCommand(userId, PUBLIC_ID.toString(), null, title, null, null, null, null, price,
-                removePlaceIds);
+        return new UpdateCollectionCommand(userId, PUBLIC_ID.toString(), null, title, null, null, null, null, price == null ? CollectionPriceUpdate.keep() : CollectionPriceUpdate.fromProvided(price),
+                null, removePlaceIds);
     }
 
     @Nested
@@ -135,7 +141,7 @@ class CollectionCommandServiceTest {
         @DisplayName("가격 · 모르는 공개 범위는 저장 전에 400")
         void rejectsBeforeSaving() {
             assertThatThrownBy(() -> service.create(new CreateCollectionCommand(OWNER_ID, "제주", null, null, null, 3000)))
-                    .extracting("errorCode").isEqualTo(CollectionErrorCode.PAID_COLLECTION_NOT_SUPPORTED);
+                    .extracting("errorCode").isEqualTo(CollectionErrorCode.PAID_COLLECTION_REQUIRES_PUBLIC);
             assertThatThrownBy(() -> service.create(new CreateCollectionCommand(OWNER_ID, "제주", null, "FRIENDS", null, null)))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.INVALID_VISIBILITY);
             verifyNoInteractions(collectionPersistencePort);
@@ -147,15 +153,13 @@ class CollectionCommandServiceTest {
     class Update {
 
         @Test
-        @DisplayName("가격 · 모르는 값은 컬렉션을 읽기 전에 400 (장소도 빼지 않음)")
+        @DisplayName("모르는 값은 컬렉션을 읽기 전에 400 (장소도 빼지 않음)")
         void rejectsUnsupportedInputBeforeLoading() {
-            assertThatThrownBy(() -> service.update(update(OWNER_ID, null, 3000, List.of(UUID.randomUUID().toString()))))
-                    .extracting("errorCode").isEqualTo(CollectionErrorCode.PAID_COLLECTION_NOT_SUPPORTED);
             assertThatThrownBy(() -> service.update(new UpdateCollectionCommand(OWNER_ID, PUBLIC_ID.toString(), null,
-                    null, null, "FRIENDS", null, null, null, null)))
+                    null, null, "FRIENDS", null, null, CollectionPriceUpdate.keep(), null, null)))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.INVALID_VISIBILITY);
             assertThatThrownBy(() -> service.update(new UpdateCollectionCommand(OWNER_ID, PUBLIC_ID.toString(), null,
-                    null, null, null, "RED", null, null, null)))
+                    null, null, null, "RED", null, CollectionPriceUpdate.keep(), null, null)))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.INVALID_PIN_COLOR);
             verifyNoInteractions(collectionPersistencePort, collectionPlaceCommandPort);
         }
@@ -164,7 +168,7 @@ class CollectionCommandServiceTest {
         @DisplayName("형식이 틀린 id · 없거나 삭제된 컬렉션은 404")
         void notFound() {
             assertThatThrownBy(() -> service.update(new UpdateCollectionCommand(OWNER_ID, "bad", null, "a", null,
-                    null, null, null, null, null)))
+                    null, null, null, CollectionPriceUpdate.keep(), null, null)))
                     .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
 
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID)).willReturn(Optional.empty());
@@ -221,12 +225,12 @@ class CollectionCommandServiceTest {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID)).willReturn(Optional.of(collection));
             UserSummary owner = new UserSummary(OWNER_ID, UUID.randomUUID(), "seoyeon", "서연", null);
             CollectionSummary card = new CollectionSummary(PUBLIC_ID, "제주 노을", null, "https://img/1.jpg",
-                    Visibility.PUBLIC, "BROWN", 2, null, false, null);
+                    Visibility.PUBLIC, "BROWN", 2, null, false, null, CollectionSaleStatus.FREE);
             given(collectionQueryPort.findDetail(PUBLIC_ID, OWNER_ID))
                     .willReturn(Optional.of(new CollectionDetailSource(1L, false, owner, card)));
 
             CollectionResult result = service.update(new UpdateCollectionCommand(OWNER_ID, PUBLIC_ID.toString(), false,
-                    "제주 노을", null, "PUBLIC", "BROWN", null, null, List.of()));
+                    "제주 노을", null, "PUBLIC", "BROWN", null, CollectionPriceUpdate.keep(), null, List.of()));
 
             verify(collectionPersistencePort).update(collection);
             verifyNoInteractions(collectionPlaceCommandPort);
@@ -266,9 +270,9 @@ class CollectionCommandServiceTest {
             service.update(update(OWNER_ID, null, null, List.of(place.toString(), "bad", place.toString())));
 
             InOrder order = inOrder(collectionPersistencePort, collectionQueryPort, collectionPlaceCommandPort);
-            order.verify(collectionPersistencePort).update(collection);
             order.verify(collectionQueryPort).findItemIds(1L, Set.of(place));
             order.verify(collectionPlaceCommandPort).deleteItems(1L, List.of(10L));
+            order.verify(collectionPersistencePort).update(collection);
             order.verify(collectionQueryPort).findDetail(PUBLIC_ID, OWNER_ID);
         }
 

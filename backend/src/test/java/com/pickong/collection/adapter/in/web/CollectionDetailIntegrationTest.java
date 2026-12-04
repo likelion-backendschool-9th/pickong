@@ -364,7 +364,7 @@ class CollectionDetailIntegrationTest {
                 "{\"pinIcon\":\"0123456789012345678901234567890\"} | PIN_ICON_TOO_LONG",
                 "{\"visibility\":\"FRIENDS\"}                      | INVALID_VISIBILITY",
                 "{\"pinColor\":\"RED\"}                            | INVALID_PIN_COLOR",
-                "{\"price\":3000}                                  | PAID_COLLECTION_NOT_SUPPORTED",
+                "{\"price\":550}                                  | INVALID_COLLECTION_PRICE",
         })
         @DisplayName("잘못된 입력은 400과 코드, 바뀌지 않음")
         void rejects(String body, String code) throws Exception {

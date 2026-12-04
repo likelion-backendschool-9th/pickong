@@ -8,20 +8,27 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
+import com.pickong.savedplace.application.port.in.SavedPlaceCommandUseCase;
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -32,7 +39,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * GET · POST /collections: 실제 보안 필터, JPA 저장(V52 컬럼 · CHECK 포함), 목록 SQL(CollectionQueryAdapter)을 함께 확인합니다.
@@ -49,6 +58,15 @@ class CollectionIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    EntityManager entities;
+
+    @Autowired
+    TransactionTemplate transactions;
+
+    @Autowired
+    SavedPlaceCommandUseCase savedPlaces;
 
     private long me;
     private String myName;
@@ -123,7 +141,7 @@ class CollectionIntegrationTest {
             "{\"title\":\"0123456789012345678901234567890\"}  | TITLE_TOO_LONG",
             "{\"title\":\"a\",\"visibility\":\"FRIENDS\"}     | INVALID_VISIBILITY",
             "{\"title\":\"a\",\"pinColor\":\"RED\"}           | INVALID_PIN_COLOR",
-            "{\"title\":\"a\",\"price\":3000}                 | PAID_COLLECTION_NOT_SUPPORTED",
+            "{\"title\":\"a\",\"price\":550}                 | INVALID_COLLECTION_PRICE",
     })
     @DisplayName("만들기: 잘못된 입력은 400과 코드, 저장하지 않음")
     void createRejects(String body, String code) throws Exception {
@@ -203,6 +221,285 @@ class CollectionIntegrationTest {
         list(me).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
         mvc.perform(get("/api/v1/collections").servletPath("/api/v1"))
                 .andExpect(status().isUnauthorized());
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(strings = {"400", "50100", "550", "0", "-500", "\"500\"", "500.0", "true", "2147483648"})
+    void rejectsInvalidPricesOnBothWriteRoutes(String value) throws Exception {
+        create(me, "{\"title\":\"a\",\"visibility\":\"PUBLIC\",\"price\":" + value + "}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_COLLECTION_PRICE"));
+        String id = collectionId(create(me, "{\"title\":\"a\"}"));
+        update(id, "{\"price\":" + value + "}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_COLLECTION_PRICE"));
+    }
+
+    @Test
+    void paidDraftAndPriceChangesUseSellerQualification() throws Exception {
+        String body = "{\"title\":\"draft\",\"visibility\":\"PUBLIC\",\"price\":500}";
+        create(me, body).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("CREATOR_SELLING_NOT_ALLOWED"));
+        long application = creatorApplication();
+        create(me, body).andExpect(status().isForbidden());
+        long creator = approve(application);
+        String id = collectionId(create(me, body).andExpect(jsonPath("$.saleStatus").value("PAUSED")));
+        update(id, "{\"price\":50000}").andExpect(status().isOk()).andExpect(jsonPath("$.price").value(50000));
+        update(id, "{\"visibility\":\"FOLLOWERS\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PAID_COLLECTION_REQUIRES_PUBLIC"));
+        jdbc.update("UPDATE creators SET status = 'SUSPENDED' WHERE id = ?", creator);
+        entities.clear();
+        update(id, "{\"price\":600}").andExpect(status().isForbidden());
+        update(id, "{\"saleStatus\":\"ON_SALE\"}").andExpect(status().isForbidden());
+        update(id, "{\"saleStatus\":\"PAUSED\"}").andExpect(status().isOk()).andExpect(jsonPath("$.price").value(50000));
+        update(id, "{\"title\":\"updated\"}").andExpect(status().isOk()).andExpect(jsonPath("$.price").value(50000));
+        update(id, "{\"price\":null,\"visibility\":\"PRIVATE\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.saleStatus").value("FREE")).andExpect(jsonPath("$.price").value(nullValue()));
+        assertThat(enabled(id)).isFalse();
+        update(id, "{\"saleStatus\":\"PAUSED\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_COLLECTION_SALE_STATUS"));
+        update(id, "{\"saleStatus\":\"FREE\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_COLLECTION_SALE_STATUS"));
+        update(id, "{\"price\":null,\"saleStatus\":\"ON_SALE\"}").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void onlyPublicAvailablePlacesCountAndRestoringLocationsDoesNotResumeSales() throws Exception {
+        approve(creatorApplication());
+        String id = collectionId(create(me, "{\"title\":\"draft\",\"visibility\":\"PUBLIC\",\"price\":500}"));
+        addPlace(id, "PUBLIC", false);
+        addPlace(id, "PUBLIC", false);
+        addPlace(id, "PRIVATE", false);
+        addPlace(id, "PUBLIC", true);
+        update(id, "{\"saleStatus\":\"ON_SALE\"}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("COLLECTION_NOT_READY_FOR_SALE"));
+        long third = addPlace(id, "PUBLIC", false);
+        update(id, "{\"saleStatus\":\"ON_SALE\",\"isListed\":false}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.saleStatus").value("ON_SALE")).andExpect(jsonPath("$.isListed").value(false));
+        mvc.perform(get("/api/v1/collections/" + id).servletPath("/api/v1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.canPurchase").value(false))
+                .andExpect(jsonPath("$.isPurchased").value(false)).andExpect(jsonPath("$.isLocked").value(true));
+        jdbc.update("UPDATE places SET deleted_at = now() WHERE id = ?", third);
+        assertThat(enabled(id)).isFalse();
+        jdbc.update("UPDATE places SET deleted_at = NULL WHERE id = ?", third);
+        entities.clear();
+        list(me).andExpect(jsonPath("$[0].saleStatus").value("PAUSED"));
+        update(id, "{\"saleStatus\":\"ON_SALE\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.saleStatus").value("ON_SALE"));
+        String place = jdbc.queryForObject("SELECT public_id::text FROM places WHERE id = ?", String.class, third);
+        update(id, "{\"removePlaceIds\":[\"" + place + "\"]}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.saleStatus").value("PAUSED"));
+        assertThat(enabled(id)).isFalse();
+    }
+
+    @Test
+    void deletingSavedPlaceClearsSaleIntentAndAddingOneDoesNotRestoreIt() throws Exception {
+        approve(creatorApplication());
+        String id = collectionId(create(me, "{\"title\":\"draft\",\"visibility\":\"PUBLIC\",\"price\":500}"));
+        addPlace(id, "PUBLIC", false);
+        addPlace(id, "PUBLIC", false);
+        long third = addPlace(id, "PUBLIC", false);
+        update(id, "{\"saleStatus\":\"ON_SALE\"}").andExpect(status().isOk());
+        long saved = jdbc.queryForObject("SELECT id FROM saved_places WHERE user_id = ? AND place_id = ?",
+                Long.class, me, third);
+        savedPlaces.delete(me, List.of(saved));
+        assertThat(enabled(id)).isFalse();
+        addPlace(id, "PUBLIC", false);
+        entities.clear();
+        list(me).andExpect(jsonPath("$[0].saleStatus").value("PAUSED"));
+    }
+
+    @Test
+    void restoredQualificationMembershipAndModerationRequireExplicitResumption() throws Exception {
+        long creator = approve(creatorApplication());
+        String id = collectionId(create(me, "{\"title\":\"draft\",\"visibility\":\"PUBLIC\",\"price\":500}"));
+        for (int i = 0; i < 3; i++) {
+            addPlace(id, "PUBLIC", false);
+        }
+        update(id, "{\"saleStatus\":\"ON_SALE\"}").andExpect(status().isOk());
+        jdbc.update("UPDATE creators SET status = 'SUSPENDED' WHERE id = ?", creator);
+        jdbc.update("UPDATE creators SET status = 'APPROVED' WHERE id = ?", creator);
+        assertThat(enabled(id)).isFalse();
+        entities.clear();
+        update(id, "{\"saleStatus\":\"ON_SALE\"}").andExpect(status().isOk());
+        jdbc.update("UPDATE users SET status = 'BANNED' WHERE id = ?", me);
+        jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", me);
+        assertThat(enabled(id)).isFalse();
+        entities.clear();
+        update(id, "{\"saleStatus\":\"ON_SALE\"}").andExpect(status().isOk());
+        jdbc.update("UPDATE collections SET hidden_at = now() WHERE public_id = ?::uuid", id);
+        entities.clear();
+        update(id, "{\"saleStatus\":\"PAUSED\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COLLECTION_HIDDEN"));
+        jdbc.update("UPDATE collections SET hidden_at = NULL WHERE public_id = ?::uuid", id);
+        assertThat(enabled(id)).isFalse();
+        entities.clear();
+        list(me).andExpect(jsonPath("$[0].saleStatus").value("PAUSED"));
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(strings = {"price", "qualification", "remove", "hide", "delete"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sellerStartReadsTheCommittedConcurrentChange(String change) throws Exception {
+        long creator = approve(creatorApplication());
+        String id = collectionId(create(me, "{\"title\":\"racing\",\"visibility\":\"PUBLIC\",\"price\":500}"));
+        addPlace(id, "PUBLIC", false);
+        addPlace(id, "PUBLIC", false);
+        long third = addPlace(id, "PUBLIC", false);
+        String placeId = jdbc.queryForObject("SELECT public_id::text FROM places WHERE id = ?", String.class, third);
+
+        var written = new CountDownLatch(1);
+        var commit = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var writer = executor.submit(() -> transactions.executeWithoutResult(tx -> {
+                try {
+                    switch (change) {
+                        case "price" -> update(id, "{\"price\":700}").andExpect(status().isOk());
+                        case "qualification" -> jdbc.update("UPDATE creators SET status = 'SUSPENDED' WHERE id = ?", creator);
+                        case "remove" -> update(id, "{\"removePlaceIds\":[\"" + placeId + "\"]}")
+                                .andExpect(status().isOk());
+                        case "hide" -> jdbc.update("UPDATE collections SET hidden_at = now() WHERE public_id = ?::uuid", id);
+                        case "delete" -> jdbc.update("UPDATE collections SET deleted_at = now() WHERE public_id = ?::uuid", id);
+                        default -> throw new IllegalArgumentException(change);
+                    }
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                written.countDown();
+                await(commit);
+            }));
+            try {
+                await(written);
+                var starter = executor.submit(() -> update(id, "{\"saleStatus\":\"ON_SALE\"}"));
+                awaitDatabaseLock();
+                commit.countDown();
+                writer.get(10, TimeUnit.SECONDS);
+                ResultActions result = starter.get(10, TimeUnit.SECONDS);
+                switch (change) {
+                    case "price" -> result.andExpect(status().isOk()).andExpect(jsonPath("$.price").value(700));
+                    case "qualification" -> result.andExpect(status().isForbidden());
+                    case "remove" -> result.andExpect(status().isConflict());
+                    case "hide" -> result.andExpect(status().isBadRequest());
+                    case "delete" -> result.andExpect(status().isNotFound());
+                    default -> throw new IllegalArgumentException(change);
+                }
+                assertThat(enabled(id)).isEqualTo(change.equals("price"));
+            } finally {
+                commit.countDown();
+            }
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void lockedPublicPlaceAbortsStartAndRollsBackPrice() throws Exception {
+        approve(creatorApplication());
+        String id = collectionId(create(me, "{\"title\":\"racing\",\"visibility\":\"PUBLIC\",\"price\":500}"));
+        addPlace(id, "PUBLIC", false);
+        addPlace(id, "PUBLIC", false);
+        long third = addPlace(id, "PUBLIC", false);
+        var locked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var placeWrite = executor.submit(() -> transactions.executeWithoutResult(tx -> {
+                jdbc.queryForObject("SELECT id FROM places WHERE id = ? FOR UPDATE", Long.class, third);
+                locked.countDown();
+                await(release);
+                jdbc.update("UPDATE places SET visibility = 'PRIVATE' WHERE id = ?", third);
+            }));
+            try {
+                await(locked);
+                update(id, "{\"price\":700,\"saleStatus\":\"ON_SALE\"}").andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("COLLECTION_SALE_CONFLICT"));
+                assertThat(enabled(id)).isFalse();
+                assertThat(jdbc.queryForObject("SELECT price FROM collections WHERE public_id = ?::uuid", Integer.class, id))
+                        .isEqualTo(500);
+            } finally {
+                release.countDown();
+            }
+            placeWrite.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private void awaitDatabaseLock() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                                    WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0)
+                    """, Boolean.class))) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("Concurrent sale update did not wait on the database lock");
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private long creatorApplication() {
+        return jdbc.queryForObject("""
+                INSERT INTO creator_applications (user_id, category, intro, plan)
+                VALUES (?, 'CAFE', 'Intro', 'Plan') RETURNING id
+                """, Long.class, me);
+    }
+
+    private long approve(long application) {
+        long admin = jdbc.queryForObject("""
+                INSERT INTO admins (username, password_hash, role, status)
+                VALUES (?, 'fixture', 'OPERATOR', 'ACTIVE') RETURNING id
+                """, Long.class, randomUsername());
+        jdbc.update("""
+                UPDATE creator_applications SET status = 'APPROVED', reviewer_admin_id = ?, reviewed_at = now()
+                 WHERE id = ?
+                """, admin, application);
+        long grade = jdbc.queryForObject("""
+                INSERT INTO creator_grades (name, fee_rate) VALUES (?, 0.10) RETURNING id
+                """, Long.class, randomUsername());
+        return jdbc.queryForObject("""
+                INSERT INTO creators (user_id, approved_application_id, grade_id, status, approved_at)
+                VALUES (?, ?, ?, 'APPROVED', now()) RETURNING id
+                """, Long.class, me, application, grade);
+    }
+
+    private long addPlace(String collection, String visibility, boolean deleted) {
+        long place = jdbc.queryForObject("""
+                INSERT INTO places (source_type, owner_id, name, location, category, visibility, deleted_at)
+                VALUES (?, ?, 'test', ST_SetSRID(ST_MakePoint(127, 37.5), 4326)::geography, 'CAFE', ?,
+                        CASE WHEN ? THEN now() ELSE NULL END) RETURNING id
+                """, Long.class, visibility.equals("PUBLIC") ? "SYSTEM" : "CUSTOM",
+                visibility.equals("PUBLIC") ? null : me, visibility, deleted);
+        long saved = jdbc.queryForObject("""
+                INSERT INTO saved_places (user_id, place_id, source_type) VALUES (?, ?, 'SEARCH') RETURNING id
+                """, Long.class, me, place);
+        jdbc.update("""
+                INSERT INTO collection_places (collection_id, saved_place_id, place_id, sort_order)
+                SELECT id, ?, ?, place_count FROM collections WHERE public_id = ?::uuid
+                """, saved, place, collection);
+        jdbc.update("UPDATE collections SET place_count = place_count + 1 WHERE public_id = ?::uuid", collection);
+        return place;
+    }
+
+    private boolean enabled(String collection) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT sale_enabled FROM collections WHERE public_id = ?::uuid", Boolean.class, collection));
+    }
+
+    private static String collectionId(ResultActions result) throws Exception {
+        return JsonPath.read(result.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+    }
+
+    private ResultActions update(String id, String body) throws Exception {
+        return mvc.perform(put("/api/v1/collections/" + id).servletPath("/api/v1")
+                .with(csrf()).with(authentication(member(me)))
+                .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private ResultActions create(long userId, String body) throws Exception {
