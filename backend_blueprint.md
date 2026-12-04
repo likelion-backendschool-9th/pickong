@@ -634,7 +634,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST · DELETE | `/feeds/{feedId}/bookmarks` | `FeedReactionUseCase.bookmark / unbookmark` | |
 | GET | `/me/bookmarked-feeds` | `FeedQueryUseCase.myBookmarks` | |
 | GET | `/users/{username}/feeds` | `FeedQueryUseCase.feedsOf` | |
-| GET | `/search?type=post` | `FeedSearchUseCase.search` | 이후 설계(#369). 통합 검색 중 게시물(common 5.20). 본문 · 게시물 장소 이름 키워드, 피드 목록과 같은 공개 범위. 장소 이름은 `places`를 읽으므로 `query/` 어댑터 SQL(6.1) |
+| GET | `/search?type=post` | `FeedSearchUseCase.search` | 통합 검색 중 게시물(#369, common 5.20, 3장 '통합 검색 · 장소 검색'). 본문 · 게시물 장소 이름 키워드, 피드 목록과 같은 공개 범위. 장소 이름은 `places`를 읽으므로 `query/` 어댑터 SQL(6.1) |
 | GET | `/users/{username}/places` | `FeedUseCase.getUserFeedPlaces` | 구현됨(#360). 프로필 방문 지도: 이 사람이 게시물에 올린 장소. 응답은 피드 지도와 같은 `{ place, postIds, postCount }`(장소는 최근 게시물 순, `postIds`는 최신부터). 공개 범위는 프로필 피드와 같고(본인 전부, 팔로워 PUBLIC · FOLLOWERS, 그 밖에 PUBLIC) 차단 사이면 빈 목록. 숨김 · 삭제 게시물, 삭제 · 좌표 없는 장소는 뺌. 장소의 visibility는 보지 않음(8.3 #6). 로그인 필수, 없는 아이디 404 `USER_NOT_FOUND` (`UserFeedPlacesIntegrationTest`) |
 
 **게시물 단건 접근의 공개 범위 (이슈 #175):** 게시물 하나에 접근하는 모든 API는 같은 판정(`Feed.ensureReadable`)을 거칩니다. 상세, 댓글 · 대댓글 조회, 좋아요 · 북마크 추가와 취소, 댓글 작성 · 수정 · 삭제, 댓글 좋아요와 취소, 게시물 수정 · 삭제가 대상입니다.
@@ -981,6 +981,11 @@ API 계약은 common_blueprint 5.20입니다.
   - 오타는 `word_similarity` 0.6(장소 검색과 같음). 초성 · 입력 도중 받침 처리는 한글 검색어 정책(`HangulQueryPolicy`)을 공통으로 옮기는 #410에서 붙입니다.
   - 프로필 탭은 소유자 한 명이라 social `relationOf`를 부르지만, 검색은 소유자가 섞여 있어 `Visibility.allows` 규칙을 SQL로 옮겼습니다: PUBLIC은 모두, FOLLOWERS는 본인 · `follows`(보는 사람 → 소유자), PRIVATE는 본인, `user_blocks` 양방향 제외. 삭제 · 관리자 숨김 · 탐색 비노출(`is_listed = false`, 본인 것 포함) 제외, 소유자 ACTIVE.
   - 카드 값(표지 계산 포함)은 `CollectionQueryAdapter.CARD_COLUMNS` · `toSummary`를 같이 씁니다. 응답은 `CollectionResponse`(카드마다 소유자 · `isMine` · `isLocked`).
+- **게시물 검색 구현 (#369):** `FeedSearchController` → `FeedSearchUseCase`(`FeedSearchService`) → `FeedSearchPort`(`query/FeedSearchQueryAdapter`).
+  - 찾는 곳: `feeds.content` · `feed_notes.content` · `feed_photos.caption`(본문 나누기로 쓴 글도 본문으로 봄) · 게시물 장소 이름(`feed_places` → `places.name`, 삭제된 장소 제외). `strpos(lower(…))` 포함 일치라 `%` · `_` 이스케이프가 필요 없고, 장소 이름은 이름 · 검색어 모두 공백을 지우고 비교합니다. 마이그레이션은 없습니다.
+  - 보이는 조건은 피드 목록과 같은 방법으로 만듭니다: 차단 · 팔로우는 social in-port(`blockedUserIds` · `getFollowingIds`)로 받고, 활동 중이 아닌 작성자는 `FeedAuthorStatusQueryPort.hiddenAuthorIds`(#103)로 받아 SQL에 넘깁니다. 내 글은 공개 범위 · 내 상태와 관계없이 넣고, 남의 글은 빼는 작성자가 아니면서 PUBLIC이거나 팔로우한 사람의 FOLLOWERS입니다. 빈 목록은 `IN ()`을 피하려고 없는 id `0`을 넣습니다(`ExcludedIds`와 같음).
+  - 포트는 게시물 id를 최신순으로 돌려주고, 서비스가 `FeedRepository.findAllByIds`로 읽어 그 순서대로 다시 놓습니다. 응답은 피드 목록처럼 컨트롤러가 `FeedViewUseCase.viewsOf` → `FeedResponse`로 만듭니다.
+  - SQL 통합 테스트(`FeedSearchIntegrationTest`)는 #370에서 속도 측정과 함께 추가합니다.
 - **의존:** 새 화살표는 없습니다. feed → place · social, collection → social은 이미 허용입니다. user는 social을 부를 수 없어 `user_blocks`를 조회 어댑터 SQL로 읽습니다(프로필과 같음).
 - **사용자 검색 구현 (#367):** `UserSearchController` → `UserSearchUseCase`(`UserSearchService`) → `UserSearchPort`(`query/UserSearchQueryAdapter`).
   - 검색어: 앞뒤 공백을 지우고, 맨 앞의 `@` 하나를 뗀 뒤 소문자로 맞춥니다. 비면 포트를 부르지 않고 빈 목록입니다. 아이디는 영문 소문자로 저장하므로 자모 분해 · 생성 컬럼 · 마이그레이션이 없습니다.
