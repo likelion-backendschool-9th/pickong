@@ -5,6 +5,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.UnsatisfiedServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -43,6 +44,15 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(CommonErrorCode.INVALID_INPUT.getStatus())
                 .body(ErrorResponse.of(CommonErrorCode.INVALID_INPUT, message));
+    }
+
+    // 경로는 같고 params 조건으로 나뉜 컨트롤러 중 맞는 것이 없을 때 400 INVALID_INPUT으로 응답
+    // 예: GET /search는 type 값마다 모듈이 받으므로(user · post · collection) type이 없거나 다른 값이면 여기로 옴 (common 5.20, #367)
+    @ExceptionHandler(UnsatisfiedServletRequestParameterException.class)
+    public ResponseEntity<ErrorResponse> handleUnsatisfiedParameterException(UnsatisfiedServletRequestParameterException e) {
+        return ResponseEntity
+                .status(CommonErrorCode.INVALID_INPUT.getStatus())
+                .body(ErrorResponse.of(CommonErrorCode.INVALID_INPUT));
     }
 
     // DB 무결성 오류 처리
