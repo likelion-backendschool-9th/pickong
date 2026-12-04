@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db, findUser, ME_ID } from "../db.ts";
 import { CREATOR_CATEGORIES, normalizeChannelUrl, trimEdges } from "../lib/creator.ts";
 import { HttpError, RawResponse, type Route } from "../router.ts";
+import { accrual, publicRow, salesOf, settlementRows } from "./settlementLedger.ts";
 
 /* 크리에이터 신청 · 심사 · 정산 계좌 · 수익 (관리자 화면과 상태를 함께 씁니다) */
 
@@ -34,13 +35,9 @@ export const creatorState = {
   /** 정산 계좌 (userId → 계좌). 계좌번호는 응답에서 가려서 보냅니다. */
   accounts: {
     "u-jimin": { bank: "국민은행", accountNumber: "123456789012", holder: "김지민" },
+    "u-walker": { bank: "신한은행", accountNumber: "110987654321", holder: "박성수" },
   } as Record<string, { bank: string; accountNumber: string; holder: string }>,
-  /** 정산: 매월 말일 기준으로 다음 달 10일 지급 */
-  settlements: [
-    { id: "st-1", userId: "u-jimin", period: "2026-09", salesAmount: 38000, fee: 7600, amount: 30400, status: "PAID", paidAt: "2026-10-10T10:00:00+09:00" },
-    { id: "st-2", userId: "u-jimin", period: "2026-10", salesAmount: 57000, fee: 11400, amount: 45600, status: "SCHEDULED", paidAt: null },
-    { id: "st-3", userId: "u-walker", period: "2026-10", salesAmount: 9500, fee: 1900, amount: 7600, status: "SCHEDULED", paidAt: null },
-  ] as { id: string; userId: string; period: string; salesAmount: number; fee: number; amount: number; status: "SCHEDULED" | "PAID" | "HELD"; paidAt: string | null }[],
+
 };
 
 /** 플랫폼 수수료 20% */
@@ -141,36 +138,24 @@ function submitApplication(userId: string, body: { category?: unknown; intro?: u
 }
 
 function earnings(userId: string) {
-  const myCollections = new Set(db.collections.filter((c) => c.ownerId === userId).map((c) => c.id));
-  const sales = db.purchases
-    .filter((p) => myCollections.has(p.collectionId))
-    .map((p) => {
-      const refunded = p.status === "REFUNDED";
-      const fee = refunded ? 0 : Math.round(p.amount * FEE_RATE);
-      return {
-        id: p.id,
-        collectionTitle: db.collections.find((c) => c.id === p.collectionId)?.title ?? "삭제된 컬렉션",
-        buyerUsername: findUser(p.userId)?.username ?? "알 수 없음",
-        amount: p.amount,
-        fee,
-        net: refunded ? 0 : p.amount - fee,
-        status: refunded ? "REFUNDED" : "PAID",
-        soldAt: p.purchasedAt,
-      };
-    })
-    .sort((a, b) => b.soldAt.localeCompare(a.soldAt));
-  const settlements = creatorState.settlements.filter((s) => s.userId === userId).sort((a, b) => b.period.localeCompare(a.period));
-  const paid = sales.filter((s) => s.status === "PAID");
+  const sales = salesOf(userId, FEE_RATE);
+  const mine = settlementRows.filter((r) => r.userId === userId).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+  const payout = accrual(userId);
+  const sum = (status: string[]) => mine.filter((r) => status.includes(r.status)).reduce((n, r) => n + r.amount, 0);
   return {
     summary: {
-      totalSales: paid.reduce((n, s) => n + s.amount, 0) + settlements.reduce((n, s) => n + s.salesAmount, 0),
-      unsettled: paid.reduce((n, s) => n + s.net, 0),
-      scheduled: settlements.filter((s) => s.status === "SCHEDULED").reduce((n, s) => n + s.amount, 0),
-      paidTotal: settlements.filter((s) => s.status === "PAID").reduce((n, s) => n + s.amount, 0),
+      totalSales: sales.filter((s) => !s.refunded).reduce((n, s) => n + s.amount, 0),
+      unsettled: payout.share + payout.pendingShare,
+      scheduled: sum(["SCHEDULED", "HELD", "TRANSFERRING"]),
+      paidTotal: sum(["PAID"]),
       feeRate: FEE_RATE,
     },
-    sales,
-    settlements: settlements.map(withoutUserId),
+    payout,
+    sales: sales.map((s) => ({
+      id: s.id, collectionTitle: s.collectionTitle, buyerUsername: s.buyerUsername, amount: s.amount,
+      fee: s.refunded ? 0 : s.fee, net: s.refunded ? 0 : s.amount - s.fee, status: s.refunded ? "REFUNDED" : "PAID", soldAt: s.soldAt,
+    })),
+    settlements: mine.map(publicRow),
   };
 }
 

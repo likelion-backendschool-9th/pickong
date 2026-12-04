@@ -174,7 +174,7 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
               countNote={creatorCount.isError ? "확인 불가" : undefined}
             />
             <Todo href={routes.adminRefunds()} label="환불" count={data?.pendingRefunds} countNote={summaryNote} />
-            <Todo href={routes.adminSettlements()} label="정산" count={data?.scheduledSettlements} countLabel="지급 예정" countNote={summaryNote} />
+            <Todo href={routes.adminSettlements()} label="정산" count={data?.scheduledSettlements} countLabel="지급 대상" countNote={summaryNote} />
             <Todo href={routes.adminUsers()} label="제재 중인 사용자" count={data?.sanctionedUsers} countLabel="제재 중" countNote={summaryNote} />
             <Todo href={routes.adminContents()} label="숨긴 콘텐츠" count={data?.hiddenContents} countLabel="숨김" countNote={summaryNote} />
           </ul>

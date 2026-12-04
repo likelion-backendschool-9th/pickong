@@ -47,7 +47,7 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
               <h2 className="mt-3 text-[22px] leading-snug font-bold">나만의 장소 지도로<br />수익을 만들어 보세요</h2>
               <ul className="mt-4 space-y-1.5 text-[13px] text-ink-sub">
                 <li>· 전체 공개 컬렉션에 500~50,000원 가격을 정할 수 있어요</li>
-                <li>· 판매 금액에서 수수료 20%를 뺀 금액을 매달 정산해 드려요</li>
+                <li>· 판매 금액에서 수수료 20%와 원천징수 3.3%를 뺀 금액을 매달 정산해 드려요 (10만원 미만은 이월)</li>
                 <li>· 프로필에 크리에이터 배지가 붙어요</li>
               </ul>
               <ButtonLink href={routes.creatorApply()} block className="mt-6">
@@ -104,7 +104,7 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
 
               {mockExtras && earnings && (
                 <section className="mt-5 grid grid-cols-2 gap-2">
-                  <Stat label="정산 예정" value={formatWon(earnings.summary.scheduled)} strong />
+                  <Stat label="지급 대기" value={formatWon(earnings.summary.scheduled)} strong />
                   <Stat label="아직 정산 전" value={formatWon(earnings.summary.unsettled)} />
                   <Stat label="누적 판매" value={formatWon(earnings.summary.totalSales)} />
                   <Stat label="지급 완료" value={formatWon(earnings.summary.paidTotal)} />

@@ -72,14 +72,28 @@ export interface RefundRequest {
   refund: { reason: string; detail: string; requestedAt: string; processedAt: string | null; rejectReason: string | null } | null;
 }
 
+/**
+ * 월 마감으로 만든 정산. 계산 규칙은 creator/_api/creatorApi.ts의 월 정산 계약과 같음 (requestedAt은 마감 시각)
+ * - GET /admin/settlements?status=SCHEDULED|TRANSFERRING|DONE (SCHEDULED는 HELD 포함)
+ * - POST /admin/settlements/transfers {ids}: 지급 대상만, 전부 가능할 때만 이체 중으로 바꾸고 {batchId, count, amount}
+ * - GET /admin/settlements/transfers/{batchId}/file: 은행 일괄 송금 파일. 열은 은행, 계좌번호, 예금주, 금액, 받는 통장 표시
+ *   전체 계좌번호가 담기므로 최고 관리자만, 받을 때마다 감사 기록. 계좌번호는 문자 칸인 엑셀(앞자리 0 보존)
+ * - POST /admin/settlements/paid {ids}: 이체 중만, 전부 아니면 하나도 바꾸지 않음
+ * - POST /admin/settlements/{id} {action: HOLD|RELEASE|CANCEL_TRANSFER}
+ */
 export interface Settlement {
   id: string;
-  period: string;
+  requestedAt: string;
+  periodFrom: string;
+  periodTo: string;
+  salesCount: number;
   salesAmount: number;
   fee: number;
+  withholding: number;
   amount: number;
-  status: "SCHEDULED" | "PAID" | "HELD";
+  status: "SCHEDULED" | "HELD" | "TRANSFERRING" | "PAID";
   paidAt: string | null;
+  batchId: string | null;
   creator: AdminUserSummary | null;
   account: { bank: string; accountNumberMasked: string; holder: string } | null;
 }
@@ -239,8 +253,37 @@ export const useRefundRequests = (status: "PENDING" | "DONE") =>
 export const useProcessRefund = () =>
   useAdminMutation(({ id, ...body }: { id: string; approve: boolean; rejectReason: string }) => http.post<RefundRequest>(`/admin/refunds/${id}`, body));
 
-export const useSettlements = (status: "SCHEDULED" | "PAID") =>
+export const useSettlements = (status: "SCHEDULED" | "TRANSFERRING" | "DONE") =>
   useQuery({ queryKey: [...adminKey, "settlements", status], queryFn: () => http.get<Settlement[]>("/admin/settlements", { query: { status } }) });
 
+/**
+ * 아직 정산으로 만들지 않은 크리에이터별 누적. GET /admin/settlements/accruals
+ * - 누적이나 환불 대기 금액이 있는 크리에이터만, 크리에이터 몫이 큰 순
+ * - eligible=true는 최소 금액을 넘어 다음 마감 때 지급 대상이 됨. false는 이월
+ */
+export interface Accrual {
+  creator: AdminUserSummary | null;
+  account: Settlement["account"];
+  minAmount: number;
+  salesCount: number;
+  salesAmount: number;
+  fee: number;
+  share: number;
+  pendingShare: number;
+  eligible: boolean;
+}
+
+export const useAccruals = () =>
+  useQuery({ queryKey: [...adminKey, "settlements", "accruals"], queryFn: () => http.get<Accrual[]>("/admin/settlements/accruals") });
+
 export const useSettlementAction = () =>
-  useAdminMutation(({ id, action }: { id: string; action: "PAY" | "HOLD" | "RELEASE" }) => http.post<Settlement>(`/admin/settlements/${id}`, { action }));
+  useAdminMutation(({ id, action }: { id: string; action: "HOLD" | "RELEASE" | "CANCEL_TRANSFER" }) =>
+    http.post<Settlement>(`/admin/settlements/${id}`, { action }));
+
+export const useStartTransfer = () =>
+  useAdminMutation((ids: string[]) => http.post<{ batchId: string; count: number; amount: number }>("/admin/settlements/transfers", { ids }));
+
+export const useMarkPaid = () =>
+  useAdminMutation((ids: string[]) => http.post<{ count: number }>("/admin/settlements/paid", { ids }));
+
+export const transferFileUrl = (batchId: string) => `/api/v1/admin/settlements/transfers/${encodeURIComponent(batchId)}/file`;

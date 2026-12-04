@@ -1,3 +1,5 @@
+import { creatorSales } from "./adminCreatorSales.ts";
+import { accrual, creatorIds, markPaid, processSettlement, publicRow, salesOf, settlementRows, startTransfer, type SettlementRow } from "./settlementLedger.ts";
 import { normalizeReason, reasonError } from "../lib/reason.ts";
 import { excerpt } from "../lib/reportContentComparison.ts";
 import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
@@ -276,6 +278,8 @@ function activeSanctions(userId: string) {
 const sanctionOf = (userId: string) => activeSanctions(userId)[0] ?? null;
 const sanctionDto = (s: MockSanction) => ({ id: s.id, type: s.type, reason: s.reason, startedAt: s.startedAt, until: s.until });
 
+const adminSettlement = (r: SettlementRow) => ({ ...publicRow(r), creator: userSummary(r.userId), account: accountDto(r.userId) });
+
 const adminUserDto = (id: string) => {
   const u = findUser(id)!;
   const s = sanctionOf(id);
@@ -401,7 +405,7 @@ export const adminRoutes: Route[] = [
       pendingReports: reports.filter((r) => r.status === "PENDING").length,
       pendingCreatorApplications: pendingCreatorCount(),
       pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
-      scheduledSettlements: creatorState.settlements.filter((s) => s.status === "SCHEDULED").length,
+      scheduledSettlements: settlementRows.filter((s) => s.status === "SCHEDULED").length,
       sanctionedUsers: db.users.filter((u) => sanctionOf(u.id)).length,
       hiddenContents: hidden.size,
     }),
@@ -429,7 +433,7 @@ export const adminRoutes: Route[] = [
         activeUsers7d: Math.ceil(db.users.length * 0.7),
         todayMemberVisitors: 151,
         pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
-        scheduledSettlements: creatorState.settlements.filter((s) => s.status === "SCHEDULED").length,
+        scheduledSettlements: settlementRows.filter((s) => s.status === "SCHEDULED").length,
         publicFeeds: db.posts.filter((p) => p.visibility === "PUBLIC").length,
         feedsWithPlace: Math.ceil(db.posts.length * 0.8),
         sources: [
@@ -826,32 +830,66 @@ export const adminRoutes: Route[] = [
   // ── 정산 처리 ──────────────────────────────────────
   {
     method: "GET",
-    path: "/api/v1/admin/settlements",
-    handler: ({ query }) => {
-      const status = query.get("status") ?? "SCHEDULED";
-      return creatorState.settlements
-        .filter((s) => (status === "SCHEDULED" ? s.status !== "PAID" : s.status === "PAID"))
-        .sort((a, b) => b.period.localeCompare(a.period))
-        .map(({ userId, ...s }) => ({ ...s, creator: userSummary(userId), account: accountDto(userId) }));
+    path: "/api/v1/admin/settlements/creators/:creatorId/sales",
+    handler: ({ params, query }) => {
+      const unit = query.get("unit") ?? "MONTH";
+      if (!["DAY", "WEEK", "MONTH"].includes(unit)) throw new HttpError(400, "INVALID_INPUT", "집계 단위를 확인해 주세요.");
+      return creatorSales(salesOf(params.creatorId), unit);
     },
   },
   {
-    /** 지급 완료 / 보류 / 보류 해제. 계좌가 없으면 지급할 수 없습니다. */
+    method: "GET",
+    path: "/api/v1/admin/settlements",
+    handler: ({ query }) => {
+      const tab = query.get("status") ?? "SCHEDULED";
+      const statuses = tab === "SCHEDULED" ? ["SCHEDULED", "HELD"] : tab === "TRANSFERRING" ? ["TRANSFERRING"] : ["PAID"];
+      return settlementRows
+        .filter((r) => statuses.includes(r.status))
+        .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))
+        .map(adminSettlement);
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/settlements/accruals",
+    handler: () => creatorIds()
+      .map((id) => {
+        const { minAmount, salesCount, salesAmount, fee, share, pendingShare, eligible } = accrual(id);
+        return { creator: userSummary(id), account: accountDto(id), minAmount, salesCount, salesAmount, fee, share, pendingShare, eligible };
+      })
+      .filter((a) => a.share > 0 || a.pendingShare > 0)
+      .sort((a, b) => b.share - a.share),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/admin/settlements/transfers",
+    handler: ({ body }) => startTransfer(Array.isArray(body?.ids) ? body.ids.map(String) : [], (userId) => !!creatorState.accounts[userId]),
+  },
+  {
+    /** 은행 일괄 송금 파일. mock은 CSV, 실제 서버는 계좌번호를 문자 칸으로 둔 엑셀 */
+    method: "GET",
+    path: "/api/v1/admin/settlements/transfers/:batchId/file",
+    handler: ({ params }) => {
+      const rows = settlementRows.filter((r) => r.batchId === params.batchId);
+      if (!rows.length) notFound("송금 묶음");
+      const lines = rows.map((r) => {
+        const account = creatorState.accounts[r.userId];
+        return [account.bank, account.accountNumber, account.holder, r.amount, "찜콩정산"].join(",");
+      });
+      return new RawResponse(200, {
+        "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="transfer_${params.batchId}.csv"`,
+      }, "\uFEFF" + ["은행,계좌번호,예금주,금액,받는 통장 표시", ...lines].join("\r\n"));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/admin/settlements/paid",
+    handler: ({ body }) => markPaid(Array.isArray(body?.ids) ? body.ids.map(String) : []),
+  },
+  {
+    /** 보류, 보류 해제, 이체 취소(송금하지 않은 건을 지급 대상으로 되돌림) */
     method: "POST",
     path: "/api/v1/admin/settlements/:id",
-    handler: ({ params, body }) => {
-      const s = creatorState.settlements.find((x) => x.id === params.id) ?? notFound("정산");
-      const action = String(body?.action ?? "");
-      if (s.status === "PAID") throw new HttpError(409, "ALREADY_PAID", "이미 지급한 정산이에요.");
-      if (action === "PAY") {
-        if (!creatorState.accounts[s.userId]) throw new HttpError(400, "NO_ACCOUNT", "정산 계좌가 없어 지급할 수 없어요.");
-        s.status = "PAID";
-        s.paidAt = new Date().toISOString();
-      } else if (action === "HOLD") s.status = "HELD";
-      else if (action === "RELEASE") s.status = "SCHEDULED";
-      else throw new HttpError(400, "INVALID_INPUT", "처리 방법을 확인해 주세요.");
-      const { userId, ...rest } = s;
-      return { ...rest, creator: userSummary(userId), account: accountDto(userId) };
-    },
+    handler: ({ params, body }) => adminSettlement(processSettlement(params.id, String(body?.action ?? ""))),
   },
 ];
