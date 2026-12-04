@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -38,7 +39,7 @@ import org.springframework.stereotype.Service;
  * 지금 순서가 더 짧고 고정 시간 순서도 지키면 지금 순서를 그대로 돌려주고(improved=false),
  * 지금 순서가 고정 시간 순서를 어겼으면 더 길어지더라도 추천 순서를 돌려줍니다(improved=true).
  * 이동 시간은 외부 도보 길찾기(카카오)를 부를 수 있어 트랜잭션 없이 일정을 읽고 부릅니다(#405).
- * 새로 불러야 하는 쌍이 있을 때만 회원의 하루 횟수(기본 5번, 한국 시간)를 하나 쓰고, 다 썼으면 부르지 않고
+ * 새로 불러야 하는 쌍이 있을 때만 회원의 하루 횟수(기본 5번, 한국 시간)를 하나 쓰고(카카오 호출이 모두 실패하면 되돌림), 다 썼으면 부르지 않고
  * 캐시 · 어림값으로 추천한 뒤 walkingLimited로 알립니다(#416). 일정 · 장소는 바꾸지 않습니다.
  */
 @Service
@@ -69,9 +70,14 @@ public class PlanRouteService implements PlanRouteUseCase {
 
         List<GeoPoint> points = points(items);
         boolean needsCalls = travelTimes.walkingCallsNeeded(points) > 0;
-        boolean allowed = needsCalls && useToday(userId);
+        OffsetDateTime usedAt = needsCalls ? useToday(userId) : null;
+        boolean allowed = usedAt != null;
         boolean limited = needsCalls && !allowed;
         TravelMatrixResult matrix = travelTimes.matrix(points, allowed);
+        if (allowed && matrix.walkingAnswers() == 0) {
+            // 카카오 장애 · 시간 초과로 하나도 받지 못했으면 오늘 횟수를 되돌립니다(실제 도보를 받은 추천만 셈).
+            usage.cancel(userId, usedAt);
+        }
         TravelTimeTable table = TravelTimeTable.of(matrix.minutes(), matrix.estimated());
 
         List<LocalTime> fixedTimes = items.stream().map(PlanItemResult::fixedTime).toList();
@@ -104,11 +110,12 @@ public class PlanRouteService implements PlanRouteUseCase {
         return new RouteLegsResult(results, total, estimated);
     }
 
-    /** 오늘(한국 시간) 횟수를 하나 씁니다. 다 썼으면 false */
-    private boolean useToday(long userId) {
-        OffsetDateTime now = OffsetDateTime.now(clock);
+    /** 오늘(한국 시간) 횟수를 하나 씁니다. 쓴 시각을 돌려주고(되돌릴 때 씀), 다 썼으면 null */
+    private OffsetDateTime useToday(long userId) {
+        // DB(timestamptz)는 마이크로초까지라, 되돌릴 때 같은 값으로 찾도록 맞춰 둡니다.
+        OffsetDateTime now = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
         OffsetDateTime startOfDay = LocalDate.now(clock.withZone(DAY_ZONE)).atStartOfDay(DAY_ZONE).toOffsetDateTime();
-        return usage.tryUse(userId, startOfDay, now, properties.walkingDailyLimit());
+        return usage.tryUse(userId, startOfDay, now, properties.walkingDailyLimit()) ? now : null;
     }
 
     private PlanResult load(long userId, String planId) {
