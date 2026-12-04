@@ -1,5 +1,5 @@
-import { currentUserId } from "./auth.ts";
-import { canReadCollection, canView, collectionDto, db, findPlace, isBlocking, ME_ID, postDto, postPlaceIds, userDto } from "../db.ts";
+import { requireUser } from "./auth.ts";
+import { canReadCollection, canView, collectionDto, db, findPlace, isBlocking, postDto, postPlaceIds, userDto } from "../db.ts";
 import { isSearchType, searchCollections, searchPosts, searchUsers } from "../lib/search.ts";
 import { HttpError, type Route } from "../router.ts";
 
@@ -20,9 +20,8 @@ export const discoverRoutes: Route[] = [
       const type = query.get("type");
       if (!isSearchType(type)) throw new HttpError(400, "INVALID_INPUT", "검색 대상을 확인해 주세요.");
       const q = query.get("q") ?? "";
-      const viewerId = currentUserId(ctx);
-      // 게시물 · 사용자는 다른 mock 목록처럼 로그인 정보가 없으면 기본 회원(ME_ID) 기준으로 봅니다.
-      const me = viewerId ?? ME_ID;
+      // 백엔드처럼 로그인 필수입니다(비로그인 401). 세 대상 모두 로그인한 회원 기준으로 봅니다.
+      const me = requireUser(ctx);
 
       if (type === "user") {
         // 프로필과 같은 기준: 차단 사이(양방향) 제외
@@ -46,8 +45,8 @@ export const discoverRoutes: Route[] = [
         return { type, items: searchPosts(docs, q).map((doc) => postDto(doc.post)) };
       }
       // 프로필 컬렉션 탭과 같은 기준 + 탐색 비노출(isListed: false) 제외. 본인 것도 검색에는 나오지 않습니다.
-      const visible = db.collections.filter((c) => (c.isListed ?? true) && canReadCollection(c, viewerId));
-      return { type, items: searchCollections(visible, q).map((c) => collectionDto(c, viewerId)) };
+      const visible = db.collections.filter((c) => (c.isListed ?? true) && canReadCollection(c, me));
+      return { type, items: searchCollections(visible, q).map((c) => collectionDto(c, me)) };
     },
   },
 ];
