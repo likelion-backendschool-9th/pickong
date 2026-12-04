@@ -185,8 +185,8 @@ public class FeedService implements FeedUseCase {
     @Transactional
     public void deleteAllOf(Long userId) {
         int counted = feedRepository.softDeleteAllOf(userId, OffsetDateTime.now(ZoneOffset.UTC));
-        for (int i = 0; i < counted; i++) {
-            userCounterUseCase.decrementFeedCount(userId);
+        if (counted > 0) {
+            userCounterUseCase.decrementFeedCountBy(userId, counted);
         }
     }
 
