@@ -11,7 +11,7 @@ import java.util.List;
  * @param visibility     PUBLIC · FOLLOWERS · PRIVATE
  * @param pinColor       LIME · GREEN · BROWN
  * @param pinIcon        빈 문자열이면 아이콘을 지움
- * @param price          유료 가격. 지금은 null만 받습니다 (그 밖은 400 PAID_COLLECTION_NOT_SUPPORTED)
+ * @param price          생략, 무료 전환 또는 가격 설정
  * @param removePlaceIds 컬렉션에서 뺄 장소 공개 id. 저장 장소는 남깁니다. 담기지 않은 장소 · 형식이 틀린 값은 건너뜀
  */
 public record UpdateCollectionCommand(
@@ -23,6 +23,7 @@ public record UpdateCollectionCommand(
         String visibility,
         String pinColor,
         String pinIcon,
-        Integer price,
+        CollectionPriceUpdate price,
+        String saleStatus,
         List<String> removePlaceIds) {
 }

@@ -1,6 +1,7 @@
 package com.pickong.collection.adapter.in.web.response;
 
 import com.pickong.collection.application.dto.CollectionSummary;
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.common.domain.Visibility;
 import com.pickong.user.application.dto.UserSummary;
 import java.util.UUID;
@@ -29,6 +30,7 @@ public record CollectionResponse(
         boolean isMine,
         Integer price,
         boolean isPurchased,
+        CollectionSaleStatus saleStatus,
         boolean isLocked) {
 
     /**
@@ -45,7 +47,7 @@ public record CollectionResponse(
     public static CollectionResponse of(CollectionSummary c, UserSummary owner, boolean mine) {
         boolean purchased = false;
         return new CollectionResponse(c.publicId(), Owner.from(owner), c.title(), c.description(), c.coverImageUrl(),
-                c.visibility(), c.pinColor(), c.pinIcon(), c.listed(), c.placeCount(), mine, c.price(), purchased,
+                c.visibility(), c.pinColor(), c.pinIcon(), c.listed(), c.placeCount(), mine, c.price(), purchased, c.saleStatus(),
                 c.price() != null && !mine && !purchased);
     }
 }

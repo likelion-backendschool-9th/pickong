@@ -34,6 +34,8 @@ export const db = {
   comments: clone(comments),
   savedPlaces: clone(savedPlaces),
   collections: clone(collections),
+  creatorQualifications: {} as Record<string, "APPROVED" | "SUSPENDED">,
+  collectionRestrictedUntil: {} as Record<string, number>,
   plans: clone(plans),
   notifications: clone(notifications),
   conversations: clone(conversations),
@@ -178,7 +180,10 @@ export function savedPlaceDto(s: SavedPlaceRow) {
     visitStatus: s.visitStatus,
     memo: s.memo,
     savedAt: s.savedAt,
-    source: s.source,
+    source: s.source.type === "COLLECTION" && db.collections.some((c) =>
+      c.id === s.source.refId && c.ownerId !== s.ownerId && c.price != null)
+      ? { type: "SEARCH", refId: null, label: "직접 저장" }
+      : s.source,
     // 백엔드는 서명된 주소, mock은 mock 저장소 주소
     photo: s.photo ? { id: s.photo.id, url: s.photo.url, createdAt: s.photo.createdAt } : null,
   };
@@ -188,8 +193,39 @@ export const hasPurchased = (collectionId: string, userId = ME_ID) =>
   // 환불이 끝난 구매는 열람 권한이 없어집니다.
   db.purchases.some((p) => p.userId === userId && p.collectionId === collectionId && p.status !== "REFUNDED");
 
-export const isLockedCollection = (c: CollectionRow, viewerId = ME_ID) =>
-  !!c.price && c.ownerId !== viewerId && !hasPurchased(c.id, viewerId);
+export const isLockedCollection = (c: CollectionRow, viewerId: string | null) =>
+  c.price != null && c.ownerId !== viewerId;
+
+export function collectionMemberActive(userId: string) {
+  return !!findUser(userId) && (db.collectionRestrictedUntil[userId] ?? 0) <= Date.now();
+}
+
+export function creatorQualification(userId: string) {
+  return db.creatorQualifications[userId] ?? (findUser(userId)?.isCreator ? "APPROVED" : null);
+}
+
+export function canSellCollections(userId: string) {
+  return collectionMemberActive(userId) && creatorQualification(userId) === "APPROVED";
+}
+
+export function canReadCollection(c: CollectionRow, viewerId: string | null) {
+  if (!collectionMemberActive(c.ownerId)) return false;
+  if (viewerId === c.ownerId) return true;
+  return !c.hiddenAt && !(viewerId && (isBlocking(viewerId, c.ownerId) || isBlocking(c.ownerId, viewerId)))
+    && (c.visibility === "PUBLIC" || (c.visibility === "FOLLOWERS" && !!viewerId && isFollowing(viewerId, c.ownerId)));
+}
+
+export function publicCollectionPlaceIds(c: CollectionRow) {
+  return [...new Set(collectionPlaceIds(c))].filter((id) => findPlace(id)?.visibility === "PUBLIC");
+}
+
+export function pauseIneligibleSales(ownerId?: string) {
+  for (const c of db.collections) {
+    if ((!ownerId || ownerId === c.ownerId) && c.saleEnabled &&
+      (c.price == null || c.visibility !== "PUBLIC" || !!c.hiddenAt ||
+       !canSellCollections(c.ownerId) || publicCollectionPlaceIds(c).length < 3)) c.saleEnabled = false;
+  }
+}
 
 /** 컬렉션에 담긴 장소 id. placeOrder 순서이고, placeOrder에 없는 장소는 저장한 순서대로 뒤에 붙습니다. */
 export function collectionPlaceIds(c: CollectionRow) {
@@ -205,27 +241,34 @@ export function collectionPlaceIds(c: CollectionRow) {
   return members.sort((a, b) => rank(a) - rank(b));
 }
 
-export function collectionDto(c: CollectionRow) {
+export function collectionDto(c: CollectionRow, viewerId: string | null = null) {
   const owner = findUser(c.ownerId)!;
-  const placeIds = collectionPlaceIds(c);
-  const firstImage = placeIds.map((id) => findPlace(id)?.imageUrl).find(Boolean) ?? null;
+  const locked = isLockedCollection(c, viewerId);
+  const publicPlaces = publicCollectionPlaceIds(c);
+  const visible = collectionPlaceIds(c).filter((id) => {
+    const place = findPlace(id);
+    return place && (place.visibility === "PUBLIC" || (viewerId !== null && place.ownerId === viewerId));
+  });
+  const placeIds = locked ? publicPlaces.slice(0, 2) : visible;
+  const firstImage = placeIds.map((id) => findPlace(id)?.imageUrl).find((url) => url?.trim()) ?? null;
+  if (c.saleEnabled && (!canSellCollections(c.ownerId) || publicPlaces.length < 3 || c.hiddenAt)) c.saleEnabled = false;
   return {
     id: c.id,
     owner: { id: owner.id, username: owner.username, nickname: owner.nickname, profileImageUrl: owner.profileImageUrl },
     title: c.title,
     // 백엔드는 빈 설명을 null로 저장 · 응답
     description: c.description.trim() || null,
-    coverImageUrl: c.coverImageUrl ?? firstImage,
+    coverImageUrl: locked ? firstImage : c.coverImageUrl ?? firstImage,
     visibility: c.visibility,
     pinColor: c.pinColor,
     pinIcon: c.pinIcon ?? null,
     isListed: c.isListed ?? true,
-    placeCount: placeIds.length,
-    isMine: c.ownerId === ME_ID,
+    placeCount: locked ? publicPlaces.length : collectionPlaceIds(c).length,
+    isMine: c.ownerId === viewerId,
     price: c.price ?? null,
-    isPurchased: hasPurchased(c.id),
-    // 유료인데 내 것도 아니고 사지도 않았으면 잠김 (장소 목록은 미리보기만)
-    isLocked: isLockedCollection(c),
+    saleStatus: c.price == null ? "FREE" : c.saleEnabled ? "ON_SALE" : "PAUSED",
+    isPurchased: false,
+    isLocked: locked,
   };
 }
 

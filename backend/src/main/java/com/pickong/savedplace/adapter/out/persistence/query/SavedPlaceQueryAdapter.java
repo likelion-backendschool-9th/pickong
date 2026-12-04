@@ -27,10 +27,12 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
      * 읽습니다(#312, 게시물 공개 범위를 따름). 그 게시물이 지워지거나 볼 수 없게 되면 목록에서도 빠집니다.
      * 출처 게시물 · 컬렉션은 지금 이 회원이 열 수 있을 때만 공개 id(refId)를 내보냅니다. 삭제됐거나, 숨김(작성자 제외)이거나,
      * 공개 범위가 바뀌거나 팔로우를 끊어 볼 수 없게 되거나, 남의 컬렉션이 유료로 바뀌면 refId는 null이고
-     * 출처 종류 · 문구와 저장 기록은 그대로입니다. 조건은 연결할 때(SavedPlaceTargetLookupAdapter)와 같습니다.
+     * 타인의 유료 컬렉션은 출처 문구와 종류도 제거합니다. 저장한 장소와 개인 기록은 유지합니다.
      */
     private static final String SELECT_MINE = """
-            SELECT s.id, s.visit_status, s.memo, s.source_type AS saved_source, s.source_label, s.source_url,
+            SELECT s.id, s.visit_status, s.memo,
+                   CASE WHEN paid_source.id IS NOT NULL THEN 'SEARCH' ELSE s.source_type END AS saved_source,
+                   CASE WHEN paid_source.id IS NULL THEN s.source_label END AS source_label, s.source_url,
                    s.created_at, f.public_id::text AS feed_public_id, c.public_id::text AS collection_public_id,
                    p.public_id, p.name, p.address, p.region,
                    ST_Y(p.location::geometry) AS lat, ST_X(p.location::geometry) AS lng,
@@ -50,6 +52,8 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
                    AND (f.hidden_at IS NULL OR f.user_id = s.user_id) AND %1$s
               LEFT JOIN collections c ON c.id = s.source_collection_id AND c.deleted_at IS NULL
                    AND (c.hidden_at IS NULL OR c.owner_id = s.user_id) AND %2$s AND %3$s
+              LEFT JOIN collections paid_source ON paid_source.id = s.source_collection_id
+                   AND paid_source.price IS NOT NULL AND paid_source.owner_id <> s.user_id
              WHERE s.user_id = :userId
                AND %4$s
             """.formatted(SourceVisibilitySql.feedReadableBy("f", "s.user_id"), SourceVisibilitySql.collectionReadableBy("c", "s.user_id"),

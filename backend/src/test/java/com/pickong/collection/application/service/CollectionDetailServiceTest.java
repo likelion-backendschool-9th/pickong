@@ -13,6 +13,8 @@ import com.pickong.collection.application.dto.CollectionDetailResult;
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
 import com.pickong.collection.application.dto.CollectionSummary;
+import com.pickong.collection.application.dto.CollectionPreview;
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.common.domain.ViewerRelation;
@@ -56,7 +58,7 @@ class CollectionDetailServiceTest {
 
     private static CollectionDetailSource source(Visibility visibility, boolean hidden, Integer price) {
         return new CollectionDetailSource(COLLECTION_ID, hidden, OWNER, new CollectionSummary(PUBLIC_ID, "성수 카페", null,
-                null, visibility, "GREEN", 5, price, true, null));
+                null, visibility, "GREEN", 5, price, true, null, price == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED));
     }
 
     private static List<CollectionPlaceItem> places(int count) {
@@ -99,6 +101,7 @@ class CollectionDetailServiceTest {
         assertThatThrownBy(() -> service.getDetail(VIEWER_ID, PUBLIC_ID.toString()))
                 .extracting("errorCode").isEqualTo(CollectionErrorCode.COLLECTION_NOT_FOUND);
         verify(collectionQueryPort, never()).findPlaces(anyLong(), any());
+        verify(collectionQueryPort, never()).findPreview(anyLong(), any());
     }
 
     @Test
@@ -132,20 +135,23 @@ class CollectionDetailServiceTest {
     void paidPreview() {
         List<CollectionPlaceItem> all = places(5);
         stubDetail(source(Visibility.PUBLIC, false, 3000), VIEWER_ID, ViewerRelation.OTHER);
-        given(collectionQueryPort.findPlaces(COLLECTION_ID, VIEWER_ID)).willReturn(all);
+        given(collectionQueryPort.findPreview(COLLECTION_ID, VIEWER_ID))
+                .willReturn(new CollectionPreview(List.of(all.get(0), all.get(1)), 3));
 
         CollectionDetailResult result = service.getDetail(VIEWER_ID, PUBLIC_ID.toString());
 
         assertThat(result.mine()).isFalse();
         assertThat(result.places()).containsExactly(all.get(0), all.get(1));
         assertThat(result.lockedPlaceCount()).isEqualTo(3);
+        verify(collectionQueryPort, never()).findPlaces(anyLong(), any());
     }
 
     @Test
     @DisplayName("유료 · 남인데 장소가 2곳 이하면 모두 보이고 잠긴 장소는 0")
     void paidPreviewWithFewPlaces() {
         stubDetail(source(Visibility.PUBLIC, false, 3000), VIEWER_ID, ViewerRelation.OTHER);
-        given(collectionQueryPort.findPlaces(COLLECTION_ID, VIEWER_ID)).willReturn(places(1));
+        given(collectionQueryPort.findPreview(COLLECTION_ID, VIEWER_ID))
+                .willReturn(new CollectionPreview(places(1), 0));
 
         CollectionDetailResult result = service.getDetail(VIEWER_ID, PUBLIC_ID.toString());
 

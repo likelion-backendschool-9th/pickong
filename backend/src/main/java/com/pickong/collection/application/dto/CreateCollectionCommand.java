@@ -5,7 +5,7 @@ package com.pickong.collection.application.dto;
  *
  * @param visibility PUBLIC · FOLLOWERS · PRIVATE. null이면 PRIVATE
  * @param pinColor   LIME · GREEN · BROWN. null이면 GREEN
- * @param price      유료 가격. 지금은 null만 받습니다 (그 밖은 400 PAID_COLLECTION_NOT_SUPPORTED)
+ * @param price      유료 가격. null이면 무료
  */
 public record CreateCollectionCommand(
         long userId,

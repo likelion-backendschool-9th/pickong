@@ -1,3 +1,4 @@
+import { currentUserId } from "./auth.ts";
 import { randomUUID } from "node:crypto";
 import { db, findUser, ME_ID } from "../db.ts";
 import { CREATOR_CATEGORIES, normalizeChannelUrl, trimEdges } from "../lib/creator.ts";
@@ -29,7 +30,7 @@ export const creatorState = {
     { id: "a19e4c30-5f67-4b89-8d12-44e5f6071823", userId: "u-jimin", category: "CAFE", channelUrl: "https://instagram.com/jimin.cafe", intro: "성수 카페 전문", plan: "성수 숨은 카페 지도", status: "APPROVED", submittedAt: ago(60), reviewedAt: ago(58), rejectReason: null },
   ] as CreatorApplication[],
   /** 승인·정지 자격. 없으면 isCreator를 APPROVED로 봅니다. Mock에는 탈퇴 회원이 없습니다. */
-  qualifications: {} as Record<string, "APPROVED" | "SUSPENDED">,
+  qualifications: db.creatorQualifications,
   /** 정산 계좌 (userId → 계좌). 계좌번호는 응답에서 가려서 보냅니다. */
   accounts: {
     "u-jimin": { bank: "국민은행", accountNumber: "123456789012", holder: "김지민" },
@@ -178,7 +179,7 @@ export const creatorRoutes: Route[] = [
     method: "GET",
     path: "/api/v1/me/creator",
     includeErrorStatus: true,
-    handler: () => memberOverview(ME_ID),
+    handler: (ctx) => memberOverview(currentUserId(ctx) ?? ME_ID),
   },
   {
     method: "POST",

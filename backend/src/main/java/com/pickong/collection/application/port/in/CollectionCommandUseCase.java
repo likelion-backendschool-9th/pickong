@@ -15,10 +15,10 @@ import com.pickong.collection.application.dto.UpdateCollectionCommand;
 public interface CollectionCommandUseCase {
 
     /**
-     * 빈 무료 컬렉션을 만듭니다. 공개 범위를 정하지 않으면 비공개, 핀 색을 정하지 않으면 GREEN입니다 (ERD 기본값). 탐색 노출(is_listed)은 켜 둡니다.
+     * 빈 무료 컬렉션 또는 유료 초안을 만듭니다. 공개 범위를 정하지 않으면 비공개, 핀 색을 정하지 않으면 GREEN입니다 (ERD 기본값). 탐색 노출(is_listed)은 켜 둡니다.
      *
      * @throws com.pickong.common.error.BusinessException 400 NO_TITLE · TITLE_TOO_LONG · DESCRIPTION_TOO_LONG ·
-     *         INVALID_VISIBILITY · INVALID_PIN_COLOR · PAID_COLLECTION_NOT_SUPPORTED
+     *         INVALID_VISIBILITY · INVALID_PIN_COLOR · INVALID_COLLECTION_PRICE
      */
     CollectionResult create(CreateCollectionCommand command);
 
@@ -28,7 +28,7 @@ public interface CollectionCommandUseCase {
      *
      * @throws com.pickong.common.error.BusinessException 404 COLLECTION_NOT_FOUND(없음 · 삭제 · 볼 수 없음) ·
      *         403 COLLECTION_NOT_OWNER(볼 수 있지만 남의 것) · 400 COLLECTION_HIDDEN · 생성과 같은 입력 오류 ·
-     *         PIN_ICON_TOO_LONG · PAID_COLLECTION_NOT_SUPPORTED
+     *         PIN_ICON_TOO_LONG · INVALID_COLLECTION_PRICE
      */
     CollectionResult update(UpdateCollectionCommand command);
 

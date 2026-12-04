@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { userKeys } from "@/entities/user";
+import { creatorKey, creatorOverviewQuery as overviewQuery, userKeys, type CreatorQualification } from "@/entities/user";
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
 
@@ -27,7 +27,7 @@ export interface PayoutAccount {
   holder: string;
 }
 
-export interface CreatorOverview {
+export interface CreatorOverview extends CreatorQualification {
   status: CreatorStatus;
   application: CreatorApplication | null;
   history: CreatorApplication[];
@@ -47,13 +47,8 @@ export interface ApplyInput {
   plan: string;
 }
 
-export const creatorKey = ["me", "creator"] as const;
-
-const liveCreator = { staleTime: 0, refetchOnWindowFocus: true } as const;
-
-export function creatorOverviewQuery() {
-  return { queryKey: creatorKey, queryFn: () => http.get<CreatorOverview>("/me/creator"), ...liveCreator };
-}
+export { creatorKey };
+export const creatorOverviewQuery = () => overviewQuery<CreatorOverview>();
 
 export function applyCreatorMutation(qc: QueryClient) {
   return {

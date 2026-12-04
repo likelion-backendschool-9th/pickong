@@ -58,7 +58,7 @@ const BACKEND_PATHS = [
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
   // 컬렉션: 내 목록 · 만들기, 상세 · 수정 · 삭제, 장소 담기 · 순서 바꾸기 (#283 · #286 · #287 · #289, #146).
-  // 유료 구매(/collections/:id/purchase)는 백엔드에 아직 없어 mock입니다(백엔드는 유료 컬렉션을 만들지 않음).
+  // 컬렉션 구매 및 결제 준비·승인 요청은 proxy.ts에서 차단합니다.
   "/api/v1/collections",
   "/api/v1/collections/:id",
   "/api/v1/collections/:id/items",

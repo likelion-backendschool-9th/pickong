@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useCollection, useDeleteCollection, useUpdateCollection, type CollectionDetail } from "@/entities/collection";
+import { useCreatorQualification } from "@/entities/user";
 import { PlaceListItem } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -11,13 +12,14 @@ import { Button } from "@/shared/ui/Button";
 import { ErrorState, Notice, SectionTitle, Skeleton } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
-import { CollectionForm, priceError, type CollectionFormValue } from "../../_components/CollectionForm";
+import { changedPrice, CollectionForm, priceError, type CollectionFormValue } from "../../_components/CollectionForm";
 
 export function EditCollectionScreen({ id }: { id: string }) {
   const { data, isPending, isError, error } = useCollection(id);
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
-  return <EditForm collection={data} />;
+  if (!data?.isMine) return <ErrorState message="내 컬렉션만 수정할 수 있어요." />;
+  return <EditForm key={data.id} collection={data} />;
 }
 
 function EditForm({ collection }: { collection: CollectionDetail }) {
@@ -25,6 +27,7 @@ function EditForm({ collection }: { collection: CollectionDetail }) {
   const toast = useToast();
   const update = useUpdateCollection(collection.id);
   const remove = useDeleteCollection();
+  const qualification = useCreatorQualification();
   const [value, setValue] = useState<CollectionFormValue>({
     title: collection.title,
     description: collection.description,
@@ -35,9 +38,11 @@ function EditForm({ collection }: { collection: CollectionDetail }) {
   const [removed, setRemoved] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  const { price, ...fields } = value;
+  const priceUpdate = changedPrice(collection.price, price);
   const save = () =>
     update.mutate(
-      { ...value, removePlaceIds: removed },
+      { ...fields, ...priceUpdate, removePlaceIds: removed },
       {
         onSuccess: () => {
           toast({ message: "변경 내용을 저장했어요" });
@@ -50,7 +55,7 @@ function EditForm({ collection }: { collection: CollectionDetail }) {
     <Screen>
       <TopBar title="컬렉션 편집" backHref={routes.collection(collection.id)} />
       <div className="px-5 pt-2 pb-6">
-        <CollectionForm value={value} onChange={setValue} />
+        <CollectionForm value={value} onChange={setValue} qualification={qualification} busy={update.isPending} />
 
         <SectionTitle className="mt-8 mb-1">장소 {collection.places.length - removed.length}곳 관리</SectionTitle>
         <p className="text-[12px] text-ink-faint">컬렉션에서 빼도 저장한 장소는 내 지도에 남아요.</p>
@@ -82,7 +87,8 @@ function EditForm({ collection }: { collection: CollectionDetail }) {
         {update.isError && <Notice tone="danger" className="mt-4">{errorMessage(update.error)}</Notice>}
       </div>
       <BottomCta>
-        <Button block onClick={save} loading={update.isPending} disabled={!value.title.trim() || !!priceError(value.price)}>
+        <Button block onClick={save} loading={update.isPending} disabled={update.isPending || !value.title.trim() || !!priceError(price) ||
+          (price !== null && price !== collection.price && (!qualification.isSuccess || qualification.data.status !== "APPROVED"))}>
           변경 내용 저장
         </Button>
       </BottomCta>

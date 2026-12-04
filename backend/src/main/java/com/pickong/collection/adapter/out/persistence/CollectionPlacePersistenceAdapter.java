@@ -2,10 +2,14 @@ package com.pickong.collection.adapter.out.persistence;
 
 import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.port.out.CollectionPlaceCommandPort;
+import com.pickong.collection.domain.CollectionErrorCode;
+import com.pickong.common.error.BusinessException;
+import java.sql.SQLException;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -82,8 +86,37 @@ public class CollectionPlacePersistenceAdapter implements CollectionPlaceCommand
     }
 
     @Override
+    public int lockPublicPlacesForSale(long collectionId) {
+        try {
+            return jdbc.queryForObject("SELECT collection_lock_public_places(:id)",
+                    new MapSqlParameterSource("id", collectionId), Integer.class);
+        } catch (DataAccessException error) {
+            if (error.getMostSpecificCause() instanceof SQLException sql && "55P03".equals(sql.getSQLState())) {
+                throw new BusinessException(CollectionErrorCode.COLLECTION_SALE_CONFLICT);
+            }
+            throw error;
+        }
+    }
+
+    @Override
     public void deleteBySavedPlaceIds(Collection<Long> savedPlaceIds) {
-        jdbc.update(DELETE_BY_SAVED_PLACES, new MapSqlParameterSource("savedPlaceIds", savedPlaceIds));
+        if (savedPlaceIds.isEmpty()) {
+            return;
+        }
+        var params = new MapSqlParameterSource("savedPlaceIds", savedPlaceIds);
+        List<Long> affected = jdbc.queryForList("""
+                SELECT c.id FROM collections c
+                 WHERE EXISTS (SELECT 1 FROM collection_places cp
+                                WHERE cp.collection_id = c.id AND cp.saved_place_id IN (:savedPlaceIds))
+                 ORDER BY c.id FOR UPDATE
+                """, params, Long.class);
+        jdbc.update(DELETE_BY_SAVED_PLACES, params);
+        if (!affected.isEmpty()) {
+            jdbc.update("""
+                    UPDATE collections SET sale_enabled = FALSE
+                     WHERE id IN (:ids) AND sale_enabled AND collection_public_place_count(id) < 3
+                    """, new MapSqlParameterSource("ids", affected));
+        }
     }
 
     /**

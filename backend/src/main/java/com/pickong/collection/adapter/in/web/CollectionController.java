@@ -55,7 +55,7 @@ public class CollectionController {
      *   <li>400 NO_TITLE · TITLE_TOO_LONG — 이름이 없거나 30자 초과</li>
      *   <li>400 DESCRIPTION_TOO_LONG — 설명 200자 초과</li>
      *   <li>400 INVALID_VISIBILITY · INVALID_PIN_COLOR — 모르는 값</li>
-     *   <li>400 PAID_COLLECTION_NOT_SUPPORTED — 가격(price)을 보냄 (판매 자격 확인 전까지)</li>
+     *   <li>400 INVALID_COLLECTION_PRICE — 유효하지 않은 유료 가격</li>
      * </ul>
      */
     @PostMapping("/collections")
@@ -88,7 +88,7 @@ public class CollectionController {
      *   <li>403 COLLECTION_NOT_OWNER — 볼 수 있지만 내 것이 아님</li>
      *   <li>400 COLLECTION_HIDDEN — 관리자가 숨김</li>
      *   <li>400 NO_TITLE · TITLE_TOO_LONG · DESCRIPTION_TOO_LONG · INVALID_VISIBILITY · INVALID_PIN_COLOR · PIN_ICON_TOO_LONG</li>
-     *   <li>400 PAID_COLLECTION_NOT_SUPPORTED — price를 보냄</li>
+     *   <li>400 INVALID_COLLECTION_PRICE — 유효하지 않은 유료 가격</li>
      * </ul>
      */
     @PutMapping("/collections/{collectionId}")

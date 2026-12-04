@@ -53,18 +53,21 @@ export function SelectTrigger({
   value,
   onClick,
   id,
+  disabled = false,
 }: {
   label?: string;
   value: ReactNode;
   onClick: () => void;
   id?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       id={id}
       type="button"
       onClick={onClick}
-      className={cn(fieldBase, "flex h-12 items-center justify-between text-left")}
+      disabled={disabled}
+      className={cn(fieldBase, "flex h-12 items-center justify-between text-left disabled:opacity-60")}
       aria-label={label}
     >
       <span>{value}</span>

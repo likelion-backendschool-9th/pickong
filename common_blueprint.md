@@ -172,7 +172,7 @@ pickong/
 
 - 공개 범위는 `PUBLIC`(전체) · `FOLLOWERS`(팔로워) · `PRIVATE`(나만) 세 가지이며, 게시물·컬렉션·장소·사용자 설정이 같은 값을 씁니다.
 - **볼 수 있는지 판단은 백엔드가 합니다.** 프론트는 결과(데이터, 403, 404)를 표시만 합니다.
-- 차단 관계, 유료 컬렉션 잠금(미리보기 2곳)도 백엔드가 응답에 반영해서 보냅니다 (`isLocked`, `lockedPlaceCount` 등).
+- 차단 관계, 유료 컬렉션 잠금(공개 적격 장소 미리보기 최대 2곳)도 백엔드가 응답에 반영해서 보냅니다 (`isLocked`, `lockedPlaceCount`, `saleStatus`). 가격·판매 상태 계약은 5.22입니다. 구매·결제는 아직 열지 않습니다.
 
 ---
 
@@ -706,6 +706,59 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - 서버에 Firebase 키가 없으면(로컬 · 테스트) 보내지 않고 로그만 남깁니다. 기기 등록 API는 그대로 동작합니다.
 - 만들지 않은 것: 일정 알림(스케줄러가 먼저 필요), 마케팅 푸시, 방해 금지 시간, 다른 기기 로그아웃(로그인 세션 관리는 별도 기능).
 
+### 5.22 유료 컬렉션 판매 (#352, 구매 제외)
+
+판매 자격·가격·판매 상태·미리보기·스냅샷 저장까지 구현했습니다. 구매·주문·PG 결제·구매 권한·구매 이력·환불·정산·버전 목록·상세 API는 없습니다. 사진 보존은 DEFERRED이고, 그 검증 전에는 실제 구매를 열지 않습니다. 경로 앞에는 `/api/v1`이 붙습니다.
+
+| 메서드 | 경로 | 이번 범위 |
+| --- | --- | --- |
+| GET · POST | `/collections` | 내 목록 · 생성. 로그인 필요 |
+| GET · PUT · DELETE | `/collections/{collectionId}` | 상세는 비로그인 PUBLIC 허용. 수정·삭제·판매 상태·가격은 소유자 |
+| POST | `/collections/{collectionId}/items` | 저장 장소에서 담기. 기존 계약 유지 |
+| PUT | `/collections/{collectionId}/items/reorder` | 순서 변경. 기존 계약 유지 |
+| GET | `/users/{username}/collections` | 프로필 카드. 로그인 필요 |
+| GET | `/me/creator` | 기존 크리에이터 상태. 프론트는 `APPROVED`일 때만 유료 가격·판매 조작 |
+
+**가격**
+
+- 최소 500원, 최대 50,000원, 100원 단위, 정수만.
+- POST: `price` 누락 또는 null은 무료, 유효 정수는 유료.
+- PUT: `price` 누락은 기존 가격 유지, `price=null`은 무료 전환, 유효 정수는 설정·변경.
+
+**판매 상태**
+
+- 응답 `saleStatus`: `FREE` · `PAUSED` · `ON_SALE`.
+- 요청 `saleStatus`: `PAUSED` · `ON_SALE`만. 생략하면 유지.
+- 유료 생성 직후 `PAUSED`. 유료 컬렉션은 `PUBLIC`.
+- 판매 시작·재개에는 활동 중 승인 크리에이터와 공개 적격 장소 3곳 이상이 필요합니다. 공개 적격은 삭제되지 않은 `PUBLIC` 장소입니다.
+- 판매 중지는 가격을 유지합니다. 조건이 깨지면 판매가 멈추고, 조건이 복구돼도 자동으로 재개하지 않습니다.
+- `isListed`는 판매 상태와 별개입니다.
+
+**상세 권한**
+
+- 카드: `isMine`, `isPurchased`, `isLocked`, `price`, `saleStatus`.
+- 상세 추가: `canPurchase`, `places`, `lockedPlaceCount`, nullable `coverImageUrl`.
+- 소유자는 기존과 같이 볼 수 있는 장소를 모두 받습니다.
+- 유료 비소유자는 공개 적격 장소 최대 2곳만 받습니다. 잠긴 장소는 `lockedPlaceCount`만 있고 UUID·이름·주소·좌표·사진·지도 마커를 넣지 않습니다.
+- 표지는 그 미리보기 장소의 사진이거나 null입니다.
+- `isPurchased`와 `canPurchase`는 구매 기능 전까지 false입니다.
+
+**오류**
+
+- 400 `INVALID_COLLECTION_PRICE` · `PAID_COLLECTION_REQUIRES_PUBLIC` · `INVALID_COLLECTION_SALE_STATUS`
+- 403 `CREATOR_SELLING_NOT_ALLOWED`
+- 409 `COLLECTION_NOT_READY_FOR_SALE` · `COLLECTION_SALE_CONFLICT`
+- 기존 인증·인가·CSRF·404 `COLLECTION_NOT_FOUND`는 유지합니다.
+- `COLLECTION_NOT_ON_SALE`은 공개 API가 아니라 내부 스냅샷 서비스 오류입니다.
+
+**아직 없는 API**
+
+- `GET /collections/{collectionId}/versions`, `GET …/versions/{versionNo}` (#290 · #291)
+- 구매·결제·환불·스냅샷 열람·정산
+- 컬렉션 검색 (#368)
+
+DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 사진 참조를 저장하지 않습니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다.
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -911,12 +964,12 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 ### A.8 확장 기능 (3차~4차)
 - 위치 기반 스토리 · 체크인 (사진 1장 + 짧은 글, 시간 제한 노출, 위치 표시 지연)
-- 크리에이터 페이지. 신청·심사·본인 조회는 [5.17](#517-크리에이터-신청과-심사-현재-구현)의 현재 구현입니다. 유료 판매, 프로필 배지, 계좌, 수익, 정산, 등급 운영, 자격 정지 API는 아직 아닙니다.
-- [껍데기] 유료 컬렉션 (단건 소액 결제)
-  - 크리에이터(`isCreator`)만 전체 공개 컬렉션에 가격을 정할 수 있음 (500~50,000원, 100원 단위). 프로필에 ‘크리에이터’ 배지
-  - 사지 않은 사람에게는 앞의 2곳만 미리보기, 나머지는 개수만 보여 주고 ‘N원에 전체 보기’로 구매. 한 번 사면 계속 열람
-  - 지금은 테스트 결제만 (`POST /api/collections/:id/purchase` `{ method: "TEST", amount }`, 금액이 서버 가격과 다르면 거절). PG 연결 시 결제창 승인 결과를 서버에서 확인한 뒤 기록
-  - 컬렉션 응답에 `price` · `isPurchased` · `isLocked`, 상세에 `lockedPlaceCount`
+- 크리에이터 페이지. 신청·심사·본인 조회는 [5.17](#517-크리에이터-신청과-심사-현재-구현)의 현재 구현입니다. 유료 판매 자격·가격·판매 상태는 [5.22](#522-유료-컬렉션-판매-352-구매-제외)입니다. 프로필 배지, 계좌, 수익, 정산, 등급 운영, 자격 정지 API는 아직 아닙니다.
+- 유료 컬렉션 판매 (#352, 5.22). 구매·결제·환불·정산·구매자 스냅샷 열람은 미구현
+  - 승인된 활동 크리에이터만 전체 공개 컬렉션에 가격을 정할 수 있음 (500~50,000원, 100원 단위)
+  - 사지 않은 사람에게는 공개 적격 장소 최대 2곳만 미리보기하고, 나머지는 개수만 보여 줌. 구매 버튼과 checkout은 모든 실행 모드에서 막음
+  - 테스트 결제(`POST /collections/{id}/purchase`)와 PG 결제는 연결하지 않음
+  - 컬렉션 응답에 `price` · `saleStatus` · `isPurchased` · `isLocked`, 상세에 `canPurchase` · `lockedPlaceCount`
 - Plus 구독 화면
 - 알림: 앱 안 알림(팔로우 · 좋아요 · 댓글) 백엔드 · 화면 연동 (#319, 5.16), 푸시(팔로우 · 좋아요 · 댓글 · 메시지, FCM, #383, 5.21). 일정 · 구매 알림은 남음
 - 모바일 네이티브 앱, 다국어, 해외 지도

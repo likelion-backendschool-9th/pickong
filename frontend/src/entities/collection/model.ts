@@ -4,6 +4,8 @@ import type { UserSummary } from "@/entities/user";
 
 export type PinColor = "LIME" | "GREEN" | "BROWN";
 
+export type CollectionSaleStatus = "FREE" | "PAUSED" | "ON_SALE";
+
 export interface Collection {
   id: string;
   owner: UserSummary;
@@ -22,6 +24,7 @@ export interface Collection {
   price: number | null;
   /** 내가 구매한 유료 컬렉션 */
   isPurchased: boolean;
+  saleStatus?: CollectionSaleStatus;
   /** 유료인데 내 것도 아니고 사지 않아서 미리보기만 볼 수 있음 */
   isLocked: boolean;
 }
@@ -31,6 +34,7 @@ export interface CollectionDetail extends Collection {
   places: (Place & { savedByMe: boolean })[];
   /** 잠겨서 보이지 않는 장소 수 */
   lockedPlaceCount: number;
+  canPurchase: boolean;
 }
 
 export const PIN_COLORS: { value: PinColor; label: string }[] = [

@@ -3,6 +3,7 @@ package com.pickong.collection.adapter.in.web.response;
 import com.pickong.collection.application.dto.CollectionDetailResult;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
 import com.pickong.collection.application.dto.CollectionSummary;
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.common.domain.Visibility;
 import java.util.List;
 import java.util.UUID;
@@ -28,6 +29,8 @@ public record CollectionDetailResponse(
         boolean isMine,
         Integer price,
         boolean isPurchased,
+        CollectionSaleStatus saleStatus,
+        boolean canPurchase,
         boolean isLocked,
         List<PlaceResponse> places,
         int lockedPlaceCount) {
@@ -63,7 +66,7 @@ public record CollectionDetailResponse(
         CollectionSummary c = result.collection();
         return new CollectionDetailResponse(card.id(), card.owner(), c.title(), c.description(), c.coverImageUrl(),
                 c.visibility(), c.pinColor(), c.pinIcon(), c.listed(), c.placeCount(), card.isMine(), c.price(),
-                card.isPurchased(), card.isLocked(),
+                card.isPurchased(), c.saleStatus(), false, card.isLocked(),
                 result.places().stream().map(PlaceResponse::from).toList(),
                 result.lockedPlaceCount());
     }

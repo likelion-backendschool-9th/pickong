@@ -1,6 +1,7 @@
 package com.pickong.collection.adapter.in.web.request;
 
 import com.pickong.collection.application.dto.CreateCollectionCommand;
+import tools.jackson.databind.JsonNode;
 
 /**
  * POST /collections 요청 본문. 프론트 CollectionInput과 같은 모양입니다:
@@ -13,9 +14,9 @@ public record CreateCollectionRequest(
         String description,
         String visibility,
         String pinColor,
-        Integer price) {
+        JsonNode price) {
 
     public CreateCollectionCommand toCommand(long userId) {
-        return new CreateCollectionCommand(userId, title, description, visibility, pinColor, price);
+        return new CreateCollectionCommand(userId, title, description, visibility, pinColor, CollectionPriceJson.read(price));
     }
 }

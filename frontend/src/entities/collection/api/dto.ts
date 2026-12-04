@@ -1,7 +1,7 @@
 import type { Visibility } from "@/shared/config/visibility";
 import type { PlaceDto } from "@/entities/place";
 import type { UserSummaryDto } from "@/entities/user";
-import type { PinColor } from "../model";
+import type { CollectionSaleStatus, PinColor } from "../model";
 
 export interface CollectionDto {
   id: string;
@@ -19,10 +19,12 @@ export interface CollectionDto {
   isMine: boolean;
   price: number | null;
   isPurchased: boolean;
+  saleStatus?: CollectionSaleStatus;
   isLocked: boolean;
 }
 
 export interface CollectionDetailDto extends CollectionDto {
   places: (PlaceDto & { savedByMe: boolean })[];
   lockedPlaceCount: number;
+  canPurchase?: boolean;
 }

@@ -2,10 +2,15 @@ package com.pickong.collection.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.collection.application.dto.CollectionSearchItem;
 import com.pickong.collection.application.port.in.CollectionSearchUseCase;
+import com.pickong.common.security.LoginUser;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,8 +18,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -22,12 +31,20 @@ import org.springframework.transaction.annotation.Transactional;
  * 다른 테스트 데이터와 섞이지 않도록 제목에 테스트마다 다른 낱말을 씁니다.
  */
 @SpringBootTest
+@AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @Transactional
 class CollectionSearchIntegrationTest {
 
+    private static final String PREVIEW_PHOTO = "https://img.example/onyu-preview.jpg";
+    private static final String LOCKED_PHOTO = "https://img.example/onyu-locked.jpg";
+    private static final String LOCKED_ONLY_PHOTO = "https://img.example/onyu-locked-only.jpg";
+
     @Autowired
     CollectionSearchUseCase search;
+
+    @Autowired
+    MockMvc mvc;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -134,6 +151,52 @@ class CollectionSearchIntegrationTest {
     }
 
     @Test
+    @DisplayName("비로그인 검색은 401이고, 비소유자 카드에는 잠긴 장소와 그 표지가 없다")
+    void paidCardHidesLockedPlaces() throws Exception {
+        mvc.perform(get("/api/v1/search").servletPath("/api/v1").param("type", "collection").param("q", "온유잠금"))
+                .andExpect(status().isUnauthorized());
+
+        long withPreview = collection(other, "온유잠금 미리보기", "PUBLIC", "2026-02-01T00:00:00Z");
+        long coverless = collection(other, "온유잠금 표지없음", "PUBLIC", "2026-02-02T00:00:00Z");
+        jdbc.update("UPDATE collections SET price = 1900 WHERE id IN (?, ?)", withPreview, coverless);
+        place(other, withPreview, 0, "온유미리보기없음", "미리보기주소1", 127.11, 37.51, null);
+        place(other, withPreview, 1, "온유미리보기사진", "미리보기주소2", 127.12, 37.52, PREVIEW_PHOTO);
+        String lockedId = place(other, withPreview, 2, "온유잠긴장소", "온유잠긴주소", 126.54321, 35.12345, LOCKED_PHOTO);
+        place(other, coverless, 0, "온유빈미리보기1", "빈주소1", 127.21, 37.61, null);
+        place(other, coverless, 1, "온유빈미리보기2", "빈주소2", 127.22, 37.62, null);
+        place(other, coverless, 2, "온유잠긴표지", "온유잠긴표지주소", 126.4, 35.4, LOCKED_ONLY_PHOTO);
+
+        String hidden = mvc.perform(get("/api/v1/search").servletPath("/api/v1")
+                        .param("type", "collection").param("q", "온유잠금")
+                        .with(authentication(member(me))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertPaidCards(hidden, PREVIEW_PHOTO);
+        assertThat(hidden).doesNotContain(lockedId, LOCKED_PHOTO, LOCKED_ONLY_PHOTO, "온유잠긴", "126.54321", "35.12345");
+
+        String owner = mvc.perform(get("/api/v1/search").servletPath("/api/v1")
+                        .param("type", "collection").param("q", "온유잠금 표지없음")
+                        .with(authentication(member(other))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(owner, "$.items[?(@.title == '온유잠금 표지없음')].coverImageUrl"))
+                .containsExactly(LOCKED_ONLY_PHOTO);
+    }
+
+    @Test
+    @DisplayName("POINT EMPTY는 SQL NULL이 아니고 좌표 함수는 NULL을 반환한다")
+    void emptyGeographyHasNoCoordinates() {
+        jdbc.update("""
+                INSERT INTO places (source_type, name, location, category, visibility)
+                VALUES ('SYSTEM', 'empty-point', ST_GeogFromText('POINT EMPTY'), 'CAFE', 'PUBLIC')
+                """);
+        assertThat(jdbc.queryForObject("""
+                SELECT location IS NOT NULL AND ST_X(location::geometry) IS NULL
+                  FROM places WHERE name = 'empty-point'
+                """, Boolean.class)).isTrue();
+    }
+
+    @Test
     @DisplayName("최대 50개")
     void limit() {
         for (int i = 0; i < 55; i++) {
@@ -163,8 +226,13 @@ class CollectionSearchIntegrationTest {
 
     private long user() {
         String username = "c" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        return jdbc.queryForObject("INSERT INTO users (username, email) VALUES (?, ?) RETURNING id",
+        long id = jdbc.queryForObject("INSERT INTO users (username, email) VALUES (?, ?) RETURNING id",
                 Long.class, username, username + "@example.com");
+        jdbc.update("""
+                INSERT INTO user_terms_agreements (user_id, terms_id, agreed_at)
+                SELECT ?, id, now() FROM terms WHERE is_required = TRUE
+                """, id);
+        return id;
     }
 
     private long collection(long ownerId, String title, String visibility, String createdAt) {
@@ -180,5 +248,43 @@ class CollectionSearchIntegrationTest {
 
     private void block(long blocker, long blocked) {
         jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", blocker, blocked);
+    }
+
+    private String place(long ownerId, long collectionId, int sortOrder, String name, String address,
+            double longitude, double latitude, String imageUrl) {
+        String publicId = jdbc.queryForObject("""
+                INSERT INTO places (source_type, name, address, location, category, visibility, image_url)
+                VALUES ('SYSTEM', ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 'CAFE', 'PUBLIC', ?)
+                RETURNING public_id::text
+                """, String.class, name, address, longitude, latitude, imageUrl);
+        long placeId = jdbc.queryForObject("SELECT id FROM places WHERE public_id = ?::uuid", Long.class, publicId);
+        long savedId = jdbc.queryForObject(
+                "INSERT INTO saved_places (user_id, place_id, source_type) VALUES (?, ?, 'SEARCH') RETURNING id",
+                Long.class, ownerId, placeId);
+        jdbc.update("""
+                INSERT INTO collection_places (collection_id, saved_place_id, place_id, sort_order)
+                VALUES (?, ?, ?, ?)
+                """, collectionId, savedId, placeId, sortOrder);
+        return publicId;
+    }
+
+    private static void assertPaidCards(String body, String previewPhoto) {
+        assertThat(JsonPath.<List<String>>read(body, "$.items[*].title"))
+                .containsExactlyInAnyOrder("온유잠금 미리보기", "온유잠금 표지없음");
+        assertThat(JsonPath.<List<Boolean>>read(body, "$.items[*].isLocked")).containsOnly(true);
+        assertThat(JsonPath.<List<Integer>>read(body, "$.items[*].price")).containsOnly(1900);
+        assertThat(JsonPath.<List<String>>read(body, "$.items[*].saleStatus")).containsOnly("PAUSED");
+        assertThat(JsonPath.<List<Boolean>>read(body, "$.items[*].isPurchased")).containsOnly(false);
+        assertThat(JsonPath.<List<Integer>>read(body, "$.items[*].placeCount")).containsOnly(3);
+        assertThat(JsonPath.<List<String>>read(body, "$.items[?(@.title == '온유잠금 미리보기')].coverImageUrl"))
+                .containsExactly(previewPhoto);
+        assertThat(JsonPath.<List<Object>>read(body, "$.items[?(@.title == '온유잠금 표지없음')].coverImageUrl"))
+                .containsExactly(new Object[] {null});
+        assertThat(body).doesNotContain("\"places\"", "\"address\"", "\"lat\"", "\"lng\"");
+    }
+
+    private static UsernamePasswordAuthenticationToken member(long userId) {
+        return UsernamePasswordAuthenticationToken.authenticated(
+                new LoginUser(userId), null, List.of(new SimpleGrantedAuthority("ROLE_USER")));
     }
 }

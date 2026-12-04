@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -183,6 +184,83 @@ class CollectionDetailIntegrationTest {
                     .andExpect(jsonPath("$.isLocked").value(false))
                     .andExpect(jsonPath("$.places", hasSize(4)))
                     .andExpect(jsonPath("$.lockedPlaceCount").value(0));
+        }
+
+
+        @ParameterizedTest
+        @ValueSource(ints = {0, 1, 2, 3, 5})
+        void paidPreviewCountsOnlyEligiblePublicPlaces(int eligible) throws Exception {
+            Ref c = insertCollection(owner, "preview bounds", "PUBLIC");
+            jdbc.update("UPDATE collections SET price = 3500 WHERE id = ?", c.id());
+            long deleted = insertPlace("DELETED_PREVIEW_FIXTURE", null, "PUBLIC", null);
+            addPlace(c.id(), owner, deleted, 0);
+            jdbc.update("UPDATE places SET deleted_at = now() WHERE id = ?", deleted);
+            addPlace(c.id(), owner, insertPlace("PRIVATE_PREVIEW_FIXTURE", null, "PRIVATE", viewer), 1);
+            for (int j = 0; j < eligible; j++) {
+                addPlace(c.id(), owner, insertPlace("public-preview-" + j, null, "PUBLIC", null), j + 2);
+            }
+
+            for (Long user : java.util.Arrays.asList(null, viewer)) {
+                String response = detail(user, c.publicId()).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.places", hasSize(Math.min(2, eligible))))
+                        .andExpect(jsonPath("$.lockedPlaceCount").value(Math.max(0, eligible - 2)))
+                        .andExpect(jsonPath("$.placeCount").value(eligible))
+                        .andExpect(jsonPath("$.saleStatus").value("PAUSED"))
+                        .andExpect(jsonPath("$.canPurchase").value(false))
+                        .andExpect(jsonPath("$.isPurchased").value(false))
+                        .andReturn().getResponse().getContentAsString();
+                assertThat(response).doesNotContain("DELETED_PREVIEW_FIXTURE", "PRIVATE_PREVIEW_FIXTURE");
+            }
+        }
+
+        @Test
+        void paidCoverAndHttpResponseNeverDiscloseThirdPlace() throws Exception {
+            Ref c = insertCollection(owner, "preview cover", "PUBLIC");
+            jdbc.update("UPDATE collections SET price = 3500 WHERE id = ?", c.id());
+            long first = insertPlace("Shown first", null, "PUBLIC", null);
+            long second = insertPlace("Shown second", null, "PUBLIC", null);
+            long locked = insertPlace("LOCKED_NAME_SENTINEL", "https://img/locked-sentinel.jpg", "PUBLIC", null);
+            long media = jdbc.queryForObject("""
+                    INSERT INTO media_files (user_id, storage_key) VALUES (?, 'locked-storage-sentinel') RETURNING id
+                    """, Long.class, owner);
+            jdbc.update("UPDATE collections SET cover_media_id = ? WHERE id = ?", media, c.id());
+            jdbc.update("""
+                    UPDATE places SET address = 'LOCKED_ADDRESS_SENTINEL', phone = 'LOCKED_PHONE_SENTINEL',
+                                      description = 'LOCKED_DESCRIPTION_SENTINEL', image_media_id = ?,
+                                      location = ST_SetSRID(ST_MakePoint(128.87654321, 38.12345678), 4326)::geography
+                     WHERE id = ?
+                    """, media, locked);
+            addPlace(c.id(), owner, first, 0);
+            addPlace(c.id(), owner, second, 1);
+            addPlace(c.id(), owner, locked, 2);
+
+            String body = detail(viewer, c.publicId()).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.coverImageUrl").value(nullValue()))
+                    .andExpect(jsonPath("$.lockedPlaceCount").value(1)).andReturn().getResponse().getContentAsString();
+            assertThat(body).doesNotContain(placePublicId(locked), "LOCKED_NAME_SENTINEL", "LOCKED_ADDRESS_SENTINEL",
+                    "LOCKED_PHONE_SENTINEL", "LOCKED_DESCRIPTION_SENTINEL", "128.87654321", "38.12345678",
+                    "locked-sentinel.jpg", "locked-storage-sentinel", "imageMediaId", "sourceCollectionId");
+            detail(owner, c.publicId()).andExpect(jsonPath("$.places", hasSize(3)))
+                    .andExpect(jsonPath("$.coverImageUrl").value("https://img/locked-sentinel.jpg"));
+
+            String publicPlace = mvc.perform(get("/api/v1/places/" + placePublicId(locked)).servletPath("/api/v1")
+                            .with(authentication(member(viewer))))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat(publicPlace).contains("LOCKED_NAME_SENTINEL").doesNotContain(c.publicId());
+
+            String username = jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, owner);
+            mvc.perform(get("/api/v1/users/" + username + "/collections").servletPath("/api/v1")
+                            .with(authentication(member(viewer))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[0].coverImageUrl").value(nullValue()));
+
+            jdbc.update("UPDATE places SET image_url = 'https://img/second.jpg' WHERE id = ?", second);
+            detail(viewer, c.publicId()).andExpect(jsonPath("$.coverImageUrl").value("https://img/second.jpg"));
+            jdbc.update("UPDATE places SET image_url = 'https://img/first.jpg' WHERE id = ?", first);
+            detail(viewer, c.publicId()).andExpect(jsonPath("$.coverImageUrl").value("https://img/first.jpg"));
+            jdbc.update("UPDATE collection_places SET sort_order = -1 WHERE collection_id = ? AND place_id = ?",
+                    c.id(), locked);
+            detail(null, c.publicId()).andExpect(jsonPath("$.places[0].id").value(placePublicId(locked)))
+                    .andExpect(jsonPath("$.coverImageUrl").value("https://img/locked-sentinel.jpg"));
         }
 
         @Test
@@ -364,7 +442,7 @@ class CollectionDetailIntegrationTest {
                 "{\"pinIcon\":\"0123456789012345678901234567890\"} | PIN_ICON_TOO_LONG",
                 "{\"visibility\":\"FRIENDS\"}                      | INVALID_VISIBILITY",
                 "{\"pinColor\":\"RED\"}                            | INVALID_PIN_COLOR",
-                "{\"price\":3000}                                  | PAID_COLLECTION_NOT_SUPPORTED",
+                "{\"price\":550}                                  | INVALID_COLLECTION_PRICE",
         })
         @DisplayName("잘못된 입력은 400과 코드, 바뀌지 않음")
         void rejects(String body, String code) throws Exception {
@@ -490,6 +568,9 @@ class CollectionDetailIntegrationTest {
         mvc.perform(get("/api/v1/collections").servletPath("/api/v1")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/collections/" + c.publicId() + "/versions").servletPath("/api/v1"))
                 .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/collections/" + c.publicId() + "/versions").servletPath("/api/v1")
+                        .with(authentication(member(owner))))
+                .andExpect(status().isNotFound());
     }
 
     // ── helpers ─────────────────────────────────────────
@@ -497,9 +578,9 @@ class CollectionDetailIntegrationTest {
     private record Ref(long id, String publicId) {
     }
 
-    private ResultActions detail(long userId, String publicId) throws Exception {
-        return mvc.perform(get("/api/v1/collections/" + publicId).servletPath("/api/v1")
-                .with(authentication(member(userId))));
+    private ResultActions detail(Long userId, String publicId) throws Exception {
+        var request = get("/api/v1/collections/" + publicId).servletPath("/api/v1");
+        return mvc.perform(userId == null ? request : request.with(authentication(member(userId))));
     }
 
     private ResultActions update(long userId, String publicId, String body) throws Exception {

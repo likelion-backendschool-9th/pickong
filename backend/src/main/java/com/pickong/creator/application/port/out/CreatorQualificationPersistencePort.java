@@ -11,6 +11,8 @@ public interface CreatorQualificationPersistencePort {
 
     Optional<Creator> findByUserId(long userId);
 
+    Optional<Creator> findByUserIdForUpdate(long userId);
+
     Optional<Creator> findById(long id);
 
     Optional<Creator> findByApprovedApplicationId(long applicationId);
