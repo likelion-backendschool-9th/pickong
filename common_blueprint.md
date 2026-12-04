@@ -808,7 +808,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 탈퇴 사유는 회원과 연결하지 않고 저장. 결제 · 정산 안내는 그 기능을 만들 때 추가
   - API: `POST /me/withdrawal` `{ reason, detail }` → 204, 모든 기기에서 로그아웃(쿠키 삭제). `reason`은 `RARELY_USED` · `MISSING_FEATURE` · `PRIVACY` · `OTHER_SERVICE` · `ETC`(ETC는 `detail` 필수, 300자까지). 400 `INVALID_WITHDRAWAL_REASON`, 401(비ACTIVE 계정 인증 거절), 409 `WITHDRAWAL_NOT_ALLOWED`(인증 후 요청 중 상태 변경 등 도메인 거절)
   - 탈퇴 취소: 유예 중 소셜 로그인하면 로그인 세션 대신 탈퇴 취소 쿠키(10분)를 받고 `/account/restore`로 이동. `GET /auth/withdrawal` → `{ username, requestedAt, anonymizeAt }` · `POST /auth/withdrawal/cancel` → `{ username }` + 세션 쿠키 · `DELETE /auth/withdrawal` → 204(그만두기). 쿠키가 없거나 만료면 401 `RESTORE_SESSION_EXPIRED`(로그인 화면으로), 30일이 지났으면 409 `WITHDRAWAL_NOT_CANCELLABLE`(로그인은 `/login?error=ACCOUNT_UNAVAILABLE`)
-- [껍데기] 프로필 페이지: 게시물 · 컬렉션 · 방문 탭 (본인 프로필에는 일정 탭 추가)
+- [껍데기] 프로필 페이지: 게시물 · 컬렉션 · 방문 탭 (본인 프로필에는 일정 · 북마크 탭 추가)
   - 방문: 그 사용자가 게시물에 연결한 장소를 기록(목록) ↔ 지도로 전환해서 봄 (`GET /api/users/:username/posts`, `GET /api/users/:username/places`, 내가 볼 수 있는 게시물만). 저장한 장소 전체를 다루는 ‘내 지도’와 별개
   - 일정: 곧 떠나는 하루 + 지난 일정(방문 기록). 본인만 조회. `/plans`는 내 프로필 일정 탭으로 이동
 - [껍데기] DM (1:1 메시지): 대화 목록(`/messages`, 대화 · 사람 검색) · 대화방(`/messages/[conversationId]`), 게시물 · 장소 공유 카드, 입력창 + 버튼으로 사진 · 장소 첨부, 프로필의 ‘메시지’ 버튼이나 검색으로 시작

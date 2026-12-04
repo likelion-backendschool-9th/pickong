@@ -88,6 +88,11 @@ class BookmarkedFeedIntegrationTest {
         assertThat(contents(body(list().param("limit", "50")))).containsExactly("내 나만 보기");
 
         jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", author);
+
+        // 반대 방향: 내가 작성자를 차단해도 빠짐
+        jdbc.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", me, author);
+        assertThat(contents(body(list().param("limit", "50")))).containsExactly("내 나만 보기");
+        jdbc.update("DELETE FROM user_blocks WHERE blocker_id = ?", me);
         jdbc.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", author);
         assertThat(contents(body(list().param("limit", "50")))).containsExactly("내 나만 보기");
 
