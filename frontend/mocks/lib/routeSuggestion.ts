@@ -125,3 +125,34 @@ export function suggestRoute(stops: RouteStop[]): RouteSuggestion {
     estimated: true,
   };
 }
+
+export interface RouteLeg {
+  fromItemId: string;
+  toItemId: string;
+  minutes: number;
+  meters: number;
+  estimated: boolean;
+  path: { lat: number; lng: number }[];
+}
+
+/**
+ * 동선 구간 (#405). 백엔드는 2km 이하 구간을 카카오맵 도보 경로로 구하지만, mock에는 카카오가 없어 모든 구간이 직선 어림
+ * (경로는 출발 · 도착 두 점, estimated: true)입니다. 키 없이 띄운 백엔드와 같은 결과입니다.
+ */
+export function routeLegs(stops: RouteStop[]): { legs: RouteLeg[]; totalMinutes: number; estimated: boolean } {
+  const legs = stops.slice(1).map((to, i) => {
+    const from = stops[i];
+    return {
+      fromItemId: from.id,
+      toItemId: to.id,
+      minutes: estimateMinutes(from, to),
+      meters: Math.round(distanceMeters(from, to) * 1.3),
+      estimated: true,
+      path: [
+        { lat: from.lat, lng: from.lng },
+        { lat: to.lat, lng: to.lng },
+      ],
+    };
+  });
+  return { legs, totalMinutes: legs.reduce((sum, leg) => sum + leg.minutes, 0), estimated: legs.length > 0 };
+}

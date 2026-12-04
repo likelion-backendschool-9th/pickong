@@ -38,7 +38,7 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
      * {@code viewer}(SQL 식)가 볼 수 있는 장소인지: 삭제되지 않았고, 전체 공개이거나 viewer가 직접 추가한 장소.
      * 남이 직접 추가한 비공개 장소는 컬렉션에 담겨 있어도 보여 주지 않습니다 (#283 표지와 같은 기준).
      */
-    private static final String PLACE_VISIBLE = "p.deleted_at IS NULL AND (p.visibility = 'PUBLIC' OR p.owner_id = :viewerId)";
+    static final String PLACE_VISIBLE = "p.deleted_at IS NULL AND (p.visibility = 'PUBLIC' OR p.owner_id = :viewerId)";
 
     private static final String PAID_NON_OWNER = "c.price IS NOT NULL AND c.owner_id IS DISTINCT FROM :viewerId";
     // Same public qualification as collection_public_place_count in the sale migration.
@@ -60,6 +60,15 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
              ORDER BY preview.sort_order, preview.id
              LIMIT 1
             """.formatted(PUBLIC_ORDERED_PLACES.formatted("c.id"), CollectionAccessPolicy.PREVIEW_PLACE_COUNT);
+
+    /**
+     * 표지는 순서상 첫 번째로 사진이 있는 장소의 사진입니다 (mock과 같은 규칙).
+     * 유료이고 보는 사람이 소유자가 아니면 공개 적격 장소 수와 그 미리보기 사진만 씁니다.
+     * <p>직접 고른 표지(cover_media_id)는 아직 정하는 API가 없어 읽지 않습니다. 표지 지정 작업에서
+     * media의 서명 주소와 함께 붙입니다 (media_files.storage_key → MediaDownloadUseCase).
+     * <p>컬렉션 검색(CollectionSearchQueryAdapter)도 같은 카드 값을 씁니다. {@code :viewerId}가 필요합니다.
+     */
+    static final String CARD_COLUMNS = cardColumns("collection_public_place_count(c.id)", PREVIEW_COVER);
 
     private static String cardColumns(String previewCount, String previewCover) {
         return """
@@ -294,7 +303,7 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
         return new MapSqlParameterSource().addValue("viewerId", viewerId, Types.BIGINT);
     }
 
-    private static CollectionSummary toSummary(ResultSet rs) throws SQLException {
+    static CollectionSummary toSummary(ResultSet rs) throws SQLException {
         return new CollectionSummary(
                 rs.getObject("public_id", UUID.class),
                 rs.getString("title"),

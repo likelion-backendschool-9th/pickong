@@ -76,6 +76,25 @@ describe("일정 mock", () => {
     expect((await call("GET", "/api/v1/plans/nope/route-suggestion")).json.code).toBe("PLAN_NOT_FOUND");
   });
 
+  it("동선 구간 (#405): 보낸 순서대로 구간, 항목이 빠졌거나 겹치면 400 PLAN_ITEM_NOT_FOUND", async () => {
+    const [a, b, c] = unsavedPlaces();
+    const plan = (await create([{ placeId: a }, { placeId: b }, { placeId: c }])).json;
+    const ids: string[] = plan.items.map((i: { id: string }) => i.id);
+
+    const res = await call("GET", `/api/v1/plans/${plan.id}/route-legs?itemIds=${[ids[2], ids[0], ids[1]].join(",")}`);
+    expect(res.status).toBe(200);
+    expect(res.json.legs.map((l: { fromItemId: string; toItemId: string }) => [l.fromItemId, l.toItemId])).toEqual([
+      [ids[2], ids[0]],
+      [ids[0], ids[1]],
+    ]);
+    expect(res.json.totalMinutes).toBe(res.json.legs[0].minutes + res.json.legs[1].minutes);
+
+    for (const bad of [[ids[0], ids[1]], [ids[0], ids[1], ids[1]], [ids[0], ids[1], "nope"]]) {
+      const r = await call("GET", `/api/v1/plans/${plan.id}/route-legs?itemIds=${bad.join(",")}`);
+      expect([r.status, r.json.code]).toEqual([400, "PLAN_ITEM_NOT_FOUND"]);
+    }
+  });
+
   it("장소 목록 저장은 화면이 보낸 visited를 쓰지 않고, 상태는 PLANNING · UPCOMING만", async () => {
     const [a] = unsavedPlaces();
     const plan = (await create([{ placeId: a }])).json;

@@ -34,6 +34,16 @@ public final class StraightLineEstimator {
         return (int) Math.round(TRANSIT_BASE_MINUTES + meters / TRANSIT_METERS_PER_MINUTE);
     }
 
+    /** 길이 돌아가는 만큼 곱한 거리(m). 걷기 · 대중교통을 가르는 기준이자 어림 구간의 거리입니다 */
+    public static int routeMeters(GeoPoint from, GeoPoint to) {
+        return (int) Math.round(distanceMeters(from, to) * DETOUR);
+    }
+
+    /** 걸어갈 만한 거리(2km 이하)인지. 넘으면 대중교통으로 보고 어림값을 씁니다 */
+    public static boolean walkable(GeoPoint from, GeoPoint to) {
+        return distanceMeters(from, to) * DETOUR <= WALK_LIMIT_METERS;
+    }
+
     /** 두 좌표 사이 직선거리(m, 하버사인) */
     static double distanceMeters(GeoPoint a, GeoPoint b) {
         double dLat = Math.toRadians(b.latitude() - a.latitude());

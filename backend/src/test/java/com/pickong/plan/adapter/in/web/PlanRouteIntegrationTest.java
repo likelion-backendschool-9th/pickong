@@ -1,6 +1,9 @@
 package com.pickong.plan.adapter.in.web;
 
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,8 +13,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.common.domain.GeoPoint;
 import com.pickong.common.security.LoginUser;
+import com.pickong.route.application.port.out.WalkingRoutePort;
+import com.pickong.route.domain.vo.TravelLeg;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +31,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +51,10 @@ class PlanRouteIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    /** 실제 카카오를 부르지 않게 바꿉니다. 기본(enabled=false)은 키가 없는 것과 같아 모두 직선거리 어림값입니다 */
+    @MockitoBean
+    WalkingRoutePort walking;
 
     private long me;
     private long other;
@@ -141,7 +153,82 @@ class PlanRouteIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    @DisplayName("구간 (#405): 보낸 순서대로 구간별 시간 · 거리 · 경로. 키가 없으면 직선거리 어림값(두 점)")
+    void legs() throws Exception {
+        String planId = createPlan(item(a, null), item(b, null), item(c, null), item(d, null));
+        List<String> ids = itemIds(planId);
+
+        legs(me, planId, ids.get(0), ids.get(2), ids.get(3), ids.get(1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.legs", hasSize(3)))
+                .andExpect(jsonPath("$.legs[0].fromItemId").value(ids.get(0)))
+                .andExpect(jsonPath("$.legs[0].toItemId").value(ids.get(2)))
+                .andExpect(jsonPath("$.legs[0].minutes").value(15))
+                .andExpect(jsonPath("$.legs[0].estimated").value(true))
+                .andExpect(jsonPath("$.legs[0].path", hasSize(2)))
+                .andExpect(jsonPath("$.legs[0].path[0].lat").value(37.5))
+                .andExpect(jsonPath("$.legs[0].path[0].lng").value(127.0))
+                .andExpect(jsonPath("$.totalMinutes").value(45))
+                .andExpect(jsonPath("$.estimated").value(true));
+    }
+
+    @Test
+    @DisplayName("구간: 항목이 빠졌거나 · 겹치거나 · 이 일정의 항목이 아니면 400 PLAN_ITEM_NOT_FOUND, 남의 일정은 404")
+    void legsRejectsWrongItems() throws Exception {
+        String planId = createPlan(item(a, null), item(b, null), item(c, null));
+        List<String> ids = itemIds(planId);
+
+        legs(me, planId, ids.get(0), ids.get(1)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PLAN_ITEM_NOT_FOUND"));
+        legs(me, planId, ids.get(0), ids.get(1), ids.get(1)).andExpect(jsonPath("$.code").value("PLAN_ITEM_NOT_FOUND"));
+        legs(me, planId, ids.get(0), ids.get(1), "999999999").andExpect(jsonPath("$.code").value("PLAN_ITEM_NOT_FOUND"));
+        legs(me, planId, ids.get(0), ids.get(1), "nope").andExpect(jsonPath("$.code").value("PLAN_ITEM_NOT_FOUND"));
+        legs(other, planId, ids.toArray(String[]::new)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PLAN_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("도보 길찾기가 되면 실제 도보 시간으로 순서를 정하고, 구간에 실제 경로를 준다")
+    void walksWhenAvailable() throws Exception {
+        // 다른 테스트의 캐시와 겹치지 않게 다른 줄(위도 37.6)에 둠. 직선으로는 W → X → Y가 가깝지만
+        // X를 지나는 길이 막혀 W → X가 아주 오래 걸린다고 답하면, W → Y → X가 더 짧아짐
+        long w = insertPlace("W", 127.000, 37.6);
+        long x = insertPlace("X", 127.005, 37.6);
+        long y = insertPlace("Y", 127.010, 37.6);
+        GeoPoint pw = new GeoPoint(37.6, 127.000);
+        GeoPoint px = new GeoPoint(37.6, 127.005);
+        GeoPoint py = new GeoPoint(37.6, 127.010);
+        GeoPoint bend = new GeoPoint(37.601, 127.005);
+        when(walking.enabled()).thenReturn(true);
+        when(walking.walk(any(), any())).thenAnswer(call -> {
+            GeoPoint from = call.getArgument(0);
+            GeoPoint to = call.getArgument(1);
+            boolean wx = (from.equals(pw) && to.equals(px)) || (from.equals(px) && to.equals(pw));
+            return Optional.of(new TravelLeg(wx ? 60 : 8, 600, false, List.of(from, bend, to)));
+        });
+        String planId = createPlan(item(w, null), item(x, null), item(y, null));
+        List<String> ids = itemIds(planId);
+
+        suggestion(me, planId)
+                .andExpect(jsonPath("$.itemIds", contains(ids.get(0), ids.get(2), ids.get(1))))
+                .andExpect(jsonPath("$.currentMinutes").value(68))
+                .andExpect(jsonPath("$.suggestedMinutes").value(16))
+                .andExpect(jsonPath("$.estimated").value(false));
+        legs(me, planId, ids.get(0), ids.get(2), ids.get(1))
+                .andExpect(jsonPath("$.totalMinutes").value(16))
+                .andExpect(jsonPath("$.estimated").value(false))
+                .andExpect(jsonPath("$.legs[0].path", hasSize(3)))
+                .andExpect(jsonPath("$.legs[0].path[1].lat").value(37.601));
+    }
+
     // ── helpers ──────────────────────────────
+
+    private ResultActions legs(long userId, String planId, String... itemIds) throws Exception {
+        return mvc.perform(get("/api/v1/plans/" + planId + "/route-legs").servletPath("/api/v1")
+                .param("itemIds", String.join(",", itemIds))
+                .with(authentication(member(userId))));
+    }
 
     private ResultActions suggestion(long userId, String planId) throws Exception {
         return mvc.perform(get("/api/v1/plans/" + planId + "/route-suggestion").servletPath("/api/v1")
@@ -186,11 +273,15 @@ class PlanRouteIntegrationTest {
     }
 
     private long insertPlace(String name, double longitude) {
+        return insertPlace(name, longitude, 37.5);
+    }
+
+    private long insertPlace(String name, double longitude, double latitude) {
         return jdbc.queryForObject("""
                 INSERT INTO places (source_type, name, location, category, visibility)
-                VALUES ('SYSTEM', ?, ST_SetSRID(ST_MakePoint(?, 37.5), 4326)::geography, 'CAFE', 'PUBLIC')
+                VALUES ('SYSTEM', ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 'CAFE', 'PUBLIC')
                 RETURNING id
-                """, Long.class, name, longitude);
+                """, Long.class, name, longitude, latitude);
     }
 
     private static UsernamePasswordAuthenticationToken member(long userId) {
