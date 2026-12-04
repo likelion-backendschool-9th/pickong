@@ -1,22 +1,9 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { http } from "@/shared/api/http";
 import { cn } from "@/shared/lib/cn";
 import { Skeleton } from "@/shared/ui/display";
+import { useSystemStatus } from "../_api/operationsApi";
 
-interface SystemStatus {
-  checkedAt: string;
-  components: { name: string; state: "UP" | "DOWN" | "NOT_CONFIGURED"; latencyMs: number | null }[];
-  uptimeSeconds: number;
-  memoryUsedMb: number;
-  memoryMaxMb: number;
-  diskFreeGb: number;
-  diskTotalGb: number;
-  importRuns24h: number;
-  importFailures24h: number;
-  alertConfigured: boolean;
-}
 
 const STATE = {
   UP: { label: "정상", dot: "bg-success", text: "text-success-ink" },
@@ -32,12 +19,7 @@ function uptime(seconds: number) {
 }
 
 export function StatusScreen() {
-  const { data, isError } = useQuery({
-    queryKey: ["admin", "system-status"],
-    queryFn: () => http.get<SystemStatus>("/admin/system-status"),
-    refetchInterval: 30_000,
-    retry: false,
-  });
+  const { data, isError } = useSystemStatus();
   const down = data?.components.filter((c) => c.state === "DOWN") ?? [];
 
   return (

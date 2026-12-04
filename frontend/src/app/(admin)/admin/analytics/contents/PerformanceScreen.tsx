@@ -1,26 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "@/shared/api/errors";
-import { http } from "@/shared/api/http";
 import { routes } from "@/shared/config/routes";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
+import { useContentPerformance } from "../../_api/operationsApi";
 import { RankList, ReportCard, ReportPage } from "../../_components/Report";
 
-interface ContentPerformance {
-  feeds: { id: string; title: string; authorUsername: string; likes: number; bookmarks: number; comments: number }[];
-  places: { name: string; region: string | null; saves: number }[];
-  regions: { name: string; count: number }[];
-  authors: { name: string; count: number }[];
-}
 
 export function PerformanceScreen() {
-  const { data, isPending, isError, error, refetch } = useQuery({
-    queryKey: ["admin", "stats", "contents"],
-    queryFn: () => http.get<ContentPerformance>("/admin/stats/contents"),
-    retry: false,
-  });
+  const { data, isPending, isError, error, refetch } = useContentPerformance();
 
   return (
     <ReportPage title="콘텐츠 성과">

@@ -1,25 +1,11 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
-import { http } from "@/shared/api/http";
 import { Button } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
+import { useAuditLogs, type AuditLog } from "../_api/operationsApi";
 
-export interface AuditLog {
-  id: number;
-  createdAt: string;
-  adminUsername: string;
-  adminRole: "SUPER_ADMIN" | "OPERATOR" | "CS";
-  actionType: string;
-  targetType: string | null;
-  targetId: number | null;
-  targetName: string | null;
-  reason: string | null;
-  detail: string | null;
-  sourceReportId: number | null;
-}
 
 const ACTIONS: Record<string, string> = {
   SANCTION_USER: "회원 제재",
@@ -60,16 +46,7 @@ export function targetLabel(log: Pick<AuditLog, "targetType" | "targetId" | "tar
 export function AuditLogScreen() {
   const [filter, setFilter] = useState({ action: "", adminUsername: "", from: "", to: "" });
   const [page, setPage] = useState(0);
-  const { data, isPending, isError, error, refetch } = useQuery({
-    queryKey: ["admin", "audit-logs", filter, page],
-    queryFn: () => {
-      const params = new URLSearchParams({ page: String(page) });
-      for (const [key, value] of Object.entries(filter)) if (value.trim()) params.set(key, value.trim());
-      return http.get<{ items: AuditLog[]; hasNext: boolean }>(`/admin/audit-logs?${params}`);
-    },
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
+  const { data, isPending, isError, error, refetch } = useAuditLogs(filter, page);
   const change = (key: keyof typeof filter, value: string) => {
     setFilter((current) => ({ ...current, [key]: value }));
     setPage(0);

@@ -1,10 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
-import { http } from "@/shared/api/http";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { formatDotDate } from "@/shared/lib/date";
@@ -13,19 +11,9 @@ import { Chip } from "@/shared/ui/controls";
 import { Badge, EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { SearchInput } from "@/shared/ui/form";
 import { useToast } from "@/shared/ui/Toast";
+import { useAdminComments, useSetCommentHidden, type AdminComment } from "../_api/operationsApi";
 import { ReasonSheet } from "../_components/ReasonSheet";
 
-interface AdminComment {
-  id: number;
-  feedId: string;
-  content: string;
-  authorUsername: string;
-  authorName: string;
-  reply: boolean;
-  hidden: boolean;
-  reportCount: number;
-  createdAt: string;
-}
 
 const FILTERS = [
   { value: "ALL", label: "전체" },
@@ -38,26 +26,9 @@ export function CommentsScreen() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["value"]>("ALL");
   const [page, setPage] = useState(0);
   const [target, setTarget] = useState<AdminComment | null>(null);
-  const client = useQueryClient();
   const toast = useToast();
-  const { data, isPending, isError, error, refetch } = useQuery({
-    queryKey: ["admin", "comments", query.trim(), filter, page],
-    queryFn: () => {
-      const params = new URLSearchParams({ q: query.trim(), filter, page: String(page) });
-      return http.get<{ items: AdminComment[]; hasNext: boolean }>(`/admin/comments?${params}`);
-    },
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
-  const change = useMutation({
-    mutationFn: ({ id, hidden, reason }: { id: number; hidden: boolean; reason: string }) =>
-      http.patch<void>(`/admin/comments/${id}`, { hidden, reason: reason || null }),
-    onSuccess: (_, { hidden }) => {
-      toast({ message: hidden ? "댓글을 숨겼어요" : "댓글을 다시 보이게 했어요" });
-      setTarget(null);
-      return client.invalidateQueries({ queryKey: ["admin", "comments"] });
-    },
-  });
+  const { data, isPending, isError, error, refetch } = useAdminComments(query.trim(), filter, page);
+  const change = useSetCommentHidden();
 
   return (
     <div className="mx-auto max-w-[1200px] px-8 py-8">
@@ -139,7 +110,10 @@ export function CommentsScreen() {
         loading={change.isPending}
         error={change.isError ? change.error : null}
         onClose={() => { setTarget(null); change.reset(); }}
-        onConfirm={(reason) => target && change.mutate({ id: target.id, hidden: !target.hidden, reason })}
+        onConfirm={(reason) => target && change.mutate(
+          { id: target.id, hidden: !target.hidden, reason },
+          { onSuccess: () => { toast({ message: target.hidden ? "댓글을 다시 보이게 했어요" : "댓글을 숨겼어요" }); setTarget(null); } },
+        )}
       />
     </div>
   );

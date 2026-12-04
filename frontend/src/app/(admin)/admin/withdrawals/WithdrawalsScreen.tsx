@@ -1,18 +1,10 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "@/shared/api/errors";
-import { http } from "@/shared/api/http";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
+import { useWithdrawalStats } from "../_api/operationsApi";
 import { RankList, ReportCard, ReportPage } from "../_components/Report";
 
-interface WithdrawalStats {
-  totalUsers: number;
-  withdrawnUsers: number;
-  reasons: { reason: string; count: number }[];
-  months: { month: string; count: number }[];
-  recentDetails: { requestedOn: string; reason: string; detail: string }[];
-}
 
 const REASONS: Record<string, string> = {
   RARELY_USED: "자주 쓰지 않아요",
@@ -23,11 +15,7 @@ const REASONS: Record<string, string> = {
 };
 
 export function WithdrawalsScreen() {
-  const { data, isPending, isError, error, refetch } = useQuery({
-    queryKey: ["admin", "stats", "withdrawals"],
-    queryFn: () => http.get<WithdrawalStats>("/admin/stats/withdrawals"),
-    retry: false,
-  });
+  const { data, isPending, isError, error, refetch } = useWithdrawalStats();
 
   return (
     <ReportPage title="탈퇴 분석">
