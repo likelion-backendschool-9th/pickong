@@ -4,8 +4,11 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { findNode, regionLabel, REGION_TREE, type RegionNode } from "./regions";
 
+/** 한 번에 고를 수 있는 지역 수 (서버 상한과 같음, #122) */
+const MAX_REGIONS = 20;
+
 interface RegionDropdownProps {
-  /** 쉼표 구분 fullPath 목록. 예: "서울특별시 강남구,서울특별시 역삼동" 또는 "" (전체) */
+  /** 쉼표 구분 fullPath 목록. 예: "서울특별시 강남구,경기도 수원시" 또는 "" (전체) */
   value: string;
   onChange: (regions: string) => void;
 }
@@ -58,7 +61,9 @@ export function RegionDropdown({ value, onChange }: RegionDropdownProps) {
 
   const toggle = (fullPath: string) =>
     setDraft((prev) =>
-      prev.includes(fullPath) ? prev.filter((r) => r !== fullPath) : [...prev, fullPath],
+      prev.includes(fullPath)
+        ? prev.filter((r) => r !== fullPath)
+        : prev.length < MAX_REGIONS ? [...prev, fullPath] : prev,
     );
 
   const drill = (name: string) => {
