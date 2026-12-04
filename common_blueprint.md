@@ -269,7 +269,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 단계 | 요청 | 응답 |
 | --- | --- | --- |
-| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
+| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`. 회원당 최근 10분 30번 · 24시간 200번(용도 합산)을 넘으면 429 `UPLOAD_LIMIT_EXCEEDED`(#354, 남아 있는 사진 기록으로 셈) |
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
 | 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`FEED` · `MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
