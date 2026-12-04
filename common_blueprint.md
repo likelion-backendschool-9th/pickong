@@ -594,7 +594,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 계획 완료 · 다시 수정 | `PUT /plans/{planId} { status: "UPCOMING" \| "PLANNING" }` | 200 `PlanDto`. `title`도 같은 요청으로 바꿀 수 있음 |
 | 삭제 | `DELETE /plans/{planId}` | 204. 내 지도의 저장 · 방문 표시는 그대로 |
 | 방문 기록 | `POST /plans/{planId}/visits { items: [{ id, placeId, visited }] }` | 200 `PlanDto`, 상태 `DONE` |
-| 동선 추천 (#395) | `GET /plans/{planId}/route-suggestion` | 200 `{ itemIds, currentMinutes, suggestedMinutes, improved, estimated }`. DB는 바꾸지 않음 |
+| 동선 추천 (#395) | `GET /plans/{planId}/route-suggestion` | 200 `{ itemIds, currentMinutes, suggestedMinutes, improved, estimated, walkingLimited }`. 일정은 바꾸지 않음 |
 | 동선 구간 (#405) | `GET /plans/{planId}/route-legs?itemIds=1,2,3` | 200 `{ legs: [{ fromItemId, toItemId, minutes, meters, estimated, path: [{ lat, lng }] }], totalMinutes, estimated }`. DB는 바꾸지 않음 |
 
 - `PlanDto` = `{ id, title, date(YYYY-MM-DD), region(없으면 ""), memo(없으면 null), status, items: [{ id, place: PlaceDto, fixedTime(HH:mm | null), visited }] }`. 항목 `id`는 DB id 문자열입니다. 일정 공개 id(`{planId}`) 아래에서만 쓰고 서버가 일정 주인을 확인하므로 `public_id`를 따로 두지 않습니다(댓글 id와 같은 판단).
@@ -607,10 +607,12 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
   - `itemIds`는 추천 순서의 항목 id(`PlanDto.items[].id`)입니다. 화면에서 보이지 않는 항목은 조회와 같이 빠집니다.
   - `improved`는 추천 순서가 지금 순서보다 나을 때 `true`입니다: 이동이 짧아지거나, **지금 순서가 고정 시간 순서를 어겼을 때 바로잡는** 경우입니다. 뒤의 경우 `suggestedMinutes`가 `currentMinutes`보다 클 수 있습니다. `false`면 지금 순서 그대로이고 두 값이 같습니다.
   - **이동 시간 (#405):** 직선거리 × 1.3이 2km 이하인 장소 쌍은 **카카오맵 도보 경로 조회**(카카오디벨로퍼스 `GET /v2/routing/walk`)의 실제 걷는 시간이고, 그보다 멀면 대중교통을 가정한 직선거리 어림값(12분 + 분당 333m)입니다. 걷는 시간은 오가는 방향이 같다고 봅니다. 키가 없거나 · 길을 못 찾거나 · 호출이 실패하거나 · 한 번 계산의 호출 상한(기본 60)을 넘은 쌍도 어림값(2km까지는 분당 75m, 최소 3분)이고, 이런 구간이 하나라도 있으면 `estimated: true`입니다. 일정 화면의 "이동 약 N분"은 지금처럼 직선 어림이라 동선 추천의 시간과 다를 수 있습니다.
+  - **회원별 하루 제한 (#416):** 카카오를 새로 불러야 하는(캐시에 없는) 쌍이 있는 동선 추천만 하루(한국 시간)에 **5번**까지 셉니다. 캐시만으로 끝나거나 카카오 호출이 모두 실패하면(장애 · 시간 초과) 세지 않습니다. 다 쓰면 막지 않고, 새로 구해야 하는 쌍은 어림값으로 채운 뒤 `walkingLimited: true`를 돌려줍니다. 동시에 요청해도 5번을 넘지 않습니다.
+  - 장소가 많아 한 번 계산의 호출 상한(60쌍, 약 12곳)을 넘는 일정은 뒤쪽 쌍이 어림값이라, 실제 시간과 어림값이 섞인 표로 순서를 정합니다(`estimated: true`).
   - 받아들이면 화면이 그 순서로 `PUT /plans/{planId} { items }`를 보냅니다. 오류는 404 `PLAN_NOT_FOUND`뿐입니다.
-- **동선 구간 (#405):** `itemIds`(항목 id를 다닐 순서대로, 쉼표로 구분)의 이어지는 구간들입니다. 동선 추천 시트가 지금 순서 · 추천 순서 · 손으로 고친 순서의 시간과 지도 경로선을 그릴 때 씁니다. 이동 시간 규칙은 동선 추천과 같고, `path`는 실제 걷는 길 좌표(어림 구간은 출발 · 도착 두 점)입니다. `totalMinutes`는 구간 시간의 합입니다.
+- **동선 구간 (#405):** `itemIds`(항목 id를 다닐 순서대로, 쉼표로 구분)의 이어지는 구간들입니다. 동선 추천 시트가 지금 순서 · 추천 순서 · 손으로 고친 순서의 시간과 지도 경로선을 그릴 때 씁니다. 이동 시간 규칙은 동선 추천과 같고, `path`는 실제 걷는 길 좌표(어림 구간은 출발 · 도착 두 점)입니다. `totalMinutes`는 구간 시간의 합입니다. **카카오를 부르지 않고** 캐시 · 어림값만 씁니다(동선 추천이 먼저 표를 캐시에 채움). 그래서 하루 제한을 세지 않고, 제한을 우회하는 데 쓸 수 없습니다.
   - 일정의 보이는 항목을 빠짐없이 한 번씩 보내야 합니다. 빠졌거나 · 겹치거나 · 이 일정의 항목이 아니면 400 `PLAN_ITEM_NOT_FOUND`, 남의 · 없는 일정은 404 `PLAN_NOT_FOUND`입니다.
-  - 길찾기 결과는 서버 메모리에 하루만 캐시합니다(카카오 운영정책: 사용자 경험 개선 목적의 캐시만, 최신으로 유지). 하루 무료 1,000건이고 넘으면 건당 10원이라, 무료 쿼터를 다 쓰면 그날(한국 시간)이 끝날 때까지 어림값만 씁니다.
+  - 길찾기 결과는 서버 메모리에 찾은 길은 하루, 길이 없다는 답은 1시간 캐시합니다(카카오 운영정책: 사용자 경험 개선 목적의 캐시만, 최신으로 유지). 하루 무료 1,000건이고 넘으면 건당 10원이라, 무료 쿼터를 다 쓰면 그날(한국 시간)이 끝날 때까지 어림값만 씁니다.
 - 만들지 않은 것: 예약(`plan_item_reservations`) · 일정 공유(`plan_shares`) · 동행자 · 복사 출처, 외부 길찾기 이동 시간 · 날씨(2차 · 보류).
 
 ### 5.20 통합 검색과 장소 검색 (#364)

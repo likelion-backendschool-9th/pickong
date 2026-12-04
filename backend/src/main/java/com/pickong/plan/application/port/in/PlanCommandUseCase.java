@@ -16,6 +16,6 @@ public interface PlanCommandUseCase {
 
     PlanResult recordVisits(RecordVisitsCommand command);
 
-    /** 탈퇴 익명화: 그 회원의 일정과 장소를 모두 지웁니다. 지울 것이 없으면 아무것도 하지 않습니다. */
+    /** 탈퇴 익명화: 그 회원의 일정과 장소, 동선 추천 호출 이력(#416)을 모두 지웁니다. 지울 것이 없으면 아무것도 하지 않습니다. */
     void deleteAllOf(long userId);
 }
