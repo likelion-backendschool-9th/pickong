@@ -123,7 +123,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
 | `feed` | 게시물 · 사진 · 장소 태그, 댓글, 좋아요, 북마크, 피드 | `feeds`, `feed_photos`, `feed_places`, `feed_likes`, `feed_bookmarks`, `comments`, `comment_likes` | |
 | `collection` | 컬렉션 · 구성 장소, 유료 가격, 버전 스냅샷, 구매 권한, 열람 기록, 환불 가능 판정, 정산 대상 판정 | `collections`, `collection_places`, `collection_versions`, `collection_version_places`, `collection_purchases` | PG 호출, 결제·환불 기록 (`payment`) |
-| `plan` | 일정 · 일정 장소 · 예약, 방문 처리, **방문 순서 최적화 · 일정 충돌 검증**, 날씨 | `plans`, `plan_items`, `plan_item_reservations` | 외부 길찾기 호출 (`route`) |
+| `plan` | 일정 · 일정 장소 · 예약, 방문 처리, **방문 순서 최적화 · 일정 충돌 검증**, 동선 추천 회원별 하루 제한, 날씨 | `plans`, `plan_items`, `plan_item_reservations`, `plan_route_walking_uses` | 외부 길찾기 호출 (`route`) |
 | `placeimport` | 링크 수집 → 본문 분석 → LLM 추출 → 장소 검증 작업, 진행 상태, 비용 기록 | `import_jobs`, `import_extraction_runs` | 장소 저장 (`savedplace` 일괄 저장 API) |
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
@@ -498,9 +498,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ### route
 지금은 API가 없고, plan이 부르는 `TravelTimeQueryUseCase.matrix(List<GeoPoint>)`(이동 시간 표) · `legs(List<GeoPoint>)`(이어지는 구간 · 경로)만 있습니다(#395 · #405). 동선 구간 API는 plan의 `GET /plans/{planId}/route-legs`입니다(`PlanRouteUseCase.legs`).
 
-- `TravelTimeQueryService`: 장소 쌍마다 ① 직선거리 × 1.3이 2km 넘으면 `StraightLineEstimator` 어림값(부르지 않음) ② `TravelLegCachePort`에 있으면 그 값 ③ 없으면 `WalkingRoutePort`로 실제 도보, 한 번 계산에 `pickong.route.walking.max-calls-per-request`(60)번까지 동시에 `concurrency`(6)개씩 가상 스레드로, 전체 `timeout`(8초) ④ 키 없음 · 실패 · 길 없음 · 상한 · 시간 초과면 어림값. 걷는 길은 오가는 방향이 같다고 보고 한 쌍에 한 번만 부릅니다. 외부 호출이 있어 트랜잭션이 없고, `PlanRouteService`도 트랜잭션 없이 일정을 읽고 부릅니다.
+- `TravelTimeQueryService`: 장소 쌍마다 ① 직선거리 × 1.3이 2km 넘으면 `StraightLineEstimator` 어림값(부르지 않음) ② `TravelLegCachePort`에 있으면 그 값 ③ 없으면 `WalkingRoutePort`로 실제 도보, 한 번 계산에 `pickong.route.walking.max-calls-per-request`(60)번까지 동시에 `concurrency`(6)개씩 가상 스레드로, 전체 `timeout`(8초) ④ 키 없음 · 실패 · 길 없음 · 상한 · 시간 초과 · 부르지 않기로 했으면 어림값. 걷는 길은 오가는 방향이 같다고 보고 한 쌍에 한 번만 부릅니다. 외부 호출이 있어 트랜잭션이 없고, `PlanRouteService`도 트랜잭션 없이 일정을 읽고 부릅니다.
+  - `walkingCallsNeeded(points)`로 새로 부를 쌍 수를 먼저 알려 주고, `matrix(points, allowWalkingCalls)`는 plan이 허락할 때만 부릅니다(#416). `legs`는 언제나 부르지 않습니다(캐시 · 어림값만).
+  - `WalkingRoutePort.walk`는 `WalkingRouteResult`(FOUND · NO_ROUTE · FAILED)를 돌려줍니다. 찾은 길은 `cache.ttl`(하루), 길이 없다는 답은 어림 구간으로 `cache.no-route-ttl`(1시간) 캐시하고, 실패는 캐시하지 않습니다.
+- **회원별 하루 제한 (#416, plan):** `PlanRouteService.suggest`가 새로 부를 쌍이 있을 때만 `PlanRouteUsagePort.tryUse`로 오늘(한국 시간) 횟수를 하나 씁니다(`pickong.plan.route.walking-daily-limit`, 기본 5). `PlanRouteUsageAdapter`가 회원별 `pg_advisory_xact_lock`(`plan-route-walking:` + 회원 id) 안에서 지난날 이력 정리 · 세기 · 남기기를 한 트랜잭션으로 해 동시 요청이 넘지 못하게 합니다(#354와 같은 방식). 다 썼으면 부르지 않고 `walkingLimited: true`. 이력(`plan_route_walking_uses`)은 탈퇴 익명화 때 일정과 함께 지웁니다.
 - `KakaoWalkingRouteAdapter`(`adapter/out/external/directions`): 카카오맵 도보 경로 조회(카카오디벨로퍼스 `GET https://dapi.kakao.com/v2/routing/walk`, `Authorization: KakaoAK {KAKAO_REST_API_KEY}`). x = 경도 · y = 위도, `totalTime`(초) → 분(반올림, 최소 1), 단계마다의 `path.points`를 이어 경로. `status`가 OK가 아니면 빈 값. 무료 쿼터를 다 쓰면(400, code -10) 그날(한국 시간) 끝까지 부르지 않습니다. 키가 없으면 부르지 않습니다(테스트 설정은 키를 비움).
-- `InMemoryTravelLegCacheAdapter`(`adapter/out/external/cache`): 좌표 소수 6자리로 맞춘 쌍 → 구간, 기본 하루(`cache-ttl`), 최대 2만 칸. 카카오 운영정책 제5조 20호(사용자 경험 개선 목적 외 캐시 · 최신 유지 안 함 금지) 때문에 DB에 쌓지 않습니다. 서버가 여러 대가 되면 공유 캐시로 바꿉니다.
+- `InMemoryTravelLegCacheAdapter`(`adapter/out/external/cache`): 좌표 소수 6자리로 맞춘 쌍 → 구간, 넣을 때 정한 기한, 최대 `cache.max-entries`(5,000)칸이고 넘으면 오래 안 쓴 것부터 지웁니다(LRU). 구간 하나가 좌표 20점 안팎(실제 응답으로 확인)이라 칸당 수 KB입니다. 카카오 운영정책 제5조 20호(사용자 경험 개선 목적 외 캐시 · 최신 유지 안 함 금지) 때문에 DB에 쌓지 않습니다. 서버가 여러 대가 되면 공유 캐시로 바꿉니다.
+- 설정은 `WalkingRouteProperties`(`pickong.route.walking.*`, 캐시는 `.cache.*`) 하나로 읽고, 모든 값을 `application.yml`에 적어 둡니다.
 
 아래 API는 **만들지 않았습니다**.
 
@@ -1298,6 +1302,7 @@ backend/src/main/resources/
 >
 > **동선 추천(#395)은 이 설계대로 들어갔습니다.** `VisitOrderOptimizer`는 체류 시간 없이 이동 시간 합만 줄이고, 1번 장소는 옮기지 않습니다(출발점이 따로 없어서, 바꾸려면 그 장소를 맨 위로 옮김).
 > **실제 도보 시간(#405):** 길찾기는 도보 하나(카카오맵 도보 경로 조회)라 `DirectionsPort` 대신 `WalkingRoutePort`, `TravelTimeCachePort` 대신 `TravelLegCachePort`(경로 좌표까지 캐시)입니다. 2km 넘는 쌍은 대중교통을 가정한 어림값을 그대로 씁니다. `TravelMode` · `GET /travel-times`는 없습니다. 자세한 규칙은 3장 route입니다.
+> 한 번 계산의 호출 상한(60쌍)을 넘는 일정(약 12곳 넘음)은 쌍 순서(i < j)로 뒤쪽이 어림값이라, 실제 시간과 어림값이 섞인 표로 순서를 정합니다. 실제 도보가 어림보다 대체로 길면 어림 쌍 쪽으로 치우칠 수 있어 `estimated: true`로 알립니다. 회원별 하루 제한(#416)을 다 써도 같은 방식으로 섞입니다.
 
 #### 5.1.1 책임 분리
 

@@ -7,17 +7,20 @@ import com.pickong.route.adapter.out.external.cache.InMemoryTravelLegCacheAdapte
 import com.pickong.route.application.dto.TravelLegResult;
 import com.pickong.route.application.dto.TravelMatrixResult;
 import com.pickong.route.application.port.out.WalkingRoutePort;
+import com.pickong.route.application.port.out.WalkingRouteResult;
 import com.pickong.route.domain.policy.StraightLineEstimator;
 import com.pickong.route.domain.vo.TravelLeg;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 이동 시간 표 · 구간 규칙 (#405): 2km 넘으면 어림값, 캐시, 호출 상한, 실패 · 시간 초과 시 어림값. 외부 API는 가짜로 바꿉니다. */
+/**
+ * 이동 시간 표 · 구간 규칙 (#405 · #416): 2km 넘으면 어림값, 캐시(길 없음은 짧게), 호출 상한, 실패 · 시간 초과 시 어림값,
+ * 부르지 않기로 한 표 · 구간은 캐시 · 어림값만. 외부 API는 가짜로 바꿉니다.
+ */
 class TravelTimeQueryServiceTest {
 
     /** 위도 37.5 한 줄: 경도 0.001° ≈ 88m(× 1.3 ≈ 115m) */
@@ -32,6 +35,7 @@ class TravelTimeQueryServiceTest {
         final AtomicInteger calls = new AtomicInteger();
         boolean enabled = true;
         boolean fail;
+        boolean noRoute;
         Duration delay = Duration.ZERO;
 
         @Override
@@ -40,27 +44,30 @@ class TravelTimeQueryServiceTest {
         }
 
         @Override
-        public Optional<TravelLeg> walk(GeoPoint from, GeoPoint to) {
+        public WalkingRouteResult walk(GeoPoint from, GeoPoint to) {
             calls.incrementAndGet();
             try {
                 Thread.sleep(delay);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return Optional.empty();
+                return WalkingRouteResult.failed();
             }
             if (fail) {
-                return Optional.empty();
+                return WalkingRouteResult.failed();
+            }
+            if (noRoute) {
+                return WalkingRouteResult.noRoute();
             }
             GeoPoint mid = new GeoPoint((from.latitude() + to.latitude()) / 2 + 0.0001, (from.longitude() + to.longitude()) / 2);
-            return Optional.of(new TravelLeg(StraightLineEstimator.minutes(from, to) * 2, 999, false, List.of(from, mid, to)));
+            return WalkingRouteResult.found(new TravelLeg(StraightLineEstimator.minutes(from, to) * 2, 999, false, List.of(from, mid, to)));
         }
     }
 
     private final FakeWalking walking = new FakeWalking();
 
     private TravelTimeQueryService service(int maxCalls, Duration timeout) {
-        return new TravelTimeQueryService(walking, new InMemoryTravelLegCacheAdapter(Clock.systemUTC(), Duration.ofHours(24), 1000),
-                new WalkingRouteProperties(maxCalls, 4, timeout));
+        WalkingRouteProperties properties = new WalkingRouteProperties(maxCalls, 4, timeout, null);
+        return new TravelTimeQueryService(walking, new InMemoryTravelLegCacheAdapter(Clock.systemUTC(), properties), properties);
     }
 
     private TravelTimeQueryService service() {
@@ -70,7 +77,7 @@ class TravelTimeQueryServiceTest {
     @Test
     @DisplayName("걸어갈 만한 쌍만 한 번씩 부르고(오가는 방향은 같은 값), 2km 넘는 쌍은 부르지 않고 어림값")
     void matrixWalksOnlyNearPairs() {
-        TravelMatrixResult matrix = service().matrix(List.of(A, B, C, FAR));
+        TravelMatrixResult matrix = service().matrix(List.of(A, B, C, FAR), true);
 
         // 가까운 쌍: A-B, A-C, B-C = 3번. FAR와의 쌍(3개)은 부르지 않음
         assertThat(walking.calls).hasValue(3);
@@ -83,14 +90,14 @@ class TravelTimeQueryServiceTest {
     @Test
     @DisplayName("모두 실제 도보면 estimated=false")
     void allWalked() {
-        assertThat(service().matrix(List.of(A, B, C)).estimated()).isFalse();
+        assertThat(service().matrix(List.of(A, B, C), true).estimated()).isFalse();
     }
 
     @Test
     @DisplayName("한 번 받은 쌍은 캐시에서 꺼내 다시 부르지 않는다 (표 → 구간, 반대 방향도)")
     void usesCache() {
         TravelTimeQueryService service = service();
-        service.matrix(List.of(A, B, C));
+        service.matrix(List.of(A, B, C), true);
         assertThat(walking.calls).hasValue(3);
 
         List<TravelLegResult> legs = service.legs(List.of(C, B, A));
@@ -105,30 +112,59 @@ class TravelTimeQueryServiceTest {
     @Test
     @DisplayName("한 번 계산에 부르는 수는 상한까지. 넘는 쌍은 어림값")
     void capsCalls() {
-        TravelMatrixResult matrix = service(2, Duration.ofSeconds(5)).matrix(List.of(A, B, C));
+        TravelMatrixResult matrix = service(2, Duration.ofSeconds(5)).matrix(List.of(A, B, C), true);
 
         assertThat(walking.calls).hasValue(2);
         assertThat(matrix.estimated()).isTrue();
     }
 
     @Test
-    @DisplayName("키가 없거나(꺼짐) 길을 못 찾으면 어림값. 못 찾은 결과는 캐시하지 않아 다음에 다시 부름")
+    @DisplayName("키가 없거나(꺼짐) 호출이 실패하면 어림값. 실패는 캐시하지 않아 다음에 다시 부름")
     void fallsBackToEstimate() {
         walking.enabled = false;
         TravelTimeQueryService service = service();
-        assertThat(service.legs(List.of(A, B)).get(0).estimated()).isTrue();
+        assertThat(service.matrix(List.of(A, B), true).estimated()).isTrue();
+        assertThat(service.walkingCallsNeeded(List.of(A, B))).as("꺼져 있으면 부를 것이 없음").isZero();
         assertThat(walking.calls).hasValue(0);
 
         walking.enabled = true;
         walking.fail = true;
-        TravelLegResult leg = service.legs(List.of(A, B)).get(0);
-        assertThat(leg.estimated()).isTrue();
-        assertThat(leg.minutes()).isEqualTo(StraightLineEstimator.minutes(A, B));
-        assertThat(leg.path()).containsExactly(A, B);
+        TravelMatrixResult failed = service.matrix(List.of(A, B), true);
+        assertThat(failed.estimated()).isTrue();
+        assertThat(failed.minutes().get(0).get(1)).isEqualTo(StraightLineEstimator.minutes(A, B));
 
         walking.fail = false;
-        assertThat(service.legs(List.of(A, B)).get(0).estimated()).isFalse();
+        assertThat(service.matrix(List.of(A, B), true).estimated()).isFalse();
         assertThat(walking.calls).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("길이 없다는 답은 짧게 캐시해, 다시 계산해도 그 쌍을 부르지 않는다 (어림값)")
+    void cachesNoRoute() {
+        walking.noRoute = true;
+        TravelTimeQueryService service = service();
+        service.matrix(List.of(A, B), true);
+
+        assertThat(service.walkingCallsNeeded(List.of(A, B))).isZero();
+        assertThat(service.matrix(List.of(A, B), true).estimated()).isTrue();
+        assertThat(walking.calls).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("부르지 않기로 하면(회원 하루 제한) 캐시에 없는 쌍은 어림값. 구간(legs)은 언제나 부르지 않음")
+    void noCallsWhenNotAllowed() {
+        TravelTimeQueryService service = service();
+
+        assertThat(service.walkingCallsNeeded(List.of(A, B, C))).isEqualTo(3);
+        assertThat(service.matrix(List.of(A, B, C), false).estimated()).isTrue();
+        assertThat(service.legs(List.of(A, B, C))).allSatisfy(leg -> assertThat(leg.estimated()).isTrue());
+        assertThat(walking.calls).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("부를 쌍 수는 상한까지만 센다")
+    void callsNeededCapped() {
+        assertThat(service(2, Duration.ofSeconds(5)).walkingCallsNeeded(List.of(A, B, C))).isEqualTo(2);
     }
 
     @Test
@@ -137,9 +173,9 @@ class TravelTimeQueryServiceTest {
         walking.delay = Duration.ofSeconds(2);
 
         long started = System.nanoTime();
-        List<TravelLegResult> legs = service(60, Duration.ofMillis(200)).legs(List.of(A, B));
+        TravelMatrixResult matrix = service(60, Duration.ofMillis(200)).matrix(List.of(A, B), true);
 
-        assertThat(legs.get(0).estimated()).isTrue();
+        assertThat(matrix.estimated()).isTrue();
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
     }
 
@@ -147,8 +183,8 @@ class TravelTimeQueryServiceTest {
     @DisplayName("같은 좌표 · 장소 1곳 이하는 부르지 않는다")
     void trivial() {
         assertThat(service().legs(List.of(A))).isEmpty();
-        assertThat(service().matrix(List.of()).minutes()).isEmpty();
-        assertThat(service().legs(List.of(A, A)).get(0).estimated()).isTrue();
+        assertThat(service().matrix(List.of(), true).minutes()).isEmpty();
+        assertThat(service().matrix(List.of(A, A), true).estimated()).isTrue();
         assertThat(walking.calls).hasValue(0);
     }
 }

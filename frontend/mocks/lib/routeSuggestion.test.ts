@@ -13,7 +13,7 @@ describe("동선 추천 mock", () => {
 
   it("1번에서 출발해 가장 짧은 순서: A → C → D → B, 56분 → 45분", () => {
     const result = suggestRoute([stop("A", 127.0), stop("B", 127.03), stop("C", 127.01), stop("D", 127.02)]);
-    expect(result).toEqual({ itemIds: ["A", "C", "D", "B"], currentMinutes: 56, suggestedMinutes: 45, improved: true, estimated: true });
+    expect(result).toEqual({ itemIds: ["A", "C", "D", "B"], currentMinutes: 56, suggestedMinutes: 45, improved: true, estimated: true, walkingLimited: false });
   });
 
   it("고정 시간이 있는 장소끼리는 시간 순서를 지킨다", () => {
@@ -24,7 +24,7 @@ describe("동선 추천 mock", () => {
 
   it("지금 순서가 고정 시간 순서를 어겼으면 더 길어져도 시간 순서를 지킨 순서 (백엔드와 같은 30분 → 34분)", () => {
     const result = suggestRoute([stop("A", 127.0), stop("C", 127.01, "12:00"), stop("D", 127.02, "11:00")]);
-    expect(result).toEqual({ itemIds: ["A", "D", "C"], currentMinutes: 30, suggestedMinutes: 34, improved: true, estimated: true });
+    expect(result).toEqual({ itemIds: ["A", "D", "C"], currentMinutes: 30, suggestedMinutes: 34, improved: true, estimated: true, walkingLimited: false });
   });
 
   it("1번 장소의 시간은 따지지 않는다", () => {

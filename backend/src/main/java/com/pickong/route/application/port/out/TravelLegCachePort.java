@@ -2,6 +2,7 @@ package com.pickong.route.application.port.out;
 
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.route.domain.vo.TravelLeg;
+import java.time.Duration;
 import java.util.Optional;
 
 /**
@@ -13,5 +14,6 @@ public interface TravelLegCachePort {
 
     Optional<TravelLeg> get(GeoPoint from, GeoPoint to);
 
-    void put(GeoPoint from, GeoPoint to, TravelLeg leg);
+    /** ttl 동안 둡니다. 찾은 길은 길게(기본 하루), 길이 없다는 답은 짧게(기본 1시간) */
+    void put(GeoPoint from, GeoPoint to, TravelLeg leg, Duration ttl);
 }

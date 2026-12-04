@@ -14,6 +14,7 @@ export interface RouteSuggestionDto {
   suggestedMinutes: number;
   improved: boolean;
   estimated: boolean;
+  walkingLimited: boolean;
 }
 
 export interface RouteLegsDto {

@@ -172,6 +172,11 @@ function Draft({
       {!edited && suggestion.improved && suggestion.suggestedMinutes > current && (
         <p className="mt-1.5 text-[11px] font-bold text-primary-deep">지금 순서는 시간이 정해진 곳의 순서가 어긋나 있어서, 시간 순서를 맞춘 동선이에요.</p>
       )}
+      {suggestion.walkingLimited && (
+        <p className="mt-1.5 text-[11px] font-bold text-warning">
+          오늘 쓸 수 있는 도보 경로 조회를 다 써서, 새로 구해야 하는 구간은 직선거리로 어림했어요. 내일 다시 받을 수 있어요.
+        </p>
+      )}
       {orderIssue && (
         <p className="mt-1.5 text-[11px] font-bold text-warning">
           {orderIssue.earlier.place.name}({orderIssue.earlier.fixedTime})이 {orderIssue.later.place.name}({orderIssue.later.fixedTime})보다 앞에 있어요.

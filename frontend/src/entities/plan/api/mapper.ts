@@ -33,6 +33,7 @@ export const toRouteSuggestion = (dto: RouteSuggestionDto): RouteSuggestion => (
   suggestedMinutes: dto.suggestedMinutes,
   improved: dto.improved,
   estimated: dto.estimated,
+  walkingLimited: dto.walkingLimited ?? false,
 });
 
 export const toRouteLegs = (dto: RouteLegsDto): RouteLegs => ({

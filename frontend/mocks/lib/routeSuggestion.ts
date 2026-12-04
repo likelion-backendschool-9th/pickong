@@ -19,6 +19,8 @@ export interface RouteSuggestion {
   suggestedMinutes: number;
   improved: boolean;
   estimated: boolean;
+  /** mock에는 카카오가 없어 하루 제한(#416)도 없습니다 */
+  walkingLimited: boolean;
 }
 
 const EXACT_LIMIT = 12;
@@ -112,7 +114,7 @@ export function suggestRoute(stops: RouteStop[]): RouteSuggestion {
   const t = stops.map((a, i) => stops.map((b, j) => (i === j ? 0 : estimateMinutes(a, b))));
   const current = stops.map((_, i) => i);
   const currentMinutes = total(current, t);
-  if (stops.length <= 2) return { itemIds: stops.map((s) => s.id), currentMinutes, suggestedMinutes: currentMinutes, improved: false, estimated: true };
+  if (stops.length <= 2) return { itemIds: stops.map((s) => s.id), currentMinutes, suggestedMinutes: currentMinutes, improved: false, estimated: true, walkingLimited: false };
   const before = mustFollow(stops);
   const best = stops.length - 1 <= EXACT_LIMIT ? exact(t, before) : nearest(t, before);
   const suggestedMinutes = total(best, t);
@@ -123,6 +125,7 @@ export function suggestRoute(stops: RouteStop[]): RouteSuggestion {
     suggestedMinutes: improved ? suggestedMinutes : currentMinutes,
     improved,
     estimated: true,
+    walkingLimited: false,
   };
 }
 
