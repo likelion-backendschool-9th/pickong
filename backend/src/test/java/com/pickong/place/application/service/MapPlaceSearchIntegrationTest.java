@@ -193,6 +193,29 @@ class MapPlaceSearchIntegrationTest {
         assertThat(names(null, "픽콩테스트역")).containsExactly("픽콩테스트역", "픽콩테스트역카페");
     }
 
+    @Test
+    @DisplayName("검색어의 % · _ · \\는 글자 그대로 찾음 (LIKE 이스케이프, #370)")
+    void likeWildcardsAreLiteral() {
+        insert("픽콩할인50%카페", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("픽콩메뉴a_b", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("픽콩경로c\\d", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("픽콩보통이름", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+
+        // 한 글자라 오타 조건은 보지 않음: 이스케이프가 빠지면 %와 _는 모든 이름에 걸림
+        assertThat(names(null, "%")).contains("픽콩할인50%카페").allMatch(name -> name.contains("%"));
+        assertThat(names(null, "_")).contains("픽콩메뉴a_b").allMatch(name -> name.contains("_"));
+        assertThat(names(null, "\\")).contains("픽콩경로c\\d").allMatch(name -> name.contains("\\"));
+    }
+
+    @Test
+    @DisplayName("자모 3자 미만 검색어(카 = ㅋㅏ, ㅋ)도 포함 일치로 찾음 (오타 조건은 보지 않음, #370)")
+    void shortQueries() {
+        insert("픽콩카", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+
+        assertThat(names(null, "카")).contains("픽콩카");
+        assertThat(names(null, "ㅋ")).contains("픽콩카");
+    }
+
     private List<String> names(Long viewerId, String query) {
         return search.search(viewerId, query, null).stream().map(MapPlaceSearchItem::name).toList();
     }
