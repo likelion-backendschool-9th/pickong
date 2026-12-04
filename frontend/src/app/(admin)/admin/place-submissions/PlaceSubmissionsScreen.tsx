@@ -9,11 +9,12 @@ import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { formatClock, formatDotDate } from "@/shared/lib/date";
-import { ButtonLink } from "@/shared/ui/Button";
+import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Chip, Tabs } from "@/shared/ui/controls";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { SearchInput } from "@/shared/ui/form";
 import { TopBar } from "@/shared/ui/layout";
+import { downloadCsv } from "../_lib/csv";
 import { SubmissionStatusBadge } from "./_components/SubmissionStatusBadge";
 import {
   countByStatus,
@@ -126,6 +127,12 @@ export function PlaceSubmissionsScreen() {
             </Chip>
           </div>
         </div>
+        <Button size="sm" variant="outline" className="ml-auto" disabled={filtered.length === 0}
+          onClick={() => downloadCsv("장소제보", ["번호", "장소명", "카테고리", "주소", "제보자", "접수 시각", "상태"],
+            filtered.map((item) => [item.id, item.name, categoryLabel(item.category), item.address, item.submitter.nickname, formatWhen(item.submittedAt),
+              item.status === "PENDING" ? "심사 대기" : item.status === "APPROVED" ? "승인 완료" : "반려"]))}>
+          CSV 내려받기
+        </Button>
       </div>
 
       {isPending ? (

@@ -8,10 +8,13 @@ import { formatWon } from "@/shared/lib/money";
 import { Button } from "@/shared/ui/Button";
 import { Tabs } from "@/shared/ui/controls";
 import { Badge, EmptyState, ErrorState, Notice, Skeleton, Thumb } from "@/shared/ui/display";
+import { SearchInput } from "@/shared/ui/form";
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useProcessRefund, useRefundRequests, type RefundRequest } from "../_api/adminApi";
+import { ConfirmSheet } from "../_components/ConfirmSheet";
 import { ReasonSheet } from "../_components/ReasonSheet";
+import { downloadCsv } from "../_lib/csv";
 
 const REASON: Record<string, string> = {
   WRONG_PURCHASE: "실수로 잘못 구매",
@@ -27,6 +30,18 @@ export function RefundsScreen() {
   const process = useProcessRefund();
   const toast = useToast();
   const [rejecting, setRejecting] = useState<RefundRequest | null>(null);
+  const [approving, setApproving] = useState<RefundRequest | null>(null);
+  const [query, setQuery] = useState("");
+  const keyword = query.trim().toLowerCase();
+  const rows = (data ?? []).filter((p) => !keyword
+    || [p.buyer?.nickname, p.buyer?.username, p.collection?.title, p.collection?.ownerNickname].join(" ").toLowerCase().includes(keyword));
+  const total = rows.reduce((sum, p) => sum + p.amount, 0);
+  const exportRows = () =>
+    downloadCsv("환불", ["번호", "컬렉션", "구매자", "판매자", "금액", "구매일", "사유", "상세", "신청일", "처리일", "상태", "거절 사유"],
+      rows.map((p) => [p.id, p.collection?.title, p.buyer?.username, p.collection?.ownerNickname, p.amount, formatDotDate(p.purchasedAt),
+        p.refund && (REASON[p.refund.reason] ?? p.refund.reason), p.refund?.detail, p.refund && formatDotDate(p.refund.requestedAt),
+        p.refund?.processedAt && formatDotDate(p.refund.processedAt),
+        p.status === "REFUNDED" ? "환불 완료" : p.status === "REFUND_REJECTED" ? "거절" : "대기", p.refund?.rejectReason]));
 
   return (
     <div>
@@ -41,6 +56,11 @@ export function RefundsScreen() {
           value={status}
           onChange={setStatus}
         />
+      </div>
+      <div className="admin-toolbar">
+        <SearchInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="구매자, 컬렉션, 판매자 검색" aria-label="환불 검색" />
+        <p className="ml-auto text-[13px] text-ink-sub tabular-nums">{rows.length}건, {formatWon(total)}</p>
+        <Button size="sm" variant="outline" disabled={rows.length === 0} onClick={exportRows}>CSV 내려받기</Button>
       </div>
       {isPending ? (
         <Skeleton className="m-5 h-48" />
@@ -62,7 +82,7 @@ export function RefundsScreen() {
               </tr>
             </thead>
             <tbody>
-              {data.map((p) => (
+              {rows.map((p) => (
                 <tr key={p.id}>
                   <td>
                     <div className="flex items-center gap-3">
@@ -95,19 +115,10 @@ export function RefundsScreen() {
                       {p.status === "REFUND_REJECTED" && <Badge tone="danger">거절</Badge>}
                       {p.status === "REFUND_REQUESTED" && (
                         <>
-                          <Button size="sm" variant="outline" onClick={() => setRejecting(p)}>
+                          <Button size="sm" variant="outline" disabled={process.isPending} onClick={() => { process.reset(); setRejecting(p); }}>
                             거절
                           </Button>
-                          <Button
-                            size="sm"
-                            loading={process.isPending && process.variables?.id === p.id}
-                            onClick={() =>
-                              process.mutate(
-                                { id: p.id, approve: true, rejectReason: "" },
-                                { onSuccess: () => toast({ message: `${formatWon(p.amount)} 환불을 승인했어요`, detail: "카드 결제가 취소되고 열람 권한이 회수돼요" }) },
-                              )
-                            }
-                          >
+                          <Button size="sm" disabled={process.isPending} onClick={() => { process.reset(); setApproving(p); }}>
                             승인 · 결제 취소
                           </Button>
                         </>
@@ -120,9 +131,19 @@ export function RefundsScreen() {
           </table>
         </div>
       )}
-      {process.isError && !rejecting && <Notice tone="danger" className="mx-5 mt-3">{errorMessage(process.error)}</Notice>}
+      {process.isError && !rejecting && !approving && <Notice tone="danger" className="mx-5 mt-3">{errorMessage(process.error)}</Notice>}
 
       </div>
+      {approving && (
+        <ConfirmSheet title="환불 승인" confirmLabel="승인하고 결제 취소" loading={process.isPending} error={process.isError ? process.error : null}
+          rows={[["컬렉션", approving.collection?.title ?? "삭제된 컬렉션"], ["구매자", approving.buyer?.nickname ?? "알 수 없음"], ["환불 금액", formatWon(approving.amount)]]}
+          note="카드 결제가 취소되고 열람 권한이 회수돼요. 되돌릴 수 없어요."
+          onClose={() => { setApproving(null); process.reset(); }}
+          onConfirm={() => process.mutate({ id: approving.id, approve: true, rejectReason: "" }, {
+            onSuccess: () => { toast({ message: `${formatWon(approving.amount)} 환불을 승인했어요` }); setApproving(null); },
+          })}
+        />
+      )}
       <ReasonSheet
         open={!!rejecting}
         title="환불 거절"
