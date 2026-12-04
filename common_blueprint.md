@@ -504,6 +504,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - `NotificationDto`: `{ id, type, actor: UserSummaryDto, postId, commentId, commentText, postHasPhoto, read, createdAt }`. `id` · `commentId`는 문자열, `postId`는 게시물 공개 id입니다. `actor.nickname`은 이름이고 없으면 아이디입니다.
 - **문구와 이동 경로는 프론트가 `type`으로 만듭니다.** 서버는 문구를 저장하지 않습니다. `commentText`는 댓글 본문의 첫 줄을 100자까지 자른 값이고, `postHasPhoto`가 true이면 게시물 대표 사진(`/feeds/{postId}/cover`)을 보여 줄 수 있습니다.
 - **숨긴 댓글(#233):** `CommentDto.hidden: true`. 작성자 본인과 관리자가 아니면 `author` · `content`가 `null`이고, 화면은 "숨김 처리된 댓글입니다" 자리만 보여 줍니다(메뉴 · 답글 달기 없음). 본인에게는 내용과 "숨김 처리됨"을 보여 주고 삭제만 할 수 있습니다. 수정 · 답글 · 좋아요는 400 `COMMENT_HIDDEN`, 댓글 수에는 포함합니다.
+- **탈퇴한 사용자(#103):** 작성자가 탈퇴 유예 또는 탈퇴 회원이면 `author`는 `{ id: null, username: "탈퇴한 사용자", nickname: "탈퇴한 사용자", profileImageUrl: null, region: null }`이고 내용은 그대로입니다. 화면은 `author.id`가 null이면 프로필 링크와 답글의 `@아이디`를 넣지 않습니다.
 - **댓글 알림은 그 댓글로 바로 갑니다.** 화면은 `/posts/{postId}?comment={commentId}`로 열고, 댓글 시트에서 `GET /feeds/{postId}/comments/{commentId}`(200 `{ comment: CommentDto, reply: CommentDto | null }`)로 받은 댓글을 맨 위에 강조합니다. 답글이면 `comment`가 원래 댓글(지웠으면 `deleted: true`), `reply`가 그 답글입니다. 댓글 목록과 같은 기준으로 볼 수 없으면 404 `COMMENT_NOT_FOUND`이고, 화면은 "알림의 댓글이 지워졌거나 볼 수 없어요"만 보여 줍니다.
 - **보이는 알림:** 한 사람이 정상(ACTIVE) 회원이고 나와 차단 사이가 아니며(누가 차단했든), 대상 댓글이 지워지거나 숨겨지지 않았고, 대상 게시물이 지워지거나 숨겨지지 않았으면서 내가 아직 볼 수 있는 것(게시물 상세와 같은 공개 범위 기준)만 목록에 나옵니다. **안 읽은 수도 같은 기준**이라 목록에 없는 알림이 점에 세어지지 않습니다. 조건이 풀리면(차단 해제 · 팔로우) 다시 보입니다.
 - 내가 나에게 한 일은 알리지 않습니다. 팔로우 · 좋아요는 같은 사람이 취소했다가 다시 해도 알림이 하나만 남고, 취소해도 알림은 지우지 않습니다. 댓글은 쓸 때마다 하나씩 생깁니다.

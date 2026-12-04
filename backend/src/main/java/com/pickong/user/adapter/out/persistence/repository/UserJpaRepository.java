@@ -97,6 +97,10 @@ public interface UserJpaRepository extends JpaRepository<UserJpaEntity, Long> {
     void decrementFeedCount(@Param("userId") Long userId);
 
     @Modifying
+    @Query("UPDATE UserJpaEntity u SET u.feedCount = CASE WHEN u.feedCount > :count THEN u.feedCount - :count ELSE 0 END WHERE u.id = :userId")
+    void decrementFeedCountBy(@Param("userId") Long userId, @Param("count") int count);
+
+    @Modifying
     @Query("UPDATE UserJpaEntity u SET u.followerCount = u.followerCount + 1 WHERE u.id = :userId")
     void incrementFollowerCount(@Param("userId") Long userId);
 

@@ -13,11 +13,14 @@ import com.pickong.social.domain.event.UserFollowedEvent;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.out.UserPersistencePort;
 import com.pickong.user.domain.model.User;
+import com.pickong.user.domain.vo.UserStatus;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 @Service
 public class RelationCommandService implements RelationCommandUseCase, RelationQueryUseCase {
@@ -44,6 +47,8 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
     @Transactional
     public void follow(Long followerId, String targetUsername) {
         User target = userPersistencePort.findByUsername(targetUsername)
+                // 탈퇴 유예, 탈퇴 회원은 없는 회원처럼 404: 익명화 때 지운 팔로우가 다시 생기지 않게 (#103)
+                .filter(user -> user.getStatus() != UserStatus.WITHDRAWN_PENDING && user.getStatus() != UserStatus.WITHDRAWN)
                 .orElseThrow(() -> new BusinessException(SocialErrorCode.USER_NOT_FOUND));
 
         if (followerId.equals(target.getId())) {
@@ -178,6 +183,23 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
         List<BlockedUser> users = hasNext ? rows.subList(0, limit) : rows;
         Long nextCursor = hasNext ? users.get(users.size() - 1).blockId() : null;
         return new BlockedUserPage(List.copyOf(users), nextCursor, hasNext);
+    }
+
+    /**
+     * 1. 팔로우로 이어진 상대 모으기 → 2. 상대마다 쌍 잠금을 먼저 모두 잡음 → 3. 양방향 팔로우를 끊고 수를 줄임
+     * 잠금을 먼저 다 잡는 것은 교착 가능성을 줄이기 위함. 다만 익명화(anonymize)가 이 회원 행을 이미 FOR UPDATE로 잠근 상태라,
+     * 같은 때 상대가 언팔로우, 차단하면 교착이 될 수 있음. 익명화 쪽이 실패해도 다음 날 예약 작업이 다시 처리함
+     */
+    @Override
+    @Transactional
+    public void removeAllFollowsOf(Long userId) {
+        Set<Long> others = new TreeSet<>(relationRepository.findFollowingIds(userId));
+        others.addAll(relationRepository.findFollowerIds(userId));
+        others.forEach(other -> relationRepository.lockPair(userId, other));
+        others.forEach(other -> {
+            unfollowQuietly(userId, other);
+            unfollowQuietly(other, userId);
+        });
     }
 
     // 팔로우가 있을 때만 끊고 수를 줄임 (없는 관계의 수를 줄이지 않게)

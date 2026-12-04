@@ -19,8 +19,13 @@ public class FeedAuthorStatusQueryAdapter implements FeedAuthorStatusQueryPort {
     private static final String INACTIVE_AMONG_SQL =
             "SELECT id FROM users WHERE id IN (:userIds) AND status <> 'ACTIVE'";
 
-    // 익명화 때 게시물을 지우는 작업(#103 PR C)이 들어오면 WITHDRAWN은 빼서 목록이 탈퇴 회원 수만큼 커지지 않게 함
-    private static final String HIDDEN_AUTHORS_SQL = "SELECT id FROM users WHERE status <> 'ACTIVE'";
+    // 익명화가 끝난 회원(WITHDRAWN)은 게시물을 지워서, 남은 글이 없으면 목록에 담지 않음 (탈퇴 회원 수만큼 커지지 않게, #103)
+    private static final String HIDDEN_AUTHORS_SQL = """
+            SELECT u.id FROM users u
+             WHERE u.status <> 'ACTIVE'
+               AND (u.status <> 'WITHDRAWN'
+                    OR EXISTS (SELECT 1 FROM feeds f WHERE f.user_id = u.id AND f.deleted_at IS NULL))
+            """;
 
     private final NamedParameterJdbcTemplate jdbc;
 

@@ -9,7 +9,10 @@ import com.pickong.social.domain.SocialErrorCode;
 import com.pickong.user.application.port.in.UserCounterUseCase;
 import com.pickong.user.application.port.out.UserPersistencePort;
 import com.pickong.user.domain.model.User;
+import com.pickong.user.domain.vo.UserStatus;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -62,6 +65,18 @@ class RelationCommandServiceTest {
         assertThatThrownBy(() -> relationCommandService.follow(1L, "nobody"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(SocialErrorCode.USER_NOT_FOUND.getMessage());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UserStatus.class, names = {"WITHDRAWN_PENDING", "WITHDRAWN"})
+    void follow_탈퇴회원_없는회원처럼_예외발생(UserStatus status) {
+        User withdrawn = User.builder().id(2L).username("targetUser").status(status).build();
+        given(userPersistencePort.findByUsername("targetUser")).willReturn(Optional.of(withdrawn));
+
+        assertThatThrownBy(() -> relationCommandService.follow(1L, "targetUser"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage(SocialErrorCode.USER_NOT_FOUND.getMessage());
+        verifyNoInteractions(relationRepository, userCounterUseCase, events);
     }
 
     @Test
