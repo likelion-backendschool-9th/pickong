@@ -255,6 +255,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - 응답의 `id`는 `users.public_id`(UUID, 순번 노출 방지). `postCount` · `followerCount` · `followingCount`는 users의 집계 컬럼(피드 · 팔로우 기능 전까지 0), `isCreator`는 크리에이터 기능 전까지 false.
 > - `isUsernameAvailable`은 `UserAccountService`(auth 전용)에서 `UserProfileService`로 옮겼습니다(Query · Command 유스케이스를 함께 구현).
 
+> **추천 탭 지역 필터 (#122)**
+> - **지역 이름은 좌표로 DB가 채웁니다.** `region_boundaries`(시군구 경계 252곳, SGIS 2025년 2분기, 약 30m 단순화)와 트리거 `trg_places_region`이 장소를 만들거나 위치를 옮길 때 `places.region`을 "서울특별시 마포구" · "경기도 수원시 장안구" 형식으로 채웁니다. 경계 틈 · 해안은 500m 안의 가장 가까운 곳, 그 밖(해외)은 NULL.
+> - **필터:** `GET /feeds?tab=recommended&region=` · `GET /feeds/places`. 쉼표로 최대 20개, 하나라도 맞는 장소가 태그된 게시물. "경기도 수원시"는 아래 구까지. 경계 데이터에 없는 지역(`서울특별시 없는구`)이거나 20개를 넘으면 400 `FEED_INVALID_REGION`. 팔로잉 탭은 `region`을 무시합니다.
+> - 검토한 다른 안: 지도 API로 좌표 → 행정구역 변환(결과를 DB에 저장하는 것이 이용 정책에 걸릴 수 있음), 주소 글자 비교(핀 · GPS 장소는 주소가 없음).
+> - **경계 근처:** 지역은 주소가 아니라 좌표로 정합니다. 단순화 오차(약 30m)와 좌표 위치 때문에 도로가 구 경계인 곳은 주소와 다를 수 있고, 따로 바로잡지 않습니다.
+> - **한계:** 2026년 행정구역 개편(인천 · 화성 · 광주 · 전남)은 반영 전입니다. 새 경계 파일이 나오면 표를 바꾸고 `region`을 다시 계산하며, 프론트 `regions.ts`도 함께 바꿉니다.
+
 > **회원 탈퇴 결정 (user · auth · feed 구현 완료, #103)**
 > - **30일 유예 후 익명화.** `POST /me/withdrawal` → `WITHDRAWN_PENDING`: 바로 모든 세션을 폐기하고, 프로필 · 게시물이 남에게 보이지 않습니다. 30일이 지나면 예약 작업(`user/adapter/in/scheduler`)이 익명화해 `WITHDRAWN`으로 바꿉니다.
 >   - 익명화: 이름 · 이메일 · 프로필 사진 · 소개 · 활동 지역을 지우고, 소셜 연결(`user_social_accounts`)을 삭제하고, 아이디를 내부 값(예: `deleted_{id}`)으로 바꿉니다. **원래 아이디는 다른 사람이 다시 쓸 수 있습니다.** `users` 행은 남깁니다(댓글 · 신고 등이 FK로 가리킴).
@@ -634,8 +641,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ### feed
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
 | --- | --- | --- | --- |
-| GET | `/feeds?tab=following\|recommended` | `FeedQueryUseCase.feed` | 로그인 필수(비로그인 401). 두 탭 모두 같음 |
-| GET | `/feeds/places?tab=` | `FeedQueryUseCase.feedPlaces` | 로그인 필수(비로그인 401). SecurityConfig에서 `/feeds/*` 허용보다 먼저 막음 |
+| GET | `/feeds?tab=following\|recommended&region=` | `FeedQueryUseCase.feed` | 로그인 필수(비로그인 401). 두 탭 모두 같음. `region`은 추천 탭만(#122) |
+| GET | `/feeds/places?tab=&region=` | `FeedQueryUseCase.feedPlaces` | 로그인 필수(비로그인 401). SecurityConfig에서 `/feeds/*` 허용보다 먼저 막음 |
 | GET | `/feeds/places/in-bounds?bbox=&category=` | `FeedUseCase.getFeedPlacesInBounds` | 지도 표시 범위의 게시물 장소 층(#300). 로그인 필수. 탭과 관계없이 **내가 볼 수 있는 모든 게시물**(내 글 전부 · 차단 사이 아닌 남의 전체 공개 · 팔로우한 사람의 팔로워 공개, 삭제 · 숨김 제외)에 올라간, 삭제되지 않고 범위 안에 있는 장소. 장소의 visibility는 보지 않음(#312 결정 6). `FeedPlaceQueryAdapter`가 `follows` · `user_blocks` · `places`를 읽는 SQL(6.1), 게시물 최신순 최대 500행을 장소별로 묶음. bbox 규칙은 회원 지도와 같음(common `BoundingBox`: 없음 · 형식 오류 400 `INVALID_INPUT`, 16km 초과 400 `BOUNDS_TOO_LARGE`) |
 | POST | `/feeds` | `FeedCommandUseCase.write` | |
 | GET · PUT · DELETE | `/feeds/{feedId}` | `FeedQueryUseCase.getDetail` / `FeedCommandUseCase.update / delete` | feedId = `feeds.public_id`. 본인 삭제는 하드 삭제(204)라 댓글 · 반응 · 사진 · 장소 연결이 CASCADE로 함께 지워짐(신고는 접수 때 스냅샷이 남음). 탈퇴 회원의 게시물은 30일 유예 뒤 소프트 삭제(`deleted_at`)하는 별도 정책(#103). 저장소 사진 파일 정리는 #171 |

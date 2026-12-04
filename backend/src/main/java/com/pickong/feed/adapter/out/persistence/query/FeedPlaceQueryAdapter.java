@@ -1,5 +1,6 @@
 package com.pickong.feed.adapter.out.persistence.query;
 
+import com.pickong.feed.domain.model.RegionFilter;
 import com.pickong.common.domain.BoundingBox;
 import com.pickong.feed.application.dto.FeedPlaceSummary;
 import com.pickong.feed.application.port.out.FeedPlaceQueryPort;
@@ -49,6 +50,9 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
               AND p.deleted_at IS NULL
               -- 게시물에 올린 장소는 게시물의 공개 범위를 따름 (#312). 장소의 visibility는 보지 않음
               AND p.location IS NOT NULL
+              -- 지역 필터 (#122): 값이 없으면 거르지 않음
+              AND (CAST(:regions AS TEXT) IS NULL OR """ + " " + FeedRegionQueryAdapter.PLACE_IN_REGIONS + """
+                  )
             ORDER BY f.created_at DESC, f.public_id DESC
             LIMIT 500
             """;
@@ -169,7 +173,17 @@ public class FeedPlaceQueryAdapter implements FeedPlaceQueryPort {
 
     @Override
     public List<FeedPlaceSummary> findRecommendedFeedPlaces(Long viewerId) {
-        return jdbc.query(RECOMMENDED_SQL, new MapSqlParameterSource("viewerId", viewerId), rowMapper());
+        return recommendedPlaces(viewerId, null);
+    }
+
+    @Override
+    public List<FeedPlaceSummary> findRecommendedFeedPlacesInRegions(Long viewerId, RegionFilter regions) {
+        return recommendedPlaces(viewerId, regions.joined());
+    }
+
+    private List<FeedPlaceSummary> recommendedPlaces(Long viewerId, String regions) {
+        MapSqlParameterSource params = new MapSqlParameterSource("viewerId", viewerId).addValue("regions", regions);
+        return jdbc.query(RECOMMENDED_SQL, params, rowMapper());
     }
 
     @Override

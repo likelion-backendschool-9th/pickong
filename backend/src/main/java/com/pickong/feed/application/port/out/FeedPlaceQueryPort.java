@@ -1,5 +1,6 @@
 package com.pickong.feed.application.port.out;
 
+import com.pickong.feed.domain.model.RegionFilter;
 import com.pickong.common.domain.BoundingBox;
 
 import com.pickong.feed.application.dto.FeedPlaceSummary;
@@ -15,6 +16,9 @@ public interface FeedPlaceQueryPort {
 
     // 추천 탭과 같은 기준: 다른 사람의 PUBLIC 게시물에 연결된 공개 · 삭제되지 않은 장소. viewerId가 null이면 PUBLIC 전체
     List<FeedPlaceSummary> findRecommendedFeedPlaces(Long viewerId);
+
+    /** 추천 지도에서 고른 지역(#122)의 장소만 */
+    List<FeedPlaceSummary> findRecommendedFeedPlacesInRegions(Long viewerId, RegionFilter regions);
 
     // 팔로잉 탭과 같은 기준: 내 게시물 전부 + 팔로우한 사람의 PUBLIC, FOLLOWERS 게시물에 연결된 공개 · 삭제되지 않은 장소
     List<FeedPlaceSummary> findFollowingFeedPlaces(Long userId);
