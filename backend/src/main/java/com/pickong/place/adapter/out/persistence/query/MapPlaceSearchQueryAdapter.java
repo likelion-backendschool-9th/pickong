@@ -38,7 +38,10 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
 
     /**
      * 순위: 완전 일치(0) > 앞부분 일치(1) > 포함(2) > 유사도(3).
-     * 초성만 친 검색어({@code ㅅㅌㅂㅅ})는 초성 컬럼으로, 입력 도중 검색어({@code 블룹})는 받침을 옮긴 값으로 같은 단계를 매깁니다.
+     * 초성만 친 검색어({@code ㅅㅌㅂㅅ})는 초성 컬럼으로, 입력 도중 검색어({@code 블룹})는 받침을 옮긴 값으로 같은 단계를 매깁니다
+     * (완전 일치 포함: {@code ㅅㅌㅂㅅ}는 {@code 스타벅스}와 완전 일치, #429 리뷰).
+     * 초성 검색은 검색어가 초성만으로 되어 있고 한글 초성(U+1100–U+1112)이 하나 이상 있을 때만 켭니다.
+     * 초성 함수는 한글 밖의 글자를 그대로 두므로, 이 확인이 없으면 영문 · 숫자만 친 검색어도 초성 검색이 됩니다.
      * 같은 단계 안에서는 원래 검색어(또는 초성)로 일치한 곳을 받침을 옮긴 값으로만 일치한 곳보다 먼저 둡니다
      * ({@code 수선} → {@code 보리수선릉점}이 {@code 수서난원}보다 먼저).
      * 거리 정렬은 좌표가 있을 때만, 같은 단계 안에서 적용합니다.
@@ -56,9 +59,10 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
             norm AS (
                 SELECT raw, jamo, choseong, typing,
                        char_length(jamo) >= 3 AS typo,
+                       jamo = choseong AND choseong ~ U&'[\\1100-\\1112]' AS by_choseong,
                        '%' || replace(replace(replace(jamo, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' AS jamo_like,
                        '%' || replace(replace(replace(typing, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' AS typing_like,
-                       CASE WHEN jamo = choseong AND choseong <> ''
+                       CASE WHEN jamo = choseong AND choseong ~ U&'[\\1100-\\1112]'
                             THEN '%' || replace(replace(replace(choseong, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%'
                        END AS choseong_like
                   FROM input
@@ -80,18 +84,20 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
                )
              ORDER BY
                CASE
-                 WHEN p.name_jamo = n.jamo THEN 0
+                 WHEN p.name_jamo = n.jamo
+                   OR p.name_jamo = n.typing
+                   OR (n.by_choseong AND p.name_choseong = n.choseong) THEN 0
                  WHEN strpos(p.name_jamo, n.jamo) = 1
                    OR (n.typing IS NOT NULL AND strpos(p.name_jamo, n.typing) = 1)
-                   OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) = 1) THEN 1
+                   OR (n.by_choseong AND strpos(p.name_choseong, n.choseong) = 1) THEN 1
                  WHEN strpos(p.name_jamo, n.jamo) > 1
                    OR (n.typing IS NOT NULL AND strpos(p.name_jamo, n.typing) > 1)
-                   OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) > 1) THEN 2
+                   OR (n.by_choseong AND strpos(p.name_choseong, n.choseong) > 1) THEN 2
                  ELSE 3
                END,
                CASE
                  WHEN strpos(p.name_jamo, n.jamo) > 0
-                   OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) > 0) THEN 0
+                   OR (n.by_choseong AND strpos(p.name_choseong, n.choseong) > 0) THEN 0
                  ELSE 1
                END,
                CASE

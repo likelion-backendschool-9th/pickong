@@ -44,7 +44,11 @@ public class CollectionSearchQueryAdapter implements CollectionSearchPort {
      *   <li>차단 사이(양방향)는 공개 범위와 관계없이 제외</li>
      * </ul>
      * 순위: 완전 일치(0) &gt; 앞부분 일치(1) &gt; 포함(2) &gt; 유사도(3).
-     * 초성만 친 검색어({@code ㅅㅅㅋㅍ})는 초성 컬럼으로, 입력 도중 검색어({@code 성숰})는 받침을 옮긴 값으로 같은 단계를 매깁니다.
+     * 초성만 친 검색어({@code ㅅㅅㅋㅍ})는 초성 컬럼으로, 입력 도중 검색어({@code 성숰})는 받침을 옮긴 값으로 같은 단계를 매깁니다
+     * (완전 일치 포함: {@code ㅅㅅㅋㅍ}는 {@code 성수 카페}와 완전 일치).
+     * 초성 검색은 검색어가 초성만으로 되어 있고 한글 초성(U+1100–U+1112)이 하나 이상 있을 때만 켭니다.
+     * 초성 함수는 한글 밖의 글자를 그대로 두므로, 이 확인이 없으면 영문 · 숫자만 친 검색어도 초성 검색이 됩니다(#429 리뷰).
+     * 초성과 영문 · 숫자를 섞은 검색어({@code ㅅㅅ2})는 초성 검색입니다.
      * 같은 단계 안에서는 원래 검색어(또는 초성)로 일치한 것을 받침을 옮긴 값으로만 일치한 것보다 먼저 두고(장소 검색과 같음),
      * 그다음 최신순입니다.
      * <p>카드 컬럼을 {@code formatted}로 넣으므로 SQL의 {@code %} 글자는 {@code %%}로 씁니다.
@@ -59,10 +63,10 @@ public class CollectionSearchQueryAdapter implements CollectionSearchPort {
             input AS (
                 SELECT viewer_id, q, choseong, typing,
                        char_length(q) >= 3 AS typo,
-                       q = choseong AND choseong <> '' AS by_choseong,
+                       q = choseong AND choseong ~ U&'[\\1100-\\1112]' AS by_choseong,
                        '%%' || replace(replace(replace(q, '\\', '\\\\'), '%%', '\\%%'), '_', '\\_') || '%%' AS q_like,
                        '%%' || replace(replace(replace(typing, '\\', '\\\\'), '%%', '\\%%'), '_', '\\_') || '%%' AS typing_like,
-                       CASE WHEN q = choseong AND choseong <> ''
+                       CASE WHEN q = choseong AND choseong ~ U&'[\\1100-\\1112]'
                             THEN '%%' || replace(replace(replace(choseong, '\\', '\\\\'), '%%', '\\%%'), '_', '\\_') || '%%'
                        END AS choseong_like
                   FROM params
@@ -93,7 +97,9 @@ public class CollectionSearchQueryAdapter implements CollectionSearchPort {
                     OR c.title_choseong LIKE i.choseong_like)
              ORDER BY
                CASE
-                 WHEN c.title_jamo = i.q THEN 0
+                 WHEN c.title_jamo = i.q
+                   OR c.title_jamo = i.typing
+                   OR (i.by_choseong AND c.title_choseong = i.choseong) THEN 0
                  WHEN strpos(c.title_jamo, i.q) = 1
                    OR (i.typing IS NOT NULL AND strpos(c.title_jamo, i.typing) = 1)
                    OR (i.by_choseong AND strpos(c.title_choseong, i.choseong) = 1) THEN 1
