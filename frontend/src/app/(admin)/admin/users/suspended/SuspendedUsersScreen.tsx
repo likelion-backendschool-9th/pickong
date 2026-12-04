@@ -12,6 +12,7 @@ import { SearchInput } from "@/shared/ui/form";
 import { useToast } from "@/shared/ui/Toast";
 import { useAdminUsers, useLiftSanction } from "../../_api/adminApi";
 import { ReasonSheet } from "../../_components/ReasonSheet";
+import { downloadCsv } from "../../_lib/csv";
 import { sanctionSummary } from "../../_lib/labels";
 import type { AdminUser, Sanction } from "../../_lib/models";
 
@@ -28,10 +29,16 @@ export function daysLeft(until: string, now = Date.now()) {
   return Math.max(0, Math.ceil((new Date(until).getTime() - now) / 86_400_000));
 }
 
+const blocksOf = (user: AdminUser) => user.sanctions.filter((s) => s.type !== "WARNING");
+const latestStart = (user: AdminUser) => Math.max(0, ...blocksOf(user).map((s) => Date.parse(s.startedAt)));
+/** 모두 끝나야 풀리므로 가장 늦은 해제 예정. 영구 정지는 맨 뒤 */
+const endsAt = (user: AdminUser) => Math.max(0, ...blocksOf(user).map((s) => (s.until ? Date.parse(s.until) : Number.MAX_SAFE_INTEGER)));
+
 /** 지금 이용이 막힌 회원. 경고만 받은 회원은 정상 상태라 빠짐 */
 export function SuspendedUsersScreen() {
   const [kind, setKind] = useState<Kind>("ALL");
   const [query, setQuery] = useState("");
+  const [order, setOrder] = useState<"recent" | "ending">("recent");
   const { data, isPending, isError, error, refetch } = useAdminUsers("", "SANCTIONED");
   const lift = useLiftSanction();
   const toast = useToast();
@@ -39,9 +46,13 @@ export function SuspendedUsersScreen() {
 
   const suspended = (data ?? []).filter((u) => u.status === "SUSPENDED" || u.status === "BANNED");
   const keyword = query.trim().toLowerCase();
-  const rows = suspended.filter(
-    (u) => (kind === "ALL" || u.status === kind) && (!keyword || `${u.nickname} ${u.username}`.toLowerCase().includes(keyword)),
-  );
+  const rows = suspended
+    .filter((u) => (kind === "ALL" || u.status === kind) && (!keyword || `${u.nickname} ${u.username}`.toLowerCase().includes(keyword)))
+    .sort((a, b) => (order === "recent" ? latestStart(b) - latestStart(a) : endsAt(a) - endsAt(b)));
+  const exportRows = () =>
+    downloadCsv("정지회원", ["아이디", "이름", "제재", "사유", "시작일", "해제 예정"],
+      rows.flatMap((u) => u.sanctions.filter((s) => s.type !== "WARNING").map((s) =>
+        [u.username, u.nickname, sanctionSummary(s), s.reason, formatDotDate(s.startedAt), s.until ? formatDotDate(s.until) : "해제 없음"])));
   const count = (value: Kind) => (data ? suspended.filter((u) => value === "ALL" || u.status === value).length : null);
 
   return (
@@ -58,6 +69,11 @@ export function SuspendedUsersScreen() {
               </Chip>
             ))}
           </div>
+          <select className="ml-auto h-9 rounded-md border border-line bg-bg px-3 text-[13px]" aria-label="정렬" value={order} onChange={(e) => setOrder(e.target.value as typeof order)}>
+            <option value="recent">최근 정지순</option>
+            <option value="ending">해제 임박순</option>
+          </select>
+          <Button size="sm" variant="outline" disabled={rows.length === 0} onClick={exportRows}>CSV 내려받기</Button>
         </div>
 
         {isPending ? (
@@ -86,7 +102,7 @@ export function SuspendedUsersScreen() {
                   return (
                     <tr key={u.id}>
                       <td>
-                        <Link href={routes.user(u.username)} target="_blank" className="flex items-center gap-3">
+                        <Link href={routes.adminUser(u.id)} className="flex items-center gap-3">
                           <Avatar src={u.profileImageUrl} name={u.nickname} size={32} />
                           <span>
                             <span className="block font-bold">{u.nickname}</span>
