@@ -14,6 +14,9 @@ public interface RelationRepository {
 
     List<Long> findFollowingIds(Long followerId);
 
+    /** followeeId를 팔로우하는 회원 id */
+    List<Long> findFollowerIds(Long followeeId);
+
     /**
      * 두 회원 사이의 관계(팔로우 · 차단)를 바꾸기 전에 잡는 잠금. 호출한 트랜잭션이 끝날 때 풀림
      * 팔로우와 차단이 동시에 오면 "차단 없음 확인 → 팔로우 저장" 사이에 차단이 끼어들어 둘 다 남을 수 있어,

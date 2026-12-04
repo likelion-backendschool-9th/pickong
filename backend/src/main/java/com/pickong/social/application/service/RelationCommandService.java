@@ -18,6 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 @Service
 public class RelationCommandService implements RelationCommandUseCase, RelationQueryUseCase {
@@ -178,6 +180,22 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
         List<BlockedUser> users = hasNext ? rows.subList(0, limit) : rows;
         Long nextCursor = hasNext ? users.get(users.size() - 1).blockId() : null;
         return new BlockedUserPage(List.copyOf(users), nextCursor, hasNext);
+    }
+
+    /**
+     * 1. 팔로우로 이어진 상대 모으기 → 2. 상대마다 쌍 잠금을 먼저 모두 잡음 → 3. 양방향 팔로우를 끊고 수를 줄임
+     * 잠금을 먼저 다 잡는 이유: 회원 행(카운터)을 고친 채로 다음 잠금을 기다리면, 같은 때 온 언팔로우, 차단과 교착이 될 수 있음
+     */
+    @Override
+    @Transactional
+    public void removeAllFollowsOf(Long userId) {
+        Set<Long> others = new TreeSet<>(relationRepository.findFollowingIds(userId));
+        others.addAll(relationRepository.findFollowerIds(userId));
+        others.forEach(other -> relationRepository.lockPair(userId, other));
+        others.forEach(other -> {
+            unfollowQuietly(userId, other);
+            unfollowQuietly(other, userId);
+        });
     }
 
     // 팔로우가 있을 때만 끊고 수를 줄임 (없는 관계의 수를 줄이지 않게)

@@ -22,4 +22,10 @@ public interface RelationCommandUseCase {
      * @throws com.pickong.common.error.BusinessException 404 USER_NOT_FOUND, 404 BLOCK_NOT_FOUND
      */
     void unblock(Long blockerId, String targetUsername);
+
+    /**
+     * 탈퇴 익명화 때 그 회원의 팔로우를 양쪽 모두 끊고 팔로워, 팔로잉 수를 줄임 (#103). 차단은 남김.
+     * 익명화 트랜잭션 안에서 부름(UserWithdrawnEvent 구독). 끊을 것이 없으면 아무것도 하지 않아 여러 번 불러도 결과가 같음
+     */
+    void removeAllFollowsOf(Long userId);
 }
