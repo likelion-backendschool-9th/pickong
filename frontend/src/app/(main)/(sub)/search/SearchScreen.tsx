@@ -13,12 +13,13 @@ import { EmptyState, Spinner } from "@/shared/ui/display";
 import { Input } from "@/shared/ui/form";
 import { TopBar } from "@/shared/ui/layout";
 import { useSearch } from "./_api/searchApi";
-import { parseSearchTab, resolveSearch, searchParamsOf, selectSearchTab, type SearchTab } from "./_lib/searchQuery";
+import { parseSearchTab, receiveSearchParams, resolveSearch, searchParamsOf, selectSearchTab, type SearchTab } from "./_lib/searchQuery";
 
 /**
  * 통합 검색: 게시물 / 사용자 / 컬렉션 → 각 상세 화면으로 연결. 장소는 지도에서 검색합니다(#365).
  * 원래 탭(`tab`)과 입력 그대로의 검색어(`q`)는 주소에 둡니다. 맨 앞에 `@`를 입력하면 사용자 탭으로 넘어가고,
  * 지우면 원래 탭으로 돌아갑니다(#371, 규칙은 `_lib/searchQuery.ts`).
+ * 화면이 열린 채 바깥에서 주소가 바뀌면(링크 · 앞으로/뒤로 가기) 입력을 주소의 `q`로 맞춥니다.
  */
 export function SearchScreen() {
   const router = useRouter();
@@ -28,13 +29,29 @@ export function SearchScreen() {
   const [input, setInput] = useState(() => params.get("q") ?? "");
   // 입력이 멈추고 250ms 뒤의 값으로 검색하고 주소를 바꿉니다. 탭 표시는 입력을 바로 따라갑니다.
   const [settled, setSettled] = useState(input);
+  // 화면이 요청했지만 아직 주소에 반영되지 않은 쿼리 문자열들. 바깥 변경과 가르는 데 씁니다.
+  const [pending, setPending] = useState<string[]>([]);
+  const current = params.toString();
+  const [seen, setSeen] = useState(current);
+  if (current !== seen) {
+    // 주소가 바뀐 렌더에서 바로 맞춥니다(props가 바뀔 때 state를 맞추는 React 패턴).
+    setSeen(current);
+    const received = receiveSearchParams(pending, current);
+    setPending(received.pending);
+    if (received.external) {
+      const q = params.get("q") ?? "";
+      setInput(q);
+      setSettled(q);
+    }
+  }
   const shown = resolveSearch(input, tab);
   const searched = resolveSearch(settled, tab);
   const { data, isFetching } = useSearch(searched.query, searched.activeTab);
 
   const replaceUrl = (nextTab: SearchTab, nextInput: string) => {
     const next = searchParamsOf(nextTab, nextInput);
-    if (next !== params.toString()) {
+    if (next !== current) {
+      setPending((p) => [...p, next]);
       router.replace(`${pathname}?${next}`, { scroll: false });
     }
   };
@@ -43,12 +60,13 @@ export function SearchScreen() {
     const t = setTimeout(() => {
       setSettled(input);
       const next = searchParamsOf(tab, input);
-      if (next !== params.toString()) {
+      if (next !== current) {
+        setPending((p) => [...p, next]);
         router.replace(`${pathname}?${next}`, { scroll: false });
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [input, tab, params, pathname, router]);
+  }, [input, tab, current, pathname, router]);
 
   const onSelectTab = (value: SearchTab) => {
     const next = selectSearchTab(input, tab, value);
