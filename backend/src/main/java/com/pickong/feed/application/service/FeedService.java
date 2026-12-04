@@ -188,6 +188,7 @@ public class FeedService implements FeedUseCase {
         if (counted > 0) {
             userCounterUseCase.decrementFeedCountBy(userId, counted);
         }
+        feedRepository.deletePhotoLinksOf(userId);
     }
 
     @Override

@@ -45,6 +45,11 @@ public interface FeedJpaRepository extends JpaRepository<FeedJpaEntity, Long> {
             """, nativeQuery = true)
     int softDeleteAllByUserId(@Param("userId") Long userId, @Param("now") OffsetDateTime now);
 
+    // 탈퇴 익명화 (#103): 사진 연결만 끊음. 연결이 끊긴 사진의 기록, 파일은 정리 작업(#171)이 지움
+    @Modifying
+    @Query(value = "DELETE FROM feed_photos WHERE feed_id IN (SELECT id FROM feeds WHERE user_id = :userId)", nativeQuery = true)
+    void deletePhotoLinksByUserId(@Param("userId") Long userId);
+
     List<FeedJpaEntity> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
     // 추천 탭: 다른 사람의 PUBLIC 게시물 최신순 (내 글 제외, 차단 사이인 회원 글 제외, 삭제·숨김 제외, cursor 없으면 첫 페이지)
