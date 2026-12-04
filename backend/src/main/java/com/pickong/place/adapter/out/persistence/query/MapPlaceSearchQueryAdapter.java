@@ -16,7 +16,10 @@ import org.springframework.stereotype.Component;
  * {@code place_name_jamo} · {@code place_name_choseong}과 같은 함수로 검색어를 바꿉니다.
  * <p>한글 입력 상태는 {@link HangulQueryPolicy}로 맞춥니다: 겹자음은 풀고({@code ㅅㅌㅄ}),
  * 마지막 받침을 다음 글자 첫 자음으로 옮긴 검색어({@code 블룹} → {@code 블루ㅂ})로도 앞부분 · 포함 일치를 봅니다.
- * <p>인덱스는 걸지 않습니다. 속도 측정(#370) 뒤에 정합니다.
+ * <p>찾는 조건은 trigram GIN 인덱스({@code ix_places_name_jamo_trgm} · {@code ix_places_name_choseong_trgm}, #370)를 쓰는
+ * 연산자로만 씁니다: 포함 일치는 {@code LIKE}, 오타는 {@code <%}. {@code strpos} · {@code word_similarity(...) >= ?} 같은
+ * 함수 비교는 인덱스를 쓰지 못하고, {@code OR} 갈래 하나라도 인덱스를 못 쓰면 표 전체를 읽습니다. 순위 계산(ORDER BY)은
+ * 찾은 행에만 하므로 함수를 그대로 씁니다.
  */
 @Component
 public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
@@ -25,7 +28,11 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
      * 오타 기준값. pg_trgm {@code word_similarity}의 기본값({@code pg_trgm.word_similarity_threshold})입니다.
      * 장소 이름에는 지점명이 붙어(스타벅스강남R) 이름 전체를 비교하는 {@code similarity}로는 오타가 거의 걸리지 않아,
      * 검색어와 이름 안에서 가장 비슷한 부분을 비교합니다. 자모 기준 {@code 스타벗스}는 {@code 스타벅스강남R}과 0.6,
-     * {@code 스타박스}와 0.5입니다. #370에서 조정합니다.
+     * {@code 스타박스}와 0.5입니다.
+     * <p>인덱스를 쓰는 {@code <%} 연산자는 DB 설정 {@code pg_trgm.word_similarity_threshold}(기본 0.6)로 후보를 고르고,
+     * 이 값으로 한 번 더 거릅니다. 그래서 이 값은 DB 설정보다 낮출 수 없습니다(낮추면 DB 설정값이 적용됨).
+     * <p>자모 3자 미만 검색어는 오타 조건을 보지 않습니다. trigram 인덱스를 쓸 수 없어 모든 행에 유사도를 계산하게 되고,
+     * 0.6을 넘으려면 검색어가 이름 안에 그대로 있어야 해서 포함 일치와 결과가 같습니다(#370).
      */
     static final double MIN_WORD_SIMILARITY = 0.6;
 
@@ -35,14 +42,26 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
      * 같은 단계 안에서는 원래 검색어(또는 초성)로 일치한 곳을 받침을 옮긴 값으로만 일치한 곳보다 먼저 둡니다
      * ({@code 수선} → {@code 보리수선릉점}이 {@code 수서난원}보다 먼저).
      * 거리 정렬은 좌표가 있을 때만, 같은 단계 안에서 적용합니다.
+     * 거리는 구면으로 계산합니다({@code use_spheroid = false}). 회전타원체 계산은 프로세스마다 처음 한 번 준비에 약 100ms가 들고,
+     * 병렬 작업자는 매번 새 프로세스라 검색마다 그 비용을 냅니다(#370). 정렬용이라 0.3% 안쪽 오차는 문제가 되지 않습니다.
      */
     private static final String SEARCH = """
-            WITH norm AS (
+            WITH input AS (
                 SELECT raw,
                        place_name_jamo(raw) AS jamo,
                        place_name_choseong(raw) AS choseong,
                        place_name_jamo(typing) AS typing
-                  FROM (SELECT CAST(? AS text) AS raw, CAST(? AS text) AS typing) input
+                  FROM (SELECT CAST(? AS text) AS raw, CAST(? AS text) AS typing) params
+            ),
+            norm AS (
+                SELECT raw, jamo, choseong, typing,
+                       char_length(jamo) >= 3 AS typo,
+                       '%' || replace(replace(replace(jamo, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' AS jamo_like,
+                       '%' || replace(replace(replace(typing, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' AS typing_like,
+                       CASE WHEN jamo = choseong AND choseong <> ''
+                            THEN '%' || replace(replace(replace(choseong, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%'
+                       END AS choseong_like
+                  FROM input
             )
             SELECT p.public_id, p.name, p.address, p.region, p.category, p.source_type, p.visibility,
                    p.description, p.image_url,
@@ -54,10 +73,10 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
                AND (p.category <> 'STATION' OR strpos(n.raw, '역') > 0)
                AND n.jamo <> ''
                AND (
-                    strpos(p.name_jamo, n.jamo) > 0
-                 OR (n.typing IS NOT NULL AND strpos(p.name_jamo, n.typing) > 0)
-                 OR word_similarity(n.jamo, p.name_jamo) >= ?
-                 OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) > 0)
+                    p.name_jamo LIKE n.jamo_like
+                 OR p.name_jamo LIKE n.typing_like
+                 OR (n.typo AND n.jamo <% p.name_jamo AND word_similarity(n.jamo, p.name_jamo) >= ?)
+                 OR p.name_choseong LIKE n.choseong_like
                )
              ORDER BY
                CASE
@@ -77,7 +96,7 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
                END,
                CASE
                  WHEN CAST(? AS boolean)
-                 THEN ST_Distance(p.location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography)
+                 THEN ST_Distance(p.location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, false)
                END,
                word_similarity(n.jamo, p.name_jamo) DESC,
                p.id

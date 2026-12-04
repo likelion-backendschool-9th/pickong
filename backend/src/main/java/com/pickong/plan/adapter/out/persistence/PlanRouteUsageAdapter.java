@@ -32,6 +32,14 @@ public class PlanRouteUsageAdapter implements PlanRouteUsagePort {
     }
 
     @Override
+    public void cancel(long userId, OffsetDateTime usedAt) {
+        jdbc.update("""
+                DELETE FROM plan_route_walking_uses
+                 WHERE id = (SELECT id FROM plan_route_walking_uses WHERE user_id = ? AND used_at = ? ORDER BY id DESC LIMIT 1)
+                """, userId, usedAt);
+    }
+
+    @Override
     public void deleteAllOf(long userId) {
         jdbc.update("DELETE FROM plan_route_walking_uses WHERE user_id = ?", userId);
     }

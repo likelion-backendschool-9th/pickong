@@ -264,6 +264,18 @@ class PlanRouteIntegrationTest {
     }
 
     @Test
+    @DisplayName("하루 제한: 카카오 호출이 모두 실패하면(장애 · 시간 초과) 그 추천은 세지 않는다")
+    void failedCallsDoNotCount() throws Exception {
+        when(walking.enabled()).thenReturn(true);
+        when(walking.walk(any(), any())).thenReturn(WalkingRouteResult.failed());
+
+        suggestion(me, lineOfThree(37.95))
+                .andExpect(jsonPath("$.walkingLimited").value(false))
+                .andExpect(jsonPath("$.estimated").value(true));
+        assertThat(usesOf(me)).isZero();
+    }
+
+    @Test
     @DisplayName("하루 제한: 어제 이력은 세지 않고, 셀 때 지운다")
     void dailyLimitResetsByKoreanDay() throws Exception {
         walkingAnswersEightMinutes();

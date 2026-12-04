@@ -81,6 +81,7 @@ class TravelTimeQueryServiceTest {
 
         // 가까운 쌍: A-B, A-C, B-C = 3번. FAR와의 쌍(3개)은 부르지 않음
         assertThat(walking.calls).hasValue(3);
+        assertThat(matrix.walkingAnswers()).isEqualTo(3);
         assertThat(matrix.minutes().get(0).get(1)).isEqualTo(StraightLineEstimator.minutes(A, B) * 2);
         assertThat(matrix.minutes().get(1).get(0)).isEqualTo(matrix.minutes().get(0).get(1));
         assertThat(matrix.minutes().get(0).get(3)).isEqualTo(StraightLineEstimator.minutes(A, FAR));
@@ -131,6 +132,7 @@ class TravelTimeQueryServiceTest {
         walking.fail = true;
         TravelMatrixResult failed = service.matrix(List.of(A, B), true);
         assertThat(failed.estimated()).isTrue();
+        assertThat(failed.walkingAnswers()).as("실패는 답한 호출로 세지 않음").isZero();
         assertThat(failed.minutes().get(0).get(1)).isEqualTo(StraightLineEstimator.minutes(A, B));
 
         walking.fail = false;
@@ -143,7 +145,7 @@ class TravelTimeQueryServiceTest {
     void cachesNoRoute() {
         walking.noRoute = true;
         TravelTimeQueryService service = service();
-        service.matrix(List.of(A, B), true);
+        assertThat(service.matrix(List.of(A, B), true).walkingAnswers()).as("길 없음도 답한 호출").isEqualTo(1);
 
         assertThat(service.walkingCallsNeeded(List.of(A, B))).isZero();
         assertThat(service.matrix(List.of(A, B), true).estimated()).isTrue();

@@ -9,10 +9,12 @@ import com.pickong.notification.domain.NotificationErrorCode;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@EnableConfigurationProperties(PushDeviceProperties.class)
 public class DeviceService implements DeviceUseCase {
 
     /** FCM 토큰은 보통 200자 안팎. 넉넉히 두되 UNIQUE 인덱스에 넣을 수 있는 길이로 막습니다 (V58 VARCHAR(1024)) */
@@ -20,10 +22,12 @@ public class DeviceService implements DeviceUseCase {
     static final int NAME_MAX = 50;
 
     private final DevicePersistencePort devices;
+    private final PushDeviceProperties properties;
     private final Clock clock;
 
-    public DeviceService(DevicePersistencePort devices, Clock clock) {
+    public DeviceService(DevicePersistencePort devices, PushDeviceProperties properties, Clock clock) {
         this.devices = devices;
+        this.properties = properties;
         this.clock = clock;
     }
 
@@ -64,6 +68,12 @@ public class DeviceService implements DeviceUseCase {
     @Transactional
     public void deleteAllOf(long userId) {
         devices.deleteAllOf(userId);
+    }
+
+    @Override
+    @Transactional
+    public int deleteStale() {
+        return devices.deleteInactiveBefore(OffsetDateTime.now(clock).minus(properties.staleAfter()));
     }
 
     private static String token(String raw) {

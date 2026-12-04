@@ -11,6 +11,9 @@ public interface PlanRouteUsagePort {
      */
     boolean tryUse(long userId, OffsetDateTime since, OffsetDateTime now, int limit);
 
+    /** tryUse가 usedAt으로 남긴 이력 하나를 되돌립니다. 카카오 호출이 모두 실패해 실제 도보를 하나도 받지 못한 경우 */
+    void cancel(long userId, OffsetDateTime usedAt);
+
     /** 회원의 이력을 모두 지웁니다 (탈퇴 익명화) */
     void deleteAllOf(long userId);
 }

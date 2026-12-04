@@ -50,6 +50,11 @@ public class JpaRelationAdapter implements RelationRepository {
     }
 
     @Override
+    public List<Long> findFollowerIds(Long followeeId) {
+        return followJpaRepository.findFollowerIdsByFolloweeId(followeeId);
+    }
+
+    @Override
     @Transactional
     public boolean saveBlock(Long blockerId, Long blockedId) {
         return userBlockJpaRepository.insertIfAbsent(blockerId, blockedId) > 0;

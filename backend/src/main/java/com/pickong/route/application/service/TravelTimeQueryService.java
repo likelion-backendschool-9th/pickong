@@ -69,7 +69,8 @@ public class TravelTimeQueryService implements TravelTimeQueryUseCase {
     @Override
     public TravelMatrixResult matrix(List<GeoPoint> points, boolean allowWalkingCalls) {
         int n = points.size();
-        List<TravelLeg> legs = resolve(allPairs(points), allowWalkingCalls);
+        Resolved resolved = resolve(allPairs(points), allowWalkingCalls);
+        List<TravelLeg> legs = resolved.legs();
 
         int[][] minutes = new int[n][n];
         boolean estimated = false;
@@ -86,7 +87,7 @@ public class TravelTimeQueryService implements TravelTimeQueryUseCase {
         for (int[] row : minutes) {
             rows.add(Arrays.stream(row).boxed().toList());
         }
-        return new TravelMatrixResult(rows, estimated);
+        return new TravelMatrixResult(rows, estimated, resolved.answers());
     }
 
     @Override
@@ -95,7 +96,7 @@ public class TravelTimeQueryService implements TravelTimeQueryUseCase {
         for (int i = 1; i < points.size(); i++) {
             pairs.add(new GeoPoint[] {points.get(i - 1), points.get(i)});
         }
-        return resolve(pairs, false).stream()
+        return resolve(pairs, false).legs().stream()
                 .map(leg -> new TravelLegResult(leg.minutes(), leg.meters(), leg.estimated(), leg.path()))
                 .toList();
     }
@@ -115,8 +116,12 @@ public class TravelTimeQueryService implements TravelTimeQueryUseCase {
         return !from.equals(to) && StraightLineEstimator.walkable(from, to);
     }
 
+    /** 구한 구간들과, 외부 길찾기가 답한(FOUND · NO_ROUTE) 호출 수 */
+    private record Resolved(List<TravelLeg> legs, int answers) {
+    }
+
     /** 쌍마다 구간을 구합니다. 부를 수 있으면 캐시에 없는 걸어갈 만한 쌍만 외부 API를 (상한까지, 병렬로) 부릅니다 */
-    private List<TravelLeg> resolve(List<GeoPoint[]> pairs, boolean allowCalls) {
+    private Resolved resolve(List<GeoPoint[]> pairs, boolean allowCalls) {
         TravelLeg[] result = new TravelLeg[pairs.size()];
         List<Integer> toCall = new ArrayList<>();
         boolean enabled = allowCalls && walking.enabled();
@@ -136,14 +141,16 @@ public class TravelTimeQueryService implements TravelTimeQueryUseCase {
                 result[k] = TravelLeg.estimate(from, to);
             }
         }
-        callAll(pairs, toCall, result);
-        return List.of(result);
+        int answers = callAll(pairs, toCall, result);
+        return new Resolved(List.of(result), answers);
     }
 
-    private void callAll(List<GeoPoint[]> pairs, List<Integer> toCall, TravelLeg[] result) {
+    /** @return 외부 길찾기가 답한(FOUND · NO_ROUTE) 호출 수 */
+    private int callAll(List<GeoPoint[]> pairs, List<Integer> toCall, TravelLeg[] result) {
         if (toCall.isEmpty()) {
-            return;
+            return 0;
         }
+        int answers = 0;
         Semaphore slots = new Semaphore(properties.concurrency());
         long deadline = System.nanoTime() + properties.timeout().toNanos();
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -178,9 +185,13 @@ public class TravelTimeQueryService implements TravelTimeQueryUseCase {
                     }
                     case FAILED -> result[k] = estimate;
                 }
+                if (walked.status() != WalkingRouteResult.Status.FAILED) {
+                    answers++;
+                }
             }
             executor.shutdownNow();
         }
+        return answers;
     }
 
     private static WalkingRouteResult await(Future<WalkingRouteResult> future, long deadline) {
