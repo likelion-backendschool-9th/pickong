@@ -58,6 +58,19 @@ class AdminInsightIntegrationTest {
                 .extracting(ContentPerformance.TopFeed::title).containsExactly("공개");
     }
 
+    @Test
+    @DisplayName("정지되거나 탈퇴를 신청한 작성자의 게시물은 성과에서 뺀다")
+    void excludesInactiveAuthors() {
+        long user = jdbc.queryForObject("INSERT INTO users (username, display_name) VALUES (?, '정지') RETURNING id", Long.class, name);
+        feed(user, "공개", "PUBLIC", false, false);
+
+        for (String status : new String[] {"SUSPENDED", "BANNED", "WITHDRAWN_PENDING"}) {
+            jdbc.update("UPDATE users SET status = ?, withdrawal_requested_at = CASE WHEN ? = 'WITHDRAWN_PENDING' THEN now() END WHERE id = ?",
+                    status, status, user);
+            assertThat(reports.contentPerformance().feeds()).as(status).noneMatch(f -> f.authorUsername().equals(name));
+        }
+    }
+
     private void feed(long user, String content, String visibility, boolean hidden, boolean deleted) {
         // 상위 10개에 확실히 들도록 반응 수를 크게 둠
         jdbc.update("""

@@ -45,7 +45,11 @@ public class ServiceStatsQueryAdapter implements ServiceStatsQueryPort {
                          WHERE u.status <> 'WITHDRAWN' AND v.visit_date >= CAST(? AS date) - 6
                         """, today),
                 count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = ? AND user_id IS NOT NULL", today),
-                count("SELECT count(*) FROM feeds WHERE deleted_at IS NULL AND visibility = 'PUBLIC'"),
+                // 지금 모두에게 보이는 게시물: 숨김과 활동 중이 아닌 작성자는 제외
+                count("""
+                        SELECT count(*) FROM feeds f JOIN users u ON u.id = f.user_id AND u.status = 'ACTIVE'
+                         WHERE f.deleted_at IS NULL AND f.hidden_at IS NULL AND f.visibility = 'PUBLIC'
+                        """),
                 count("""
                         SELECT count(*) FROM feeds f
                          WHERE f.deleted_at IS NULL AND EXISTS (SELECT 1 FROM feed_places p WHERE p.feed_id = f.id)

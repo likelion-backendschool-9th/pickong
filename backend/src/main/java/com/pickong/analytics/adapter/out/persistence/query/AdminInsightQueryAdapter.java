@@ -12,10 +12,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class AdminInsightQueryAdapter implements AdminInsightQueryPort {
 
-    /** 모두가 볼 수 있는 게시물: 삭제, 숨김, 나만 보기, 탈퇴한 작성자 제외 */
+    /** 모두가 볼 수 있는 게시물: 삭제, 숨김, 나만 보기, 활동 중이 아닌(정지, 탈퇴) 작성자 제외 */
     private static final String PUBLIC_FEEDS = """
              FROM feeds f
-             JOIN users u ON u.id = f.user_id AND u.status NOT IN ('WITHDRAWN', 'WITHDRAWN_PENDING')
+             JOIN users u ON u.id = f.user_id AND u.status = 'ACTIVE'
             WHERE f.deleted_at IS NULL AND f.hidden_at IS NULL AND f.visibility = 'PUBLIC'
             """;
 
@@ -62,7 +62,7 @@ public class AdminInsightQueryAdapter implements AdminInsightQueryPort {
                 jdbc.query("""
                         SELECT p.region, count(DISTINCT f.id)
                           FROM feeds f
-                          JOIN users u ON u.id = f.user_id AND u.status NOT IN ('WITHDRAWN', 'WITHDRAWN_PENDING')
+                          JOIN users u ON u.id = f.user_id AND u.status = 'ACTIVE'
                           JOIN feed_places fp ON fp.feed_id = f.id
                           JOIN places p ON p.id = fp.place_id AND p.deleted_at IS NULL
                          WHERE f.deleted_at IS NULL AND f.hidden_at IS NULL AND f.visibility = 'PUBLIC' AND p.region IS NOT NULL
