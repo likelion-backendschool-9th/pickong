@@ -62,6 +62,9 @@ export const postApi = {
       })
     ).map(toFeedPlace),
   get: async (id: string) => toPost(await http.get<PostDto>(`/feeds/${id}`)),
+  /** 게시물 검색 (본문 · 텍스트 항목 · 사진 한마디 · 장소 이름, 최신순 최대 50개, common 5.20). 항목은 피드 목록과 같은 모양입니다. */
+  search: async (q: string, signal?: AbortSignal) =>
+    (await http.get<{ items: PostDto[] }>("/search", { query: { q, type: "post" }, signal })).items.map(toPost),
   /** 프로필 게시물 탭 · 방문 기록 (커서 페이지, 무한 스크롤). 피드 목록과 같은 { items, nextCursor } 모양 */
   byUser: async (username: string, cursor?: string) => {
     const query: Record<string, string> = { limit: "30" };

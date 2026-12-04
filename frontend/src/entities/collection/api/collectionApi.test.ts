@@ -37,3 +37,15 @@ describe("paid collection API", () => {
     ]);
   });
 });
+
+describe("collectionApi.search (#372)", () => {
+  it("통합 검색을 type=collection으로 부르고 목록 항목을 컬렉션으로 바꿈", async () => {
+    const get = vi.spyOn(http, "get").mockResolvedValue({ type: "collection", items: [dto] });
+
+    const result = await collectionApi.search("성수 카페");
+
+    expect(get).toHaveBeenCalledWith("/search", { query: { q: "성수 카페", type: "collection" }, signal: undefined });
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ id: "sample", title: "Collection", placeCount: 5 });
+  });
+});

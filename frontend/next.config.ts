@@ -63,6 +63,9 @@ const BACKEND_PATHS = [
   "/api/v1/collections/:id",
   "/api/v1/collections/:id/items",
   "/api/v1/collections/:id/items/reorder",
+  // 통합 검색(게시물 · 사용자 · 컬렉션, common 5.20, #372). 홈 검색과 DM 대화 상대 찾기(type=user)가 씁니다.
+  // 지도 장소 검색(/places/search)은 HTTP 연결(#262) 전이라 아직 mock입니다.
+  "/api/v1/search",
   // 팔로우 · 취소 (#234), 팔로워 · 팔로잉 목록 (#358)
   "/api/v1/users/:username/follow",
   "/api/v1/users/:username/followers",
