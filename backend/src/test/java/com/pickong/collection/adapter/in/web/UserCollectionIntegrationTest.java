@@ -1,5 +1,6 @@
 package com.pickong.collection.adapter.in.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
@@ -183,6 +184,39 @@ class UserCollectionIntegrationTest {
     }
 
     @Test
+    @DisplayName("유료 프로필 카드는 잠긴 장소 이름·주소·좌표·사진을 표지로 쓰지 않는다")
+    void paidCardHidesLockedPlaces() throws Exception {
+        long withPreview = insertCollection(other, "유료 미리보기", "PUBLIC", "2026-11-02T00:00:00Z");
+        long coverless = insertCollection(other, "유료 표지없음", "PUBLIC", "2026-11-01T00:00:00Z");
+        jdbc.update("UPDATE collections SET price = 1900 WHERE id IN (?, ?)", withPreview, coverless);
+        addPlace(withPreview, other, insertPlace("미리보기 없음", null, "PUBLIC", null), 0);
+        addPlace(withPreview, other, insertPlace("미리보기 사진", "https://img.example/profile-preview.jpg", "PUBLIC", null), 1);
+        long locked = lockedPlace("프로필잠긴장소", "https://img.example/profile-locked.jpg");
+        addPlace(withPreview, other, locked, 2);
+        addPlace(coverless, other, insertPlace("빈 미리보기 1", null, "PUBLIC", null), 0);
+        addPlace(coverless, other, insertPlace("빈 미리보기 2", null, "PUBLIC", null), 1);
+        long lockedOnly = lockedPlace("프로필잠긴표지", "https://img.example/profile-locked-only.jpg");
+        addPlace(coverless, other, lockedOnly, 2);
+        String lockedId = jdbc.queryForObject("SELECT public_id::text FROM places WHERE id = ?", String.class, locked);
+
+        String hidden = list(me, otherName).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(hidden).contains("유료 미리보기", "유료 표지없음");
+        list(me, otherName)
+                .andExpect(jsonPath("$[?(@.title == '유료 미리보기')].isLocked").value(true))
+                .andExpect(jsonPath("$[?(@.title == '유료 미리보기')].price").value(1900))
+                .andExpect(jsonPath("$[?(@.title == '유료 미리보기')].saleStatus").value("PAUSED"))
+                .andExpect(jsonPath("$[?(@.title == '유료 미리보기')].isPurchased").value(false))
+                .andExpect(jsonPath("$[?(@.title == '유료 미리보기')].placeCount").value(3))
+                .andExpect(jsonPath("$[?(@.title == '유료 미리보기')].coverImageUrl").value("https://img.example/profile-preview.jpg"))
+                .andExpect(jsonPath("$[?(@.title == '유료 표지없음')].coverImageUrl", contains(nullValue())));
+        assertThat(hidden).doesNotContain(lockedId, "profile-locked", "프로필잠긴", "126.54321", "35.12345", "\"places\"");
+
+        list(other, otherName)
+                .andExpect(jsonPath("$[?(@.title == '유료 표지없음')].isLocked").value(false))
+                .andExpect(jsonPath("$[?(@.title == '유료 표지없음')].coverImageUrl").value("https://img.example/profile-locked-only.jpg"));
+    }
+
+    @Test
     @DisplayName("컬렉션이 없으면 빈 목록, 아이디는 대소문자를 무시")
     void emptyAndCaseInsensitive() throws Exception {
         list(me, myName.toUpperCase())
@@ -242,6 +276,16 @@ class UserCollectionIntegrationTest {
                 INSERT INTO collections (owner_id, title, visibility, created_at, updated_at)
                 VALUES (?, ?, ?, ?::timestamptz, ?::timestamptz) RETURNING id
                 """, Long.class, ownerId, title, visibility, createdAt, createdAt);
+    }
+
+    private long lockedPlace(String name, String imageUrl) {
+        long id = insertPlace(name, imageUrl, "PUBLIC", null);
+        jdbc.update("""
+                UPDATE places SET address = '프로필잠긴주소',
+                    location = ST_SetSRID(ST_MakePoint(126.54321, 35.12345), 4326)::geography
+                 WHERE id = ?
+                """, id);
+        return id;
     }
 
     private long insertPlace(String name, String imageUrl, String visibility, Long ownerId) {

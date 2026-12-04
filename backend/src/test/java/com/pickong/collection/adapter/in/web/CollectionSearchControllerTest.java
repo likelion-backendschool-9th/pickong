@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.pickong.collection.application.dto.CollectionSearchItem;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.port.in.CollectionSearchUseCase;
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.GlobalExceptionHandler;
 import com.pickong.common.security.LoginUser;
@@ -105,7 +106,8 @@ class CollectionSearchControllerTest {
     }
 
     private static CollectionSummary card(UUID id, String title, Integer price) {
-        return new CollectionSummary(id, title, null, null, Visibility.PUBLIC, "GREEN", 2, price, true, null);
+        return new CollectionSummary(id, title, null, null, Visibility.PUBLIC, "GREEN", 2, price, true, null,
+                price == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED);
     }
 
     private static void login() {

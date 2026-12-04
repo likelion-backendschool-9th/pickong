@@ -24,6 +24,7 @@ export interface CollectionFormValue {
 
 export const PRICE_MIN = 500;
 export const PRICE_MAX = 50000;
+export const PRICE_RANGE_HINT = "500원~50,000원 사이에서 100원 단위로 설정할 수 있어요. 공개 장소가 3곳 이상이면 판매를 시작할 수 있어요.";
 const DEFAULT_PRICE = 1900;
 
 export function changedPrice(previous: number | null, current: number | null) {
@@ -92,7 +93,7 @@ export function CollectionForm({ value, onChange, qualification, busy }: {
             </p>
           )}
           {paid && (
-            <Field label="가격" htmlFor="c-price" className="mt-3" error={error ?? undefined} hint="공개 장소가 3곳 이상이면 판매를 시작할 수 있어요.">
+            <Field label="가격" htmlFor="c-price" className="mt-3" error={error ?? undefined} hint={PRICE_RANGE_HINT}>
               <div className="relative">
                 <Input
                   id="c-price"
