@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ME_ID } from "../db.ts";
+import { db, ME_ID } from "../db.ts";
 import { accrual, closeMonth, markPaid, processSettlement, startTransfer, withholdingOf } from "./settlementLedger.ts";
 
 describe("월 정산 mock", () => {
@@ -14,6 +14,20 @@ describe("월 정산 mock", () => {
     expect(created.map((r) => [r.userId, r.amount])).toEqual([[ME_ID, before.amount]]);
     expect(accrual(ME_ID).share).toBe(0);
     expect(closeMonth([ME_ID])).toEqual([]);
+  });
+
+  it("환불 대기 중인 판매는 마감에 넣지 않고, 거절되면 다시 대상이 된다", () => {
+    const own = db.collections.find((c) => c.ownerId === "u-walker") ?? db.collections.find((c) => c.ownerId === "u-jimin")!;
+    const before = accrual(own.ownerId).salesCount;
+    const row = { id: "pur-test", userId: "u-minsu", collectionId: own.id, amount: 5000, method: "CARD" as const, purchasedAt: new Date(Date.now() - 30 * 86_400_000).toISOString(), status: "REFUND_REQUESTED" as const, refund: null };
+    db.purchases.push(row);
+    try {
+      expect(accrual(own.ownerId).salesCount).toBe(before);
+      Object.assign(row, { status: "REFUND_REJECTED" });
+      expect(accrual(own.ownerId).salesCount).toBe(before + 1);
+    } finally {
+      db.purchases.splice(db.purchases.findIndex((p) => p.id === row.id), 1);
+    }
   });
 
   it("보류는 사유가 있어야 하고 처리할 때마다 기록이 남는다", () => {

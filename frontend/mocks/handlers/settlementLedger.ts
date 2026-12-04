@@ -12,7 +12,7 @@ export const MIN_PAYOUT = 100_000;
 /** 임시 기준: 환불 가능 기간이 지난 판매만 정산. 실제 판정은 백엔드 RefundWindowPolicy */
 export const HOLD_DAYS = 7;
 
-export interface LedgerSale { id: string; userId: string; collectionTitle: string; buyerUsername: string; soldAt: string; amount: number; fee: number; refunded: boolean }
+export interface LedgerSale { id: string; userId: string; collectionTitle: string; buyerUsername: string; soldAt: string; amount: number; fee: number; refunded: boolean; refundPending?: boolean }
 
 export interface SettlementEvent { at: string; actor: string; action: "CLOSE" | "HOLD" | "RELEASE" | "FILE_CREATED" | "FILE_DOWNLOADED" | "CANCEL_TRANSFER" | "PAID"; note: string | null }
 
@@ -46,7 +46,7 @@ export function salesOf(userId: string, feeRate = CREATOR_FEE_RATE): LedgerSale[
   const mine = new Map(db.collections.filter((c) => c.ownerId === userId).map((c) => [c.id, c.title]));
   const bought = db.purchases.filter((p) => mine.has(p.collectionId)).map((p) => ({
     id: p.id, userId, collectionTitle: mine.get(p.collectionId)!, buyerUsername: findUser(p.userId)?.username ?? "알 수 없음",
-    soldAt: p.purchasedAt, amount: p.amount, fee: Math.round(p.amount * feeRate), refunded: p.status === "REFUNDED",
+    soldAt: p.purchasedAt, amount: p.amount, fee: Math.round(p.amount * feeRate), refunded: p.status === "REFUNDED", refundPending: p.status === "REFUND_REQUESTED",
   }));
   return [...seeded.filter((s) => s.userId === userId), ...bought].sort((a, b) => b.soldAt.localeCompare(a.soldAt));
 }
@@ -84,7 +84,8 @@ const linkedIds = () => new Set(settlementRows.flatMap((r) => r.saleIds));
 
 function openSales(userId: string, now: number) {
   const linked = linkedIds();
-  const open = salesOf(userId).filter((s) => !s.refunded && !linked.has(s.id));
+  // 환불 대기 중인 판매를 정산하면 승인 뒤 같은 돈이 두 번 나감. 거절되면 다시 대상이 됨
+  const open = salesOf(userId).filter((s) => !s.refunded && !s.refundPending && !linked.has(s.id));
   const ready = (s: LedgerSale) => Date.parse(s.soldAt) <= now - HOLD_DAYS * DAY;
   return { ready: open.filter(ready), waiting: open.filter((s) => !ready(s)) };
 }
