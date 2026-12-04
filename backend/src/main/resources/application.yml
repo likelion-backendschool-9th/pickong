@@ -81,6 +81,13 @@ pickong:
       # Firebase 서비스 계정 키 JSON (원문 또는 base64). 비우면 푸시를 보내지 않고 로그만 남깁니다(로컬 · 테스트).
       # 비밀값이라 backend/.env 또는 배포 환경변수로만 넣고 커밋하지 않습니다.
       credentials: ${FIREBASE_CREDENTIALS:}
+    # 오래 쓰지 않은 기기 정리 (StaleDeviceCleanupScheduler). 로그인이 저절로 풀린 브라우저(로그아웃을 누르지 않아 등록이 남음)에
+    # 이전 계정의 푸시가 계속 가지 않게 합니다. 앱을 열 때마다 마지막 사용이 갱신되므로, 로그인 유지 기간(refresh-token.ttl 14일)보다
+    # 하루 길게 두어 아직 로그인된 기기는 지우지 않습니다.
+    device:
+      stale-after: 15d
+      # 매일 04:20(한국 시간). 04:15 게시물 사진 정리와 04:30 탈퇴 익명화 사이
+      cleanup-cron: "0 20 4 * * *"
   user:
     withdrawal:
       # 탈퇴 신청 후 30일이 지난 회원을 매일 04:30(한국 시간)에 익명화합니다. (WithdrawalAnonymizationScheduler)
