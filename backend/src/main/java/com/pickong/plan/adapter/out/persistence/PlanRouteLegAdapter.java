@@ -1,6 +1,5 @@
 package com.pickong.plan.adapter.out.persistence;
 
-import com.pickong.common.domain.GeoPoint;
 import com.pickong.plan.application.dto.SavedRouteLeg;
 import com.pickong.plan.application.port.out.PlanRouteLegPort;
 import java.time.OffsetDateTime;
@@ -48,18 +47,14 @@ public class PlanRouteLegAdapter implements PlanRouteLegPort {
                     DO UPDATE SET minutes = EXCLUDED.minutes, meters = EXCLUDED.meters, path = EXCLUDED.path,
                                   expires_at = EXCLUDED.expires_at
                     """, planId, stored.fromItemId(), stored.toItemId(), stored.minutes(), stored.meters(),
-                    json.writeValueAsString(stored.path().stream().map(p -> new double[] {p.latitude(), p.longitude()}).toList()),
+                    RoutePathJson.write(json, stored.path()),
                     expiresAt);
         }
     }
 
-    /** jsonb [[위도, 경도], ...] → 좌표 */
-    public static List<GeoPoint> path(JsonMapper json, String value) {
-        List<GeoPoint> points = new ArrayList<>();
-        for (var point : json.readTree(value)) {
-            points.add(new GeoPoint(point.path(0).asDouble(), point.path(1).asDouble()));
-        }
-        return points;
+    @Override
+    public int deleteExpired(OffsetDateTime now) {
+        return jdbc.update("DELETE FROM plan_route_legs WHERE expires_at <= ?", now);
     }
 
     private static long[] ordered(long a, long b) {

@@ -107,6 +107,9 @@ public class PlanCommandService implements PlanCommandUseCase {
     /**
      * 저장한 순서의 이어지는 구간 중 실제 도보로 받아 둔 것(route 캐시)을 일정에 남깁니다(#418). 카카오를 새로 부르지 않습니다.
      * 더는 이어지지 않거나 만료된 구간은 지우고, 캐시에 없는 쌍의 기존 구간은 그대로 둡니다.
+     * <p>
+     * 저장 트랜잭션 안에서 부르므로 {@code TravelTimeQueryUseCase.legs}가 외부 API를 부르지 않는다는 전제(#416)에 기댑니다.
+     * legs가 다시 외부를 부르게 바뀌면 이 호출을 트랜잭션 밖으로 옮겨야 합니다.
      */
     private void saveWalkedLegs(long planId, PlanResult saved, OffsetDateTime now) {
         List<PlanItemResult> items = saved.items();
@@ -148,6 +151,11 @@ public class PlanCommandService implements PlanCommandUseCase {
         planPersistencePort.update(plan);
         savedPlaceCommandUseCase.markVisited(command.userId(), newlyVisited);
         return reload(command.userId(), plan.getPublicId());
+    }
+
+    @Override
+    public int deleteExpiredRouteLegs() {
+        return routeLegPort.deleteExpired(now());
     }
 
     @Override

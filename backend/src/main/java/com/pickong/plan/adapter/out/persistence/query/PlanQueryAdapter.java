@@ -1,6 +1,6 @@
 package com.pickong.plan.adapter.out.persistence.query;
 
-import com.pickong.plan.adapter.out.persistence.PlanRouteLegAdapter;
+import com.pickong.plan.adapter.out.persistence.RoutePathJson;
 import com.pickong.plan.application.dto.PlanItemResult;
 import com.pickong.plan.application.dto.PlanPlace;
 import com.pickong.plan.application.dto.PlanResult;
@@ -79,18 +79,19 @@ public class PlanQueryAdapter implements PlanQueryPort {
 
     @Override
     public List<PlanResult> findByUserId(long userId) {
+        // 목록 화면은 경로를 쓰지 않아 저장 구간(경로 좌표)을 붙이지 않습니다.
         return withItems(userId, jdbc.query(SELECT_PLANS + " ORDER BY p.plan_date, p.id",
-                new MapSqlParameterSource("userId", userId), (rs, rowNum) -> PlanRow.of(rs)));
+                new MapSqlParameterSource("userId", userId), (rs, rowNum) -> PlanRow.of(rs)), false);
     }
 
     @Override
     public Optional<PlanResult> findByUserIdAndPublicId(long userId, UUID publicId) {
         var params = new MapSqlParameterSource("userId", userId).addValue("publicId", publicId);
         List<PlanRow> rows = jdbc.query(SELECT_PLANS + " AND p.public_id = :publicId", params, (rs, rowNum) -> PlanRow.of(rs));
-        return withItems(userId, rows).stream().findFirst();
+        return withItems(userId, rows, true).stream().findFirst();
     }
 
-    private List<PlanResult> withItems(long userId, List<PlanRow> rows) {
+    private List<PlanResult> withItems(long userId, List<PlanRow> rows, boolean includeRouteLegs) {
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -101,11 +102,14 @@ public class PlanQueryAdapter implements PlanQueryPort {
             itemsByPlan.get(rs.getLong("plan_id")).add(item(rs));
         });
         Map<Long, Map<String, SavedRouteLeg>> legsByPlan = new HashMap<>();
-        jdbc.query(SELECT_ROUTE_LEGS, new MapSqlParameterSource("planIds", itemsByPlan.keySet()), rs -> {
-            SavedRouteLeg leg = new SavedRouteLeg(rs.getLong("from_item_id"), rs.getLong("to_item_id"), rs.getInt("minutes"),
-                    rs.getInt("meters"), PlanRouteLegAdapter.path(json, rs.getString("path")));
-            legsByPlan.computeIfAbsent(rs.getLong("plan_id"), id -> new HashMap<>()).put(pairKey(leg.fromItemId(), leg.toItemId()), leg);
-        });
+        if (includeRouteLegs) {
+            jdbc.query(SELECT_ROUTE_LEGS, new MapSqlParameterSource("planIds", itemsByPlan.keySet()), rs -> {
+                SavedRouteLeg leg = new SavedRouteLeg(rs.getLong("from_item_id"), rs.getLong("to_item_id"), rs.getInt("minutes"),
+                        rs.getInt("meters"), RoutePathJson.read(json, rs.getString("path")));
+                legsByPlan.computeIfAbsent(rs.getLong("plan_id"), id -> new HashMap<>())
+                        .put(pairKey(leg.fromItemId(), leg.toItemId()), leg);
+            });
+        }
         return rows.stream()
                 .map(row -> {
                     List<PlanItemResult> items = itemsByPlan.get(row.id());

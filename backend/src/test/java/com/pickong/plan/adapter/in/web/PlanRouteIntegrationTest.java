@@ -17,6 +17,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.common.security.LoginUser;
+import com.pickong.plan.application.port.in.PlanCommandUseCase;
 import com.pickong.route.application.port.out.WalkingRoutePort;
 import com.pickong.route.application.port.out.WalkingRouteResult;
 import com.pickong.route.domain.vo.TravelLeg;
@@ -55,6 +56,9 @@ class PlanRouteIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    PlanCommandUseCase planCommandUseCase;
 
     /** 실제 카카오를 부르지 않게 바꿉니다. 기본(enabled=false)은 키가 없는 것과 같아 모두 직선거리 어림값입니다 */
     @MockitoBean
@@ -333,6 +337,27 @@ class PlanRouteIntegrationTest {
 
         save(planId, ids.get(1), ids.get(2)).andExpect(jsonPath("$.routeLegs", hasSize(1)));
         assertThat(savedLegs(planId)).as("뺀 항목의 구간 · 만료된 구간은 지워짐").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("저장: 매일 정리 작업이 만료된 구간만 지우고(다시 저장하지 않는 일정도), 목록 응답에는 구간을 싣지 않음")
+    void cleansExpiredAndListOmitsLegs() throws Exception {
+        walkingAnswersEightMinutes();
+        String planId = lineOfThree(38.30);
+        List<String> ids = itemIds(planId);
+        suggestion(me, planId);
+        save(planId, ids.get(0), ids.get(1), ids.get(2)).andExpect(jsonPath("$.routeLegs", hasSize(2)));
+        jdbc.update("""
+                UPDATE plan_route_legs SET expires_at = now() - interval '1 second'
+                 WHERE plan_id = (SELECT id FROM plans WHERE public_id = ?::uuid) AND (from_item_id = ? OR to_item_id = ?)
+                """, planId, Long.parseLong(ids.get(0)), Long.parseLong(ids.get(0)));
+
+        assertThat(planCommandUseCase.deleteExpiredRouteLegs()).isGreaterThanOrEqualTo(1);
+
+        assertThat(savedLegs(planId)).as("만료되지 않은 2-3 구간만 남음").isEqualTo(1);
+        mvc.perform(get("/api/v1/plans").servletPath("/api/v1").with(authentication(member(me))))
+                .andExpect(jsonPath("$[0].routeLegs").isEmpty());
+        detail(me, planId).andExpect(jsonPath("$.routeLegs", hasSize(1)));
     }
 
     @Test
