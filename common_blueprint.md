@@ -658,7 +658,9 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 - 링크 가져오기의 장소 매칭(`PlaceSearchUseCase.searchByName`, 5.18)과는 **별개 유스케이스**입니다. 규칙(개수 · 오타 · 초성 · 거리)이 다르고, 링크 가져오기는 진행 중인 작업이라 그 유스케이스를 바꾸지 않습니다.
 
-**mock:** 테스트용으로 위 규칙에 맞춥니다. `/search`는 `user` · `post` · `collection`만 최대 50개(`type=place` 없음), `/places/search`는 최대 20곳과 역 규칙. 사용자는 아이디만, 게시물은 본문 · 장소 이름만 찾습니다. 프론트 연결과 mock 정리는 #371 · #372입니다.
+**mock:** 테스트용으로 위 규칙에 맞춥니다(#372, 규칙은 `frontend/mocks/lib/search.ts`). `/search`는 `user` · `post` · `collection`만 최대 50개이고, `type`이 없거나 세 값이 아니면(`place` 포함) 400 `INVALID_INPUT`입니다. 찾는 곳 · 정렬 · 보이는 조건은 위 표와 같습니다(사용자는 아이디만, 게시물은 본문 · 텍스트 항목 · 사진 한마디 · 장소 이름, 컬렉션은 제목만 + 탐색 비노출 제외). `/places/search`는 최대 20곳과 역 규칙입니다. **오타 · 초성 검색은 흉내 내지 않고** 포함 검색만 하므로, 오타 · 초성 결과는 실제 백엔드에서 확인합니다.
+
+**프론트 연결(#372):** `/search`는 `BACKEND_PATHS`에 있어 `BACKEND_URL`을 정하면 홈 검색과 DM 대화 상대 찾기가 실제 백엔드로 갑니다. 프론트는 대상마다 엔티티의 `search`(`userApi` · `postApi` · `collectionApi`)를 부르고, 응답 항목을 바로 도메인 모델로 바꿉니다(결과마다 상세를 다시 부르지 않음).
 
 ### 5.21 푸시 알림 · 기기 등록 (#383)
 
@@ -868,7 +870,8 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - API (`/api/v1` 아래): `GET /conversations`, `GET /conversations/unread-count`(하단바 배지), 열기 `POST /conversations/direct` · `POST /conversations/group`, `GET /conversations/{id}`, 메시지 내역 커서 페이지 `GET /conversations/{id}/messages`(`{ items, nextCursor }`, 공유한 사진 · 장소만 `attachment=IMAGE|PLACE`), 읽음 `PATCH /conversations/{id}/read`(조회만으로는 읽지 않음). 보내기 · 새 메시지 · 읽음은 STOMP(5.9). 경로 · 형식은 [backend_blueprint.md](backend_blueprint.md) 3장 conversation
   - **백엔드 연동 완료:** 1:1(#188 · #190 · #192), 그룹(#201 · #202), 읽음 표시(#217), 첨부 사진(5.10) · 장소(5.12) · 게시물(5.13), 차단(5.14), 그룹 대표 사진(5.15). 폴링은 없앴고, mock도 같은 계약 · 최소 STOMP로 동작합니다
   - 그룹 채팅: 방장 없음, 멤버 누구나 이름 · 사진 변경 · 초대, 내보내기 없음, 나 포함 3~10명, 초대된 사람도 이전 대화 전부, 만들기 · 초대 · 나가기 · 이름 · 사진 변경 안내 메시지. 같은 `/conversations` 자원이고 DM 목록 · 대화방 화면을 함께 씀
-  - 남은 것: 사람 검색: API(`GET /search?type=user`, 계약은 5.20)는 구현됨(#367). 프론트 연결은 #372라 대화 상대 검색은 아직 mock. 장소 첨부에서 고르는 저장한 장소(`/saved-places`) · 장소 검색(`/places/search`)도 프론트 rewrites(`BACKEND_PATHS`)에 없어 아직 mock
+  - 사람 검색(`GET /search?type=user`, 5.20): 백엔드(#367) · 프론트 연결(#372) 완료. 대화 상대 찾기도 `BACKEND_URL`이면 실제 백엔드로 갑니다
+  - 남은 것: 장소 첨부에서 고르는 장소 검색(`/places/search`)은 HTTP 연결(#262) 전이라 아직 mock
 - 팔로우 / 언팔로우(#234), 팔로워·팔로잉 목록(#358, `GET /users/{username}/followers` · `/following`, 최근 팔로우순, 정상 회원 · 차단 사이가 아닌 회원만, 상대만 나를 차단했으면 404 · 내가 차단했으면 빈 목록)
 - 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 업로드 API 연결 후
   - 아이디는 14일에 한 번만 바꿀 수 있음(가입 후 첫 변경은 바로). 아직 바꿀 수 없으면 입력칸을 잠그고 `usernameChangeableAt`으로 다음 변경 가능 날짜를 보여 줌. 지금과 같은 아이디를 보내는 것은 변경으로 치지 않음
