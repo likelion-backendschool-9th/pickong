@@ -108,3 +108,21 @@ describe("postApi.commentThread (#319)", () => {
     expect((await postApi.commentThread("12", "4")).reply).toBeNull();
   });
 });
+
+describe("postApi.search (#372)", () => {
+  it("통합 검색을 type=post로 부르고, 결과마다 상세를 다시 부르지 않고 바로 게시물로 바꿈", async () => {
+    const post = {
+      id: "12", author, photos: [], places: [], content: "성수 카페 후기", visibility: "PUBLIC",
+      likeCount: 0, commentCount: 0, isLiked: false, isBookmarked: false,
+      createdAt: "2026-11-29T08:00:00Z", updatedAt: "2026-11-29T08:00:00Z",
+    };
+    vi.mocked(http.get).mockClear();
+    vi.mocked(http.get).mockResolvedValueOnce({ type: "post", items: [post] } as never);
+
+    const result = await postApi.search("카페");
+
+    expect(http.get).toHaveBeenCalledTimes(1);
+    expect(http.get).toHaveBeenCalledWith("/search", { query: { q: "카페", type: "post" }, signal: undefined });
+    expect(result.map((p) => [p.id, p.content])).toEqual([["12", "성수 카페 후기"]]);
+  });
+});
