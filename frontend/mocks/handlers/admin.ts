@@ -439,6 +439,27 @@ export const adminRoutes: Route[] = [
   // 방문 기록은 mock에 남기지 않음
   { method: "POST", path: "/api/v1/visits", handler: () => undefined },
 
+  {
+    method: "GET",
+    path: "/api/v1/admin/system-status",
+    handler: () => ({
+      checkedAt: new Date().toISOString(),
+      components: [
+        { name: "데이터베이스", state: "UP", latencyMs: 4 },
+        { name: "Redis", state: "NOT_CONFIGURED", latencyMs: null },
+        { name: "사진 저장소", state: "UP", latencyMs: 86 },
+      ],
+      uptimeSeconds: 93784,
+      memoryUsedMb: 412,
+      memoryMaxMb: 2048,
+      diskFreeGb: 38,
+      diskTotalGb: 100,
+      importRuns24h: 24,
+      importFailures24h: 1,
+      alertConfigured: false,
+    }),
+  },
+
   // ── 신고 ──────────────────────────────────────────
   {
     method: "GET",

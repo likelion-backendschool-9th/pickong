@@ -46,6 +46,7 @@ const BACKEND_PATHS = [
   "/api/v1/admin/auth/me",
   "/api/v1/admin/auth/logout",
   "/api/v1/admin/stats",
+  "/api/v1/admin/system-status",
   "/api/v1/visits",
   // 크리에이터 신청·심사. 각 경로는 받은 주소를 그대로 같은 백엔드로 보냅니다.
   "/api/v1/admin/creators/apply/count",
