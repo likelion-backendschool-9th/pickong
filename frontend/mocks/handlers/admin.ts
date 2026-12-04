@@ -4,6 +4,7 @@ import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, ty
 import { collectionDto, db, findUser, pauseIneligibleSales, postDto } from "../db.ts";
 import { HttpError, RawResponse, notFound, type Route } from "../router.ts";
 import { requireAdmin } from "./adminAuth.ts";
+import seoulDistricts from "../data/seoulDistricts.json" with { type: "json" };
 import { accountDto, creatorState, pendingCreatorCount, reviewApplication, sortedApplications, type CreatorApplication } from "./creator.ts";
 import { purchaseDto } from "./payments.ts";
 
@@ -571,6 +572,53 @@ export const adminRoutes: Route[] = [
         ai: { runs: 14 * days, failures: days, costUsd: 0.08 * days, previousCostUsd: 0.06 * days },
       };
     },
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/region-shapes",
+    handler: () => seoulDistricts.map((d) => ({ code: d.code, name: d.name, geometry: JSON.stringify(d.geometry) })),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/regions",
+    // 화면 확인용 예시 값
+    handler: () =>
+      seoulDistricts.map((d, i) => {
+        const weight = /마포|성동|용산|종로|강남/.test(d.name) ? 6 : (i % 5) / 2;
+        return { name: d.name, feeds: Math.round(weight * 14), saves: Math.round(weight * 31) };
+      }),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/activity",
+    handler: () => {
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const feedId = "00000000-0000-0000-0000-000000000001";
+      return [
+        { type: "SIGNUP", at: ago(0), username: "mock_newbie", feedId: null },
+        { type: "FEED", at: ago(4), username: "mock_walker", feedId },
+        { type: "COMMENT", at: ago(11), username: "mock_user", feedId },
+        { type: "REPORT", at: ago(38), username: "mock_user", feedId: null },
+        { type: "FEED", at: ago(95), username: "mock_user", feedId },
+        { type: "SIGNUP", at: ago(180), username: "mock_cafe", feedId: null },
+        { type: "COMMENT", at: ago(1500), username: "mock_walker", feedId },
+      ];
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/heatmap",
+    handler: ({ query }) => ({
+      days: Number(query.get("days") ?? 30),
+      cells: Array.from({ length: 7 * 24 }, (_, i) => {
+        const dayOfWeek = Math.floor(i / 24) + 1;
+        const hour = i % 24;
+        const evening = Math.max(0, 9 - Math.abs(hour - 20) * 1.6);
+        const lunch = Math.max(0, 5 - Math.abs(hour - 12) * 2);
+        return { dayOfWeek, hour, count: Math.round((evening + lunch + (hour > 7 ? 1 : 0)) * (dayOfWeek >= 6 ? 7 : 4)) };
+      }).filter((c) => c.count > 0),
+    }),
   },
 
   // ── 신고 ──────────────────────────────────────────

@@ -9,8 +9,11 @@ import { cn } from "@/shared/lib/cn";
 import { Skeleton } from "@/shared/ui/display";
 import { useAdminStats, useAdminSummary, usePendingCreatorApplicationCount } from "./_api/adminApi";
 import { useContentPerformance, useUsageTrend, type UsageMetric } from "./_api/operationsApi";
+import { RecentActivity } from "./_components/Activity";
 import { Ring, SourceBars } from "./_components/Gauges";
+import { Heatmap } from "./_components/Heatmap";
 import { TopFeeds, TopPlaces } from "./_components/Ranking";
+import { RegionMap } from "./_components/RegionMap";
 import { TrendChart } from "./_components/TrendChart";
 import { Activation, AiCost, Delta, MetricTab, PeriodTabs, previousTotal, series, Sparkline, total, waitingDays } from "./_components/Usage";
 import { usePendingReportCount } from "./_lib/useAdminBadges";
@@ -117,6 +120,14 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
               <p className="border-t border-line px-5 py-2.5 text-[12px] text-ink-faint">지금 남아 있는 기록 기준이에요. 취소한 좋아요와 저장, 삭제한 댓글은 빠져요.</p>
             </Card>
 
+            <Card title="지역별 현황" aside="전체 기간">
+              <RegionMap />
+            </Card>
+
+            <Card title="활동 시간대" aside={period}>
+              <Heatmap days={days} />
+            </Card>
+
             <div className="grid items-start gap-5 lg:grid-cols-2">
               <Card title="인기 게시물" aside="전체 기간">
                 <TopFeeds feeds={ranking?.feeds} failed={rankingFailed} />
@@ -168,6 +179,9 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
             <Todo href={routes.adminContents()} label="숨긴 콘텐츠" count={data?.hiddenContents} countLabel="숨김" countNote={summaryNote} />
           </ul>
         </Card>
+            <Card title="최근 활동" aside="1분마다 갱신">
+              <RecentActivity />
+            </Card>
             <Card title="AI 장소 추출" aside={period}>
               <AiCost data={usage?.ai} />
             </Card>

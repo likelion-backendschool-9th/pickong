@@ -136,3 +136,47 @@ export const useUsageTrend = (days: number) =>
     placeholderData: keepPreviousData,
     retry: false,
   });
+
+/** 지역 지도, 최근 활동, 시간대 분포 (#441) */
+export interface RegionStat {
+  name: string;
+  feeds: number;
+  saves: number;
+}
+
+export interface RegionShape {
+  code: string;
+  name: string;
+  geometry: string;
+}
+
+export interface ActivityEvent {
+  type: "SIGNUP" | "FEED" | "COMMENT" | "REPORT";
+  at: string;
+  username: string;
+  feedId: string | null;
+}
+
+export interface HeatCell {
+  dayOfWeek: number;
+  hour: number;
+  count: number;
+}
+
+export const useRegionStats = () =>
+  useQuery({ queryKey: ["admin", "stats", "regions"], queryFn: () => http.get<RegionStat[]>("/admin/stats/regions"), retry: false });
+
+/** 경계는 바뀌지 않아 한 번만 받음 */
+export const useRegionShapes = () =>
+  useQuery({ queryKey: ["admin", "stats", "region-shapes"], queryFn: () => http.get<RegionShape[]>("/admin/stats/region-shapes"), staleTime: Infinity, retry: false });
+
+export const useRecentActivity = () =>
+  useQuery({ queryKey: ["admin", "stats", "activity"], queryFn: () => http.get<ActivityEvent[]>("/admin/stats/activity"), refetchInterval: 60_000, retry: false });
+
+export const useHeatmap = (days: number) =>
+  useQuery({
+    queryKey: ["admin", "stats", "heatmap", days],
+    queryFn: () => http.get<{ days: number; cells: HeatCell[] }>(`/admin/stats/heatmap?days=${days}`),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
