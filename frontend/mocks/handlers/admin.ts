@@ -522,15 +522,33 @@ export const adminRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/admin/stats/contents",
-    handler: () => ({
-      feeds: [{ id: "00000000-0000-0000-0000-000000000001", title: "성수 카페 다녀옴", authorUsername: "mock_user", likes: 42, bookmarks: 18, comments: 7 }],
-      places: [{ name: "예시 카페", region: "성동구", saves: 31 }, { name: "예시 공원", region: "마포구", saves: 17 }],
-      regions: [{ name: "성동구", count: 24 }, { name: "마포구", count: 15 }],
-      authors: [{ name: "mock_user", count: 12 }, { name: "mock_walker", count: 8 }],
-    }),
+    handler: () => {
+      const photo = (name: string) => `/images/photos/${name}.jpg`;
+      const feed = (n: number, title: string, user: string, likes: number, image: string | null) => ({
+        id: `00000000-0000-0000-0000-00000000000${n}`, title, authorUsername: user, likes,
+        bookmarks: Math.round(likes / 3), comments: Math.round(likes / 6), imageUrl: image && photo(image),
+      });
+      return {
+        feeds: [
+          feed(1, "성수 카페 다녀옴", "mock_user", 42, "cafe"),
+          feed(2, "주말에 걷기 좋은 길", "mock_walker", 35, "park"),
+          feed(3, "숨은 소품샵 발견", "mock_user", 28, "shop"),
+          feed(4, "퇴근길 골목", "mock_walker", 19, "street"),
+          feed(5, "사진 없는 후기", "mock_user", 11, null),
+        ],
+        places: [
+          { name: "예시 카페", region: "성동구", saves: 31, imageUrl: photo("cafe") },
+          { name: "예시 공원", region: "마포구", saves: 17, imageUrl: photo("park") },
+          { name: "예시 소품샵", region: "종로구", saves: 12, imageUrl: photo("shop") },
+          { name: "예시 거리", region: "용산구", saves: 8, imageUrl: photo("street") },
+          { name: "사진 없는 장소", region: null, saves: 3, imageUrl: null },
+        ],
+        regions: [{ name: "성동구", count: 24 }, { name: "마포구", count: 15 }],
+        authors: [{ name: "mock_user", count: 12 }, { name: "mock_walker", count: 8 }],
+      };
+    },
   },
 
-  // ── 신고 ──────────────────────────────────────────
   {
     method: "GET",
     path: "/api/v1/admin/stats/usage",

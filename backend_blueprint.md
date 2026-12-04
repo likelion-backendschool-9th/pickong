@@ -2097,7 +2097,7 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 
 ```
 notification ──▶ user, social, feed, collection, creator, conversation, plan   (이벤트 구독, 수신 설정 확인)
-analytics    ──▶ user   (탈퇴 이벤트 구독)
+analytics    ──▶ user, media   (탈퇴 이벤트 구독, 인기 게시물 사진의 서명 주소)
 moderation   ──▶ user, feed, collection, conversation, admin, media   (신고 증거 사진 서명 주소, #362)
 settlement   ──▶ creator, collection, admin
 collection   ──▶ user, social, place, savedplace, media, creator, payment

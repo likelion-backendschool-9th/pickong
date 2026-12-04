@@ -43,6 +43,7 @@ vi.mock("./_api/adminApi", () => ({
 
 vi.mock("./_api/operationsApi", () => ({
   useUsageTrend: () => ({ data: undefined, isError: false }),
+  useContentPerformance: () => ({ data: undefined, isError: false }),
 }));
 
 vi.mock("@/entities/place-submission", () => ({

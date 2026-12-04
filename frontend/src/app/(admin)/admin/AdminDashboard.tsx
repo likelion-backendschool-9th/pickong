@@ -8,8 +8,9 @@ import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { Skeleton } from "@/shared/ui/display";
 import { useAdminStats, useAdminSummary, usePendingCreatorApplicationCount } from "./_api/adminApi";
-import { useUsageTrend, type UsageMetric } from "./_api/operationsApi";
+import { useContentPerformance, useUsageTrend, type UsageMetric } from "./_api/operationsApi";
 import { Ring, SourceBars } from "./_components/Gauges";
+import { TopFeeds, TopPlaces } from "./_components/Ranking";
 import { TrendChart } from "./_components/TrendChart";
 import { Activation, AiCost, Delta, MetricTab, PeriodTabs, previousTotal, series, Sparkline, total, waitingDays } from "./_components/Usage";
 import { usePendingReportCount } from "./_lib/useAdminBadges";
@@ -36,6 +37,7 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
   const [days, setDays] = useState(30);
   const [metricId, setMetricId] = useState("visitors");
   const { data: usage, isError: usageFailed } = useUsageTrend(days);
+  const { data: ranking, isError: rankingFailed } = useContentPerformance();
   const { data } = useAdminSummary(unifiedSummary);
   const { data: stats, isError: statsFailed } = useAdminStats();
   const creatorCount = usePendingCreatorApplicationCount();
@@ -114,6 +116,15 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
               </div>
               <p className="border-t border-line px-5 py-2.5 text-[12px] text-ink-faint">지금 남아 있는 기록 기준이에요. 취소한 좋아요와 저장, 삭제한 댓글은 빠져요.</p>
             </Card>
+
+            <div className="grid items-start gap-5 lg:grid-cols-2">
+              <Card title="인기 게시물" aside="전체 기간">
+                <TopFeeds feeds={ranking?.feeds} failed={rankingFailed} />
+              </Card>
+              <Card title="많이 저장한 장소" aside="전체 기간">
+                <TopPlaces places={ranking?.places} failed={rankingFailed} />
+              </Card>
+            </div>
 
             <Card title="서비스 비율">
               <div className="grid border-t border-line sm:grid-cols-2 sm:divide-x sm:divide-line">

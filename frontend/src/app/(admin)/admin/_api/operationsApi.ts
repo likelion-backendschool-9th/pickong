@@ -57,8 +57,8 @@ export interface WithdrawalStats {
 }
 
 export interface ContentPerformance {
-  feeds: { id: string; title: string; authorUsername: string; likes: number; bookmarks: number; comments: number }[];
-  places: { name: string; region: string | null; saves: number }[];
+  feeds: { id: string; title: string; authorUsername: string; likes: number; bookmarks: number; comments: number; imageUrl: string | null }[];
+  places: { name: string; region: string | null; saves: number; imageUrl: string | null }[];
   regions: { name: string; count: number }[];
   authors: { name: string; count: number }[];
 }
