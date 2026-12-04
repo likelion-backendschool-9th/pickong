@@ -64,6 +64,26 @@ class MapPlaceSearchIntegrationTest {
     }
 
     @Test
+    @DisplayName("입력 도중 다음 글자 자음이 받침으로 붙어도 찾음")
+    void typingBatchim() {
+        insert("블루보틀 성수 카페", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("올리브영 강남대로점", "CAFE", "PUBLIC", null, 127.1, 37.5, false);
+        insert("커피빈", "CAFE", "PUBLIC", null, 127.2, 37.5, false);
+
+        assertThat(names(null, "블룹")).contains("블루보틀 성수 카페").doesNotContain("커피빈");
+        assertThat(names(null, "올립")).contains("올리브영 강남대로점").doesNotContain("커피빈");
+    }
+
+    @Test
+    @DisplayName("겹자음 한 글자로 합쳐진 초성도 찾음")
+    void compoundChoseong() {
+        insert("스타벅스", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("커피빈", "CAFE", "PUBLIC", null, 127.1, 37.5, false);
+
+        assertThat(names(null, "ㅅㅌㅄ")).contains("스타벅스").doesNotContain("커피빈");
+    }
+
+    @Test
     @DisplayName("완전 일치, 앞부분 일치, 포함, 유사도 순")
     void rank() {
         insert("스타벅스", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
