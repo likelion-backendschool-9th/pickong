@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useCollection, useReorderCollectionPlaces } from "@/entities/collection";
 import { PlaceListItem } from "@/entities/place";
-import { PurchaseSheet } from "@/features/purchase-collection";
 import { SavePlaceButton } from "@/features/save-place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -21,6 +20,7 @@ import { ClosedLock } from "@/shared/ui/VisibilityIcon";
 import { useToast } from "@/shared/ui/Toast";
 import { applyOrder, isSameOrder, moveId } from "../_lib/placeOrder";
 import { AddPlacesSheet } from "./AddPlacesSheet";
+import { CollectionSaleControls } from "./CollectionSaleControls";
 import { SortablePlaceList } from "./SortablePlaceList";
 
 /**
@@ -28,9 +28,8 @@ import { SortablePlaceList } from "./SortablePlaceList";
  * 유료 컬렉션을 아직 사지 않았으면 미리보기 장소만 보이고, 나머지는 잠겨 있어 구매 후 열람합니다.
  */
 export function CollectionDetailScreen({ id }: { id: string }) {
-  const { data: c, isPending, isError, error } = useCollection(id);
+  const { data: c, isPending, isError, error, isSignedIn } = useCollection(id);
   const [mapOpen, setMapOpen] = useState(false);
-  const [buying, setBuying] = useState(false);
   const [adding, setAdding] = useState(false);
   /** 소유자가 끌어서 바꾼 장소 순서(장소 id). null이면 서버 순서. '위치 변경 완료'로 저장하기 전까지는 화면에만 있음 */
   const [order, setOrder] = useState<string[] | null>(null);
@@ -53,7 +52,7 @@ export function CollectionDetailScreen({ id }: { id: string }) {
   }, [orderChanged]);
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
-  if (isError) return <ErrorState message={errorMessage(error)} />;
+  if (isError || !c) return <ErrorState message={errorMessage(error)} />;
 
   const places = c.isMine ? applyOrder(c.places, order) : c.places;
   /** 화면을 떠나는 이동: 저장하지 않은 순서가 있으면 먼저 묻고, 없으면 바로 이동 */
@@ -87,9 +86,9 @@ export function CollectionDetailScreen({ id }: { id: string }) {
       place={p}
       onClick={() => leave(() => router.push(routes.place(p.id)))}
       meta={p.savedByMe ? "내 지도에 저장됨" : undefined}
-      trailing={
-        <SavePlaceButton place={p} source={{ type: "COLLECTION", refId: c.id, label: `${c.owner.username}님의 ‘${c.title}’에서 발견` }} />
-      }
+      trailing={isSignedIn ? (
+        <SavePlaceButton place={p} source={c.isLocked ? undefined : { type: "COLLECTION", refId: c.id, label: `${c.owner.username}님의 ‘${c.title}’에서 발견` }} />
+      ) : undefined}
     />
   );
 
@@ -133,10 +132,11 @@ export function CollectionDetailScreen({ id }: { id: string }) {
             }}
             className="font-bold text-ink"
           >{c.owner.username}</Link> · {c.placeCount}곳 ·{" "}
-          {c.price !== null ? (c.isMine ? `${formatWon(c.price)}에 판매 중` : "유료 컬렉션") : visibilityLabel(c.visibility)}
+          {c.price !== null ? "유료 컬렉션 · 전체 공개" : visibilityLabel(c.visibility)}
         </p>
         {c.description && <p className="mt-3 text-[14px] leading-relaxed text-ink-sub">{c.description}</p>}
 
+        {c.isMine && (c.saleStatus === "PAUSED" || c.saleStatus === "ON_SALE") && <CollectionSaleControls collection={c} />}
         {c.isMine && (
           <div className="mt-4 grid grid-cols-2 gap-2">
             <Button variant="secondary" size="md" icon={<Plus size={17} />} onClick={() => setAdding(true)}>
@@ -193,7 +193,7 @@ export function CollectionDetailScreen({ id }: { id: string }) {
             </span>
             <p className="mt-2 text-[15px] font-bold">{c.lockedPlaceCount}곳이 더 있어요</p>
             <p className="mt-1 text-[12px] text-ink-sub">
-              {c.owner.username}님이 고른 나머지 장소는 구매 후 볼 수 있어요. 한 번 구매하면 계속 볼 수 있어요.
+              공개된 미리보기 장소만 볼 수 있어요.
             </p>
           </div>
         )}
@@ -211,8 +211,8 @@ export function CollectionDetailScreen({ id }: { id: string }) {
         ) : c.isLocked ? (
           <>
             <Button variant="secondary" onClick={share} icon={<Share2 size={17} />} aria-label="컬렉션 공유하기" />
-            <Button block onClick={() => setBuying(true)} icon={<ClosedLock size={17} strokeWidth={2.25} />}>
-              {formatWon(c.price ?? 0)}에 전체 보기
+            <Button block disabled icon={<ClosedLock size={17} strokeWidth={2.25} />}>
+              구매 기능 준비 중
             </Button>
           </>
         ) : (
@@ -221,7 +221,6 @@ export function CollectionDetailScreen({ id }: { id: string }) {
           </Button>
         )}
       </BottomCta>
-      {c.isLocked && <PurchaseSheet open={buying} onClose={() => setBuying(false)} collection={c} />}
       <BottomSheet
         open={pendingExit !== null}
         onClose={() => setPendingExit(null)}

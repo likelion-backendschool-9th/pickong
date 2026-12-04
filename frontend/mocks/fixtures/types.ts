@@ -109,6 +109,8 @@ export interface SavedPlaceRow {
 }
 
 export interface CollectionRow {
+  saleEnabled?: boolean;
+  hiddenAt?: string | null;
   id: string;
   ownerId: string;
   title: string;

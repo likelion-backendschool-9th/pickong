@@ -1,18 +1,81 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { collectionApi, type CollectionInput, type PaymentMethod } from "./collectionApi";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { creatorKey, userApi } from "@/entities/user";
+import { ApiError } from "@/shared/api/errors";
+import { collectionApi, type CollectionInput, type CollectionUpdateInput, type PaymentMethod } from "./collectionApi";
 
 export const collectionKeys = {
   all: ["collections"] as const,
-  mine: () => [...collectionKeys.all, "mine"] as const,
-  byUser: (username: string) => [...collectionKeys.all, "user", username] as const,
-  detail: (id: string) => [...collectionKeys.all, "detail", id] as const,
+  mine: (viewerId?: string | null) => [...collectionKeys.all, "mine", viewerId] as const,
+  byUser: (username: string, viewerId?: string | null) => [...collectionKeys.all, "user", username, viewerId] as const,
+  detail: (id: string, viewerId?: string | null) => [...collectionKeys.all, "detail", id, viewerId] as const,
 };
 
-export const useMyCollections = (enabled = true) => useQuery({ queryKey: collectionKeys.mine(), queryFn: collectionApi.mine, enabled });
-export const useUserCollections = (username: string) =>
-  useQuery({ queryKey: collectionKeys.byUser(username), queryFn: () => collectionApi.byUser(username) });
-export const useCollection = (id: string) =>
-  useQuery({ queryKey: collectionKeys.detail(id), queryFn: () => collectionApi.get(id) });
+export function useMyCollections(enabled = true) {
+  const viewer = useCollectionViewer(enabled);
+  const query = useQuery({
+    queryKey: collectionKeys.mine(viewer.data),
+    queryFn: collectionApi.mine,
+    enabled: enabled && viewer.isSuccess && !viewer.isFetching,
+    refetchOnWindowFocus: true,
+  });
+  return scopedCollectionQuery(viewer, query);
+}
+// Validate the viewer before displaying a response cached for a previous session.
+function useCollectionViewer(enabled = true) {
+  return useQuery({
+    queryKey: ["collection-viewer"],
+    enabled,
+    queryFn: async () => {
+      try {
+        return (await userApi.me()).id;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) return null;
+        throw error;
+      }
+    },
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  });
+}
+
+export function useUserCollections(username: string) {
+  const viewer = useCollectionViewer();
+  const query = useQuery({
+    queryKey: collectionKeys.byUser(username, viewer.data),
+    queryFn: () => collectionApi.byUser(username),
+    enabled: viewer.isSuccess && !viewer.isFetching,
+    refetchOnWindowFocus: true,
+  });
+  return scopedCollectionQuery(viewer, query);
+}
+
+function scopedCollectionQuery<T>(viewer: ReturnType<typeof useCollectionViewer>, query: UseQueryResult<T, Error>) {
+  return {
+    ...query,
+    data: viewer.isSuccess && !viewer.isFetching ? query.data : undefined,
+    isPending: !viewer.isError && (viewer.isFetching || !viewer.isSuccess || query.isPending),
+    isError: viewer.isError || query.isError,
+    error: viewer.error ?? query.error,
+    refetch: viewer.isError ? viewer.refetch : query.refetch,
+  };
+}
+
+export function useCollection(id: string) {
+  const viewer = useCollectionViewer();
+  const query = useQuery({
+    queryKey: collectionKeys.detail(id, viewer.data),
+    queryFn: () => collectionApi.get(id),
+    enabled: viewer.isSuccess && !viewer.isFetching,
+    refetchOnWindowFocus: true,
+  });
+  if (viewer.isError) return { ...query, data: undefined, isPending: false, isError: true, error: viewer.error, isSignedIn: false };
+  if (!viewer.isSuccess || viewer.isFetching) {
+    return { ...query, data: undefined, isPending: true, isError: false, error: null, isSignedIn: false };
+  }
+  return { ...query, isSignedIn: viewer.data != null };
+}
 
 export function useCreateCollection() {
   const qc = useQueryClient();
@@ -25,7 +88,14 @@ export function useCreateCollection() {
 export function useUpdateCollection(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: Partial<CollectionInput> & { removePlaceIds?: string[] }) => collectionApi.update(id, input),
+    mutationFn: (input: CollectionUpdateInput) => collectionApi.update(id, input),
+    onError: (error) => {
+      if (!(error instanceof ApiError)) return;
+      if (error.code === "CREATOR_SELLING_NOT_ALLOWED") return qc.invalidateQueries({ queryKey: creatorKey });
+      if (error.code === "COLLECTION_SALE_CONFLICT" || error.code === "COLLECTION_NOT_READY_FOR_SALE") {
+        return qc.invalidateQueries({ queryKey: collectionKeys.all });
+      }
+    },
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: collectionKeys.all }),
@@ -68,14 +138,9 @@ export function useDeleteCollection() {
   });
 }
 
-/** 유료 컬렉션 구매: 성공하면 전체 장소가 담긴 상세로 바로 바꾸고 목록의 잠금 표시도 갱신합니다. */
+/** Checkout is currently unavailable; never replace cached access rights from a purchase response. */
 export function usePurchaseCollection(id: string) {
-  const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: { method: PaymentMethod; amount: number }) => collectionApi.purchase(id, input),
-    onSuccess: (detail) => {
-      qc.setQueryData(collectionKeys.detail(id), detail);
-      return qc.invalidateQueries({ queryKey: collectionKeys.all, predicate: (q) => q.queryKey[2] !== id });
-    },
   });
 }

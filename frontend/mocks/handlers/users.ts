@@ -1,5 +1,7 @@
 import {
   canView,
+  canReadCollection,
+  findUser,
   collectionDto,
   db,
   findPlace,
@@ -13,7 +15,7 @@ import {
   usernameChangeableAt,
 } from "../db.ts";
 import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
-import { isUsernameTaken, USERNAME_PATTERN } from "./auth.ts";
+import { requireUser, isUsernameTaken, USERNAME_PATTERN } from "./auth.ts";
 
 const userOr404 = (username: string) => findUserByName(username) ?? notFound("사용자");
 
@@ -66,7 +68,7 @@ function colorMap(value: unknown, keys: readonly string[], colors: readonly stri
 }
 
 export const userRoutes: Route[] = [
-  { method: "GET", path: "/api/v1/me", handler: () => userDto(db.users.find((u) => u.id === ME_ID)!) },
+  { method: "GET", path: "/api/v1/me", handler: (ctx) => userDto(findUser(requireUser(ctx))!) },
   {
     /**
      * 프로필 수정. 백엔드(PATCH /me)와 같은 규칙입니다.
@@ -191,13 +193,14 @@ export const userRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/users/:username/collections",
-    handler: ({ params }) => {
-      const user = userOr404(params.username);
-      // 백엔드처럼 만든 시각 최신순
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const viewer = requireUser(ctx);
+      const user = userOr404(ctx.params.username);
       return db.collections
-        .filter((c) => c.ownerId === user.id && canView(c.ownerId, c.visibility))
+        .filter((c) => c.ownerId === user.id && !c.hiddenAt && canReadCollection(c, viewer))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map(collectionDto);
+        .map((c) => collectionDto(c, viewer));
     },
   },
   {

@@ -4,27 +4,44 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db, ME_ID } from "../db.ts";
 import { createRouter } from "../router.ts";
 import { placeRoutes } from "./places.ts";
+import { authRoutes } from "./auth.ts";
+import { paymentRoutes } from "./payments.ts";
+import { creatorRoutes } from "./creator.ts";
+
+async function signIn(base: string, account: "seoyeon" | "jimin") {
+  const provider = account === "seoyeon" ? "kakao" : "google";
+  const start = await fetch(base + "/api/v1/auth/oauth2/authorization/" + provider);
+  const stateCookie = start.headers.getSetCookie().find((c) => c.startsWith("pickong_oauth_state="))!.split(";")[0];
+  const state = decodeURIComponent(stateCookie.split("=")[1]);
+  const callback = new URL("/api/v1/auth/oauth2/callback/" + provider, base);
+  callback.searchParams.set("state", state);
+  callback.searchParams.set("code", "id:" + provider + "-" + account);
+  const result = await fetch(callback, { headers: { cookie: stateCookie }, redirect: "manual" });
+  return result.headers.getSetCookie().find((c) => c.startsWith("pickong_at="))!.split(";")[0];
+}
 
 /** 컬렉션 만들기 · 내 목록 mock (#283)이 백엔드 GET · POST /collections와 같은 계약 · 오류 코드인지 확인합니다. */
 describe("컬렉션 만들기 · 내 목록 mock", () => {
   let server: Server;
   let base: string;
+  let cookie: string;
 
   beforeAll(async () => {
-    const router = createRouter(placeRoutes);
+    const router = createRouter([...placeRoutes, ...authRoutes, ...paymentRoutes, ...creatorRoutes]);
     server = createServer((req, res) => router(req, res));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    cookie = await signIn(base, "seoyeon");
   });
 
   afterAll(async () => {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   });
 
-  const call = async (method: string, path: string, body?: unknown) => {
+  const call = async (method: string, path: string, body?: unknown, session = cookie) => {
     const response = await fetch(`${base}${path}`, {
       method,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers: { cookie: session, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();
@@ -93,28 +110,76 @@ describe("컬렉션 만들기 · 내 목록 mock", () => {
     const times = list.map((c) => mine.find((m) => m.id === c.id)!.createdAt);
     expect(times).toEqual([...times].sort().reverse());
   });
+  it("판매 상태·가격 누락·미리보기·구매 차단 계약", async () => {
+    const seller = await signIn(base, "jimin");
+    const before = db.purchases.length;
+    const write = (method: string, path: string, body?: unknown) => call(method, path, body, seller);
+    expect((await write("GET", "/api/v1/me/creator")).json.status).toBe("APPROVED");
+    expect((await call("POST", "/api/v1/collections", { title: "denied", price: 500, visibility: "PUBLIC" })).json.code)
+      .toBe("CREATOR_SELLING_NOT_ALLOWED");
+    const initial = await write("POST", "/api/v1/collections", { title: "paid", price: 500, visibility: "PUBLIC" });
+    expect(initial.json).toMatchObject({ saleStatus: "PAUSED", price: 500, isPurchased: false });
+    const path = "/api/v1/collections/" + initial.json.id;
+    expect((await write("PUT", path, { saleStatus: "ON_SALE" })).status).toBe(409);
+    let count = 0;
+    const publicIds = db.places.filter((p) => p.visibility === "PUBLIC").slice(0, 4).map((p) => p.id);
+    for (const placeId of publicIds) {
+      if (!db.savedPlaces.some((s) => s.ownerId === "u-jimin" && s.placeId === placeId)) {
+        db.savedPlaces.push({ id: "sp-step5-" + ++count, ownerId: "u-jimin", placeId, collectionIds: [],
+          visitStatus: "WANT_TO_GO", memo: "", savedAt: new Date().toISOString(), source: { type: "SEARCH", refId: null, label: "직접 저장" } });
+      }
+    }
+    expect((await write("POST", path + "/items", { placeIds: publicIds })).status).toBe(200);
+    expect((await write("PUT", path, { saleStatus: "ON_SALE" })).json).toMatchObject({ saleStatus: "ON_SALE", price: 500 });
+    expect((await write("PUT", path, { price: 50000 })).json.saleStatus).toBe("ON_SALE");
+    expect((await write("PUT", path, { saleStatus: "PAUSED" })).json).toMatchObject({ saleStatus: "PAUSED", price: 50000 });
+    expect((await write("PUT", path, { saleStatus: "ON_SALE" })).json.saleStatus).toBe("ON_SALE");
+    const preview = await call("GET", path, undefined, "");
+    expect(preview.json).toMatchObject({ isMine: false, isLocked: true, isPurchased: false, canPurchase: false, lockedPlaceCount: 2 });
+    expect(preview.json.places.map((p: { id: string }) => p.id)).toEqual(publicIds.slice(0, 2));
+    expect(JSON.stringify(preview.json)).not.toContain(publicIds[2]);
+    for (const target of [path + "/purchase", "/api/v1/payments/orders", "/api/v1/payments/confirm"]) {
+      const result = await call("POST", target, { collectionId: initial.json.id });
+      expect(result.status).toBe(409);
+      expect(result.json.code).toBe("COLLECTION_PURCHASE_UNAVAILABLE");
+    }
+    expect(db.purchases.length).toBe(before);
+    expect((await write("PUT", path, { removePlaceIds: publicIds.slice(2) })).json.saleStatus).toBe("PAUSED");
+    expect((await write("POST", path + "/items", { placeIds: publicIds.slice(2) })).json.saleStatus).toBe("PAUSED");
+    expect((await write("PUT", path, { price: null, visibility: "PRIVATE" })).json).toMatchObject({ saleStatus: "FREE", price: null });
+    expect((await call("GET", path, undefined, "")).status).toBe(404);
+  });
+
+  it.each([499, 501, 50100, 0, 550, 500.5, "500", true])("잘못된 가격 %j는 거절", async (price) => {
+    const result = await call("POST", "/api/v1/collections", { title: "bad price", price, visibility: "PUBLIC" });
+    expect(result.status).toBe(400);
+    expect(result.json.code).toBe("INVALID_COLLECTION_PRICE");
+  });
+
 });
 
 /** 컬렉션 장소 담기 · 순서 바꾸기 mock (#287 · #289)이 백엔드와 같은 규칙 · 오류 코드인지 확인합니다. */
 describe("컬렉션 장소 담기 · 순서 바꾸기 mock", () => {
   let server: Server;
   let base: string;
+  let cookie: string;
 
   beforeAll(async () => {
-    const router = createRouter(placeRoutes);
+    const router = createRouter([...placeRoutes, ...authRoutes, ...paymentRoutes, ...creatorRoutes]);
     server = createServer((req, res) => router(req, res));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    cookie = await signIn(base, "seoyeon");
   });
 
   afterAll(async () => {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   });
 
-  const call = async (method: string, path: string, body?: unknown) => {
+  const call = async (method: string, path: string, body?: unknown, session = cookie) => {
     const response = await fetch(`${base}${path}`, {
       method,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers: { cookie: session, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();

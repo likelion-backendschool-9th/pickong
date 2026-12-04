@@ -1,0 +1,39 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { http } from "@/shared/api/http";
+import { collectionApi } from "./collectionApi";
+import type { CollectionDetailDto } from "./dto";
+import { toCollectionDetail } from "./mapper";
+
+const dto: CollectionDetailDto = {
+  id: "sample", owner: { id: "owner", username: "owner", nickname: "Owner", profileImageUrl: null },
+  title: "Collection", description: null, coverImageUrl: null, visibility: "PUBLIC",
+  pinColor: "GREEN", pinIcon: null, isListed: true, placeCount: 5, isMine: false,
+  price: 500, isPurchased: false, isLocked: true, saleStatus: "PAUSED",
+  canPurchase: false, places: [], lockedPlaceCount: 5,
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("paid collection API", () => {
+  it("keeps the server preview and nullable cover without promoting legacy purchase flags", () => {
+    expect(toCollectionDetail(dto)).toMatchObject({
+      saleStatus: "PAUSED", coverImageUrl: null, lockedPlaceCount: 5, places: [], canPurchase: false,
+    });
+    expect(toCollectionDetail({ ...dto, canPurchase: undefined, isPurchased: true }).canPurchase).toBe(false);
+    expect(toCollectionDetail({ ...dto, isPurchased: true }).isPurchased).toBe(false);
+  });
+
+  it("forwards omitted, null and numeric prices distinctly in PUT", async () => {
+    const put = vi.spyOn(http, "put").mockResolvedValue(dto);
+    await collectionApi.update(dto.id, { title: "unchanged price" });
+    await collectionApi.update(dto.id, { price: null, visibility: "PRIVATE" });
+    await collectionApi.update(dto.id, { price: 50000 });
+    await collectionApi.update(dto.id, { saleStatus: "ON_SALE" });
+    expect(put.mock.calls).toEqual([
+      ["/collections/sample", { title: "unchanged price" }],
+      ["/collections/sample", { price: null, visibility: "PRIVATE" }],
+      ["/collections/sample", { price: 50000 }],
+      ["/collections/sample", { saleStatus: "ON_SALE" }],
+    ]);
+  });
+});

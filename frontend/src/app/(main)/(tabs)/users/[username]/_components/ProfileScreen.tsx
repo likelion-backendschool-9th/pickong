@@ -259,7 +259,8 @@ function CollectionsTab({
   isMe: boolean;
   vis: VisibilityFilterValue;
 }) {
-  const { data, isPending } = useUserCollections(username);
+  const { data, isPending, isError, refetch } = useUserCollections(username);
+  if (isError) return <ErrorState message="컬렉션을 불러오지 못했어요." onRetry={() => void refetch()} />;
   if (isPending) return <Skeleton className="m-5 h-40" />;
   // 본인에게는 목록이 비어 있어도 만들기 버튼을 보여 줌 (#146)
   const create = isMe && (

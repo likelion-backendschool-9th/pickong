@@ -1,6 +1,6 @@
 import { http } from "@/shared/api/http";
 import type { Visibility } from "@/shared/config/visibility";
-import type { PinColor } from "../model";
+import type { CollectionSaleStatus, PinColor } from "../model";
 import type { CollectionDetailDto, CollectionDto } from "./dto";
 import { toCollection, toCollectionDetail } from "./mapper";
 
@@ -17,6 +17,11 @@ export interface CollectionInput {
   price?: number | null;
 }
 
+export type CollectionUpdateInput = Partial<CollectionInput> & {
+  removePlaceIds?: string[];
+  saleStatus?: Exclude<CollectionSaleStatus, "FREE">;
+};
+
 /** 결제 수단: 지금은 테스트 결제만. PG 연결 후 결제창 승인 정보가 추가됩니다. */
 export type PaymentMethod = "TEST";
 
@@ -26,7 +31,7 @@ export const collectionApi = {
   get: async (id: string) => toCollectionDetail(await http.get<CollectionDetailDto>(`/collections/${id}`)),
   create: async (input: CollectionInput) => toCollection(await http.post<CollectionDto>("/collections", input)),
   /** 여러 항목을 함께 바꾸므로 PUT. 보내지 않은 항목은 그대로 둡니다. removePlaceIds(장소 id)는 컬렉션에서만 빼고 저장한 장소는 남깁니다. */
-  update: async (id: string, input: Partial<CollectionInput> & { removePlaceIds?: string[] }) =>
+  update: async (id: string, input: CollectionUpdateInput) =>
     toCollection(await http.put<CollectionDto>(`/collections/${id}`, input)),
   remove: (id: string) => http.delete<void>(`/collections/${id}`),
   /** 내 저장 장소(장소 id)를 보낸 순서대로 맨 뒤에 담습니다. 이미 담긴 장소는 건너뛰고, 저장하지 않은 장소가 섞이면 아무것도 담지 않습니다(400 PLACE_NOT_SAVED). */

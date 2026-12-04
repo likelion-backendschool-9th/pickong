@@ -25,7 +25,10 @@ export function CollectionCard({ collection, href }: { collection: Collection; h
           {c.price !== null && (c.isPurchased ? <Badge tone="neutral">구매함</Badge> : <Badge>{formatWon(c.price)}</Badge>)}
         </div>
         <div className="mt-1 text-[12px] text-ink-sub">
-          {c.placeCount}곳 · {c.price !== null ? "유료 컬렉션" : visibilityLabel(c.visibility)}
+          {c.placeCount}곳 · {visibilityLabel(c.visibility)} · {c.price === null ? "무료" : "유료"}
+          {c.isMine && c.price !== null && c.saleStatus && (
+            <span> · {c.saleStatus === "ON_SALE" ? "판매 중" : "판매 중지"}</span>
+          )}
         </div>
         <div className="mt-1.5 text-[12px] font-bold text-primary-deep">{c.isLocked ? "미리보기 →" : "지도 보기 →"}</div>
       </div>

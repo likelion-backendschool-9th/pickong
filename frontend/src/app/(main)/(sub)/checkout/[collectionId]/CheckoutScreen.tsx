@@ -24,7 +24,7 @@ export function CheckoutScreen({ collectionId }: { collectionId: string }) {
 
   if (paid) return <PaidScreen collection={paid} />;
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
-  if (isError) return <ErrorState message={errorMessage(error)} />;
+  if (isError || !data) return <ErrorState message={errorMessage(error)} />;
   if (!data.price || data.isMine || !data.isLocked) {
     return (
       <Screen>

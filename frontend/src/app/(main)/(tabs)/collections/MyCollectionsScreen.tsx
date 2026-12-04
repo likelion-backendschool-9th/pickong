@@ -10,7 +10,7 @@ import { TopBar } from "@/shared/ui/layout";
 
 /** 내 컬렉션: 장소를 주제별로 묶어 둡니다. */
 export function MyCollectionsScreen() {
-  const { data, isPending, isError, error, refetch } = useMyCollections();
+  const { data = [], isPending, isError, error, refetch } = useMyCollections();
   return (
     <div>
       <TopBar title="내 컬렉션" backHref={routes.map()} />

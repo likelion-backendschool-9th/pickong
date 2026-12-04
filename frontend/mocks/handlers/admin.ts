@@ -1,7 +1,7 @@
 import { normalizeReason, reasonError } from "../lib/reason.ts";
 import { excerpt } from "../lib/reportContentComparison.ts";
 import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
-import { collectionDto, db, findUser, postDto } from "../db.ts";
+import { collectionDto, db, findUser, pauseIneligibleSales, postDto } from "../db.ts";
 import { HttpError, RawResponse, notFound, type Route } from "../router.ts";
 import { requireAdmin } from "./adminAuth.ts";
 import { accountDto, creatorState, pendingCreatorCount, reviewApplication, sortedApplications, type CreatorApplication } from "./creator.ts";
@@ -302,6 +302,10 @@ function sanction(userId: string, type: SanctionType, reason: string) {
   const days = SANCTION_DAYS[type];
   const saved: MockSanction = { id: String(++nextSanctionId), type, reason: normalizeReason(reason), startedAt: new Date().toISOString(), until: days ? ago(-days) : null, endedAt: null };
   (sanctions[userId] ??= []).push(saved);
+  if (type !== "WARNING") {
+    db.collectionRestrictedUntil[userId] = saved.until ? Date.parse(saved.until) : Infinity;
+    pauseIneligibleSales(userId);
+  }
   return sanctionDto(saved);
 }
 
@@ -464,6 +468,7 @@ export const adminRoutes: Route[] = [
       const validation = reasonError(String(body?.reason ?? ""), false);
       if (validation) throw new HttpError(400, "INVALID_INPUT", validation);
       selected.endedAt = new Date().toISOString();
+      if (selected.type !== "WARNING") delete db.collectionRestrictedUntil[params.id];
       return undefined;
     },
   },

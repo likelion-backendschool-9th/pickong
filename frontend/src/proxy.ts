@@ -18,6 +18,13 @@ const BLOCKED_WHEN_NOT_MOCK = new Set([
 // 저장 장소(/saved-places, 사진 포함)는 BACKEND_URL만 정하면 next.config의 BACKEND_PATHS로 갑니다 (#301).
 export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  if (path === "/api/v1/payments/orders" || path === "/api/v1/payments/confirm" ||
+      /^\/api\/v1\/collections\/[^/]+\/purchase$/.test(path)) {
+    return NextResponse.json(
+      { status: 409, code: "COLLECTION_PURCHASE_UNAVAILABLE", message: "구매 기능을 준비하고 있어요." },
+      { status: 409, headers: { "cache-control": "no-store" } },
+    );
+  }
   if (BLOCKED_WHEN_NOT_MOCK.has(path) && !mockOnlyApi()) {
     return NextResponse.json(
       { status: 404, code: "NOT_FOUND", message: "아직 연결되지 않은 기능이에요." },
@@ -39,6 +46,9 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/api/v1/collections/:collectionId/purchase",
+    "/api/v1/payments/orders",
+    "/api/v1/payments/confirm",
     "/api/v1/places",
     "/api/v1/places/:placeId",
     "/api/v1/me/creator/account",
