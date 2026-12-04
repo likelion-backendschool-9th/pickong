@@ -72,7 +72,7 @@ export function AdminSessionGate({ children }: { children?: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-[#f3f4f6] px-5">
+    <div className="flex min-h-dvh items-center justify-center bg-admin-backdrop px-5">
     <form className="w-full max-w-sm space-y-4 rounded-card border border-line bg-bg p-7" onSubmit={submit}>
       <h1 className="text-lg font-bold">찜콩 관리자 로그인</h1>
       <label className="block text-sm">관리자 아이디

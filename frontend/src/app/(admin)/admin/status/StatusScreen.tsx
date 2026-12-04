@@ -19,7 +19,7 @@ interface SystemStatus {
 }
 
 const STATE = {
-  UP: { label: "정상", dot: "bg-[#16a34a]", text: "text-[#15803d]" },
+  UP: { label: "정상", dot: "bg-success", text: "text-success-ink" },
   DOWN: { label: "연결 실패", dot: "bg-danger", text: "text-danger" },
   NOT_CONFIGURED: { label: "설정 안 됨", dot: "bg-ink-faint", text: "text-ink-faint" },
 } as const;
