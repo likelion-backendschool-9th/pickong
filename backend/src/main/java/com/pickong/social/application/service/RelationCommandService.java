@@ -184,7 +184,8 @@ public class RelationCommandService implements RelationCommandUseCase, RelationQ
 
     /**
      * 1. 팔로우로 이어진 상대 모으기 → 2. 상대마다 쌍 잠금을 먼저 모두 잡음 → 3. 양방향 팔로우를 끊고 수를 줄임
-     * 잠금을 먼저 다 잡는 이유: 회원 행(카운터)을 고친 채로 다음 잠금을 기다리면, 같은 때 온 언팔로우, 차단과 교착이 될 수 있음
+     * 잠금을 먼저 다 잡는 것은 교착 가능성을 줄이기 위함. 다만 익명화(anonymize)가 이 회원 행을 이미 FOR UPDATE로 잠근 상태라,
+     * 같은 때 상대가 언팔로우, 차단하면 교착이 될 수 있음. 익명화 쪽이 실패해도 다음 날 예약 작업이 다시 처리함
      */
     @Override
     @Transactional
