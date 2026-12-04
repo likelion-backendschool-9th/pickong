@@ -32,6 +32,8 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
     /**
      * 순위: 완전 일치(0) > 앞부분 일치(1) > 포함(2) > 유사도(3).
      * 초성만 친 검색어({@code ㅅㅌㅂㅅ})는 초성 컬럼으로, 입력 도중 검색어({@code 블룹})는 받침을 옮긴 값으로 같은 단계를 매깁니다.
+     * 같은 단계 안에서는 원래 검색어(또는 초성)로 일치한 곳을 받침을 옮긴 값으로만 일치한 곳보다 먼저 둡니다
+     * ({@code 수선} → {@code 보리수선릉점}이 {@code 수서난원}보다 먼저).
      * 거리 정렬은 좌표가 있을 때만, 같은 단계 안에서 적용합니다.
      */
     private static final String SEARCH = """
@@ -67,6 +69,11 @@ public class MapPlaceSearchQueryAdapter implements MapPlaceSearchPort {
                    OR (n.typing IS NOT NULL AND strpos(p.name_jamo, n.typing) > 1)
                    OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) > 1) THEN 2
                  ELSE 3
+               END,
+               CASE
+                 WHEN strpos(p.name_jamo, n.jamo) > 0
+                   OR (n.jamo = n.choseong AND n.choseong <> '' AND strpos(p.name_choseong, n.choseong) > 0) THEN 0
+                 ELSE 1
                END,
                CASE
                  WHEN CAST(? AS boolean)

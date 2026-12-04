@@ -101,6 +101,20 @@ class MapPlaceSearchIntegrationTest {
     }
 
     @Test
+    @DisplayName("같은 단계에서는 원래 검색어 일치가 받침을 옮긴 값 일치보다 먼저")
+    void originalQueryBeforeTypingBatchim() {
+        insert("수서난원", "SHOP", "PUBLIC", null, 131.0, 10.0, false);
+        insert("수선실온유", "SHOP", "PUBLIC", null, 131.5, 10.0, false);
+
+        List<String> found = search.search(null, "수선", new GeoPoint(10.0, 131.0)).stream()
+                .map(MapPlaceSearchItem::name)
+                .filter(name -> name.equals("수서난원") || name.equals("수선실온유"))
+                .toList();
+
+        assertThat(found).containsExactly("수선실온유", "수서난원");
+    }
+
+    @Test
     @DisplayName("겹자음 한 글자로 합쳐진 초성도 찾음")
     void compoundChoseong() {
         insert("스타벅스", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
