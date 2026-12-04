@@ -51,6 +51,7 @@ const BACKEND_PATHS = [
   "/api/v1/admin/system-status",
   // 백엔드 연결 전. 실제 서버 모드에서 예시 숫자가 진짜처럼 보이지 않게 함
   "/api/v1/admin/api-usage",
+  "/api/v1/admin/api-usage/:path*",
   "/api/v1/visits",
   // 크리에이터 신청·심사. 각 경로는 받은 주소를 그대로 같은 백엔드로 보냅니다.
   "/api/v1/admin/creators/apply/count",

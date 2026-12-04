@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { usePlaceSubmissions } from "@/entities/place-submission";
 import { http } from "@/shared/api/http";
 import { routes } from "@/shared/config/routes";
+import { useApiUsage } from "../_api/apiUsageApi";
+import { apisOverThreshold } from "./apiUsage";
 import { useAdminStats, usePendingCreatorApplicationCount, type Report } from "../_api/adminApi";
 
 /** 새로 들어온 일을 알 수 있게 다시 확인하는 간격 */
@@ -25,11 +27,14 @@ export function useAdminBadges(): Record<string, number | undefined> {
   const { data: submissions } = usePlaceSubmissions();
   const creators = usePendingCreatorApplicationCount();
   const { data: stats } = useAdminStats();
+  const { data: usage } = useApiUsage();
   return {
     [routes.adminReports()]: reports,
     [routes.adminPlaceSubmissions()]: submissions?.filter((item) => item.status === "PENDING").length,
     [routes.adminCreators()]: creators.data?.pendingCreatorApplications,
     [routes.adminRefunds()]: stats?.pendingRefunds,
     [routes.adminSettlements()]: stats?.scheduledSettlements,
+    // 월 한도의 80%를 넘긴 유료 API 수
+    [routes.adminStatus()]: usage ? apisOverThreshold(usage.apis).length : undefined,
   };
 }

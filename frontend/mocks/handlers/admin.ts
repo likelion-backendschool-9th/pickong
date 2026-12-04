@@ -278,6 +278,9 @@ function activeSanctions(userId: string) {
 const sanctionOf = (userId: string) => activeSanctions(userId)[0] ?? null;
 const sanctionDto = (s: MockSanction) => ({ id: s.id, type: s.type, reason: s.reason, startedAt: s.startedAt, until: s.until });
 
+/** 관리자가 바꾼 API 월 한도 */
+const apiLimits = new Map<string, { monthlyLimit: number | null; blockOnLimit: boolean }>();
+
 const adminSettlement = (r: SettlementRow) => ({ ...publicRow(r), creator: userSummary(r.userId), account: accountDto(r.userId) });
 
 const adminUserDto = (id: string) => {
@@ -525,6 +528,21 @@ export const adminRoutes: Route[] = [
     }),
   },
   {
+    method: "PUT",
+    path: "/api/v1/admin/api-usage/:id/limit",
+    handler: ({ params, body }) => {
+      const limit = body?.monthlyLimit;
+      if (limit !== null && !(Number.isInteger(limit) && Number(limit) >= 1 && Number(limit) <= 10_000_000)) {
+        throw new HttpError(400, "INVALID_INPUT", "한도를 확인해 주세요.");
+      }
+      if (params.id !== "gemini" && params.id !== "kakao-walk") notFound("API");
+      const blockOnLimit = body?.blockOnLimit === true;
+      if (blockOnLimit && limit === null) throw new HttpError(400, "INVALID_INPUT", "차단하려면 한도를 정해 주세요.");
+      apiLimits.set(params.id, { monthlyLimit: limit === null ? null : Number(limit), blockOnLimit });
+      return { id: params.id, ...apiLimits.get(params.id)! };
+    },
+  },
+  {
     method: "GET",
     path: "/api/v1/admin/api-usage",
     handler: () => {
@@ -537,10 +555,18 @@ export const adminRoutes: Route[] = [
         const average = Math.round(counts.reduce((n, c) => n + c, 0) / counts.length);
         const month = daily.filter((d) => d.date.slice(0, 7) === date(0).slice(0, 7)).reduce((n, d) => n + d.count, 0)
           + Math.max(0, dayOfMonth - 7) * average;
-        return { id, name, purpose, today: counts[6], month, failedMonth, monthlyLimit: limitPercent && Math.ceil((month * 100) / limitPercent), daily };
+        // 관리자가 바꾼 값이 있으면 그 값, 없으면 예시 사용률에 맞춘 값
+        const saved = apiLimits.get(id);
+        const monthlyLimit = saved ? saved.monthlyLimit : limitPercent && Math.ceil((month * 100) / limitPercent);
+        const blockOnLimit = saved?.blockOnLimit ?? false;
+        const blocked = blockOnLimit && monthlyLimit !== null && month >= monthlyLimit;
+        // mock은 Discord 알림 주소가 없어 보낸 알림도 없음
+        const alerts: { percent: 80 | 100; sentAt: string }[] = [];
+        return { id, name, purpose, today: counts[6], month, failedMonth, monthlyLimit, blockOnLimit, blocked, daily, alerts };
       };
       return {
         generatedAt: new Date().toISOString(),
+        alertConfigured: false,
         apis: [
           api("gemini", "Gemini", "AI 장소 추출", [31, 44, 28, 52, 61, 39, 17], 2, 84),
           api("kakao-walk", "카카오 도보 경로", "일정 이동 경로", [112, 98, 134, 150, 121, 87, 40], 3, null),
