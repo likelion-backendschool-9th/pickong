@@ -1,0 +1,99 @@
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CollectionDetail } from "@/entities/collection";
+import { ApiError } from "@/shared/api/errors";
+import { CollectionDetailScreen } from "./CollectionDetailScreen";
+
+const state = vi.hoisted(() => ({
+  collection: {
+    data: undefined as CollectionDetail | undefined,
+    isPending: false,
+    isError: false,
+    error: null as unknown,
+    isSignedIn: true,
+  },
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children?: ReactNode }) => createElement("a", { href, ...rest }, children),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("@/shared/ui/Toast", () => ({ useToast: () => vi.fn() }));
+vi.mock("@/entities/collection", () => ({
+  useCollection: () => state.collection,
+  useReorderCollectionPlaces: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, error: null }),
+}));
+
+const detail = (patch: Partial<CollectionDetail>): CollectionDetail => ({
+  id: "col-1",
+  owner: { id: "owner", username: "seller", nickname: "판매자", profileImageUrl: null },
+  title: "현재 제목",
+  description: "",
+  coverImageUrl: null,
+  visibility: "PUBLIC",
+  pinColor: "GREEN",
+  pinIcon: null,
+  isListed: true,
+  placeCount: 4,
+  isMine: false,
+  price: 1900,
+  isPurchased: false,
+  purchaseId: null,
+  saleStatus: "ON_SALE",
+  isLocked: true,
+  places: [],
+  lockedPlaceCount: 2,
+  canPurchase: false,
+  ...patch,
+});
+
+beforeEach(() => {
+  state.collection = { data: detail({}), isPending: false, isError: false, error: null, isSignedIn: false };
+});
+
+describe("컬렉션 상세의 구매 연결", () => {
+  it("ACTIVE 구매자는 미리보기를 유지하고 스냅샷으로 이동한다", () => {
+    state.collection.data = detail({ isPurchased: true, purchaseId: "15" });
+    const html = renderToStaticMarkup(createElement(CollectionDetailScreen, { id: "col-1" }));
+    expect(html).toContain("구매함");
+    expect(html).toContain("구매 콘텐츠 보기");
+    expect(html).toContain('href="/purchases/15/snapshot"');
+    expect(html).toContain("구매한 내용은 구매 당시 스냅샷에서 볼 수 있어요");
+    expect(html).not.toContain("구매 기능 준비 중");
+  });
+
+  it("서버가 구매 가능이라고 하면 결제 화면으로 가고, 아니면 준비 중을 유지한다", () => {
+    state.collection = { data: detail({ canPurchase: true }), isPending: false, isError: false, error: null, isSignedIn: true };
+    const open = renderToStaticMarkup(createElement(CollectionDetailScreen, { id: "col-1" }));
+    expect(open).toContain("구매하기");
+    expect(open).toContain('href="/checkout/col-1"');
+    state.collection = { data: detail({ canPurchase: false }), isPending: false, isError: false, error: null, isSignedIn: true };
+    expect(renderToStaticMarkup(createElement(CollectionDetailScreen, { id: "col-1" }))).toContain("구매 기능 준비 중");
+  });
+
+  it("소유자와 판매 중지 컬렉션은 구매 버튼을 열지 않는다", () => {
+    state.collection = { data: detail({ isMine: true, canPurchase: false }), isPending: false, isError: false, error: null, isSignedIn: true };
+    expect(renderToStaticMarkup(createElement(CollectionDetailScreen, { id: "col-1" }))).toContain("내 컬렉션은 구매할 수 없어요");
+    state.collection = { data: detail({ saleStatus: "PAUSED", canPurchase: false }), isPending: false, isError: false, error: null, isSignedIn: true };
+    const paused = renderToStaticMarkup(createElement(CollectionDetailScreen, { id: "col-1" }));
+    expect(paused).toContain("지금은 판매하지 않아요");
+    expect(paused).not.toContain("구매하기");
+  });
+
+  it("미구매자와 환불된 구매자는 준비 중 버튼을 유지한다", () => {
+    state.collection.isSignedIn = true;
+    const html = renderToStaticMarkup(createElement(CollectionDetailScreen, { id: "col-1" }));
+    expect(html).toContain("구매 기능 준비 중");
+    expect(html).toContain("공개된 미리보기 장소만 볼 수 있어요");
+    expect(html).not.toContain("구매 콘텐츠 보기");
+    expect(html).not.toContain("/purchases/");
+  });
+
+  it("로딩과 오류를 구분한다", () => {
+    state.collection = { ...state.collection, data: undefined, isPending: true };
+    expect(renderToStaticMarkup(createElement(CollectionDetailScreen, { id: "col-1" }))).not.toContain("현재 제목");
+    state.collection = { ...state.collection, data: undefined, isPending: false, isError: true, error: new ApiError(500, "INTERNAL", "상세를 불러오지 못했어요") };
+    expect(renderToStaticMarkup(createElement(CollectionDetailScreen, { id: "col-1" }))).toContain("상세를 불러오지 못했어요");
+  });
+});

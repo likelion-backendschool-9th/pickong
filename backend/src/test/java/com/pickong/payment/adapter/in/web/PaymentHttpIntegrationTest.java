@@ -1,8 +1,12 @@
 package com.pickong.payment.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -17,13 +21,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.security.LoginUser;
+import com.pickong.payment.application.port.in.PaymentRecoveryUseCase;
 import com.pickong.payment.application.port.out.GatewayApproval;
 import com.pickong.payment.application.port.out.GatewayCancellation;
+import com.pickong.payment.application.port.out.GatewayInquiry;
 import com.pickong.payment.application.port.out.PaymentGatewayPort;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.List;
 import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +66,8 @@ class PaymentHttpIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    PaymentRecoveryUseCase recovery;
 
     @MockitoBean
     PaymentGatewayPort gateway;
@@ -65,10 +81,17 @@ class PaymentHttpIntegrationTest {
     void setUp() {
         seller = user();
         buyer = user();
-        when(gateway.approve(anyString(), anyString(), anyInt())).thenAnswer(invocation -> GatewayApproval.succeeded(
-                invocation.getArgument(1), invocation.getArgument(0), invocation.getArgument(2),
-                OffsetDateTime.parse("2026-12-04T12:00:00Z"), "CARD"));
-        when(gateway.cancel(anyString(), anyString(), anyInt())).thenReturn(GatewayCancellation.succeeded());
+        when(gateway.approve(anyString(), anyString(), anyInt())).thenAnswer(invocation -> {
+            String orderId = invocation.getArgument(0);
+            String paymentKey = invocation.getArgument(1);
+            assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ?", String.class, orderId))
+                    .isEqualTo("APPROVING");
+            assertThat(jdbc.queryForObject("SELECT payment_key FROM payments WHERE order_id = ?", String.class, orderId))
+                    .isEqualTo(paymentKey);
+            return GatewayApproval.succeeded(paymentKey, orderId, invocation.getArgument(2),
+                    OffsetDateTime.parse("2026-12-04T12:00:00Z"), "CARD");
+        });
+        when(gateway.cancel(anyString(), anyString(), anyInt(), anyString())).thenReturn(GatewayCancellation.succeeded());
     }
 
     @AfterEach
@@ -113,24 +136,30 @@ class PaymentHttpIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.amount").value(500))
                 .andExpect(jsonPath("$.status").value("READY"))
+                .andExpect(jsonPath("$.purchaseId").value(nullValue()))
                 .andExpect(jsonPath("$.targetId").value(collectionId))
                 .andReturn().getResponse().getContentAsString();
         String orderId = JsonPath.read(body, "$.orderId");
 
-        mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
+        String approved = mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
                         .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-key\",\"amount\":500}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"))
-                .andExpect(jsonPath("$.paymentKey").value("pay-key"));
-        mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
+                .andExpect(jsonPath("$.paymentKey").value("pay-key"))
+                .andReturn().getResponse().getContentAsString();
+        String replay = mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
                         .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-key\",\"amount\":500}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("APPROVED"));
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andReturn().getResponse().getContentAsString();
         verify(gateway, times(1)).approve(anyString(), anyString(), anyInt());
 
         Long paymentId = jdbc.queryForObject("SELECT id FROM payments WHERE order_id = ?", Long.class, orderId);
+        Long purchaseId = jdbc.queryForObject("SELECT id FROM collection_purchases WHERE payment_id = ?", Long.class, paymentId);
+        assertThat(((Number) JsonPath.read(approved, "$.purchaseId")).longValue()).isEqualTo(purchaseId);
+        assertThat(((Number) JsonPath.read(replay, "$.purchaseId")).longValue()).isEqualTo(purchaseId);
         assertThat(jdbc.queryForObject("""
                 SELECT seller_id FROM collection_purchases WHERE payment_id = ?
                 """, Long.class, paymentId)).isEqualTo(seller);
@@ -201,11 +230,164 @@ class PaymentHttpIntegrationTest {
                         .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-key\",\"amount\":500}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("COLLECTION_SNAPSHOT_LOCATION_INVALID"));
+                .andExpect(jsonPath("$.code").value("COLLECTION_SNAPSHOT_LOCATION_INVALID"))
+                .andExpect(jsonPath("$.purchaseId").doesNotExist());
         assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ?", String.class, orderId)).isEqualTo("FAILED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_purchases WHERE user_id = ?", Integer.class, buyer))
                 .isZero();
-        verify(gateway, times(1)).cancel(anyString(), anyString(), anyInt());
+        verify(gateway, times(1)).cancel(anyString(), anyString(), anyInt(), anyString());
+    }
+
+    @Test
+    void keepsTheFirstPaymentKeyWhenApprovalIsUnknown() throws Exception {
+        doReturn(GatewayApproval.unknown()).when(gateway).approve(anyString(), anyString(), anyInt());
+        approveCreator(seller, true);
+        String orderId = prepare(onSaleCollection(seller));
+        String first = "{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-first\",\"amount\":500}";
+        mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
+                        .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON).content(first))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_RESULT_UNKNOWN"));
+        assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ?", String.class, orderId)).isEqualTo("APPROVING");
+        assertThat(jdbc.queryForObject("SELECT payment_key FROM payments WHERE order_id = ?", String.class, orderId)).isEqualTo("pay-first");
+
+        String second = "{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-second\",\"amount\":500}";
+        mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
+                        .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON).content(second))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_IN_PROGRESS"));
+        assertThat(jdbc.queryForObject("SELECT payment_key FROM payments WHERE order_id = ?", String.class, orderId)).isEqualTo("pay-first");
+        verify(gateway, times(1)).approve(orderId, "pay-first", 500);
+    }
+
+    @Test
+    void recoversAnApprovingPaymentFromASignedWebhookAndIgnoresABadSignature() throws Exception {
+        doReturn(GatewayApproval.unknown()).when(gateway).approve(anyString(), anyString(), anyInt());
+        approveCreator(seller, true);
+        String orderId = prepare(onSaleCollection(seller));
+        mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
+                        .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-first\",\"amount\":500}"))
+                .andExpect(status().isConflict());
+
+        byte[] body = ("{\"eventType\":\"PAYMENT_STATUS_CHANGED\",\"data\":{\"orderId\":\"" + orderId
+                + "\",\"paymentKey\":\"pay-first\",\"status\":\"DONE\",\"totalAmount\":1}}").getBytes(StandardCharsets.UTF_8);
+        mvc.perform(post("/api/v1/payments/toss/webhook").servletPath("/api/v1")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ?", String.class, orderId))
+                .isEqualTo("APPROVING");
+
+        doReturn(GatewayInquiry.found("DONE", "pay-first", orderId, 500, 500,
+                OffsetDateTime.parse("2026-12-04T12:00:00Z"), "카드")).when(gateway).inquireByPaymentKey("pay-first");
+        postWebhook(body).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ?", String.class, orderId))
+                .isEqualTo("APPROVED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_purchases WHERE user_id = ?", Integer.class, buyer))
+                .isEqualTo(1);
+        postWebhook(body).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_purchases WHERE user_id = ?", Integer.class, buyer))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void concurrentSignedWebhooksGrantOnePurchase() throws Exception {
+        doReturn(GatewayApproval.unknown()).when(gateway).approve(anyString(), anyString(), anyInt());
+        approveCreator(seller, true);
+        String orderId = prepare(onSaleCollection(seller));
+        mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
+                        .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-first\",\"amount\":500}"))
+                .andExpect(status().isConflict());
+        doReturn(GatewayInquiry.found("DONE", "pay-first", orderId, 500, 500,
+                OffsetDateTime.parse("2026-12-04T12:00:00Z"), "카드")).when(gateway).inquireByPaymentKey("pay-first");
+        byte[] body = ("{\"eventType\":\"PAYMENT_STATUS_CHANGED\",\"data\":{\"orderId\":\"" + orderId
+                + "\",\"paymentKey\":\"pay-first\"}}").getBytes(StandardCharsets.UTF_8);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<?> first = pool.submit(() -> postWhenReleased(start, body));
+            Future<?> second = pool.submit(() -> postWhenReleased(start, body));
+            start.countDown();
+            first.get();
+            second.get();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ?", String.class, orderId))
+                .isEqualTo("APPROVED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_purchases WHERE user_id = ?", Integer.class, buyer))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void keepsApprovingWhenWebhookInquiryFailsAndFailsWhenTossAborted() throws Exception {
+        doReturn(GatewayApproval.unknown()).when(gateway).approve(anyString(), anyString(), anyInt());
+        approveCreator(seller, true);
+        String orderId = prepare(onSaleCollection(seller));
+        mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
+                        .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-first\",\"amount\":500}"))
+                .andExpect(status().isConflict());
+        byte[] body = ("{\"eventType\":\"PAYMENT_STATUS_CHANGED\",\"data\":{\"orderId\":\"" + orderId
+                + "\",\"paymentKey\":\"pay-first\"}}").getBytes(StandardCharsets.UTF_8);
+        doReturn(GatewayInquiry.unknown("TOSS_UNREACHABLE")).when(gateway).inquireByPaymentKey("pay-first");
+        postWebhook(body).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ?", String.class, orderId))
+                .isEqualTo("APPROVING");
+
+        doReturn(GatewayInquiry.found("ABORTED", "pay-first", orderId, 500, 0, null, null))
+                .when(gateway).inquireByPaymentKey("pay-first");
+        assertThat(recovery.recoverApproving()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ?", String.class, orderId))
+                .isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_purchases WHERE user_id = ?", Integer.class, buyer))
+                .isZero();
+    }
+
+    @Test
+    void revokesThePurchaseOnlyAfterAFullCancelIsConfirmed() throws Exception {
+        approveCreator(seller, true);
+        String orderId = approve(onSaleCollection(seller));
+        String paymentKey = "pay-" + orderId;
+        doReturn(GatewayInquiry.found("CANCELED", paymentKey, orderId, 500, 200, null, "카드"))
+                .when(gateway).inquireByPaymentKey(paymentKey);
+        byte[] body = ("{\"eventType\":\"PAYMENT_STATUS_CHANGED\",\"data\":{\"orderId\":\"" + orderId
+                + "\",\"paymentKey\":\"" + paymentKey + "\",\"status\":\"CANCELED\"}}").getBytes(StandardCharsets.UTF_8);
+        postWebhook(body).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM collection_purchases WHERE user_id = ?", String.class, buyer)).isEqualTo("ACTIVE");
+
+        doReturn(GatewayInquiry.found("CANCELED", paymentKey, orderId, 500, 0, null, "카드"))
+                .when(gateway).inquireByPaymentKey(paymentKey);
+        postWebhook(body).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM collection_purchases WHERE user_id = ?", String.class, buyer)).isEqualTo("REFUNDED");
+        postWebhook(body).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM collection_purchases WHERE user_id = ? AND status = 'REFUNDED'", Integer.class, buyer))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void listsEveryPaymentWhenOneCollectionIsDeleted() throws Exception {
+        approveCreator(seller, true);
+        String deleted = onSaleCollection(seller);
+        String kept = onSaleCollection(seller);
+        String deletedOrder = approve(deleted);
+        String keptOrder = approve(kept);
+        jdbc.update("UPDATE collections SET deleted_at = now() WHERE public_id = ?::uuid", deleted);
+
+        mvc.perform(get("/api/v1/me/payments").servletPath("/api/v1").with(authentication(member(buyer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.orderId=='" + deletedOrder + "')].targetId", hasItem(deleted)))
+                .andExpect(jsonPath("$[?(@.orderId=='" + deletedOrder + "')].status", hasItem("APPROVED")))
+                .andExpect(jsonPath("$[?(@.orderId=='" + deletedOrder + "')].amount", hasItem(500)))
+                .andExpect(jsonPath("$[?(@.orderId=='" + keptOrder + "')].targetId", hasItem(kept)))
+                .andExpect(jsonPath("$[?(@.orderId=='" + keptOrder + "')].purchaseId", hasItem(notNullValue())));
+        mvc.perform(get("/api/v1/me/payments").servletPath("/api/v1").with(authentication(member(seller))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     private String prepare(String collectionId) throws Exception {
@@ -214,6 +396,40 @@ class PaymentHttpIntegrationTest {
                         .content("{\"purpose\":\"COLLECTION\",\"targetId\":\"" + collectionId + "\"}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return JsonPath.read(body, "$.orderId");
+    }
+
+    private void postWhenReleased(CountDownLatch start, byte[] body) {
+        try {
+            start.await();
+            postWebhook(body).andExpect(status().isOk());
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private ResultActions postWebhook(byte[] body) throws Exception {
+        String time = OffsetDateTime.now().toString();
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec("whsec_unit_fixture".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        mac.update(body);
+        mac.update((byte) ':');
+        mac.update(time.getBytes(StandardCharsets.UTF_8));
+        String signature = "v1:" + Base64.getEncoder().encodeToString(mac.doFinal());
+        return mvc.perform(post("/api/v1/payments/toss/webhook").servletPath("/api/v1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("tosspayments-webhook-transmission-time", time)
+                .header("tosspayments-webhook-signature", signature)
+                .content(body));
+    }
+
+    private String approve(String collectionId) throws Exception {
+        String orderId = prepare(collectionId);
+        mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
+                        .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-" + orderId + "\",\"amount\":500}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.purchaseId").isNumber());
+        return orderId;
     }
 
     private String onSaleCollection(long ownerId) throws Exception {

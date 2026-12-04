@@ -1625,7 +1625,7 @@ payment/
 
 > **구현 상태 (결제 준비·승인, PG 미연동):** `PaymentService`, `PaymentApprovalSteps`, `PaymentController`, 컬렉션 `CollectionPaymentHandler`가 아래 5.2.4 흐름으로 준비·승인과 구매 권한 부여를 연결합니다. 컬렉션 요청의 `targetId`는 공개 UUID이고, `payments.target_id`에는 내부 BIGINT를 저장합니다. `pg_raw_response`에는 PG 원문을 넣지 않습니다. 이 승인 경로는 `APPROVED`일 때 `payment_key`와 `approved_at`이 없으면 승인하지 않습니다. 기존 결제 스키마 테스트는 승인 행의 결제 키 공백을 허용하므로 그 제약을 DB CHECK로 추가하지 않았습니다. `payments.amount > 0`만 `V202612041900`에서 강제합니다.
 >
-> 운영 코드의 `UnconfiguredPaymentGatewayAdapter`는 승인을 성공으로 처리하지 않습니다. 테스트가 쓰는 Mockito 대체는 운영 코드에 없습니다. 그래서 지금은 운영 환경에서 실제 결제를 완료할 수 없습니다. PG 사업자와 승인·취소 명세가 확정되기 전에는 실제 PG 어댑터를 만들지 않습니다. `APPROVING`으로 남은 건을 PG에 다시 조회해 끝내는 스케줄러는 아직 없습니다. `payment_key` 중복 제약, 환불 API, 정산은 후속입니다. `FAILED` 주문은 같은 `orderId`로 다시 승인하지 않습니다.
+> 운영 코드의 `UnconfiguredPaymentGatewayAdapter`는 승인을 성공으로 처리하지 않습니다. 테스트가 쓰는 Mockito 대체는 운영 코드에 없습니다. 그래서 지금은 운영 환경에서 실제 결제를 완료할 수 없습니다. PG는 토스페이먼츠 직접 연동으로 정했습니다(5.2.4). 테스트 키와 가맹 계약이 생기기 전에는 어댑터를 만들지 않고, 결제 버튼 · `canPurchase` · 프록시 차단 · rewrite 미개방을 유지합니다. `APPROVING`으로 남은 건을 PG에 다시 조회해 끝내는 스케줄러는 아직 없습니다. `payment_key` 중복 제약, 환불 API, 정산은 후속입니다. `FAILED` 주문은 같은 `orderId`로 다시 승인하지 않습니다.
 
 #### 5.2.4 결제 승인과 구매 권한 확정 (정합성)
 
@@ -1664,6 +1664,34 @@ POST /payments/confirm { orderId, paymentKey, amount }
 | 승인됐는데 구매가 없음 | tx2에서 결제 APPROVED와 구매 생성을 한 트랜잭션으로 |
 | PG 응답 유실 · 서버 중단 | DB 상태(APPROVING)가 남으므로 `PaymentReconcileScheduler`가 PG 조회로 마무리 |
 | prepare와 confirm 사이 가격 변경 | 미정 (8.5 #3). 제안: tx2에서 handler가 현재 가격과 다르면 보상 취소 + `PRICE_CHANGED` |
+
+##### 토스페이먼츠 직접 연동 결정 (키 발급 전)
+
+유료 컬렉션 카드 단건의 PG는 **토스페이먼츠 직접 연동**입니다. 포트원은 쓰지 않습니다. 초기 범위는 카드 단건, 전액 취소, 웹훅 사용, API 개별 연동 키(`test_ck`/`test_sk`, 운영은 `live_ck`/`live_sk`)입니다. 테스트 키와 운영 키는 세트로만 쓰고 섞지 않습니다. 가맹 계약, 상점 등록, 키 발급, 공개 HTTPS 웹훅 URL은 아직 없습니다. 이 값이 생기기 전에는 SDK 설치, 결제창, PG 승인 호출, 프록시 개방, `BACKEND_PATHS` 추가를 하지 않습니다.
+
+공식 문서(2026-12-04 재확인)와 현재 코드의 대응은 다음과 같습니다. 문서에 없는 값은 확정하지 않습니다.
+
+| 항목 | 공식 문서 | 현재 코드 | 미확인 |
+| --- | --- | --- | --- |
+| 결제창 | 카드/간편결제 통합결제창은 결제창(구버전)이고 API 개별 연동 클라이언트 키로 초기화합니다. `requestPayment`의 `method`는 `CARD`. 성공 시 `successUrl` 쿼리에 `paymentKey`, `orderId`, `amount` | 체크아웃은 준비 중 안내. SDK 없음 | npm 패키지명 |
+| 실패 URL | `failUrl`로 이동. 사용자가 닫으면 `PAY_PROCESS_CANCELED`이며 쿼리는 `code`, `message`이고 `orderId`는 없음 | 실패 화면 없음. 구매를 만들지 않는 현재 정책과 맞음 | 그 외 실패 코드에 `orderId`가 붙는지는 문서의 취소 케이스 외에는 확인하지 않음 |
+| 승인 | `POST /v1/payments/confirm`. 본문 `paymentKey`, `orderId`, `amount`. 시크릿 키 뒤 `:`를 Base64로 인코딩한 Basic 인증. 인증 후 10분 안에 호출하지 않으면 `NOT_FOUND_PAYMENT_SESSION` | `POST /api/v1/payments/confirm` 본문이 같은 세 필드. 포트 `approve(orderId, paymentKey, amount)` | 멱등 헤더를 안 보냈을 때의 재승인 동작. 문서의 `Idempotency-Key`는 15일간 같은 응답 |
+| 전액 취소 | `POST /v1/payments/{paymentKey}/cancel`. `cancelReason`만 보내면 전액. `cancelAmount`가 있으면 부분 | 포트 `cancel(paymentKey, orderId, amount)`. 부분 취소 컬럼 없음 | 전액 취소 응답의 필수 필드 전체 |
+| 조회 | `GET /v1/payments/{paymentKey}`, `GET /v1/payments/orders/{orderId}`. 주문번호 조회는 `test_sk`/`live_sk`만 가능하고 `gsk`는 불가. 두 API 설명은 승인된 결제 조회 | 조회 메서드 없음. `payment_key`는 `APPROVED` 저장 시에만 채워짐 | 승인 전 `IN_PROGRESS`를 두 조회로 읽을 수 있는지. API 호출 한도 |
+| 웹훅 | `PAYMENT_STATUS_CHANGED` 등. 서명 헤더 `tosspayments-webhook-signature`. `{본문}:{전송 시각}`을 보안 키로 HMAC SHA-256. 보안 키는 API 개별 연동 키에만 발급. 10초 안 200, 실패 시 최대 7회. 서명 뒤 조회 API로 금액·상태 재확인 | 수신 엔드포인트 없음 | 허용 인바운드 IP 목록. 체험 상점에서 보안 키가 실제로 보이는지 |
+| 키와 결제창 | API 개별 연동 키는 결제창(구버전) SDK에 쓰고, `gck` 키는 그 SDK에서 `NOT_SUPPORTED_WIDGET_KEY` | 키를 코드에 두지 않음 | 전자결제 신청 전 체험 상점 키의 카드 결제 범위 |
+
+선택한 키 유형은 결제창(구버전), 주문번호 조회, 웹훅 서명 키를 문서상 모두 지원합니다. 결제창형 `gck`/`gsk`로 바꾸면 주문번호 조회와 웹훅 보안 키가 문서와 어긋나므로 쓰지 않습니다. 키 값이 저장소에 없는 동안에는 이 지원을 실행으로 확인한 것이 아닙니다.
+
+**연동 계약.** 금액은 prepare가 정합니다. 프론트는 금액을 만들지 않습니다. prepare 응답은 지금 `PaymentResponse`입니다. 결제창에 넘길 값은 `orderId`, `amount`, `orderName`입니다. `orderName`은 준비 응답에만 있고 DB에는 없습니다. confirm 요청은 `orderId`, `paymentKey`, `amount`입니다. 성공 처리는 confirm 응답이 `APPROVED`이고 `purchaseId`가 있을 때뿐이며, 이동은 `/purchases/{purchaseId}/snapshot`입니다. 성공 URL에 도착한 것만으로 구매를 만들지 않습니다. 실패 URL에서는 confirm을 호출하지 않습니다.
+
+환경 변수 이름만 정합니다. 값은 넣지 않습니다. 브라우저에는 나중에 `NEXT_PUBLIC_TOSS_CLIENT_KEY`(`test_ck` 또는 `live_ck`)만 둡니다. 서버에만 `TOSS_SECRET_KEY`, `TOSS_WEBHOOK_SECURITY_KEY`를 둡니다. 시크릿과 보안 키는 프론트 환경 변수, 소스, Git, 로그에 쓰지 않습니다.
+
+**`paymentKey` 저장.** 컬럼 `payments.payment_key`는 이미 있고 승인 전에는 비어 있습니다. 승인 요청이 도착하면 PG 호출 전에 이 컬럼에 키를 넣는 것으로 충분합니다. 새 컬럼은 만들지 않습니다. 마지막 조회 시각과 PG 상태 컬럼은 조회 한도를 확인하기 전에는 추가하지 않습니다.
+
+**복구.** 웹훅 본문만으로 `APPROVED`나 구매를 만들지 않습니다. 서명과 전송 시각(5분 권장)을 본 뒤 `paymentKey` 또는 `orderId`로 조회합니다. 조회 결과가 같은 주문번호, 같은 금액, 토스 `DONE`일 때만 기존 `complete` 경로로 구매를 한 번 만듭니다. 이미 `APPROVED`면 PG를 다시 부르지 않고 같은 `purchaseId`를 반환합니다. 토스 `ABORTED` 또는 `EXPIRED`이면 `FAILED`입니다. `CANCELED`는 전액 취소로 보고, 구매 회수는 기존 `onRefunded`가 성공한 뒤에만 합니다. 조회가 실패하거나 상태를 모르면 `APPROVING`을 유지하고 구매를 회수하지 않습니다. 부분 취소(`PARTIAL_CANCELED`, `cancelAmount`)는 구현하지 않습니다. 재조회 간격과 운영자 이관 시각은 API 한도가 확인되기 전에는 정하지 않습니다. 웹훅이 7회까지 실패한 뒤에도 `APPROVING`이면 운영자가 조회 결과로 확인합니다.
+
+**프록시.** `/payments/confirm` 차단과 준비·승인 경로의 rewrite 미개방은 테스트 키로 결제창 인증부터 confirm까지 한 번 검증하기 전까지 유지합니다. 환불 신청 API, 관리자 환불, 정산은 이 결정에 포함하지 않습니다.
 
 #### 5.2.5 버전 스냅샷 · 첫 열람 · 환불
 
@@ -2329,7 +2357,7 @@ class ArchitectureTest {
 | --- | --- |
 | 1 ★ | **Spring Boot 버전:** 요청서는 3.4, `build.gradle`은 4.1.2. 3.4는 오픈소스 지원이 끝난 버전이라 새 프로젝트로 낮추는 것은 권하지 않습니다. 정하면 0.1과 `build.gradle`을 맞춥니다 |
 | 2 | enum 값 목록이 없는 컬럼: `media_files.purpose/status`, `payments.status/purpose/provider`, `places.source_type/category`, `reports.reason`(접수는 `ReportReason` 여섯 값. 컬럼은 문자열이라 기존 다른 값은 관리자 조회에 남음. 상태·대상·처리 액션은 확정), `notifications.type/target_type`, `messages.attachment_type`, `plan_item_reservations.type`, 이동 수단 `mode` |
-| 3 | 길찾기 · 날씨 · PG · 메일 제공자 (LLM은 링크 가져오기에 Gemini로 결정, #333) |
+| 3 | 길찾기 · 날씨 · 메일 제공자 (LLM은 링크 가져오기에 Gemini로 결정, #333). **PG는 토스페이먼츠 직접 연동으로 결정**(5.2.4, 카드 단건 · 전액 취소 · API 개별 연동 키). 가맹 계약과 키 발급은 아직 없음 |
 | 4 | 보류 테이블(tags 등)을 Flyway 초기 스크립트에 포함할지 (제안: 보류를 풀 때 마이그레이션 추가) |
 | 5 | R2 파일 접근 방식: 공개 버킷이면 비공개 게시물 · 유료 컬렉션 사진이 URL만으로 열림 → 비공개 버킷 + 서명 URL(GET) 여부. **게시물 사진은 공개 버킷 + 랜덤 UUID 파일 이름으로 시작함(PR #168, #155).** 이름을 추측할 수는 없지만, 볼 권한이 있던 사람이 주소를 퍼뜨리면 비공개 글의 사진도 열리는 한계가 있음. 유료 컬렉션 사진은 비공개 버킷 + 서명 GET을 따로 정함. **채팅 사진은 비공개 버킷 + 서명 GET으로 정함(#230, common 5.10).** 같은 방식(`purpose`에 따라 비공개 버킷)을 팔로워 공개 · 나만 보기 게시물 사진에도 쓸 수 있음. **2026-12-01: 게시물 사진도 비공개 버킷(`feed-images`) + 1시간 서명 GET으로 바꿈(#231). 저장소는 Supabase Storage(S3 호환), 나중에 AWS S3로 이전** |
 | 6 | DM으로 공유한 FOLLOWERS 게시물을 팔로워가 아닌 상대가 볼 수 있는지 (제안: 열람 시점에 공개 범위 다시 확인) |

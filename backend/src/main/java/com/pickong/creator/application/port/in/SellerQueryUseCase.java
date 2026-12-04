@@ -8,4 +8,10 @@ public interface SellerQueryUseCase {
      * 등급이 없거나 등급 행이 없으면 {@code feeRate}는 null입니다.
      */
     SellerEligibility lockEligibility(long userId);
+
+    /**
+     * 상세 조회용 판매 자격. 회원과 크리에이터 행을 잠그지 않습니다.
+     * 등급이 없거나 등급 행이 없으면 {@code feeRate}는 null입니다.
+     */
+    SellerEligibility readEligibility(long userId);
 }

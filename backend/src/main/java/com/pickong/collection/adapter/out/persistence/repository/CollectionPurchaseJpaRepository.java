@@ -20,6 +20,12 @@ public interface CollectionPurchaseJpaRepository extends JpaRepository<Collectio
 
     boolean existsByUserIdAndCollectionIdAndStatus(long userId, long collectionId, String status);
 
+    @Query("""
+            SELECT p.id FROM CollectionPurchaseJpaEntity p
+            WHERE p.userId = :userId AND p.collectionId = :collectionId AND p.status = 'ACTIVE'
+            """)
+    Optional<Long> findActiveId(@Param("userId") long userId, @Param("collectionId") long collectionId);
+
     Optional<CollectionPurchaseJpaEntity> findByIdAndUserId(long id, long userId);
 
     List<CollectionPurchaseJpaEntity> findByUserIdOrderByCreatedAtDescIdDesc(long userId);

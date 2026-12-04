@@ -12,6 +12,9 @@ public interface PurchasePersistencePort {
 
     boolean existsActive(long userId, long collectionId);
 
+    /** 이 사용자의 해당 컬렉션 ACTIVE 구매 ID. 없거나 환불된 기록만 있으면 비어 있습니다. */
+    Optional<Long> findActivePurchaseId(long userId, long collectionId);
+
     CollectionPurchase insert(CollectionPurchase purchase);
 
     CollectionPurchase refund(CollectionPurchase purchase, OffsetDateTime refundedAt);

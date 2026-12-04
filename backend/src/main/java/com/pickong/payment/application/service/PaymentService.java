@@ -40,9 +40,9 @@ public class PaymentService implements PaymentUseCase {
         if (paymentKey == null || paymentKey.isBlank()) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
         }
-        ApprovalStart start = steps.begin(userId, orderId, amount);
+        ApprovalStart start = steps.begin(userId, orderId, amount, paymentKey);
         if (start.alreadyApproved()) {
-            return start.result();
+            return steps.withGrantedReference(start.result());
         }
         GatewayApproval approval = requestApproval(orderId, paymentKey, amount);
         if (approval.outcome() == GatewayOutcome.UNKNOWN) {
@@ -58,7 +58,7 @@ public class PaymentService implements PaymentUseCase {
             throw new BusinessException(PAYMENT_AMOUNT_MISMATCH);
         }
         try {
-            return steps.complete(orderId, approval);
+            return steps.withGrantedReference(steps.complete(orderId, approval));
         } catch (RuntimeException exception) {
             compensate(paymentKey, orderId, amount, "GRANT_FAILED");
             if (exception instanceof BusinessException business) {
@@ -80,7 +80,7 @@ public class PaymentService implements PaymentUseCase {
     private void compensate(String paymentKey, String orderId, int amount, String reason) {
         GatewayOutcome outcome;
         try {
-            var cancellation = gateway.cancel(paymentKey, orderId, amount);
+            var cancellation = gateway.cancel(paymentKey, orderId, amount, reason);
             outcome = cancellation == null ? GatewayOutcome.UNKNOWN : cancellation.outcome();
         } catch (RuntimeException exception) {
             outcome = GatewayOutcome.UNKNOWN;

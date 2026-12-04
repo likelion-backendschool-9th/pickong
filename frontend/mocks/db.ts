@@ -267,9 +267,17 @@ export function collectionDto(c: CollectionRow, viewerId: string | null = null) 
     isMine: c.ownerId === viewerId,
     price: c.price ?? null,
     saleStatus: c.price == null ? "FREE" : c.saleEnabled ? "ON_SALE" : "PAUSED",
-    isPurchased: false,
+    ...buyerPurchase(c.id, viewerId),
     isLocked: locked,
   };
+}
+
+/** Mock 구매 기록의 PAID만 백엔드 ACTIVE에 대응합니다. 환불 상태는 구매로 보지 않습니다. */
+function buyerPurchase(collectionId: string, viewerId: string | null) {
+  const purchase = viewerId
+    ? db.purchases.find((item) => item.userId === viewerId && item.collectionId === collectionId && (item.status == null || item.status === "PAID"))
+    : undefined;
+  return { isPurchased: purchase != null, purchaseId: purchase?.id ?? null, canPurchase: false };
 }
 
 export function planDto(p: PlanRow) {

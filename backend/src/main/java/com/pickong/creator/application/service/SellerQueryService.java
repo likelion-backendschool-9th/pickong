@@ -29,6 +29,15 @@ public class SellerQueryService implements SellerQueryUseCase {
                 .orElseGet(() -> new SellerEligibility(active, null, null, null, null));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public SellerEligibility readEligibility(long userId) {
+        boolean active = users.isActive(userId);
+        return qualifications.findByUserId(userId)
+                .map(creator -> eligibility(active, creator))
+                .orElseGet(() -> new SellerEligibility(active, null, null, null, null));
+    }
+
     private SellerEligibility eligibility(boolean active, Creator creator) {
         Long gradeId = creator.getGradeId();
         var feeRate = gradeId == null ? null

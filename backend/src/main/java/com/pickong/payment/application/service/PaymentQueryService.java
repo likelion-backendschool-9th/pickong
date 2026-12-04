@@ -8,6 +8,7 @@ import com.pickong.payment.application.port.out.PaymentPersistencePort;
 import com.pickong.payment.application.port.out.PaymentPurposeHandler;
 import com.pickong.payment.domain.model.Payment;
 import com.pickong.payment.domain.vo.PaymentPurpose;
+import com.pickong.payment.domain.vo.PaymentStatus;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -37,7 +38,9 @@ public class PaymentQueryService implements PaymentQueryUseCase {
     private PaymentResult toResult(Payment payment) {
         PaymentPurposeHandler handler = handlers.get(payment.getPurpose());
         String targetId = handler == null ? Long.toString(payment.getTargetId()) : handler.presentTarget(payment.getTargetId());
+        Long purchaseId = payment.getStatus() == PaymentStatus.APPROVED && handler != null
+                ? handler.grantedReferenceId(payment.getId()) : null;
         return new PaymentResult(payment.getOrderId(), payment.getAmount(), payment.getStatus(), payment.getPurpose(),
-                targetId, null, payment.getPaymentKey(), payment.getApprovedAt());
+                targetId, null, payment.getPaymentKey(), payment.getApprovedAt(), purchaseId);
     }
 }

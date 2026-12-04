@@ -42,6 +42,14 @@ public interface PaymentPurposeHandler {
     /** 결제 APPROVED와 같은 트랜잭션에서 목적별 권한을 부여한다. */
     void onApproved(PaidOrder paidOrder);
 
+    /**
+     * 승인과 권한 부여가 끝난 뒤 응답에 넣을 목적별 참조 ID.
+     * 기본값은 없습니다. 컬렉션만 구매 ID를 돌려줍니다.
+     */
+    default Long grantedReferenceId(long paymentId) {
+        return null;
+    }
+
     /** 환불 완료와 같은 트랜잭션에서 목적별 후속 처리를 한다. */
     void onRefunded(long paymentId);
 

@@ -143,6 +143,8 @@ export interface PurchaseRow {
   /** 카드 결제일 때 카드사 · 할부 개월 (0 = 일시불) */
   card?: { company: string; installment: number } | null;
   purchasedAt: string;
+  /** 구매 콘텐츠를 처음 연 시각. 없으면 아직 열람하지 않음 */
+  firstViewedAt?: string | null;
   status?: "PAID" | "REFUND_REQUESTED" | "REFUNDED" | "REFUND_REJECTED";
   refund?: { reason: string; detail: string; requestedAt: string; processedAt: string | null; rejectReason: string | null } | null;
 }
