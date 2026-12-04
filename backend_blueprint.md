@@ -801,7 +801,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **STOMP:** `/api/v1/ws`(SockJS 없음)에서 `/app/dm.send` · `/app/dm.read`를 받고 `/user/queue/dm` · `/user/queue/errors`로 보냅니다. 형식은 common 5.9, 구조는 5.4입니다.
 - **보내기 순서:** 본문 확인 → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 저장 없이 보낸 사람에게만 다시 확인(다른 대화방에서 쓴 값이면 400 `INVALID_INPUT`) → 1:1에서 나간 상대 다시 참여 → 저장 · `conversations.updated_at` · 보낸 사람 읽음 위치 → 커밋 후 전달.
 - **읽음:** `PATCH /read`와 `/app/dm.read` 모두 읽음 위치가 실제로 앞으로 갔을 때만 참여 중인 회원(내 다른 탭 포함)에게 `READ_UPDATED`를 보냅니다.
-- **Redis:** `REDIS_HOST`가 있을 때만 켜집니다(5.4.5). 로컬 compose에는 `--profile redis`로 띄우는 선택 서비스로 넣었습니다. `compose.prod.yml`은 아직 비어 있어 운영 Redis는 배포 설정에서 띄우고 `REDIS_HOST`를 넣어야 합니다.
+- **Redis:** `REDIS_HOST`가 있을 때만 켜집니다(5.4.5). 로컬 compose에는 `--profile redis`로 띄우는 선택 서비스로 넣었습니다. 운영 `compose.prod.yml`은 `redis` 서비스를 함께 띄우고 백엔드에 `REDIS_HOST=redis`를 넣습니다.
 - **남은 것:** 첨부(400 `ATTACHMENT_NOT_SUPPORTED`로 거절 중), ~~차단 확인~~(#256에서 함), 입력 중 표시 같은 추가 이벤트, 그룹 채팅, 프론트 연동.
 
 #### 그룹 채팅 구현 현황 (2026-11-28, #201)

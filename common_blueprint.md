@@ -41,7 +41,9 @@ pickong/
 ├── frontend_blueprint.md        프론트엔드 설계
 ├── backend_blueprint.md         백엔드 설계
 ├── .gitignore · .editorconfig   공통 설정
-├── compose.yml                  로컬 실행용 컨테이너 (compose.override.yml · compose.backend.yml · compose.prod.yml)
+├── compose.yml                  컨테이너 베이스 (로컬: compose.override.yml · compose.backend.yml, 운영: compose.prod.yml)
+├── .env.prod.example            운영 compose가 읽는 값 (서버에서 .env로 복사)
+├── deploy/nginx.conf            운영 proxy: /api/v1/ws → 백엔드, 나머지 → 프론트
 ├── frontend/                    Next.js (App Router) · TypeScript · Tailwind
 └── backend/                     Spring Boot 4.1 · Java 21 · Gradle
 ```
