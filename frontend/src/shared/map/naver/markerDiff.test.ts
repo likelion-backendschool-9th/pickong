@@ -1,7 +1,7 @@
 import { Coffee, Utensils } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import type { MapMarker } from "../types";
-import { diffMarkers, MAX_PINS_WITH_TITLE, markerIconKey, planMarkers, type MarkerPlan } from "./markerDiff";
+import { MAX_PINS_WITH_TITLE, markerIconKey, planMarkers, syncMarkers, type DrawnMarkerState, type MarkerPlan } from "./markerDiff";
 
 const poi = (id: string, lat = 37.5): MapMarker => ({ id, position: { lat, lng: 127 }, title: id, tone: "poi" });
 const place = (id: string, colorToken = "--color-pin-brown", icon = Coffee): MapMarker => ({
@@ -9,11 +9,18 @@ const place = (id: string, colorToken = "--color-pin-brown", icon = Coffee): Map
 });
 const pin = (id: string): MapMarker => ({ id, position: { lat: 37.5, lng: 127 }, title: id, tone: "primary" });
 
-const drawn = (plans: MarkerPlan[]) => new Map(plans.map((p) => [p.key, { signature: p.signature }]));
+const drawn = (plans: MarkerPlan[]) => new Map<string, DrawnMarkerState>(plans.map((p) => [p.key, { signature: p.signature }]));
 const ids = (plans: MarkerPlan[]) => plans.map((p) => p.marker.id);
+/** key(JSON) → 마커 id. 테스트의 마커는 id가 겹치지 않습니다. */
+const idOf = (key: string) => (JSON.parse(key) as [string, number])[0];
+const sync = (current: ReadonlyMap<string, DrawnMarkerState>, after: MarkerPlan[], maxHidden?: number) => {
+  const { remove, hide, show, add } = syncMarkers(current, after, maxHidden);
+  return { remove: remove.map(idOf), hide: hide.map(idOf), show: show.map(idOf), add: ids(add) };
+};
+/** 숨김이 없는 경우의 비교: 지우고 다시 그리는 마커만 봅니다 */
 const diff = (before: MarkerPlan[], after: MarkerPlan[]) => {
-  const { remove, add } = diffMarkers(drawn(before), after);
-  return { remove: before.filter((p) => remove.includes(p.key)).map((p) => p.marker.id), add: ids(add) };
+  const { remove, add } = sync(drawn(before), after);
+  return { remove, add };
 };
 
 describe("planMarkers", () => {
@@ -58,7 +65,7 @@ describe("planMarkers", () => {
   });
 });
 
-describe("diffMarkers", () => {
+describe("syncMarkers", () => {
   it("내용이 같으면 배열이 새로 만들어져도 다시 그리지 않는다", () => {
     expect(diff(planMarkers([poi("a"), pin("b")], "a"), planMarkers([poi("a"), pin("b")], "a"))).toEqual({
       remove: [],
@@ -70,10 +77,10 @@ describe("diffMarkers", () => {
     expect(diff([], planMarkers([poi("a"), poi("b")], null))).toEqual({ remove: [], add: ["a", "b"] });
   });
 
-  it("겹치지 않는 마커만 추가하고 지운다", () => {
+  it("목록에서 빠진 마커는 떼지 않고 숨기고, 새 마커만 추가한다", () => {
     const before = planMarkers([poi("a"), poi("b")], null);
     const after = planMarkers([poi("b"), poi("c")], null);
-    expect(diff(before, after)).toEqual({ remove: ["a"], add: ["c"] });
+    expect(sync(drawn(before), after)).toEqual({ remove: [], hide: ["a"], show: [], add: ["c"] });
   });
 
   it("선택이 바뀌면 이전 · 새 선택 두 개만 다시 그린다", () => {
@@ -120,7 +127,49 @@ describe("diffMarkers", () => {
     expect(diff(planMarkers([cluster("3")], null), planMarkers([cluster("4")], null))).toEqual({ remove: ["c"], add: ["c"] });
   });
 
-  it("빈 목록이면 모두 지운다", () => {
-    expect(diff(planMarkers([poi("a"), pin("b")], null), [])).toEqual({ remove: ["a", "b"], add: [] });
+  it("빈 목록이면 모두 숨긴다", () => {
+    expect(sync(drawn(planMarkers([poi("a"), pin("b")], null)), [])).toEqual({ remove: [], hide: ["a", "b"], show: [], add: [] });
+  });
+
+  it("숨겨 둔 마커가 같은 모습으로 돌아오면 다시 보이고, 새로 만들지 않는다", () => {
+    const plans = planMarkers([poi("a"), poi("b")], null);
+    const current = drawn(plans);
+    current.get(plans[0].key)!.hiddenAt = 1;
+    expect(sync(current, plans)).toEqual({ remove: [], hide: [], show: ["a"], add: [] });
+  });
+
+  it("숨겨 둔 마커가 다른 모습으로 돌아오면 떼고 새로 만든다", () => {
+    const current = drawn(planMarkers([poi("a")], null));
+    current.get(planMarkers([poi("a")], null)[0].key)!.hiddenAt = 1;
+    expect(sync(current, planMarkers([poi("a", 37.6)], null))).toEqual({ remove: ["a"], hide: [], show: [], add: ["a"] });
+  });
+
+  it("숨겨 둔 마커가 계속 목록에 없으면 그대로 둔다", () => {
+    const plans = planMarkers([poi("a"), poi("b")], null);
+    const current = drawn(plans);
+    current.get(plans[0].key)!.hiddenAt = 1;
+    expect(sync(current, planMarkers([poi("b")], null))).toEqual({ remove: [], hide: [], show: [], add: [] });
+  });
+
+  it("숨긴 마커가 상한을 넘으면 오래 숨긴 것부터 뗀다", () => {
+    const plans = planMarkers([poi("a"), poi("b"), poi("c"), poi("d")], null);
+    const current = drawn(plans);
+    current.get(plans[0].key)!.hiddenAt = 2;
+    current.get(plans[1].key)!.hiddenAt = 1;
+    // a · b는 이미 숨겨 둠(b가 더 오래됨), c가 새로 빠짐 → 숨긴 마커 3개 중 상한 2개
+    expect(sync(current, planMarkers([poi("d")], null), 2)).toEqual({ remove: ["b"], hide: ["c"], show: [], add: [] });
+  });
+
+  it("이번에 숨길 마커만으로 상한을 넘으면 넘친 만큼은 숨기지 않고 뗀다", () => {
+    const current = drawn(planMarkers([poi("a"), poi("b"), poi("c")], null));
+    expect(sync(current, [], 1)).toEqual({ remove: ["a", "b"], hide: ["c"], show: [], add: [] });
+  });
+
+  it("저장 장소 1,500개를 한 번에 걸러도 떼지 않고 숨긴다 (#436). 남은 핀은 이름표 기준(6개)을 넘게 둠", () => {
+    const list = Array.from({ length: 1500 }, (_, i) => pin(`s${i}`));
+    const result = sync(drawn(planMarkers(list, null)), planMarkers(list.slice(0, 10), null));
+    expect(result.remove).toEqual([]);
+    expect(result.hide).toHaveLength(1490);
+    expect(result.add).toEqual([]);
   });
 });

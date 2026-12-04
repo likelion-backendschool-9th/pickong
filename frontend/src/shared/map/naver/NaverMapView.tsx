@@ -7,7 +7,7 @@ import type { LatLng, LatLngBounds, MapMarker } from "../types";
 import { naverMapGlOptions, shouldUseNaverGl } from "./config";
 import { clampNaverZoom, fromNaverBounds, metersPerPixelToZoom, toNaverBounds, toNaverLatLng } from "./convert";
 import { loadNaverSdk } from "./loadNaverSdk";
-import { diffMarkers, markerIconKey, planMarkers, type MarkerPlan } from "./markerDiff";
+import { markerIconKey, planMarkers, syncMarkers, type MarkerPlan } from "./markerDiff";
 
 const DEFAULT_CENTER: LatLng = { lat: 37.5446, lng: 127.0525 };
 const USE_GL = shouldUseNaverGl();
@@ -80,6 +80,8 @@ export function NaverMapView({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<naver.maps.Map | null>(null);
   const markersRef = useRef<Map<string, DrawnMarker>>(new Map());
+  /** 마커를 숨긴 순서. 숨긴 마커가 너무 많으면 오래된 것부터 뗍니다(markerDiff.syncMarkers) */
+  const hideSeqRef = useRef(0);
   /** place 마커 아이콘 원본. 숨겨 두고 마커마다 SVG를 복제해 씁니다. */
   const iconSpriteRef = useRef<HTMLDivElement>(null);
   const userLocationMarkerRef = useRef<naver.maps.Marker | null>(null);
@@ -269,18 +271,31 @@ export function NaverMapView({
   }, [focus, status]);
 
   // 마커 동기화: 모습이 바뀐 마커만 지우고 다시 그립니다.
+  // 목록에서 빠진 마커는 떼지 않고 숨겼다가, 같은 모습으로 돌아오면 다시 보입니다(#436, 떼기가 비쌈).
   useEffect(() => {
     const map = mapRef.current;
     if (!map || status !== "ready") return;
 
     const drawn = markersRef.current;
-    const { remove, add } = diffMarkers(drawn, planMarkers(markers, selectedId));
+    const { remove, hide, show, add } = syncMarkers(drawn, planMarkers(markers, selectedId));
 
     for (const key of remove) {
       const old = drawn.get(key);
       if (!old) continue;
       removeMarker(old);
       drawn.delete(key);
+    }
+    for (const key of hide) {
+      const item = drawn.get(key);
+      if (!item) continue;
+      item.marker.setVisible(false);
+      item.hiddenAt = ++hideSeqRef.current;
+    }
+    for (const key of show) {
+      const item = drawn.get(key);
+      if (!item) continue;
+      item.marker.setVisible(true);
+      item.hiddenAt = null;
     }
     if (add.length === 0) return;
 
@@ -315,7 +330,7 @@ export function NaverMapView({
       const listener = naver.maps.Event.addListener(marker, "click", () => {
         onMarkerClickRef.current?.(m.id);
       });
-      drawn.set(plan.key, { marker, listener, signature: plan.signature });
+      drawn.set(plan.key, { marker, listener, signature: plan.signature, hiddenAt: null });
     }
   }, [markers, selectedId, status, mapVersion]);
 
@@ -494,6 +509,8 @@ interface DrawnMarker {
   marker: naver.maps.Marker;
   listener: object;
   signature: string;
+  /** 숨겨 둔 마커면 숨긴 순서, 보이는 마커면 null */
+  hiddenAt: number | null;
 }
 
 function removeMarker({ marker, listener }: DrawnMarker) {
