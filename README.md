@@ -61,22 +61,40 @@ pickong/
 backend → db(PostGIS) · redis      ※ 바깥에 포트를 여는 건 proxy뿐
 ```
 
-**처음 한 번 (서버에서):**
+**자동 배포:** `dev → main` PR을 병합하면 GitHub Actions(`.github/workflows/deploy.yml`)가 배포합니다. 순서는 백엔드 테스트 → 이미지 빌드 → GHCR(`ghcr.io/likelion-backendschool-9th/pickong-{frontend,backend}:<커밋 SHA>`) → 서버에 SSH 접속 → `deploy/deploy.sh`(pull → up → healthy 확인 → nginx 다시 읽기)입니다. 서버에서는 빌드하지 않습니다. 되돌릴 때는 Actions에서 예전 Deploy 실행을 **Re-run** 합니다. 수동 배포는 Actions의 Deploy → Run workflow(main)로 합니다.
+
+| 위치 | 값 |
+| --- | --- |
+| GitHub `production` Environment (main에서만 사용) · Secrets | `DEPLOY_SSH_KEY`(배포 전용 SSH 개인키), `DEPLOY_KNOWN_HOSTS`(서버 호스트 키) |
+| GitHub `production` Environment · Variables | 프론트 빌드 값: `NEXT_PUBLIC_NAVER_MAP_CLIENT_ID` · `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT` · `MEDIA_PUBLIC_HOST`(필수), `NEXT_PUBLIC_NAVER_MAP_STYLE_ID` · `NEXT_PUBLIC_NAVER_MAP_GL` · `NEXT_PUBLIC_FIREBASE_*`(선택). 바꾸면 다음 배포부터 반영 |
+| 서버 `~/app/pickong/.env` | `DB_PASSWORD` (`.env.prod.example`), `IMAGE_TAG`(배포가 적음) |
+| 서버 `~/app/pickong/backend/.env` | JWT_SECRET · 소셜 로그인 · 저장소 · 외부 API 키 (`backend/.env.example`) |
+
+**서버 준비 (처음 한 번):** 저장소를 `~/app/pickong`에 clone하고 `.env` · `backend/.env`를 만든 뒤(`chmod 600`), 배포 전용 SSH 공개키를 `~/.ssh/authorized_keys`에 넣습니다. 서버 저장소는 배포가 `git checkout`으로 맞추므로 손으로 고치거나 `git pull` 하지 않습니다.
+
+**확인 · 로그 (서버):**
 
 ```bash
-git clone <저장소 주소> pickong && cd pickong && git checkout dev
-cp .env.prod.example .env               # DB 비밀번호 · 프론트 빌드 값
-cp backend/.env.example backend/.env    # JWT_SECRET · 소셜 로그인 · 저장소 · 외부 API 키
-docker compose -f compose.yml -f compose.prod.yml up -d --build
+cd ~/app/pickong
+docker compose -f compose.prod.yml ps                 # 전부 running, backend healthy
+docker compose -f compose.prod.yml logs -f backend
+curl -fsS http://127.0.0.1:3015/api/v1/actuator/health
 ```
 
-**업데이트:** `git pull` 후 같은 `up -d --build`를 실행합니다. `-f` 두 개를 꼭 붙입니다. 빼면 `compose.override.yml`이 합쳐져 개발 모드(mock · bootRun)로 뜹니다.
-
-**확인:** `docker compose -f compose.yml -f compose.prod.yml ps`(전부 running · healthy), `curl -fsS http://127.0.0.1:3015/api/v1/actuator/health`
+`compose.prod.yml`은 이것 하나만 씁니다. `compose.yml`과 합치거나 `-f` 없이 `docker compose`를 부르면 로컬 개발 구성(mock · bootRun)이 뜹니다.
 
 **외부 콘솔에 운영 도메인 등록:** 카카오 · Google 로그인 Redirect URI(`https://pickong.newlecture.com/api/v1/auth/oauth2/callback/kakao`, `.../google`), 네이버 지도 Web 서비스 URL. 웹 푸시는 Firebase Cloud Messaging만 쓰고 Firebase 로그인은 쓰지 않아 승인 도메인 등록이 필요 없습니다.
 
 `FRONTEND_BASE_URL` · `COOKIE_SECURE` · DB · Redis 주소는 `compose.prod.yml`이 넣으므로 `backend/.env`의 값은 쓰이지 않습니다.
+
+**로컬에서 운영 구성 시험:** 운영 DB 볼륨과 섞이지 않게 프로젝트 이름을 따로 줍니다.
+
+```bash
+docker build --target runner -t ghcr.io/likelion-backendschool-9th/pickong-backend:local backend
+docker build --target runner --build-arg NEXT_PUBLIC_NAVER_MAP_CLIENT_ID=... -t ghcr.io/likelion-backendschool-9th/pickong-frontend:local frontend
+IMAGE_TAG=local DB_PASSWORD=test docker compose -p pickong-prodtest -f compose.prod.yml up -d --wait
+docker compose -p pickong-prodtest -f compose.prod.yml down -v
+```
 
 ## 필요한 도구
 

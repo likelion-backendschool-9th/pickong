@@ -43,7 +43,8 @@ pickong/
 ├── .gitignore · .editorconfig   공통 설정
 ├── compose.yml                  컨테이너 베이스 (로컬: compose.override.yml · compose.backend.yml, 운영: compose.prod.yml)
 ├── .env.prod.example            운영 compose가 읽는 값 (서버에서 .env로 복사)
-├── deploy/nginx.conf            운영 proxy: /api/v1/ws → 백엔드, 나머지 → 프론트
+├── deploy/                      운영 서버: nginx/(proxy: /api/v1/ws → 백엔드, 나머지 → 프론트) · deploy.sh(배포 스크립트)
+├── .github/workflows/           PR 검사(ci-backend · ci-frontend) · main 자동 배포(deploy)
 ├── frontend/                    Next.js (App Router) · TypeScript · Tailwind
 └── backend/                     Spring Boot 4.1 · Java 21 · Gradle
 ```
