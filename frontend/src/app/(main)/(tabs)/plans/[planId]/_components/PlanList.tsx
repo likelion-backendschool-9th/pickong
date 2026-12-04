@@ -14,11 +14,13 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import { Check, ChevronRight, Clock3, GripVertical } from "lucide-react";
 import { categoryLabel } from "@/entities/place";
-import { travelEstimate, type PlanItem } from "@/entities/plan";
+import { planRoute, type PlanItem, type RouteLeg } from "@/entities/plan";
 import { cn } from "@/shared/lib/cn";
 
 interface PlanListProps {
   items: PlanItem[];
+  /** 저장한 실제 도보 구간 (#418). 있는 쌍은 "걸어서 N분", 없으면 직선 어림 "이동 약 N분" */
+  routeLegs: RouteLeg[];
   /** 계획 중일 때만 순서 변경 · 항목 눌러 고정 시간 설정 */
   editable: boolean;
   onMove: (from: number, to: number) => void;
@@ -29,7 +31,8 @@ interface PlanListProps {
  * 일정 장소 목록: 순서만 정하고, 시간이 정해진 곳(영화 · 식당 예약 등)에만 고정 시간을 표시합니다.
  * 계획 중에는 핸들을 끌어 순서를 바꾸고, 장소를 누르면 고정 시간을 설정합니다.
  */
-export function PlanList({ items, editable, onMove, onSelect }: PlanListProps) {
+export function PlanList({ items, routeLegs, editable, onMove, onSelect }: PlanListProps) {
+  const { segments } = planRoute(items, routeLegs);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 6 } }),
@@ -55,17 +58,23 @@ export function PlanList({ items, editable, onMove, onSelect }: PlanListProps) {
         <ol>
           {items.map((item, index) => (
             <li key={item.id}>
-              {index > 0 && (
-                <p className="py-1 pl-[46px] text-[11px] text-ink-faint" aria-label={`이동 약 ${travelEstimate(items[index - 1], item)}분`}>
-                  이동 약 {travelEstimate(items[index - 1], item)}분
-                </p>
-              )}
+              {index > 0 && <TravelGap minutes={segments[index - 1].minutes} walked={segments[index - 1].walked} />}
               <Stop item={item} order={index + 1} editable={editable} onSelect={() => onSelect(item.id)} />
             </li>
           ))}
         </ol>
       </SortableContext>
     </DndContext>
+  );
+}
+
+/** 장소 사이 이동 시간: 저장한 도보 구간이면 "걸어서 N분", 아니면 직선 어림 "이동 약 N분" */
+function TravelGap({ minutes, walked }: { minutes: number; walked: boolean }) {
+  const text = walked ? `걸어서 ${minutes}분` : `이동 약 ${minutes}분`;
+  return (
+    <p className={cn("py-1 pl-[46px] text-[11px]", walked ? "text-primary-deep" : "text-ink-faint")} aria-label={text}>
+      {text}
+    </p>
   );
 }
 

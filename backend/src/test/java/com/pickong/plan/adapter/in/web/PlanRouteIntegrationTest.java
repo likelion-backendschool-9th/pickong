@@ -9,6 +9,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,6 +17,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.common.security.LoginUser;
+import com.pickong.plan.application.port.in.PlanCommandUseCase;
 import com.pickong.route.application.port.out.WalkingRoutePort;
 import com.pickong.route.application.port.out.WalkingRouteResult;
 import com.pickong.route.domain.vo.TravelLeg;
@@ -54,6 +56,9 @@ class PlanRouteIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    PlanCommandUseCase planCommandUseCase;
 
     /** 실제 카카오를 부르지 않게 바꿉니다. 기본(enabled=false)은 키가 없는 것과 같아 모두 직선거리 어림값입니다 */
     @MockitoBean
@@ -286,7 +291,115 @@ class PlanRouteIntegrationTest {
         assertThat(usesOf(me)).as("지난날 이력은 지우고 오늘 1번만 남음").isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("저장 (#418): 추천 후 순서를 저장하면 이어지는 실제 도보 구간이 일정에 남고 응답 routeLegs에 나옴")
+    void savesWalkedLegsWithOrder() throws Exception {
+        walkingAnswersEightMinutes();
+        String planId = lineOfThree(38.00);
+        List<String> ids = itemIds(planId);
+        suggestion(me, planId).andExpect(jsonPath("$.estimated").value(false));
+
+        // 순서 저장: 1 → 3 → 2
+        save(planId, ids.get(0), ids.get(2), ids.get(1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.routeLegs", hasSize(2)))
+                .andExpect(jsonPath("$.routeLegs[0].fromItemId").value(ids.get(0)))
+                .andExpect(jsonPath("$.routeLegs[0].toItemId").value(ids.get(2)))
+                .andExpect(jsonPath("$.routeLegs[0].minutes").value(8))
+                .andExpect(jsonPath("$.routeLegs[0].path", hasSize(2)))
+                .andExpect(jsonPath("$.routeLegs[1].fromItemId").value(ids.get(2)))
+                .andExpect(jsonPath("$.routeLegs[1].toItemId").value(ids.get(1)));
+        assertThat(savedLegs(planId)).isEqualTo(2);
+
+        // 다시 저장: 1 → 2 → 3. 더는 이어지지 않는 1-3 구간은 지우고 1-2 · 2-3만 남김
+        save(planId, ids.get(0), ids.get(1), ids.get(2))
+                .andExpect(jsonPath("$.routeLegs[*].toItemId", contains(ids.get(1), ids.get(2))));
+        assertThat(savedLegs(planId)).isEqualTo(2);
+        detail(me, planId).andExpect(jsonPath("$.routeLegs", hasSize(2)));
+    }
+
+    @Test
+    @DisplayName("저장: 만료된 구간은 보이지 않고, 항목을 빼면 그 구간도 지워짐")
+    void savedLegsExpireAndFollowItems() throws Exception {
+        walkingAnswersEightMinutes();
+        String planId = lineOfThree(38.10);
+        List<String> ids = itemIds(planId);
+        suggestion(me, planId);
+        save(planId, ids.get(0), ids.get(1), ids.get(2)).andExpect(jsonPath("$.routeLegs", hasSize(2)));
+
+        jdbc.update("""
+                UPDATE plan_route_legs SET expires_at = now() - interval '1 second'
+                 WHERE plan_id = (SELECT id FROM plans WHERE public_id = ?::uuid) AND (from_item_id = ? OR to_item_id = ?)
+                """, planId, Long.parseLong(ids.get(0)), Long.parseLong(ids.get(0)));
+        detail(me, planId)
+                .andExpect(jsonPath("$.routeLegs", hasSize(1)))
+                .andExpect(jsonPath("$.routeLegs[0].fromItemId").value(ids.get(1)));
+
+        save(planId, ids.get(1), ids.get(2)).andExpect(jsonPath("$.routeLegs", hasSize(1)));
+        assertThat(savedLegs(planId)).as("뺀 항목의 구간 · 만료된 구간은 지워짐").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("저장: 매일 정리 작업이 만료된 구간만 지우고(다시 저장하지 않는 일정도), 목록 응답에는 구간을 싣지 않음")
+    void cleansExpiredAndListOmitsLegs() throws Exception {
+        walkingAnswersEightMinutes();
+        String planId = lineOfThree(38.30);
+        List<String> ids = itemIds(planId);
+        suggestion(me, planId);
+        save(planId, ids.get(0), ids.get(1), ids.get(2)).andExpect(jsonPath("$.routeLegs", hasSize(2)));
+        jdbc.update("""
+                UPDATE plan_route_legs SET expires_at = now() - interval '1 second'
+                 WHERE plan_id = (SELECT id FROM plans WHERE public_id = ?::uuid) AND (from_item_id = ? OR to_item_id = ?)
+                """, planId, Long.parseLong(ids.get(0)), Long.parseLong(ids.get(0)));
+
+        assertThat(planCommandUseCase.deleteExpiredRouteLegs()).isGreaterThanOrEqualTo(1);
+
+        assertThat(savedLegs(planId)).as("만료되지 않은 2-3 구간만 남음").isEqualTo(1);
+        mvc.perform(get("/api/v1/plans").servletPath("/api/v1").with(authentication(member(me))))
+                .andExpect(jsonPath("$[0].routeLegs").isEmpty());
+        detail(me, planId).andExpect(jsonPath("$.routeLegs", hasSize(1)));
+    }
+
+    @Test
+    @DisplayName("저장: 서버 캐시가 비어도(재시작 등) 구간 API가 저장된 구간을 씀")
+    void legsUseSavedWhenCacheMisses() throws Exception {
+        // 카카오는 꺼 둔 상태(기본). 캐시에 없는 새 줄에 저장 구간만 직접 넣음
+        String planId = lineOfThree(38.20);
+        List<String> ids = itemIds(planId);
+        long plan = jdbc.queryForObject("SELECT id FROM plans WHERE public_id = ?::uuid", Long.class, planId);
+        long a = Long.parseLong(ids.get(0));
+        long b = Long.parseLong(ids.get(1));
+        jdbc.update("""
+                INSERT INTO plan_route_legs (plan_id, from_item_id, to_item_id, minutes, meters, path, expires_at)
+                VALUES (?, ?, ?, 9, 650, '[[38.2, 127.0], [38.201, 127.002], [38.2, 127.005]]'::jsonb, now() + interval '7 days')
+                """, plan, Math.min(a, b), Math.max(a, b));
+
+        legs(me, planId, ids.get(1), ids.get(0), ids.get(2))
+                .andExpect(jsonPath("$.legs[0].estimated").value(false))
+                .andExpect(jsonPath("$.legs[0].minutes").value(9))
+                .andExpect(jsonPath("$.legs[0].path[0].lat").value(38.2))
+                .andExpect(jsonPath("$.legs[0].path[0].lng").value(127.005))
+                .andExpect(jsonPath("$.legs[1].estimated").value(true));
+    }
+
     // ── helpers ──────────────────────────────
+
+    private ResultActions save(String planId, String... itemIds) throws Exception {
+        String items = String.join(",", java.util.Arrays.stream(itemIds).map(id -> {
+            String placeId = jdbc.queryForObject("""
+                    SELECT CAST(pl.public_id AS TEXT) FROM plan_items i JOIN places pl ON pl.id = i.place_id WHERE i.id = ?
+                    """, String.class, Long.parseLong(id));
+            return "{\"id\":\"%s\",\"placeId\":\"%s\",\"fixedTime\":null}".formatted(id, placeId);
+        }).toList());
+        return mvc.perform(put("/api/v1/plans/" + planId).servletPath("/api/v1").with(csrf()).with(authentication(member(me)))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"items\":[" + items + "]}"));
+    }
+
+    private int savedLegs(String planId) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM plan_route_legs WHERE plan_id = (SELECT id FROM plans WHERE public_id = ?::uuid)
+                """, Integer.class, planId);
+    }
 
     /** 실제 도보 길찾기가 늘 8분이라고 답하게 하고, 부른 횟수를 셉니다 */
     private AtomicInteger walkingAnswersEightMinutes() {

@@ -17,6 +17,14 @@ export const toPlan = (dto: PlanDto): Plan => ({
   memo: dto.memo ?? "",
   status: dto.status,
   items: dto.items.map(toPlanItem),
+  routeLegs: (dto.routeLegs ?? []).map((leg) => ({
+    fromItemId: leg.fromItemId,
+    toItemId: leg.toItemId,
+    minutes: leg.minutes,
+    meters: leg.meters,
+    estimated: false,
+    path: leg.path.map((p) => ({ lat: p.lat, lng: p.lng })),
+  })),
 });
 
 /** 저장 요청 본문: 장소는 id만 보냅니다. 새 항목(tmp-)은 서버가 id를 만듭니다. */

@@ -7,6 +7,7 @@ import com.pickong.plan.application.dto.PlanResult;
 import com.pickong.plan.application.dto.RouteLegResult;
 import com.pickong.plan.application.dto.RouteLegsResult;
 import com.pickong.plan.application.dto.RouteSuggestionResult;
+import com.pickong.plan.application.dto.SavedRouteLeg;
 import com.pickong.plan.application.port.in.PlanRouteUseCase;
 import com.pickong.plan.application.port.out.PlanQueryPort;
 import com.pickong.plan.application.port.out.PlanRouteUsagePort;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -95,17 +97,23 @@ public class PlanRouteService implements PlanRouteUseCase {
 
     @Override
     public RouteLegsResult legs(long userId, String planId, List<String> itemIds) {
-        List<PlanItemResult> ordered = inOrder(load(userId, planId).items(), itemIds);
+        PlanResult plan = load(userId, planId);
+        List<PlanItemResult> ordered = inOrder(plan.items(), itemIds);
         List<TravelLegResult> legs = travelTimes.legs(points(ordered));
         List<RouteLegResult> results = new ArrayList<>(legs.size());
         int total = 0;
         boolean estimated = false;
         for (int i = 0; i < legs.size(); i++) {
+            long from = ordered.get(i).id();
+            long to = ordered.get(i + 1).id();
             TravelLegResult leg = legs.get(i);
-            results.add(new RouteLegResult(ordered.get(i).id(), ordered.get(i + 1).id(), leg.minutes(), leg.meters(),
-                    leg.estimated(), leg.path()));
-            total += leg.minutes();
-            estimated |= leg.estimated();
+            Optional<SavedRouteLeg> saved = leg.estimated() ? savedLeg(plan, from, to) : Optional.empty();
+            RouteLegResult result = saved
+                    .map(s -> new RouteLegResult(from, to, s.minutes(), s.meters(), false, s.path()))
+                    .orElseGet(() -> new RouteLegResult(from, to, leg.minutes(), leg.meters(), leg.estimated(), leg.path()));
+            results.add(result);
+            total += result.minutes();
+            estimated |= result.estimated();
         }
         return new RouteLegsResult(results, total, estimated);
     }
@@ -116,6 +124,14 @@ public class PlanRouteService implements PlanRouteUseCase {
         OffsetDateTime now = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
         OffsetDateTime startOfDay = LocalDate.now(clock.withZone(DAY_ZONE)).atStartOfDay(DAY_ZONE).toOffsetDateTime();
         return usage.tryUse(userId, startOfDay, now, properties.walkingDailyLimit()) ? now : null;
+    }
+
+    /** 서버 캐시가 비었을 때(재시작 등) 일정에 저장한 실제 도보 구간을 씁니다(#418). 저장 방향과 반대면 뒤집음 */
+    private static Optional<SavedRouteLeg> savedLeg(PlanResult plan, long from, long to) {
+        return plan.routeLegs().stream()
+                .filter(leg -> (leg.fromItemId() == from && leg.toItemId() == to) || (leg.fromItemId() == to && leg.toItemId() == from))
+                .findFirst()
+                .map(leg -> leg.fromItemId() == from ? leg : leg.reversed());
     }
 
     private PlanResult load(long userId, String planId) {
