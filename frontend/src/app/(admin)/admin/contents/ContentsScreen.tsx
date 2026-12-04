@@ -18,6 +18,7 @@ import { useAdminContents, useSetContentHidden } from "../_api/adminApi";
 import type { AdminContent } from "../_lib/models";
 import { useAdminSearch } from "../_lib/useAdminSearch";
 import { ReasonSheet } from "../_components/ReasonSheet";
+import { useBulkHide } from "../_components/useBulkHide";
 
 /** 게시물 · 컬렉션 숨김 관리. 숨기면 작성자 외에는 볼 수 없어요. */
 export function ContentsScreen() {
@@ -28,6 +29,13 @@ export function ContentsScreen() {
   const { data, isPending, isError, error, refetch } = useAdminContents(type, q);
   const setHidden = useSetContentHidden();
   const toast = useToast();
+  const [opened, setOpened] = useState<string | null>(null);
+  // 검색어를 입력하는 중에는 이전 결과가 남아 있어 고를 수 없게 함
+  const bulk = useBulkHide(
+    type === "POST" && q === query.trim() ? (data ?? []).filter((c) => !c.hidden).map((c) => c.id) : [],
+    (id, reason) => setHidden.mutateAsync({ id, hidden: true, reason }),
+    "게시물",
+  );
   const [target, setTarget] = useState<{ content: AdminContent; hidden: boolean } | null>(null);
 
   return (
@@ -46,6 +54,7 @@ export function ContentsScreen() {
       </div>
       <div className="admin-toolbar">
         <SearchInput value={query} onChange={(e) => setParam("q", e.target.value)} disabled={type === "COLLECTION"} placeholder="제목 · 작성자 검색" aria-label="콘텐츠 검색" />
+        {type === "POST" && <div className="ml-auto">{bulk.button}</div>}
       </div>
       {type === "COLLECTION" ? (
         <EmptyState title="컬렉션 관리 연동 준비 중이에요" description="컬렉션 서비스가 준비되면 조회와 숨김 관리를 연결할 예정이에요." />
@@ -60,6 +69,7 @@ export function ContentsScreen() {
           <table className="admin-table">
             <thead>
               <tr>
+                <th className="w-8">{bulk.headCheckbox}</th>
                 <th>게시물</th>
                 <th>작성자</th>
                 <th>공개 범위</th>
@@ -71,14 +81,25 @@ export function ContentsScreen() {
             <tbody>
               {data.map((c) => (
                 <tr key={c.id} className={cn(c.hidden && "bg-fill")}>
+                  <td>{bulk.checkbox(c.id, c.title || "게시물")}</td>
                   <td className="max-w-0 pr-3" style={{ width: "45%" }}>
-                    {c.link ? (
-                      <Link href={c.link} target="_blank" className="flex min-w-0 items-center gap-3"><ContentPreview content={c} /></Link>
-                    ) : (
-                      <div className="flex min-w-0 items-center gap-3"><ContentPreview content={c} /></div>
+                    <button type="button" aria-expanded={opened === c.id} onClick={() => setOpened(opened === c.id ? null : c.id)}
+                      className="flex w-full min-w-0 items-center gap-3 text-left">
+                      <ContentPreview content={c} />
+                    </button>
+                    {opened === c.id && (
+                      <div className="mt-2 space-y-2">
+                        {c.imageUrl && <Thumb src={c.imageUrl} alt="" className="size-60" />}
+                        <p className="break-words whitespace-pre-wrap text-[13px]">{c.title || "내용 없는 게시물"}</p>
+                        {c.link && <Link href={c.link} target="_blank" className="text-[12px] text-primary-deep hover:underline">서비스에서 보기</Link>}
+                      </div>
                     )}
                   </td>
-                  <td>{c.author?.nickname ?? "알 수 없음"}</td>
+                  <td>
+                    {c.author ? (
+                      <Link href={routes.adminUser(c.author.id)} className="text-primary-deep hover:underline">{c.author.nickname}</Link>
+                    ) : "알 수 없음"}
+                  </td>
                   <td>{visibilityLabel(c.visibility)}</td>
                   <td className="tabular-nums">{formatDotDate(c.createdAt)}</td>
                   <td className="text-right tabular-nums">
@@ -90,7 +111,7 @@ export function ContentsScreen() {
                         label={`${c.title || "게시물"} 숨김`}
                         hideLabel
                         checked={c.hidden}
-                        disabled={setHidden.isPending || q !== query.trim()}
+                        disabled={setHidden.isPending || bulk.running || q !== query.trim()}
                         onChange={(hidden) => { setHidden.reset(); setTarget({ content: c, hidden }); }}
                       />
                     </div>
@@ -102,6 +123,7 @@ export function ContentsScreen() {
         </div>
       )}
       </div>
+      {bulk.sheet}
       <ReasonSheet
         open={!!target}
         title={target?.hidden ? "게시물 숨김" : "게시물 복구"}
