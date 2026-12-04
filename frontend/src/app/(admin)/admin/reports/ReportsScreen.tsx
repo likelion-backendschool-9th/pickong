@@ -29,7 +29,8 @@ export function ReportsScreen() {
   const all = data ?? [];
   const shown = arrangeReports(all, filter);
   const sameTarget = sameTargetCounts(all);
-  const reasons = [...new Set(all.map((r) => r.reason))];
+  // 탭을 바꾸거나 처리해서 그 사유의 신고가 없어져도 고른 값은 선택 칸에 남김
+  const reasons = [...new Set([...all.map((r) => r.reason), ...(filter.reason ? [filter.reason as Report["reason"]] : [])])];
   const field = "h-9 rounded-md border border-line bg-bg px-3 text-[13px]";
 
   return (
