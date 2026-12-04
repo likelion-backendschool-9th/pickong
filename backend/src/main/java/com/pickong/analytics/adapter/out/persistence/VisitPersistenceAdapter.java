@@ -24,10 +24,14 @@ public class VisitPersistenceAdapter implements VisitPort {
                 """, date, visitorId, userId, source);
     }
 
-    // 브라우저 식별자까지 바꿔야 같은 브라우저의 다른 기록과 이어지지 않음
+    // 브라우저 식별자까지 바꿔야 같은 브라우저의 다른 기록과 이어지지 않음. 그 브라우저의 비로그인 기록도 함께 바꿈
     @Override
     public void anonymize(long userId) {
-        jdbc.update("UPDATE daily_visits SET user_id = NULL, visitor_id = gen_random_uuid() WHERE user_id = ?", userId);
+        jdbc.update("""
+                UPDATE daily_visits SET user_id = NULL, visitor_id = gen_random_uuid()
+                 WHERE user_id = ?
+                    OR (user_id IS NULL AND visitor_id IN (SELECT visitor_id FROM daily_visits WHERE user_id = ?))
+                """, userId, userId);
     }
 
     @Override

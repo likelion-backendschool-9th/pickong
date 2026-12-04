@@ -29,6 +29,15 @@ function visitorId(): string | null {
   }
 }
 
+/** 탈퇴한 뒤의 방문이 이전 기록과 이어지지 않도록 식별자를 버림 */
+export function resetVisitorId() {
+  try {
+    window.localStorage.removeItem(VISITOR_KEY);
+  } catch {
+    // 저장소를 못 쓰면 남은 값도 없음
+  }
+}
+
 export async function recordVisit() {
   const id = visitorId();
   if (!id) return;

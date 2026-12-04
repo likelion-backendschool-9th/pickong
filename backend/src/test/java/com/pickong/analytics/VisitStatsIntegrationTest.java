@@ -55,6 +55,36 @@ class VisitStatsIntegrationTest {
     }
 
     @Test
+    @DisplayName("비로그인으로 온 뒤 같은 날 로그인하면 회원 행이 따로 남고 방문자는 한 명으로 센다")
+    void anonymousThenLogin() throws Exception {
+        long me = user();
+        UUID visitor = UUID.randomUUID();
+        mvc.perform(visit(visitor, null)).andExpect(status().isNoContent());
+        mvc.perform(asUser(me, visit(visitor, null))).andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForList("SELECT user_id FROM daily_visits WHERE visitor_id = ?", Long.class, visitor))
+                .containsExactlyInAnyOrder(null, me);
+        assertThat(jdbc.queryForObject("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visitor_id = ?",
+                Long.class, visitor)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 같은 브라우저의 비로그인 기록도 식별자가 바뀐다")
+    void anonymizesAnonymousRowsOfSameBrowser() throws Exception {
+        long me = user();
+        UUID mine = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        mvc.perform(visit(mine, null)).andExpect(status().isNoContent());
+        mvc.perform(asUser(me, visit(mine, null))).andExpect(status().isNoContent());
+        mvc.perform(visit(other, null)).andExpect(status().isNoContent());
+
+        visits.anonymize(me);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_visits WHERE visitor_id = ?", Long.class, mine)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_visits WHERE visitor_id = ?", Long.class, other)).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("로그인 방문은 회원이 남고, 주소 모양의 출처는 버린다")
     void recordsMember() throws Exception {
         long me = user();
