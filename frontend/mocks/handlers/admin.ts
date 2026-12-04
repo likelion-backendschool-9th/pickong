@@ -660,6 +660,33 @@ export const adminRoutes: Route[] = [
   // ── 사용자 제재 ────────────────────────────────────
   {
     method: "GET",
+    path: "/api/v1/admin/users/:id/overview",
+    handler: ({ params }) => {
+      if (!findUser(params.id)) notFound("사용자");
+      const posts = db.posts.filter((p) => p.authorId === params.id);
+      const comments = db.comments.filter((c) => c.authorId === params.id && !c.deleted && c.content);
+      return {
+        user: adminUserDto(params.id),
+        joinedAt: ago(90),
+        followerCount: db.follows.length ? 3 : 0,
+        followingCount: db.follows.length ? 2 : 0,
+        commentCount: comments.length,
+        posts: posts.slice(0, 20).map((p) => ({
+          id: p.id, title: p.content, imageUrl: p.photos[0]?.url ?? null, createdAt: ago(5),
+          hidden: hidden.has(`POST:${p.id}`), reportCount: reports.filter((r) => r.targetType === "POST" && r.targetId === p.id).length,
+        })),
+        comments: comments.slice(0, 20).map((c) => ({
+          id: c.id, postId: c.postId, content: c.content, createdAt: c.createdAt, hidden: hidden.has(`COMMENT:${c.id}`),
+        })),
+        reports: reports.filter((r) => r.reportedUserId === params.id).slice(0, 20).map((r) => ({
+          id: r.id, targetType: r.targetType, reason: r.reason, detail: r.detail ?? null, status: r.status, createdAt: r.createdAt,
+        })),
+        sanctionHistory: [...(sanctions[params.id] ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+      };
+    },
+  },
+  {
+    method: "GET",
     path: "/api/v1/admin/users",
     handler: ({ query }) => {
       const q = (query.get("q") ?? "").trim().toLowerCase();
