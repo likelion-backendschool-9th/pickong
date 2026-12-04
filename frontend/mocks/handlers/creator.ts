@@ -4,6 +4,7 @@ import { db, findUser, ME_ID } from "../db.ts";
 import { CREATOR_CATEGORIES, normalizeChannelUrl, trimEdges } from "../lib/creator.ts";
 import { HttpError, RawResponse, type Route } from "../router.ts";
 import { accrual, publicRow, salesOf, settlementRows } from "./settlementLedger.ts";
+import { CREATOR_FEE_RATE } from "../feeRate.ts";
 
 /* 크리에이터 신청 · 심사 · 정산 계좌 · 수익 (관리자 화면과 상태를 함께 씁니다) */
 
@@ -40,8 +41,6 @@ export const creatorState = {
 
 };
 
-/** 플랫폼 수수료 20% */
-export const FEE_RATE = 0.2;
 
 export const maskAccount = (n: string) => `${n.slice(0, 3)}${"*".repeat(Math.max(0, n.length - 6))}${n.slice(-3)}`;
 
@@ -140,7 +139,7 @@ function submitApplication(userId: string, body: { category?: unknown; intro?: u
 }
 
 function earnings(userId: string) {
-  const sales = salesOf(userId, FEE_RATE);
+  const sales = salesOf(userId, CREATOR_FEE_RATE);
   const mine = settlementRows.filter((r) => r.userId === userId).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
   const payout = accrual(userId);
   const sum = (status: string[]) => mine.filter((r) => status.includes(r.status)).reduce((n, r) => n + r.amount, 0);
@@ -150,7 +149,7 @@ function earnings(userId: string) {
       unsettled: payout.share + payout.pendingShare,
       scheduled: sum(["SCHEDULED", "HELD", "TRANSFERRING"]),
       paidTotal: sum(["PAID"]),
-      feeRate: FEE_RATE,
+      feeRate: CREATOR_FEE_RATE,
     },
     payout,
     sales: sales.map((s) => ({

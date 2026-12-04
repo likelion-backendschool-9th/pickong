@@ -14,6 +14,7 @@ import { useToast } from "@/shared/ui/Toast";
 import { useApplyCreator, useCreator, type CreatorCategory } from "../_api/creatorApi";
 import { claimSubmit } from "@/shared/lib/claimSubmit";
 import { CREATOR_CATEGORIES, INTRO_MIN, applyPayload, channelUrlError, introError, planError, trimEdges } from "../_lib/creator";
+import { CREATOR_FEE_PERCENT } from "@/shared/config/feeRate";
 
 export function CreatorApplyScreen({ requireAccount = false }: { requireAccount?: boolean }) {
   const { data, isPending, isError, error } = useCreator();
@@ -124,7 +125,7 @@ function ApplyForm({ previous, missingAccount }: { missingAccount: boolean; prev
         <button type="button" role="checkbox" aria-checked={agreed} onClick={() => setAgreed((v) => !v)} className="flex w-full items-start gap-2.5 text-left">
           <CheckMark checked={agreed} />
           <span className="text-[12px] leading-relaxed text-ink-sub">
-            판매 금액의 20%가 수수료로 빠지고, 다른 사람의 사진 · 글을 허락 없이 쓰면 판매가 중단될 수 있다는 크리에이터 운영 정책에 동의해요.
+            판매 금액의 {CREATOR_FEE_PERCENT}%가 수수료로 빠지고, 다른 사람의 사진 · 글을 허락 없이 쓰면 판매가 중단될 수 있다는 크리에이터 운영 정책에 동의해요.
           </span>
         </button>
         {submitted && !agreed && <p className="-mt-4 text-[12px] text-danger">운영 정책에 동의해 주세요.</p>}

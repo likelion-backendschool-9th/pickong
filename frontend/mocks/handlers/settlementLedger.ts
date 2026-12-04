@@ -1,5 +1,6 @@
 import { db, findUser, ME_ID } from "../db.ts";
 import { HttpError } from "../router.ts";
+import { CREATOR_FEE_RATE } from "../feeRate.ts";
 
 /**
  * 월 정산 mock (#445). 판매마다 어느 정산에 들어갔는지 남겨 같은 판매가 두 번 지급되지 않게 함
@@ -30,7 +31,7 @@ export function withholdingOf(share: number) {
 const seed = (userId: string, prefix: string, count: number, daysAgo: number): LedgerSale[] =>
   Array.from({ length: count }, (_, i) => ({
     id: `${prefix}-${i}`, userId, collectionTitle: "성수 카페 지도", buyerUsername: `buyer${i + 1}`,
-    soldAt: ago(daysAgo + (i % 5)), amount: 9900, fee: 1980, refunded: false,
+    soldAt: ago(daysAgo + (i % 5)), amount: 9900, fee: Math.round(9900 * CREATOR_FEE_RATE), refunded: false,
   }));
 
 const seeded: LedgerSale[] = [
@@ -38,7 +39,7 @@ const seeded: LedgerSale[] = [
   ...seed("u-walker", "w1", 15, 30), ...seed(ME_ID, "me1", 20, 30), ...seed(ME_ID, "me2", 3, 1),
 ];
 
-export function salesOf(userId: string, feeRate = 0.2): LedgerSale[] {
+export function salesOf(userId: string, feeRate = CREATOR_FEE_RATE): LedgerSale[] {
   const mine = new Map(db.collections.filter((c) => c.ownerId === userId).map((c) => [c.id, c.title]));
   const bought = db.purchases.filter((p) => mine.has(p.collectionId)).map((p) => ({
     id: p.id, userId, collectionTitle: mine.get(p.collectionId)!, buyerUsername: findUser(p.userId)?.username ?? "알 수 없음",
