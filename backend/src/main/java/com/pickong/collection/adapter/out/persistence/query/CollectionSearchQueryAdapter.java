@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
  * {@code collection_title_jamo}와 같은 함수로 검색어를 바꿉니다.
  * <p>프로필 컬렉션 탭은 소유자 한 명이라 social의 관계 판정({@code relationOf})을 부르지만, 검색은 소유자가 섞여 있어
  * 같은 규칙({@code Visibility.allows})을 SQL로 옮겼습니다. follows · user_blocks · users는 읽기만 합니다(blueprint 6.1).
- * <p>인덱스는 걸지 않습니다. 속도 측정(#370) 뒤에 정합니다.
+ * <p>찾는 조건은 trigram GIN 인덱스({@code ix_collections_title_jamo_trgm}, #370)를 쓰는 연산자로만 씁니다:
+ * 포함 일치는 {@code LIKE}, 오타는 {@code <%}. 함수 비교({@code strpos}, {@code word_similarity(...) >= ?})는 인덱스를 쓰지 못합니다.
  */
 @Component
 public class CollectionSearchQueryAdapter implements CollectionSearchPort {
@@ -24,7 +25,10 @@ public class CollectionSearchQueryAdapter implements CollectionSearchPort {
     /**
      * 오타 기준값. pg_trgm {@code word_similarity}의 기본값({@code pg_trgm.word_similarity_threshold})입니다.
      * 제목은 여러 낱말이라(성수 카페 투어 모음) 제목 전체를 비교하는 {@code similarity}로는 오타가 잘 걸리지 않아,
-     * 장소 검색(#366)과 같이 검색어와 제목 안에서 가장 비슷한 부분을 비교합니다. #370에서 조정합니다.
+     * 장소 검색(#366)과 같이 검색어와 제목 안에서 가장 비슷한 부분을 비교합니다.
+     * <p>인덱스를 쓰는 {@code <%} 연산자는 DB 설정 {@code pg_trgm.word_similarity_threshold}(기본 0.6)로 후보를 고르고,
+     * 이 값으로 한 번 더 거릅니다. 그래서 이 값은 DB 설정보다 낮출 수 없습니다.
+     * <p>자모 3자 미만 검색어는 오타 조건을 보지 않습니다. 인덱스를 쓸 수 없고, 포함 일치와 결과가 같습니다(#370).
      */
     static final double MIN_WORD_SIMILARITY = 0.6;
 
@@ -36,10 +40,15 @@ public class CollectionSearchQueryAdapter implements CollectionSearchPort {
      *   <li>차단 사이(양방향)는 공개 범위와 관계없이 제외</li>
      * </ul>
      * 순위: 완전 일치(0) &gt; 앞부분 일치(1) &gt; 포함(2) &gt; 유사도(3), 같으면 최신순.
+     * <p>카드 컬럼을 {@code formatted}로 넣으므로 SQL의 {@code %} 글자는 {@code %%}로 씁니다.
      */
     private static final String SEARCH = """
             WITH input AS (
-                SELECT CAST(:viewerId AS bigint) AS viewer_id, collection_title_jamo(CAST(:query AS text)) AS q
+                SELECT viewer_id, q,
+                       char_length(q) >= 3 AS typo,
+                       '%%' || replace(replace(replace(q, '\\', '\\\\'), '%%', '\\%%'), '_', '\\_') || '%%' AS q_like
+                  FROM (SELECT CAST(:viewerId AS bigint) AS viewer_id,
+                               collection_title_jamo(CAST(:query AS text)) AS q) params
             )
             SELECT %s,
                    u.id AS owner_id, u.public_id AS owner_public_id, u.username AS owner_username,
@@ -61,7 +70,8 @@ public class CollectionSearchQueryAdapter implements CollectionSearchPort {
                AND NOT EXISTS (SELECT 1 FROM user_blocks b
                                 WHERE (b.blocker_id = i.viewer_id AND b.blocked_id = c.owner_id)
                                    OR (b.blocker_id = c.owner_id AND b.blocked_id = i.viewer_id))
-               AND (strpos(c.title_jamo, i.q) > 0 OR word_similarity(i.q, c.title_jamo) >= :minSimilarity)
+               AND (c.title_jamo LIKE i.q_like
+                    OR (i.typo AND i.q <%% c.title_jamo AND word_similarity(i.q, c.title_jamo) >= :minSimilarity))
              ORDER BY
                CASE
                  WHEN c.title_jamo = i.q THEN 0

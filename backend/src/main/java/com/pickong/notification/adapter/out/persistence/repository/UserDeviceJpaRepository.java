@@ -70,4 +70,8 @@ public interface UserDeviceJpaRepository extends JpaRepository<UserDeviceJpaEnti
     @Modifying
     @Query("delete from UserDeviceJpaEntity d where d.userId = :userId")
     int deleteAllOf(@Param("userId") long userId);
+
+    @Modifying
+    @Query("delete from UserDeviceJpaEntity d where d.lastActiveAt < :cutoff")
+    int deleteInactiveBefore(@Param("cutoff") OffsetDateTime cutoff);
 }

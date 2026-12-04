@@ -15,8 +15,8 @@ public interface FeedAuthorStatusQueryPort {
     Set<Long> inactiveAmong(Collection<Long> userIds);
 
     /**
-     * 활동 중이 아닌 모든 회원 id (추천 탭에서 글을 뺄 때).
-     * 익명화 때 게시물을 소프트 삭제하는 작업(#103)이 들어오면 익명화가 끝난 회원(WITHDRAWN)은 빼서 목록이 계속 커지지 않게 합니다.
+     * 추천 탭에서 글을 뺄 회원 id: 활동 중이 아닌 회원.
+     * 익명화가 끝난 회원(WITHDRAWN)은 지우지 않은 게시물이 있을 때만 담아 목록이 계속 커지지 않게 합니다 (#103).
      */
     Set<Long> hiddenAuthorIds();
 }
