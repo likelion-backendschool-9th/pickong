@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSearchTab, resolveSearch, searchParamsOf, selectSearchTab } from "./searchQuery";
+import { parseSearchTab, receiveSearchParams, resolveSearch, searchParamsOf, selectSearchTab } from "./searchQuery";
 
 describe("parseSearchTab", () => {
   it("게시물 · 사용자 · 컬렉션은 그대로", () => {
@@ -87,5 +87,21 @@ describe("searchParamsOf", () => {
 
   it("검색어가 비면 q를 뺌", () => {
     expect(searchParamsOf("user", "  ")).toBe("tab=user");
+  });
+});
+
+describe("receiveSearchParams", () => {
+  it("화면이 요청한 값이 도착하면 바깥 변경이 아니고, 그 값까지 목록에서 뺌", () => {
+    expect(receiveSearchParams(["tab=post&q=a"], "tab=post&q=a")).toEqual({ external: false, pending: [] });
+    expect(receiveSearchParams(["tab=post&q=a", "tab=post&q=ab"], "tab=post&q=ab")).toEqual({ external: false, pending: [] });
+  });
+
+  it("연달아 요청한 것 중 이전 값이 늦게 도착해도 바깥 변경이 아니고, 이후 요청은 남김", () => {
+    expect(receiveSearchParams(["tab=post&q=a", "tab=post&q=ab"], "tab=post&q=a")).toEqual({ external: false, pending: ["tab=post&q=ab"] });
+  });
+
+  it("요청하지 않은 값이 오면 바깥 변경이고, 남은 요청은 버림", () => {
+    expect(receiveSearchParams([], "tab=user&q=hong")).toEqual({ external: true, pending: [] });
+    expect(receiveSearchParams(["tab=post&q=%EC%B9%B4"], "tab=user&q=hong")).toEqual({ external: true, pending: [] });
   });
 });

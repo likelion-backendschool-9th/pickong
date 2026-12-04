@@ -65,3 +65,18 @@ export function searchParamsOf(tab: SearchTab, input: string): string {
   }
   return params.toString();
 }
+
+/**
+ * 주소의 쿼리 문자열이 바뀌었을 때, 화면이 쓴 것인지 바깥(링크 · 앞으로/뒤로 가기)에서 바뀐 것인지 가립니다.
+ * `pending`은 화면이 `router.replace`로 요청했지만 아직 주소에 반영되지 않은 쿼리 문자열들입니다(요청한 순서).
+ * 도착한 값이 그중 하나면 화면이 쓴 것이고, 그 값과 그보다 먼저 요청한 값은 목록에서 뺍니다.
+ * 빠르게 연달아 요청해 이전 값이 늦게 도착해도 바깥 변경으로 잘못 보지 않기 위해 마지막 하나가 아니라 목록으로 둡니다.
+ * 바깥에서 바뀌었으면 화면은 입력을 주소의 `q`로 맞춰야 합니다. 그러지 않으면 예전 입력으로 주소를 다시 덮어씁니다.
+ */
+export function receiveSearchParams(pending: readonly string[], current: string): { external: boolean; pending: string[] } {
+  const index = pending.indexOf(current);
+  if (index >= 0) {
+    return { external: false, pending: pending.slice(index + 1) };
+  }
+  return { external: true, pending: [] };
+}
