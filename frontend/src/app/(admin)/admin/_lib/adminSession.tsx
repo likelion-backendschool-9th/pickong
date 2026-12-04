@@ -72,8 +72,9 @@ export function AdminSessionGate({ children }: { children?: ReactNode }) {
   }
 
   return (
-    <form className="mx-auto max-w-md space-y-4 px-5 py-10" onSubmit={submit}>
-      <h1 className="text-xl font-bold">관리자 로그인</h1>
+    <div className="flex min-h-dvh items-center justify-center bg-[#f3f4f6] px-5">
+    <form className="w-full max-w-sm space-y-4 rounded-card border border-line bg-bg p-7" onSubmit={submit}>
+      <h1 className="text-lg font-bold">찜콩 관리자 로그인</h1>
       <label className="block text-sm">관리자 아이디
         <input name="username" autoComplete="username" required maxLength={50} className="mt-1 block w-full rounded-control border border-line px-3 py-2" />
       </label>
@@ -81,7 +82,8 @@ export function AdminSessionGate({ children }: { children?: ReactNode }) {
         <input name="password" type="password" autoComplete="current-password" required maxLength={72} className="mt-1 block w-full rounded-control border border-line px-3 py-2" />
       </label>
       {failure && <p role="alert" className="text-sm text-danger">{failure}</p>}
-      <button type="submit" disabled={pending} className="rounded-control bg-primary px-4 py-2 text-sm font-bold">로그인</button>
+      <button type="submit" disabled={pending} className="h-10 w-full rounded-control bg-primary text-sm font-bold text-on-primary">로그인</button>
     </form>
+    </div>
   );
 }

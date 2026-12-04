@@ -31,9 +31,10 @@ export function ContentsScreen() {
   const [target, setTarget] = useState<{ content: AdminContent; hidden: boolean } | null>(null);
 
   return (
-    <div className="pb-10">
-      <TopBar title="콘텐츠 관리" backHref={routes.admin()} />
-      <div className="border-b border-line px-5">
+    <div>
+      <TopBar title="콘텐츠 관리" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
+      <div className="admin-panel">
+      <div className="admin-tabs">
         <Tabs
           items={[
             { value: "POST", label: "게시물" },
@@ -43,7 +44,7 @@ export function ContentsScreen() {
           onChange={(value) => setParam("type", value, "POST")}
         />
       </div>
-      <div className="px-5 pt-3 pb-1">
+      <div className="admin-toolbar">
         <SearchInput value={query} onChange={(e) => setParam("q", e.target.value)} disabled={type === "COLLECTION"} placeholder="제목 · 작성자 검색" aria-label="콘텐츠 검색" />
       </div>
       {type === "COLLECTION" ? (
@@ -55,25 +56,52 @@ export function ContentsScreen() {
       ) : !data || data.length === 0 ? (
         <EmptyState title="해당하는 콘텐츠가 없어요" />
       ) : (
-        <ul className="divide-y divide-line px-5">
-          {data.map((c) => (
-            <li key={c.id} className={cn("flex items-center gap-3 py-3", c.hidden && "opacity-60")}>
-              {c.link ? (
-                <Link href={c.link} target="_blank" className="flex min-w-0 flex-1 items-center gap-3"><ContentPreview content={c} /></Link>
-              ) : (
-                <div className="flex min-w-0 flex-1 items-center gap-3"><ContentPreview content={c} /></div>
-              )}
-              <Switch
-                label={`${c.title || "게시물"} 숨김`}
-                hideLabel
-                checked={c.hidden}
-                disabled={setHidden.isPending || q !== query.trim()}
-                onChange={(hidden) => { setHidden.reset(); setTarget({ content: c, hidden }); }}
-              />
-            </li>
-          ))}
-        </ul>
+        <div className="admin-scroll">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>게시물</th>
+                <th>작성자</th>
+                <th>공개 범위</th>
+                <th>작성일</th>
+                <th className="text-right">신고</th>
+                <th className="text-right">숨김</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((c) => (
+                <tr key={c.id} className={cn(c.hidden && "bg-fill")}>
+                  <td className="max-w-0 pr-3" style={{ width: "45%" }}>
+                    {c.link ? (
+                      <Link href={c.link} target="_blank" className="flex min-w-0 items-center gap-3"><ContentPreview content={c} /></Link>
+                    ) : (
+                      <div className="flex min-w-0 items-center gap-3"><ContentPreview content={c} /></div>
+                    )}
+                  </td>
+                  <td>{c.author?.nickname ?? "알 수 없음"}</td>
+                  <td>{visibilityLabel(c.visibility)}</td>
+                  <td className="tabular-nums">{formatDotDate(c.createdAt)}</td>
+                  <td className="text-right tabular-nums">
+                    {c.reportCount > 0 ? <Badge tone="danger">{c.reportCount}</Badge> : 0}
+                  </td>
+                  <td>
+                    <div className="flex justify-end">
+                      <Switch
+                        label={`${c.title || "게시물"} 숨김`}
+                        hideLabel
+                        checked={c.hidden}
+                        disabled={setHidden.isPending || q !== query.trim()}
+                        onChange={(hidden) => { setHidden.reset(); setTarget({ content: c, hidden }); }}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
+      </div>
       <ReasonSheet
         open={!!target}
         title={target?.hidden ? "게시물 숨김" : "게시물 복구"}
@@ -95,15 +123,11 @@ export function ContentsScreen() {
 
 function ContentPreview({ content: c }: { content: AdminContent }) {
   return <>
-    <Thumb src={c.imageUrl} alt="" className="size-14" />
+    <Thumb src={c.imageUrl} alt="" className="size-12" />
     <span className="min-w-0">
       <span className="block truncate text-[14px] font-bold">{c.title || "내용 없는 게시물"}</span>
-      <span className="block truncate text-[12px] text-ink-sub">
-        {c.author?.nickname ?? "알 수 없음"} · {visibilityLabel(c.visibility)} · {formatDotDate(c.createdAt)}
-      </span>
-      <span className="mt-1 flex gap-1">
+      <span className="mt-0.5 flex gap-1">
         {c.hidden && <Badge tone="neutral">숨김</Badge>}
-        {c.reportCount > 0 && <Badge tone="danger">신고 {c.reportCount}</Badge>}
         {c.price != null && c.price > 0 && <Badge>{formatWon(c.price)}</Badge>}
       </span>
     </span>

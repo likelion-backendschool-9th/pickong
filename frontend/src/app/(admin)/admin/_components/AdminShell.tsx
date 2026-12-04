@@ -1,0 +1,123 @@
+"use client";
+
+import { BadgeCheck, EyeOff, Flag, Landmark, LayoutDashboard, LogOut, Map, MapPinPlus, ReceiptText, UserX } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
+import { routes } from "@/shared/config/routes";
+import { cn } from "@/shared/lib/cn";
+import { useAdminLogout, useAdminSession } from "../_lib/adminSession";
+import { useAdminBadges } from "../_lib/useAdminBadges";
+
+const GROUPS = [
+  { title: null, items: [{ href: routes.admin(), label: "대시보드", icon: LayoutDashboard }] },
+  {
+    title: "운영",
+    items: [
+      { href: routes.adminReports(), label: "신고 처리", icon: Flag },
+      { href: routes.adminUsers(), label: "사용자 제재", icon: UserX },
+      { href: routes.adminContents(), label: "콘텐츠 관리", icon: EyeOff },
+      { href: routes.adminPlaceSubmissions(), label: "제보 관리", icon: MapPinPlus },
+      { href: routes.adminPlaces(), label: "지도 관리", icon: Map },
+    ],
+  },
+  {
+    title: "크리에이터 · 결제",
+    items: [
+      { href: routes.adminCreators(), label: "크리에이터 심사", icon: BadgeCheck },
+      { href: routes.adminRefunds(), label: "환불 처리", icon: ReceiptText },
+      { href: routes.adminSettlements(), label: "정산 처리", icon: Landmark },
+    ],
+  },
+];
+
+const ROLE = { SUPER_ADMIN: "최고 관리자", OPERATOR: "운영자", CS: "CS (조회 전용)" } as const;
+
+/** 관리자 공통 틀: 왼쪽 메뉴 + 본문. 좁은 화면에서는 메뉴가 위에서 가로로 스크롤 */
+export function AdminShell({ children }: { children: ReactNode }) {
+  const signOut = useAdminLogout();
+  const role = useAdminSession()?.role;
+  return (
+    <div className="flex min-h-dvh flex-col lg:flex-row">
+      <aside className="flex shrink-0 items-center border-b border-line bg-[#fafafa] lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:flex-col lg:items-stretch lg:border-r lg:border-b-0">
+        <p className="hidden items-center gap-2 px-5 pt-5 pb-3 text-[14px] font-bold lg:flex">
+          <span className="flex size-7 items-center justify-center rounded-md bg-ink text-[13px] text-white">찜</span>
+          찜콩 관리자
+        </p>
+        {/* 상세 경로에서는 usePathname이 Suspense를 요구함 (cacheComponents) */}
+        <Suspense fallback={<AdminNav pathname="" />}>
+          <ActiveAdminNav />
+        </Suspense>
+        <div className="flex shrink-0 items-center gap-2 px-3 py-2 lg:border-t lg:border-line lg:px-5 lg:py-3">
+          {role && <span className="hidden min-w-0 flex-1 truncate text-[12px] text-ink-sub lg:block">{ROLE[role]}</span>}
+          <button
+            type="button"
+            onClick={() => signOut.mutate()}
+            disabled={signOut.isPending}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-ink-sub hover:bg-fill"
+          >
+            <LogOut size={14} /> 로그아웃
+          </button>
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 bg-bg">
+        <Suspense fallback={<div className="w-full">{children}</div>}>
+          <AdminContent>{children}</AdminContent>
+        </Suspense>
+      </main>
+    </div>
+  );
+}
+
+function isActive(href: string, pathname: string) {
+  return href === routes.admin() ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** 목록은 넓게, 상세와 입력 화면은 읽기 좋은 폭으로 */
+function AdminContent({ children }: { children: ReactNode }) {
+  const detail = (usePathname() ?? "").split("/").filter(Boolean).length > 2;
+  return <div className={cn("w-full py-2", detail ? "mx-auto my-4 max-w-3xl rounded-card border border-line bg-bg" : "max-w-[1440px]")}>{children}</div>;
+}
+
+function ActiveAdminNav() {
+  return <AdminNav pathname={usePathname() ?? ""} badges={useAdminBadges()} />;
+}
+
+export function AdminNav({ pathname, badges = {} }: { pathname: string; badges?: Record<string, number | undefined> }) {
+  return (
+    <nav aria-label="관리자 메뉴" className="scrollbar-none flex min-w-0 flex-1 gap-1 overflow-x-auto px-3 py-2 lg:block lg:overflow-y-auto">
+      {GROUPS.map((group) => (
+        <div key={group.title ?? "home"} className="flex shrink-0 gap-1 lg:mb-4 lg:block lg:space-y-0.5">
+          {group.title && <p className="hidden px-2.5 pb-1 text-[11px] font-medium text-ink-faint lg:block">{group.title}</p>}
+          {group.items.map(({ href, label, icon: Icon }) => {
+            const active = isActive(href, pathname);
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex shrink-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] whitespace-nowrap",
+                  active ? "bg-[#ececee] font-bold text-ink" : "text-ink-sub hover:bg-[#f0f0f1] hover:text-ink",
+                )}
+              >
+                <Icon size={15} /> {label}
+                <NavBadge count={badges[href]} />
+              </Link>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function NavBadge({ count }: { count?: number }) {
+  if (!count) return null;
+  return (
+    <span className="ml-auto rounded-full bg-danger px-1.5 text-[11px] leading-[18px] font-bold text-white tabular-nums">
+      <span aria-hidden>+{count > 99 ? "99" : count}</span>
+      <span className="sr-only">처리 대기 {count}건</span>
+    </span>
+  );
+}

@@ -26,9 +26,10 @@ export function ReportsScreen() {
   const [sanctionType, setSanctionType] = useState<SanctionType>("WARNING");
 
   return (
-    <div className="pb-10">
-      <TopBar title="신고 처리" backHref={routes.admin()} />
-      <div className="border-b border-line px-5">
+    <div>
+      <TopBar title="신고 처리" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
+      <div className="admin-panel">
+      <div className="admin-tabs">
         <Tabs
           items={[
             { value: "PENDING", label: "대기" },
@@ -45,9 +46,9 @@ export function ReportsScreen() {
       ) : data.length === 0 ? (
         <EmptyState title={status === "PENDING" ? "처리할 신고가 없어요" : "처리한 신고가 없어요"} />
       ) : (
-        <ul className="space-y-3 px-5 pt-4">
+        <ul className="divide-y divide-line">
           {data.map((r) => (
-            <li key={r.id} className="rounded-card border border-line p-4">
+            <li key={r.id} className="px-5 py-4">
               <div className="flex items-center gap-1.5">
                 <Badge tone="neutral">{REPORT_TARGET[r.targetType]}</Badge>
                 <Badge tone="danger">{reportReasonLabel(r.reason)}</Badge>
@@ -90,7 +91,7 @@ export function ReportsScreen() {
               {r.detail && <p className="mt-2 rounded-lg bg-fill px-3 py-2 text-[13px] text-ink-sub">“{r.detail}”</p>}
 
               {r.status === "PENDING" ? (
-                <div className="mt-3 grid grid-cols-3 gap-2">
+                <div className="mt-3 flex justify-end gap-1.5 [&>button]:min-w-20">
                   <Button size="sm" variant="outline" disabled={resolve.isPending} onClick={() => { resolve.reset(); setTarget({ report: r, action: "DISMISS" }); }}>
                     기각
                   </Button>
@@ -114,6 +115,7 @@ export function ReportsScreen() {
         </ul>
       )}
 
+      </div>
       <ReasonSheet
         open={!!target}
         title={target ? `신고 ${REPORT_ACTION[target.action]}` : ""}

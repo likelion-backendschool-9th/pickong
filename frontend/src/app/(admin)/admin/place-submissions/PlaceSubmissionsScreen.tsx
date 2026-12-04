@@ -62,11 +62,11 @@ export function PlaceSubmissionsScreen() {
   const statValue = (value: number | undefined) => (isPending ? undefined : (value ?? null));
 
   return (
-    <div className="pb-10">
-      <TopBar title="제보 관리" backHref={routes.admin()} />
-      <div className="px-5 pt-1">
+    <div>
+      <TopBar title="제보 관리" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
+      <div className="px-6">
         <p className="text-[13px] leading-relaxed text-ink-sub">사용자가 직접 등록한 장소를 검토하고 승인 또는 반려할 수 있습니다.</p>
-        <div className="mt-4 grid grid-cols-2 gap-2">
+        <div className="mt-3 mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="전체 제보" value={statValue(counts?.all)} selected={parsed.status === "ALL"} onClick={() => replaceQuery({ status: "ALL" })} />
           <Stat label="심사 대기" value={statValue(counts?.pending)} selected={parsed.status === "PENDING"} onClick={() => replaceQuery({ status: "PENDING" })} />
           <Stat label="승인 완료" value={statValue(counts?.approved)} selected={parsed.status === "APPROVED"} onClick={() => replaceQuery({ status: "APPROVED" })} />
@@ -74,11 +74,12 @@ export function PlaceSubmissionsScreen() {
         </div>
       </div>
 
-      <div className="scrollbar-none mt-4 overflow-x-auto border-b border-line px-5">
+      <div className="admin-panel">
+      <div className="admin-tabs scrollbar-none overflow-x-auto">
         <Tabs items={TABS} value={parsed.status} onChange={(status) => replaceQuery({ status })} />
       </div>
 
-      <div className="space-y-2 px-5 pt-4">
+      <div className="admin-toolbar">
         <SearchInput
           value={name}
           onChange={(e) => {
@@ -107,7 +108,7 @@ export function PlaceSubmissionsScreen() {
             id="submission-category"
             value={parsed.category}
             onChange={(e) => replaceQuery({ category: e.target.value === "ALL" ? "ALL" : (e.target.value as PlaceCategory) })}
-            className="h-10 min-w-[9.5rem] flex-1 rounded-control border border-line bg-bg px-3 text-[13px] text-ink"
+            className="text-ink"
           >
             <option value="ALL">전체 카테고리</option>
             {ALL_CATEGORIES.map((category) => (
@@ -138,29 +139,42 @@ export function PlaceSubmissionsScreen() {
           description={data.length === 0 ? "사용자가 장소를 직접 등록하면 이곳에 표시됩니다." : "검색어나 필터를 바꿔 보세요."}
         />
       ) : (
-        <ul className="space-y-3 px-5 pt-4">
-          {filtered.map((item) => (
-            <li key={item.id} className="rounded-card border border-line p-4">
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[12px] text-ink-faint tabular-nums">{item.id}</p>
-                  <p className="mt-0.5 truncate text-[15px] font-bold">{item.name}</p>
-                </div>
-                <SubmissionStatusBadge status={item.status} />
-              </div>
-              <p className="mt-2 text-[13px] text-ink-sub">
-                {categoryLabel(item.category)} · {item.address || "주소 없음"}
-              </p>
-              <p className="mt-1 text-[12px] text-ink-faint">
-                {item.submitter.nickname} · {formatWhen(item.submittedAt)}
-              </p>
-              <ButtonLink href={routes.adminPlaceSubmission(item.id)} size="sm" variant="outline" className="mt-3">
-                상세보기
-              </ButtonLink>
-            </li>
-          ))}
-        </ul>
+        <div className="admin-scroll">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>번호</th>
+                <th>장소명</th>
+                <th>카테고리</th>
+                <th>주소</th>
+                <th>제보자</th>
+                <th>접수 시각</th>
+                <th>상태</th>
+                <th className="text-right"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((item) => (
+                <tr key={item.id}>
+                  <td className="text-ink-faint tabular-nums">{item.id}</td>
+                  <td className="font-bold">{item.name}</td>
+                  <td className="whitespace-nowrap">{categoryLabel(item.category)}</td>
+                  <td className="text-ink-sub">{item.address || "주소 없음"}</td>
+                  <td className="whitespace-nowrap">{item.submitter.nickname}</td>
+                  <td className="whitespace-nowrap tabular-nums">{formatWhen(item.submittedAt)}</td>
+                  <td><SubmissionStatusBadge status={item.status} /></td>
+                  <td className="text-right">
+                    <ButtonLink href={routes.adminPlaceSubmission(item.id)} size="sm" variant="outline">
+                      상세보기
+                    </ButtonLink>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
+      </div>
     </div>
   );
 }

@@ -400,6 +400,45 @@ export const adminRoutes: Route[] = [
     }),
   },
 
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats",
+    handler: () => {
+      // 방문 기록이 없는 mock이라 화면 확인용 고정 숫자
+      const counts = [132, 148, 141, 167, 190, 236, 221, 158, 172, 181, 196, 214, 268, 243];
+      const day = 24 * 60 * 60 * 1000;
+      const series = (values: number[]) => values.map((count, i) => ({
+        date: new Date(Date.now() - (values.length - 1 - i) * day).toISOString().slice(0, 10),
+        count,
+      }));
+      return {
+        todayVisitors: counts.at(-1),
+        totalUsers: db.users.length,
+        totalFeeds: db.posts.length,
+        totalPlaces: db.places.length,
+        dailyVisitors: series(counts),
+        dailySignups: series([3, 5, 2, 4, 6, 9, 7, 3, 4, 5, 6, 8, 11, 9]),
+        dailyFeeds: series([12, 15, 11, 18, 22, 31, 27, 16, 19, 21, 20, 25, 34, 29]),
+        activeUsers7d: Math.ceil(db.users.length * 0.7),
+        todayMemberVisitors: 151,
+        pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
+        scheduledSettlements: creatorState.settlements.filter((s) => s.status === "SCHEDULED").length,
+        publicFeeds: db.posts.filter((p) => p.visibility === "PUBLIC").length,
+        feedsWithPlace: Math.ceil(db.posts.length * 0.8),
+        sources: [
+          { source: null, count: 1210 },
+          { source: "instagram", count: 640 },
+          { source: "search.naver.com", count: 402 },
+          { source: "www.google.com", count: 188 },
+          { source: "blog.naver.com", count: 86 },
+        ],
+      };
+    },
+  },
+
+  // 방문 기록은 mock에 남기지 않음
+  { method: "POST", path: "/api/v1/visits", handler: () => undefined },
+
   // ── 신고 ──────────────────────────────────────────
   {
     method: "GET",

@@ -38,7 +38,8 @@ describe("실제 응답을 표시하는 관리자 화면", () => {
     expect(html).toContain("탈퇴 진행 중");
     expect(html).toContain("탈퇴 완료");
     expect(html).toContain("크리에이터 여부 확인 불가");
-    expect(html).toContain("게시물 9 · 신고 7");
+    expect(html).toContain(">9</td>");
+    expect(html).toContain(">7</td>");
     expect(html.match(/disabled=""/g)).toHaveLength(2);
   });
 
