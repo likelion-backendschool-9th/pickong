@@ -18,6 +18,7 @@ Thumbs.db
 .env.*
 !.env.example
 !.env.local.example
+!.env.prod.example
 
 # pnpm 
 frontend/pnpm-lock.yaml

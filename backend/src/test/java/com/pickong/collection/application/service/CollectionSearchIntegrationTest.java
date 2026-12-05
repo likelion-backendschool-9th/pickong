@@ -220,6 +220,67 @@ class CollectionSearchIntegrationTest {
         assertThat(titles("\\")).contains("온유경로 c\\d").allMatch(title -> title.contains("\\"));
     }
 
+    @Test
+    @DisplayName("초성만 친 검색어는 제목 초성과 비교하고, 겹자음은 풀어서 찾음 (#410)")
+    void choseong() {
+        collection(other, "성수 카페", "PUBLIC", null);
+        collection(other, "온유 밥상 모음", "PUBLIC", null);
+        collection(other, "온유 저녁 산책", "PUBLIC", null);
+
+        String choseong = jdbc.queryForObject(
+                "SELECT title_choseong FROM collections WHERE title = '온유 밥상 모음' LIMIT 1", String.class);
+        assertThat(choseong).isEqualTo(jdbc.queryForObject("SELECT collection_title_jamo('ㅇㅇㅂㅅㅁㅇ')", String.class));
+
+        assertThat(titles("ㅅㅅㅋㅍ")).contains("성수 카페");
+        // ㅂ + ㅅ을 이어 치면 입력기가 ㅄ 한 글자로 합침
+        assertThat(titles("ㅇㅇㅄ")).contains("온유 밥상 모음").doesNotContain("온유 저녁 산책");
+        assertThat(titles("ㅇㅇ ㅂㅅ")).contains("온유 밥상 모음");
+    }
+
+    @Test
+    @DisplayName("입력 도중 받침이 붙은 검색어도 찾음 (성숰 → 성수 카페, #410)")
+    void typingBatchim() {
+        collection(other, "성수 카페", "PUBLIC", null);
+        collection(other, "온유숲 산책", "PUBLIC", null);
+
+        assertThat(titles("성숰")).contains("성수 카페");
+        assertThat(titles("온윳")).contains("온유숲 산책");
+    }
+
+    @Test
+    @DisplayName("같은 단계 안에서는 원래 검색어 일치가 받침을 옮긴 값으로만 일치한 것보다 먼저 (#410)")
+    void originalQueryFirst() {
+        // 둘 다 앞부분 일치(1단계): 온유수선 → 원래 검색어, 온유수서ㄴ → 받침을 옮긴 값. 최신순이면 수서나가 먼저지만 원래 검색어가 먼저
+        collection(other, "온유수선집 지도", "PUBLIC", "2026-01-01T00:00:00Z");
+        collection(other, "온유수서나 모음", "PUBLIC", "2026-02-01T00:00:00Z");
+
+        assertThat(titles("온유수선")).containsSubsequence("온유수선집 지도", "온유수서나 모음");
+    }
+
+    @Test
+    @DisplayName("초성 · 받침 옮긴 값으로 제목 전체가 같으면 완전 일치라, 더 오래돼도 앞부분 일치보다 먼저 (#429 리뷰)")
+    void choseongExactMatchFirst() {
+        collection(other, "온유 솔길", "PUBLIC", "2026-01-01T00:00:00Z");
+        collection(other, "온유 솔길 모음", "PUBLIC", "2026-02-01T00:00:00Z");
+
+        // 같은 단계였다면 최신순이라 모음이 먼저
+        assertThat(titles("ㅇㅇㅅㄱ")).containsSubsequence("온유 솔길", "온유 솔길 모음");
+    }
+
+    @Test
+    @DisplayName("초성 검색에도 공개 범위 · 차단 · 탐색 비노출 · 삭제 조건이 그대로 걸림 (#429 리뷰)")
+    void choseongKeepsVisibilityRules() {
+        long blocked = user();
+        block(me, blocked);
+        collection(other, "온유솔밭", "PUBLIC", null);
+        collection(other, "온유솔밭 비공개", "PRIVATE", null);
+        collection(blocked, "온유솔밭 차단", "PUBLIC", null);
+        jdbc.update("UPDATE collections SET is_listed = false WHERE id = ?", collection(other, "온유솔밭 비노출", "PUBLIC", null));
+        jdbc.update("UPDATE collections SET deleted_at = now() WHERE id = ?", collection(other, "온유솔밭 삭제", "PUBLIC", null));
+
+        assertThat(titles("ㅇㅇㅅㅂ").stream().filter(title -> title.startsWith("온유솔밭"))).containsExactly("온유솔밭");
+    }
+
     private List<String> titles(String query) {
         return search.search(me, query).stream().map(i -> i.collection().title()).toList();
     }

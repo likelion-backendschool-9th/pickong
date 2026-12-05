@@ -3,13 +3,12 @@
 import { Folder, List, Map as MapIcon, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMyCollections } from "@/entities/collection";
 import { FILTER_CATEGORIES, useMapCategories, useSavedPlaces, type Place, type PlaceCategory } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
-import { Chip } from "@/shared/ui/controls";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
 import { SearchInput } from "@/shared/ui/form";
 import { PageHeader } from "@/shared/ui/layout";
@@ -18,6 +17,7 @@ import { useMapSettings, useSaveMapSettings } from "../_api/mapSettingsApi";
 import { EMPTY_FILTER, filterSavedPlaces, type SavedPlaceFilter } from "../_lib/filterSavedPlaces";
 import { DEFAULT_MAP_SCOPE, MAP_SETTINGS_LOAD_ERROR, mapSettingsReady, mapSettingsSaveErrorToast, searchesMineOnly } from "../_lib/mapScope";
 import { CategoryChipEditor } from "./CategoryChipEditor";
+import { CollectionChips } from "./CollectionChips";
 import { activeFilterCount, MapFilterSheet } from "./MapFilterSheet";
 import { MyMapView } from "./MyMapView";
 import { PlaceSearchResults } from "./PlaceSearchResults";
@@ -76,10 +76,14 @@ export function MyMapScreen() {
   const filterCount = activeFilterCount({ scope, category: filter.category });
 
   // 검색어는 ‘내 장소만’일 때만 저장 장소 필터에 씁니다.
-  const effective = useMemo(() => ({ ...filter, query: savedOnly ? query : "" }), [filter, query, savedOnly]);
+  // 일반 검색 중에는 검색어가 바뀌어도 필터 결과(지도에 넘기는 배열)가 그대로여야 지도가 다시 그리지 않습니다(#436).
+  const filterQuery = savedOnly ? query : "";
+  const effective = useMemo(() => ({ ...filter, query: filterQuery }), [filter, filterQuery]);
   const filtered = useMemo(() => filterSavedPlaces(saved ?? [], effective), [saved, effective]);
   const savedPlaceIds = useMemo(() => new Set((saved ?? []).map((s) => s.place.id)), [saved]);
   const set = (patch: Partial<SavedPlaceFilter>) => setFilter((f) => ({ ...f, ...patch }));
+  // 칩 줄(CollectionChips)이 검색어 입력마다 다시 그리지 않도록 고정합니다.
+  const selectCollection = useCallback((collectionId: string) => setFilter((f) => ({ ...f, collectionId })), []);
   const setView = (v: "map" | "list") => router.replace(v === "list" ? `${pathname}?view=list` : pathname, { scroll: false });
 
   return (
@@ -123,19 +127,7 @@ export function MyMapScreen() {
           </button>
         </div>
         <div className="flex items-center gap-2 py-2.5 pr-3 pl-5">
-          <div className="scrollbar-none flex min-w-0 flex-1 gap-2 overflow-x-auto">
-            <Chip variant="solid" className="h-9 px-4 text-[14px]" selected={filter.collectionId === "ALL"} onClick={() => set({ collectionId: "ALL" })}>
-              전체 {saved?.length ?? ""}
-            </Chip>
-            {collections.map((c) => (
-              <Chip key={c.id} variant="solid" className="h-9 px-4 text-[14px]" selected={filter.collectionId === c.id} onClick={() => set({ collectionId: c.id })}>
-                {c.title}
-              </Chip>
-            ))}
-            <Chip variant="solid" className="h-9 px-4 text-[14px]" selected={filter.collectionId === "NONE"} onClick={() => set({ collectionId: "NONE" })}>
-              컬렉션 없음
-            </Chip>
-          </div>
+          <CollectionChips collections={collections} selectedId={filter.collectionId} total={saved?.length} onSelect={selectCollection} />
           <button
             type="button"
             onClick={() => setView(view === "map" ? "list" : "map")}
@@ -147,24 +139,36 @@ export function MyMapScreen() {
         </div>
       </header>
 
-      {searchingAll ? (
-        <PlaceSearchResults
-          query={query}
-          savedPlaceIds={savedPlaceIds}
-          onPick={(place) => {
-            setPicked(place);
-            if (view === "list") setView("map");
-          }}
-        />
-      ) : isPending ? (
-        <Skeleton className="h-[calc(100dvh-250px)] rounded-none" />
-      ) : isError ? (
-        <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
-      ) : view === "map" ? (
-        <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} scope={scope} settingsReady={settingsReady} />
-      ) : (
-        <SavedListView saved={filtered} total={saved.length} filter={effective} onFilter={set} />
-      )}
+      {/*
+        일반 검색 결과는 지도 · 목록을 없애지 않고 그 위에 덮습니다(#436).
+        지도를 없애면 네이버 지도 마커를 하나씩 떼는 정리가 입력 이벤트 안에서 돌아 첫 글자가 1초 넘게 늦게 보이고,
+        검색어를 지우면 지도를 다시 만듭니다. display:none으로 숨기지 않는 것은 지도 크기가 0이 되어 범위가 바뀌고 재조회가 나가지 않게 하려는 것입니다.
+      */}
+      <div className="relative">
+        <div className="relative z-0" inert={searchingAll} aria-hidden={searchingAll || undefined}>
+          {isPending ? (
+            <Skeleton className="h-[calc(100dvh-250px)] rounded-none" />
+          ) : isError ? (
+            <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
+          ) : view === "map" ? (
+            <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} scope={scope} settingsReady={settingsReady} />
+          ) : (
+            <SavedListView saved={filtered} total={saved.length} filter={effective} onFilter={set} />
+          )}
+        </div>
+        {searchingAll && (
+          <div className="absolute inset-x-0 top-0 z-10 min-h-full bg-bg">
+            <PlaceSearchResults
+              query={query}
+              savedPlaceIds={savedPlaceIds}
+              onPick={(place) => {
+                setPicked(place);
+                if (view === "list") setView("map");
+              }}
+            />
+          </div>
+        )}
+      </div>
 
       <MapFilterSheet
         open={filterOpen}

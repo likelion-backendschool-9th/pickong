@@ -43,11 +43,16 @@ const BACKEND_PATHS = [
   "/api/v1/saved-places/:path*",
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
+  "/api/v1/admin/comments/:path*",
   "/api/v1/admin/reports/:path*",
   "/api/v1/admin/auth/csrf",
   "/api/v1/admin/auth/login",
   "/api/v1/admin/auth/me",
   "/api/v1/admin/auth/logout",
+  "/api/v1/admin/audit-logs",
+  "/api/v1/admin/stats/:path*",
+  "/api/v1/admin/system-status",
+  "/api/v1/visits",
   // 크리에이터 신청·심사. 각 경로는 받은 주소를 그대로 같은 백엔드로 보냅니다.
   "/api/v1/admin/creators/apply/count",
   "/api/v1/admin/creators/apply",
@@ -70,7 +75,7 @@ const BACKEND_PATHS = [
   "/api/v1/collections/:id/items",
   "/api/v1/collections/:id/items/reorder",
   // 통합 검색(게시물 · 사용자 · 컬렉션, common 5.20, #372). 홈 검색과 DM 대화 상대 찾기(type=user)가 씁니다.
-  // 지도 장소 검색(/places/search)은 HTTP 연결(#262) 전이라 아직 mock입니다.
+  // 지도 장소 검색(/places/search, #430)은 장소 상세와 같이 MEMBER_MAP_BACKEND=1일 때만 백엔드로 갑니다(src/proxy.ts).
   "/api/v1/search",
   // 팔로우 · 취소 (#234), 팔로워 · 팔로잉 목록 (#358)
   "/api/v1/users/:username/follow",
@@ -105,8 +110,8 @@ const BACKEND_PATHS = [
   // AI 링크 가져오기 (#333): 시작 · 상태 · 그만두기. 고른 장소 저장은 위의 /saved-places
   "/api/v1/place-imports",
   "/api/v1/place-imports/:path*",
-  // 일정: 목록 · 만들기 · 상세 · 장소 목록 · 상태 · 삭제 · 방문 기록 (#342). 장소 검색(/places/search)은 아직 mock이라,
-  // 검색으로 고른 mock 장소(p-momo 등)를 넣으면 백엔드가 404 PLACE_NOT_FOUND로 거절합니다. 저장한 장소로는 끝까지 동작합니다.
+  // 일정: 목록 · 만들기 · 상세 · 장소 목록 · 상태 · 삭제 · 방문 기록 (#342). 장소 검색(/places/search)은 MEMBER_MAP_BACKEND=1이
+  // 아니면 mock이라, 검색으로 고른 mock 장소(p-momo 등)를 넣으면 백엔드가 404 PLACE_NOT_FOUND로 거절합니다(#430, src/proxy.ts).
   "/api/v1/plans",
   "/api/v1/plans/:path*",
   // 회원 신고 접수(게시물 · 댓글). 관리자 신고 처리는 위 /admin/reports
