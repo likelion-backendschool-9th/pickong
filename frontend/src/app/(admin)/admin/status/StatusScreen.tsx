@@ -3,7 +3,7 @@
 import { cn } from "@/shared/lib/cn";
 import { Skeleton } from "@/shared/ui/display";
 import { useSystemStatus } from "../_api/operationsApi";
-
+import { ApiUsageSection } from "./_components/ApiUsageSection";
 
 const STATE = {
   UP: { label: "정상", dot: "bg-success", text: "text-success-ink" },
@@ -63,6 +63,7 @@ export function StatusScreen() {
           </p>
         </>
       )}
+      <ApiUsageSection />
     </div>
   );
 }

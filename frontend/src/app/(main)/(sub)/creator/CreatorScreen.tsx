@@ -3,6 +3,7 @@
 import { BadgeCheck, ChevronRight, Clock, Landmark, ReceiptText, Sparkles, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
+import { useMe } from "@/entities/user";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatDotDate } from "@/shared/lib/date";
@@ -11,7 +12,9 @@ import { ButtonLink } from "@/shared/ui/Button";
 import { Badge, ErrorState, SectionTitle, Skeleton } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 import { useCreator, useEarnings, useRefreshMeOnApproval, type CreatorApplication } from "./_api/creatorApi";
+import { MemberCard } from "./_components/MemberCard";
 import { CREATOR_CATEGORIES, creatorHistoryRows } from "./_lib/creator";
+import { CREATOR_FEE_PERCENT } from "@/shared/config/feeRate";
 
 const STATUS_LABEL: Record<CreatorApplication["status"], { label: string; tone: "lime" | "warning" | "danger" }> = {
   PENDING: { label: "심사 중", tone: "warning" },
@@ -27,6 +30,7 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
   const approved = data?.status === "APPROVED";
   const { data: earnings } = useEarnings(mockExtras && approved);
   const refreshMe = useRefreshMeOnApproval();
+  const { data: me } = useMe();
 
   useEffect(() => {
     if (approved) refreshMe();
@@ -41,13 +45,15 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
         <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : (
         <div className="px-5 pt-2">
+          {me && <MemberCard me={me} approved={approved} application={data.application} />}
+
           {data.status === "NONE" && (
             <section className="rounded-card bg-soft px-5 py-6">
               <Sparkles size={26} className="text-primary-deep" aria-hidden />
               <h2 className="mt-3 text-[22px] leading-snug font-bold">나만의 장소 지도로<br />수익을 만들어 보세요</h2>
               <ul className="mt-4 space-y-1.5 text-[13px] text-ink-sub">
                 <li>· 전체 공개 컬렉션에 500~50,000원 가격을 정할 수 있어요</li>
-                <li>· 판매 금액에서 수수료 20%를 뺀 금액을 매달 정산해 드려요</li>
+                <li>· 판매 금액에서 수수료 {CREATOR_FEE_PERCENT}%와 원천징수 3.3%를 뺀 금액을 매달 정산해 드려요 (10만원 미만은 이월)</li>
                 <li>· 프로필에 크리에이터 배지가 붙어요</li>
               </ul>
               <ButtonLink href={routes.creatorApply()} block className="mt-6">
@@ -104,7 +110,7 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
 
               {mockExtras && earnings && (
                 <section className="mt-5 grid grid-cols-2 gap-2">
-                  <Stat label="정산 예정" value={formatWon(earnings.summary.scheduled)} strong />
+                  <Stat label="지급 대기" value={formatWon(earnings.summary.scheduled)} strong />
                   <Stat label="아직 정산 전" value={formatWon(earnings.summary.unsettled)} />
                   <Stat label="누적 판매" value={formatWon(earnings.summary.totalSales)} />
                   <Stat label="지급 완료" value={formatWon(earnings.summary.paidTotal)} />

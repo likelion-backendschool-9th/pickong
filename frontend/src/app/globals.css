@@ -261,6 +261,11 @@ body:has([data-admin]) main [class~="rounded-md"] {
 .admin-toolbar input {
   font-size: 13px;
 }
+.admin-toolbar div:has(> input) > input {
+  height: 100%;
+  border-radius: inherit;
+  background: transparent;
+}
 .admin-toolbar select {
   height: 36px;
   min-width: 140px;

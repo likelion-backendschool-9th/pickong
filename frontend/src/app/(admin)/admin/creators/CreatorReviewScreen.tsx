@@ -1,6 +1,7 @@
 "use client";
 
 import { ExternalLink } from "lucide-react";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -8,6 +9,7 @@ import { formatDotDate } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/Button";
 import { Tabs } from "@/shared/ui/controls";
 import { Avatar, Badge, EmptyState, ErrorState, Notice, Skeleton } from "@/shared/ui/display";
+import { SearchInput } from "@/shared/ui/form";
 import { TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useCreatorApplications, useReviewCreator, type CreatorApplicationReview } from "../_api/adminApi";
@@ -26,6 +28,11 @@ export function CreatorReviewScreen() {
   const review = useReviewCreator();
   const toast = useToast();
   const [rejecting, setRejecting] = useState<CreatorApplicationReview | null>(null);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const keyword = query.trim().toLowerCase();
+  const rows = (data ?? []).filter((a) => (!category || a.category === category)
+    && (!keyword || `${a.applicant?.nickname ?? ""} ${a.applicant?.username ?? ""}`.toLowerCase().includes(keyword)));
   const submitting = useRef(false);
   const releaseSubmit = () => {
     submitting.current = false;
@@ -48,12 +55,22 @@ export function CreatorReviewScreen() {
           onChange={setStatus}
         />
       </div>
+      <div className="admin-toolbar">
+        <SearchInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름, 아이디 검색" aria-label="신청자 검색" />
+        <select className="h-9 rounded-md border border-line bg-bg px-3 text-[13px]" aria-label="분야" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">모든 분야</option>
+          {Object.entries(CATEGORY).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        {data && <p className="ml-auto text-[12px] text-ink-faint tabular-nums">{rows.length} / {data.length}건</p>}
+      </div>
       {isPending ? (
         <Skeleton className="m-5 h-48" />
       ) : isError ? (
         <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : data.length === 0 ? (
         <EmptyState title={status === "PENDING" ? "심사할 신청이 없어요" : "심사한 신청이 없어요"} />
+      ) : rows.length === 0 ? (
+        <EmptyState title="조건에 맞는 신청이 없어요" />
       ) : (
         <div className="admin-scroll">
           <table className="admin-table">
@@ -66,20 +83,23 @@ export function CreatorReviewScreen() {
               </tr>
             </thead>
             <tbody>
-              {data.map((a) => (
+              {rows.map((a) => (
                 <tr key={a.id}>
                   <td className="whitespace-nowrap">
                     <div className="flex items-center gap-2.5">
                       <Avatar src={a.applicant?.profileImageUrl} name={a.applicant?.nickname ?? "?"} size={32} />
                       <span>
                         <span className="block font-bold">{a.applicant?.nickname}</span>
-                        <span className="block text-ink-faint">@{a.applicant?.username}</span>
+                        {a.applicant ? (
+                          <Link href={`${routes.adminUsers()}?q=${encodeURIComponent(a.applicant.username)}`} className="block text-primary-deep hover:underline">@{a.applicant.username}</Link>
+                        ) : null}
                       </span>
                     </div>
                   </td>
                   <td className="whitespace-nowrap">
                     {(a.category && CATEGORY[a.category]) ?? a.category ?? "분야 없음"}
                     <span className="block text-ink-faint tabular-nums">{formatDotDate(a.submittedAt)} 신청</span>
+                    {a.reviewedAt && <span className="block text-ink-faint tabular-nums">{formatDotDate(a.reviewedAt)} 심사</span>}
                   </td>
                   <td className="max-w-md break-words">
                     <p><b className="mr-1.5 text-ink-faint">소개</b>{a.intro}</p>

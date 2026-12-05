@@ -122,7 +122,7 @@ function Checkout({ collection: c, onPaid }: { collection: Collection; onPaid: (
         <button type="button" role="checkbox" aria-checked={agreed} onClick={() => setAgreed((v) => !v)} className="mt-5 flex w-full items-start gap-2.5 text-left">
           <CheckMark checked={agreed} />
           <span className="text-[12px] leading-relaxed text-ink-sub">
-            주문 내용을 확인했어요. 구매 후 7일 안에는 환불을 신청할 수 있고, 디지털 콘텐츠라 장소 목록을 연 뒤에는 환불이 제한될 수 있어요.
+            주문 내용을 확인했어요. 구매 후 7일 안에는 환불을 신청할 수 있고, 디지털 콘텐츠라 장소 목록을 한 번이라도 열면 환불할 수 없어요.
           </span>
         </button>
 

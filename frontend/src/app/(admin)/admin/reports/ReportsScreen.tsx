@@ -16,6 +16,7 @@ import type { SanctionType } from "../_lib/models";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { REPORT_ACTION, REPORT_TARGET, SANCTION_TYPES, reportReasonLabel, reportVisibilityLabel } from "../_lib/labels";
 import { ReportChangeNote } from "./_components/ReportChangeNote";
+import { arrangeReports, sameTargetCounts, type ReportListFilter } from "./_lib/reportList";
 
 export function ReportsScreen() {
   const [status, setStatus] = useState<Report["status"]>("PENDING");
@@ -24,6 +25,13 @@ export function ReportsScreen() {
   const toast = useToast();
   const [target, setTarget] = useState<{ report: Report; action: ReportAction } | null>(null);
   const [sanctionType, setSanctionType] = useState<SanctionType>("WARNING");
+  const [filter, setFilter] = useState<ReportListFilter>({ targetType: "", reason: "", order: "newest" });
+  const all = data ?? [];
+  const shown = arrangeReports(all, filter);
+  const sameTarget = sameTargetCounts(all);
+  // 탭을 바꾸거나 처리해서 그 사유의 신고가 없어져도 고른 값은 선택 칸에 남김
+  const reasons = [...new Set([...all.map((r) => r.reason), ...(filter.reason ? [filter.reason as Report["reason"]] : [])])];
+  const field = "h-9 rounded-md border border-line bg-bg px-3 text-[13px]";
 
   return (
     <div>
@@ -39,15 +47,33 @@ export function ReportsScreen() {
           onChange={setStatus}
         />
       </div>
+      <div className="admin-toolbar">
+        <select className={field} aria-label="신고 대상" value={filter.targetType} onChange={(e) => setFilter({ ...filter, targetType: e.target.value })}>
+          <option value="">모든 대상</option>
+          {Object.entries(REPORT_TARGET).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <select className={field} aria-label="신고 사유" value={filter.reason} onChange={(e) => setFilter({ ...filter, reason: e.target.value })}>
+          <option value="">모든 사유</option>
+          {reasons.map((value) => <option key={value} value={value}>{reportReasonLabel(value)}</option>)}
+        </select>
+        <select className={field} aria-label="정렬" value={filter.order} onChange={(e) => setFilter({ ...filter, order: e.target.value as ReportListFilter["order"] })}>
+          <option value="newest">최신순</option>
+          <option value="oldest">오래된 순</option>
+          <option value="most">신고 많은 대상 순</option>
+        </select>
+        {data && <p className="ml-auto text-[12px] text-ink-faint tabular-nums">{shown.length} / {all.length}건</p>}
+      </div>
       {isPending ? (
         <Skeleton className="m-5 h-48" />
       ) : isError ? (
         <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : data.length === 0 ? (
         <EmptyState title={status === "PENDING" ? "처리할 신고가 없어요" : "처리한 신고가 없어요"} />
+      ) : shown.length === 0 ? (
+        <EmptyState title="조건에 맞는 신고가 없어요" />
       ) : (
         <ul className="divide-y divide-line">
-          {data.map((r) => (
+          {shown.map((r) => (
             <li key={r.id} className="px-5 py-4">
               <div className="flex items-center gap-1.5">
                 <Badge tone="neutral">{REPORT_TARGET[r.targetType]}</Badge>
@@ -57,6 +83,7 @@ export function ReportsScreen() {
                     {reportVisibilityLabel(r.target.visibility)}
                   </Badge>
                 )}
+                {sameTarget(r) > 1 && <Badge tone="warning">같은 대상 {sameTarget(r)}건</Badge>}
                 <span className="ml-auto text-[11px] text-ink-faint">{formatRelative(r.createdAt)}</span>
               </div>
               <div className="mt-3 flex gap-3">
@@ -65,7 +92,11 @@ export function ReportsScreen() {
                   <p className="line-clamp-2 break-words text-[14px] font-bold">{r.target.text}</p>
                   <ReportChangeNote report={r} />
                   <p className="mt-0.5 text-[12px] text-ink-sub">
-                    작성자 {r.reportedUser?.nickname ?? "알 수 없음"} · 신고자 {r.reporter?.nickname ?? "알 수 없음"}
+                    작성자{" "}
+                    {r.reportedUser ? (
+                      <Link href={routes.adminUser(r.reportedUser.id)} className="text-primary-deep hover:underline">{r.reportedUser.nickname}</Link>
+                    ) : "알 수 없음"}{" "}
+                    · 신고자 {r.reporter?.nickname ?? "알 수 없음"}
                   </p>
                 </div>
                 {r.target.link && (

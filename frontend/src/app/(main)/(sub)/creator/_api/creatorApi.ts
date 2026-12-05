@@ -34,10 +34,49 @@ export interface CreatorOverview extends CreatorQualification {
   account: PayoutAccount | null;
 }
 
+/**
+ * 월 정산 계약 (#445, 백엔드 연결 전). 크리에이터 신청 없이 서버가 매월 마감해 정산을 만듦
+ * - 마감 때 어떤 정산에도 묶이지 않았고 환불 가능 기간이 지난 판매를 모아, 크리에이터 몫이 minAmount 이상이면 정산 1건
+ * - 모자라면 만들지 않고 다음 달에 합산(이월)
+ * - 지급액 = 크리에이터 몫 - 원천징수. 개인 기준 소득세 3%, 지방소득세는 그 10%, 각각 10원 미만 버림
+ * - 상태: SCHEDULED(지급 대상) -> TRANSFERRING(송금 파일에 담음) -> PAID. HELD는 보류
+ * - 정산에 묶인 판매는 환불 불가
+ * - minAmount 100,000원, holdDays 7일, 매월 1일 마감은 임시 기준 (팀 결정 필요)
+ * - 금액은 서버가 계산하고 화면은 보여 주기만 함
+ */
+export interface CreatorSettlement {
+  id: string;
+  requestedAt: string;
+  periodFrom: string;
+  periodTo: string;
+  salesCount: number;
+  salesAmount: number;
+  fee: number;
+  withholding: number;
+  /** 실제 보내는 금액 */
+  amount: number;
+  status: "SCHEDULED" | "HELD" | "TRANSFERRING" | "PAID";
+  paidAt: string | null;
+}
+
 export interface Earnings {
   summary: { totalSales: number; unsettled: number; scheduled: number; paidTotal: number; feeRate: number };
+  /** 아직 정산으로 만들지 않은 금액. 다음 마감 대상 */
+  payout: {
+    minAmount: number;
+    holdDays: number;
+    salesCount: number;
+    salesAmount: number;
+    fee: number;
+    share: number;
+    withholding: number;
+    amount: number;
+    /** 환불 가능 기간이라 이번 마감에 들어가지 않는 크리에이터 몫 */
+    pendingShare: number;
+    eligible: boolean;
+  };
   sales: { id: string; collectionTitle: string; buyerUsername: string; amount: number; fee: number; net: number; status: "PAID" | "REFUNDED"; soldAt: string }[];
-  settlements: { id: string; period: string; salesAmount: number; fee: number; amount: number; status: "SCHEDULED" | "PAID" | "HELD"; paidAt: string | null }[];
+  settlements: CreatorSettlement[];
 }
 
 export interface ApplyInput {
@@ -50,6 +89,12 @@ export interface ApplyInput {
 export { creatorKey };
 export const creatorOverviewQuery = () => overviewQuery<CreatorOverview>();
 
+/**
+ * 계좌 필수 계약 (#445, 백엔드 연결 전)
+ * - PUT /me/creator/account는 크리에이터가 아니어도 받음 (정지된 자격은 403)
+ * - POST /creators/apply는 계좌가 없으면 409 PAYOUT_ACCOUNT_REQUIRED. 화면에서 막는 것만으로는 부족해 서버가 꼭 검사
+ * - 관리자 승인 때도 계좌가 있는지 다시 확인
+ */
 export function applyCreatorMutation(qc: QueryClient) {
   return {
     mutationFn: (input: ApplyInput) => http.post<CreatorApplication>("/creators/apply", {

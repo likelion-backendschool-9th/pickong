@@ -73,6 +73,8 @@ function PurchaseCard({ p }: { p: Purchase }) {
         </div>
       )}
 
+      {p.status === "PAID" && p.viewed && <p className="mt-3 text-[12px] text-ink-faint">장소 목록을 열어 환불할 수 없어요.</p>}
+
       {p.refundable && (
         <Link
           href={routes.refund(p.id)}
