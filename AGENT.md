@@ -72,6 +72,7 @@
 - 커밋은 의미 단위로 나누고, 변경 내용을 알아보기 쉽게 작성합니다.
 - PR 전 `dev` 브랜치의 최신 변경 사항을 반영합니다.
 - 기본적으로 1명 이상 승인 후 병합합니다.
+- 배포는 `dev` → `main` PR(merge commit)로만 합니다. `main`에 병합되면 자동 배포됩니다(3장 「릴리스」).
 
 ---
 
@@ -201,6 +202,18 @@ PR에는 변경 내용, 관련 요구사항, 테스트 결과, DB/API 영향을 
 ### 7) 승인 후 `dev`에 병합합니다.
 
 기본적으로 1명 이상의 승인을 받은 뒤 병합합니다.
+
+PR을 올리면 GitHub Actions가 바뀐 쪽을 검사합니다(백엔드 `./gradlew build`, 프론트 lint · typecheck · test · build). 실패하면 고친 뒤 병합합니다.
+
+### 릴리스: `dev` → `main` (자동 배포)
+
+개발은 `dev`에서 하고, 배포는 `main`에서만 합니다. 기본 브랜치는 `dev`입니다.
+
+1. `dev`에서 `main`으로 PR을 만듭니다. 제목 예: `release: 2026-12-05 배포`
+2. 1명 이상 승인 후 **「Create a merge commit」으로만** 병합합니다. Squash · Rebase로 합치면 `main`에 `dev`와 다른 커밋이 생겨 다음 릴리스 PR부터 충돌이 납니다. (`main` 브랜치 규칙이 merge commit만 허용)
+3. 병합되면 `.github/workflows/deploy.yml`이 테스트 → 이미지 빌드(GHCR) → 서버 반영까지 합니다. Actions 탭에서 결과를 확인합니다.
+
+**긴급 수정(hotfix):** `main`에서 `hotfix/작업명` 브랜치를 만들어 `main`으로 PR → 병합(자동 배포) → 같은 수정이 `dev`에도 들어가도록 `main` → `dev` PR을 만들어 병합합니다.
 
 ---
 
