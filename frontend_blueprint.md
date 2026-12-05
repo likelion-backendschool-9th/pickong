@@ -132,6 +132,8 @@ pickong/
     │   │   ├── layout.tsx                  # Server: html, 폰트, 세션 조회 → Providers
     │   │   ├── providers.tsx               # Client: QueryClientProvider, SessionProvider
     │   │   ├── globals.css                 # Tailwind + 디자인 토큰(@theme)
+    │   │   ├── _components/splash/         # 첫 진입 스플래시: SplashScreen(body 맨 앞) · 부위별 SVG 레이어 · splash.css · 타이밍 splashTimeline.ts
+    │   │   ├── dev/splash/                 # 개발 전용 스플래시 미리보기 (운영 빌드에서는 404)
     │   │   ├── global-error.tsx
     │   │   ├── not-found.tsx
     │   │   ├── (auth)/
@@ -616,6 +618,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `widgets/place-sheet` | 지도와 컬렉션 상세의 장소 바텀시트가 같은 구성이 될 때 |
 | `features/purchase-collection` | 유료 컬렉션(3차)이 컬렉션 상세와 크리에이터 페이지 양쪽에 생길 때 |
 | `widgets/feed-list` | 피드·프로필·장소 상세의 게시물 목록이 같은 무한 스크롤 구성이 될 때 |
+| `shared/ui` 착지 · 파동 효과 (`app/_components/splash/PinDropRipple`) | 찜하기 버튼 등 스플래시 밖에서 같은 효과를 쓸 때 |
 
 ### 승격·강등 절차
 
@@ -1363,6 +1366,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/admin/places/new` | SYSTEM 장소 등록. 성공·취소는 검색 조건 없는 목록으로 | 관리자 세션 | 폼 + 지도(Client) | 껍데기 |
 | `/admin/places/[placeId]` | 장소 상세. `placeId`는 공개 UUID. 수정은 같은 주소의 `?mode=edit`이고 별도 `/edit`는 없습니다. 상세·수정에서 목록으로 돌아올 때 `q` · `category` · `source`를 유지합니다 | 관리자 세션 | Client | 껍데기 |
 | `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 API 연결. 기타 관리 화면은 mock. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 세션 연결, 컬렉션은 후속 |
+| `/dev/splash` | 개발 전용 스플래시 미리보기: 다시 재생 · 느리게(0.5x · 0.25x) · 시점 고정(`?t=ms`) · 마지막 화면 유지. 운영 빌드에서는 `notFound()`. 실제 진입 흐름은 개발 환경에서 아무 주소에 `?splash` | 개발 환경 | Client | 개발 도구 |
 
 **하단 탭 (모바일 우선):** 홈(`/feed`) · 내 지도(`/map`, `/collections`) · ➕ · DM(`/messages`) · 프로필(`/users/[username]`, 일정 탭 포함).
 ➕는 게시물 올리기(`/posts/new`) · 장소 직접 추가(`/places/new`) · AI 링크로 가져오기(`/import`) 세 갈래로 분기합니다. 탐색은 홈의 ‘추천’ 탭과 통합 검색(`/search`)이 대신합니다.
