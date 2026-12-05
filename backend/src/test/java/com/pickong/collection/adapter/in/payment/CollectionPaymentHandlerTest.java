@@ -1,6 +1,8 @@
 package com.pickong.collection.adapter.in.payment;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -9,6 +11,7 @@ import com.pickong.collection.application.port.in.PurchaseGrantUseCase;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import com.pickong.payment.application.port.out.PaymentPurposeHandler.PaidOrder;
+import com.pickong.payment.application.port.out.PaymentPurposeHandler.Preparation;
 import com.pickong.payment.domain.vo.PaymentPurpose;
 import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Test;
@@ -21,13 +24,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class CollectionPaymentHandlerTest {
 
     @Mock PurchaseGrantUseCase grants;
-    @Mock com.pickong.collection.application.port.out.CollectionPersistencePort collections;
-    @Mock com.pickong.collection.application.port.out.PurchasePersistencePort purchases;
-    @Mock com.pickong.creator.application.port.in.SellerQueryUseCase sellers;
-    @Mock com.pickong.user.application.port.in.UserStatusUseCase users;
 
     private CollectionPaymentHandler handler() {
-        return new CollectionPaymentHandler(grants, collections, purchases, sellers, users);
+        return new CollectionPaymentHandler(grants);
     }
 
     @Test
@@ -43,11 +42,23 @@ class CollectionPaymentHandlerTest {
     }
 
     @Test
-    void rejectsANumericCollectionId() {
-        assertThatThrownBy(() -> handler().resolveTarget("20")).isInstanceOf(BusinessException.class)
-                .extracting(error -> ((BusinessException) error).getErrorCode())
-                .isEqualTo(CommonErrorCode.INVALID_INPUT);
-        verifyNoInteractions(grants);
+    void looksUpTheTargetAndPurchaseReferenceThroughTheUseCase() {
+        String publicId = "00000000-0000-4000-8000-000000000001";
+        given(grants.resolveTarget(publicId)).willReturn(20L);
+        given(grants.presentTarget(20L)).willReturn(publicId);
+        given(grants.grantedReferenceId(30L)).willReturn(40L);
+        var handler = handler();
+
+        assertThat(handler.resolveTarget(publicId)).isEqualTo(20L);
+        assertThat(handler.presentTarget(20L)).isEqualTo(publicId);
+        assertThat(handler.grantedReferenceId(30L)).isEqualTo(40L);
+    }
+
+    @Test
+    void mapsPurchasePreparationToThePaymentContract() {
+        given(grants.prepare(2L, 20L)).willReturn(new PurchaseGrantUseCase.Preparation(1500, "Collection"));
+
+        assertThat(handler().prepare(2L, 20L)).isEqualTo(new Preparation(1500, "Collection"));
     }
 
     @Test

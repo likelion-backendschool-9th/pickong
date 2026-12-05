@@ -14,7 +14,6 @@ import com.pickong.collection.application.dto.GrantPurchaseCommand;
 import com.pickong.collection.application.port.in.PurchaseGrantUseCase;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
-import com.pickong.collection.application.service.CollectionVersionService;
 import com.pickong.collection.domain.model.Collection;
 import com.pickong.collection.domain.model.CollectionPurchase;
 import com.pickong.collection.domain.policy.PurchaseFee;
@@ -25,9 +24,11 @@ import com.pickong.common.error.CommonErrorCode;
 import com.pickong.creator.application.dto.SellerEligibility;
 import com.pickong.creator.application.port.in.SellerQueryUseCase;
 import com.pickong.user.application.port.in.UserStatusUseCase;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +54,39 @@ public class PurchaseGrantService implements PurchaseGrantUseCase {
 
     @Override
     @Transactional
+    public long resolveTarget(String rawTarget) {
+        UUID publicId;
+        try {
+            publicId = UUID.fromString(rawTarget);
+        } catch (IllegalArgumentException | NullPointerException exception) {
+            throw new BusinessException(CommonErrorCode.INVALID_INPUT);
+        }
+        return collections.findActiveForUpdate(publicId).orElseThrow(() -> new BusinessException(COLLECTION_NOT_FOUND))
+                .getId();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String presentTarget(long targetId) {
+        return collections.findPublicIdById(targetId).map(UUID::toString).orElse(null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Long grantedReferenceId(long paymentId) {
+        return purchases.findByPaymentId(paymentId).map(CollectionPurchase::getId).orElse(null);
+    }
+
+    @Override
+    @Transactional
+    public Preparation prepare(long buyerId, long collectionId) {
+        Collection collection = lockSale(buyerId, collectionId).collection();
+        requireNoActivePurchase(buyerId, collection.getId());
+        return new Preparation(collection.getPrice(), collection.getTitle());
+    }
+
+    @Override
+    @Transactional
     public CollectionPurchase grant(GrantPurchaseCommand command) {
         if (command == null || command.paymentId() <= 0 || command.buyerId() <= 0 || command.collectionId() <= 0
                 || command.purchasedAt() == null) {
@@ -62,29 +96,17 @@ public class PurchaseGrantService implements PurchaseGrantUseCase {
         if (existing.isPresent()) {
             return existing.get();
         }
-        Collection preview = collections.findActiveById(command.collectionId())
-                .orElseThrow(() -> new BusinessException(COLLECTION_NOT_FOUND));
-        long sellerId = preview.getOwnerId();
-        if (sellerId == command.buyerId()) {
-            throw new BusinessException(SELF_COLLECTION_PURCHASE);
+        var sale = lockSale(command.buyerId(), command.collectionId());
+        Collection collection = sale.collection();
+        if (collection.getPrice() != command.amount()) {
+            throw new BusinessException(COLLECTION_PRICE_MISMATCH);
         }
-        SellerEligibility eligibility = lockBuyerAndSeller(command.buyerId(), sellerId);
-        if (!eligibility.canSell()) {
-            throw new BusinessException(CREATOR_SELLING_NOT_ALLOWED);
-        }
-        if (eligibility.feeRate() == null) {
-            throw new BusinessException(CREATOR_FEE_RATE_UNAVAILABLE);
-        }
-        Collection collection = collections.findActiveByIdForUpdate(command.collectionId())
-                .orElseThrow(() -> new BusinessException(COLLECTION_NOT_FOUND));
-        ensureOnSale(collection, sellerId, command.amount());
-        if (purchases.existsActive(command.buyerId(), collection.getId())) {
-            throw new BusinessException(ALREADY_PURCHASED);
-        }
+        requireNoActivePurchase(command.buyerId(), collection.getId());
+        long sellerId = collection.getOwnerId();
         long versionId = versions.createOrReuse(sellerId, collection.getPublicId());
         var purchase = CollectionPurchase.grant(collection.getId(), command.buyerId(), sellerId, command.paymentId(),
                 versionId,
-                command.amount(), eligibility.feeRate(), PurchaseFee.amount(command.amount(), eligibility.feeRate()),
+                command.amount(), sale.feeRate(), PurchaseFee.amount(command.amount(), sale.feeRate()),
                 command.purchasedAt());
         try {
             return purchases.insert(purchase);
@@ -125,13 +147,35 @@ public class PurchaseGrantService implements PurchaseGrantUseCase {
         }
     }
 
-    private static void ensureOnSale(Collection collection, long sellerId, int amount) {
+    private Sale lockSale(long buyerId, long collectionId) {
+        Collection preview = collections.findActiveById(collectionId)
+                .orElseThrow(() -> new BusinessException(COLLECTION_NOT_FOUND));
+        long sellerId = preview.getOwnerId();
+        if (sellerId == buyerId) {
+            throw new BusinessException(SELF_COLLECTION_PURCHASE);
+        }
+        SellerEligibility eligibility = lockBuyerAndSeller(buyerId, sellerId);
+        if (!eligibility.canSell()) {
+            throw new BusinessException(CREATOR_SELLING_NOT_ALLOWED);
+        }
+        if (eligibility.feeRate() == null) {
+            throw new BusinessException(CREATOR_FEE_RATE_UNAVAILABLE);
+        }
+        Collection collection = collections.findActiveByIdForUpdate(collectionId)
+                .orElseThrow(() -> new BusinessException(COLLECTION_NOT_FOUND));
         if (!collection.isOwnedBy(sellerId) || collection.isHidden() || !collection.isSaleEnabled()
                 || collection.getPrice() == null || collection.getVisibility() != Visibility.PUBLIC) {
             throw new BusinessException(COLLECTION_NOT_ON_SALE);
         }
-        if (collection.getPrice() != amount) {
-            throw new BusinessException(COLLECTION_PRICE_MISMATCH);
+        return new Sale(collection, eligibility.feeRate());
+    }
+
+    private void requireNoActivePurchase(long buyerId, long collectionId) {
+        if (purchases.existsActive(buyerId, collectionId)) {
+            throw new BusinessException(ALREADY_PURCHASED);
         }
+    }
+
+    private record Sale(Collection collection, BigDecimal feeRate) {
     }
 }

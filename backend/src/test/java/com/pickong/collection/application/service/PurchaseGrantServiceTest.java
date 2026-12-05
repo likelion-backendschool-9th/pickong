@@ -17,8 +17,10 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.pickong.collection.application.dto.GrantPurchaseCommand;
+import com.pickong.collection.application.port.in.PurchaseGrantUseCase.Preparation;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
 import com.pickong.collection.domain.model.Collection;
@@ -26,6 +28,7 @@ import com.pickong.collection.domain.model.CollectionPurchase;
 import com.pickong.collection.domain.vo.PurchaseStatus;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.creator.application.dto.SellerEligibility;
 import com.pickong.creator.application.port.in.SellerQueryUseCase;
 import com.pickong.creator.domain.vo.CreatorStatus;
@@ -69,6 +72,35 @@ class PurchaseGrantServiceTest {
     void setUp() {
         service = new PurchaseGrantService(purchases, collections, versions, sellers, users,
                 Clock.fixed(Instant.parse("2026-12-04T12:00:00Z"), ZoneOffset.UTC));
+    }
+
+    @Test
+    void resolvesThePublicCollectionIdAndRejectsANumericId() {
+        given(collections.findActiveForUpdate(PUBLIC_ID)).willReturn(Optional.of(collection));
+        given(collection.getId()).willReturn(COLLECTION);
+        given(collections.findPublicIdById(COLLECTION)).willReturn(Optional.of(PUBLIC_ID));
+
+        assertThat(service.resolveTarget(PUBLIC_ID.toString())).isEqualTo(COLLECTION);
+        assertThat(service.presentTarget(COLLECTION)).isEqualTo(PUBLIC_ID.toString());
+        assertThatThrownBy(() -> service.resolveTarget("20"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT));
+    }
+
+    @Test
+    void preparesTheCurrentPriceAndTitleWithoutGrantingAPurchase() {
+        saleReady(new BigDecimal("0.10"), true);
+        given(collection.getTitle()).willReturn("Collection");
+
+        assertThat(service.prepare(BUYER, COLLECTION)).isEqualTo(new Preparation(1500, "Collection"));
+
+        InOrder order = inOrder(users, sellers, collections, purchases);
+        order.verify(users).isActiveForUpdate(BUYER);
+        order.verify(sellers).lockEligibility(SELLER);
+        order.verify(collections).findActiveByIdForUpdate(COLLECTION);
+        order.verify(purchases).existsActive(BUYER, COLLECTION);
+        verifyNoInteractions(versions);
+        verify(purchases, never()).insert(any());
     }
 
     @Test
@@ -124,6 +156,7 @@ class PurchaseGrantServiceTest {
     @Test
     void rejectsAMissingFeeRate() {
         saleReady(null, true);
+        assertCode(CREATOR_FEE_RATE_UNAVAILABLE, () -> service.prepare(BUYER, COLLECTION));
         assertCode(CREATOR_FEE_RATE_UNAVAILABLE, () -> service.grant(command(1500)));
         verify(versions, never()).createOrReuse(any(Long.class), any());
     }
@@ -131,6 +164,7 @@ class PurchaseGrantServiceTest {
     @Test
     void rejectsASellerWhoCannotSell() {
         saleReady(new BigDecimal("0.10"), false);
+        assertCode(CREATOR_SELLING_NOT_ALLOWED, () -> service.prepare(BUYER, COLLECTION));
         assertCode(CREATOR_SELLING_NOT_ALLOWED, () -> service.grant(command(1500)));
     }
 
@@ -138,7 +172,19 @@ class PurchaseGrantServiceTest {
     void rejectsACollectionThatIsNotOnSale() {
         saleReady(new BigDecimal("0.10"), true);
         given(collection.isSaleEnabled()).willReturn(false);
+        assertCode(COLLECTION_NOT_ON_SALE, () -> service.prepare(BUYER, COLLECTION));
         assertCode(COLLECTION_NOT_ON_SALE, () -> service.grant(command(1500)));
+    }
+
+    @Test
+    void rechecksAvailabilityWhenACollectionBecomesPrivateAfterPreparation() {
+        saleReady(new BigDecimal("0.10"), true);
+        given(collection.getVisibility()).willReturn(Visibility.PUBLIC, Visibility.PRIVATE);
+
+        assertThat(service.prepare(BUYER, COLLECTION).amount()).isEqualTo(1500);
+        assertCode(COLLECTION_NOT_ON_SALE, () -> service.grant(command(1500)));
+        verifyNoInteractions(versions);
+        verify(purchases, never()).insert(any());
     }
 
     @Test
@@ -153,6 +199,7 @@ class PurchaseGrantServiceTest {
         given(purchases.findByPaymentId(PAYMENT)).willReturn(Optional.empty());
         given(collections.findActiveById(COLLECTION)).willReturn(Optional.of(collection));
         given(collection.getOwnerId()).willReturn(BUYER);
+        assertCode(SELF_COLLECTION_PURCHASE, () -> service.prepare(BUYER, COLLECTION));
         assertCode(SELF_COLLECTION_PURCHASE, () -> service.grant(command(1500)));
         verify(users, never()).isActiveForUpdate(any(Long.class));
     }
@@ -177,6 +224,7 @@ class PurchaseGrantServiceTest {
     void rejectsAnotherActivePurchase() {
         saleReady(new BigDecimal("0.10"), true);
         given(purchases.existsActive(BUYER, COLLECTION)).willReturn(true);
+        assertCode(ALREADY_PURCHASED, () -> service.prepare(BUYER, COLLECTION));
         assertCode(ALREADY_PURCHASED, () -> service.grant(command(1500)));
         verify(versions, never()).createOrReuse(any(Long.class), any());
     }
