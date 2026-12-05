@@ -61,7 +61,8 @@ docker compose down
 
 `compose.yml`은 프론트엔드 빌드 설정과 내부 포트만 정의하는 베이스입니다.
 로컬 포트 공개, 소스 마운트, 개발 서버 명령, mock 서비스는 `compose.override.yml`에 있습니다.
-`compose.prod.yml`은 운영 프론트 빌드에 필요한 저장소 S3 API 주소(관리자 사진 PUT)를 전달합니다. 운영용 구성 확인과 빌드에서는 두 파일을 명시해 로컬 override를 제외합니다.
+`compose.prod.yml`은 운영 서버 실행 구성입니다(proxy · frontend · backend · db · redis, [README](../README.md#운영-배포)). 프론트에는 빌드 시 고정되는 값(관리자 사진 PUT 주소, `MEDIA_PUBLIC_HOST`, 네이버 지도, Firebase)을 빌드 인자로 전달합니다. 운영용 구성 확인과 빌드에서는 두 파일을 명시해 로컬 override를 제외합니다.
+`runner`는 실행 중에도 `API_BASE_URL`(기본 `http://backend:8080`)을 갖고 있어 `mockOnlyApi()`가 Mock 전용 기능(크리에이터 계좌 · 수익 등)을 막습니다.
 
 배포용 `runner`의 `API_BASE_URL`은 rewrites에 사용되어 **빌드 시 고정**됩니다 (기본 `http://backend:8080`).
 운영 설정 시 `build.args.API_BASE_URL`에 백엔드 서비스 주소를 지정하고 주소가 바뀌면 다시 빌드해야 합니다.

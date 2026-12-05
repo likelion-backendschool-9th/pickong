@@ -51,6 +51,32 @@ pickong/
 
 기본 프론트 모드는 Mock입니다. 관리자 지도는 Mock 또는 구현된 백엔드 경로만 연결하는 모드로 실행할 수 있습니다. 회원 지도·상세와 기존 저장 API의 실제 연동은 격리 검증 옵션으로 켭니다. 기본 Mock은 관리자도 로그인한 뒤 사용합니다. [프론트 실행](frontend/README.md#mock-api--실제-백엔드), [백엔드 검증과 배포](backend/README.md#관리자-지도-검증과-배포-점검), [관리자 지도 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 참고합니다.
 
+## 운영 배포
+
+운영 주소는 https://pickong.newlecture.com 입니다. 여러 팀이 같이 쓰는 서버라 우리는 `127.0.0.1:3015` 하나만 엽니다. 서버의 호스트 프록시가 HTTPS를 끝내고 이 포트로 넘겨 줍니다.
+
+```
+호스트 프록시(443) → proxy(nginx, 3015) ─┬─ /api/v1/ws (채팅 WebSocket) → backend:8080
+                                          └─ 나머지 (화면 · /api/*)      → frontend:3000 → (rewrites) backend:8080
+backend → db(PostGIS) · redis      ※ 바깥에 포트를 여는 건 proxy뿐
+```
+
+**처음 한 번 (서버에서):**
+
+```bash
+git clone <저장소 주소> pickong && cd pickong && git checkout dev
+cp .env.prod.example .env               # DB 비밀번호 · 프론트 빌드 값
+cp backend/.env.example backend/.env    # JWT_SECRET · 소셜 로그인 · 저장소 · 외부 API 키
+docker compose -f compose.yml -f compose.prod.yml up -d --build
+```
+
+**업데이트:** `git pull` 후 같은 `up -d --build`를 실행합니다. `-f` 두 개를 꼭 붙입니다. 빼면 `compose.override.yml`이 합쳐져 개발 모드(mock · bootRun)로 뜹니다.
+
+**확인:** `docker compose -f compose.yml -f compose.prod.yml ps`(전부 running · healthy), `curl -fsS http://127.0.0.1:3015/api/v1/actuator/health`
+
+**외부 콘솔에 운영 도메인 등록:** 카카오 · Google 로그인 Redirect URI(`https://pickong.newlecture.com/api/v1/auth/oauth2/callback/kakao`, `.../google`), 네이버 지도 Web 서비스 URL. 웹 푸시는 Firebase Cloud Messaging만 쓰고 Firebase 로그인은 쓰지 않아 승인 도메인 등록이 필요 없습니다.
+
+`FRONTEND_BASE_URL` · `COOKIE_SECURE` · DB · Redis 주소는 `compose.prod.yml`이 넣으므로 `backend/.env`의 값은 쓰이지 않습니다.
 
 ## 필요한 도구
 
