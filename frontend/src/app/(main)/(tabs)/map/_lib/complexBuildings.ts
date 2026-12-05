@@ -1,4 +1,4 @@
-import type { MapPlace } from "@/entities/place";
+import { categoryLabel, type MapPlace } from "@/entities/place";
 import { distanceMeters, type LatLng } from "@/shared/lib/geo";
 
 /**
@@ -99,4 +99,14 @@ const firstCoordKey = (group: MapPlace[]) => group.map((p) => coordKey(p.locatio
 /** 이 장소가 들어 있는 복합 건물 (없으면 null) */
 export function buildingOf(buildings: readonly ComplexBuilding[], placeId: string): ComplexBuilding | null {
   return buildings.find((b) => b.places.some((p) => p.id === placeId)) ?? null;
+}
+
+/**
+ * 복합 건물 시트의 검색. 이름이나 카테고리 이름에 검색어가 들어 있는 장소를 받은 순서대로 돌려줍니다.
+ * 주소는 건물 안 장소가 모두 같아 보지 않습니다. 검색어가 비어 있으면 전체입니다.
+ */
+export function filterBuildingPlaces(places: readonly MapPlace[], query: string): MapPlace[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...places];
+  return places.filter((p) => p.name.toLowerCase().includes(q) || categoryLabel(p.category).toLowerCase().includes(q));
 }
