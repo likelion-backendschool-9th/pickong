@@ -1,61 +1,54 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { ApiError } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { Button, ButtonLink } from "@/shared/ui/Button";
 import { EmptyState, Notice } from "@/shared/ui/display";
 import { Screen, TopBar } from "@/shared/ui/layout";
-import { confirmPayment, snapshotPathAfterPayment, type PaymentResult } from "../[collectionId]/_api/paymentApi";
-import { claimConfirm, confirmFailureKind, outcomeAfterConfirm, parseSuccessQuery, readPendingOrder } from "../[collectionId]/_lib/paymentFlow";
+import { snapshotPathAfterPayment, useConfirmPayment } from "../_api/paymentApi";
+import {
+  claimConfirm, clearPendingOrder, confirmFailureKind, outcomeAfterConfirm,
+  parseSuccessQuery, readPendingOrder, usePendingOrder,
+} from "../_lib/paymentFlow";
 
 export function CheckoutSuccessScreen() {
   const params = useSearchParams();
   const router = useRouter();
   const query = parseSuccessQuery(params);
-  const [pending, setPending] = useState<ReturnType<typeof readPendingOrder>>(null);
-  const [phase, setPhase] = useState<"idle" | "pending" | "failed" | "mismatch" | "error">("idle");
-  const [message, setMessage] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
+  const { orderId, paymentKey, amount } = query ?? {};
+  const pending = usePendingOrder();
+  const { mutateAsync, data, error, isPending: running } = useConfirmPayment();
+  const confirming = useRef(false);
 
-  useEffect(() => {
-    setPending(readPendingOrder());
-  }, []);
-
-  useEffect(() => {
-    if (!query || !claimConfirm(query.orderId, query.paymentKey)) return;
-    void confirmAgain();
-    // 성공 주소에 들어온 즉시 한 번만 승인합니다. 같은 결제 키로 다시 들어오면 버튼을 씁니다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query?.orderId, query?.paymentKey, query?.amount]);
-
-  async function confirmAgain() {
-    if (!query || running) return;
-    if (pending && pending.orderId === query.orderId && pending.amount !== query.amount) {
-      setPhase("mismatch");
-      return;
-    }
-    setRunning(true);
-    setMessage(null);
+  const confirmAgain = useCallback(async () => {
+    if (!orderId || !paymentKey || amount === undefined || confirming.current) return;
+    const saved = readPendingOrder();
+    if (saved?.orderId === orderId && saved.amount !== amount) return;
+    confirming.current = true;
     try {
-      const payment: PaymentResult = await confirmPayment(query);
-      const outcome = outcomeAfterConfirm(payment);
-      const path = snapshotPathAfterPayment(payment);
-      if (outcome === "snapshot" && path) {
+      const payment = await mutateAsync({ orderId, paymentKey, amount }).catch(() => null);
+      const path = payment && snapshotPathAfterPayment(payment);
+      if (path) {
+        clearPendingOrder(orderId);
         router.replace(path);
-        return;
       }
-      setPhase(outcome === "pending" ? "pending" : outcome === "failed" ? "failed" : "error");
-    } catch (error) {
-      const kind = confirmFailureKind(error instanceof ApiError ? error.code : undefined);
-      setPhase(kind);
-      if (kind === "error") setMessage("결제 결과를 확인하지 못했어요. 새 결제는 만들지 않았어요.");
     } finally {
-      setRunning(false);
+      confirming.current = false;
     }
-  }
+  }, [orderId, paymentKey, amount, mutateAsync, router]);
 
+  useEffect(() => {
+    if (orderId && paymentKey && claimConfirm(orderId, paymentKey)) void confirmAgain();
+  }, [orderId, paymentKey, confirmAgain]);
+
+  const mismatch = pending && pending.orderId === orderId && pending.amount !== amount;
+  const outcome = data && outcomeAfterConfirm(data);
+  const failure = error && confirmFailureKind(error instanceof ApiError ? error.code : undefined);
+  const phase = mismatch ? "mismatch" : failure
+    ?? (outcome === "incomplete" ? "error" : outcome === "snapshot" ? "idle" : outcome ?? "idle");
+  const message = failure === "error" ? "결제 결과를 확인하지 못했어요. 새 결제는 만들지 않았어요." : null;
   const back = pending ? routes.collection(pending.collectionId) : routes.purchases();
 
   return (

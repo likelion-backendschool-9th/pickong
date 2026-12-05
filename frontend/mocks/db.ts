@@ -273,7 +273,7 @@ export function collectionDto(c: CollectionRow, viewerId: string | null = null) 
 }
 
 /** Mock 구매 기록의 PAID만 백엔드 ACTIVE에 대응합니다. 환불 상태는 구매로 보지 않습니다. */
-function buyerPurchase(collectionId: string, viewerId: string | null) {
+export function buyerPurchase(collectionId: string, viewerId: string | null) {
   const purchase = viewerId
     ? db.purchases.find((item) => item.userId === viewerId && item.collectionId === collectionId && (item.status == null || item.status === "PAID"))
     : undefined;

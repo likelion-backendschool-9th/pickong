@@ -1,16 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useCollection } from "@/entities/collection";
 import { ApiError, errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatWon } from "@/shared/lib/money";
-import { requestCardCheckout } from "@/shared/payment/tossCheckout";
 import { Button, ButtonLink } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Notice, Skeleton } from "@/shared/ui/display";
 import { Screen, TopBar } from "@/shared/ui/layout";
-import { usePreparePayment } from "./_api/paymentApi";
-import { rememberPendingOrder } from "./_lib/paymentFlow";
+import { usePreparePayment } from "../_api/paymentApi";
+import { rememberPendingOrder } from "../_lib/paymentFlow";
+import { requestCardCheckout } from "./_lib/tossCheckout";
 
 function checkoutNotice(error: unknown): string {
   if (error instanceof ApiError) return errorMessage(error);
@@ -24,15 +24,19 @@ export function CheckoutScreen({ collectionId }: { collectionId: string }) {
   const prepare = usePreparePayment();
   const [notice, setNotice] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const startingRequest = useRef(false);
   const detail = collection.data;
 
   async function start() {
-    if (starting || prepare.isPending) return;
+    if (startingRequest.current || prepare.isPending) return;
+    startingRequest.current = true;
     setStarting(true);
     setNotice(null);
     try {
       const payment = await prepare.mutateAsync({ purpose: "COLLECTION", targetId: collectionId });
       if (!payment.orderId || !Number.isInteger(payment.amount) || payment.amount <= 0) {
+        startingRequest.current = false;
+        setStarting(false);
         setNotice("결제 정보를 확인하지 못했어요.");
         return;
       }
@@ -46,6 +50,7 @@ export function CheckoutScreen({ collectionId }: { collectionId: string }) {
         failUrl: `${origin}${routes.checkoutFail()}`,
       });
     } catch (error) {
+      startingRequest.current = false;
       setStarting(false);
       setNotice(checkoutNotice(error));
     }
