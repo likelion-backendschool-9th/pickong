@@ -49,7 +49,7 @@ function AdminPlaceSourceBadge({ sourceType }: { sourceType: string }) {
   );
 }
 
-export function AdminPlaceCard({
+export function AdminPlaceRow({
   place,
   listQuery,
   blocked = false,
@@ -92,47 +92,49 @@ export function AdminPlaceCard({
   };
 
   return (
-    <article className="min-w-0 rounded-card border border-line p-4">
-      <div className="flex min-w-0 items-start gap-3">
-        <AdminPlacePhoto imageUrl={place.imageUrl} name={place.name} />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[15px] font-bold">{place.name}</h2>
-          <p className="mt-1 text-[13px] break-words text-ink-sub">{place.address?.trim() ? place.address : "주소 미등록"}</p>
-          <p className="mt-1 text-[12px] break-words text-ink-faint">{adminPlaceCategoryText(place.category)}</p>
+    <tr>
+      <td>
+        <div className="flex items-center gap-3">
+          <AdminPlacePhoto imageUrl={place.imageUrl} name={place.name} className="size-10" />
+          <span className="font-bold">{place.name}</span>
         </div>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+      </td>
+      <td className="break-words text-ink-sub">{place.address?.trim() ? place.address : "주소 미등록"}</td>
+      <td className="whitespace-nowrap">{adminPlaceCategoryText(place.category)}</td>
+      <td>
         <AdminPlaceSourceBadge sourceType={place.sourceType} />
-        <span className="text-[12px] text-ink-sub">{manageable ? "관리 가능" : "읽기 전용"}</span>
-      </div>
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        <ButtonLink href={adminPlaceDetailHref(place.id, listQuery)} size="sm" variant="outline">
-          상세
-        </ButtonLink>
-        {manageable && (
-          <>
-            <ButtonLink href={adminPlaceDetailHref(place.id, listQuery, true)} size="sm" variant="outline">
-              수정
-            </ButtonLink>
-            <Button size="sm" variant="danger" disabled={blocked || pending} onClick={() => { setDeleteError(null); setOpen(true); }}>
-              삭제
-            </Button>
-          </>
+      </td>
+      <td className="whitespace-nowrap text-ink-sub">{manageable ? "관리 가능" : "읽기 전용"}</td>
+      <td>
+        <div className="flex justify-end gap-1.5">
+          <ButtonLink href={adminPlaceDetailHref(place.id, listQuery)} size="sm" variant="outline">
+            상세
+          </ButtonLink>
+          {manageable && (
+            <>
+              <ButtonLink href={adminPlaceDetailHref(place.id, listQuery, true)} size="sm" variant="outline">
+                수정
+              </ButtonLink>
+              <Button size="sm" variant="danger" disabled={blocked || pending} onClick={() => { setDeleteError(null); setOpen(true); }}>
+                삭제
+              </Button>
+            </>
+          )}
+        </div>
+        {open && manageable && (
+          <AdminPlaceDeleteDialog
+            name={place.name}
+            address={place.address}
+            pending={pending}
+            error={deleteError}
+            onCancel={() => {
+              if (!pending) setOpen(false);
+            }}
+            onConfirm={confirmDelete}
+          />
         )}
-      </div>
-      {open && manageable && (
-        <AdminPlaceDeleteDialog
-          name={place.name}
-          address={place.address}
-          pending={pending}
-          error={deleteError}
-          onCancel={() => {
-            if (!pending) setOpen(false);
-          }}
-          onConfirm={confirmDelete}
-        />
-      )}
-    </article>
+      </td>
+    </tr>
   );
 }
 

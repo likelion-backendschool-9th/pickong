@@ -18,7 +18,7 @@ import {
   type AdminPlaceListQuery,
   type AdminPlaceSourceFilter,
 } from "../_lib/filterAdminPlaces";
-import { AdminPlaceCard } from "./AdminPlaceCard";
+import { AdminPlaceRow } from "./AdminPlaceCard";
 import { adminPlaceAccessError } from "../_lib/saveError";
 import { useAdminPlaceWriteSubject } from "../_lib/writeAccess";
 
@@ -80,8 +80,8 @@ export function AdminPlacesScreen() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   return (
-    <div className="pb-10">
-      <TopBar title="지도 관리" onBack={() => leaveAdminPlaces(router.push)} />
+    <div>
+      <TopBar title="지도 관리" onBack={() => leaveAdminPlaces(router.push)} className="lg:px-5 lg:[&>button]:hidden" />
       <div className="flex items-start justify-between gap-3 px-5 pt-1">
         <p className="min-w-0 text-[13px] leading-relaxed text-ink-sub">공개 지도에 제공되는 장소를 조회하고 관리할 수 있어요.</p>
         {canWrite && <ButtonLink href={routes.adminNewPlace()} size="md" className="shrink-0">
@@ -89,7 +89,8 @@ export function AdminPlacesScreen() {
         </ButtonLink>}
       </div>
 
-      <div className="space-y-2 px-5 pt-4">
+      <div className="admin-panel">
+      <div className="admin-toolbar">
         <SearchInput
           value={name}
           onChange={(event) => {
@@ -100,7 +101,7 @@ export function AdminPlacesScreen() {
           placeholder="이름 또는 주소 검색"
           aria-label="장소 이름 또는 주소 검색"
         />
-        <div className="flex flex-wrap gap-2">
+        <div className="contents">
           <label className="sr-only" htmlFor="admin-place-category">
             카테고리
           </label>
@@ -108,7 +109,7 @@ export function AdminPlacesScreen() {
             id="admin-place-category"
             value={parsed.category}
             onChange={(event) => replaceQuery({ category: event.target.value === "ALL" ? "ALL" : (event.target.value as PlaceCategory) })}
-            className="h-11 min-w-0 flex-1 rounded-control border border-line bg-bg px-3 text-[13px] text-ink"
+            className="text-ink"
           >
             <option value="ALL">전체 카테고리</option>
             {ALL_CATEGORIES.map((category) => (
@@ -124,7 +125,7 @@ export function AdminPlacesScreen() {
             id="admin-place-source"
             value={parsed.source}
             onChange={(event) => replaceQuery({ source: event.target.value as AdminPlaceSourceFilter })}
-            className="h-11 min-w-0 flex-1 rounded-control border border-line bg-bg px-3 text-[13px] text-ink"
+            className="text-ink"
           >
             {SOURCE_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
@@ -133,7 +134,7 @@ export function AdminPlacesScreen() {
             ))}
           </select>
         </div>
-        <div className="flex items-center justify-between gap-3">
+        <div className="ml-auto flex items-center gap-3">
           {data ? (
             <p className="text-[12px] text-ink-sub tabular-nums">{filtering ? `검색 결과 ${filtered.length}곳` : `전체 ${data.length}곳`}</p>
           ) : (
@@ -169,15 +170,28 @@ export function AdminPlacesScreen() {
               </button>
             </div>
           )}
-          <ul className="space-y-3 px-5 pt-4">
-            {filtered.map((place) => (
-              <li key={place.id}>
-                <AdminPlaceCard place={place} listQuery={listQuery} blocked={deletingId != null && deletingId !== place.id} onPending={setDeletingId} />
-              </li>
-            ))}
-          </ul>
+          <div className="admin-scroll">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>장소</th>
+                  <th>주소</th>
+                  <th>카테고리</th>
+                  <th>출처</th>
+                  <th>권한</th>
+                  <th className="text-right">작업</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((place) => (
+                  <AdminPlaceRow key={place.id} place={place} listQuery={listQuery} blocked={deletingId != null && deletingId !== place.id} onPending={setDeletingId} />
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
+      </div>
     </div>
   );
 }
