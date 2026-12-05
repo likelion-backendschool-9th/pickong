@@ -41,6 +41,15 @@ vi.mock("./_api/adminApi", () => ({
   usePendingCreatorApplicationCount: () => state.count,
 }));
 
+vi.mock("./_api/operationsApi", () => ({
+  useUsageTrend: () => ({ data: undefined, isError: false }),
+  useContentPerformance: () => ({ data: undefined, isError: false }),
+  useRegionStats: () => ({ data: undefined, isError: false }),
+  useRegionShapes: () => ({ data: undefined, isError: false }),
+  useRecentActivity: () => ({ data: undefined, isError: false }),
+  useHeatmap: () => ({ data: undefined, isError: false }),
+}));
+
 vi.mock("@/entities/place-submission", () => ({
   usePlaceSubmissions: () => ({ data: [] }),
 }));

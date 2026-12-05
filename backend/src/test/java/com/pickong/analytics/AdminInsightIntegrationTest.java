@@ -71,6 +71,16 @@ class AdminInsightIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("사진이 없는 게시물은 사진 주소 없이 보여 준다")
+    void feedWithoutPhoto() {
+        long user = jdbc.queryForObject("INSERT INTO users (username, display_name) VALUES (?, '사진') RETURNING id", Long.class, name);
+        feed(user, "글만", "PUBLIC", false, false);
+
+        assertThat(reports.contentPerformance().feeds()).filteredOn(f -> f.authorUsername().equals(name))
+                .extracting(ContentPerformance.TopFeed::imageUrl).containsExactly((String) null);
+    }
+
     private void feed(long user, String content, String visibility, boolean hidden, boolean deleted) {
         // 상위 10개에 확실히 들도록 반응 수를 크게 둠
         jdbc.update("""

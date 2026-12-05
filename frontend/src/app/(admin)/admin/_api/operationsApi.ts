@@ -57,8 +57,8 @@ export interface WithdrawalStats {
 }
 
 export interface ContentPerformance {
-  feeds: { id: string; title: string; authorUsername: string; likes: number; bookmarks: number; comments: number }[];
-  places: { name: string; region: string | null; saves: number }[];
+  feeds: { id: string; title: string; authorUsername: string; likes: number; bookmarks: number; comments: number; imageUrl: string | null }[];
+  places: { name: string; region: string | null; saves: number; imageUrl: string | null }[];
   regions: { name: string; count: number }[];
   authors: { name: string; count: number }[];
 }
@@ -114,5 +114,69 @@ export const useContentPerformance = () =>
   useQuery({
     queryKey: ["admin", "stats", "contents"],
     queryFn: () => http.get<ContentPerformance>("/admin/stats/contents"),
+    retry: false,
+  });
+
+export type UsageMetric = "visitors" | "signups" | "feeds" | "likes" | "comments" | "feedBookmarks" | "placeSaves";
+
+/** 고른 기간의 이용 추이 (#441). previous는 바로 앞의 같은 길이 기간 */
+export interface UsageTrend {
+  days: number;
+  daily: ({ date: string } & Record<UsageMetric, number>)[];
+  previous: Record<UsageMetric, number>;
+  activation: { signups: number; savedPlace: number; posted: number };
+  waiting: { oldestReportAt: string | null; oldestSubmissionAt: string | null };
+  ai: { runs: number; failures: number; costUsd: number; previousCostUsd: number };
+}
+
+export const useUsageTrend = (days: number) =>
+  useQuery({
+    queryKey: ["admin", "stats", "usage", days],
+    queryFn: () => http.get<UsageTrend>(`/admin/stats/usage?days=${days}`),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+/** 지역 지도, 최근 활동, 시간대 분포 (#441) */
+export interface RegionStat {
+  name: string;
+  feeds: number;
+  saves: number;
+}
+
+export interface RegionShape {
+  code: string;
+  name: string;
+  geometry: string;
+}
+
+export interface ActivityEvent {
+  type: "SIGNUP" | "FEED" | "COMMENT" | "REPORT";
+  at: string;
+  username: string;
+  feedId: string | null;
+}
+
+export interface HeatCell {
+  dayOfWeek: number;
+  hour: number;
+  count: number;
+}
+
+export const useRegionStats = () =>
+  useQuery({ queryKey: ["admin", "stats", "regions"], queryFn: () => http.get<RegionStat[]>("/admin/stats/regions"), retry: false });
+
+/** 경계는 바뀌지 않아 한 번만 받음 */
+export const useRegionShapes = () =>
+  useQuery({ queryKey: ["admin", "stats", "region-shapes"], queryFn: () => http.get<RegionShape[]>("/admin/stats/region-shapes"), staleTime: Infinity, retry: false });
+
+export const useRecentActivity = () =>
+  useQuery({ queryKey: ["admin", "stats", "activity"], queryFn: () => http.get<ActivityEvent[]>("/admin/stats/activity"), refetchInterval: 60_000, retry: false });
+
+export const useHeatmap = (days: number) =>
+  useQuery({
+    queryKey: ["admin", "stats", "heatmap", days],
+    queryFn: () => http.get<{ days: number; cells: HeatCell[] }>(`/admin/stats/heatmap?days=${days}`),
+    placeholderData: keepPreviousData,
     retry: false,
   });

@@ -4,6 +4,7 @@ import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, ty
 import { collectionDto, db, findUser, pauseIneligibleSales, postDto } from "../db.ts";
 import { HttpError, RawResponse, notFound, type Route } from "../router.ts";
 import { requireAdmin } from "./adminAuth.ts";
+import seoulDistricts from "../data/seoulDistricts.json" with { type: "json" };
 import { accountDto, creatorState, pendingCreatorCount, reviewApplication, sortedApplications, type CreatorApplication } from "./creator.ts";
 import { purchaseDto } from "./payments.ts";
 
@@ -522,11 +523,101 @@ export const adminRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/admin/stats/contents",
-    handler: () => ({
-      feeds: [{ id: "00000000-0000-0000-0000-000000000001", title: "성수 카페 다녀옴", authorUsername: "mock_user", likes: 42, bookmarks: 18, comments: 7 }],
-      places: [{ name: "예시 카페", region: "성동구", saves: 31 }, { name: "예시 공원", region: "마포구", saves: 17 }],
-      regions: [{ name: "성동구", count: 24 }, { name: "마포구", count: 15 }],
-      authors: [{ name: "mock_user", count: 12 }, { name: "mock_walker", count: 8 }],
+    handler: () => {
+      const photo = (name: string) => `/images/photos/${name}.jpg`;
+      const feed = (n: number, title: string, user: string, likes: number, image: string | null) => ({
+        id: `00000000-0000-0000-0000-00000000000${n}`, title, authorUsername: user, likes,
+        bookmarks: Math.round(likes / 3), comments: Math.round(likes / 6), imageUrl: image && photo(image),
+      });
+      return {
+        feeds: [
+          feed(1, "성수 카페 다녀옴", "mock_user", 42, "cafe"),
+          feed(2, "주말에 걷기 좋은 길", "mock_walker", 35, "park"),
+          feed(3, "숨은 소품샵 발견", "mock_user", 28, "shop"),
+          feed(4, "퇴근길 골목", "mock_walker", 19, "street"),
+          feed(5, "사진 없는 후기", "mock_user", 11, null),
+        ],
+        places: [
+          { name: "예시 카페", region: "성동구", saves: 31, imageUrl: photo("cafe") },
+          { name: "예시 공원", region: "마포구", saves: 17, imageUrl: photo("park") },
+          { name: "예시 소품샵", region: "종로구", saves: 12, imageUrl: photo("shop") },
+          { name: "예시 거리", region: "용산구", saves: 8, imageUrl: photo("street") },
+          { name: "사진 없는 장소", region: null, saves: 3, imageUrl: null },
+        ],
+        regions: [{ name: "성동구", count: 24 }, { name: "마포구", count: 15 }],
+        authors: [{ name: "mock_user", count: 12 }, { name: "mock_walker", count: 8 }],
+      };
+    },
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/usage",
+    handler: ({ query }) => {
+      const days = Number(query.get("days") ?? 30);
+      if (![7, 30, 90].includes(days)) throw new HttpError(400, "INVALID_INPUT", "기간을 확인해 주세요.");
+      // 화면 확인용 예시: 날짜마다 조금씩 달라지는 값
+      const value = (base: number, i: number) => Math.round(base * (1 + 0.35 * Math.sin(i / 3) + i / days / 4));
+      const daily = Array.from({ length: days }, (_, i) => ({
+        date: new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+        visitors: value(180, i), signups: value(6, i), feeds: value(20, i), likes: value(90, i),
+        comments: value(30, i), feedBookmarks: value(18, i), placeSaves: value(40, i),
+      }));
+      return {
+        days,
+        daily,
+        previous: { visitors: 165 * days, signups: 5 * days, feeds: 19 * days, likes: 80 * days, comments: 32 * days, feedBookmarks: 15 * days, placeSaves: 33 * days },
+        activation: { signups: 6 * days, savedPlace: 4 * days, posted: 2 * days },
+        waiting: { oldestReportAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), oldestSubmissionAt: new Date().toISOString() },
+        ai: { runs: 14 * days, failures: days, costUsd: 0.08 * days, previousCostUsd: 0.06 * days },
+      };
+    },
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/region-shapes",
+    handler: () => seoulDistricts.map((d) => ({ code: d.code, name: d.name, geometry: JSON.stringify(d.geometry) })),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/regions",
+    // 화면 확인용 예시 값
+    handler: () =>
+      seoulDistricts.map((d, i) => {
+        const weight = /마포|성동|용산|종로|강남/.test(d.name) ? 6 : (i % 5) / 2;
+        return { name: d.name, feeds: Math.round(weight * 14), saves: Math.round(weight * 31) };
+      }),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/activity",
+    handler: () => {
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const feedId = "00000000-0000-0000-0000-000000000001";
+      return [
+        { type: "SIGNUP", at: ago(0), username: "mock_newbie", feedId: null },
+        { type: "FEED", at: ago(4), username: "mock_walker", feedId },
+        { type: "COMMENT", at: ago(11), username: "mock_user", feedId },
+        { type: "REPORT", at: ago(38), username: "mock_user", feedId: null },
+        { type: "FEED", at: ago(95), username: "mock_user", feedId },
+        { type: "SIGNUP", at: ago(180), username: "mock_cafe", feedId: null },
+        { type: "COMMENT", at: ago(1500), username: "mock_walker", feedId },
+      ];
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/heatmap",
+    handler: ({ query }) => ({
+      days: Number(query.get("days") ?? 30),
+      cells: Array.from({ length: 7 * 24 }, (_, i) => {
+        const dayOfWeek = Math.floor(i / 24) + 1;
+        const hour = i % 24;
+        const evening = Math.max(0, 9 - Math.abs(hour - 20) * 1.6);
+        const lunch = Math.max(0, 5 - Math.abs(hour - 12) * 2);
+        return { dayOfWeek, hour, count: Math.round((evening + lunch + (hour > 7 ? 1 : 0)) * (dayOfWeek >= 6 ? 7 : 4)) };
+      }).filter((c) => c.count > 0),
     }),
   },
 

@@ -110,7 +110,10 @@ function isActive(href: string, pathname: string) {
 
 /** 목록은 넓게, 상세와 입력 화면은 읽기 좋은 폭으로 */
 function AdminContent({ children }: { children: ReactNode }) {
-  const detail = /^\/admin\/(places|place-submissions)\/./.test(usePathname() ?? "");
+  const pathname = usePathname() ?? "";
+  // 대시보드는 회색 바탕을 화면 끝까지 칠하므로 바깥 여백과 최대 폭을 두지 않음
+  if (pathname === routes.admin()) return <div className="w-full">{children}</div>;
+  const detail = /^\/admin\/(places|place-submissions)\/./.test(pathname);
   return <div className={cn("w-full py-2", detail ? "mx-auto my-4 max-w-3xl rounded-card border border-line bg-bg" : "max-w-[1440px]")}>{children}</div>;
 }
 
