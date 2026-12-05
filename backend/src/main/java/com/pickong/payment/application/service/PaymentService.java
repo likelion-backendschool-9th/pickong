@@ -1,9 +1,10 @@
 package com.pickong.payment.application.service;
 
 import static com.pickong.payment.domain.PaymentErrorCode.PAYMENT_AMOUNT_MISMATCH;
-import static com.pickong.payment.domain.PaymentErrorCode.PAYMENT_COMPENSATION_UNKNOWN;
 import static com.pickong.payment.domain.PaymentErrorCode.PAYMENT_FAILED;
 import static com.pickong.payment.domain.PaymentErrorCode.PAYMENT_RESULT_UNKNOWN;
+import static com.pickong.payment.domain.model.Payment.GRANT_FAILED;
+import static com.pickong.payment.domain.model.Payment.PG_RESPONSE_MISMATCH;
 
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
@@ -15,16 +16,21 @@ import com.pickong.payment.application.port.out.GatewayOutcome;
 import com.pickong.payment.application.port.out.PaymentGatewayPort;
 import com.pickong.payment.domain.vo.PaymentPurpose;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** PG 호출은 트랜잭션 밖에서 하고, 승인 저장과 구매 권한 부여는 같은 트랜잭션에 맡깁니다. */
 @Service
 public class PaymentService implements PaymentUseCase {
     private final PaymentApprovalSteps steps;
     private final PaymentGatewayPort gateway;
+    private final PaymentCompensationService compensation;
 
-    public PaymentService(PaymentApprovalSteps steps, PaymentGatewayPort gateway) {
+    public PaymentService(PaymentApprovalSteps steps, PaymentGatewayPort gateway,
+            PaymentCompensationService compensation) {
         this.steps = steps;
         this.gateway = gateway;
+        this.compensation = compensation;
     }
 
     @Override
@@ -36,6 +42,7 @@ public class PaymentService implements PaymentUseCase {
     }
 
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PaymentResult confirm(long userId, String orderId, String paymentKey, int amount) {
         if (paymentKey == null || paymentKey.isBlank()) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
@@ -52,20 +59,18 @@ public class PaymentService implements PaymentUseCase {
             steps.markFailed(orderId, approval.failureCode(), approval.failureMessage());
             throw new BusinessException(PAYMENT_FAILED);
         }
-        if (!orderId.equals(approval.orderId()) || approval.amount() == null || approval.amount() != amount
-                || approval.paymentKey() == null || !approval.paymentKey().equals(paymentKey)) {
-            compensate(paymentKey, orderId, amount, "PG_RESPONSE_MISMATCH");
+        if (!start.payment().matchesGatewayPayment(approval.orderId(), approval.paymentKey(), approval.amount())) {
+            compensation.compensate(start.payment(), PG_RESPONSE_MISMATCH);
             throw new BusinessException(PAYMENT_AMOUNT_MISMATCH);
         }
+        PaymentResult completed;
         try {
-            return steps.withGrantedReference(steps.complete(orderId, approval));
+            completed = steps.complete(orderId, approval);
         } catch (RuntimeException exception) {
-            compensate(paymentKey, orderId, amount, "GRANT_FAILED");
-            if (exception instanceof BusinessException business) {
-                throw business;
-            }
+            compensation.compensate(start.payment(), GRANT_FAILED);
             throw exception;
         }
+        return steps.withGrantedReference(completed);
     }
 
     private GatewayApproval requestApproval(String orderId, String paymentKey, int amount) {
@@ -75,20 +80,5 @@ public class PaymentService implements PaymentUseCase {
         } catch (RuntimeException exception) {
             return GatewayApproval.unknown();
         }
-    }
-
-    private void compensate(String paymentKey, String orderId, int amount, String reason) {
-        GatewayOutcome outcome;
-        try {
-            var cancellation = gateway.cancel(paymentKey, orderId, amount, reason);
-            outcome = cancellation == null ? GatewayOutcome.UNKNOWN : cancellation.outcome();
-        } catch (RuntimeException exception) {
-            outcome = GatewayOutcome.UNKNOWN;
-        }
-        if (outcome == GatewayOutcome.SUCCEEDED) {
-            steps.markFailed(orderId, reason, "PG 승인을 취소했습니다.");
-            return;
-        }
-        throw new BusinessException(PAYMENT_COMPENSATION_UNKNOWN);
     }
 }

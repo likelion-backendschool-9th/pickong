@@ -20,6 +20,8 @@ import org.springframework.web.client.RestClientResponseException;
 public class TossPaymentGatewayAdapter implements PaymentGatewayPort {
     static final String CANCEL_REASON_LIMIT = "결제 처리에 실패해 결제를 취소합니다.";
     private static final String ALREADY_PROCESSED = "ALREADY_PROCESSED_PAYMENT";
+    private static final String IDEMPOTENT_REQUEST_PROCESSING = "IDEMPOTENT_REQUEST_PROCESSING";
+    private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
     private final RestClient client;
     private final JsonMapper json;
@@ -31,7 +33,7 @@ public class TossPaymentGatewayAdapter implements PaymentGatewayPort {
 
     @Override
     public GatewayApproval approve(String orderId, String paymentKey, int amount) {
-        TossCall call = post("/v1/payments/confirm", Map.of(
+        TossCall call = post("/v1/payments/confirm", "approve-" + orderId, Map.of(
                 "paymentKey", paymentKey,
                 "orderId", orderId,
                 "amount", amount));
@@ -39,7 +41,8 @@ public class TossPaymentGatewayAdapter implements PaymentGatewayPort {
             return GatewayApproval.unknown();
         }
         if (call instanceof TossCall.Error error) {
-            if (error.status() == 429 || error.status() >= 500 || ALREADY_PROCESSED.equals(error.code())) {
+            if (error.status() == 429 || error.status() >= 500 || ALREADY_PROCESSED.equals(error.code())
+                    || IDEMPOTENT_REQUEST_PROCESSING.equals(error.code())) {
                 return GatewayApproval.unknown();
             }
             return GatewayApproval.rejected(error.code(), error.message());
@@ -59,7 +62,8 @@ public class TossPaymentGatewayAdapter implements PaymentGatewayPort {
     @Override
     public GatewayCancellation cancel(String paymentKey, String orderId, int amount, String reason) {
         String cancelReason = reason == null || reason.isBlank() ? CANCEL_REASON_LIMIT : limit(reason, 200);
-        TossCall call = post("/v1/payments/{paymentKey}/cancel", Map.of("cancelReason", cancelReason), paymentKey);
+        TossCall call = post("/v1/payments/{paymentKey}/cancel", "compensate-" + orderId,
+                Map.of("cancelReason", cancelReason), paymentKey);
         if (!(call instanceof TossCall.Ok ok)) {
             return GatewayCancellation.unknown(call instanceof TossCall.Error error ? error.code() : "TOSS_UNREACHABLE");
         }
@@ -95,9 +99,10 @@ public class TossPaymentGatewayAdapter implements PaymentGatewayPort {
                 payment.balanceAmount(), payment.approvedAt(), payment.method());
     }
 
-    private TossCall post(String path, Map<String, Object> body, Object... uriVariables) {
+    private TossCall post(String path, String idempotencyKey, Map<String, Object> body, Object... uriVariables) {
         try {
-            String raw = client.post().uri(path, uriVariables).body(body).retrieve().body(String.class);
+            String raw = client.post().uri(path, uriVariables).header(IDEMPOTENCY_KEY, idempotencyKey)
+                    .body(body).retrieve().body(String.class);
             return read(raw);
         } catch (RestClientResponseException exception) {
             return error(exception);

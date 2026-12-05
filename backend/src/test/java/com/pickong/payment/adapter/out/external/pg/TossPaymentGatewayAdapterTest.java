@@ -21,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -47,6 +48,7 @@ class TossPaymentGatewayAdapterTest {
         server.expect(requestTo("https://api.tosspayments.com/v1/payments/confirm"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, BASIC))
+                .andExpect(header("Idempotency-Key", "approve-order-1"))
                 .andRespond(withSuccess("""
                         {"status":"DONE","paymentKey":"pay","orderId":"order-1","totalAmount":500,
                         "approvedAt":"2026-12-04T12:00:00+09:00","method":"카드"}
@@ -132,6 +134,7 @@ class TossPaymentGatewayAdapterTest {
     void confirmsAFullCancelAndDoesNotTreatAPartialCancelAsSuccess() {
         server.expect(requestTo("https://api.tosspayments.com/v1/payments/pay/cancel"))
                 .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Idempotency-Key", "compensate-order-1"))
                 .andRespond(withSuccess("""
                         {"status":"CANCELED","paymentKey":"pay","orderId":"order-1","totalAmount":500,"balanceAmount":0}
                         """, MediaType.APPLICATION_JSON));
@@ -150,6 +153,30 @@ class TossPaymentGatewayAdapterTest {
         server.expect(requestTo("https://api.tosspayments.com/v1/payments/pay/cancel"))
                 .andRespond(withException(new SocketTimeoutException("timed out")));
         assertThat(adapter.cancel("pay", "order-1", 500, "GRANT_FAILED").outcome()).isEqualTo(GatewayOutcome.UNKNOWN);
+    }
+
+    @Test
+    void reusesTheCompensationKeyAfterAnUncertainResponse() {
+        server.expect(ExpectedCount.twice(),
+                        requestTo("https://api.tosspayments.com/v1/payments/pay/cancel"))
+                .andExpect(header("Idempotency-Key", "compensate-order-1"))
+                .andRespond(withException(new java.io.IOException("timeout")));
+
+        adapter.cancel("pay", "order-1", 500, "GRANT_FAILED");
+        adapter.cancel("pay", "order-1", 500, "GRANT_FAILED");
+
+        server.verify();
+    }
+
+    @Test
+    void keepsApprovalUnknownWhileTossIsProcessingTheSameIdempotencyKey() {
+        server.expect(requestTo("https://api.tosspayments.com/v1/payments/confirm"))
+                .andExpect(header("Idempotency-Key", "approve-order-1"))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":\"IDEMPOTENT_REQUEST_PROCESSING\"}"));
+
+        assertThat(adapter.approve("order-1", "pay", 500).outcome()).isEqualTo(GatewayOutcome.UNKNOWN);
+        server.verify();
     }
 
     @Test

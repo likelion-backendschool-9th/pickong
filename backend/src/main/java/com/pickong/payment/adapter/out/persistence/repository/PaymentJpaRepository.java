@@ -23,7 +23,7 @@ public interface PaymentJpaRepository extends JpaRepository<PaymentJpaEntity, Lo
     @Query("""
             SELECT p.orderId FROM PaymentJpaEntity p
             WHERE p.status = 'APPROVING' AND p.updatedAt <= :updatedBefore
-            ORDER BY p.updatedAt ASC
+            ORDER BY p.updatedAt ASC, p.id ASC
             """)
     List<String> findApprovingOrderIds(@Param("updatedBefore") OffsetDateTime updatedBefore, Pageable pageable);
 }
