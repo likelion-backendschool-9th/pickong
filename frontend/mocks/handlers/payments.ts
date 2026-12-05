@@ -1,7 +1,83 @@
 import { rejectCollectionPurchase } from "../lib/collectionPurchase.ts";
-import { collectionDto, db, findUser, ME_ID } from "../db.ts";
+import { buyerPurchase, canSellCollections, collectionDto, collectionMemberActive, collectionPlaceIds, db, findPlace, findUser, ME_ID, nextId } from "../db.ts";
 import type { PurchaseRow } from "../fixtures/types.ts";
-import { HttpError, notFound, type Route } from "../router.ts";
+import { HttpError, notFound, type Ctx, type Route } from "../router.ts";
+import { requireUser } from "./auth.ts";
+
+interface MockPayment {
+  orderId: string;
+  amount: number;
+  status: "READY" | "FAILED";
+  purpose: "COLLECTION";
+  targetId: string;
+  orderName: string | null;
+  paymentKey: string | null;
+  approvedAt: null;
+  purchaseId: null;
+}
+
+const paymentOrders = new Map<string, { userId: string; payment: MockPayment }>();
+
+function payableCollection(userId: string, targetId: string) {
+  const collection = db.collections.find((item) => item.id === targetId);
+  if (!collection) throw new HttpError(404, "COLLECTION_NOT_FOUND", "컬렉션을 찾을 수 없어요.");
+  if (collection.ownerId === userId) throw new HttpError(403, "SELF_COLLECTION_PURCHASE", "내 컬렉션은 구매할 수 없어요.");
+  if (!collectionMemberActive(userId)) throw new HttpError(403, "BUYER_NOT_ACTIVE", "구매할 수 없는 계정 상태예요.");
+  if (!canSellCollections(collection.ownerId)) {
+    throw new HttpError(403, "CREATOR_SELLING_NOT_ALLOWED", "활동 중인 승인 크리에이터만 판매할 수 있어요.");
+  }
+  const { price } = collection;
+  if (collection.hiddenAt || collection.visibility !== "PUBLIC" || !collection.saleEnabled || price == null) {
+    throw new HttpError(409, "COLLECTION_NOT_ON_SALE", "판매 중인 컬렉션만 구매할 수 있어요.");
+  }
+  if (buyerPurchase(collection.id, userId).isPurchased) {
+    throw new HttpError(409, "ALREADY_PURCHASED", "이미 구매한 컬렉션이에요.");
+  }
+  return { price, title: collection.title };
+}
+
+function preparePayment(ctx: Ctx): MockPayment {
+  const userId = requireUser(ctx);
+  const { purpose, targetId } = (ctx.body ?? {}) as Record<string, unknown>;
+  if (purpose !== "COLLECTION" || typeof targetId !== "string" || !targetId.trim()) {
+    throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+  }
+  const { price, title } = payableCollection(userId, targetId);
+  const orderId = nextId("mock-payment");
+  const payment: MockPayment = {
+    orderId, amount: price, status: "READY", purpose, targetId, orderName: title,
+    paymentKey: null, approvedAt: null, purchaseId: null,
+  };
+  paymentOrders.set(orderId, { userId, payment });
+  return payment;
+}
+
+function confirmPayment(ctx: Ctx): never {
+  const userId = requireUser(ctx);
+  const { orderId, paymentKey, amount } = (ctx.body ?? {}) as Record<string, unknown>;
+  if (typeof orderId !== "string" || !orderId.trim() || typeof paymentKey !== "string" || !paymentKey.trim()
+    || paymentKey.length > 200 || typeof amount !== "number" || !Number.isInteger(amount) || amount <= 0 || amount > 2_147_483_647) {
+    throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+  }
+  const order = paymentOrders.get(orderId);
+  if (!order) throw new HttpError(404, "PAYMENT_NOT_FOUND", "결제 주문을 찾을 수 없어요.");
+  if (order.userId !== userId) throw new HttpError(403, "PAYMENT_OWNER_MISMATCH", "내 결제 주문이 아니에요.");
+  const { payment } = order;
+  if (payment.status !== "READY") throw new HttpError(409, "PAYMENT_NOT_READY", "승인할 수 있는 주문이 아니에요.");
+  if (payment.amount !== amount) throw new HttpError(409, "PAYMENT_AMOUNT_MISMATCH", "결제 금액이 주문 금액과 달라요.");
+  if (payment.amount !== payableCollection(userId, payment.targetId).price) {
+    throw new HttpError(409, "PAYMENT_PRICE_CHANGED", "판매 가격이 바뀌어 결제를 진행할 수 없어요.");
+  }
+  order.payment = { ...payment, status: "FAILED", paymentKey };
+  throw new HttpError(409, "PAYMENT_FAILED", "Mock 환경에서는 토스 결제 승인을 지원하지 않아요.");
+}
+
+function listMyPayments(ctx: Ctx): MockPayment[] {
+  const userId = requireUser(ctx);
+  return [...paymentOrders.values()].reverse()
+    .filter((order) => order.userId === userId)
+    .map(({ payment }) => ({ ...payment, orderName: null }));
+}
 
 /*
  * 카드 결제 · 구매 내역 · 환불 신청.
@@ -25,6 +101,43 @@ const statusOf = (p: PurchaseRow) => p.status ?? "PAID";
 
 export function refundDeadline(p: PurchaseRow) {
   return new Date(new Date(p.purchasedAt).getTime() + REFUND_DAYS * 86_400_000).toISOString();
+}
+
+/** 사용자 구매 내역. 백엔드는 ACTIVE · REFUNDED와 구매 당시 제목만 돌려줍니다. */
+export function purchaseHistoryDto(p: PurchaseRow) {
+  const c = db.collections.find((x) => x.id === p.collectionId);
+  return {
+    id: p.id,
+    collectionId: p.collectionId,
+    title: c?.title ?? null,
+    sellerId: null,
+    amount: p.amount,
+    status: p.status === "REFUNDED" ? "REFUNDED" : "ACTIVE",
+    firstViewedAt: p.firstViewedAt ?? null,
+    purchasedAt: p.purchasedAt,
+  };
+}
+
+function snapshotDto(p: PurchaseRow) {
+  if (p.status === "REFUNDED") {
+    throw new HttpError(403, "PURCHASE_SNAPSHOT_CLOSED", "환불된 구매는 콘텐츠를 볼 수 없어요.");
+  }
+  const c = db.collections.find((x) => x.id === p.collectionId);
+  const places = c
+    ? collectionPlaceIds(c).flatMap((id, position) => {
+        const place = findPlace(id);
+        return place ? [{ position, name: place.name, address: place.address, category: place.category }] : [];
+      })
+    : [];
+  return {
+    purchaseId: p.id,
+    versionId: 1,
+    versionNo: 1,
+    title: c?.title ?? null,
+    description: c?.description ?? null,
+    firstViewedAt: p.firstViewedAt ?? null,
+    places,
+  };
 }
 
 export function purchaseDto(p: PurchaseRow) {
@@ -52,7 +165,9 @@ export function purchaseDto(p: PurchaseRow) {
 
 export const paymentRoutes: Route[] = [
   { method: "POST", path: "/api/v1/payments/orders", handler: rejectCollectionPurchase, includeErrorStatus: true },
-  { method: "POST", path: "/api/v1/payments/confirm", handler: rejectCollectionPurchase, includeErrorStatus: true },
+  { method: "POST", path: "/api/v1/payments/prepare", handler: preparePayment, includeErrorStatus: true },
+  { method: "POST", path: "/api/v1/payments/confirm", handler: confirmPayment, includeErrorStatus: true },
+  { method: "GET", path: "/api/v1/me/payments", handler: listMyPayments, includeErrorStatus: true },
   {
     method: "GET",
     path: "/api/v1/me/purchases",
@@ -60,9 +175,24 @@ export const paymentRoutes: Route[] = [
       db.purchases
         .filter((p) => p.userId === ME_ID)
         .sort((a, b) => b.purchasedAt.localeCompare(a.purchasedAt))
-        .map(purchaseDto),
+        .map(purchaseHistoryDto),
   },
-  { method: "GET", path: "/api/v1/me/purchases/:id", handler: ({ params }) => purchaseDto(purchaseOr404(params.id)) },
+  {
+    method: "GET",
+    path: "/api/v1/me/purchases/:id/snapshot",
+    handler: ({ params }) => snapshotDto(purchaseOr404(params.id)),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/me/purchases/:id/snapshot/open",
+    handler: ({ params }) => {
+      const p = purchaseOr404(params.id);
+      const current = snapshotDto(p);
+      if (!p.firstViewedAt) p.firstViewedAt = new Date().toISOString();
+      return { ...current, firstViewedAt: p.firstViewedAt };
+    },
+  },
+  { method: "GET", path: "/api/v1/me/purchases/:id", handler: ({ params }) => purchaseHistoryDto(purchaseOr404(params.id)) },
   {
     method: "POST",
     path: "/api/v1/purchases/:id/refunds",

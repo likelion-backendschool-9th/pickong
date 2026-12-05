@@ -47,4 +47,13 @@ public final class Creator {
         return new Creator(id, userId, approvedApplicationId, gradeId, status,
                 approvedAt, suspendedAt, createdAt, updatedAt);
     }
+
+    /** 승인된 자격의 등급만 바꿉니다. 승인 상태와 승인 시각은 유지합니다. */
+    public Creator assignGrade(long gradeId, OffsetDateTime updatedAt) {
+        if (id == null || status != CreatorStatus.APPROVED || gradeId <= 0 || updatedAt == null) {
+            throw new CreatorDomainException(INVALID_APPROVAL_SOURCE, "승인된 크리에이터에게만 등급을 부여할 수 있습니다.");
+        }
+        return new Creator(id, userId, approvedApplicationId, gradeId, status,
+                approvedAt, suspendedAt, createdAt, updatedAt);
+    }
 }

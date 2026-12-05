@@ -22,9 +22,17 @@ public class CollectionVersionPersistenceAdapter implements CollectionVersionPer
 
     @Override
     public Optional<CollectionVersion> findLatest(long collectionId) {
-        return versions.findFirstByCollectionIdOrderByVersionNoDesc(collectionId)
-                .map(version -> version.toDomain(places.findByVersionIdOrderByPositionAsc(version.getId()).stream()
-                        .map(place -> place.toDomain(json)).toList()));
+        return versions.findFirstByCollectionIdOrderByVersionNoDesc(collectionId).map(this::withPlaces);
+    }
+
+    @Override
+    public Optional<CollectionVersion> findById(long versionId) {
+        return versions.findById(versionId).map(this::withPlaces);
+    }
+
+    private CollectionVersion withPlaces(CollectionVersionJpaEntity version) {
+        return version.toDomain(places.findByVersionIdOrderByPositionAsc(version.getId()).stream()
+                .map(place -> place.toDomain(json)).toList());
     }
 
     @Override

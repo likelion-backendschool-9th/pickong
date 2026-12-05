@@ -12,7 +12,12 @@ public enum CreatorErrorCode implements ErrorCode {
     ALREADY_PENDING(409, "이미 심사 중인 신청이 있어요."),
     ALREADY_CREATOR(409, "이미 크리에이터 자격이 있어요."),
     CREATOR_APPLICATION_NOT_REVIEWABLE(409, "현재 이 신청을 심사할 수 없어요."),
-    ALREADY_REVIEWED(409, "이미 심사한 신청이에요.");
+    ALREADY_REVIEWED(409, "이미 심사한 신청이에요."),
+    CREATOR_NOT_FOUND(404, "크리에이터를 찾을 수 없어요."),
+    CREATOR_GRADE_NOT_FOUND(404, "크리에이터 등급을 찾을 수 없어요."),
+    CREATOR_GRADE_NAME_TAKEN(409, "이미 같은 이름의 등급이 있어요."),
+    CREATOR_GRADE_NOT_ASSIGNABLE(409, "승인된 활동 크리에이터에게만 등급을 부여할 수 있어요."),
+    INVALID_CREATOR_FEE_RATE(400, "수수료율은 0~1 사이의 소수 둘째 자리까지 입력해 주세요.");
 
     private final int status;
     private final String message;

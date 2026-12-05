@@ -37,6 +37,28 @@ class CreatorQualificationTest {
     }
 
     @Test
+    void assignsAGradeWithoutChangingApproval() {
+        var stored = storedCreator(7L, 9L, REVIEWED);
+        var assigned = stored.assignGrade(4L, REVIEWED.plusDays(1));
+
+        assertThat(assigned.getGradeId()).isEqualTo(4L);
+        assertThat(assigned.getStatus()).isEqualTo(CreatorStatus.APPROVED);
+        assertThat(assigned.getApprovedAt()).isEqualTo(REVIEWED);
+        assertThat(assigned.getUpdatedAt()).isEqualTo(REVIEWED.plusDays(1));
+    }
+
+    @Test
+    void rejectsGradeAssignmentForSuspendedOrUnsavedQualification() {
+        var suspended = Creator.restore(31L, 7L, 9L, null, CreatorStatus.SUSPENDED,
+                REVIEWED, REVIEWED, REVIEWED, REVIEWED);
+        assertThatThrownBy(() -> suspended.assignGrade(4L, REVIEWED.plusDays(1)))
+                .isInstanceOf(CreatorDomainException.class);
+        assertThatThrownBy(() -> Creator.fromApprovedApplication(pending().approve(23L, REVIEWED))
+                .assignGrade(4L, REVIEWED))
+                .isInstanceOf(CreatorDomainException.class);
+    }
+
+    @Test
     void doesNotGrantQualificationFromPendingRejectedUnsavedOrRedactedApplications() {
         var pending = pending();
         var rejected = pending.reject(23L, REVIEWED, "보완 필요");

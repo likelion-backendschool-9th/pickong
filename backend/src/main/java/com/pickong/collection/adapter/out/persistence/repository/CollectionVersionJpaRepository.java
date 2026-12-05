@@ -6,5 +6,7 @@ import org.springframework.data.repository.Repository;
 
 public interface CollectionVersionJpaRepository extends Repository<CollectionVersionJpaEntity, Long> {
     Optional<CollectionVersionJpaEntity> findFirstByCollectionIdOrderByVersionNoDesc(long collectionId);
+
+    Optional<CollectionVersionJpaEntity> findById(long id);
     CollectionVersionJpaEntity saveAndFlush(CollectionVersionJpaEntity version);
 }
