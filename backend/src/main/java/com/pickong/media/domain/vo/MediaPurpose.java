@@ -21,7 +21,13 @@ public enum MediaPurpose {
      * 회원이 장소를 비공개로 하면 숨겨야 해서, 응답에는 게시물 사진처럼 서명된 주소를 씀
      * ({@link com.pickong.media.application.port.in.MediaDownloadUseCase#savedPlacePhotoUrls}).
      */
-    SAVED_PLACE("saved-places/", MediaAccess.PRIVATE);
+    SAVED_PLACE("saved-places/", MediaAccess.PRIVATE),
+    /**
+     * 프로필 사진(#459): 공개 버킷 profiles/…
+     * 피드 · 댓글 · 채팅 등 여러 화면에서 누구나 보므로 서명 주소가 아니라 공개 주소를 users.profile_image_url에 저장함.
+     * 공개 주소로 바로 열리므로 업로드 확인 때 게시물 사진처럼 파일 내용(형식 · 가로세로)도 검사함
+     */
+    PROFILE_IMAGE("profiles/", MediaAccess.PUBLIC);
 
     private final String keyPrefix;
     private final MediaAccess access;

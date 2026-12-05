@@ -49,6 +49,13 @@ public class MediaAttachmentService implements MediaAttachmentUseCase {
         ensure(userId, List.of(mediaId), MediaPurpose.GROUP_IMAGE);
     }
 
+    // 회원 정보에 공개 주소를 저장할 때까지 잠금을 유지함
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String ensureAttachableToProfileImage(Long userId, Long mediaId) {
+        return ensure(userId, List.of(mediaId), MediaPurpose.PROFILE_IMAGE).getFirst().getUrl();
+    }
+
     // 1. 잠그고 읽기 → 2. 하나라도 없으면 404 → 3. 전체 소유자(404) → 4. 전체 상태(실패 409, 확인 전 400) → 5. 전체 용도(400)
     private List<MediaFile> ensure(Long userId, Collection<Long> mediaIds, MediaPurpose purpose) {
         if (mediaIds.isEmpty()) {

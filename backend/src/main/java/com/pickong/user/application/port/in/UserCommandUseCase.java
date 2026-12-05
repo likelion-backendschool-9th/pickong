@@ -14,4 +14,13 @@ public interface UserCommandUseCase {
      *         409 USERNAME_TAKEN(사용 중 · 예약어) · USERNAME_CHANGE_TOO_SOON(14일 이내 재변경)
      */
     MyProfile updateProfile(Long userId, UpdateProfileCommand command);
+
+    /**
+     * 프로필 사진을 바꾸거나(mediaId) 기본 이미지로 되돌리고(null) 바뀐 내 정보를 돌려줍니다 (#459).
+     * 사진은 내가 올리고 업로드 확인까지 끝난 프로필 사진(PROFILE_IMAGE)이어야 합니다.
+     *
+     * @throws com.pickong.common.error.BusinessException media 확인 오류 — 404 MEDIA_NOT_FOUND(없거나 남의 사진),
+     *         400 MEDIA_NOT_UPLOADED(확인 전) · MEDIA_PURPOSE_MISMATCH(다른 용도), 409 MEDIA_UPLOAD_FAILED
+     */
+    MyProfile changeProfileImage(Long userId, Long mediaId);
 }
