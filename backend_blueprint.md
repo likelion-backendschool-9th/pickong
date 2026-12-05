@@ -128,7 +128,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
-| `creator` | 신청·심사·자격은 구현. 박탈 API·등급 운영·정산 계좌는 미구현 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
+| `creator` | 신청·심사·자격과 관리자 등급·수수료 운영 구현. 자격 박탈 API·정산 계좌는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
 | `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
@@ -691,18 +691,19 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 ### collection
 | 메서드 | 경로 | 입력 포트 · 메서드 | 비고 |
 | --- | --- | --- | --- |
-| GET · POST | `/collections` | `CollectionQueryUseCase.myCollections` / `CollectionCommandUseCase.create` | 구현됨(#283). 둘 다 프론트 `CollectionDto`(`isMine=true`), 로그인 필요. GET: 내 컬렉션을 공개 범위와 관계없이 최신순, 삭제 · 관리자 숨김은 뺌(내 프로필 컬렉션 탭과 같은 `CollectionQueryAdapter` SQL). POST: 201, 빈 무료 컬렉션(`place_count=0`). 이름만 필수(앞뒤 공백 제거, 30자 · 설명 200자, 코드 포인트), `visibility` 기본 `PRIVATE`, `pinColor` 기본 `GREEN`(DB `pin_color`), `is_listed=true`(ERD 기본값), 빈 설명은 null. 표지는 첫 장소 사진이고, 직접 고른 표지(`cover_media_id`)는 표지 지정 작업에서 media 서명 주소와 함께 읽음. 400 `NO_TITLE` · `TITLE_TOO_LONG` · `DESCRIPTION_TOO_LONG` · `INVALID_VISIBILITY` · `INVALID_PIN_COLOR`. `price` 누락·null은 무료. 정수만 허용하고 500~50,000원·100원 단위가 아니면 400 `INVALID_COLLECTION_PRICE`. 유료는 활동 중 승인 크리에이터만(`SellerQueryUseCase.lockEligibility`, 아니면 403 `CREATOR_SELLING_NOT_ALLOWED`)이고 PUBLIC이어야 함(아니면 400 `PAID_COLLECTION_REQUIRES_PUBLIC`). 유료 생성 직후 `sale_enabled=false`, 응답 `saleStatus=PAUSED`. 카드에 `saleStatus`(`FREE`·`PAUSED`·`ON_SALE`)를 넣고 `isPurchased`는 구매 기능 전까지 false (#352, common 5.22) |
+| GET · POST | `/collections` | `CollectionQueryUseCase.myCollections` / `CollectionCommandUseCase.create` | 구현됨(#283). 둘 다 프론트 `CollectionDto`(`isMine=true`), 로그인 필요. GET: 내 컬렉션을 공개 범위와 관계없이 최신순, 삭제 · 관리자 숨김은 뺌(내 프로필 컬렉션 탭과 같은 `CollectionQueryAdapter` SQL). POST: 201, 빈 무료 컬렉션(`place_count=0`). 이름만 필수(앞뒤 공백 제거, 30자 · 설명 200자, 코드 포인트), `visibility` 기본 `PRIVATE`, `pinColor` 기본 `GREEN`(DB `pin_color`), `is_listed=true`(ERD 기본값), 빈 설명은 null. 표지는 첫 장소 사진이고, 직접 고른 표지(`cover_media_id`)는 표지 지정 작업에서 media 서명 주소와 함께 읽음. 400 `NO_TITLE` · `TITLE_TOO_LONG` · `DESCRIPTION_TOO_LONG` · `INVALID_VISIBILITY` · `INVALID_PIN_COLOR`. `price` 누락·null은 무료. 정수만 허용하고 500~50,000원·100원 단위가 아니면 400 `INVALID_COLLECTION_PRICE`. 유료는 활동 중 승인 크리에이터만(`SellerQueryUseCase.lockEligibility`, 아니면 403 `CREATOR_SELLING_NOT_ALLOWED`)이고 PUBLIC이어야 함(아니면 400 `PAID_COLLECTION_REQUIRES_PUBLIC`). 유료 생성 직후 `sale_enabled=false`, 응답 `saleStatus=PAUSED`. 카드에 `saleStatus`(`FREE`·`PAUSED`·`ON_SALE`)를 넣고 `isPurchased`는 카드 응답의 현행 동작은 common 5.22 참조 |
 | GET | `/collections/discover` | `CollectionQueryUseCase.discover` | `is_listed`, PUBLIC |
-| GET · PUT · DELETE | `/collections/{collectionId}` | `CollectionQueryUseCase.getDetail` / `CollectionCommandUseCase.update / delete` | 구현됨(#286). **GET**: 로그인 없이 열 수 있음(SecurityConfig `GET /collections/*` 허용, 비로그인은 PUBLIC만). 프론트 `CollectionDetailDto`. `CollectionAccessPolicy`(공개 범위 · `relationOf` 관계 · 관리자 숨김 · 가격 · 구매) → FULL / PREVIEW(앞 2곳 + `lockedPlaceCount`) / NONE(404 `COLLECTION_NOT_FOUND`). 소유자는 비공개 · 숨김 · 유료여도 전체. 없음 · 삭제 · 형식이 틀린 id · 소유자가 ACTIVE가 아님 · 공개 범위 밖 · 차단 사이 · 숨김(소유자 제외)은 모두 404. 장소는 `sort_order` 순, 삭제된 장소와 남이 직접 추가한 비공개 장소는 뺌(#283 표지와 같은 기준), `savedByMe`는 보는 사람의 `saved_places`, `businessHours`는 null. `isPurchased`는 구매 기능 전까지 false, 상세 `canPurchase`는 false. 유료 비소유자는 공개 적격 장소(삭제되지 않고 PUBLIC) 최대 2곳과 `lockedPlaceCount`만 받고, 잠긴 장소의 id·이름·주소·좌표·사진·마커는 응답에 없음. 그 표지는 미리보기 장소 사진 또는 null. 응답 `saleStatus`는 가격이 없으면 `FREE`, 판매 조건(판매 자격·PUBLIC·숨김 아님·공개 적격 장소 3곳 이상·`sale_enabled`)을 모두 만족하면 `ON_SALE`, 그 외 유료는 `PAUSED`. **PUT**: 여러 항목을 함께 바꾸므로 PUT(한 항목만 바꾸는 API만 PATCH). `isListed` · `title` · `description` · `visibility` · `pinColor` · `pinIcon` 중 보낸 것만 바꾸고 null은 그대로, 설명 · 핀 아이콘은 빈 문자열이면 지움. 검증은 생성과 같고 핀 아이콘 30자(400 `PIN_ICON_TOO_LONG`). 관리자 숨김은 소유자도 400 `COLLECTION_HIDDEN`. `price` 누락은 기존 가격 유지, `price=null`은 무료 전환, 유효 정수는 가격 설정·변경(생성과 같은 검증·자격). `saleStatus`는 생략하면 그대로, `PAUSED`는 판매 중지(가격 유지), `ON_SALE`은 판매 시작·재개. 무료에 판매 상태를 보내거나 `FREE`를 요청하면 400 `INVALID_COLLECTION_SALE_STATUS`. 시작·재개와 가격 설정은 판매 자격이 필요하고, 시작·재개·판매 유지에는 공개 적격 장소 3곳 이상이 필요(아니면 409 `COLLECTION_NOT_READY_FOR_SALE`). 장소 잠금이 55P03(NOWAIT)이면 409 `COLLECTION_SALE_CONFLICT`. 조건이 다시 맞아도 자동 재개하지 않음. `isListed`는 판매 상태와 별개. `removePlaceIds`(장소 공개 id)는 컬렉션에서 빼고 저장 장소는 남김(#288): 컬렉션 값을 저장(flush)한 뒤 `CollectionQueryPort.findItemIds`로 구성 행 id를 찾고 `CollectionPlaceCommandPort.deleteItems`가 행 삭제와 `place_count` 감소를 한 문장으로 처리. 담기지 않은 장소 · 형식이 틀린 id는 건너뛰고(오류 아님), 숨김 · 입력 오류 · 남의 것이면 장소도 빼지 않음. `sort_order`는 당기지 않음(앞 2곳 미리보기는 순서만 봄). `place_count`는 SQL로만 바꾸므로 `CollectionJpaEntity`에서 `updatable = false`(JPA 수정이 옛 값으로 되돌리지 않게). 이 수정·삭제 요청은 버전 스냅샷을 만들지 않음. 스냅샷 저장은 아래 `CollectionVersionService`이고 목록·상세 API(#290·#291)는 미구현. **DELETE**: 204, `deleted_at` 소프트 삭제. `collection_places` · 저장 장소는 남김(저장 장소 출처 refId는 기존 `deleted_at` 조건으로 감춰짐). 숨김 컬렉션도 소유자는 삭제 가능. 수정 · 삭제 공통: 행 잠금(`SELECT … FOR UPDATE`)으로 읽고 바꿀 수 있는 값만 반영(삭제된 컬렉션을 수정이 되살리지 않게), 남의 것은 상세와 같은 기준으로 볼 수 있으면 403 `COLLECTION_NOT_OWNER`, 볼 수 없으면 404. 응답 카드(`CollectionDto`)에 `isListed` · `pinIcon`을 추가함(목록 · 생성 포함) |
+| GET · PUT · DELETE | `/collections/{collectionId}` | `CollectionQueryUseCase.getDetail` / `CollectionCommandUseCase.update / delete` | 구현됨(#286). **GET**: 로그인 없이 열 수 있음(SecurityConfig `GET /collections/*` 허용, 비로그인은 PUBLIC만). 프론트 `CollectionDetailDto`. `CollectionAccessPolicy`(공개 범위 · `relationOf` 관계 · 관리자 숨김 · 가격 · 구매) → FULL / PREVIEW(앞 2곳 + `lockedPlaceCount`) / NONE(404 `COLLECTION_NOT_FOUND`). 소유자는 비공개 · 숨김 · 유료여도 전체. 없음 · 삭제 · 형식이 틀린 id · 소유자가 ACTIVE가 아님 · 공개 범위 밖 · 차단 사이 · 숨김(소유자 제외)은 모두 404. 장소는 `sort_order` 순, 삭제된 장소와 남이 직접 추가한 비공개 장소는 뺌(#283 표지와 같은 기준), `savedByMe`는 보는 사람의 `saved_places`, `businessHours`는 null. 상세 `isPurchased`와 `purchaseId`는 본인 활성 구매, `canPurchase`는 현재 요청자의 판매·구매 자격 판정 (common 5.22). 유료 비소유자는 공개 적격 장소(삭제되지 않고 PUBLIC) 최대 2곳과 `lockedPlaceCount`만 받고, 잠긴 장소의 id·이름·주소·좌표·사진·마커는 응답에 없음. 그 표지는 미리보기 장소 사진 또는 null. 응답 `saleStatus`는 가격이 없으면 `FREE`, 판매 조건(판매 자격·PUBLIC·숨김 아님·공개 적격 장소 3곳 이상·`sale_enabled`)을 모두 만족하면 `ON_SALE`, 그 외 유료는 `PAUSED`. **PUT**: 여러 항목을 함께 바꾸므로 PUT(한 항목만 바꾸는 API만 PATCH). `isListed` · `title` · `description` · `visibility` · `pinColor` · `pinIcon` 중 보낸 것만 바꾸고 null은 그대로, 설명 · 핀 아이콘은 빈 문자열이면 지움. 검증은 생성과 같고 핀 아이콘 30자(400 `PIN_ICON_TOO_LONG`). 관리자 숨김은 소유자도 400 `COLLECTION_HIDDEN`. `price` 누락은 기존 가격 유지, `price=null`은 무료 전환, 유효 정수는 가격 설정·변경(생성과 같은 검증·자격). `saleStatus`는 생략하면 그대로, `PAUSED`는 판매 중지(가격 유지), `ON_SALE`은 판매 시작·재개. 무료에 판매 상태를 보내거나 `FREE`를 요청하면 400 `INVALID_COLLECTION_SALE_STATUS`. 시작·재개와 가격 설정은 판매 자격이 필요하고, 시작·재개·판매 유지에는 공개 적격 장소 3곳 이상이 필요(아니면 409 `COLLECTION_NOT_READY_FOR_SALE`). 장소 잠금이 55P03(NOWAIT)이면 409 `COLLECTION_SALE_CONFLICT`. 조건이 다시 맞아도 자동 재개하지 않음. `isListed`는 판매 상태와 별개. `removePlaceIds`(장소 공개 id)는 컬렉션에서 빼고 저장 장소는 남김(#288): 컬렉션 값을 저장(flush)한 뒤 `CollectionQueryPort.findItemIds`로 구성 행 id를 찾고 `CollectionPlaceCommandPort.deleteItems`가 행 삭제와 `place_count` 감소를 한 문장으로 처리. 담기지 않은 장소 · 형식이 틀린 id는 건너뛰고(오류 아님), 숨김 · 입력 오류 · 남의 것이면 장소도 빼지 않음. `sort_order`는 당기지 않음(앞 2곳 미리보기는 순서만 봄). `place_count`는 SQL로만 바꾸므로 `CollectionJpaEntity`에서 `updatable = false`(JPA 수정이 옛 값으로 되돌리지 않게). 이 수정·삭제 요청은 버전 스냅샷을 만들지 않음. 스냅샷 저장은 아래 `CollectionVersionService`이고 목록·상세 API(#290·#291)는 미구현. **DELETE**: 204, `deleted_at` 소프트 삭제. `collection_places` · 저장 장소는 남김(저장 장소 출처 refId는 기존 `deleted_at` 조건으로 감춰짐). 숨김 컬렉션도 소유자는 삭제 가능. 수정 · 삭제 공통: 행 잠금(`SELECT … FOR UPDATE`)으로 읽고 바꿀 수 있는 값만 반영(삭제된 컬렉션을 수정이 되살리지 않게), 남의 것은 상세와 같은 기준으로 볼 수 있으면 403 `COLLECTION_NOT_OWNER`, 볼 수 없으면 404. 응답 카드(`CollectionDto`)에 `isListed` · `pinIcon`을 추가함(목록 · 생성 포함) |
 | POST | `/collections/{collectionId}/items` | `CollectionCommandUseCase.addPlaces` | 구현됨(#287). 컬렉션 상세의 "장소 추가" 버튼용(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(PUT과 같음), 로그인 필요. 소유자가 내 지도에 저장한 장소(삭제된 장소 제외)만 담고, 하나라도 아니면(형식이 틀린 id 포함) 아무것도 담지 않고 400 `PLACE_NOT_SAVED`. 이미 담긴 장소는 건너뜀(다시 보내도 결과 같음). 새 장소는 보낸 순서대로 맨 뒤 `sort_order`, 넣은 수만큼 `place_count` 증가. 빈 목록 400 `NO_PLACE_SELECTED`, 중복 제외 100곳 초과 400 `TOO_MANY_PLACES`(저장 장소 API와 같은 상한). 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 저장 장소 조회(`saved_places` · `places`)는 `CollectionQueryAdapter.findSavedPlaces`에서 읽기만 하고 잠그지 않음(6.1). **동시성(#348):** 읽은 저장 장소 행을 savedplace in-port `SavedPlaceCommandUseCase.lockMineForShare`(`ORDER BY id FOR SHARE`, 부르는 쪽 트랜잭션 필수 `MANDATORY`)로 먼저 잠근 뒤 컬렉션을 잠금. 다른 모듈 테이블을 collection이 직접 잠그지 않으려고 테이블 주인인 savedplace에 맡김(6.1 · 6.2). 읽은 뒤 잠그기 전에 지워진 저장 장소는 잠금이 돌려주지 않으므로 저장하지 않은 장소로 봄. 저장 장소 삭제와 같은 순서(저장 장소 → 컬렉션)라 교착이 없고, 삭제가 먼저면 담기는 기다렸다가 400 `PLACE_NOT_SAVED`, 담기가 먼저면 삭제가 기다렸다가 방금 담긴 구성 행까지 정리함(FK 위반 500 없음). 오류 우선순위는 그대로(컬렉션 404 · 403 · 숨김 → `PLACE_NOT_SAVED`). `CollectionAddSavedPlaceDeleteConcurrencyIntegrationTest`로 확인. API 통합 테스트는 `CollectionPlaceItemsIntegrationTest`(순서 바꾸기 포함, #146). 저장 장소 API의 `collectionIds`(찜콩하면서 담기, 8.1 #13)는 별도 작업이라 여전히 400 `COLLECTION_LINK_NOT_SUPPORTED` |
 | PUT · DELETE | `/collections/{collectionId}/items/{itemId}` | `CollectionCommandUseCase.updateItem / removeItem` | 수정할 컬럼 없음 (8.1 #6) |
 | PUT | `/collections/{collectionId}/items/reorder` | `CollectionCommandUseCase.reorderPlaces` | 구현됨(#289). 컬렉션 상세에서 소유자가 끌어서 순서를 바꾼 뒤 "위치 변경 완료"로 저장(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(표지는 순서상 첫 사진이라 바뀔 수 있음). 순서 계산은 `CollectionPlaceOrder`(순수 함수): 보낸 장소를 보낸 순서대로 앞에, **보내지 않은 장소는 기존 순서대로 뒤에** 붙임(상세에 안 보이는 삭제된 장소 · 남의 비공개 장소는 요청에 들어올 수 없어서). 컬렉션에 없는 장소 · 형식이 틀린 id · 중복은 건너뜀. `sort_order`를 0부터 다시 매기고 순서가 그대로면 저장하지 않음, `place_count`는 그대로. 빈 목록 400 `NO_PLACE_SELECTED`. 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 유료 컬렉션은 앞쪽 공개 적격 장소가 미리보기라 미리보기 장소도 바뀜. 이 HTTP 경로는 버전 스냅샷을 만들지 않음(#290·#291은 미구현. 스냅샷 저장은 아래 `CollectionVersionService`) |
 | GET | `/collections/{collectionId}/versions`, `/{versionNo}` | `CollectionQueryUseCase.versions / version` | 소유자 전용(제안) |
-| GET | `/users/{username}/collections` | `CollectionQueryUseCase.collectionsOf` | 구현됨. 프론트 `CollectionDto` 배열, 최신순. 본인은 모든 공개 범위, 다른 회원은 `RelationQueryUseCase.relationOf`로 구한 관계에서 `Visibility.allows`가 허용하는 것만(팔로워는 PUBLIC · FOLLOWERS, 그 외 PUBLIC). 차단 사이(양방향)면 `BLOCKED`라 오류 없이 빈 목록(프로필 게시물 탭과 같음, #179). 삭제 · 관리자 숨김은 본인에게도 숨김. 표지가 없으면 보는 사람이 볼 수 있는 첫 장소 사진. 소유자는 프로필과 같은 기준(ACTIVE만, 그 외 404 `USER_NOT_FOUND`), 로그인 필요(이유는 `/users/{username}`과 같음). `isPurchased`는 구매 기능 전까지 false. `isLocked`는 유료·남의 것·미구매. 유료 비소유자 카드의 `placeCount`·표지는 공개 적격 장소 기준이고 표지 사진이 없으면 null (#352) |
+| GET | `/users/{username}/collections` | `CollectionQueryUseCase.collectionsOf` | 구현됨. 프론트 `CollectionDto` 배열, 최신순. 본인은 모든 공개 범위, 다른 회원은 `RelationQueryUseCase.relationOf`로 구한 관계에서 `Visibility.allows`가 허용하는 것만(팔로워는 PUBLIC · FOLLOWERS, 그 외 PUBLIC). 차단 사이(양방향)면 `BLOCKED`라 오류 없이 빈 목록(프로필 게시물 탭과 같음, #179). 삭제 · 관리자 숨김은 본인에게도 숨김. 표지가 없으면 보는 사람이 볼 수 있는 첫 장소 사진. 소유자는 프로필과 같은 기준(ACTIVE만, 그 외 404 `USER_NOT_FOUND`), 로그인 필요(이유는 `/users/{username}`과 같음). 프로필·목록 카드의 `isPurchased`는 현재 false 고정. 본인 활성 구매 여부는 상세에서 제공합니다. `isLocked`는 유료·남의 것·미구매. 유료 비소유자 카드의 `placeCount`·표지는 공개 적격 장소 기준이고 표지 사진이 없으면 null (#352) |
 | GET | `/search?type=collection` | `CollectionSearchUseCase.search` | 통합 검색 중 컬렉션(#368, common 5.20, 3장 '통합 검색 · 장소 검색'). 제목 오타 · 자동완성, `collectionsOf`와 같은 공개 범위 + 탐색 비노출(`is_listed = false`) 제외. 카드의 가격·판매 상태·유료 미리보기 표지는 컬렉션 카드와 같음 (#352) |
 | GET | `/me/purchases`, `/me/purchases/{purchaseId}` | `PurchaseQueryUseCase.myPurchases / getPurchase` | |
-| GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.openSnapshot` | 첫 열람 기록 (5.2.5) |
-| POST | `/purchases/{purchaseId}/refunds` | `PurchaseRefundUseCase.requestRefund` | 판정 후 payment 호출 |
+| GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.snapshot` | 본인 활성 구매의 스냅샷 조회, 열람 기록 없음 (5.2.5) |
+| POST | `/me/purchases/{purchaseId}/snapshot/open` | `PurchaseQueryUseCase.openSnapshot` | 구매자 최초 열람 기록 (5.2.5) |
+| POST | `/purchases/{purchaseId}/refunds` | `PurchaseRefundUseCase.requestRefund` | 후속 설계, #440 경로에 포함되지 않음 |
 
 **DB 맞추기 (V52, #283):** `V19__create_collections.sql`은 이전 JPA 엔티티를 기준으로 만들어 ERD(erdcloud `collections`)와 달랐습니다. 적용된 V19는 고치지 않고 `V52__align_collections_with_erd.sql`로 맞췄습니다.
 
@@ -718,7 +719,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 기존 행의 공개 범위 · 노출 · 핀 색 값은 바꾸지 않고 기본값만 바꿨습니다. savedplace의 `SourceVisibilitySql`은 게시물(`user_id`)과 컬렉션(`owner_id`)의 작성자 컬럼이 달라져 `feedReadableBy` · `collectionReadableBy`로 나눴습니다.
 
-**유료 판매와 스냅샷 (#352, 구매·결제 제외).** 구매·환불·정산·버전 조회 API는 만들지 않았습니다. `PAID_COLLECTION_NOT_SUPPORTED`는 쓰지 않습니다.
+**유료 판매와 스냅샷 (#352, #440).** 판매용 버전 저장은 #352에서 구축했고, 구매 스냅샷 조회와 결제·구매 권한 연결은 5.2.4~5.2.5를 따릅니다. 버전 목록·상세 관리 API와 환불 신청·정산은 후속입니다.
 
 - 판매 자격은 creator 공개 포트 `SellerQueryUseCase.lockEligibility`입니다. 회원 ACTIVE와 크리에이터 APPROVED를 회원 → 크리에이터 순으로 잠그고, 그 다음 컬렉션을 잠급니다. 프론트는 `GET /me/creator`의 `status === APPROVED`로 가격·판매 버튼을 엽니다.
 - 가격은 null(무료) 또는 500~50,000원, 100원 단위 정수입니다. 유료 컬렉션은 PUBLIC입니다(`ck_collections_paid_public`). `sale_enabled`는 판매 의사와 조건 충족을 저장하고, 응답 `saleStatus`는 위 표의 계산값입니다. `isListed`와는 별개입니다.
@@ -922,6 +923,10 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | POST | `/payments/prepare` | payment | `PaymentUseCase.prepare` |
 | POST | `/payments/confirm` | payment | `PaymentUseCase.confirm` |
 | GET | `/me/payments` | payment | `PaymentQueryUseCase.myPayments` |
+| POST | `/payments/toss/webhook` | payment | `PaymentRecoveryUseCase.acceptWebhook` |
+| GET · POST | `/admin/creator-grades` | creator | 등급 조회 · 생성 |
+| PATCH | `/admin/creator-grades/{gradeId}` | creator | 등급 수수료율 수정 |
+| GET · PUT | `/admin/creators/{userId}/grade` | creator | 등급 조회 · 배정 |
 
 관리자 로그인과 세션 발급은 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/application/service/AdminAccountAccessService`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽습니다. 세션의 쿠키 범위와 로그인 시도 제한은 백엔드 실행 가이드를 참고합니다.
 
@@ -1482,6 +1487,8 @@ route/
 
 #### 5.2.1 모듈 협력 방식
 
+#440에서 구현한 범위는 결제 준비·승인·복구와 구매 권한 부여 및 PG 전액 취소 확인 후 권한 회수입니다. 아래 환불 신청·정산·알림 경로는 후속 설계입니다.
+
 ```
           ┌─────────────────────── collection ───────────────────────┐
           │  CollectionPaymentHandler (adapter/in/payment)            │
@@ -1557,7 +1564,7 @@ collection/
     ├── in/web/
     │   ├── CollectionController.java · CollectionItemController.java · UserCollectionController.java
     │   ├── PurchaseController.java          # /me/purchases/**
-    │   ├── RefundController.java            # POST /purchases/{purchaseId}/refunds
+    │   ├── (후속 설계) RefundController.java # POST /purchases/{purchaseId}/refunds
     │   ├── request/ · response/
     ├── in/payment/CollectionPaymentHandler.java    # PaymentPurposeHandler 구현 → PurchaseGrantUseCase 호출만
     ├── in/event/
@@ -1584,20 +1591,18 @@ payment/
 ├── domain/
 │   ├── PaymentErrorCode.java
 │   ├── model/
-│   │   ├── Payment.java                    # READY → APPROVING → APPROVED | FAILED (상태 값은 제안, 8.7)
-│   │   │                                   # startApproval(amount, userId): 금액·소유자 확인 · confirmApproved(pgResult) · fail(code)
+│   │   ├── Payment.java                    # READY → APPROVING → APPROVED | FAILED
+│   │   │                                   # approving(key, now) · approved(…) · failed(…) · note(…)
 │   │   └── Refund.java                     # REQUESTED → COMPLETED | FAILED, 요청자 또는 처리자 필수, COMPLETED면 취소 키 필수
 │   └── vo/
-│       ├── OrderId.java                    # 생성 규칙, 64자 이하 (멱등 키)
-│       ├── PaymentStatus.java · PaymentPurpose.java · RefundReason.java
-│       └── PgApproval.java                 # 승인 결과 (payment_key, method, approved_at, 원문 응답)
+│       └── PaymentStatus.java · PaymentPurpose.java · RefundReason.java
 ├── application/
 │   ├── port/
 │   │   ├── in/
 │   │   │   ├── PaymentUseCase.java         # prepare, confirm
 │   │   │   ├── RefundPaymentUseCase.java   # refund(paymentId, reason, requestedBy | handledBy) — collection · (향후) 관리자
 │   │   │   ├── PaymentQueryUseCase.java    # 내 결제 내역
-│   │   │   └── PaymentReconcileUseCase.java   # 스케줄러 전용: 결과를 모르는 결제·환불 확정
+│   │   │   └── PaymentRecoveryUseCase.java # 스케줄러 · 웹훅의 결제 복구
 │   │   └── out/
 │   │       ├── PaymentPersistencePort.java # findByOrderIdForUpdate, save
 │   │       ├── RefundPersistencePort.java
@@ -1610,98 +1615,69 @@ payment/
 │   │   │                                   # 별도 빈인 이유: 같은 클래스 안 호출은 Spring 트랜잭션 프록시를 거치지 않음
 │   │   ├── RefundService.java · RefundSteps.java
 │   │   ├── PaymentQueryService.java
-│   │   └── PaymentReconcileService.java
+│   │   ├── PaymentCompensationService.java # confirm · 복구 공통 보상
+│   │   └── PaymentReconciliationService.java
 │   └── dto/
-│       ├── PreparePaymentCommand.java · ConfirmPaymentCommand.java · RefundCommand.java
-│       └── PreparedPaymentResult.java · PaymentResult.java · PaidOrder.java(SPI로 넘기는 승인 정보)
+│       └── ApprovalStart.java · PaymentResult.java
 └── adapter/
     ├── in/web/PaymentController.java       # /payments/prepare, /payments/confirm, /me/payments (+ request/ · response/)
-    ├── in/scheduler/PaymentReconcileScheduler.java   # APPROVING · REQUESTED가 N분 넘게 남은 건 PG 조회
+    ├── in/web/TossWebhookController.java · TossWebhookVerifier.java
+    ├── in/scheduler/PaymentRecoveryScheduler.java    # 오래된 APPROVING 주문 PG 조회
     ├── out/persistence/
     └── out/external/pg/
-        ├── TestPaymentGatewayAdapter.java  # 설계: 테스트 결제. 운영 코드에는 두지 않음
-        └── PgPaymentGatewayAdapter.java    # PG 확정 후 구현. 승인·취소 요청에 멱등 키(orderId · refundId) 전달
+        ├── TossPaymentGatewayAdapter.java  # 승인·조회·보상 전액 취소
+        └── UnconfiguredPaymentGatewayAdapter.java # 서버 키 누락 시 승인 거절
 ```
 
-> **구현 상태 (결제 준비·승인, PG 미연동):** `PaymentService`, `PaymentApprovalSteps`, `PaymentController`, 컬렉션 `CollectionPaymentHandler`가 아래 5.2.4 흐름으로 준비·승인과 구매 권한 부여를 연결합니다. 컬렉션 요청의 `targetId`는 공개 UUID이고, `payments.target_id`에는 내부 BIGINT를 저장합니다. `pg_raw_response`에는 PG 원문을 넣지 않습니다. 이 승인 경로는 `APPROVED`일 때 `payment_key`와 `approved_at`이 없으면 승인하지 않습니다. 기존 결제 스키마 테스트는 승인 행의 결제 키 공백을 허용하므로 그 제약을 DB CHECK로 추가하지 않았습니다. `payments.amount > 0`만 `V202612041900`에서 강제합니다.
->
-> 운영 코드의 `UnconfiguredPaymentGatewayAdapter`는 승인을 성공으로 처리하지 않습니다. 테스트가 쓰는 Mockito 대체는 운영 코드에 없습니다. 그래서 지금은 운영 환경에서 실제 결제를 완료할 수 없습니다. PG는 토스페이먼츠 직접 연동으로 정했습니다(5.2.4). 테스트 키와 가맹 계약이 생기기 전에는 어댑터를 만들지 않고, 결제 버튼 · `canPurchase` · 프록시 차단 · rewrite 미개방을 유지합니다. `APPROVING`으로 남은 건을 PG에 다시 조회해 끝내는 스케줄러는 아직 없습니다. `payment_key` 중복 제약, 환불 API, 정산은 후속입니다. `FAILED` 주문은 같은 `orderId`로 다시 승인하지 않습니다.
+> **구현 상태 (#440):** `PaymentController`, `TossWebhookController`, `PaymentRecoveryScheduler`를 통해 결제 준비·승인·조회, 웹훅, 복구를 처리합니다. `TossPaymentGatewayAdapter`는 토스페이먼츠 코어 API에 직접 연결합니다. HTTP 계약은 [common 5.22](common_blueprint.md#522-유료-컬렉션-판매와-결제-및-구매), 화면과 rewrite는 [frontend 8.6](frontend_blueprint.md#86-mock--실제-api-전환)을 따릅니다.
 
 #### 5.2.4 결제 승인과 구매 권한 확정 (정합성)
 
-PG 호출은 느리고 실패할 수 있으므로 **DB 트랜잭션 안에서 PG를 기다리지 않습니다.** 대신 상태를 두 번 나눠 저장합니다.
+PG 조회·승인·취소는 **DB 트랜잭션과 행 잠금 밖**에서 호출합니다.
 
 ```
 POST /payments/prepare { purpose, targetId }
-  tx: handler.prepare(userId, targetId)        ← collection: 판매 중? 이미 구매? 가격은?
-      Payment(READY, orderId, amount=서버 가격) 저장  → orderId · amount 반환
+  tx: 공개 UUID 조회 → 컬렉션 구매 자격 검사 → 서버 가격·주문명 결정
+      내부 target_id, 서버 생성 orderId, amount, READY 저장
 
 POST /payments/confirm { orderId, paymentKey, amount }
-  tx1 (PaymentApprovalSteps.begin)
-      SELECT … FOR UPDATE (order_id)
-      ├─ APPROVED      → 기존 결과 그대로 반환 (멱등: 더블클릭 · 재시도)
-      ├─ APPROVING     → 409 PAYMENT_IN_PROGRESS
-      ├─ amount ≠ 저장 금액 · userId ≠ 소유자 → 거절 (PG 호출 안 함)
-      └─ READY → APPROVING 으로 변경, 커밋
-  PG 승인 (트랜잭션 밖, 멱등 키 = orderId)
-      ├─ 거절        → tx: FAILED(실패 코드·메시지)
-      ├─ 알 수 없음   → APPROVING 유지 → 대사 스케줄러가 PG 조회로 확정
-      └─ 성공 ↓
-  tx2 (PaymentApprovalSteps.complete)
-      Payment APPROVED (payment_key, approved_at, 원문 응답)
-      handler.onApproved(paidOrder)            ← collection: 버전 확정 · 수수료율 복사 · 구매 생성 (같은 트랜잭션)
-      커밋 후 CollectionPurchasedEvent → notification
-  tx2 실패 (예: 동시에 다른 주문으로 이미 구매 → UNIQUE 위반)
-      → PG 취소(보상) → tx: 결제 FAILED + 사유
-      → 취소도 실패하면 APPROVING 유지 → 대사 스케줄러
+  tx1: SELECT … FOR UPDATE (order_id) → 본인 확인
+       APPROVED → 기존 구매 ID 반환 / APPROVING → 409 PAYMENT_IN_PROGRESS
+       READY → 저장 금액과 현재 가격 검사 → payment_key 저장, APPROVING 커밋
+  PG 승인: 거절 → FAILED / 결과 미확정 → APPROVING
+  tx2: 일치하는 PG 승인 결과 → APPROVED 저장 + 스냅샷 확정·구매 권한 생성
+       권한 생성 실패 → tx2 전체 롤백 → 별도 보상 경로
 ```
 
-| 위험 | 막는 방법 |
+| 항목 | 현재 동작 |
 | --- | --- |
-| 같은 주문 중복 승인 | `order_id` UNIQUE + 행 잠금 + 상태 조건 + PG 멱등 키 |
-| 금액 위변조 | 서버가 prepare 때 저장한 금액과 비교 (프론트 금액은 믿지 않음) |
-| 중복 구매 | prepare 단계 확인 + `UNIQUE(user_id, collection_id) WHERE status = 'ACTIVE'` 최종 방어 + 보상 취소 |
-| 승인됐는데 구매가 없음 | tx2에서 결제 APPROVED와 구매 생성을 한 트랜잭션으로 |
-| PG 응답 유실 · 서버 중단 | DB 상태(APPROVING)가 남으므로 `PaymentReconcileScheduler`가 PG 조회로 마무리 |
-| prepare와 confirm 사이 가격 변경 | 미정 (8.5 #3). 제안: tx2에서 handler가 현재 가격과 다르면 보상 취소 + `PRICE_CHANGED` |
+| 응답 검증 | confirm 성공 및 PG 조회 결과의 주문번호·결제 키·금액을 저장값과 비교합니다. 일치하는 `DONE`과 승인 시각으로 완료합니다. confirm 성공 응답의 식별 정보가 다르면 기존 정책에 따라 요청 주문의 보상을 시도하고, 조회가 불일치하면 기록만 남깁니다. PG 응답 원문은 `pg_raw_response`에 적재하지 않습니다. |
+| 구매 자격 | `CollectionPaymentHandler`는 결제 SPI를 구현하고 `PurchaseGrantUseCase`에 위임합니다. `PurchaseGrantService`에서 영속성 out-port, 구매자·판매자 상태, 판매 자격·수수료율, 소유자·공개·판매 상태, 기존 활성 구매를 처리합니다. |
+| 잠금과 재검증 | 준비의 공개 UUID 행 조회 잠금을 유지합니다. 공통 검사에서는 구매자·판매자를 ID 오름차순으로 잠근 뒤 컬렉션 행을 잠급니다. confirm 시작에서 바뀐 가격은 `PAYMENT_PRICE_CHANGED`로 거절합니다. 권한 부여 때 판매 자격을 다시 확인하고 결제 금액을 현재 가격과 대조한 뒤 버전과 당시 수수료율을 확정합니다. |
+| 중복 처리 | `payments.order_id`와 `collection_purchases.payment_id`의 UNIQUE 및 활성 구매 부분 UNIQUE가 적용됩니다. 같은 결제 권한은 재사용합니다. 승인 완료와 보상 시작은 같은 결제 행 잠금을 사용합니다. |
 
-##### 토스페이먼츠 직접 연동 결정 (키 발급 전)
+##### 토스페이먼츠 직접 연동
 
-유료 컬렉션 카드 단건의 PG는 **토스페이먼츠 직접 연동**입니다. 포트원은 쓰지 않습니다. 초기 범위는 카드 단건, 전액 취소, 웹훅 사용, API 개별 연동 키(`test_ck`/`test_sk`, 운영은 `live_ck`/`live_sk`)입니다. 테스트 키와 운영 키는 세트로만 쓰고 섞지 않습니다. 가맹 계약, 상점 등록, 키 발급, 공개 HTTPS 웹훅 URL은 아직 없습니다. 이 값이 생기기 전에는 SDK 설치, 결제창, PG 승인 호출, 프록시 개방, `BACKEND_PATHS` 추가를 하지 않습니다.
+| 항목 | 현재 동작 |
+| --- | --- |
+| 카드 결제창 | 프론트는 `NEXT_PUBLIC_TOSS_CLIENT_KEY`의 `test_ck` 계열만 SDK로 엽니다. `live_ck`를 사용하는 운영 결제창은 현재 프론트에서 열리지 않습니다. |
+| 서버 인증 | `TOSS_SECRET_KEY`는 비운영 프로필에서 `test_sk`, `prod`에서 `live_sk` 계열만 허용합니다. 누락 시 `UnconfiguredPaymentGatewayAdapter`로 승인 거절 처리합니다. 서버 키와 `TOSS_WEBHOOK_SECURITY_KEY`는 서버 환경에만 둡니다. |
+| 승인·조회·취소 | 승인 `POST /v1/payments/confirm`, 조회 `GET /v1/payments/{paymentKey}` 또는 `GET /v1/payments/orders/{orderId}`, 보상 전액 취소 `POST /v1/payments/{paymentKey}/cancel`. POST 멱등 키는 승인 `approve-{orderId}`, 보상 `compensate-{orderId}`이며 같은 보상 요청에 키와 취소 사유를 유지합니다. 토스의 멱등 키 유효 기간은 15일입니다. |
+| 웹훅 | `POST /api/v1/payments/toss/webhook`은 원문과 전송 시각의 HMAC-SHA256 서명 및 시각 오차 5분 이내를 검증합니다. `PAYMENT_STATUS_CHANGED`에서 주문번호로 조회 대상을 찾아 PG 조회로 교차 검증하며, 웹훅 본문만으로 상태나 권한을 바꾸지 않습니다. |
 
-공식 문서(2026-12-04 재확인)와 현재 코드의 대응은 다음과 같습니다. 문서에 없는 값은 확정하지 않습니다.
+토스의 [웹훅 이벤트 계약](https://docs.tosspayments.com/reference/using-api/webhook-events)과 [멱등 키 정책](https://docs.tosspayments.com/reference/using-api/authorization)을 참고합니다. 실제 상점 키·공개 웹훅 주소를 이용한 운영 검증은 이 구현 범위에 포함되지 않습니다.
 
-| 항목 | 공식 문서 | 현재 코드 | 미확인 |
-| --- | --- | --- | --- |
-| 결제창 | 카드/간편결제 통합결제창은 결제창(구버전)이고 API 개별 연동 클라이언트 키로 초기화합니다. `requestPayment`의 `method`는 `CARD`. 성공 시 `successUrl` 쿼리에 `paymentKey`, `orderId`, `amount` | 체크아웃은 준비 중 안내. SDK 없음 | npm 패키지명 |
-| 실패 URL | `failUrl`로 이동. 사용자가 닫으면 `PAY_PROCESS_CANCELED`이며 쿼리는 `code`, `message`이고 `orderId`는 없음 | 실패 화면 없음. 구매를 만들지 않는 현재 정책과 맞음 | 그 외 실패 코드에 `orderId`가 붙는지는 문서의 취소 케이스 외에는 확인하지 않음 |
-| 승인 | `POST /v1/payments/confirm`. 본문 `paymentKey`, `orderId`, `amount`. 시크릿 키 뒤 `:`를 Base64로 인코딩한 Basic 인증. 인증 후 10분 안에 호출하지 않으면 `NOT_FOUND_PAYMENT_SESSION` | `POST /api/v1/payments/confirm` 본문이 같은 세 필드. 포트 `approve(orderId, paymentKey, amount)` | 멱등 헤더를 안 보냈을 때의 재승인 동작. 문서의 `Idempotency-Key`는 15일간 같은 응답 |
-| 전액 취소 | `POST /v1/payments/{paymentKey}/cancel`. `cancelReason`만 보내면 전액. `cancelAmount`가 있으면 부분 | 포트 `cancel(paymentKey, orderId, amount)`. 부분 취소 컬럼 없음 | 전액 취소 응답의 필수 필드 전체 |
-| 조회 | `GET /v1/payments/{paymentKey}`, `GET /v1/payments/orders/{orderId}`. 주문번호 조회는 `test_sk`/`live_sk`만 가능하고 `gsk`는 불가. 두 API 설명은 승인된 결제 조회 | 조회 메서드 없음. `payment_key`는 `APPROVED` 저장 시에만 채워짐 | 승인 전 `IN_PROGRESS`를 두 조회로 읽을 수 있는지. API 호출 한도 |
-| 웹훅 | `PAYMENT_STATUS_CHANGED` 등. 서명 헤더 `tosspayments-webhook-signature`. `{본문}:{전송 시각}`을 보안 키로 HMAC SHA-256. 보안 키는 API 개별 연동 키에만 발급. 10초 안 200, 실패 시 최대 7회. 서명 뒤 조회 API로 금액·상태 재확인 | 수신 엔드포인트 없음 | 허용 인바운드 IP 목록. 체험 상점에서 보안 키가 실제로 보이는지 |
-| 키와 결제창 | API 개별 연동 키는 결제창(구버전) SDK에 쓰고, `gck` 키는 그 SDK에서 `NOT_SUPPORTED_WIDGET_KEY` | 키를 코드에 두지 않음 | 전자결제 신청 전 체험 상점 키의 카드 결제 범위 |
+**보상과 복구.** confirm·웹훅·스케줄러는 `PaymentCompensationService`를 공유합니다. 권한 부여가 롤백된 뒤 별도 트랜잭션에서 `APPROVING` 행을 잠그고 보상 사유를 기존 `failed_code`에 기록합니다. 이 기록이 있는 주문은 승인 완료할 수 없고, 이미 정상 승인되었거나 구매 참조가 있는 주문은 보상을 시작하지 않습니다. PG가 주문·키에 대한 전액 취소와 잔액 0을 확인하면 `FAILED`로 처리합니다. 취소 실패·미확정이면 `APPROVING`을 유지하고, 별도 트랜잭션에서 메모와 `updated_at`을 갱신합니다. 재시도는 스케줄러가 PG를 다시 조회해 일치하는 `DONE`을 확인한 경우에만 같은 보상 요청으로 수행합니다.
 
-선택한 키 유형은 결제창(구버전), 주문번호 조회, 웹훅 서명 키를 문서상 모두 지원합니다. 결제창형 `gck`/`gsk`로 바꾸면 주문번호 조회와 웹훅 보안 키가 문서와 어긋나므로 쓰지 않습니다. 키 값이 저장소에 없는 동안에는 이 지원을 실행으로 확인한 것이 아닙니다.
-
-**연동 계약.** 금액은 prepare가 정합니다. 프론트는 금액을 만들지 않습니다. prepare 응답은 지금 `PaymentResponse`입니다. 결제창에 넘길 값은 `orderId`, `amount`, `orderName`입니다. `orderName`은 준비 응답에만 있고 DB에는 없습니다. confirm 요청은 `orderId`, `paymentKey`, `amount`입니다. 성공 처리는 confirm 응답이 `APPROVED`이고 `purchaseId`가 있을 때뿐이며, 이동은 `/purchases/{purchaseId}/snapshot`입니다. 성공 URL에 도착한 것만으로 구매를 만들지 않습니다. 실패 URL에서는 confirm을 호출하지 않습니다.
-
-환경 변수 이름만 정합니다. 값은 넣지 않습니다. 브라우저에는 나중에 `NEXT_PUBLIC_TOSS_CLIENT_KEY`(`test_ck` 또는 `live_ck`)만 둡니다. 서버에만 `TOSS_SECRET_KEY`, `TOSS_WEBHOOK_SECURITY_KEY`를 둡니다. 시크릿과 보안 키는 프론트 환경 변수, 소스, Git, 로그에 쓰지 않습니다.
-
-**`paymentKey` 저장.** 컬럼 `payments.payment_key`는 이미 있고 승인 전에는 비어 있습니다. 승인 요청이 도착하면 PG 호출 전에 이 컬럼에 키를 넣는 것으로 충분합니다. 새 컬럼은 만들지 않습니다. 마지막 조회 시각과 PG 상태 컬럼은 조회 한도를 확인하기 전에는 추가하지 않습니다.
-
-**복구.** 웹훅 본문만으로 `APPROVED`나 구매를 만들지 않습니다. 서명과 전송 시각(5분 권장)을 본 뒤 `paymentKey` 또는 `orderId`로 조회합니다. 조회 결과가 같은 주문번호, 같은 금액, 토스 `DONE`일 때만 기존 `complete` 경로로 구매를 한 번 만듭니다. 이미 `APPROVED`면 PG를 다시 부르지 않고 같은 `purchaseId`를 반환합니다. 토스 `ABORTED` 또는 `EXPIRED`이면 `FAILED`입니다. `CANCELED`는 전액 취소로 보고, 구매 회수는 기존 `onRefunded`가 성공한 뒤에만 합니다. 조회가 실패하거나 상태를 모르면 `APPROVING`을 유지하고 구매를 회수하지 않습니다. 부분 취소(`PARTIAL_CANCELED`, `cancelAmount`)는 구현하지 않습니다. 재조회 간격과 운영자 이관 시각은 API 한도가 확인되기 전에는 정하지 않습니다. 웹훅이 7회까지 실패한 뒤에도 `APPROVING`이면 운영자가 조회 결과로 확인합니다.
-
-**프록시.** `/payments/confirm` 차단과 준비·승인 경로의 rewrite 미개방은 테스트 키로 결제창 인증부터 confirm까지 한 번 검증하기 전까지 유지합니다. 환불 신청 API, 관리자 환불, 정산은 이 결정에 포함하지 않습니다.
+**스케줄러.** 기본 시작 지연과 실행 완료 후 간격은 각각 60,000ms, 대상은 마지막 갱신 후 60초 이상 지난 `APPROVING` 주문, 한 배치는 기본 20건(설정 상한 100건)입니다(`PAYMENT_RECOVERY_INITIAL_DELAY_MS`, `PAYMENT_RECOVERY_INTERVAL_MS`, `PAYMENT_RECOVERY_MIN_AGE_SECONDS`, `PAYMENT_RECOVERY_BATCH_SIZE`). `updated_at` 오래된 순, 동률은 내부 ID 순으로 처리합니다. 조회나 처리에 실패한 주문의 메모와 시각을 갱신하고, 주문별 처리·기록 예외를 격리합니다. 보상 재시도에는 설정된 최소 대기와 15초 중 큰 값을 적용합니다. 조회에서 일치하는 `ABORTED`·`EXPIRED`는 보상 대기 중이 아닌 `APPROVING`을 `FAILED`로 바꿉니다. 전액 `CANCELED`가 확인된 정상 승인 건은 기존 구매 권한만 회수하며, 부분 취소는 권한을 회수하지 않습니다.
 
 #### 5.2.5 버전 스냅샷 · 첫 열람 · 환불
 
 **버전 저장:** `CollectionVersionService.createOrReuse`가 `VersionSnapshotPolicy`(SHA-256 fingerprint v1)로 최신 버전과 현재 내용을 비교합니다. 같으면 그 버전 id를 재사용하고, 다르면 `collection_versions` · `collection_version_places`를 한 트랜잭션에 추가합니다. HTTP 핸들러와 스케줄러는 이 서비스를 직접 호출하지 않습니다. 결제 승인 트랜잭션의 `PurchaseGrantService`가 구매 시점 버전을 확보하고, `SellerQueryUseCase.lockEligibility().feeRate()`와 원 단위 HALF_UP 수수료 금액, 당시 `seller_id`를 `collection_purchases`에 남깁니다. 스냅샷에는 사진이 없습니다 (8.4 #1). 실제 구매 공개 전에 미디어 보존과 구매자 권한 검증이 필요합니다. 환불 요청 API와 정산은 아직 없습니다. `onRefunded`는 구매 상태를 `REFUNDED`로 바꾸는 입구만 있습니다.
 
-**첫 열람 기록:**
-- 잠긴 장소(미리보기 2곳 외)를 **처음 응답에 담는 순간** `first_viewed_at`을 기록합니다. 조건부 UPDATE(`WHERE first_viewed_at IS NULL`)라 여러 번 불러도 처음 시각만 남습니다.
-- GET 요청이 상태를 바꾸므로, 링크 미리 가져오기(prefetch)나 미리보기 봇이 환불 자격을 없애지 않도록 **어느 API가 열람을 기록하는지** 정해야 합니다 (8.5 #4).
+**첫 열람 기록:** 구매자의 `GET /me/purchases/{purchaseId}/snapshot`은 읽기 전용입니다. `POST /me/purchases/{purchaseId}/snapshot/open`만 활성 구매의 `first_viewed_at`을 조건부 갱신하며 처음 시각을 유지합니다. 조회·열람 응답은 구매에 연결된 버전의 제목·설명과 장소 순서·이름·주소·카테고리를 사용합니다.
 
-**환불 (`POST /purchases/{purchaseId}/refunds`):**
+**환불 신청 후속 설계 (`POST /purchases/{purchaseId}/refunds`):**
 ```
 tx1  PurchaseRefundService
      구매 SELECT … FOR UPDATE                     ← 같은 구매의 열람 기록 · 정산 연결과 직렬화
@@ -2168,7 +2144,7 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | 관리자 작업 기록 | 업무 변경과 같은 트랜잭션 (기록 없는 변경이 생기지 않게) |
 | 외부 호출 | PG · LLM · 웹 수집 · 길찾기 · 메일은 **트랜잭션 밖**. 앞뒤 상태를 나눠 저장 (5.2.4, 5.3.3) |
 | 배치 | 처리 단위(크리에이터 한 명, 작업 한 단계)마다 트랜잭션 |
-| 잠금 | 돈과 권한이 걸린 행(`payments`, `collection_purchases`)은 `SELECT … FOR UPDATE`. 상태 전이는 조건부 UPDATE(`WHERE status = ?`)로 이중 처리 방지. ERD에 version 컬럼이 없어 낙관적 잠금은 쓰지 않음 |
+| 잠금 | 돈과 권한이 걸린 행(`payments`, `collection_purchases`)은 `SELECT … FOR UPDATE`. 결제 상태 전이는 `order_id` 행 잠금과 현재 상태·보상 기록 재확인으로 이중 처리를 막습니다. ERD에 version 컬럼이 없어 낙관적 잠금은 쓰지 않음 |
 | 순서 변경 | `UNIQUE(plan_id, position)` 등은 일괄 재배치 중간에 위반됩니다. 제약을 `DEFERRABLE INITIALLY DEFERRED`로 만들거나 두 단계 갱신 (8.4 #4) |
 
 ### 6.6 순환 의존 방지
@@ -2304,7 +2280,7 @@ class ArchitectureTest {
 | 1 | `users.password_hash`, `email` | 저장은 user, 해시 생성 · 검증은 auth | — |
 | 2 | `collection_places.owner_id`, `place_id` (저장 장소에서 복사한 값, 복합 FK) | collection 소유 | 저장 장소의 장소가 바뀌는 경우가 있는지 |
 | 3 | 프로필 방문 지도(`/users/{username}/places`)의 기준 | **결정 (#360):** feed (게시물에 연결한 장소, 프론트 부록 A.1 기준). 저장 장소(`saved_places`)의 VISITED와는 별개 | — |
-| 4 | `payments.collection_id` | payment 소유, 값은 SPI가 채움 | 결제 목적이 늘면 목적별 컬럼이 늘어남 → 범용 `target_id` 검토 |
+| 4 | `payments.target_id` | payment 소유, 컬렉션 내부 ID | 결제 목적별 해석은 SPI가 담당 |
 | 5 | `reports.target_type/target_id`, `notifications.target_*` | 다형 참조 (FK 없음) | 대상 삭제 시 처리 (신고는 스냅샷이 있어 유지) |
 | 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 별도 SYSTEM 장소 생성)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** 신규 공개 장소(관리자 등록 · 제보 승인)는 SYSTEM · PUBLIC으로 생성한다. 기존 승인 데이터는 보존하고, 컬럼은 아래 조회 조건에서 사용한다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 활성 공개 장소(`system=true`면 SYSTEM만), 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |
 
@@ -2312,13 +2288,13 @@ class ArchitectureTest {
 
 | # | 내용 | 제안 |
 | --- | --- | --- |
-| 1 ★ | **구매 스냅샷의 사진:** `V202612041000`은 제목·설명·핀·장소 id·순서·이름·주소·좌표·카테고리와 `detail_snapshot`(phone·description·businessHours)을 복사합니다. 사진 URL·미디어 id·표지 미디어는 없습니다. 구매자 열람 API는 아직 없습니다 | 사진 보존은 DEFERRED. 실제 구매를 열기 전에 미디어 보존과 구매자 권한 검증이 필요 |
-| 2 | 구매자는 구매 버전과 최신 버전 중 무엇을 보나? ("이 버전을 언제든 볼 수 있음" vs "가격 변경 시 기존 구매자 추가 금액 없음") | 제안: 상세는 최신 버전, 스냅샷 API는 구매 버전 |
+| 1 ★ | **구매 스냅샷의 사진:** `V202612041000`은 제목·설명·핀·장소 id·순서·이름·주소·좌표·카테고리와 `detail_snapshot`(phone·description·businessHours)을 복사합니다. 사진 URL·미디어 id·표지 미디어는 없습니다. 구매자는 5.2.5의 스냅샷 API에서 버전에 저장된 응답 필드를 열람합니다 | 구매자 API는 구현. 구매 버전의 사진·미디어 보존은 후속 |
+| 2 | 구매자는 구매 버전과 최신 버전 중 무엇을 보나? ("이 버전을 언제든 볼 수 있음" vs "가격 변경 시 기존 구매자 추가 금액 없음") | 상세는 현재 공개·미리보기, 구매 스냅샷 API는 저장된 구매 버전 |
 | 3 | ERD 내보내기 SQL이 MySQL 문법(백틱), FK가 10개만 있음, PK에 IDENTITY 없음 | Flyway 초기 스크립트를 PostgreSQL 문법으로 작성하고 모든 FK · 주석에 적힌 UNIQUE · CHECK · 부분 UNIQUE 인덱스를 포함 |
 | 4 | `UNIQUE(plan_id, position)`, `UNIQUE(user_id, position)`(지도 카테고리), `UNIQUE(feed_id, position)` — 일괄 재배치 중간에 위반 | `DEFERRABLE INITIALLY DEFERRED` 또는 임시 음수 위치로 두 단계 갱신 |
 | 5 | 시각 타입 혼용: `feeds`, `comments`, `feed_*`, `comment_likes`만 `TIMESTAMP` | `TIMESTAMPTZ`로 통일 |
-| 6 | `collection_purchases.fee_amount`가 NULL 허용 | 구매 시 항상 계산하므로 NOT NULL |
-| 7 | `payments.status` · `refunds` 외 상태 값 목록, 결제 준비 만료 시각 없음 | 상태 값 확정 (APPROVING 포함 여부), READY 만료 처리 |
+| 6 | `collection_purchases.fee_amount` | #440 DDL에 `NOT NULL`·0 이상 제약 적용 |
+| 7 | 결제 상태와 READY 만료 | 상태는 `READY`·`APPROVING`·`APPROVED`·`FAILED`로 확정. READY 자동 만료는 후속 |
 | 8 | `collection_places` → `saved_places` FK 삭제 정책 | 앱에서 동기 이벤트로 먼저 정리 (6.4). DB는 `RESTRICT` 유지 |
 | 9 | `conversations.last_message_id` ↔ `messages.conversation_id` 상호 참조 | 메시지 저장 후 대화방 갱신 순서 고정 |
 | 10 | `follows`, `user_blocks` 자기 자신 금지가 주석에만 있음 | CHECK 제약. `follows`는 V20 `ck_follows_not_self`, `user_blocks`는 V33 `ck_user_blocks_not_self`로 반영함 |
@@ -2329,13 +2305,13 @@ class ArchitectureTest {
 | --- | --- | --- |
 | 1 ★ | 일정 공개(API 명세) ↔ 일정은 본인만, 공유는 문구로(프론트 9.3 · 부록 A.1) | 일정을 공개하는가 |
 | 2 ★ | 예약 시간 · 이동 시간 · 체류 시간 충돌 검증(이번 요청, PlanRoute 미완료) ↔ 일정 자동 점검 보류(common 부록 A.7) · 체류 시간 제거(프론트 9.3). 또 고정 시각이 `plan_items.fixed_time`과 예약 `start_time` 두 곳에 있음 | 검증 범위, 고정 시각의 기준 컬럼 |
-| 3 | prepare ~ confirm 사이 가격 변경 | 준비 금액으로 승인할지, 거절하고 다시 준비할지 |
-| 4 ★ | "열람 전에만 환불" ↔ 어떤 API가 열람을 기록하는지 불명확 (상세 GET? 스냅샷 GET?). GET이 환불 자격을 없애므로 미리 가져오기 · 봇이 문제 | 열람 기록 API를 하나로 정하고 프론트는 그 API를 사용자 행동에서만 호출 |
+| 3 | prepare ~ confirm 사이 가격 변경 | 구현됨. confirm 시작에서 `PAYMENT_PRICE_CHANGED`, 권한 부여 시 가격 불일치는 롤백 후 보상 (5.2.4) |
+| 4 ★ | 최초 열람 기록 | 구현됨. GET은 읽기 전용, POST `…/snapshot/open`에서 최초 시각 기록 (5.2.5) |
 | 5 | 크리에이터 박탈(SUSPENDED) · 유료 컬렉션을 PRIVATE으로 바꿀 때(가격은 PUBLIC만) 판매 · 기존 구매자 열람 | 판매 중지, 기존 구매자는 계속 열람 등 |
 | 6 | 환불 기한 · 수수료 · 원천징수 원 단위 처리(내림/반올림), 정산 기간 기준(구매일 vs 환불 불가가 된 날) | 숫자와 기준 |
 | 7 | 정지(SUSPENDED) 회원이 할 수 있는 일 (로그인 · 조회 · DM) | 정책. DM은 HTTP와 같이 계정 상태로 제한합니다(5.4.3, common 5.8) |
 | 8 | `refunds.reason_code`에 ADMIN · PAYMENT_ERROR가 있음 ↔ "열람 전에만 환불", "정산 후 환불 불가" | 관리자 환불은 예외인지, 정산 후 환불은 어떻게 차감하는지 |
-| 9 | 프론트 테스트 결제 `POST /collections/:id/purchase` ↔ 명세 `/payments/prepare` · `/confirm` | 명세 기준으로 프론트 수정 |
+| 9 | 프론트 결제 경로 | `/payments/prepare`·`/payments/confirm` 연동. 레거시 구매·주문 경로는 프록시에서 차단 |
 
 ### 8.6 외부 공개 UUID와 내부 BIGINT 기준
 
@@ -2356,7 +2332,7 @@ class ArchitectureTest {
 | # | 내용 |
 | --- | --- |
 | 1 ★ | **Spring Boot 버전:** 요청서는 3.4, `build.gradle`은 4.1.2. 3.4는 오픈소스 지원이 끝난 버전이라 새 프로젝트로 낮추는 것은 권하지 않습니다. 정하면 0.1과 `build.gradle`을 맞춥니다 |
-| 2 | enum 값 목록이 없는 컬럼: `media_files.purpose/status`, `payments.status/purpose/provider`, `places.source_type/category`, `reports.reason`(접수는 `ReportReason` 여섯 값. 컬럼은 문자열이라 기존 다른 값은 관리자 조회에 남음. 상태·대상·처리 액션은 확정), `notifications.type/target_type`, `messages.attachment_type`, `plan_item_reservations.type`, 이동 수단 `mode` |
+| 2 | enum 값 목록이 없는 컬럼: `media_files.purpose/status`, `places.source_type/category`, `reports.reason`(접수는 `ReportReason` 여섯 값. 컬럼은 문자열이라 기존 다른 값은 관리자 조회에 남음. 상태·대상·처리 액션은 확정), `notifications.type/target_type`, `messages.attachment_type`, `plan_item_reservations.type`, 이동 수단 `mode` |
 | 3 | 길찾기 · 날씨 · 메일 제공자 (LLM은 링크 가져오기에 Gemini로 결정, #333). **PG는 토스페이먼츠 직접 연동으로 결정**(5.2.4, 카드 단건 · 전액 취소 · API 개별 연동 키). 가맹 계약과 키 발급은 아직 없음 |
 | 4 | 보류 테이블(tags 등)을 Flyway 초기 스크립트에 포함할지 (제안: 보류를 풀 때 마이그레이션 추가) |
 | 5 | R2 파일 접근 방식: 공개 버킷이면 비공개 게시물 · 유료 컬렉션 사진이 URL만으로 열림 → 비공개 버킷 + 서명 URL(GET) 여부. **게시물 사진은 공개 버킷 + 랜덤 UUID 파일 이름으로 시작함(PR #168, #155).** 이름을 추측할 수는 없지만, 볼 권한이 있던 사람이 주소를 퍼뜨리면 비공개 글의 사진도 열리는 한계가 있음. 유료 컬렉션 사진은 비공개 버킷 + 서명 GET을 따로 정함. **채팅 사진은 비공개 버킷 + 서명 GET으로 정함(#230, common 5.10).** 같은 방식(`purpose`에 따라 비공개 버킷)을 팔로워 공개 · 나만 보기 게시물 사진에도 쓸 수 있음. **2026-12-01: 게시물 사진도 비공개 버킷(`feed-images`) + 1시간 서명 GET으로 바꿈(#231). 저장소는 Supabase Storage(S3 호환), 나중에 AWS S3로 이전** |

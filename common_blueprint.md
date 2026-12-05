@@ -172,7 +172,7 @@ pickong/
 
 - 공개 범위는 `PUBLIC`(전체) · `FOLLOWERS`(팔로워) · `PRIVATE`(나만) 세 가지이며, 게시물·컬렉션·장소·사용자 설정이 같은 값을 씁니다.
 - **볼 수 있는지 판단은 백엔드가 합니다.** 프론트는 결과(데이터, 403, 404)를 표시만 합니다.
-- 차단 관계, 유료 컬렉션 잠금(공개 적격 장소 미리보기 최대 2곳)도 백엔드가 응답에 반영해서 보냅니다 (`isLocked`, `lockedPlaceCount`, `saleStatus`). 가격·판매 상태 계약은 5.22입니다. 구매·결제는 아직 열지 않습니다.
+- 차단 관계, 유료 컬렉션 잠금(공개 적격 장소 미리보기 최대 2곳)도 백엔드가 응답에 반영해서 보냅니다 (`isLocked`, `lockedPlaceCount`, `saleStatus`). 가격·판매 상태 계약은 5.22입니다. 결제·구매와 구매자 스냅샷 계약은 5.22를 따릅니다.
 
 ---
 
@@ -521,7 +521,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 **구현된 범위:** 관리자 목록·대기 건수·승인·반려, 회원 신청·결과·이력·재신청, 자격 1건 생성, 역할별 심사, 제재 회원의 심사 제한, 탈퇴 회원의 목록 제외와 신청 본문 비식별화, 감사 로그, 조건부 갱신에 의한 동시 심사 방지, 화면의 동기 중복 클릭 방지.
 
-**아직 아닌 범위:** 등급 운영과 수수료 정책, 관리자의 자격 정지·해제·회수, 프로필 배지, 판매, 수익, 지급 계좌, 정산, 심사 결과 알림. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
+**연결 범위:** 관리자 등급과 구매 수수료, 유료 판매는 5.22를 따릅니다. 관리자의 자격 정지·해제·회수, 프로필 배지, 수익, 지급 계좌, 정산, 심사 결과 알림은 후속입니다. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
 
 신청 회차 상태는 `PENDING` · `APPROVED` · `REJECTED`입니다. 자격 상태는 `APPROVED` · `SUSPENDED`입니다. 본인 조회 상태는 `NONE` · `PENDING` · `APPROVED` · `REJECTED` · `SUSPENDED`입니다. 관리자 목록 필터는 `PENDING` · `REVIEWED`입니다. `NONE`과 `REVIEWED`는 DB에 저장하는 신청 상태가 아닙니다. `REVIEWED`는 `APPROVED`와 `REJECTED` 회차를 함께 봅니다.
 
@@ -709,9 +709,9 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - 서버에 Firebase 키가 없으면(로컬 · 테스트) 보내지 않고 로그만 남깁니다. 기기 등록 API는 그대로 동작합니다.
 - 만들지 않은 것: 일정 알림(스케줄러가 먼저 필요), 마케팅 푸시, 방해 금지 시간, 다른 기기 로그아웃(로그인 세션 관리는 별도 기능).
 
-### 5.22 유료 컬렉션 판매 (#352, 구매 제외)
+### 5.22 유료 컬렉션 판매와 결제 및 구매
 
-판매 자격·가격·판매 상태·미리보기·스냅샷 저장까지 구현했습니다. 구매·주문·PG 결제·구매 권한·구매 이력·환불·정산·버전 목록·상세 API는 없습니다. 사진 보존은 DEFERRED이고, 그 검증 전에는 실제 구매를 열지 않습니다. 경로 앞에는 `/api/v1`이 붙습니다.
+판매 자격·가격·미리보기와 스냅샷 저장(#352)에 이어 컬렉션·구매(#415 · #425)와 토스 결제(#440)를 연결합니다. 아래 경로 앞에는 `/api/v1`이 붙습니다.
 
 | 메서드 | 경로 | 이번 범위 |
 | --- | --- | --- |
@@ -739,12 +739,13 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 **상세 권한**
 
-- 카드: `isMine`, `isPurchased`, `isLocked`, `price`, `saleStatus`.
+- 카드: `isMine`, `isPurchased`, `isLocked`, `price`, `saleStatus`. 현재 목록·프로필 카드의 `isPurchased`는 false 고정이며, 활성 구매 판정은 상세에 반영합니다.
 - 상세 추가: `canPurchase`, `places`, `lockedPlaceCount`, nullable `coverImageUrl`.
 - 소유자는 기존과 같이 볼 수 있는 장소를 모두 받습니다.
 - 유료 비소유자는 공개 적격 장소 최대 2곳만 받습니다. 잠긴 장소는 `lockedPlaceCount`만 있고 UUID·이름·주소·좌표·사진·지도 마커를 넣지 않습니다.
 - 표지는 그 미리보기 장소의 사진이거나 null입니다.
-- `isPurchased`와 `canPurchase`는 구매 기능 전까지 false입니다.
+- 상세의 `isPurchased`와 nullable `purchaseId`는 요청자의 활성 구매를 나타냅니다. 컬렉션 상세의 공개·미리보기 규칙은 그대로 적용되고, 구매 시점의 내용은 별도 구매 스냅샷으로 열람합니다.
+- `canPurchase`는 현재 로그인 사용자의 구매 가능 여부입니다. 활동 중인 비소유자, 활성 구매 없음, 관리자 숨김이 아닌 `PUBLIC`·`ON_SALE` 컬렉션과 유효 가격, 활동 중인 승인 판매자와 등급 수수료율이 필요합니다. `saleStatus`는 컬렉션의 판매 상태입니다.
 
 **오류**
 
@@ -752,13 +753,63 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - 403 `CREATOR_SELLING_NOT_ALLOWED`
 - 409 `COLLECTION_NOT_READY_FOR_SALE` · `COLLECTION_SALE_CONFLICT`
 - 기존 인증·인가·CSRF·404 `COLLECTION_NOT_FOUND`는 유지합니다.
-- `COLLECTION_NOT_ON_SALE`은 공개 API가 아니라 내부 스냅샷 서비스 오류입니다.
+- 결제 준비·승인 중 판매가 중지되면 409 `COLLECTION_NOT_ON_SALE`을 반환할 수 있습니다.
 
-**아직 없는 API**
+**결제 API (#440)**
 
-- `GET /collections/{collectionId}/versions`, `GET …/versions/{versionNo}` (#290 · #291)
-- 구매·결제·환불·스냅샷 열람·정산
-- 컬렉션 검색 (#368)
+준비·승인·내 결제 조회는 회원 인증이 필요하며, 회원 POST는 CSRF를 검증합니다. 공통 인증 오류는 401 `UNAUTHORIZED`이며 CSRF 실패는 403 `INVALID_CSRF_TOKEN`입니다. `PaymentResponse`는 `orderId`, `amount`, `status`, `purpose`, `targetId`, `orderName`, `paymentKey`, `approvedAt`, nullable `purchaseId`를 씁니다. `targetId`는 컬렉션 공개 UUID, `orderName`은 준비 응답에서만 값이 있습니다.
+
+| 메서드 | 경로 | 요청 및 응답 | 주요 오류와 부작용 |
+| --- | --- | --- | --- |
+| POST | `/payments/prepare` | `{purpose:"COLLECTION", targetId}` → 200 `PaymentResponse`(`READY`) | 판매·구매 자격을 확인하고 서버 가격과 새 주문번호를 저장합니다. 400 `INVALID_INPUT`, 404 `COLLECTION_NOT_FOUND`, 아래 구매 자격 오류 |
+| POST | `/payments/confirm` | `{orderId, paymentKey, amount}`. 주문번호·결제 키는 비어 있지 않아야 하며 결제 키는 최대 200자, 금액은 양의 정수 → 200 `PaymentResponse`(`APPROVED`) | 이미 승인된 본인 주문은 기존 결과를 반환합니다. 400 `INVALID_INPUT`, 403 `PAYMENT_OWNER_MISMATCH`, 404 `PAYMENT_NOT_FOUND`, 409 `PAYMENT_AMOUNT_MISMATCH` · `PAYMENT_PRICE_CHANGED` · `PAYMENT_IN_PROGRESS` · `PAYMENT_NOT_READY` · `PAYMENT_FAILED` · `PAYMENT_RESULT_UNKNOWN` · `PAYMENT_COMPENSATION_UNKNOWN` 및 구매 자격 오류 |
+| GET | `/me/payments` | 본인 주문의 `PaymentResponse[]` → 200. 생성 시각·ID 내림차순 | 읽기 전용. 승인 건의 구매 참조가 있으면 `purchaseId`를 반환합니다. |
+| POST | `/payments/toss/webhook` | 원문 본문, `tosspayments-webhook-transmission-time`, `tosspayments-webhook-signature` → 빈 200 | 회원 세션·CSRF 대신 서명을 검증합니다. 서명·전송 시각 검증 실패는 빈 401, 반영 중 예외는 빈 500. `PAYMENT_STATUS_CHANGED`의 주문번호는 조회 대상을 찾는 데만 쓰고 PG 조회로 상태를 검증합니다. |
+
+구매 자격 오류는 403 `SELF_COLLECTION_PURCHASE` · `BUYER_NOT_ACTIVE` · `CREATOR_SELLING_NOT_ALLOWED`, 404 `COLLECTION_NOT_FOUND`, 409 `CREATOR_FEE_RATE_UNAVAILABLE` · `COLLECTION_NOT_ON_SALE` · `ALREADY_PURCHASED`입니다. 승인 도중 금액이 바뀌면 `COLLECTION_PRICE_MISMATCH`(409)가 발생할 수 있습니다. 구매 버전을 만들 수 없는 장소 좌표는 409 `COLLECTION_SNAPSHOT_LOCATION_INVALID`이며 승인 중 버전 저장이 실패하면 보상 정책을 적용합니다.
+
+가격·주문번호는 서버에서 확정합니다. `READY → APPROVING`을 먼저 커밋하고 PG를 호출합니다. 승인과 구매 권한은 같은 트랜잭션에서 커밋합니다. 승인 거절 또는 보상 전액 취소 확인 시 `FAILED`, 승인 조회나 취소가 불확실하면 `APPROVING`입니다. 이미 `APPROVED`인 건의 전액 취소가 PG 조회로 확인되면 결제 상태는 유지하고 구매 권한만 `REFUNDED`로 바꿉니다. 권한 부여가 실패하면 롤백 후 보상하고, 스케줄러는 주문별 예외를 격리하고 별도 트랜잭션으로 기록과 갱신 시각을 남깁니다. 재시도는 PG 상태를 다시 조회한 뒤 수행하고 승인과 보상 취소는 용도가 다른 PG 멱등 키를 씁니다. 세부 상태는 [backend 5.2.4](backend_blueprint.md#524-결제-승인과-구매-권한-확정-정합성)를 따릅니다.
+
+**구매 API (#425 · #440)**
+
+모두 회원 본인 구매 기준이며 `purchaseId`는 양의 내부 ID 문자열입니다. 잘못된 ID는 400 `INVALID_INPUT`, 없거나 다른 회원의 구매는 404 `PURCHASE_NOT_FOUND`입니다. POST는 CSRF를 검증합니다.
+
+| 메서드 | 경로 | 응답 및 부작용 |
+| --- | --- | --- |
+| GET | `/me/purchases` | 200 `PurchaseResponse[]`. 본인 구매 내역, 읽기 전용 |
+| GET | `/me/purchases/{purchaseId}` | 200 `PurchaseResponse`. 본인 구매 상세, 읽기 전용 |
+| GET | `/me/purchases/{purchaseId}/snapshot` | 200 `PurchaseSnapshotResponse`. 활성 구매의 저장 버전, 읽기 전용 |
+| POST | `/me/purchases/{purchaseId}/snapshot/open` | 요청 본문 없음. 200 `PurchaseSnapshotResponse`. 첫 호출만 `firstViewedAt` 기록, 재호출은 최초 시각 유지 |
+
+`PurchaseResponse`는 `id`, `collectionId`(공개 UUID), `title`, `sellerId`, `amount`, `feeRate`, `feeAmount`, `status`(`ACTIVE`·`REFUNDED`), `firstViewedAt`, `purchasedAt`입니다. `PurchaseSnapshotResponse`는 `purchaseId`, `versionId`, `versionNo`, `title`, `description`, `firstViewedAt`, `places`(`position`, `name`, `address`, `category`)입니다. 활성 구매가 아닌 경우 스냅샷 두 경로는 403 `PURCHASE_SNAPSHOT_CLOSED`을 반환합니다.
+
+결제 준비와 권한 부여 시 판매 자격을 각각 검사합니다. 권한 부여 시 버전을 생성·재사용하고, 구매액과 판매자의 등급 수수료율을 복사합니다. `feeAmount`는 구매액 × 수수료율을 원 단위 HALF_UP으로 계산합니다. 이후 판매 가격·판매자 등급·수수료율이 바뀌어도 기존 구매의 값은 유지됩니다.
+
+**크리에이터 등급 API (#440)**
+
+활성 `SUPER_ADMIN` 또는 `OPERATOR`가 대상이며, 쓰기 요청은 관리자 CSRF를 검증합니다. 경로 ID는 양의 내부 ID 문자열입니다. 400 `INVALID_INPUT`(형식·필수 입력 오류), 401 `UNAUTHORIZED`, 403 `FORBIDDEN` · `INVALID_CSRF_TOKEN`은 공통입니다.
+
+| 메서드 | 경로 | 요청 및 응답 | 주요 오류와 부작용 |
+| --- | --- | --- | --- |
+| GET | `/admin/creator-grades` | 200 `CreatorGradeResponse[]` | 읽기 전용 |
+| POST | `/admin/creator-grades` | `{name, feeRate}` → 201 `CreatorGradeResponse` | 새 등급 생성·감사 기록. 409 `CREATOR_GRADE_NAME_TAKEN` |
+| PATCH | `/admin/creator-grades/{gradeId}` | `{feeRate}` → 200 `CreatorGradeResponse` | 수수료율만 변경하고 감사 기록. 404 `CREATOR_GRADE_NOT_FOUND` |
+| GET | `/admin/creators/{userId}/grade` | 200 `CreatorGradeAssignmentResponse` | 읽기 전용. 404 `CREATOR_NOT_FOUND` |
+| PUT | `/admin/creators/{userId}/grade` | `{gradeId}` → 200 `CreatorGradeAssignmentResponse` | 활동 중 승인 크리에이터에 실제 등급 배정·감사 기록. 404 `CREATOR_NOT_FOUND` · `CREATOR_GRADE_NOT_FOUND`, 409 `CREATOR_GRADE_NOT_ASSIGNABLE` |
+
+`CreatorGradeResponse`는 `id`, `name`, `feeRate`, `createdAt`입니다. 배정 응답은 `creatorId`, `userId`, `status`, `gradeId`, `feeRate`이며 미배정이면 등급과 수수료율이 null일 수 있습니다. 등급명은 공백만으로 구성할 수 없고 최대 255자입니다. 수수료율은 0~1 사이 소수 둘째 자리까지이며 범위를 벗어나면 400 `INVALID_CREATOR_FEE_RATE`입니다.
+
+**DB 및 환경**
+
+- `V202612041800__create_collection_purchases.sql`은 구매자·판매자·컬렉션·결제·버전 참조, 구매 금액·수수료율·수수료액, 구매 상태·최초 열람·정산 연결·시각 컬럼을 가진 `collection_purchases`를 생성합니다. `payment_id` UNIQUE, `(user_id, collection_id) WHERE status = 'ACTIVE'` 부분 UNIQUE, 버전과 컬렉션의 복합 FK를 적용합니다. 구매 금액은 500~50,000원이고 수수료율(`NUMERIC(5,2)`)은 0~1, 수수료액은 0 이상입니다.
+- 등급 API는 기존 `creator_grades`와 `creators.grade_id`를 사용합니다. 등급 이름 UNIQUE와 등급 참조 FK는 기존 제약입니다.
+- `V202612041900__constrain_payment_amount.sql`은 `payments.amount > 0` CHECK를 추가합니다. `payments.order_id` UNIQUE는 기존 `V202612041606__create_payments.sql`의 제약입니다. STEP 2~4는 기존 결제 컬럼을 재사용했으며 추가 스키마 변경이 없습니다.
+- 실제 프론트는 서버의 `canPurchase`를 사용하며 현재 SDK는 테스트 클라이언트 키로 연결합니다. Mock은 서버 가격으로 `READY` 주문을 만들고 본인 목록을 반환하지만, confirm은 409 `PAYMENT_FAILED`로 처리해 구매 권한을 만들지 않습니다. Mock 상세의 `canPurchase`는 false입니다.
+
+**후속 범위**
+
+- `GET /collections/{collectionId}/versions` 및 `GET …/versions/{versionNo}`, 구매 스냅샷 사진 보존, 사용자 환불 신청 API, 관리자 환불·정산.
+
 
 DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 사진 참조를 저장하지 않습니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다.
 
@@ -968,8 +1019,8 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 ### A.8 확장 기능 (3차~4차)
 - 위치 기반 스토리 · 체크인 (사진 1장 + 짧은 글, 시간 제한 노출, 위치 표시 지연)
-- 크리에이터 페이지. 신청·심사·본인 조회는 [5.17](#517-크리에이터-신청과-심사-현재-구현)의 현재 구현입니다. 유료 판매 자격·가격·판매 상태는 [5.22](#522-유료-컬렉션-판매-352-구매-제외)입니다. 프로필 배지, 계좌, 수익, 정산, 등급 운영, 자격 정지 API는 아직 아닙니다.
-- 유료 컬렉션 판매 (#352, 5.22). 구매·결제·환불·정산·구매자 스냅샷 열람은 미구현
+- 크리에이터 신청·심사는 [5.17](#517-크리에이터-신청과-심사-현재-구현), 유료 판매와 관리자 등급 API는 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다. 계좌·수익·관리자 환불·정산은 후속입니다.
+- 유료 컬렉션 판매·결제·구매와 구매자 스냅샷은 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다.
   - 승인된 활동 크리에이터만 전체 공개 컬렉션에 가격을 정할 수 있음 (500~50,000원, 100원 단위)
   - 사지 않은 사람에게는 공개 적격 장소 최대 2곳만 미리보기하고, 나머지는 개수만 보여 줌. 구매 버튼과 checkout은 모든 실행 모드에서 막음
   - 테스트 결제(`POST /collections/{id}/purchase`)와 PG 결제는 연결하지 않음
