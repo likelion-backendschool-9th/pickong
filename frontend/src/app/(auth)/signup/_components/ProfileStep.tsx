@@ -2,13 +2,14 @@
 
 import type { FormEvent } from "react";
 import { NAME_MAX, nameError } from "@/entities/user";
+import { ProfileImagePicker } from "@/features/change-profile-image";
 import { SOCIAL_PROVIDER_LABEL, type SocialProvider } from "@/shared/auth/socialProviders";
-import { Avatar } from "@/shared/ui/display";
 import { AuthField, AuthInput, pillButtonClass } from "../../_components/AuthUi";
 import { SignupScreen, type StepFrame } from "./SignupUi";
 
 /**
  * 2단계: 프로필 사진 · 이름. 둘 다 선택이라 건너뛸 수 있습니다.
+ * 사진은 소셜 계정 사진 · 기본 이미지 · 앨범에서 고른 사진(#459) 중 하나입니다. 고른 사진은 가입을 마친 직후 올립니다(SignupFlow).
  * 이름은 다른 사람과 같아도 되고 비워 둘 수 있습니다. 프로필의 소개 위에만 보이고, 피드 · 댓글 등에는 아이디만 보입니다. 가입 후 프로필 편집에서 바꿀 수 있습니다.
  */
 export function ProfileStep({
@@ -17,6 +18,8 @@ export function ProfileStep({
   nickname,
   socialImageUrl,
   useSocialImage,
+  photoUrl,
+  onPickPhoto,
   name,
   onChange,
   onNext,
@@ -29,6 +32,10 @@ export function ProfileStep({
   /** 소셜 계정의 프로필 사진. 제공자가 주지 않으면 null */
   socialImageUrl: string | null;
   useSocialImage: boolean;
+  /** 앨범에서 고른 사진의 미리보기 주소. 고르지 않았으면 null */
+  photoUrl: string | null;
+  /** 앨범에서 사진을 고르거나(File) 고른 사진을 뺌(null) */
+  onPickPhoto: (file: File | null) => void;
   name: string;
   onChange: (next: { name?: string; useSocialImage?: boolean }) => void;
   onNext: () => void;
@@ -37,6 +44,9 @@ export function ProfileStep({
 }) {
   const label = SOCIAL_PROVIDER_LABEL[provider];
   const error = nameError(name);
+  // 보여 줄 사진: 고른 사진 → 소셜 사진(쓰기로 했을 때) → 없음(이름 첫 글자)
+  const shownImage = photoUrl ?? (useSocialImage ? socialImageUrl : null);
+  const showingSocial = !photoUrl && useSocialImage && socialImageUrl !== null;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -67,19 +77,31 @@ export function ProfileStep({
       }
     >
       <div className="flex flex-col items-center gap-2.5">
-        <Avatar src={useSocialImage ? socialImageUrl : null} name={name.trim() || nickname} size={96} />
-        {socialImageUrl ? (
+        <ProfileImagePicker
+          src={shownImage}
+          name={name.trim() || nickname}
+          size={96}
+          onPick={(file) => onPickPhoto(file)}
+          onRemove={() => {
+            onPickPhoto(null);
+            onChange({ useSocialImage: false });
+          }}
+        />
+        {socialImageUrl && !showingSocial && (
           <button
             type="button"
-            onClick={() => onChange({ useSocialImage: !useSocialImage })}
+            onClick={() => {
+              onPickPhoto(null);
+              onChange({ useSocialImage: true });
+            }}
             className="rounded-full border border-line px-3.5 py-1.5 text-[13px] font-bold text-ink active:bg-fill"
           >
-            {useSocialImage ? "기본 이미지로 바꾸기" : `${label} 프로필 사진 쓰기`}
+            {label} 프로필 사진 쓰기
           </button>
-        ) : (
-          <span className="text-[13px] text-ink-sub">기본 이미지로 시작해요</span>
         )}
-        <span className="text-[12px] text-ink-faint">사진 업로드는 업로드 API 연결 후 제공돼요</span>
+        <span className="text-[12px] text-ink-faint">
+          {shownImage ? "사진을 눌러 바꾸거나 기본 이미지로 할 수 있어요" : "사진을 눌러 앨범에서 고를 수 있어요"}
+        </span>
       </div>
 
       <AuthField

@@ -2,6 +2,7 @@ package com.pickong.user.adapter.in.web;
 
 import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
+import com.pickong.user.adapter.in.web.request.ChangeProfileImageRequest;
 import com.pickong.user.adapter.in.web.request.MapSettingsRequest;
 import com.pickong.user.adapter.in.web.request.UpdateMeRequest;
 import com.pickong.user.adapter.in.web.response.MapSettingsResponse;
@@ -9,13 +10,16 @@ import com.pickong.user.adapter.in.web.response.MeResponse;
 import com.pickong.user.application.port.in.UserCommandUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import com.pickong.user.application.port.in.UserSettingsUseCase;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 내 정보 API. 로그인이 필요하고, PATCH는 CSRF 헤더(X-XSRF-TOKEN)가 필요합니다. */
+/** 내 정보 API. 로그인이 필요하고, PATCH · PUT · DELETE는 CSRF 헤더(X-XSRF-TOKEN)가 필요합니다. */
 @RestController
 @RequestMapping("/me")
 public class MeController {
@@ -49,6 +53,27 @@ public class MeController {
     @PatchMapping
     public MeResponse update(@CurrentUser LoginUser user, @RequestBody UpdateMeRequest request) {
         return MeResponse.from(userCommandUseCase.updateProfile(user.userId(), request.toCommand()));
+    }
+
+    /**
+     * PUT /api/v1/me/profile-image — 프로필 사진 바꾸기 (#459). 본문 {@code {"mediaId":"123"}}, 바뀐 내 정보를 돌려줍니다.
+     * 흐름: POST /media/presigned(purpose PROFILE_IMAGE) → 저장소 PUT → POST /media/{id}/confirm → 이 API
+     * <ul>
+     *   <li>400 INVALID_INPUT — mediaId가 없거나 양의 정수가 아님</li>
+     *   <li>404 MEDIA_NOT_FOUND — 없거나 남의 사진</li>
+     *   <li>400 MEDIA_NOT_UPLOADED — 업로드 확인 전 · MEDIA_PURPOSE_MISMATCH — 프로필 사진이 아님</li>
+     *   <li>409 MEDIA_UPLOAD_FAILED — 실패한 사진</li>
+     * </ul>
+     */
+    @PutMapping("/profile-image")
+    public MeResponse changeProfileImage(@CurrentUser LoginUser user, @Valid @RequestBody ChangeProfileImageRequest request) {
+        return MeResponse.from(userCommandUseCase.changeProfileImage(user.userId(), request.mediaIdValue()));
+    }
+
+    /** DELETE /api/v1/me/profile-image — 기본 이미지로 되돌리고 바뀐 내 정보를 돌려줍니다 (#459). 원래 없어도 200 */
+    @DeleteMapping("/profile-image")
+    public MeResponse removeProfileImage(@CurrentUser LoginUser user) {
+        return MeResponse.from(userCommandUseCase.changeProfileImage(user.userId(), null));
     }
 
     /**

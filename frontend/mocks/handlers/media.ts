@@ -6,7 +6,7 @@ import { HttpError, RawResponse, type Route } from "../router.ts";
  * 사진 업로드 mock (백엔드 media 모듈과 같은 계약 · 오류 코드).
  * 발급(presigned) → 브라우저가 저장소에 PUT → 확인(confirm). R2 대신 이 mock 서버 메모리에 저장합니다.
  * 저장소 주소는 같은 출처의 /api/v1/mock-storage/{key}라 next.config rewrites로 이 서버에 옵니다.
- * 용도(purpose) FEED · MESSAGE · SAVED_PLACE(저장 장소 사진, #292): 채팅 사진(MESSAGE)은 공개 주소가 없어 확인 응답의 url이 null이고,
+ * 용도(purpose) FEED · MESSAGE · SAVED_PLACE(저장 장소 사진, #292) · PROFILE_IMAGE(프로필 사진, 공개 저장소, #459): 채팅 사진(MESSAGE)은 공개 주소가 없어 확인 응답의 url이 null이고,
  * 대화방 사진 주소(/conversations/{id}/messages/{messageId}/image)가 참여자 확인 뒤 저장소로 302 보냅니다(백엔드는 서명된 주소).
  */
 
@@ -19,7 +19,7 @@ const MAX_SIZE_BYTES = 10 * 1024 * 1024;
 const STORAGE = "/api/v1/mock-storage";
 
 type MediaStatus = "PENDING" | "UPLOADED" | "FAILED";
-type MediaPurpose = "FEED" | "MESSAGE" | "GROUP_IMAGE" | "SAVED_PLACE";
+type MediaPurpose = "FEED" | "MESSAGE" | "GROUP_IMAGE" | "SAVED_PLACE" | "PROFILE_IMAGE";
 
 interface MockMedia {
   id: number;
@@ -38,6 +38,7 @@ const KEY_PREFIX: Record<MediaPurpose, string> = {
   MESSAGE: "messages",
   GROUP_IMAGE: "group-images",
   SAVED_PLACE: "saved-places",
+  PROFILE_IMAGE: "profiles",
 };
 
 const media = new Map<number, MockMedia>();
@@ -88,6 +89,19 @@ export function ensureSavedPlacePhoto(ownerId: string, id: number): string {
   return `${STORAGE}/${m.key}`;
 }
 
+/**
+ * 프로필에 붙일 사진 확인 (백엔드 ensureAttachableToProfileImage, #459): 위와 같은 순서 + 프로필 사진(PROFILE_IMAGE)만.
+ * 통과하면 공개 주소를 돌려줍니다.
+ */
+export function ensureProfilePhoto(ownerId: string, id: number): string {
+  const m = media.get(id);
+  if (!m || m.ownerId !== ownerId) throw new HttpError(404, "MEDIA_NOT_FOUND", "사진을 찾을 수 없어요.");
+  if (m.status === "FAILED") throw new HttpError(409, "MEDIA_UPLOAD_FAILED", "실패한 업로드예요. 사진을 새로 올려 주세요.");
+  if (m.status !== "UPLOADED") throw new HttpError(400, "MEDIA_NOT_UPLOADED", "사진 업로드가 끝나지 않았어요. 다시 올려 주세요.");
+  if (m.purpose !== "PROFILE_IMAGE") throw purposeMismatch();
+  return m.url as string;
+}
+
 /** 저장 장소 사진 기록과 저장소 파일 삭제 (백엔드 deleteSavedPlacePhoto). 연결은 부르는 쪽이 먼저 지웁니다 */
 export function deleteSavedPlaceMedia(id: number): void {
   const m = media.get(id);
@@ -109,7 +123,7 @@ export const mediaRoutes: Route[] = [
     handler: ({ body }) => {
       const contentType = String(body?.contentType ?? "").toLowerCase();
       const purposeRaw = body?.purpose == null || body.purpose === "" ? "FEED" : String(body.purpose).trim().toUpperCase();
-      if (purposeRaw !== "FEED" && purposeRaw !== "MESSAGE" && purposeRaw !== "GROUP_IMAGE" && purposeRaw !== "SAVED_PLACE") {
+      if (!(purposeRaw in KEY_PREFIX)) {
         throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
       }
       const purpose = purposeRaw as MediaPurpose;
@@ -165,8 +179,8 @@ export const mediaRoutes: Route[] = [
           throw new HttpError(400, "MEDIA_FILE_MISMATCH", "올린 파일이 요청한 형식이나 크기와 달라요. 다시 올려 주세요.");
         }
         m.status = "UPLOADED";
-        // 채팅 · 그룹 대표 사진은 공개 주소가 없음 (볼 때마다 대화방 사진 주소를 거침)
-        m.url = m.purpose === "FEED" ? `${STORAGE}/${m.key}` : null;
+        // 채팅 · 그룹 대표 사진은 공개 주소가 없음 (볼 때마다 대화방 사진 주소를 거침). 프로필 사진은 공개 저장소라 주소가 있음
+        m.url = m.purpose === "FEED" || m.purpose === "PROFILE_IMAGE" ? `${STORAGE}/${m.key}` : null;
       }
       return { mediaId: m.id, url: m.url, contentType: m.contentType, sizeBytes: m.sizeBytes };
     },

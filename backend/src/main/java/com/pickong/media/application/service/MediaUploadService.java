@@ -133,7 +133,7 @@ public class MediaUploadService implements MediaUploadUseCase {
     /**
      * 저장소에 올라온 파일이 발급한 사진과 맞는지 확인합니다. DB에는 아무것도 저장하지 않습니다
      * 1. HEAD로 물어봄 (없으면 400 MEDIA_NOT_UPLOADED) → 2. 종류나 크기가 다르면 MEDIA_FILE_MISMATCH
-     * → 3. 게시물 사진은 파일 앞뒤를 읽어 형식과 가로, 세로를 확인 (#182, inspectFeedImage)
+     * → 3. 게시물 · 프로필 사진은 파일 앞뒤를 읽어 형식과 가로, 세로를 확인 (#182 · #459, inspectFeedImage)
      * 채팅, 저장 장소 사진은 지금처럼 종류와 크기만 봄
      *
      * @return 실패로 처리할 이유. 통과하면 빈 값
@@ -144,7 +144,8 @@ public class MediaUploadService implements MediaUploadUseCase {
         if (!media.matches(stored.contentLength(), stored.contentType())) {
             return Optional.of(MediaErrorCode.MEDIA_FILE_MISMATCH);
         }
-        if (media.getPurpose() == MediaPurpose.FEED) {
+        // 프로필 사진(#459)도 공개 주소로 바로 열리므로 게시물 사진과 같이 파일 내용을 봄
+        if (media.getPurpose() == MediaPurpose.FEED || media.getPurpose() == MediaPurpose.PROFILE_IMAGE) {
             return inspectFeedImage(media, stored);
         }
         return Optional.empty();
