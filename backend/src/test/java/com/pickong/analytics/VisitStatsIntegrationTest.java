@@ -12,6 +12,9 @@ import com.pickong.TestcontainersConfiguration;
 import com.pickong.analytics.application.port.in.VisitUseCase;
 import com.pickong.common.security.AdminPrincipal;
 import com.pickong.common.security.LoginUser;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +38,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class VisitStatsIntegrationTest {
 
+    private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
+
     @Autowired
     MockMvc mvc;
 
@@ -43,6 +48,9 @@ class VisitStatsIntegrationTest {
 
     @Autowired
     VisitUseCase visits;
+
+    @Autowired
+    Clock clock;
 
     @Test
     @DisplayName("비로그인 방문은 하루에 한 번만 남고 처음 출처를 유지한다")
@@ -109,13 +117,15 @@ class VisitStatsIntegrationTest {
     void anonymizeKeepsOneVisitorPerDay() throws Exception {
         long me = user();
         UUID visitor = UUID.randomUUID();
+        LocalDate today = LocalDate.ofInstant(clock.instant(), KOREA);
+        LocalDate yesterday = today.minusDays(1);
         mvc.perform(visit(visitor, "app")).andExpect(status().isNoContent());
         mvc.perform(asUser(me, visit(visitor, "app"))).andExpect(status().isNoContent());
-        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id, user_id, source) VALUES (CURRENT_DATE - 1, ?, ?, 'app')",
-                visitor, me);
+        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id, user_id, source) VALUES (?, ?, ?, 'app')",
+                yesterday, visitor, me);
 
-        assertThat(distinctVisitors(visitor, "CURRENT_DATE")).isEqualTo(1);
-        assertThat(distinctVisitors(visitor, "CURRENT_DATE - 1")).isEqualTo(1);
+        assertThat(distinctVisitors(visitor, today)).isEqualTo(1);
+        assertThat(distinctVisitors(visitor, yesterday)).isEqualTo(1);
 
         visits.anonymize(me);
 
@@ -123,8 +133,8 @@ class VisitStatsIntegrationTest {
         assertThat(count("SELECT count(*) FROM daily_visits WHERE user_id IS NOT NULL")).isZero();
         assertThat(count("SELECT count(*) FROM daily_visits")).isEqualTo(2);
         assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits")).isEqualTo(1);
-        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = CURRENT_DATE")).isEqualTo(1);
-        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = CURRENT_DATE - 1")).isEqualTo(1);
+        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = ?", today)).isEqualTo(1);
+        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = ?", yesterday)).isEqualTo(1);
     }
 
     @Test
@@ -144,8 +154,9 @@ class VisitStatsIntegrationTest {
     @Test
     @DisplayName("보관 기간이 지난 기록만 지운다")
     void purges() {
-        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (CURRENT_DATE - 500, ?)", UUID.randomUUID());
-        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (CURRENT_DATE - 30, ?)", UUID.randomUUID());
+        LocalDate today = LocalDate.ofInstant(clock.instant(), KOREA);
+        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (?, ?)", today.minusDays(500), UUID.randomUUID());
+        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (?, ?)", today.minusDays(30), UUID.randomUUID());
 
         assertThat(visits.purgeExpired()).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM daily_visits")).isEqualTo(1);
@@ -187,14 +198,14 @@ class VisitStatsIntegrationTest {
         return jdbc.queryForList("SELECT source FROM daily_visits WHERE visitor_id = ?", String.class, visitor);
     }
 
-    private long distinctVisitors(UUID visitor, String daySql) {
+    private long distinctVisitors(UUID visitor, LocalDate date) {
         return jdbc.queryForObject(
-                "SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visitor_id = ? AND visit_date = " + daySql,
-                Long.class, visitor);
+                "SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visitor_id = ? AND visit_date = ?",
+                Long.class, visitor, date);
     }
 
-    private long count(String sql) {
-        return jdbc.queryForObject(sql, Long.class);
+    private long count(String sql, Object... parameters) {
+        return jdbc.queryForObject(sql, Long.class, parameters);
     }
 
     private long user() {
