@@ -83,6 +83,16 @@ curl -fsS http://127.0.0.1:3015/api/v1/actuator/health
 
 `compose.prod.yml`은 이것 하나만 씁니다. `compose.yml`과 합치거나 `-f` 없이 `docker compose`를 부르면 로컬 개발 구성(mock · bootRun)이 뜹니다.
 
+**장소 데이터 적재 (DB마다 처음 한 번):** 마이그레이션에는 장소가 없어서, 그대로 두면 장소 검색과 지도의 기본 장소(SYSTEM) 층이 비어 있습니다. 저장소 루트의 상가(상권)정보 CSV를 SYSTEM 장소로 넣습니다(#455, 약 5.6만 곳). 배포가 끝나 `place_external_refs` 마이그레이션이 적용된 뒤 실행합니다. 다시 실행해도 이미 넣은 상가는 건너뜁니다.
+
+```bash
+cd ~/app/pickong
+bash backend/scripts/store-places/load.sh             # 저장소 루트의 *.csv 전부 → pickong-db-1
+docker exec pickong-db-1 psql -U pickong -d pickong -c "select source_type, count(*) from places group by 1"
+```
+
+로컬 DB도 같은 명령입니다(백엔드를 한 번 띄워 마이그레이션을 적용한 뒤). 컨테이너 이름이 다르면 `DB_CONTAINER=...`로 넘깁니다. 규칙은 backend_blueprint의 place '상가 정보 적재'에 있습니다.
+
 **외부 콘솔에 운영 도메인 등록:** 카카오 · Google 로그인 Redirect URI(`https://pickong.newlecture.com/api/v1/auth/oauth2/callback/kakao`, `.../google`), 네이버 지도 Web 서비스 URL. 웹 푸시는 Firebase Cloud Messaging만 쓰고 Firebase 로그인은 쓰지 않아 승인 도메인 등록이 필요 없습니다.
 
 `FRONTEND_BASE_URL` · `COOKIE_SECURE` · DB · Redis 주소는 `compose.prod.yml`이 넣으므로 `backend/.env`의 값은 쓰이지 않습니다.
