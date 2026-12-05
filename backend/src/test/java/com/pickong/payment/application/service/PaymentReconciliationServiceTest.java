@@ -1,8 +1,10 @@
 package com.pickong.payment.application.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -18,6 +20,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,7 +43,7 @@ class PaymentReconciliationServiceTest {
 
     @BeforeEach
     void setUp() {
-        recovery = new PaymentReconciliationService(payments, gateway, steps,
+        recovery = new PaymentReconciliationService(payments, gateway, steps, new PaymentCompensationService(steps, gateway),
                 new PaymentRecoveryProperties(60_000, 60_000, 0, 20), JsonMapper.builder().build(),
                 Clock.fixed(Instant.parse("2026-12-04T03:00:00Z"), ZoneOffset.UTC));
     }
@@ -79,6 +82,22 @@ class PaymentReconciliationServiceTest {
         verify(steps, never()).noteUnresolved(any(), any());
     }
 
+    @Test
+    void stillProcessesTheNextOrderWhenRecoveryAndItsFailureRecordBothFail() {
+        String secondOrder = "order-2";
+        var second = Payment.ready(secondOrder, 2L, PaymentPurpose.COLLECTION, 10L, 500, AT).approving("pay-2", AT);
+        var secondInquiry = GatewayInquiry.found("DONE", "pay-2", secondOrder, 500, 500, AT, "카드");
+        given(payments.findApprovingOrderIds(any(), eq(20))).willReturn(List.of("order-1", secondOrder));
+        given(payments.findByOrderId("order-1")).willThrow(new IllegalStateException());
+        doThrow(new IllegalStateException()).when(steps).noteRecoveryFailure(eq("order-1"), eq("RECOVERY_FAILED"), any());
+        given(payments.findByOrderId(secondOrder)).willReturn(Optional.of(second));
+        given(gateway.inquireByPaymentKey("pay-2")).willReturn(secondInquiry);
+        given(steps.applyInquiry(secondOrder, secondInquiry)).willReturn(true);
+
+        assertThat(recovery.recoverApproving()).isEqualTo(1);
+
+        verify(steps).applyInquiry(secondOrder, secondInquiry);
+    }
     private static byte[] event(String orderId, String paymentKey) {
         return ("{\"eventType\":\"PAYMENT_STATUS_CHANGED\",\"data\":{\"orderId\":\"" + orderId
                 + "\",\"paymentKey\":\"" + paymentKey + "\",\"status\":\"DONE\",\"totalAmount\":1}}")

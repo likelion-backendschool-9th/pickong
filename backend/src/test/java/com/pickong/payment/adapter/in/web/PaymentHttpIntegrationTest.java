@@ -1,12 +1,17 @@
 package com.pickong.payment.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -20,12 +25,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.common.error.BusinessException;
 import com.pickong.common.security.LoginUser;
 import com.pickong.payment.application.port.in.PaymentRecoveryUseCase;
+import com.pickong.payment.application.port.in.PaymentUseCase;
 import com.pickong.payment.application.port.out.GatewayApproval;
 import com.pickong.payment.application.port.out.GatewayCancellation;
 import com.pickong.payment.application.port.out.GatewayInquiry;
 import com.pickong.payment.application.port.out.PaymentGatewayPort;
+import com.pickong.payment.application.port.out.PaymentPersistencePort;
+import com.pickong.payment.domain.PaymentErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -34,6 +43,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.List;
 import java.util.UUID;
 import javax.crypto.Mac;
@@ -54,8 +64,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-@SpringBootTest
+@SpringBootTest(properties = "pickong.payment.recovery.initial-delay-ms=3600000")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -68,6 +79,10 @@ class PaymentHttpIntegrationTest {
     JdbcTemplate jdbc;
     @Autowired
     PaymentRecoveryUseCase recovery;
+    @Autowired
+    PaymentUseCase payments;
+    @Autowired
+    PaymentPersistencePort paymentRows;
 
     @MockitoBean
     PaymentGatewayPort gateway;
@@ -318,6 +333,113 @@ class PaymentHttpIntegrationTest {
                 .isEqualTo("APPROVED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_purchases WHERE user_id = ?", Integer.class, buyer))
                 .isEqualTo(1);
+        verify(gateway, never()).cancel(anyString(), anyString(), anyInt(), anyString());
+    }
+
+    @Test
+    void recordsUncertainCompensationAfterRollbackAndRecoversTheNextOrder() throws Exception {
+        approveCreator(seller, true);
+        String collection = onSaleCollection(seller);
+        String first = startPending(collection, "pay-first");
+        String existing = approve(collection);
+        String second = startPending(onSaleCollection(seller), "pay-second");
+        inquiryDone(first, "pay-first");
+        inquiryDone(second, "pay-second");
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat(paymentRows.findByOrderId(first).orElseThrow().getStatus().name()).isEqualTo("APPROVING");
+            return GatewayCancellation.unknown("TIMEOUT");
+        }).when(gateway).cancel("pay-first", first, 500, "GRANT_FAILED");
+        OffsetDateTime cutoff = OffsetDateTime.now().minusMinutes(2);
+        agePayment(first, cutoff.minusMinutes(2));
+        agePayment(second, cutoff.minusMinutes(1));
+        assertThat(paymentRows.findApprovingOrderIds(cutoff, 1)).containsExactly(first);
+
+        assertThat(recovery.recoverApproving()).isEqualTo(1);
+
+        var unresolved = paymentRows.findByOrderId(first).orElseThrow();
+        assertThat(unresolved.getStatus().name()).isEqualTo("APPROVING");
+        assertThat(unresolved.getFailedCode()).isEqualTo("GRANT_FAILED");
+        assertThat(unresolved.getFailedMessage()).isNotBlank();
+        assertThat(unresolved.getUpdatedAt()).isAfter(cutoff);
+        assertThat(paymentRows.findApprovingOrderIds(cutoff, 1)).isEmpty();
+        assertThat(paymentRows.findByOrderId(second).orElseThrow().getStatus().name()).isEqualTo("APPROVED");
+        assertThat(purchaseCount(first)).isZero();
+        assertThat(purchaseCount(existing)).isEqualTo(1);
+        assertThat(purchaseCount(second)).isEqualTo(1);
+
+        recovery.recoverApproving();
+        verify(gateway, times(1)).cancel("pay-first", first, 500, "GRANT_FAILED");
+        verify(gateway, times(1)).inquireByPaymentKey("pay-second");
+        clearInvocations(gateway);
+
+        agePayment(first, cutoff.minusMinutes(2));
+        recovery.recoverApproving();
+        var retry = inOrder(gateway);
+        retry.verify(gateway).inquireByPaymentKey("pay-first");
+        retry.verify(gateway).cancel("pay-first", first, 500, "GRANT_FAILED");
+
+        doReturn(GatewayInquiry.found("CANCELED", "pay-first", first, 500, 0, null, null))
+                .when(gateway).inquireByPaymentKey("pay-first");
+        agePayment(first, cutoff.minusMinutes(2));
+        assertThat(recovery.recoverApproving()).isEqualTo(1);
+        assertThat(paymentRows.findByOrderId(first).orElseThrow().getStatus().name()).isEqualTo("FAILED");
+        assertThat(purchaseCount(existing)).isEqualTo(1);
+        verify(gateway, times(1)).cancel("pay-first", first, 500, "GRANT_FAILED");
+    }
+
+    @Test
+    void confirmAndWebhookCannotGrantWhileRecoveryHasClaimedCompensation() throws Exception {
+        approveCreator(seller, true);
+        String collection = onSaleCollection(seller);
+        String order = prepare(collection);
+        String key = "pay-race";
+        CountDownLatch confirming = new CountDownLatch(1);
+        CountDownLatch releaseApproval = new CountDownLatch(1);
+        CountDownLatch canceling = new CountDownLatch(1);
+        CountDownLatch releaseCancel = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            confirming.countDown();
+            assertThat(releaseApproval.await(15, TimeUnit.SECONDS)).isTrue();
+            return GatewayApproval.succeeded(key, order, 500, OffsetDateTime.now(), "CARD");
+        }).when(gateway).approve(order, key, 500);
+        inquiryDone(order, key);
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            canceling.countDown();
+            assertThat(releaseCancel.await(15, TimeUnit.SECONDS)).isTrue();
+            return GatewayCancellation.succeeded();
+        }).when(gateway).cancel(key, order, 500, "GRANT_FAILED");
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> confirmingOrder = pool.submit(() -> assertThatThrownBy(() -> payments.confirm(buyer, order, key, 500))
+                    .isInstanceOfSatisfying(BusinessException.class, exception ->
+                            assertThat(exception.getErrorCode()).isEqualTo(PaymentErrorCode.PAYMENT_IN_PROGRESS)));
+            assertThat(confirming.await(10, TimeUnit.SECONDS)).isTrue();
+            jdbc.update("UPDATE collections SET sale_enabled=false WHERE public_id=?::uuid", collection);
+            agePayment(order, OffsetDateTime.now().minusMinutes(5));
+            Future<Integer> recoveringOrder = pool.submit(recovery::recoverApproving);
+            assertThat(canceling.await(10, TimeUnit.SECONDS)).isTrue();
+
+            jdbc.update("UPDATE collections SET sale_enabled=true WHERE public_id=?::uuid", collection);
+            releaseApproval.countDown();
+            confirmingOrder.get(10, TimeUnit.SECONDS);
+            postWebhook(webhookEvent(order, key)).andExpect(status().isOk());
+            assertThat(purchaseCount(order)).isZero();
+            assertThat(paymentRows.findByOrderId(order).orElseThrow().getFailedCode()).isEqualTo("GRANT_FAILED");
+
+            releaseCancel.countDown();
+            recoveringOrder.get(10, TimeUnit.SECONDS);
+            assertThat(paymentRows.findByOrderId(order).orElseThrow().getStatus().name()).isEqualTo("FAILED");
+            verify(gateway, times(1)).cancel(key, order, 500, "GRANT_FAILED");
+        } finally {
+            releaseApproval.countDown();
+            releaseCancel.countDown();
+            pool.shutdownNow();
+            pool.awaitTermination(15, TimeUnit.SECONDS);
+        }
     }
 
     @Test
@@ -396,6 +518,38 @@ class PaymentHttpIntegrationTest {
                         .content("{\"purpose\":\"COLLECTION\",\"targetId\":\"" + collectionId + "\"}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return JsonPath.read(body, "$.orderId");
+    }
+
+    private String startPending(String collectionId, String key) throws Exception {
+        String order = prepare(collectionId);
+        doReturn(GatewayApproval.unknown()).when(gateway).approve(order, key, 500);
+        assertThatThrownBy(() -> payments.confirm(buyer, order, key, 500))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(PaymentErrorCode.PAYMENT_RESULT_UNKNOWN));
+        return order;
+    }
+
+    private void inquiryDone(String order, String key) {
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return GatewayInquiry.found("DONE", key, order, 500, 500, OffsetDateTime.now(), "CARD");
+        }).when(gateway).inquireByPaymentKey(key);
+    }
+
+    private void agePayment(String order, OffsetDateTime time) {
+        jdbc.update("UPDATE payments SET updated_at=? WHERE order_id=?", time, order);
+    }
+
+    private int purchaseCount(String order) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM collection_purchases cp JOIN payments p ON p.id=cp.payment_id
+                WHERE p.order_id=? AND cp.status='ACTIVE'
+                """, Integer.class, order);
+    }
+
+    private static byte[] webhookEvent(String order, String key) {
+        return ("{\"eventType\":\"PAYMENT_STATUS_CHANGED\",\"data\":{\"orderId\":\"" + order
+                + "\",\"paymentKey\":\"" + key + "\"}}").getBytes(StandardCharsets.UTF_8);
     }
 
     private void postWhenReleased(CountDownLatch start, byte[] body) {

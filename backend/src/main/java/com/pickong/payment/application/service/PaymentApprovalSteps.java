@@ -24,10 +24,12 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 결제 상태 전이를 트랜잭션으로 나눕니다. PG 호출은 이 클래스 밖에 둡니다. */
@@ -96,10 +98,12 @@ public class PaymentApprovalSteps {
         if (payment.getStatus() != PaymentStatus.APPROVING) {
             throw new BusinessException(PAYMENT_NOT_READY);
         }
+        if (payment.hasPendingCompensation()) {
+            throw new BusinessException(PAYMENT_IN_PROGRESS);
+        }
         if (approval.paymentKey() == null || approval.paymentKey().isBlank()
-                || approval.approvedAt() == null || approval.amount() == null
-                || !orderId.equals(approval.orderId()) || approval.amount() != payment.getAmount()
-                || payment.getPaymentKey() == null || !payment.getPaymentKey().equals(approval.paymentKey())) {
+                || approval.approvedAt() == null
+                || !payment.matchesGatewayPayment(approval.orderId(), approval.paymentKey(), approval.amount())) {
             throw new BusinessException(PAYMENT_AMOUNT_MISMATCH);
         }
         Payment approved = payments.update(payment.approved(approval.paymentKey(), approval.method(),
@@ -113,69 +117,65 @@ public class PaymentApprovalSteps {
      * 조회 결과로만 상태를 바꿉니다. 구매 생성은 {@link #complete}만 하고, 전액 취소가 확인된 뒤에만 환불합니다.
      */
     @Transactional
-    public void applyInquiry(String orderId, GatewayInquiry inquiry) {
+    public boolean applyInquiry(String orderId, GatewayInquiry inquiry) {
         if (inquiry == null || !inquiry.found() || inquiry.failureCode() != null) {
-            return;
+            return false;
         }
         Payment payment = locked(orderId);
         if (payment.getStatus() != PaymentStatus.APPROVING && payment.getStatus() != PaymentStatus.APPROVED) {
-            return;
+            return false;
         }
-        boolean identity = orderId.equals(inquiry.orderId())
-                && payment.getPaymentKey() != null
-                && payment.getPaymentKey().equals(inquiry.paymentKey())
-                && inquiry.amount() != null
-                && inquiry.amount() == payment.getAmount();
-        switch (inquiry.tossStatus() == null ? "" : inquiry.tossStatus()) {
+        boolean identity = payment.matchesGatewayPayment(inquiry.orderId(), inquiry.paymentKey(), inquiry.amount());
+        return switch (inquiry.tossStatus() == null ? "" : inquiry.tossStatus()) {
             case "DONE" -> applyDone(payment, inquiry, identity);
             case "ABORTED", "EXPIRED" -> applyFailed(payment, inquiry.tossStatus(), identity);
             case "CANCELED" -> applyCanceled(payment, inquiry, identity);
-            case "READY", "IN_PROGRESS" -> {
-                // 아직 승인 결과가 아닙니다.
-            }
-            default -> {
-                if (payment.getStatus() == PaymentStatus.APPROVING) {
-                    payments.update(payment.note("INQUIRY_UNRESOLVED", "조회 상태를 확정할 수 없습니다.", now()));
-                }
-            }
-        }
+            case "READY", "IN_PROGRESS" -> false;
+            default -> payment.getStatus() == PaymentStatus.APPROVING
+                    && note(payment, "INQUIRY_UNRESOLVED", "조회 상태를 확정할 수 없습니다.");
+        };
     }
 
-    private void applyDone(Payment payment, GatewayInquiry inquiry, boolean identity) {
+    private boolean applyDone(Payment payment, GatewayInquiry inquiry, boolean identity) {
         if (!identity || inquiry.approvedAt() == null) {
-            payments.update(payment.note("INQUIRY_MISMATCH", "조회 결과의 주문번호, 결제 키, 금액이 결제와 다릅니다.", now()));
-            return;
+            return note(payment, "INQUIRY_MISMATCH", "조회 결과의 주문번호, 결제 키, 금액이 결제와 다릅니다.");
         }
-        if (payment.getStatus() != PaymentStatus.APPROVING) {
-            return;
+        if (payment.getStatus() != PaymentStatus.APPROVING || payment.hasPendingCompensation()) {
+            return false;
         }
         complete(payment.getOrderId(), GatewayApproval.succeeded(inquiry.paymentKey(), inquiry.orderId(), inquiry.amount(),
                 inquiry.approvedAt(), inquiry.method()));
+        return true;
     }
 
-    private void applyFailed(Payment payment, String tossStatus, boolean identity) {
+    private boolean applyFailed(Payment payment, String tossStatus, boolean identity) {
         if (payment.getStatus() != PaymentStatus.APPROVING) {
-            return;
+            return false;
         }
         if (!identity) {
-            payments.update(payment.note("INQUIRY_MISMATCH", "실패한 조회의 식별 정보가 결제와 다릅니다.", now()));
-            return;
+            return note(payment, "INQUIRY_MISMATCH", "실패한 조회의 식별 정보가 결제와 다릅니다.");
         }
-        markFailed(payment.getOrderId(), tossStatus, "PG 조회에서 결제 실패가 확인됐습니다.");
+        if (payment.hasPendingCompensation()) {
+            return note(payment, "INQUIRY_UNRESOLVED", "PG 전액 취소가 아직 확인되지 않았습니다.");
+        }
+        payments.update(payment.failed(tossStatus, "PG 조회에서 결제 실패가 확인됐습니다.", now()));
+        return true;
     }
 
-    private void applyCanceled(Payment payment, GatewayInquiry inquiry, boolean identity) {
+    private boolean applyCanceled(Payment payment, GatewayInquiry inquiry, boolean identity) {
         if (!identity || inquiry.balanceAmount() == null || inquiry.balanceAmount() != 0) {
-            payments.update(payment.note("CANCEL_NOT_FULL", "전액 취소가 확인되지 않아 구매 권한을 유지합니다.", now()));
-            return;
+            return note(payment, "CANCEL_NOT_FULL", "전액 취소가 확인되지 않아 구매 권한을 유지합니다.");
         }
         PaymentPurposeHandler handler = handler(payment.getPurpose());
         if (handler.grantedReferenceId(payment.getId()) != null) {
             handler.onRefunded(payment.getId());
         }
         if (payment.getStatus() == PaymentStatus.APPROVING) {
-            markFailed(payment.getOrderId(), "CANCELED", "PG 조회에서 전액 취소가 확인됐습니다.");
+            String code = payment.hasPendingCompensation() ? payment.getFailedCode() : "CANCELED";
+            payments.update(payment.failed(code, "PG 조회에서 전액 취소가 확인됐습니다.", now()));
+            return true;
         }
+        return false;
     }
 
     @Transactional
@@ -184,16 +184,66 @@ public class PaymentApprovalSteps {
         if (payment.getStatus() != PaymentStatus.APPROVING && payment.getStatus() != PaymentStatus.APPROVED) {
             return;
         }
-        payments.update(payment.note(limit(code), "웹훅과 조회 결과가 다릅니다.", now()));
+        note(payment, code, "웹훅과 조회 결과가 다릅니다.");
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void noteRecoveryFailure(String orderId, String code, String message) {
+        Payment payment = locked(orderId);
+        if (payment.getStatus() == PaymentStatus.APPROVING) {
+            note(payment, code, message);
+        }
+    }
+
+    /** 승인 완료와 같은 행 잠금을 사용하고, PG 호출 전에 보상 사유를 커밋합니다. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean claimCompensation(Payment observed, String reason, OffsetDateTime retryBefore) {
+        Payment payment = locked(observed.getOrderId());
+        if (payment.getStatus() != PaymentStatus.APPROVING
+                || !payment.matchesGatewayPayment(observed.getOrderId(), observed.getPaymentKey(), observed.getAmount())) {
+            return false;
+        }
+        if (retryBefore == null ? payment.hasPendingCompensation()
+                : !payment.hasPendingCompensation() || !reason.equals(payment.getFailedCode())
+                        || !payment.getUpdatedAt().isEqual(observed.getUpdatedAt())
+                        || payment.getUpdatedAt().isAfter(retryBefore)) {
+            return false;
+        }
+        if (handler(payment.getPurpose()).grantedReferenceId(payment.getId()) != null) {
+            return false;
+        }
+        note(payment, reason, "PG 전액 취소를 확인 중입니다.");
+        return true;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean finishCompensation(String orderId) {
+        Payment payment = locked(orderId);
+        if (!payment.hasPendingCompensation()) {
+            return false;
+        }
+        payments.update(payment.failed(payment.getFailedCode(), "PG 승인을 취소했습니다.", now()));
+        return true;
     }
 
     @Transactional
     public void markFailed(String orderId, String code, String message) {
         Payment payment = locked(orderId);
-        if (payment.getStatus() == PaymentStatus.APPROVED || payment.getStatus() == PaymentStatus.FAILED) {
+        if (payment.getStatus() == PaymentStatus.APPROVED || payment.getStatus() == PaymentStatus.FAILED
+                || payment.hasPendingCompensation()) {
             return;
         }
         payments.update(payment.failed(limit(code), limit(message), now()));
+    }
+
+    private boolean note(Payment payment, String code, String message) {
+        String savedCode = payment.hasPendingCompensation() ? payment.getFailedCode() : limit(code);
+        OffsetDateTime timestamp = now();
+        if (!timestamp.isAfter(payment.getUpdatedAt())) {
+            timestamp = payment.getUpdatedAt().plusNanos(1_000);
+        }
+        payments.update(payment.note(savedCode, message, timestamp));
+        return !Objects.equals(savedCode, payment.getFailedCode());
     }
 
     private Payment locked(String orderId) {

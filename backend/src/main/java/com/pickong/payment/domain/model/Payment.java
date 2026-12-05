@@ -16,6 +16,9 @@ import lombok.Getter;
 @Builder
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class Payment {
+    public static final String GRANT_FAILED = "GRANT_FAILED";
+    public static final String PG_RESPONSE_MISMATCH = "PG_RESPONSE_MISMATCH";
+
     private Long id;
     private String orderId;
     private Long userId;
@@ -66,6 +69,16 @@ public class Payment {
             throw new IllegalStateException("APPROVING 결제만 승인 완료할 수 있습니다.");
         }
         return copy(PaymentStatus.APPROVED, key, approvedMethod, approvedAt, null, null, now);
+    }
+
+    public boolean matchesGatewayPayment(String gatewayOrderId, String gatewayKey, Integer gatewayAmount) {
+        return orderId.equals(gatewayOrderId) && paymentKey != null && paymentKey.equals(gatewayKey)
+                && gatewayAmount != null && amount == gatewayAmount;
+    }
+
+    public boolean hasPendingCompensation() {
+        return status == PaymentStatus.APPROVING
+                && (GRANT_FAILED.equals(failedCode) || PG_RESPONSE_MISMATCH.equals(failedCode));
     }
 
     /** 상태는 유지하고 조회 불일치를 남깁니다. 구매 권한은 바꾸지 않습니다. */
