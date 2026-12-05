@@ -37,6 +37,8 @@ env:
 jobs:
   backend:
     name: 백엔드 테스트 · 이미지
+    # 수동 실행(workflow_dispatch)을 다른 브랜치에서 해도 :main 태그를 덮어쓰지 않게 main에서만 돕니다.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -79,6 +81,7 @@ jobs:
 
   frontend:
     name: 프론트 이미지
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # 빌드 값(vars)을 읽기 위해 Environment를 씁니다.
