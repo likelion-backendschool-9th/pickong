@@ -115,6 +115,8 @@ const BACKEND_PATHS = [
   // 저장 장소 자격 조회와 회원 접수 · 관리자 심사는 같은 백엔드를 사용합니다.
   "/api/v1/place-submissions",
   "/api/v1/admin/place-submissions/:path*",
+  // 매출 (#442): 백엔드를 연결한 실행에서 mock의 예시 금액이 보이지 않게 함. API가 없으면 오류로 표시
+  "/api/v1/admin/sales/:path*",
 ];
 
 const nextConfig: NextConfig = {

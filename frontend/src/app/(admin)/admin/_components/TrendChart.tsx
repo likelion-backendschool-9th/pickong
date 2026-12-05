@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 const H = 260;
-const PAD = { top: 12, right: 8, bottom: 24, left: 36 };
+const BASE_PAD = { top: 12, right: 8, bottom: 24 };
 
 /** 눈금이 깔끔한 숫자가 되도록 최댓값을 올림 */
 function niceMax(value: number) {
@@ -23,6 +23,8 @@ export function TrendChart({ days, label, unit }: { days: { date: string; count:
   if (days.length === 0) return <p className="flex h-[260px] items-center justify-center text-[13px] text-ink-faint">기록이 없어요</p>;
 
   const max = niceMax(Math.max(...days.map((d) => d.count)));
+  // 큰 금액의 눈금이 잘리지 않게 왼쪽 여백을 글자 수에 맞춤
+  const PAD = { ...BASE_PAD, left: Math.max(36, max.toLocaleString().length * 7 + 12) };
   const step = (W - PAD.left - PAD.right) / Math.max(1, days.length - 1);
   const x = (i: number) => PAD.left + i * step;
   const y = (v: number) => PAD.top + (H - PAD.top - PAD.bottom) * (1 - v / max);
