@@ -5,7 +5,9 @@ import { ToastProvider } from "@/shared/ui/Toast";
 import { ApiError } from "@/shared/api/errors";
 import type { AdminContent, AdminUser } from "../_lib/models";
 import { AdminUsersScreen } from "../users/AdminUsersScreen";
+import { actionLabel, targetLabel } from "../audit-logs/AuditLogScreen";
 import { ContentsScreen } from "../contents/ContentsScreen";
+import { daysLeft, SuspendedUsersScreen } from "../users/suspended/SuspendedUsersScreen";
 
 const state = vi.hoisted(() => ({
   search: "", users: [] as AdminUser[], contents: [] as AdminContent[], pending: false, error: null as unknown,
@@ -26,7 +28,7 @@ function user(patch: Partial<AdminUser> = {}): AdminUser {
   return { id: "1", username: "member", nickname: "회원", profileImageUrl: null, isCreator: null,
     status: "ACTIVE", reportCount: 7, postCount: 9, sanction: null, sanctions: [], ...patch };
 }
-function render(component: typeof AdminUsersScreen | typeof ContentsScreen) {
+function render(component: typeof AdminUsersScreen | typeof ContentsScreen | typeof SuspendedUsersScreen) {
   return renderToStaticMarkup(createElement(ToastProvider, null, createElement(component)));
 }
 beforeEach(() => { state.search = ""; state.users = []; state.contents = []; state.pending = false; state.error = null; });
@@ -38,7 +40,8 @@ describe("실제 응답을 표시하는 관리자 화면", () => {
     expect(html).toContain("탈퇴 진행 중");
     expect(html).toContain("탈퇴 완료");
     expect(html).toContain("크리에이터 여부 확인 불가");
-    expect(html).toContain("게시물 9 · 신고 7");
+    expect(html).toContain(">9</td>");
+    expect(html).toContain(">7</td>");
     expect(html.match(/disabled=""/g)).toHaveLength(2);
   });
 
@@ -51,6 +54,29 @@ describe("실제 응답을 표시하는 관리자 화면", () => {
     expect(html).toContain("정지 사유");
     expect(html).toContain('aria-label="회원 경고 해제"');
     expect(html).toContain('aria-label="회원 영구 정지 해제"');
+  });
+
+  it("정지 회원 화면은 이용이 막힌 회원만 보여 주고 경고만 받은 회원은 뺀다", () => {
+    const warning = { id: "3", type: "WARNING" as const, reason: "경고 사유", startedAt: "2026-11-25T00:00:00Z", until: null };
+    const ban = { ...warning, id: "4", type: "BAN" as const, reason: "정지 사유" };
+    state.users = [
+      user({ nickname: "경고회원", sanction: warning, sanctions: [warning] }),
+      user({ id: "2", nickname: "정지회원", status: "BANNED", sanction: ban, sanctions: [ban, warning] }),
+    ];
+    const html = render(SuspendedUsersScreen);
+    expect(html).toContain("정지회원");
+    expect(html).toContain("정지 사유");
+    expect(html).not.toContain("경고회원");
+    expect(html).not.toContain("경고 사유");
+    expect(daysLeft("2026-12-06T00:00:00Z", Date.parse("2026-12-04T12:00:00Z"))).toBe(2);
+  });
+
+  it("감사 기록은 작업과 대상을 읽기 쉬운 말로 바꾸고, 모르는 값은 그대로 둔다", () => {
+    expect(actionLabel("SANCTION_USER")).toBe("회원 제재");
+    expect(actionLabel("NEW_ACTION")).toBe("NEW_ACTION");
+    expect(targetLabel({ targetType: "USER", targetId: 2, targetName: "@kim" })).toBe("회원 @kim");
+    expect(targetLabel({ targetType: "FEED", targetId: 11, targetName: null })).toBe("게시물 #11");
+    expect(targetLabel({ targetType: null, targetId: null, targetName: null })).toBe("-");
   });
 
   it("nullable 콘텐츠 링크를 강제로 생성하지 않는다", () => {

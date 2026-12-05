@@ -1,0 +1,118 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { http } from "@/shared/api/http";
+
+/** 운영 상태, 감사 기록, 댓글, 탈퇴 분석, 콘텐츠 성과의 응답 타입과 조회 */
+export interface SystemStatus {
+  checkedAt: string;
+  components: { name: string; state: "UP" | "DOWN" | "NOT_CONFIGURED"; latencyMs: number | null }[];
+  uptimeSeconds: number;
+  memoryUsedMb: number;
+  memoryMaxMb: number;
+  diskFreeGb: number;
+  diskTotalGb: number;
+  importRuns24h: number;
+  importFailures24h: number;
+  alertConfigured: boolean;
+}
+
+export interface AuditLog {
+  id: number;
+  createdAt: string;
+  adminUsername: string;
+  adminRole: "SUPER_ADMIN" | "OPERATOR" | "CS";
+  actionType: string;
+  targetType: string | null;
+  targetId: number | null;
+  targetName: string | null;
+  reason: string | null;
+  detail: string | null;
+  sourceReportId: number | null;
+}
+
+export interface AuditLogFilter {
+  action: string;
+  adminUsername: string;
+  from: string;
+  to: string;
+}
+
+export interface AdminComment {
+  id: number;
+  feedId: string;
+  content: string;
+  authorUsername: string;
+  authorName: string;
+  reply: boolean;
+  hidden: boolean;
+  reportCount: number;
+  createdAt: string;
+}
+
+export interface WithdrawalStats {
+  totalUsers: number;
+  withdrawnUsers: number;
+  reasons: { reason: string; count: number }[];
+  months: { month: string; count: number }[];
+  recentDetails: { requestedOn: string; reason: string; detail: string }[];
+}
+
+export interface ContentPerformance {
+  feeds: { id: string; title: string; authorUsername: string; likes: number; bookmarks: number; comments: number }[];
+  places: { name: string; region: string | null; saves: number }[];
+  regions: { name: string; count: number }[];
+  authors: { name: string; count: number }[];
+}
+
+export const useSystemStatus = () =>
+  useQuery({
+    queryKey: ["admin", "system-status"],
+    queryFn: () => http.get<SystemStatus>("/admin/system-status"),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+
+export const useAuditLogs = (filter: AuditLogFilter, page: number) =>
+  useQuery({
+    queryKey: ["admin", "audit-logs", filter, page],
+    queryFn: () => {
+      const params = new URLSearchParams({ page: String(page) });
+      for (const [key, value] of Object.entries(filter)) if (value.trim()) params.set(key, value.trim());
+      return http.get<{ items: AuditLog[]; hasNext: boolean }>(`/admin/audit-logs?${params}`);
+    },
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+export const useAdminComments = (query: string, filter: string, page: number) =>
+  useQuery({
+    queryKey: ["admin", "comments", query, filter, page],
+    queryFn: () => {
+      const params = new URLSearchParams({ q: query, filter, page: String(page) });
+      return http.get<{ items: AdminComment[]; hasNext: boolean }>(`/admin/comments?${params}`);
+    },
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+export function useSetCommentHidden() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, hidden, reason }: { id: number; hidden: boolean; reason: string }) =>
+      http.patch<void>(`/admin/comments/${id}`, { hidden, reason: reason || null }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["admin", "comments"] }),
+  });
+}
+
+export const useWithdrawalStats = () =>
+  useQuery({
+    queryKey: ["admin", "stats", "withdrawals"],
+    queryFn: () => http.get<WithdrawalStats>("/admin/stats/withdrawals"),
+    retry: false,
+  });
+
+export const useContentPerformance = () =>
+  useQuery({
+    queryKey: ["admin", "stats", "contents"],
+    queryFn: () => http.get<ContentPerformance>("/admin/stats/contents"),
+    retry: false,
+  });

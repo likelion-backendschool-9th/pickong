@@ -61,7 +61,8 @@ docker compose down
 
 `compose.yml`은 프론트엔드 빌드 설정과 내부 포트만 정의하는 베이스입니다.
 로컬 포트 공개, 소스 마운트, 개발 서버 명령, mock 서비스는 `compose.override.yml`에 있습니다.
-`compose.prod.yml`은 운영 프론트 빌드에 필요한 저장소 S3 API 주소(관리자 사진 PUT)를 전달합니다. 운영용 구성 확인과 빌드에서는 두 파일을 명시해 로컬 override를 제외합니다.
+`compose.prod.yml`은 운영 서버 실행 구성입니다(proxy · frontend · backend · db · redis, [README](../README.md#운영-배포)). 운영 이미지는 GitHub Actions(`.github/workflows/deploy.yml`)가 만들고, 빌드 시 고정되는 값(관리자 사진 PUT 주소, `MEDIA_PUBLIC_HOST`, 네이버 지도, Firebase)은 GitHub `production` Environment 변수에서 빌드 인자로 전달합니다.
+`runner`는 실행 중에도 `API_BASE_URL`(기본 `http://backend:8080`)을 갖고 있어 `mockOnlyApi()`가 Mock 전용 기능(크리에이터 계좌 · 수익 등)을 막습니다.
 
 배포용 `runner`의 `API_BASE_URL`은 rewrites에 사용되어 **빌드 시 고정**됩니다 (기본 `http://backend:8080`).
 운영 설정 시 `build.args.API_BASE_URL`에 백엔드 서비스 주소를 지정하고 주소가 바뀌면 다시 빌드해야 합니다.
@@ -83,12 +84,7 @@ HTTPS 주소만 설정하며 끝 슬래시, 포트, 쿼리, fragment, 사용자 
 
 유효한 형태의 S3 PUT 주소를 받아도 설정이 누락되거나 형식이 틀리면 프론트의 `MEDIA_UPLOAD_ORIGIN_UNCONFIGURED` 오류를 표시합니다. 설정된 주소와 발급 주소가 다르면 `MEDIA_INVALID_RESPONSE`로 거부합니다. 두 경우 모두 외부 PUT을 보내기 전에 중단합니다.
 
-운영 설정 → `compose.prod.yml`의 `frontend.build.args.NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT` → `frontend/Dockerfile`의 `builder` 단계 `ARG`·`ENV` → `next build` → 브라우저 번들 순서로 전달합니다. 설정값이 없거나 비어 있으면 운영 Compose 구성 단계에서 오류를 반환합니다. 저장소 루트에서 환경값을 공급한 뒤 구성과 이미지 빌드를 확인합니다.
-
-```bash
-docker compose -f compose.yml -f compose.prod.yml config --quiet
-docker compose -f compose.yml -f compose.prod.yml build frontend
-```
+운영 값 → GitHub `production` Environment 변수 `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT` → `deploy.yml`의 `build-args` → `frontend/Dockerfile`의 `builder` 단계 `ARG`·`ENV` → `next build` → 브라우저 번들 순서로 전달합니다. 값이 비어 있으면 배포 워크플로가 이미지를 만들기 전에 실패합니다.
 
 직접 Docker 이미지로 실제 저장소에 연동할 때는 `--build-arg NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT`에도 같은 값을 전달합니다. 이미 빌드된 이미지의 runner에 런타임 환경변수를 추가해도 브라우저 번들은 바뀌지 않습니다. 저장소(Supabase 프로젝트 또는 AWS S3)가 바뀌면 프론트 이미지를 다시 빌드합니다.
 

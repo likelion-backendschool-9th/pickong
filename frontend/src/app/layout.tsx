@@ -46,8 +46,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="ko" className={`${noto.variable} ${plex.variable} ${inter.variable} antialiased`}>
       <body className="bg-fill">
         <Providers>
-          {/* 모바일 콘텐츠 열: 360~480px은 가로폭에 맞추고, 데스크톱에서는 가운데 배치 */}
-          <div className="relative mx-auto min-h-dvh w-full max-w-[480px] bg-bg min-[481px]:shadow-[0_0_0_1px_var(--color-line)]">
+          {/* 모바일 콘텐츠 열: 360~480px은 가로폭에 맞추고, 데스크톱에서는 가운데 배치. 관리자 화면(data-admin)은 전체 폭 */}
+          <div className="relative mx-auto min-h-dvh w-full max-w-[480px] bg-bg min-[481px]:shadow-[0_0_0_1px_var(--color-line)] has-[[data-admin]]:max-w-none has-[[data-admin]]:shadow-none!">
             {children}
           </div>
         </Providers>

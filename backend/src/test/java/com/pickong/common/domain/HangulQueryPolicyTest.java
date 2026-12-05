@@ -1,4 +1,4 @@
-package com.pickong.place.domain.policy;
+package com.pickong.common.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

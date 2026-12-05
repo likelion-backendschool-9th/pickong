@@ -131,6 +131,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `creator` | 신청·심사·자격과 관리자 등급·수수료 운영 구현. 자격 박탈 API·정산 계좌는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
 | `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
+| `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
+| `monitoring` | 서버 상태 확인, 장애 알림 | 없음 | 서버가 멈춘 것의 감지 (외부 감시) |
 | `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
@@ -452,13 +454,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
-| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 유스케이스까지 구현(#366). HTTP 연결은 #262. 지도 장소 검색(common 5.20). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
+| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 구현됨(유스케이스 #366, HTTP #430, `MapPlaceSearchController`). 지도 장소 검색(common 5.20). 로그인 필수, `q` · 선택 `lat` · `lng`(둘 다 있을 때만 거리 정렬, 틀리면 400 `INVALID_INPUT`), 응답은 프론트 `PlaceDto` 배열(`isCustom` = 출처 `CUSTOM`, `businessHours` null). 고정 경로라 savedplace의 `GET /places/{placeId}`보다 먼저 선택됨 (`MapPlaceSearchControllerIntegrationTest`). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
 
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 단, `system=true`(SYSTEM 장소)는 개수와 관계없이 **항상 격자로** 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고, 한 칸에 한 곳뿐이면 장소로 돌려줍니다(#255). 내 지도는 이 묶음을 GL 줌 12~16에서 쓰고, 17 이상에서는 묶지 않은 목록(`cluster=false`)을 씁니다. 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 지도 표시 범위가 `ALL`일 때만 `system=true`로 SYSTEM 장소를 조회하고, `SYSTEM`이 아닌 장소는 이 API로 그리지 않습니다. 게시물 장소는 `GET /feeds/places/in-bounds`, #300). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy` → common `BoundingBox`, `/feeds/places/in-bounds`와 같은 규칙. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
 **이름으로 장소 찾기 (#333):** `PlaceSearchUseCase.searchByName(name, limit)`은 공백을 빼고 소문자로 바꾼 이름이 서로 포함되는 공개 · 삭제되지 않은 장소를 돌려줍니다(이름이 같은 곳 먼저, 그다음 이름 길이가 가까운 순, 2자 미만이면 빈 목록). 링크 가져오기의 매칭(5.3.4) 전용입니다. 지도 장소 검색(`/places/search`)은 규칙(개수 · 오타 · 초성 · 거리)이 달라 `MapPlaceSearchUseCase`로 따로 둡니다(#365). SQL은 `PlaceSearchQueryAdapter`이고 인덱스 없이 훑습니다.
 
-**지도 장소 검색 (#366):** `MapPlaceSearchUseCase.search(viewerId, query, center)`는 장소 이름으로 최대 20곳을 찾습니다. HTTP와 복합건물 범위는 #262입니다. 검색어의 앞뒤 공백을 빼고, 비어 있으면 빈 목록입니다. 삭제되지 않은 공개 장소와 보는 회원이 만든 비공개 장소만 나옵니다(`viewerId`가 없으면 공개만). 역(`STATION`)은 검색어에 "역"이 있을 때만 넣습니다. 정렬은 완전 일치 > 앞부분 일치 > 포함 > 유사도이고, `center`가 있으면 같은 단계 안에서 가까운 순입니다. 오타는 `word_similarity`(검색어와 이름 안에서 가장 비슷한 부분의 유사도)로 보고 기준값은 `pg_trgm` 기본값 0.6입니다. 장소 이름에는 지점명이 붙어(`스타벅스강남R`) 이름 전체를 비교하는 `similarity`로는 오타가 거의 걸리지 않기 때문입니다. `V202612040923__add_place_name_search.sql`이 `pg_trgm`과 `name_jamo`(`place_name_jamo` = `normalize(lower(name), NFKD)`에서 공백을 지운 값. 이름은 대부분 붙여 쓰고 검색어는 띄어 쓰므로) · `name_choseong`(그 값에서 중성 · 종성을 지움) 생성 컬럼을 만듭니다. 함수 안에서 다른 함수는 `public.`을 붙여 부릅니다(`search_path`가 빈 `pg_restore` 세션에서도 계산되도록). `lower()`는 STABLE이라 생성 컬럼에 바로 쓰지 못하고, 같은 식을 IMMUTABLE 함수로 감쌌습니다. 검색어도 그 함수로 정규화합니다. 초성만 있는 검색어(`ㅅㅌㅂㅅ`)는 `name_choseong`과 비교하고, 겹자음 한 글자(`ㅄ`)는 자음 두 개로 풀어 비교합니다. 입력 도중 다음 글자의 첫 자음이 받침으로 붙은 검색어(`블룹`)는 그 받침을 옮긴 값(`블루ㅂ`)으로도 앞부분 · 포함 일치를 봅니다(겹받침은 뒤 자음만). 같은 단계 안에서는 원래 검색어로 일치한 곳이 먼저입니다(`수선` → `보리수선릉점`이 `수서난원`보다 먼저). 이 두 가지는 `HangulQueryPolicy`(순수 함수)입니다. SQL은 `MapPlaceSearchQueryAdapter`이고, 찾는 조건은 인덱스를 쓰는 연산자(`LIKE` · `<%`)로만 씁니다(아래 "검색 인덱스 (#370)"). 자모 3자 미만 검색어는 오타 조건을 보지 않습니다(인덱스를 못 쓰고, 0.6을 넘는 이름은 어차피 포함 일치로 걸림). 거리 정렬은 구면 거리(`ST_Distance(…, false)`)입니다. 회전타원체 계산은 프로세스마다 처음 한 번 준비에 약 100ms가 들고 병렬 작업자는 매번 새 프로세스라, 검색마다 그 비용을 냈습니다(#370). 검색엔진으로 바꿀 때는 `MapPlaceSearchPort` 어댑터만 바꿉니다.
+**지도 장소 검색 (#366):** `MapPlaceSearchUseCase.search(viewerId, query, center)`는 장소 이름으로 최대 20곳을 찾습니다. HTTP는 `GET /places/search`(#430), 복합건물 범위는 #262입니다. 검색어의 앞뒤 공백을 빼고, 비어 있으면 빈 목록입니다. 삭제되지 않은 공개 장소와 보는 회원이 만든 비공개 장소만 나옵니다(`viewerId`가 없으면 공개만). 역(`STATION`)은 검색어에 "역"이 있을 때만 넣습니다. 정렬은 완전 일치 > 앞부분 일치 > 포함 > 유사도이고, `center`가 있으면 같은 단계 안에서 가까운 순입니다. 오타는 `word_similarity`(검색어와 이름 안에서 가장 비슷한 부분의 유사도)로 보고 기준값은 `pg_trgm` 기본값 0.6입니다. 장소 이름에는 지점명이 붙어(`스타벅스강남R`) 이름 전체를 비교하는 `similarity`로는 오타가 거의 걸리지 않기 때문입니다. `V202612040923__add_place_name_search.sql`이 `pg_trgm`과 `name_jamo`(`place_name_jamo` = `normalize(lower(name), NFKD)`에서 공백을 지운 값. 이름은 대부분 붙여 쓰고 검색어는 띄어 쓰므로) · `name_choseong`(그 값에서 중성 · 종성을 지움) 생성 컬럼을 만듭니다. 함수 안에서 다른 함수는 `public.`을 붙여 부릅니다(`search_path`가 빈 `pg_restore` 세션에서도 계산되도록). `lower()`는 STABLE이라 생성 컬럼에 바로 쓰지 못하고, 같은 식을 IMMUTABLE 함수로 감쌌습니다. 검색어도 그 함수로 정규화합니다. 초성만 있는 검색어(`ㅅㅌㅂㅅ`)는 `name_choseong`과 비교하고(검색어에 한글 초성이 하나 이상 있을 때만. 초성 함수는 한글 밖의 글자를 그대로 두므로, 이 확인이 없으면 영문 · 숫자만 친 검색어도 초성 검색이 됨, #429), 겹자음 한 글자(`ㅄ`)는 자음 두 개로 풀어 비교합니다. 입력 도중 다음 글자의 첫 자음이 받침으로 붙은 검색어(`블룹`)는 그 받침을 옮긴 값(`블루ㅂ`)으로도 앞부분 · 포함 일치를 봅니다(겹받침은 뒤 자음만). 초성 · 받침을 옮긴 값으로 이름 전체가 같으면 완전 일치(0단계)입니다(`ㅅㅌㅂㅅ` → `스타벅스`가 `스타벅스강남R`보다 먼저, #429). 같은 단계 안에서는 원래 검색어로 일치한 곳이 먼저입니다(`수선` → `보리수선릉점`이 `수서난원`보다 먼저). 이 두 가지는 공유 커널의 `HangulQueryPolicy`(순수 함수, 4.5)이고, 컬렉션 검색도 같은 정책을 씁니다(#410). SQL은 `MapPlaceSearchQueryAdapter`이고, 찾는 조건은 인덱스를 쓰는 연산자(`LIKE` · `<%`)로만 씁니다(아래 "검색 인덱스 (#370)"). 자모 3자 미만 검색어는 오타 조건을 보지 않습니다(인덱스를 못 쓰고, 0.6을 넘는 이름은 어차피 포함 일치로 걸림). 거리 정렬은 구면 거리(`ST_Distance(…, false)`)입니다. 회전타원체 계산은 프로세스마다 처음 한 번 준비에 약 100ms가 들고 병렬 작업자는 매번 새 프로세스라, 검색마다 그 비용을 냈습니다(#370). 검색엔진으로 바꿀 때는 `MapPlaceSearchPort` 어댑터만 바꿉니다.
 
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
@@ -699,7 +701,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PUT | `/collections/{collectionId}/items/reorder` | `CollectionCommandUseCase.reorderPlaces` | 구현됨(#289). 컬렉션 상세에서 소유자가 끌어서 순서를 바꾼 뒤 "위치 변경 완료"로 저장(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(표지는 순서상 첫 사진이라 바뀔 수 있음). 순서 계산은 `CollectionPlaceOrder`(순수 함수): 보낸 장소를 보낸 순서대로 앞에, **보내지 않은 장소는 기존 순서대로 뒤에** 붙임(상세에 안 보이는 삭제된 장소 · 남의 비공개 장소는 요청에 들어올 수 없어서). 컬렉션에 없는 장소 · 형식이 틀린 id · 중복은 건너뜀. `sort_order`를 0부터 다시 매기고 순서가 그대로면 저장하지 않음, `place_count`는 그대로. 빈 목록 400 `NO_PLACE_SELECTED`. 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 유료 컬렉션은 앞쪽 공개 적격 장소가 미리보기라 미리보기 장소도 바뀜. 이 HTTP 경로는 버전 스냅샷을 만들지 않음(#290·#291은 미구현. 스냅샷 저장은 아래 `CollectionVersionService`) |
 | GET | `/collections/{collectionId}/versions`, `/{versionNo}` | `CollectionQueryUseCase.versions / version` | 소유자 전용(제안) |
 | GET | `/users/{username}/collections` | `CollectionQueryUseCase.collectionsOf` | 구현됨. 프론트 `CollectionDto` 배열, 최신순. 본인은 모든 공개 범위, 다른 회원은 `RelationQueryUseCase.relationOf`로 구한 관계에서 `Visibility.allows`가 허용하는 것만(팔로워는 PUBLIC · FOLLOWERS, 그 외 PUBLIC). 차단 사이(양방향)면 `BLOCKED`라 오류 없이 빈 목록(프로필 게시물 탭과 같음, #179). 삭제 · 관리자 숨김은 본인에게도 숨김. 표지가 없으면 보는 사람이 볼 수 있는 첫 장소 사진. 소유자는 프로필과 같은 기준(ACTIVE만, 그 외 404 `USER_NOT_FOUND`), 로그인 필요(이유는 `/users/{username}`과 같음). 프로필·목록 카드의 `isPurchased`는 현재 false 고정. 본인 활성 구매 여부는 상세에서 제공합니다. `isLocked`는 유료·남의 것·미구매. 유료 비소유자 카드의 `placeCount`·표지는 공개 적격 장소 기준이고 표지 사진이 없으면 null (#352) |
-| GET | `/search?type=collection` | `CollectionSearchUseCase.search` | 통합 검색 중 컬렉션(#368, common 5.20, 3장 '통합 검색 · 장소 검색'). 제목 오타 · 자동완성, `collectionsOf`와 같은 공개 범위 + 탐색 비노출(`is_listed = false`) 제외. 카드의 가격·판매 상태·유료 미리보기 표지는 컬렉션 카드와 같음 (#352) |
+| GET | `/search?type=collection` | `CollectionSearchUseCase.search` | 통합 검색 중 컬렉션(#368, common 5.20, 3장 '통합 검색 · 장소 검색'). 제목 오타 · 자동완성 · 초성 · 입력 도중 받침(#410), `collectionsOf`와 같은 공개 범위 + 탐색 비노출(`is_listed = false`) 제외. 카드의 가격·판매 상태·유료 미리보기 표지는 컬렉션 카드와 같음 (#352) |
 | GET | `/me/purchases`, `/me/purchases/{purchaseId}` | `PurchaseQueryUseCase.myPurchases / getPurchase` | |
 | GET | `/me/purchases/{purchaseId}/snapshot` | `PurchaseQueryUseCase.snapshot` | 본인 활성 구매의 스냅샷 조회, 열람 기록 없음 (5.2.5) |
 | POST | `/me/purchases/{purchaseId}/snapshot/open` | `PurchaseQueryUseCase.openSnapshot` | 구매자 최초 열람 기록 (5.2.5) |
@@ -802,7 +804,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **STOMP:** `/api/v1/ws`(SockJS 없음)에서 `/app/dm.send` · `/app/dm.read`를 받고 `/user/queue/dm` · `/user/queue/errors`로 보냅니다. 형식은 common 5.9, 구조는 5.4입니다.
 - **보내기 순서:** 본문 확인 → 대화방 행 `FOR UPDATE` → 참여 확인 → 같은 `clientMessageId`면 저장 없이 보낸 사람에게만 다시 확인(다른 대화방에서 쓴 값이면 400 `INVALID_INPUT`) → 1:1에서 나간 상대 다시 참여 → 저장 · `conversations.updated_at` · 보낸 사람 읽음 위치 → 커밋 후 전달.
 - **읽음:** `PATCH /read`와 `/app/dm.read` 모두 읽음 위치가 실제로 앞으로 갔을 때만 참여 중인 회원(내 다른 탭 포함)에게 `READ_UPDATED`를 보냅니다.
-- **Redis:** `REDIS_HOST`가 있을 때만 켜집니다(5.4.5). 로컬 compose에는 `--profile redis`로 띄우는 선택 서비스로 넣었습니다. `compose.prod.yml`은 아직 비어 있어 운영 Redis는 배포 설정에서 띄우고 `REDIS_HOST`를 넣어야 합니다.
+- **Redis:** `REDIS_HOST`가 있을 때만 켜집니다(5.4.5). 로컬 compose에는 `--profile redis`로 띄우는 선택 서비스로 넣었습니다. 운영 `compose.prod.yml`은 `redis` 서비스를 함께 띄우고 백엔드에 `REDIS_HOST=redis`를 넣습니다.
 - **남은 것:** 첨부(400 `ATTACHMENT_NOT_SUPPORTED`로 거절 중), ~~차단 확인~~(#256에서 함), 입력 중 표시 같은 추가 이벤트, 그룹 채팅, 프론트 연동.
 
 #### 그룹 채팅 구현 현황 (2026-11-28, #201)
@@ -840,7 +842,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 - **마이그레이션 V34** (V29~V31 · V33은 #216 · #235 · #237이 씀): `messages.attachment_place_id`(`places` FK **`ON DELETE SET NULL`**, 부분 인덱스 `ix_messages_attachment_place`). `ck_messages_attachment`는 "사진은 사진 id만, 장소는 장소 id만(지워지면 null 허용)"으로 바뀝니다. 본문 CHECK는 그대로입니다.
 - **보내기 순서:** 사진과 같고, 첨부 확인에서 장소 공개 id → 내부 id(`ConversationQueryPort.findShareablePlaceId`, 조회 어댑터가 `places`를 읽기만 함). 지워지지 않은 공개 장소만, 아니면 404 `PLACE_NOT_FOUND`(대화 모듈 오류 코드). 장소는 잠그지 않습니다(보낸 뒤 지워져도 카드가 null이 될 뿐). 확인과 저장 사이에 장소 행이 실제로 지워지면 FK 위반을 `MessagePersistenceAdapter`가 404 `PLACE_NOT_FOUND`로 바꿉니다(지금 장소 삭제는 soft delete라 드묾).
 - **응답:** 메시지 SQL이 `places`를 LEFT JOIN해 `SharedPlace`를 싣고, `MessageAttachmentResponse`가 `{ type: "PLACE", place: PlaceDto | null }`로 바꿉니다. 메시지 목록 API와 실시간 `MESSAGE_CREATED`가 같은 형식을 씁니다(out-adapter `DmEventPayload`가 in-adapter의 이 클래스를 일부러 공유함. 클래스 주석에 기록). JOIN 조건은 `deleted_at IS NULL AND visibility = 'PUBLIC'`이고, 보는 사람에 따라 다르게 하지 않습니다(대화방 모두에게 같은 카드).
-- **남은 것:** 장소 검색 로직(`MapPlaceSearchUseCase`, #366)은 준비됐고, HTTP(`GET /places/search`)는 #262가 남아 있습니다. 그래서 실제 백엔드로는 `places`에 이미 있는 장소(저장한 장소 · 제보 승인 등)만 보낼 수 있습니다(검색 결과를 `places`로 만드는 일은 place 모듈).
+- 장소 검색(`GET /places/search`)은 #430에서 HTTP가 생겨, 검색으로 고른 `places`의 장소를 보낼 수 있습니다(프론트는 `MEMBER_MAP_BACKEND=1`일 때 백엔드 검색).
 
 #### 게시물 공유 첨부 (2026-11-30, #241)
 
@@ -909,6 +911,14 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/users` | moderation | `UserAdminQueryUseCase.list` (`q`, `filter`, 배열 응답) |
 | POST | `/admin/users/{userId}/sanctions` | moderation | `SanctionUseCase.sanction` → `UserStatusUseCase`, 201 |
 | DELETE | `/admin/users/{userId}/sanctions/{sanctionId}` | moderation | `SanctionUseCase.revoke`, 204 |
+| POST | `/visits` | analytics | `VisitUseCase.record` (비로그인 허용, CSRF 필요, 204) |
+| GET | `/admin/stats` | analytics | `ServiceStatsQueryUseCase.getStats` |
+| GET | `/admin/audit-logs` | admin | `AdminAuditLogQueryUseCase.list` (최고 관리자만, `action`, `adminUsername`, `from`, `to`, `page`, 50개씩) |
+| GET | `/admin/comments` | feed | `AdminCommentQueryUseCase.list` (`q`, `filter`=ALL, REPORTED, HIDDEN, `page`) |
+| PATCH | `/admin/comments/{commentId}` | feed | `FeedModerationUseCase.setCommentHidden` (204, 숨길 때 사유 필수) |
+| GET | `/admin/stats/withdrawals` | analytics | `AdminInsightQueryUseCase.withdrawals` |
+| GET | `/admin/stats/contents` | analytics | `AdminInsightQueryUseCase.contentPerformance` |
+| GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
@@ -1014,7 +1024,7 @@ API 계약은 common_blueprint 5.20입니다.
   - `type`이 없거나 다른 값이면 맞는 컨트롤러가 없어 Spring이 `UnsatisfiedServletRequestParameterException`을 던집니다. `GlobalExceptionHandler`가 이를 400 `INVALID_INPUT`으로 바꿉니다(공통 모듈 변경이라 리뷰 필수, #367에서 추가).
 - **유스케이스:** `UserSearchUseCase`(user) · `FeedSearchUseCase`(feed) · `CollectionSearchUseCase`(collection) · `MapPlaceSearchUseCase`(place). 검색 쿼리는 검색엔진(외부 시스템)으로 바꿀 수 있도록 out-port(`*SearchPort`)를 따로 두므로 Query 유스케이스에서 나눕니다(4.3 in-port 분리). place의 `PlaceSearchUseCase`는 링크 가져오기 매칭 전용이라 지도 장소 검색에 쓰지 않습니다.
 - **SQL:** `pg_trgm` 확장과 자모 분해 생성 컬럼(`normalize(…, NFKD)`, 초성은 그 값에서 모음 · 받침을 `regexp_replace`로 지운 값)은 Flyway로 만듭니다. 장소 이름은 `V202612040923__add_place_name_search.sql`(`place_name_jamo` · `place_name_choseong`, #366)입니다. 사용자 · 게시물 · 컬렉션은 각 이슈에서 같은 방식으로 만듭니다. 다른 모듈 테이블(차단 · 팔로우 · 장소 이름)을 읽는 SQL은 `adapter/out/persistence/query/`에 둡니다(6.1).
-- **검색 인덱스 (#370):** `V202612041250__add_search_trgm_indexes.sql`이 찾는 곳마다 trigram GIN 인덱스(`gin_trgm_ops`)를 만듭니다: 장소 `name_jamo` · `name_choseong`, 컬렉션 `title_jamo`, 게시물 `lower(feeds.content)` · `lower(feed_notes.content)` · `lower(feed_photos.caption)` · 장소 이름 `regexp_replace(lower(name), '\s+', '', 'g')`. 사용자(`username`)는 측정값(회원 1,001명, p95 7ms 이하)이 낮아 두지 않습니다.
+- **검색 인덱스 (#370):** `V202612041250__add_search_trgm_indexes.sql`이 찾는 곳마다 trigram GIN 인덱스(`gin_trgm_ops`)를 만듭니다: 장소 `name_jamo` · `name_choseong`, 컬렉션 `title_jamo`(초성 `title_choseong`은 #410 마이그레이션), 게시물 `lower(feeds.content)` · `lower(feed_notes.content)` · `lower(feed_photos.caption)` · 장소 이름 `regexp_replace(lower(name), '\s+', '', 'g')`. 사용자(`username`)는 측정값(회원 1,001명, p95 7ms 이하)이 낮아 두지 않습니다.
   - 인덱스는 **연산자 조건에만** 쓰입니다. 포함 일치는 `strpos(…) > 0` 대신 `LIKE '%…%'`, 오타는 `word_similarity(…) >= ?` 대신 `<%`로 씁니다. `OR`로 묶은 조건은 갈래 하나라도 함수 비교면 표 전체를 읽습니다. 순위 계산(ORDER BY)은 찾은 행에만 하므로 `strpos` · `word_similarity`를 그대로 씁니다.
   - 식 인덱스는 SQL의 비교식과 글자까지 같아야 쓰입니다. 비교식을 바꾸면 인덱스도 같은 마이그레이션에서 바꿉니다.
   - `LIKE` 패턴은 SQL 안에서 검색어의 `\` · `%` · `_`를 이스케이프해 만듭니다(`replace(replace(replace(q, '\', '\\'), '%', '\%'), '_', '\_')`). `String.formatted`로 조립하는 SQL(컬렉션)은 `%`를 `%%`로 씁니다.
@@ -1023,7 +1033,8 @@ API 계약은 common_blueprint 5.20입니다.
   - 게시물은 테이블별 결과를 `UNION`하는 구조보다 지금 구조(하위 테이블은 hashed SubPlan, 게시물은 최신순으로 읽다가 50개에서 멈춤)가 빨랐습니다. 한국어 1~2음절 검색어는 인덱스를 못 쓰는데, `UNION`은 이때 멈추지 못하고 모두 모읍니다.
 - **컬렉션 검색 구현 (#368):** `CollectionSearchController` → `CollectionSearchUseCase`(`CollectionSearchService`) → `CollectionSearchPort`(`query/CollectionSearchQueryAdapter`).
   - `V202612041106__add_collection_title_search.sql`이 `collections.title_jamo`(`collection_title_jamo` = `normalize(lower(title), NFKD)`에서 공백을 지운 값) 생성 컬럼을 만듭니다. 장소의 `place_name_jamo`와 본문은 같지만 모듈마다 함수를 따로 둡니다(collection 컬럼이 place 함수에 묶이지 않게).
-  - 오타는 `word_similarity` 0.6(장소 검색과 같음). 초성 · 입력 도중 받침 처리는 한글 검색어 정책(`HangulQueryPolicy`)을 공통으로 옮기는 #410에서 붙입니다.
+  - 오타는 `word_similarity` 0.6(장소 검색과 같음).
+  - 초성 · 입력 도중 받침(#410): 장소 검색과 같은 규칙입니다. `V202612041711__add_collection_title_choseong.sql`이 `collections.title_choseong`(`collection_title_choseong` = `title_jamo`에서 중성 · 종성을 지운 값) 생성 컬럼과 trigram GIN 인덱스 `ix_collections_title_choseong_trgm`을 만듭니다. 어댑터는 공유 커널 `HangulQueryPolicy`로 겹자음을 풀고 받침을 옮긴 값(`성숰` → `성수ㅋ`)을 만듭니다. 초성만 있는 검색어는 `title_choseong`과, 받침을 옮긴 값은 `title_jamo`와 `LIKE`로 비교합니다(모두 인덱스 사용). 초성 판별 · 완전 일치 순위 규칙은 장소 검색과 같습니다(#429). 같은 단계 안에서는 원래 검색어 일치가 먼저입니다.
   - 프로필 탭은 소유자 한 명이라 social `relationOf`를 부르지만, 검색은 소유자가 섞여 있어 `Visibility.allows` 규칙을 SQL로 옮겼습니다: PUBLIC은 모두, FOLLOWERS는 본인 · `follows`(보는 사람 → 소유자), PRIVATE는 본인, `user_blocks` 양방향 제외. 삭제 · 관리자 숨김 · 탐색 비노출(`is_listed = false`, 본인 것 포함) 제외, 소유자 ACTIVE.
   - 카드 값(표지 계산 포함)은 `CollectionQueryAdapter.CARD_COLUMNS` · `toSummary`를 같이 씁니다. 응답은 `CollectionResponse`(카드마다 소유자 · `isMine` · `isLocked`).
 - **게시물 검색 구현 (#369):** `FeedSearchController` → `FeedSearchUseCase`(`FeedSearchService`) → `FeedSearchPort`(`query/FeedSearchQueryAdapter`).
@@ -1314,7 +1325,7 @@ backend/src/main/resources/
 | 커서 페이지, `@CurrentUser`, 인증 주체 타입(`LoginUser`, `AdminPrincipal`) | 토큰 발급·검증 구현 (`auth`) |
 | JPA 공통 설정, 생성·수정 시각, PostGIS 변환 | 특정 테이블 쿼리 |
 | WebSocket 브로커 설정 · 서버 간 전달(Redis Pub/Sub), Async Executor, Clock | 업무 스케줄, 어떤 이벤트를 누구에게 보낼지 (각 모듈의 Push 어댑터) |
-| **공유 커널** (아래 4개만) | 가격 규칙, 수수료 계산, 공개 범위 외의 권한 규칙, `StringUtils` 같은 잡동사니 |
+| **공유 커널** (아래 5개만) | 가격 규칙, 수수료 계산, 공개 범위 외의 권한 규칙, `StringUtils` 같은 잡동사니 |
 
 **공유 커널(`common/domain`)** — 모든 모듈이 같은 의미로 쓰고, 바뀌면 어차피 모든 모듈을 고쳐야 하는 값만 둡니다.
 
@@ -1324,6 +1335,7 @@ backend/src/main/resources/
 | `ViewerRelation` | `OWNER` · `FOLLOWER` · `OTHER` · `ANONYMOUS` | `Visibility.allows`의 입력. 값은 `social`이 계산해서 넘깁니다 |
 | `GeoPoint` | 위도·경도 + 범위 검증 | `place`, `route`, `plan`, `placeimport`가 좌표를 주고받습니다 |
 | `BoundingBox` | `서,남,동,북` | 지도 범위 조회 (`place`, `savedplace`, `feed`) |
+| `HangulQueryPolicy` | 검색어의 한글 입력 상태 처리: 겹자음 풀기(`ㅄ` → `ㅂㅅ`), 입력 도중 마지막 받침 옮기기(`블룹` → `블루ㅂ`) | 장소 이름 검색(`place`)과 컬렉션 제목 검색(`collection`)이 같은 두벌식 입력 규칙을 씁니다(#410). 순수 함수 |
 
 공유 커널에 타입을 추가하려면 PR에 "두 개 이상의 모듈이 **같은 규칙**으로 쓴다"는 근거를 적고 모든 모듈 담당자의 리뷰를 받습니다.
 
@@ -2073,12 +2085,26 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 
 피드 사진은 새로 연결하는 ID에 대해 미디어의 소유자·용도·확정 상태를 검증합니다. 수정 요청에서 이미 해당 글에 연결된 ID를 유지하는 경우 기존 참조의 상태를 재검증하지 않습니다. 요청 내 중복 ID와 신규 사진의 다른 글 점유는 계속 차단합니다.
 
+> **방문 기록 (#428)**
+> - 하루에 브라우저와 회원 조합마다 한 줄. 날짜는 한국 시간. 저장하는 것은 브라우저의 임의 값, 회원 id, 유입 출처 이름뿐이고 **IP와 기기 정보는 저장하지 않습니다.**
+> - 방문자 수는 `visitor_id`, 활성 회원 수는 `user_id`를 중복 없이 셉니다.
+> - `GET /admin/stats`는 일별 방문, 가입, 게시물(14일)과 최근 7일 활성 회원, 오늘 회원 방문, 전체 공개 게시물, 장소 태그 게시물, 유입 출처 상위 5개도 줍니다.
+> - 회원 익명화 때 `user_id`를 지우고 `visitor_id`를 새 값으로 바꿉니다. 400일이 지난 행은 매일 지웁니다.
+> - 공개 API라 호출 횟수 제한이 없습니다. 값을 부풀릴 수 있으니 통계는 참고용입니다.
+> - **배포 전 필요:** 개인정보 처리방침의 수집 항목에 서비스 이용 기록을 추가해야 합니다.
+
+> **서버 상태 알림**
+> - 1분마다 DB, Redis, 사진 저장소를 확인해 2번 연속 실패하면 Discord로 알리고, 돌아오면 한 번 더 알립니다.
+> - `DISCORD_WEBHOOK_URL`이 없으면 알림을 끕니다. 배포 설정에도 이 변수를 넘겨야 합니다.
+> - 서버가 통째로 멈추면 알림을 못 보내므로 외부 감시가 따로 필요합니다.
+
 ### 6.2 모듈 의존 그래프 (허용 목록)
 
 화살표는 "왼쪽이 오른쪽의 공개 API를 사용"입니다. 이벤트 구독도 의존으로 칩니다.
 
 ```
 notification ──▶ user, social, feed, collection, creator, conversation, plan   (이벤트 구독, 수신 설정 확인)
+analytics    ──▶ user   (탈퇴 이벤트 구독)
 moderation   ──▶ user, feed, collection, conversation, admin, media   (신고 증거 사진 서명 주소, #362)
 settlement   ──▶ creator, collection, admin
 collection   ──▶ user, social, place, savedplace, media, creator, payment

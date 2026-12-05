@@ -86,6 +86,9 @@ pickong:
       initial-delay-ms: ${PAYMENT_RECOVERY_INITIAL_DELAY_MS:60000}
       min-age-seconds: ${PAYMENT_RECOVERY_MIN_AGE_SECONDS:60}
       batch-size: ${PAYMENT_RECOVERY_BATCH_SIZE:20}
+  # 서버 상태 알림: Discord 채널의 웹훅 주소(비밀값). 비우면 알림을 보내지 않음
+  monitoring:
+    discord-webhook-url: ${DISCORD_WEBHOOK_URL:}
   # 푸시 알림 (#383, common 5.21)
   push:
     fcm:
