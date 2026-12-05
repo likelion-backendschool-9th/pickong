@@ -1,0 +1,407 @@
+/*
+ * 스플래시: 마음에 드는 장소를 지도에 '콩!' 찍는 브랜드 애니메이션.
+ *
+ * - 시간 · 강도는 splashTimeline.ts가 --sp-* 변수로 넘깁니다. 여기에는 각 동작의 모양(keyframe 비율)만 있습니다.
+ * - 클래스는 모두 splash- 접두사입니다. next.config의 Turbopack CSS 규칙(*.css → Tailwind 로더)이 CSS Module을 일반 CSS로 처리하므로 전역 CSS로 둡니다.
+ * - 부위마다 같은 viewBox(287 200 680 880)를 쓰는 SVG를 HTML 레이어(div)로 겹칩니다.
+ *   SVG 내부 <g>의 transform 애니메이션은 Chrome에서 메인 스레드로 돌아 하이드레이션 중에 끊기므로,
+ *   움직이는 것은 항상 div이고 transform · opacity만 바꿉니다(GPU 합성).
+ * - transform-origin의 %는 원본 로고(pickong-logo.splash-svg, 1248) 좌표를 viewBox 기준으로 바꾼 값입니다.
+ *   x% = (x - 287) / 680, y% = (y - 200) / 880
+ */
+
+/* ── 전체 화면 덮개: 인라인 스크립트가 <html data-splash="play">를 붙였을 때만 보입니다 ── */
+.splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: none;
+  pointer-events: none; /* 터치는 .splash-player만 받음: 사라진 뒤(visibility: hidden)에는 JS 없이도 아래 화면을 막지 않습니다 */
+}
+html[data-splash="play"] .splash-overlay {
+  display: block;
+}
+
+/* 재생 단위(무대 + 글자). 부모를 꽉 채우고 가운데 정렬 */
+.splash-player {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 4dvh; /* 시각적 중심을 살짝 위로 */
+  background: var(--color-bg);
+  pointer-events: auto; /* 재생 중에는 아래 화면을 누르거나 스크롤하지 않게 */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 끝나면 서서히 사라지고 화면을 비웁니다. JS가 없어도 CSS만으로 반드시 사라집니다 */
+.splash-exit {
+  animation: sp-exit var(--sp-exit-dur) ease-in var(--sp-exit-at) both;
+}
+
+/* 로고 무대: 원본 비율(680:880). 휴대폰 너비 · 가로 화면 높이 · 데스크톱 최대 크기 중 작은 값 */
+.splash-stage {
+  position: relative;
+  width: min(46vw, 28dvh, 200px);
+  aspect-ratio: 680 / 880;
+}
+
+.splash-layer {
+  position: absolute;
+  inset: 0;
+}
+.splash-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ── 마스코트: 등장(appear) ⊃ 위아래(hop) ⊃ 점프 눌림·늘어남(squash) ⊃ 착지 눌림(impact) ── */
+.splash-appear {
+  transform-origin: 49.26% 50%; /* (622, 640) 몸 가운데 */
+  animation: sp-appear var(--sp-appear-dur) ease-out var(--sp-appear-at) both;
+}
+.splash-hop {
+  animation: sp-hop var(--sp-jump-dur) linear var(--sp-jump-at) both;
+}
+.splash-squash,
+.splash-impact {
+  transform-origin: 49.56% 82.39%; /* (624, 925) 핀 끝: 바닥에 닿는 점 */
+}
+.splash-squash {
+  animation: sp-squash var(--sp-jump-dur) ease-in-out var(--sp-jump-at) both;
+}
+.splash-impact {
+  animation: sp-impact var(--sp-impact-dur) linear var(--sp-land-at) both;
+}
+
+/* 새싹: 점프 중 뒤처짐(sway) ⊃ 착지 뒤 관성 흔들림(wobble). 기준점은 줄기 밑동 */
+.splash-sprout-sway,
+.splash-sprout-wobble {
+  transform-origin: 64.41% 26.48%; /* (725, 433) */
+}
+.splash-sprout-sway {
+  animation: sp-sprout-sway var(--sp-jump-dur) ease-in-out var(--sp-jump-at) both;
+}
+.splash-sprout-wobble {
+  animation: sp-sprout-wobble var(--sp-wobble-dur) ease-in-out var(--sp-land-at) both;
+}
+
+.splash-eyes {
+  transform-origin: 49.49% 44.2%; /* (623.5, 589) 두 눈 가운데 */
+  animation: sp-blink var(--sp-blink-dur) ease-in-out var(--sp-blink-at) both;
+}
+
+/* ── 바닥 그림자: 등장과 함께 생기고, 높이에 따라 작고 옅어지고, 착지하면 링에 자리를 내줌 ── */
+.splash-shadow-in {
+  animation: sp-fade-in var(--sp-appear-dur) ease-out var(--sp-appear-at) both;
+}
+.splash-shadow-out {
+  animation: sp-fade-out var(--sp-shadow-out-dur) ease-out var(--sp-land-at) both;
+}
+.splash-shadow {
+  transform-origin: 49.56% 83.52%; /* (624, 935) */
+  animation: sp-shadow var(--sp-jump-dur) linear var(--sp-jump-at) both;
+}
+
+/* ── 찜콩! 착지 지점에서 퍼지는 바닥 링 · 파동 (PinDropRipple) ── */
+.splash-ring-inner,
+.splash-ring-outer,
+.splash-ripple-1,
+.splash-ripple-2 {
+  transform-origin: 49.12% 85.23%; /* (621, 950) 링 중심 */
+}
+.splash-ring-inner {
+  animation: sp-ring var(--sp-ring-dur) linear var(--sp-ring-inner-at) both;
+}
+.splash-ring-outer {
+  animation: sp-ring var(--sp-ring-dur) linear var(--sp-ring-outer-at) both;
+}
+/* 파동은 로고에 없는 요소라 기본은 투명 (움직임 줄이기에서 링의 틈을 덮지 않게) */
+.splash-ripple-1,
+.splash-ripple-2 {
+  opacity: 0;
+}
+.splash-ripple-1 {
+  animation: sp-ripple var(--sp-ripple-dur) cubic-bezier(0.15, 0.6, 0.3, 1) var(--sp-ripple-1-at) both;
+}
+.splash-ripple-2 {
+  animation: sp-ripple var(--sp-ripple-dur) cubic-bezier(0.15, 0.6, 0.3, 1) var(--sp-ripple-2-at) both;
+}
+
+/* ── 좌측 상단 강조선: 마스코트 쪽 끝을 기준으로 바깥으로 튀어나옴 ── */
+.splash-ray-1 {
+  transform-origin: 15.15% 27.61%; /* (390, 443) */
+  animation: sp-ray var(--sp-ray-dur) linear var(--sp-ray-1-at) both;
+}
+.splash-ray-2 {
+  transform-origin: 21.32% 20%; /* (432, 376) */
+  animation: sp-ray var(--sp-ray-dur) linear var(--sp-ray-2-at) both;
+}
+.splash-ray-3 {
+  transform-origin: 31.76% 15.34%; /* (503, 335) */
+  animation: sp-ray var(--sp-ray-dur) linear var(--sp-ray-3-at) both;
+}
+
+/* ── 서비스명 · 슬로건 ── */
+.splash-title {
+  animation: sp-rise var(--sp-text-dur) cubic-bezier(0.2, 0.8, 0.3, 1) var(--sp-title-at) both;
+}
+.splash-slogan {
+  animation: sp-rise var(--sp-text-dur) cubic-bezier(0.2, 0.8, 0.3, 1) var(--sp-slogan-at) both;
+}
+
+/* ── 움직임 줄이기: 완성된 로고를 잠깐 보여 주고 사라짐 ── */
+@media (prefers-reduced-motion: reduce) {
+  .splash-player * {
+    animation: none !important;
+  }
+  .splash-shadow-in {
+    display: none;
+  }
+  .splash-exit {
+    animation: sp-exit 200ms ease-in 500ms both;
+  }
+}
+
+/* ────────────────────────── keyframes ────────────────────────── */
+
+@keyframes sp-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes sp-appear {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 점프 구간(jumpAt → landAt): 앞 20%는 웅크림이라 제자리, 75%가 꼭대기 */
+@keyframes sp-hop {
+  0%,
+  20% {
+    transform: translateY(0);
+    animation-timing-function: cubic-bezier(0.22, 0.7, 0.35, 1); /* 솟구치며 감속 */
+  }
+  75% {
+    transform: translateY(var(--sp-hop));
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.45); /* 가속하며 떨어짐 */
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes sp-squash {
+  0% {
+    transform: scale(1, 1);
+  }
+  18% {
+    transform: scale(var(--sp-pre-x), var(--sp-pre-y)); /* 웅크림 */
+  }
+  32% {
+    transform: scale(var(--sp-stretch-x), var(--sp-stretch-y)); /* 튀어 오르며 늘어남 */
+  }
+  68% {
+    transform: scale(1, 1); /* 꼭대기 */
+  }
+  92% {
+    transform: scale(var(--sp-stretch-x), var(--sp-stretch-y)); /* 떨어지며 늘어남 */
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+/* 착지: 콩! 눌렸다가 한 번 튕기고 제자리 */
+@keyframes sp-impact {
+  0% {
+    transform: scale(1, 1);
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  22% {
+    transform: scale(var(--sp-impact-x), var(--sp-impact-y));
+    animation-timing-function: ease-in-out;
+  }
+  55% {
+    transform: scale(var(--sp-rebound-x), var(--sp-rebound-y));
+    animation-timing-function: ease-in-out;
+  }
+  80% {
+    transform: scale(1.015, 0.99);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+/* + 방향(시계)은 잎이 아래로 처짐. 올라갈 때 처지고, 꼭대기 · 낙하 중에는 들림 */
+@keyframes sp-sprout-sway {
+  0% {
+    transform: rotate(0);
+  }
+  18% {
+    transform: rotate(calc(var(--sp-sprout-lag) * 0.4));
+  }
+  40% {
+    transform: rotate(var(--sp-sprout-lag));
+  }
+  72% {
+    transform: rotate(calc(var(--sp-sprout-lag) * -0.6));
+  }
+  100% {
+    transform: rotate(0);
+  }
+}
+
+/* 착지 순간 앞으로 휘청 → 점점 줄어드는 흔들림 */
+@keyframes sp-sprout-wobble {
+  0% {
+    transform: rotate(0);
+  }
+  15% {
+    transform: rotate(var(--sp-sprout-whip));
+  }
+  38% {
+    transform: rotate(calc(var(--sp-sprout-whip) * -0.55));
+  }
+  60% {
+    transform: rotate(calc(var(--sp-sprout-whip) * 0.28));
+  }
+  80% {
+    transform: rotate(calc(var(--sp-sprout-whip) * -0.1));
+  }
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@keyframes sp-blink {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  45%,
+  55% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes sp-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sp-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 높이에 맞춰 작고 옅어짐 (sp-hop과 같은 비율) */
+@keyframes sp-shadow {
+  0% {
+    transform: scale(1, 1);
+    opacity: 1;
+  }
+  18% {
+    transform: scale(1.08, 1);
+    opacity: 1;
+  }
+  75% {
+    transform: scale(0.55, 0.7);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scale(1, 1);
+    opacity: 1;
+  }
+}
+
+/* 바닥 링: 착지 지점에서 바깥으로 퍼지며 로고 자리에 안착 */
+@keyframes sp-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.08);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 추가 파동: 바깥으로 퍼지며 사라짐 */
+@keyframes sp-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  12% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(var(--sp-ripple-scale));
+  }
+}
+
+@keyframes sp-ray {
+  0% {
+    opacity: 0;
+    transform: scale(0);
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.15);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-text-rise));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

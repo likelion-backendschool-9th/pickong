@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_KR, Inter, Noto_Sans_KR } from "next/font/google";
+import { SplashScreen } from "./_components/splash/SplashScreen";
 import "./globals.css";
 import { Providers } from "./providers";
 
@@ -43,8 +44,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className={`${noto.variable} ${plex.variable} ${inter.variable} antialiased`}>
+    // suppressHydrationWarning: 스플래시 인라인 스크립트가 하이드레이션 전에 data-splash를 붙입니다
+    <html lang="ko" className={`${noto.variable} ${plex.variable} ${inter.variable} antialiased`} suppressHydrationWarning>
       <body className="bg-fill">
+        {/* 첫 진입 스플래시: 페이지보다 먼저 그려져야 기존 화면이 비치지 않습니다 */}
+        <SplashScreen />
         <Providers>
           {/* 모바일 콘텐츠 열: 360~480px은 가로폭에 맞추고, 데스크톱에서는 가운데 배치. 관리자 화면(data-admin)은 전체 폭 */}
           <div className="relative mx-auto min-h-dvh w-full max-w-[480px] bg-bg min-[481px]:shadow-[0_0_0_1px_var(--color-line)] has-[[data-admin]]:max-w-none has-[[data-admin]]:shadow-none!">
