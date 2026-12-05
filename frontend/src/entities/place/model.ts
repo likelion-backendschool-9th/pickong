@@ -1,0 +1,118 @@
+import type { Visibility } from "@/shared/config/visibility";
+import type { LatLng, LatLngBounds } from "@/shared/lib/geo";
+
+export type PlaceCategory =
+  | "CAFE"
+  | "RESTAURANT"
+  | "PHOTO_SPOT"
+  | "SHOP"
+  | "EXHIBITION"
+  | "STREET"
+  | "PARK"
+  | "ATTRACTION"
+  | "STATION"
+  | "ETC";
+
+export interface BusinessHours {
+  open: string; // HH:mm
+  close: string; // HH:mm (24:00 = 자정)
+  closedDays: number[]; // 0=일 ~ 6=토
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  address: string;
+  region: string;
+  location: LatLng;
+  category: PlaceCategory;
+  /** 사용자가 지도에서 좌표를 직접 지정한 장소 */
+  isCustom: boolean;
+  visibility: Visibility;
+  description: string;
+  imageUrl: string | null;
+  /** 없으면 "영업시간 확인 필요" */
+  businessHours: BusinessHours | null;
+}
+
+/** 지도에서 하나로 묶은 장소들 */
+export interface PlaceCluster {
+  id: string;
+  /** 묶인 장소들의 평균 위치 */
+  location: LatLng;
+  count: number;
+  /** 묶인 장소들을 모두 포함하는 범위 */
+  bounds: LatLngBounds;
+}
+
+/** 지도 범위 조회 결과: 혼자 있는 장소와 묶음 */
+export interface PlacesInBounds {
+  places: MapPlace[];
+  clusters: PlaceCluster[];
+}
+
+/** 공개 지도 GET은 회원별 저장·방문이나 상세 정보를 제공하지 않습니다. */
+export interface PublicMapPlace {
+  publicSummary: true;
+  id: string;
+  name: string;
+  address: string | null;
+  location: LatLng;
+  category: string | null;
+  sourceType: string;
+}
+
+export type PlaceDetailPlace = Omit<Place, "category"> & { category: string | null };
+export type WeeklyHours = { dayOfWeek: number; openTime: number; closeTime: number; closed: boolean };
+export type HoursException = { exceptionDate: string; openTime: number | null; closeTime: number | null; closed: boolean; note: string | null };
+
+export type MapPlace = Place | PublicMapPlace;
+
+export function isPublicMapPlace(place: MapPlace): place is PublicMapPlace {
+  return "publicSummary" in place;
+}
+
+export type VisitStatus = "WANT_TO_GO" | "VISITED";
+
+export type SavedPlaceSourceType = "POST" | "COLLECTION" | "LINK_IMPORT" | "SEARCH" | "CUSTOM";
+
+/** 저장한 장소에 내가 올린 사진 (#292). 장소 기본 사진(place.imageUrl)과 별개입니다. */
+export interface SavedPlacePhoto {
+  id: string;
+  /** 서명된 주소라 몇십 분 뒤 만료됩니다. 저장해 두지 말고 저장 장소 응답에서 새로 받습니다. */
+  url: string;
+  createdAt: string;
+}
+
+export interface SavedPlace {
+  id: string;
+  place: Place;
+  collectionIds: string[];
+  visitStatus: VisitStatus;
+  memo: string;
+  savedAt: string;
+  source: { type: SavedPlaceSourceType; refId: string | null; label: string };
+  /** 내가 올린 사진. 없으면 null. 지금은 장소당 1장입니다 (여러 장으로 늘리면 목록으로 바꿈) */
+  photo: SavedPlacePhoto | null;
+  canSubmitPlace: boolean;
+}
+
+export interface PlaceDetail {
+  place: PlaceDetailPlace;
+  weeklyHours: WeeklyHours[];
+  hoursExceptions: HoursException[];
+  hasPersonalRecords: boolean;
+  saved: SavedPlace | null;
+  discoveredFrom: { postId: string; authorUsername: string; quote: string; imageUrl: string | null } | null;
+  relatedPostCount: number | null;
+  visits: { planId: string; title: string; date: string }[] | null;
+  /** 내가 직접 등록한 장소라 수정 · 삭제할 수 있는지 */
+  isOwner: boolean;
+}
+
+export interface SaveResult {
+  /** 새로 저장한 장소 */
+  createdPlaceIds: string[];
+  /** 이미 저장되어 있어 컬렉션에만 연결한 장소 */
+  linkedPlaceIds: string[];
+}

@@ -1,0 +1,242 @@
+spring:
+  application:
+    name: pickong-backend
+  # 로컬 비밀값(JWT_SECRET 등)은 git에 올라가지 않는 backend/.env에서 읽습니다. 운영은 환경변수로 넣습니다.
+  config:
+    import: optional:file:.env[.properties]
+  autoconfigure:
+    exclude:
+      # 회원 소셜 로그인과 별도 관리자 계정을 사용하므로 Spring Boot 기본 계정을 끕니다.
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+      # Redis는 선택이라 자동 설정을 끄고, REDIS_HOST가 있을 때만 common/websocket의 UserPushRelayConfig가 연결을 만듭니다.
+      # (자동 설정을 켜 두면 Redis가 없을 때 /actuator/health가 DOWN이 됩니다)
+      - org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration
+      - org.springframework.boot.data.redis.autoconfigure.DataRedisReactiveAutoConfiguration
+      - org.springframework.boot.data.redis.autoconfigure.DataRedisRepositoriesAutoConfiguration
+  mvc:
+    servlet:
+      path: /api/v1
+
+  # 마이그레이션 버전은 파일을 만든 시각(V{yyyyMMddHHmm})입니다. 브랜치마다 따로 만들어 늦게 병합된 파일이
+  # 이미 적용된 것보다 앞선 버전일 수 있으므로, 건너뛴 버전도 적용합니다 (backend_blueprint 0.1 '마이그레이션').
+  flyway:
+    out-of-order: true
+
+  # DB 접속 정보는 환경변수로 받습니다. 기본값은 로컬 개발용(compose.override.yml의 db 서비스)이고,
+  # 운영에서는 DB_URL · DB_USERNAME · DB_PASSWORD를 반드시 넣습니다.
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/pickong}
+    username: ${DB_USERNAME:pickong}
+    password: ${DB_PASSWORD:pickong}
+
+  # 카카오 · Google 소셜 로그인. Client ID · Secret은 환경변수(backend/.env)로만 넣습니다.
+  # 값이 없으면 앱은 뜨지만 소셜 로그인만 실패합니다(로그인 작업을 하지 않는 팀원도 키 없이 앱을 띄울 수 있게).
+  # Redirect URI는 프론트 도메인 기준이라 Next를 거쳐 쿠키가 프론트 도메인에 저장됩니다.
+  security:
+    oauth2:
+      client:
+        registration:
+          kakao:
+            client-id: ${KAKAO_CLIENT_ID:not-configured}
+            client-secret: ${KAKAO_CLIENT_SECRET:not-configured}
+            client-authentication-method: client_secret_post
+            authorization-grant-type: authorization_code
+            redirect-uri: ${FRONTEND_BASE_URL:http://localhost:3000}/api/v1/auth/oauth2/callback/{registrationId}
+            # 세 항목 모두 카카오 콘솔 '동의항목'에서 켜야 합니다(하나라도 꺼져 있으면 KOE205). 이메일은 비즈 앱 전환 후 필수 동의.
+            scope: profile_nickname, profile_image, account_email
+            client-name: Kakao
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:not-configured}
+            client-secret: ${GOOGLE_CLIENT_SECRET:not-configured}
+            redirect-uri: ${FRONTEND_BASE_URL:http://localhost:3000}/api/v1/auth/oauth2/callback/{registrationId}
+            # openid가 있어 OIDC로 동작합니다(ID 토큰 서명 · nonce 검증).
+            scope: openid, email, profile
+        provider:
+          # Google은 Spring에 기본 등록되어 있고, 카카오는 주소를 직접 적습니다.
+          kakao:
+            authorization-uri: https://kauth.kakao.com/oauth/authorize
+            token-uri: https://kauth.kakao.com/oauth/token
+            user-info-uri: https://kapi.kakao.com/v2/user/me
+            user-name-attribute: id
+
+  jpa:
+    hibernate:
+      # 스키마는 Flyway(resources/db/migration)만 만듭니다.
+      # V1에는 인증 테이블만 있고 JPA 엔티티는 전 테이블에 있어서, 스키마 검증(validate)은 쓰지 않습니다.
+      ddl-auto: none
+
+pickong:
+  frontend:
+    # 프론트 기준 주소: 소셜 로그인 콜백 주소와 로그인 후 이동할 화면 주소에 씁니다.
+    # WebSocket 핸드셰이크의 허용 Origin도 이 값입니다. (common/websocket/WebSocketConfig)
+    base-url: ${FRONTEND_BASE_URL:http://localhost:3000}
+  # 채팅 실시간 전달의 서버 간 중계 (blueprint 5.4.5). host를 비우면 Redis 없이 서버 안에서만 전달합니다(서버 1대).
+  redis:
+    host: ${REDIS_HOST:}
+    port: ${REDIS_PORT:6379}
+    password: ${REDIS_PASSWORD:}
+  # 서버 상태 알림: Discord 채널의 웹훅 주소(비밀값). 비우면 알림을 보내지 않음
+  monitoring:
+    discord-webhook-url: ${DISCORD_WEBHOOK_URL:}
+  # 푸시 알림 (#383, common 5.21)
+  push:
+    fcm:
+      # Firebase 서비스 계정 키 JSON (원문 또는 base64). 비우면 푸시를 보내지 않고 로그만 남깁니다(로컬 · 테스트).
+      # 비밀값이라 backend/.env 또는 배포 환경변수로만 넣고 커밋하지 않습니다.
+      credentials: ${FIREBASE_CREDENTIALS:}
+    # 오래 쓰지 않은 기기 정리 (StaleDeviceCleanupScheduler). 로그인이 저절로 풀린 브라우저(로그아웃을 누르지 않아 등록이 남음)에
+    # 이전 계정의 푸시가 계속 가지 않게 합니다. 앱을 열 때마다 마지막 사용이 갱신되므로, 로그인 유지 기간(refresh-token.ttl 14일)보다
+    # 하루 길게 두어 아직 로그인된 기기는 지우지 않습니다.
+    device:
+      stale-after: 15d
+      # 매일 04:20(한국 시간). 04:15 게시물 사진 정리와 04:30 탈퇴 익명화 사이
+      cleanup-cron: "0 20 4 * * *"
+  user:
+    withdrawal:
+      # 탈퇴 신청 후 30일이 지난 회원을 매일 04:30(한국 시간)에 익명화합니다. (WithdrawalAnonymizationScheduler)
+      # 만료 토큰 정리(04:00)와 겹치지 않게 30분 뒤에 돌립니다.
+      anonymize-cron: "0 30 4 * * *"
+      # 익명화 대상 id를 한 번에 읽는 수. 이만큼씩 나눠 읽어 한 번 실행에서 대상을 모두 처리합니다 (#111)
+      anonymize-batch-size: 500
+  auth:
+    jwt:
+      # 기본값 없음: 없거나 32바이트보다 짧으면 앱이 시작하지 않습니다. (backend/.env.example 참고)
+      secret: ${JWT_SECRET:}
+      access-token-ttl: 15m
+    refresh-token:
+      # 재발급할 때마다 '지금 + 14일'로 연장됩니다(슬라이딩).
+      ttl: 14d
+      # 만료된 지 7일이 지난 토큰 행을 매일 04:00(한국 시간)에 지웁니다. (ExpiredTokenCleanupScheduler)
+      # 만료 전에는 지우지 않아서, 폐기된 토큰이 다시 오면 탈취로 감지하는 기능은 만료까지 그대로 동작합니다.
+      cleanup-retention: 7d
+      cleanup-cron: "0 0 4 * * *"
+    cookie:
+      # HTTPS에서만 쿠키 전송. 기본 true(운영), 로컬 http://localhost만 backend/.env에서 COOKIE_SECURE=false
+      secure: ${COOKIE_SECURE:true}
+      # 비우면 지금 도메인에만 저장. 백엔드 하위 도메인과 쿠키를 나눠 써야 할 때만 .pickong.app처럼 넣습니다.
+      domain: ${COOKIE_DOMAIN:}
+  media:
+    # 사진 저장소: S3 호환 API(지금 Supabase Storage, 나중에 AWS S3). 값은 backend/.env 또는 환경변수 (backend/.env.example 참고)
+    # 키가 없어도 앱은 시작함. 업로드 API를 부를 때만 503 MEDIA_STORAGE_UNAVAILABLE
+    storage:
+      # Supabase: https://프로젝트ID.storage.supabase.co/storage/v1/s3 (경로까지), 지역은 프로젝트 지역
+      endpoint: ${STORAGE_ENDPOINT:not-configured}
+      region: ${STORAGE_REGION:not-configured}
+      access-key-id: ${STORAGE_ACCESS_KEY_ID:not-configured}
+      secret-access-key: ${STORAGE_SECRET_ACCESS_KEY:not-configured}
+      # 업로드용 Presigned URL 유효 시간. 길수록 URL이 유출됐을 때 같은 key를 덮어쓸 수 있는 시간이 늘어남
+      upload-url-ttl: 5m
+      # 버킷은 공개 · 게시물 · 채팅 세 개 (공개 · 비공개 여부는 사진 용도가 정함: MediaPurpose)
+      # download-url-ttl: 비공개 사진을 보는 Presigned GET URL 유효 시간. 이미 받은 주소는 이 시간 안에 만료됨
+      public-images:
+        # 공개 버킷: 관리자 장소 사진 (admin-places/)
+        bucket: ${STORAGE_PUBLIC_BUCKET:public-images}
+        # 공개 주소. Supabase: https://프로젝트ID.supabase.co/storage/v1/object/public/public-images (끝에 / 없이)
+        public-base-url: ${STORAGE_PUBLIC_BASE_URL:not-configured}
+      feed-images:
+        # 비공개 버킷: 게시물 사진 (feeds/). 게시물 응답의 1시간 서명 주소로만 열림 (#231)
+        bucket: ${STORAGE_FEED_BUCKET:feed-images}
+        download-url-ttl: 1h
+      dm-images:
+        # 비공개 버킷: 채팅 사진 (messages/). 대화방 사진 주소가 302로 보내는 몇 분짜리 서명 주소로만 열림 (#230)
+        bucket: ${STORAGE_DM_BUCKET:dm-images}
+        download-url-ttl: 10m
+    # 연결 없이 남은 저장 장소 사진 정리 (#307, SavedPlacePhotoCleanupScheduler)
+    # 저장 장소를 지워 연결이 끊긴 사진 · 올리고 등록하지 않은 사진 · 업로드를 멈췄거나 실패한 사진의 기록과 저장소 파일을 지움
+    cleanup:
+      saved-place:
+        # 매일 04:00(한국 시간)
+        cron: "0 0 4 * * *"
+        # 만든 지 이만큼 지난 사진만 (올린 직후 아직 등록하지 않은 사진을 지우지 않게)
+        grace: 24h
+        # 한 번에 고르는 수 · 한 번 실행에 다루는 최대 수 (남은 사진은 다음 날 이어서)
+        batch-size: 100
+        max-per-run: 1000
+      # 어느 게시물에도 붙지 않고 남은 게시물 사진 정리 (#171, FeedPhotoCleanupScheduler)
+      # 올리고 게시하지 않은 사진, 수정에서 뺀 사진, 게시물 삭제로 연결이 끊긴 사진, 업로드를 멈췄거나 실패한 사진의 기록과 저장소 파일을 지움
+      feed:
+        # 매일 04:15(한국 시간). 04:00 작업과 04:30 탈퇴 익명화 사이
+        cron: "0 15 4 * * *"
+        # 만든 지 이만큼 지난 사진만 (올린 직후 아직 게시하지 않은 사진을 지우지 않게)
+        grace: 24h
+        batch-size: 100
+        max-per-run: 1000
+
+  # AI 링크 가져오기 (#333, blueprint 5.3). 제한 · 보관 값의 기본은 PlaceImportProperties에 있고, 바꿀 값만 여기에 둡니다.
+  place-import:
+    # 회원당 동시에 진행할 수 있는 작업 수 · 하루(한국 시간 0시 기준) 요청 수. 같은 링크 결과를 재사용한 요청은 세지 않음
+    max-running-per-user: 2
+    daily-limit-per-user: 30
+    # 같은 링크의 결과를 재사용하는 기간 · 진행 중인데 이만큼 바뀌지 않으면 실패로 정리 · 끝난 작업 보관 기간
+    cache-ttl: 24h
+    stale-after: 3m
+    retention: 30d
+    # 보관 기간이 지난 작업 삭제: 매일 04:40(한국 시간)
+    cleanup-cron: "0 40 4 * * *"
+    gemini:
+      # Google AI Studio 키. 없으면 앱은 뜨고 가져오기만 실패합니다 (backend/.env.example 참고)
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+      thinking-level: low
+      # 무료 플랜이라 0. 유료로 바꾸면 100만 토큰당 달러 단가를 넣어 import_extraction_runs.cost_usd를 계산합니다
+      input-price-per-million: 0
+      output-price-per-million: 0
+    # 우리 DB에 없는 장소의 주소 → 좌표 (행정안전부 도로명주소 API, 무료). 승인키는 두 API가 따로이고 backend/.env로만 넣습니다.
+    # 둘 중 하나라도 없으면 좌표 변환만 건너뛰고, 사용자가 지도에서 위치를 직접 지정합니다.
+    juso:
+      search-key: ${JUSO_SEARCH_API_KEY:}
+      coord-key: ${JUSO_COORD_API_KEY:}
+  # 동선 추천의 실제 도보 경로 (#405). 2km 이하 장소 쌍만 부르고, 더 멀거나 키가 없으면 직선거리 어림값
+  route:
+    kakao:
+      # 카카오디벨로퍼스 REST API 키 (카카오맵 사용 설정 ON 필요). 비밀값이라 backend/.env 또는 배포 환경변수로만 넣습니다.
+      rest-api-key: ${KAKAO_REST_API_KEY:}
+    walking:
+      # 동선 추천 한 번에 부르는 최대 수(캐시에 없는 쌍만). 앱 전체 하루 무료 1,000건
+      max-calls-per-request: 60
+      concurrency: 6
+      timeout: 8s
+      cache:
+        # 찾은 길. 카카오 운영정책상 최신 데이터로 유지해야 해서 짧게 둡니다
+        ttl: 24h
+        # 길이 없다는 답(TOO_FAR_AWAY 등). 같은 쌍을 계속 부르지 않게
+        no-route-ttl: 1h
+        # 넘으면 오래 안 쓴 것부터 지웁니다. 구간 하나가 좌표 20점 안팎(칸당 수 KB)
+        max-entries: 5000
+  plan:
+    route:
+      # 회원이 하루(한국 시간)에 카카오 도보 경로를 새로 부를 수 있는 동선 추천 수 (#416). 다 쓰면 새 구간은 직선 어림
+      walking-daily-limit: 5
+      # 순서를 저장할 때 일정에 남기는 실제 도보 구간의 기한 (#418). 카카오 운영정책상 최신으로 유지해야 해서 지나면 직선 어림으로 돌아감
+      saved-leg-ttl: 7d
+      # 만료된 저장 구간을 지우는 시각 (매일 04:25 한국 시간, 04:20 기기 정리와 04:30 탈퇴 익명화 사이)
+      saved-leg-cleanup-cron: "0 25 4 * * *"
+
+server:
+  port: 8080
+  servlet:
+    # 관리자만 서블릿 세션을 사용합니다. 회원 JWT 체인은 STATELESS입니다.
+    session:
+      timeout: 15m
+      tracking-modes: cookie
+      cookie:
+        name: pickong_admin_sid
+        path: /api/v1/admin
+        http-only: true
+        secure: ${pickong.auth.cookie.secure}
+        same-site: lax
+
+# 상태 확인: GET /api/v1/actuator/health (servlet path가 /api/v1)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+# API 문서: /api/v1/swagger-ui.html (스펙 JSON: /api/v1/v3/api-docs)
+springdoc:
+  paths-to-match: /api/v1/**
+  # Swagger UI에서 POST · PATCH · DELETE를 보낼 때 XSRF-TOKEN 쿠키 값을 헤더로 자동으로 붙입니다.
+  swagger-ui:
+    csrf:
+      enabled: true

@@ -1,0 +1,302 @@
+/**
+ * Mock 서버의 메모리 저장소와 Row → DTO 변환.
+ * 서버를 다시 시작하면 fixtures 상태로 초기화됩니다.
+ */
+import { collections, savedPlaces } from "./fixtures/collections.ts";
+import { conversations, messages } from "./fixtures/messages.ts";
+import { notifications } from "./fixtures/notifications.ts";
+import { places } from "./fixtures/places.ts";
+import { plans } from "./fixtures/plans.ts";
+import { comments, posts } from "./fixtures/posts.ts";
+import { storePlaces } from "./fixtures/storePlaces.ts";
+import type {
+  CollectionRow,
+  PurchaseRow,
+  PlaceRow,
+  PlanRow,
+  PostRow,
+  SavedPlaceRow,
+  UserRow,
+  PostItemRow,
+} from "./fixtures/types.ts";
+import { follows, ME_ID, users } from "./fixtures/users.ts";
+
+const clone = <T>(value: T): T => structuredClone(value);
+
+export const db = {
+  users: clone(users),
+  follows: clone(follows),
+  // 차단 [차단한 사람, 차단당한 사람] (#179). 예시 데이터는 없고 화면에서 차단하면 쌓임
+  blocks: [] as [string, string][],
+  // 게시물 · 저장 장소가 참조하는 예시 장소 뒤에 실제 상가 정보를 붙입니다.
+  places: [...clone(places), ...storePlaces],
+  posts: clone(posts),
+  comments: clone(comments),
+  savedPlaces: clone(savedPlaces),
+  collections: clone(collections),
+  creatorQualifications: {} as Record<string, "APPROVED" | "SUSPENDED">,
+  collectionRestrictedUntil: {} as Record<string, number>,
+  plans: clone(plans),
+  notifications: clone(notifications),
+  conversations: clone(conversations),
+  messages: clone(messages),
+  /** 유료 컬렉션 구매 기록 */
+  purchases: [] as PurchaseRow[],
+  /** 사용자별 내 지도 카테고리 칩 설정 (보이는 것만, 순서대로). 없으면 기본값 */
+  mapCategories: {} as Record<string, string[]>,
+  /** 사용자별 저장 핀 색 (방문 상태 → 팔레트 키). 없으면 기본값 */
+  savedPinColors: {} as Record<string, Record<string, string>>,
+  /** 사용자별 시스템 핀 색 (카테고리 → 팔레트 키). 없으면 기본값 */
+  systemPinColors: {} as Record<string, Record<string, string>>,
+};
+
+export { ME_ID };
+
+let seq = 1000;
+export const nextId = (prefix: string) => `${prefix}-${++seq}`;
+
+export const findUser = (id: string) => db.users.find((u) => u.id === id);
+export const findUserByName = (username: string) => db.users.find((u) => u.username === username);
+export const findPlace = (id: string) => db.places.find((p) => p.id === id);
+
+export const isFollowing = (follower: string, following: string) =>
+  db.follows.some(([a, b]) => a === follower && b === following);
+
+export const isBlocking = (blocker: string, blocked: string) =>
+  db.blocks.some(([a, b]) => a === blocker && b === blocked);
+
+/** 보는 사람 기준으로 볼 수 있는지 (공개 / 팔로워 공개 / 비공개) */
+export function canView(ownerId: string, visibility: string, viewerId = ME_ID) {
+  if (ownerId === viewerId) return true;
+  if (visibility === "PUBLIC") return true;
+  if (visibility === "FOLLOWERS") return isFollowing(viewerId, ownerId);
+  return false;
+}
+
+/** 아이디는 바꾼 뒤 14일 동안 다시 바꿀 수 없습니다 (백엔드 User.USERNAME_CHANGE_INTERVAL과 같음). */
+export const USERNAME_CHANGE_INTERVAL_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** 다음 아이디 변경 가능 시각. 바꾼 적이 없거나 14일이 지났으면 null */
+export function usernameChangeableAt(u: UserRow, now = Date.now()): string | null {
+  if (!u.usernameChangedAt) return null;
+  const at = new Date(u.usernameChangedAt).getTime() + USERNAME_CHANGE_INTERVAL_MS;
+  return at > now ? new Date(at).toISOString() : null;
+}
+
+export function userDto(u: UserRow) {
+  return {
+    id: u.id,
+    username: u.username,
+    nickname: u.nickname,
+    name: u.name === undefined ? u.nickname : u.name,
+    profileImageUrl: u.profileImageUrl,
+    bio: u.bio,
+    region: u.region,
+    // 백엔드 users.feed_count와 같은 규칙: 보는 사람과 상관없이 나만 보기(PRIVATE)를 뺀 글 수 (#233)
+    postCount: db.posts.filter((p) => p.authorId === u.id && p.visibility !== "PRIVATE").length,
+    followerCount: db.follows.filter(([, b]) => b === u.id).length,
+    followingCount: db.follows.filter(([a]) => a === u.id).length,
+    isFollowing: isFollowing(ME_ID, u.id),
+    isBlocked: isBlocking(ME_ID, u.id),
+    isCreator: !!u.isCreator,
+    isMe: u.id === ME_ID,
+    // 내 정보(GET · PATCH /me)에만 내려갑니다.
+    ...(u.id === ME_ID ? { usernameChangeableAt: usernameChangeableAt(u) } : {}),
+  };
+}
+
+export function placeDto(p: PlaceRow) {
+  return {
+    id: p.id,
+    name: p.name,
+    address: p.address,
+    region: p.region,
+    lat: p.lat,
+    lng: p.lng,
+    category: p.category,
+    isCustom: p.isCustom,
+    visibility: p.visibility,
+    description: p.description,
+    imageUrl: p.imageUrl,
+    businessHours: p.businessHours,
+  };
+}
+
+/** 게시물 항목(사진 · 텍스트). items가 없는 예전 mock 게시물은 사진만 */
+const postItems = (p: PostRow): PostItemRow[] =>
+  p.items ?? p.photos.map((ph) => ({ type: "PHOTO" as const, url: ph.url, placeId: ph.placeId, caption: null }));
+
+/**
+ * 게시물에 올린 장소 id (항목 순서, 중복 없음). 백엔드 feed_places처럼 사진 · 텍스트 항목의 장소를 모두 셉니다.
+ * 게시물 응답 · 지역 필터 · 피드 지도 · 지도 범위 게시물 장소가 모두 이 기준을 씁니다
+ */
+export const postPlaceIds = (p: PostRow) =>
+  [...new Set(postItems(p).map((it) => it.placeId).filter((id): id is string => !!id))];
+
+export function postDto(p: PostRow) {
+  const author = findUser(p.authorId)!;
+  // 백엔드 FeedResponse와 같음 (#308 · #324): items는 사진 · 텍스트를 순서대로, 게시물 장소는 두 항목의 장소를 중복 없이
+  const items = postItems(p);
+  const placeIds = postPlaceIds(p);
+  return {
+    id: p.id,
+    author: userDto(author),
+    photos: items.flatMap((it) =>
+      it.type === "PHOTO"
+        ? [{ url: it.url, placeId: it.placeId, caption: it.caption, mediaFileId: p.authorId === ME_ID ? (it.mediaFileId ?? null) : null }]
+        : [],
+    ),
+    items: items.map((it) =>
+      it.type === "PHOTO"
+        ? {
+            type: "PHOTO",
+            url: it.url,
+            placeId: it.placeId,
+            caption: it.caption,
+            text: null,
+            // 사진 id는 작성자 본인이 볼 때만 (백엔드 FeedViewService와 같음, #327). 예시 데이터는 id가 없어 null
+            mediaFileId: p.authorId === ME_ID ? (it.mediaFileId ?? null) : null,
+          }
+        : { type: "NOTE", url: null, placeId: it.placeId, caption: null, text: it.text },
+    ),
+    places: placeIds.map((id) => placeDto(findPlace(id)!)),
+    // 본문을 비운 게시물(사진마다 한마디 쓰기)은 백엔드처럼 null
+    content: p.content.trim() ? p.content : null,
+    splitContent: p.splitContent ?? false,
+    visibility: p.visibility,
+    likeCount: p.likeCount,
+    commentCount: db.comments.filter((c) => c.postId === p.id && !c.deleted).length,
+    isLiked: p.likedByMe,
+    isBookmarked: p.bookmarkedByMe,
+    createdAt: p.createdAt,
+  };
+}
+
+export function savedPlaceDto(s: SavedPlaceRow) {
+  return {
+    id: s.id,
+    place: placeDto(findPlace(s.placeId)!),
+    collectionIds: s.collectionIds,
+    visitStatus: s.visitStatus,
+    memo: s.memo,
+    savedAt: s.savedAt,
+    source: s.source.type === "COLLECTION" && db.collections.some((c) =>
+      c.id === s.source.refId && c.ownerId !== s.ownerId && c.price != null)
+      ? { type: "SEARCH", refId: null, label: "직접 저장" }
+      : s.source,
+    // 백엔드는 서명된 주소, mock은 mock 저장소 주소
+    photo: s.photo ? { id: s.photo.id, url: s.photo.url, createdAt: s.photo.createdAt } : null,
+  };
+}
+
+export const hasPurchased = (collectionId: string, userId = ME_ID) =>
+  // 환불이 끝난 구매는 열람 권한이 없어집니다.
+  db.purchases.some((p) => p.userId === userId && p.collectionId === collectionId && p.status !== "REFUNDED");
+
+export const isLockedCollection = (c: CollectionRow, viewerId: string | null) =>
+  c.price != null && c.ownerId !== viewerId;
+
+export function collectionMemberActive(userId: string) {
+  return !!findUser(userId) && (db.collectionRestrictedUntil[userId] ?? 0) <= Date.now();
+}
+
+export function creatorQualification(userId: string) {
+  return db.creatorQualifications[userId] ?? (findUser(userId)?.isCreator ? "APPROVED" : null);
+}
+
+export function canSellCollections(userId: string) {
+  return collectionMemberActive(userId) && creatorQualification(userId) === "APPROVED";
+}
+
+export function canReadCollection(c: CollectionRow, viewerId: string | null) {
+  if (!collectionMemberActive(c.ownerId)) return false;
+  if (viewerId === c.ownerId) return true;
+  return !c.hiddenAt && !(viewerId && (isBlocking(viewerId, c.ownerId) || isBlocking(c.ownerId, viewerId)))
+    && (c.visibility === "PUBLIC" || (c.visibility === "FOLLOWERS" && !!viewerId && isFollowing(viewerId, c.ownerId)));
+}
+
+export function publicCollectionPlaceIds(c: CollectionRow) {
+  return [...new Set(collectionPlaceIds(c))].filter((id) => findPlace(id)?.visibility === "PUBLIC");
+}
+
+export function pauseIneligibleSales(ownerId?: string) {
+  for (const c of db.collections) {
+    if ((!ownerId || ownerId === c.ownerId) && c.saleEnabled &&
+      (c.price == null || c.visibility !== "PUBLIC" || !!c.hiddenAt ||
+       !canSellCollections(c.ownerId) || publicCollectionPlaceIds(c).length < 3)) c.saleEnabled = false;
+  }
+}
+
+/** 컬렉션에 담긴 장소 id. placeOrder 순서이고, placeOrder에 없는 장소는 저장한 순서대로 뒤에 붙습니다. */
+export function collectionPlaceIds(c: CollectionRow) {
+  const members = db.savedPlaces
+    .filter((s) => s.ownerId === c.ownerId && s.collectionIds.includes(c.id))
+    .map((s) => s.placeId);
+  const order = c.placeOrder ?? [];
+  const rank = (id: string) => {
+    const i = order.indexOf(id);
+    return i === -1 ? order.length : i;
+  };
+  // sort는 안정 정렬이라 같은 순위(placeOrder에 없음)끼리는 저장한 순서가 유지됨
+  return members.sort((a, b) => rank(a) - rank(b));
+}
+
+export function collectionDto(c: CollectionRow, viewerId: string | null = null) {
+  const owner = findUser(c.ownerId)!;
+  const locked = isLockedCollection(c, viewerId);
+  const publicPlaces = publicCollectionPlaceIds(c);
+  const visible = collectionPlaceIds(c).filter((id) => {
+    const place = findPlace(id);
+    return place && (place.visibility === "PUBLIC" || (viewerId !== null && place.ownerId === viewerId));
+  });
+  const placeIds = locked ? publicPlaces.slice(0, 2) : visible;
+  const firstImage = placeIds.map((id) => findPlace(id)?.imageUrl).find((url) => url?.trim()) ?? null;
+  if (c.saleEnabled && (!canSellCollections(c.ownerId) || publicPlaces.length < 3 || c.hiddenAt)) c.saleEnabled = false;
+  return {
+    id: c.id,
+    owner: { id: owner.id, username: owner.username, nickname: owner.nickname, profileImageUrl: owner.profileImageUrl },
+    title: c.title,
+    // 백엔드는 빈 설명을 null로 저장 · 응답
+    description: c.description.trim() || null,
+    coverImageUrl: locked ? firstImage : c.coverImageUrl ?? firstImage,
+    visibility: c.visibility,
+    pinColor: c.pinColor,
+    pinIcon: c.pinIcon ?? null,
+    isListed: c.isListed ?? true,
+    placeCount: locked ? publicPlaces.length : collectionPlaceIds(c).length,
+    isMine: c.ownerId === viewerId,
+    price: c.price ?? null,
+    saleStatus: c.price == null ? "FREE" : c.saleEnabled ? "ON_SALE" : "PAUSED",
+    isPurchased: false,
+    isLocked: locked,
+  };
+}
+
+export function planDto(p: PlanRow) {
+  return {
+    id: p.id,
+    title: p.title,
+    date: p.date,
+    region: p.region,
+    memo: p.memo,
+    status: p.status,
+    items: p.items.map((it) => ({
+      id: it.id,
+      place: placeDto(findPlace(it.placeId)!),
+      fixedTime: it.fixedTime,
+      visited: it.visited,
+    })),
+    // 저장한 실제 도보 구간 (#418). mock에는 카카오가 없어 늘 비어 있고, 화면은 직선 어림으로 그립니다.
+    routeLegs: [],
+  };
+}
+
+/** 두 좌표 사이 거리 (m) */
+export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6_371_000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}

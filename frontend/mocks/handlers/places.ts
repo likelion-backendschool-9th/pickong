@@ -1,0 +1,598 @@
+import { randomUUID } from "node:crypto";
+import {
+  canView,
+  canReadCollection,
+  canSellCollections,
+  pauseIneligibleSales,
+  publicCollectionPlaceIds,
+  collectionDto,
+  collectionPlaceIds,
+  db,
+  distanceMeters,
+  findPlace,
+  findUser,
+  isBlocking,
+  isLockedCollection,
+  ME_ID,
+  nextId,
+  placeDto,
+  savedPlaceDto,
+} from "../db.ts";
+import type { CollectionRow, SavedPlaceRow } from "../fixtures/types.ts";
+import { PLACE_CATEGORIES } from "../lib/placeCategories.ts";
+import { currentUserId, requireUser } from "./auth.ts";
+import { canSubmitPlace } from "./placeSubmissions.ts";
+import { deleteSavedPlaceMedia, ensureSavedPlacePhoto } from "./media.ts";
+import { clusterPlaces, inBounds, listPlaces } from "../lib/placeMap.ts";
+import { searchPlaces } from "../lib/placeSearch.ts";
+import { rejectCollectionPurchase } from "../lib/collectionPurchase.ts";
+import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
+
+/**
+ * 내가 볼 수 있는 게시물에 올라간 장소인지 (#312, 백엔드 SourceVisibilitySql.placeOnReadableFeed와 같은 기준).
+ * 내 장소는 기본 비공개지만 게시물에 올리면 그 게시물의 공개 범위를 따릅니다. 차단 사이(양방향)면 작성자 본인 글이 아닌 한 못 봅니다.
+ */
+const onReadablePost = (placeId: string) =>
+  db.posts.some(
+    (post) =>
+      post.photos.some((ph) => ph.placeId === placeId)
+      && (post.authorId === ME_ID
+        || (!isBlocking(ME_ID, post.authorId) && !isBlocking(post.authorId, ME_ID) && canView(post.authorId, post.visibility))),
+  );
+
+/** 상세 · 저장 대상: 공개 장소, 내가 만든 장소, 또는 내가 볼 수 있는 게시물에 올라간 장소 */
+const placeOr404 = (id: string, viewerId = ME_ID) => {
+  const place = findPlace(id);
+  if (!place || !(canView(place.ownerId ?? "", place.visibility, viewerId) || (viewerId === ME_ID && onReadablePost(place.id)))) return notFound("장소");
+  return place;
+};
+
+function weeklyHours(hours: { open: string; close: string; closedDays: number[] } | null) {
+  if (!hours) return [];
+  const minutes = (value: string) => {
+    const [hour, minute] = value.split(":").map(Number);
+    return hour * 60 + minute;
+  };
+  const openTime = minutes(hours.open);
+  const close = minutes(hours.close);
+  const closeTime = close <= openTime ? close + 1440 : close;
+  return Array.from({ length: 7 }, (_, dayOfWeek) => hours.closedDays.includes(dayOfWeek)
+    ? { dayOfWeek, openTime: 0, closeTime: 0, closed: true }
+    : { dayOfWeek, openTime, closeTime, closed: false });
+}
+
+const mySaved = (ownerId = ME_ID) => db.savedPlaces.filter((s) => s.ownerId === ownerId);
+
+/** 백엔드처럼 새로 만든 것은 201 */
+const json201 = (data: unknown) =>
+  new RawResponse(201, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(data));
+
+const collectionOr404 = (id: string, viewerId: string | null) => {
+  const c = db.collections.find((col) => col.id === id);
+  if (!c || !canReadCollection(c, viewerId)) {
+    throw new HttpError(404, "COLLECTION_NOT_FOUND", "컬렉션을 찾을 수 없어요.");
+  }
+  return c;
+};
+
+/** 유료 컬렉션 미리보기로 보여 줄 장소 수 */
+const PREVIEW_COUNT = 2;
+const PRICE_MIN = 500;
+const PRICE_MAX = 50000;
+/** 백엔드 Collection.MAX_TITLE_LENGTH · MAX_DESCRIPTION_LENGTH와 같음 (글자 = 코드 포인트) */
+const COLLECTION_TITLE_MAX = 30;
+const COLLECTION_DESCRIPTION_MAX = 200;
+const VISIBILITIES: unknown[] = ["PUBLIC", "FOLLOWERS", "PRIVATE"];
+/** 백엔드 PinColor와 같은 값. 정하지 않으면 GREEN (ERD 기본값) */
+const PIN_COLORS: unknown[] = ["LIME", "GREEN", "BROWN"];
+
+/** 백엔드 컬렉션 목록과 같은 순서: 만든 시각 최신순 */
+const newestFirst = (rows: CollectionRow[]) => [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+function parsePrice(raw: unknown): number | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < PRICE_MIN || raw > PRICE_MAX || raw % 100 !== 0) {
+    throw new HttpError(400, "INVALID_COLLECTION_PRICE", "가격은 500원부터 50,000원까지 100원 단위로 입력해 주세요.");
+  }
+  return raw;
+}
+
+function requirePublicPrice(price: number | null, visibility: string) {
+  if (price !== null && visibility !== "PUBLIC") {
+    throw new HttpError(400, "PAID_COLLECTION_REQUIRES_PUBLIC", "유료 컬렉션은 전체 공개만 가능해요.");
+  }
+}
+
+function requireSeller(userId: string) {
+  if (!canSellCollections(userId)) throw new HttpError(403, "CREATOR_SELLING_NOT_ALLOWED", "활동 중인 승인 크리에이터만 판매할 수 있어요.");
+}
+
+function invalidSaleStatus(): never {
+  throw new HttpError(400, "INVALID_COLLECTION_SALE_STATUS", "판매 상태를 확인해 주세요.");
+}
+
+/** 한 번에 담을 수 있는 장소 수 (백엔드 CollectionCommandService.MAX_PLACES_PER_ADD와 같음) */
+const MAX_PLACES_PER_ADD = 100;
+
+/** 문자열 목록에서 중복을 뺀 것 (처음 나온 순서 유지). 목록이 아니면 빈 목록 */
+const distinctStrings = (value: unknown): string[] =>
+  Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string"))] : [];
+
+const myCollectionOr404 = (id: string, viewerId: string, editable = true) => {
+  const c = collectionOr404(id, viewerId);
+  if (c.ownerId !== viewerId) throw new HttpError(403, "COLLECTION_NOT_OWNER", "내 컬렉션만 수정 · 삭제할 수 있어요.");
+  if (editable && c.hiddenAt) throw new HttpError(400, "COLLECTION_HIDDEN", "숨김 처리된 컬렉션은 수정할 수 없어요.");
+  return c;
+};
+
+const assertMyCollections = (ids: string[], viewerId = ME_ID) => {
+  for (const id of ids) myCollectionOr404(id, viewerId);
+};
+
+export const placeRoutes: Route[] = [
+  {
+    /**
+     * 지도 범위 안의 장소 (일반 지도처럼 주변 장소 표시용). bbox=서,남,동,북 · category(선택)
+     * 좌표가 많으면 백엔드처럼 격자로 묶어 clusters로 돌려줍니다 (mocks/lib/placeMap.ts).
+     * cluster=false면 묶지 않은 목록(이름순 최대 500곳)을 places로만 돌려줍니다.
+     * system=true면 출처가 SYSTEM인 장소만, false면 SYSTEM이 아닌 장소만 (mock에서는 직접 등록하지 않은 장소를 SYSTEM으로 봅니다).
+     */
+    method: "GET",
+    path: "/api/v1/places",
+    handler: ({ query }) => {
+      const [west, south, east, north] = (query.get("bbox") ?? "").split(",").map(Number);
+      if ([west, south, east, north].some((n) => !Number.isFinite(n))) throw new HttpError(400, "BAD_BBOX", "지도 범위를 확인해 주세요.");
+      if (south > north || west > east) throw new HttpError(400, "BAD_BBOX", "지도 범위를 확인해 주세요.");
+      const bounds = { west, south, east, north };
+      const category = query.get("category");
+      const system = query.get("system");
+      const inView = db.places
+        .filter((p) => inBounds(p, bounds))
+        .filter((p) => !category || p.category === category)
+        .filter((p) => system === null || (system === "true") === !p.isCustom)
+        .filter((p) => p.visibility === "PUBLIC");
+      if (query.get("cluster") === "false") return { places: listPlaces(inView).map(placeDto), clusters: [] };
+      const { places, clusters } = clusterPlaces(inView, bounds);
+      return { places: places.map(placeDto), clusters };
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/places/search",
+    delay: 250,
+    handler: ({ query }) => {
+      const q = (query.get("q") ?? "").trim().replace(/\s+/g, "");
+      if (!q) return [];
+      const candidates = db.places
+        .filter((p) => p.category !== "STATION" || q.includes("역"))
+        .filter((p) => canView(p.ownerId ?? "", p.visibility));
+      return searchPlaces(candidates, q, 20).map(placeDto);
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/places/:id",
+    handler: ({ params }) => {
+      const place = placeOr404(params.id);
+      const saved = mySaved().find((s) => s.placeId === place.id) ?? null;
+      const sourcePost =
+        (saved?.source.refId && db.posts.find((p) => p.id === saved.source.refId)) ||
+        db.posts.find((p) => p.visibility === "PUBLIC" && p.photos.some((ph) => ph.placeId === place.id));
+      const author = sourcePost ? findUser(sourcePost.authorId) : null;
+      const visits = db.plans
+        .filter((p) => p.ownerId === ME_ID && p.items.some((i) => i.placeId === place.id && i.visited))
+        .map((p) => ({ planId: p.id, title: p.title, date: p.date }));
+      return {
+        place: placeDto(place),
+        weeklyHours: weeklyHours(place.businessHours ?? null),
+        hoursExceptions: [],
+        hasPersonalRecords: true,
+        saved: saved ? savedPlaceDto(saved) : null,
+        discoveredFrom:
+          sourcePost && author
+            ? {
+                postId: sourcePost.id,
+                authorUsername: author.username,
+                quote: sourcePost.content.split("\n")[0],
+                imageUrl: sourcePost.photos.find((ph) => ph.placeId === place.id)?.url ?? null,
+              }
+            : null,
+        relatedPostCount: db.posts.filter((p) => p.photos.some((ph) => ph.placeId === place.id)).length,
+        visits,
+        isOwner: place.isCustom && place.ownerId === ME_ID,
+      };
+    },
+  },
+  {
+    /**
+     * 내 장소 만들기 (#312, 백엔드 MyPlaceController와 같은 계약). 지도에서 지정한 위치에 내 장소를 만들고 내 지도에 저장합니다.
+     * 내 장소는 항상 비공개이고(visibility · imageUrl은 받지 않음), 응답은 PlaceDto + savedPlaceId입니다.
+     */
+    method: "POST",
+    path: "/api/v1/places",
+    delay: 400,
+    handler: ({ body }) => {
+      const name = String(body?.name ?? "").trim();
+      if (!name) throw new HttpError(400, "SUBMISSION_NAME_REQUIRED", "장소 이름을 입력해 주세요.");
+      if ([...name].length > 40) throw new HttpError(400, "NAME_TOO_LONG", "장소 이름은 40자까지 쓸 수 있어요.");
+      const category = typeof body?.category === "string" ? body.category.trim() : "";
+      if (!category) throw new HttpError(400, "CATEGORY_REQUIRED", "카테고리를 선택해 주세요.");
+      if (!PLACE_CATEGORIES.some((value) => value === category)) throw new HttpError(400, "INVALID_CATEGORY", "카테고리를 다시 선택해 주세요.");
+      const description = String(body?.description ?? "").trim();
+      if ([...description].length > 200) throw new HttpError(400, "DESCRIPTION_TOO_LONG", "설명은 200자까지 쓸 수 있어요.");
+      const { lat, lng } = body ?? {};
+      if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)
+          || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        throw new HttpError(400, "INVALID_COORDINATES", "위치를 지정해 주세요.");
+      }
+      const nearest = [...db.places]
+        .filter((p) => !p.isCustom)
+        .sort((a, b) => distanceMeters(a, body) - distanceMeters(b, body))[0];
+      const place = {
+        id: randomUUID(),
+        name,
+        address: `${nearest?.region ?? "선택한 위치"} 부근 · 직접 지정한 좌표`,
+        region: nearest?.region ?? "",
+        lat: body.lat,
+        lng: body.lng,
+        category,
+        isCustom: true,
+        ownerId: ME_ID,
+        // 내 장소는 항상 비공개 (공개 지도에 올리는 길은 제보)
+        visibility: "PRIVATE" as const,
+        description,
+        imageUrl: null,
+        businessHours: null,
+      };
+      db.places.push(place);
+      const saved: SavedPlaceRow = {
+        id: nextId("sp"),
+        ownerId: ME_ID,
+        placeId: place.id,
+        collectionIds: [],
+        visitStatus: "WANT_TO_GO",
+        memo: "",
+        savedAt: new Date().toISOString(),
+        source: { type: "CUSTOM", refId: null, label: "직접 등록한 장소" },
+      };
+      db.savedPlaces.push(saved);
+      return json201({ ...placeDto(place), savedPlaceId: saved.id });
+    },
+  },
+
+  // ── 저장한 장소 (내 지도) ──────────────────────────────
+  {
+    method: "GET",
+    path: "/api/v1/saved-places",
+    delay: 250,
+    handler: (ctx) => {
+      const userId = currentUserId(ctx);
+      return mySaved(userId ?? ME_ID)
+        .filter((saved) => findPlace(saved.placeId))
+        .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
+        .map((saved) => ({ ...savedPlaceDto(saved), canSubmitPlace: canSubmitPlace(findPlace(saved.placeId), userId) }));
+    },
+  },
+  {
+    /**
+     * 장소 찜콩. 같은 장소는 한 번만 저장하고(중복 제거),
+     * 이미 저장된 장소는 새로 만들지 않고 선택한 컬렉션에만 연결합니다.
+     */
+    method: "POST",
+    path: "/api/v1/saved-places",
+    delay: 400,
+    handler: (ctx) => {
+      const userId = currentUserId(ctx) ?? ME_ID;
+      const { body } = ctx;
+      const placeIds: string[] = [...new Set<string>(body?.placeIds ?? [])];
+      const collectionIds: string[] = body?.collectionIds ?? [];
+      if (placeIds.length === 0) throw new HttpError(400, "NO_PLACE", "저장할 장소를 선택해 주세요.");
+      assertMyCollections(collectionIds, userId);
+
+      const created: string[] = [];
+      const linked: string[] = [];
+      for (const placeId of placeIds) {
+        placeOr404(placeId, userId);
+        const existing = mySaved(userId).find((s) => s.placeId === placeId);
+        if (existing) {
+          existing.collectionIds = [...new Set([...existing.collectionIds, ...collectionIds])];
+          linked.push(placeId);
+        } else {
+          const row: SavedPlaceRow = {
+            id: nextId("sp"),
+            ownerId: userId,
+            placeId,
+            collectionIds: [...collectionIds],
+            visitStatus: "WANT_TO_GO",
+            memo: "",
+            savedAt: new Date().toISOString(),
+            source: body?.source ?? { type: "SEARCH", refId: null, label: "직접 저장" },
+          };
+          db.savedPlaces.push(row);
+          created.push(placeId);
+        }
+      }
+      return { createdPlaceIds: created, linkedPlaceIds: linked };
+    },
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/saved-places",
+    handler: (ctx) => {
+      const userId = currentUserId(ctx) ?? ME_ID;
+      const { body } = ctx;
+      const ids: string[] = body?.ids ?? [];
+      const targets = mySaved(userId).filter((s) => ids.includes(s.id));
+      assertMyCollections([...(body?.addCollectionIds ?? []), ...(body?.setCollectionIds ?? [])], userId);
+      for (const s of targets) {
+        if (body.visitStatus) s.visitStatus = body.visitStatus;
+        if (typeof body.memo === "string") s.memo = body.memo;
+        if (body.setCollectionIds) s.collectionIds = [...body.setCollectionIds];
+        if (body.addCollectionIds) s.collectionIds = [...new Set([...s.collectionIds, ...body.addCollectionIds])];
+        if (body.removeCollectionIds) {
+          s.collectionIds = s.collectionIds.filter((c) => !body.removeCollectionIds.includes(c));
+        }
+      }
+      pauseIneligibleSales(userId);
+      return targets.map(savedPlaceDto);
+    },
+  },
+  {
+    method: "DELETE",
+    path: "/api/v1/saved-places",
+    handler: (ctx) => {
+      const userId = currentUserId(ctx) ?? ME_ID;
+      const ids: string[] = ctx.body?.ids ?? [];
+      // 백엔드처럼 사진 연결만 함께 사라지고 사진 기록은 남습니다 (정리 스케줄러 #307)
+      db.savedPlaces = db.savedPlaces.filter((s) => !(s.ownerId === userId && ids.includes(s.id)));
+      pauseIneligibleSales(userId);
+      return undefined;
+    },
+  },
+
+  // ── 저장 장소 사진 (#292 · #293, 백엔드와 같은 계약 · 오류 코드) ─────────
+  {
+    /** 내 저장 장소에 사진 붙이기. 지금은 장소당 1장 */
+    method: "POST",
+    path: "/api/v1/saved-places/:id/photos",
+    delay: 300,
+    handler: ({ params, body }) => {
+      const saved = mySaved().find((s) => s.id === params.id);
+      if (!saved) throw new HttpError(404, "SAVED_PLACE_NOT_FOUND", "저장한 장소를 찾을 수 없어요.");
+      const mediaId = body?.mediaId;
+      if (typeof mediaId !== "number" || !Number.isInteger(mediaId) || mediaId <= 0) {
+        throw new HttpError(400, "INVALID_INPUT", "사진을 선택해 주세요.");
+      }
+      const url = ensureSavedPlacePhoto(ME_ID, mediaId);
+      if (saved.photo) {
+        throw new HttpError(409, "SAVED_PLACE_PHOTO_LIMIT", "사진은 한 장만 올릴 수 있어요.");
+      }
+      if (db.savedPlaces.some((s) => s.photo?.mediaId === mediaId)) {
+        throw new HttpError(409, "PHOTO_ALREADY_ATTACHED", "이미 등록된 사진이에요.");
+      }
+      saved.photo = { id: nextId("sph"), mediaId, url, createdAt: new Date().toISOString() };
+      return json201({ id: saved.photo.id, url: saved.photo.url, createdAt: saved.photo.createdAt });
+    },
+  },
+  {
+    /** 내 저장 장소의 사진 지우기. 사진 기록 · 저장소 파일까지 지웁니다 */
+    method: "DELETE",
+    path: "/api/v1/saved-places/:id/photos/:photoId",
+    handler: ({ params }) => {
+      const saved = mySaved().find((s) => s.id === params.id);
+      if (!saved) throw new HttpError(404, "SAVED_PLACE_NOT_FOUND", "저장한 장소를 찾을 수 없어요.");
+      if (!saved.photo || saved.photo.id !== params.photoId) {
+        throw new HttpError(404, "SAVED_PLACE_PHOTO_NOT_FOUND", "사진을 찾을 수 없어요.");
+      }
+      const { mediaId } = saved.photo;
+      saved.photo = null;
+      deleteSavedPlaceMedia(mediaId);
+      return undefined;
+    },
+  },
+
+  {
+    /** 내 저장 장소의 사진 바꾸기. 백엔드처럼 확인이 모두 끝난 뒤에만 바꾸므로 실패하면 기존 사진이 그대로 남습니다 */
+    method: "PUT",
+    path: "/api/v1/saved-places/:id/photos/:photoId",
+    delay: 300,
+    handler: ({ params, body }) => {
+      const saved = mySaved().find((s) => s.id === params.id);
+      if (!saved) throw new HttpError(404, "SAVED_PLACE_NOT_FOUND", "저장한 장소를 찾을 수 없어요.");
+      if (!saved.photo || saved.photo.id !== params.photoId) {
+        throw new HttpError(404, "SAVED_PLACE_PHOTO_NOT_FOUND", "사진을 찾을 수 없어요.");
+      }
+      const mediaId = body?.mediaId;
+      if (typeof mediaId !== "number" || !Number.isInteger(mediaId) || mediaId <= 0) {
+        throw new HttpError(400, "INVALID_INPUT", "사진을 선택해 주세요.");
+      }
+      const url = ensureSavedPlacePhoto(ME_ID, mediaId);
+      if (db.savedPlaces.some((s) => s.photo?.mediaId === mediaId)) {
+        throw new HttpError(409, "PHOTO_ALREADY_ATTACHED", "이미 등록된 사진이에요.");
+      }
+      const oldMediaId = saved.photo.mediaId;
+      saved.photo = { id: saved.photo.id, mediaId, url, createdAt: new Date().toISOString() };
+      deleteSavedPlaceMedia(oldMediaId);
+      return { id: saved.photo.id, url: saved.photo.url, createdAt: saved.photo.createdAt };
+    },
+  },
+
+  // ── 컬렉션 ──────────────────────────────────────────
+  {
+    /** 내 컬렉션: 백엔드처럼 공개 범위와 관계없이 최신순 */
+    method: "GET",
+    path: "/api/v1/collections",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = requireUser(ctx);
+      return newestFirst(db.collections.filter((c) => c.ownerId === userId && !c.hiddenAt)).map((c) => collectionDto(c, userId));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/collections",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = requireUser(ctx);
+      const { body } = ctx;
+      const price = parsePrice(body?.price);
+      const title = String(body?.title ?? "").trim();
+      if (!title) throw new HttpError(400, "NO_TITLE", "컬렉션 이름을 입력해 주세요.");
+      if ([...title].length > COLLECTION_TITLE_MAX) {
+        throw new HttpError(400, "TITLE_TOO_LONG", "컬렉션 이름은 30자까지 쓸 수 있어요.");
+      }
+      const description = String(body.description ?? "").trim();
+      if ([...description].length > COLLECTION_DESCRIPTION_MAX) {
+        throw new HttpError(400, "DESCRIPTION_TOO_LONG", "설명은 200자까지 쓸 수 있어요.");
+      }
+      const visibility = body.visibility ?? "PRIVATE";
+      if (!VISIBILITIES.includes(visibility)) throw new HttpError(400, "INVALID_VISIBILITY", "공개 범위를 확인해 주세요.");
+      const pinColor = body.pinColor ?? "GREEN";
+      if (!PIN_COLORS.includes(pinColor)) throw new HttpError(400, "INVALID_PIN_COLOR", "핀 색을 확인해 주세요.");
+      requirePublicPrice(price, visibility);
+      if (price !== null) requireSeller(userId);
+      const row: CollectionRow = {
+        id: randomUUID(),
+        ownerId: userId,
+        title,
+        description,
+        coverImageUrl: null,
+        visibility,
+        pinColor,
+        createdAt: new Date().toISOString(),
+        price,
+        saleEnabled: false,
+      };
+      db.collections.push(row);
+      return new RawResponse(201, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(collectionDto(row, userId)));
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/collections/:id",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const viewer = currentUserId(ctx);
+      const c = collectionOr404(ctx.params.id, viewer);
+      const mine = viewer ? new Set(mySaved(viewer).map((s) => s.placeId)) : new Set<string>();
+      const preview = isLockedCollection(c, viewer);
+      const ids = preview ? publicCollectionPlaceIds(c) : collectionPlaceIds(c).filter((id) => {
+        const p = findPlace(id);
+        return p && (p.visibility === "PUBLIC" || (viewer !== null && p.ownerId === viewer));
+      });
+      const visible = preview ? ids.slice(0, PREVIEW_COUNT) : ids;
+      return {
+        ...collectionDto(c, viewer),
+        canPurchase: false,
+        places: visible.map((id) => ({ ...placeDto(findPlace(id)!), savedByMe: mine.has(id) })),
+        lockedPlaceCount: ids.length - visible.length,
+      };
+    },
+  },
+  {
+    /** 컬렉션 수정: 백엔드처럼 PUT(여러 항목을 함께 바꿈), 보내지 않은 항목은 그대로 둡니다. */
+    method: "PUT",
+    path: "/api/v1/collections/:id",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = requireUser(ctx);
+      const { params, body } = ctx;
+      const c = myCollectionOr404(params.id, userId);
+      const title = body?.title == null ? c.title : String(body.title).trim();
+      const description = body?.description == null ? c.description : String(body.description).trim();
+      if (!title) throw new HttpError(400, "NO_TITLE", "컬렉션 이름을 입력해 주세요.");
+      if ([...title].length > COLLECTION_TITLE_MAX) throw new HttpError(400, "TITLE_TOO_LONG", "컬렉션 이름은 30자까지 쓸 수 있어요.");
+      if ([...description].length > COLLECTION_DESCRIPTION_MAX) throw new HttpError(400, "DESCRIPTION_TOO_LONG", "설명은 200자까지 쓸 수 있어요.");
+      const visibility = body?.visibility ?? c.visibility;
+      const pinColor = body?.pinColor ?? c.pinColor;
+      if (!VISIBILITIES.includes(visibility)) throw new HttpError(400, "INVALID_VISIBILITY", "공개 범위를 확인해 주세요.");
+      if (!PIN_COLORS.includes(pinColor)) throw new HttpError(400, "INVALID_PIN_COLOR", "핀 색을 확인해 주세요.");
+      const pinIcon = typeof body?.pinIcon === "string" ? body.pinIcon.trim() || null : c.pinIcon;
+      if (pinIcon && [...pinIcon].length > 30) throw new HttpError(400, "PIN_ICON_TOO_LONG", "핀 아이콘을 확인해 주세요.");
+      const price = body?.price === undefined ? c.price ?? null : parsePrice(body.price);
+      const sale = body?.saleStatus;
+      if (sale != null && (price === null || (sale !== "PAUSED" && sale !== "ON_SALE"))) invalidSaleStatus();
+      requirePublicPrice(price, visibility);
+      if (sale === "ON_SALE" || (price !== null && price !== (c.price ?? null))) requireSeller(userId);
+      const remove = new Set(distinctStrings(body?.removePlaceIds));
+      const eligible = publicCollectionPlaceIds(c).filter((id) => !remove.has(id)).length;
+      if (sale === "ON_SALE" && eligible < 3) {
+        throw new HttpError(409, "COLLECTION_NOT_READY_FOR_SALE", "판매할 수 있는 공개 장소가 3곳 이상 필요해요.");
+      }
+      const saleEnabled = price !== null && eligible >= 3 && (sale === "ON_SALE" || (sale == null && c.saleEnabled === true));
+      Object.assign(c, { title, description, visibility, pinColor, pinIcon, price, saleEnabled,
+        isListed: typeof body?.isListed === "boolean" ? body.isListed : c.isListed });
+      for (const s of mySaved(userId)) {
+        if (remove.has(s.placeId)) s.collectionIds = s.collectionIds.filter((id) => id !== c.id);
+      }
+      return collectionDto(c, userId);
+    },
+  },
+  {
+    /**
+     * 컬렉션에 장소 담기 (#287): 백엔드 POST /collections/{id}/items와 같은 검증 · 오류 코드, 200 CollectionDto.
+     * 내 지도에 저장한 장소만 담고, 하나라도 아니면 아무것도 담지 않습니다. 이미 담긴 장소는 건너뛰고,
+     * 새 장소는 보낸 순서대로 맨 뒤에 붙습니다. 오류 순서도 백엔드와 같습니다(입력 → 컬렉션 → 저장 여부).
+     */
+    method: "POST",
+    path: "/api/v1/collections/:id/items",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = requireUser(ctx);
+      const { params, body } = ctx;
+      const placeIds = distinctStrings(body?.placeIds);
+      if (placeIds.length === 0) throw new HttpError(400, "NO_PLACE_SELECTED", "담을 장소를 선택해 주세요.");
+      if (placeIds.length > MAX_PLACES_PER_ADD) {
+        throw new HttpError(400, "TOO_MANY_PLACES", `한 번에 ${MAX_PLACES_PER_ADD}곳까지 담을 수 있어요.`);
+      }
+      const c = myCollectionOr404(params.id, userId);
+      const saved = new Map(mySaved(userId).map((s) => [s.placeId, s]));
+      if (!placeIds.every((id) => saved.has(id))) {
+        throw new HttpError(400, "PLACE_NOT_SAVED", "내 지도에 저장한 장소만 담을 수 있어요.");
+      }
+      const order = collectionPlaceIds(c);
+      for (const id of placeIds) {
+        const s = saved.get(id)!;
+        if (s.collectionIds.includes(c.id)) continue;
+        s.collectionIds = [...s.collectionIds, c.id];
+        order.push(id);
+      }
+      c.placeOrder = order;
+      return collectionDto(c, userId);
+    },
+  },
+  {
+    /**
+     * 컬렉션 장소 순서 바꾸기 (#289): 백엔드 PUT /collections/{id}/items/reorder와 같은 규칙, 200 CollectionDto.
+     * 보낸 장소를 보낸 순서대로 앞에, 보내지 않은 장소는 기존 순서대로 뒤에 둡니다.
+     * 컬렉션에 없는 장소 · 중복은 건너뜁니다.
+     */
+    method: "PUT",
+    path: "/api/v1/collections/:id/items/reorder",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = requireUser(ctx);
+      const { params, body } = ctx;
+      const placeIds = distinctStrings(body?.placeIds);
+      if (placeIds.length === 0) throw new HttpError(400, "NO_PLACE_SELECTED", "순서를 바꿀 장소를 선택해 주세요.");
+      const c = myCollectionOr404(params.id, userId);
+      const current = collectionPlaceIds(c);
+      const front = placeIds.filter((id) => current.includes(id));
+      c.placeOrder = [...front, ...current.filter((id) => !front.includes(id))];
+      return collectionDto(c, userId);
+    },
+  },
+  { method: "POST", path: "/api/v1/collections/:id/purchase", handler: rejectCollectionPurchase, includeErrorStatus: true },
+  {
+    /** 컬렉션 삭제는 저장한 장소를 지우지 않고 연결만 끊습니다. */
+    method: "DELETE",
+    path: "/api/v1/collections/:id",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const c = myCollectionOr404(ctx.params.id, requireUser(ctx), false);
+      db.collections = db.collections.filter((col) => col.id !== c.id);
+      for (const s of mySaved()) s.collectionIds = s.collectionIds.filter((id) => id !== c.id);
+      return undefined;
+    },
+  },
+];

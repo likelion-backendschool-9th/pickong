@@ -1,0 +1,165 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { LatLng, LatLngBounds } from "@/shared/lib/geo";
+import { isPlaceBoundsQueryAllowed, placeBoundsCacheKey, quantizePlaceBounds } from "../boundsQuery";
+import { FILTER_CATEGORIES } from "../categories";
+import { DEFAULT_PIN_COLORS } from "../pinColors";
+import { roundSearchCenter } from "../searchCenter";
+import type { PlaceCategory, PlaceCluster, PlacesInBounds } from "../model";
+import { mapCategoryApi, pinColorApi, placeApi, savedPlaceApi, type SavePlacesInput, type UpdateSavedPlacesInput } from "./placeApi";
+
+export const placeKeys = {
+  all: ["places"] as const,
+  details: () => [...placeKeys.all, "detail"] as const,
+  detail: (id: string) => [...placeKeys.details(), id] as const,
+  search: (q: string, center: LatLng | null = null) => [...placeKeys.all, "search", q, center] as const,
+  bounds: () => [...placeKeys.all, "bounds"] as const,
+  clusters: () => [...placeKeys.all, "cluster"] as const,
+  inBounds: (key: string, category: PlaceCategory | null, options: PlaceBoundsOptions = {}) =>
+    [...placeKeys.bounds(), key, category, options.system ?? null, options.cluster ?? true] as const,
+  inCluster: (id: string, category: PlaceCategory | null, system: boolean | null = null) =>
+    [...placeKeys.clusters(), id, category, system] as const,
+  saved: () => ["saved-places"] as const,
+  mapCategories: () => ["me", "map-categories"] as const,
+  pinColors: () => ["me", "pin-colors"] as const,
+};
+
+/** 내 지도 카테고리 칩 (불러오기 전에는 기본값) */
+export const useMapCategories = () =>
+  useQuery({ queryKey: placeKeys.mapCategories(), queryFn: mapCategoryApi.get, placeholderData: FILTER_CATEGORIES });
+
+export function useSaveMapCategories() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: mapCategoryApi.save,
+    onSuccess: (categories) => qc.setQueryData(placeKeys.mapCategories(), categories),
+  });
+}
+
+/** 지도 핀 색 설정: 저장 핀 · 시스템 핀 (불러오기 전에는 기본 색) */
+export const usePinColors = () =>
+  useQuery({ queryKey: placeKeys.pinColors(), queryFn: pinColorApi.get, placeholderData: DEFAULT_PIN_COLORS });
+
+/** 핀 색 설정 저장. { saved } 또는 { system }처럼 바꿀 쪽만 넘깁니다. */
+export function useSavePinColors() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: pinColorApi.save,
+    onSuccess: (colors) => qc.setQueryData(placeKeys.pinColors(), colors),
+  });
+}
+
+/** 내 지도·저장 목록·일정 후보가 함께 쓰는 저장 장소 데이터 (지도와 목록은 같은 데이터) */
+export const useSavedPlaces = (enabled = true, refetchOnMount?: "always") =>
+  useQuery({ queryKey: placeKeys.saved(), queryFn: savedPlaceApi.list, enabled, refetchOnMount });
+
+/**
+ * 지도 범위 조회 옵션.
+ * - system: true면 출처가 SYSTEM인 장소만, false면 SYSTEM이 아닌 장소만. 없으면 전체
+ * - cluster: false면 묶지 않고 장소만 돌려받습니다 (서버 최대 500곳). 기본은 묶음
+ */
+export interface PlaceBoundsOptions {
+  system?: boolean;
+  cluster?: boolean;
+}
+
+const NO_PLACES: PlacesInBounds = { places: [], clusters: [] };
+const categoryFilter = (category: PlaceCategory | "ALL") => (category === "ALL" ? null : category);
+
+/**
+ * 지도 범위 안의 장소와 묶음.
+ * - 소수 셋째 자리(~100m)로 넓혀 동일·근접 영역은 캐시·중복 요청을 막습니다.
+ * - AbortSignal로 이전 요청을 취소해, 빠른 이동 시 늦은 응답이 최신 목록을 덮지 않습니다.
+ * - 가로·세로 15km를 넘는 광역은 조회하지 않습니다.
+ * - 새 범위를 불러오는 동안에는 이전 결과를 잠시 유지합니다.
+ */
+export function usePlacesInBounds(
+  bounds: LatLngBounds | null,
+  category: PlaceCategory | "ALL" = "ALL",
+  options: PlaceBoundsOptions = {},
+) {
+  const allowed = !!bounds && isPlaceBoundsQueryAllowed(bounds);
+  const quantized = allowed && bounds ? quantizePlaceBounds(bounds) : null;
+  const key = quantized ? placeBoundsCacheKey(quantized) : "";
+  const filter = { category: categoryFilter(category), system: options.system };
+  const result = useQuery({
+    queryKey: placeKeys.inBounds(key || "none", filter.category, options),
+    queryFn: async ({ signal }): Promise<PlacesInBounds> =>
+      options.cluster === false
+        ? { places: await placeApi.listInBounds(quantized!, filter, signal), clusters: [] }
+        : placeApi.inBounds(quantized!, filter, signal),
+    enabled: !!quantized,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  // 광역·미준비 구간에서는 이전 동네 핀을 그대로 두지 않습니다.
+  if (!quantized) {
+    return { ...result, data: NO_PLACES };
+  }
+  return { ...result, data: result.data ?? NO_PLACES };
+}
+
+/** 한 묶음에 든 장소 목록. 묶음을 열었을 때만 조회합니다. system은 묶음을 만들 때와 같은 출처 조건입니다. */
+export function usePlacesInCluster(
+  cluster: PlaceCluster | null,
+  category: PlaceCategory | "ALL" = "ALL",
+  system?: boolean,
+) {
+  const filter = { category: categoryFilter(category), system };
+  return useQuery({
+    queryKey: placeKeys.inCluster(cluster?.id ?? "none", filter.category, system ?? null),
+    queryFn: ({ signal }) => placeApi.listInBounds(cluster!.bounds, filter, signal),
+    enabled: !!cluster,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export const usePlaceDetail = (id: string) =>
+  useQuery({ queryKey: placeKeys.detail(id), queryFn: ({ signal }) => placeApi.detail(id, signal) });
+
+/**
+ * 장소 이름 검색. center(지도 중심)를 주면 가까운 순을 섞어 정렬합니다(#430).
+ * 중심은 약 100m 단위로 반올림해 캐시 키와 요청에 씁니다(searchCenter.ts).
+ */
+export const usePlaceSearch = (q: string, center: LatLng | null = null) => {
+  const rounded = roundSearchCenter(center);
+  return useQuery({
+    queryKey: placeKeys.search(q, rounded),
+    queryFn: ({ signal }) => placeApi.search(q, rounded, signal),
+    enabled: q.trim().length > 0,
+    staleTime: 60_000,
+  });
+};
+
+/** 저장 장소가 바뀌면 영향받는 데이터: 저장 목록, 장소 상세, 컬렉션 장소 수 */
+function useInvalidateSaved() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: placeKeys.saved() }),
+      qc.invalidateQueries({ queryKey: placeKeys.all }),
+      qc.invalidateQueries({ queryKey: ["collections"] }),
+    ]);
+}
+
+export function useSavePlaces() {
+  const invalidate = useInvalidateSaved();
+  return useMutation({ mutationFn: (input: SavePlacesInput) => savedPlaceApi.save(input), onSuccess: invalidate });
+}
+
+export function useUpdateSavedPlaces() {
+  const invalidate = useInvalidateSaved();
+  return useMutation({ mutationFn: (input: UpdateSavedPlacesInput) => savedPlaceApi.update(input), onSuccess: invalidate });
+}
+
+export function useDeleteSavedPlaces() {
+  const invalidate = useInvalidateSaved();
+  return useMutation({ mutationFn: (ids: string[]) => savedPlaceApi.remove(ids), onSuccess: invalidate });
+}
+
+/** 내 장소 만들기: 내 지도에 함께 저장되므로 저장 목록 · 장소 데이터를 다시 받습니다 (#312) */
+export function useCreateCustomPlace() {
+  const invalidate = useInvalidateSaved();
+  return useMutation({ mutationFn: placeApi.createCustom, onSuccess: invalidate });
+}

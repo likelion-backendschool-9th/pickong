@@ -1,0 +1,43 @@
+import type { LucideIcon } from "lucide-react";
+import type { LatLng, LatLngBounds } from "@/shared/lib/geo";
+
+export type { LatLng, LatLngBounds };
+
+/**
+ * primary: 강조 핀 · muted: 흐린 핀 · fixed: 고정(진한) 핀 · poi: 지도 위 일반 장소(작은 점) · cluster: 장소 묶음(숫자 원)
+ * · place: 종류별 색과 아이콘이 있는 작은 원 (appearance 필요)
+ */
+export type MarkerTone = "primary" | "muted" | "fixed" | "poi" | "cluster" | "place";
+
+/** place 마커의 모습. 화면이 정하고, 지도는 그대로 그립니다. */
+export interface MarkerAppearance {
+  /**
+   * 원 배경 색 토큰 (globals.css의 CSS 변수 이름, 예: "--color-pin-cafe").
+   * 지도 SDK 스타일에 덮이지 않도록 클래스가 아니라 인라인 스타일로 칠합니다.
+   */
+  colorToken: string;
+  /** 원 안의 흰 아이콘 */
+  icon: LucideIcon;
+  /** 모양. 기본은 원(circle). square는 둥근 사각형 (예: 여러 장소가 있는 건물) */
+  shape?: "circle" | "square";
+}
+
+export interface MapMarker {
+  id: string;
+  position: LatLng;
+  /** 핀 안에 표시할 짧은 글자 (번호 · 묶음 개수 등) */
+  label?: string;
+  /** 핀 아래 작은 이름표 */
+  title?: string;
+  tone?: MarkerTone;
+  /** tone이 place일 때의 색 · 아이콘 */
+  appearance?: MarkerAppearance;
+  /** 핀(primary · muted)과 묶음(cluster)의 색. 없으면 tone의 기본 색 */
+  pinColor?: MarkerPinColor;
+}
+
+/** 핀 배경과 핀 위 글자의 색 토큰 (globals.css의 CSS 변수 이름) */
+export interface MarkerPinColor {
+  colorToken: string;
+  textColorToken: string;
+}
