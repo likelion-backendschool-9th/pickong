@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimConfirm, confirmFailureKind, failCopy, outcomeAfterConfirm, parseSuccessQuery } from "./paymentFlow";
+import {
+  claimConfirm, clearPendingOrder, confirmFailureKind, failCopy, outcomeAfterConfirm, parseSuccessQuery,
+  readPendingOrder, rememberPendingOrder,
+} from "./paymentFlow";
 
 describe("결제 성공 주소", () => {
   it("필수 값이 없으면 승인하지 않습니다", () => {
@@ -57,5 +60,42 @@ describe("결제 실패 주소", () => {
   it("취소와 실패를 구분하고 PG 문장은 쓰지 않습니다", () => {
     expect(failCopy("PAY_PROCESS_CANCELED").title).toBe("결제를 취소했어요");
     expect(failCopy("REJECT_CARD_COMPANY").description).not.toContain("REJECT");
+  });
+});
+describe("pending checkout storage", () => {
+  it("keeps a different order and clears only the completed order", () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => values.get(key),
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    try {
+      const order = { orderId: "order-a", collectionId: "collection-1", amount: 500 };
+      rememberPendingOrder(order);
+      clearPendingOrder("order-b");
+      expect(readPendingOrder()).toEqual(order);
+      clearPendingOrder("order-a");
+      expect(readPendingOrder()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reads safely without storage and deduplicates confirm when storage is blocked", () => {
+    vi.stubGlobal("sessionStorage", undefined);
+    try {
+      expect(readPendingOrder()).toBeNull();
+      vi.stubGlobal("sessionStorage", {
+        getItem: () => { throw new DOMException("Blocked", "SecurityError"); },
+        setItem: () => { throw new DOMException("Blocked", "SecurityError"); },
+      });
+      expect(readPendingOrder()).toBeNull();
+      expect(() => rememberPendingOrder({ orderId: "blocked", collectionId: "one", amount: 500 })).not.toThrow();
+      expect(claimConfirm("blocked", "payment")).toBe(true);
+      expect(claimConfirm("blocked", "payment")).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

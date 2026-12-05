@@ -1,7 +1,6 @@
 "use client";
 
-import { CATEGORY_LABEL, categoryLabel } from "@/entities/place/categories";
-import type { PlaceCategory } from "@/entities/place/model";
+import { CATEGORY_LABEL, categoryLabel, type PlaceCategory } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { ErrorState, Skeleton } from "@/shared/ui/display";

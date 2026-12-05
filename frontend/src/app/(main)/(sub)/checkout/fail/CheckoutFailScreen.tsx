@@ -2,23 +2,19 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
 import { routes } from "@/shared/config/routes";
 import { ButtonLink } from "@/shared/ui/Button";
 import { EmptyState } from "@/shared/ui/display";
 import { Screen, TopBar } from "@/shared/ui/layout";
-import { listMyPayments, snapshotPathAfterPayment } from "../[collectionId]/_api/paymentApi";
-import { failCopy, readPendingOrder } from "../[collectionId]/_lib/paymentFlow";
+import { listMyPayments, snapshotPathAfterPayment } from "../_api/paymentApi";
+import { failCopy, usePendingOrder } from "../_lib/paymentFlow";
 
 export function CheckoutFailScreen() {
   const params = useSearchParams();
   const code = params.get("code");
   const orderId = params.get("orderId");
   const copy = failCopy(code);
-  const [pending, setPending] = useState<ReturnType<typeof readPendingOrder>>(null);
-  useEffect(() => {
-    setPending(readPendingOrder());
-  }, []);
+  const pending = usePendingOrder();
   const payments = useQuery({
     queryKey: ["me", "payments"],
     queryFn: listMyPayments,

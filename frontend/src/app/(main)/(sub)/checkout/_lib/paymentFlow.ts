@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import type { PaymentResult } from "../_api/paymentApi";
 import { snapshotPathAfterPayment } from "../_api/paymentApi";
 
@@ -10,21 +11,40 @@ export interface PendingOrder {
 }
 
 export function rememberPendingOrder(order: PendingOrder): void {
-  sessionStorage.setItem(PENDING_KEY, JSON.stringify(order));
+  try {
+    globalThis.sessionStorage?.setItem(PENDING_KEY, JSON.stringify(order));
+  } catch {
+    // 저장소를 사용할 수 없어도 서버가 결제 결과 URL을 검증합니다.
+  }
 }
 
 const CONFIRM_ONCE = "pickong.payment.confirmOnce";
+const claimedConfirms = new Set<string>();
 
 /** 성공 주소를 새로고침하거나 개발 모드가 다시 그려도 같은 승인 요청을 자동으로 두 번 보내지 않습니다. */
 export function claimConfirm(orderId: string, paymentKey: string): boolean {
   const token = `${orderId}:${paymentKey}`;
-  if (sessionStorage.getItem(CONFIRM_ONCE) === token) return false;
-  sessionStorage.setItem(CONFIRM_ONCE, token);
+  if (claimedConfirms.has(token)) return false;
+  try {
+    const storage = globalThis.sessionStorage;
+    if (storage?.getItem(CONFIRM_ONCE) === token) return false;
+    storage?.setItem(CONFIRM_ONCE, token);
+  } catch {
+    // 저장소가 막혀 있으면 현재 페이지의 메모리로 중복을 막습니다.
+  }
+  claimedConfirms.add(token);
   return true;
 }
 
-export function readPendingOrder(): PendingOrder | null {
-  const raw = sessionStorage.getItem(PENDING_KEY);
+function readPendingOrderText(): string | null {
+  try {
+    return globalThis.sessionStorage?.getItem(PENDING_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function parsePendingOrder(raw: string | null): PendingOrder | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as PendingOrder;
@@ -33,6 +53,28 @@ export function readPendingOrder(): PendingOrder | null {
   } catch {
     return null;
   }
+}
+
+export function readPendingOrder(): PendingOrder | null {
+  return parsePendingOrder(readPendingOrderText());
+}
+
+export function clearPendingOrder(orderId: string): void {
+  if (readPendingOrder()?.orderId !== orderId) return;
+  try {
+    globalThis.sessionStorage?.removeItem(PENDING_KEY);
+  } catch {
+    // 저장소 정리와 관계없이 결제 결과를 표시합니다.
+  }
+}
+
+function subscribeToStorage(onChange: () => void): () => void {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
+export function usePendingOrder(): PendingOrder | null {
+  return parsePendingOrder(useSyncExternalStore(subscribeToStorage, readPendingOrderText, () => null));
 }
 
 export function parseSuccessQuery(params: URLSearchParams): { paymentKey: string; orderId: string; amount: number } | null {
