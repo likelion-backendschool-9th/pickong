@@ -3,7 +3,9 @@ package com.pickong.place.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.common.domain.BoundingBox;
 import com.pickong.common.domain.GeoPoint;
+import com.pickong.place.application.dto.BuildingScope;
 import com.pickong.place.application.dto.MapPlaceSearchItem;
 import com.pickong.place.application.port.in.MapPlaceSearchUseCase;
 import java.text.Normalizer;
@@ -106,7 +108,7 @@ class MapPlaceSearchIntegrationTest {
         insert("수서난원", "SHOP", "PUBLIC", null, 131.0, 10.0, false);
         insert("수선실온유", "SHOP", "PUBLIC", null, 131.5, 10.0, false);
 
-        List<String> found = search.search(null, "수선", new GeoPoint(10.0, 131.0)).stream()
+        List<String> found = search.search(null, "수선", new GeoPoint(10.0, 131.0), null).stream()
                 .map(MapPlaceSearchItem::name)
                 .filter(name -> name.equals("수서난원") || name.equals("수선실온유"))
                 .toList();
@@ -160,7 +162,7 @@ class MapPlaceSearchIntegrationTest {
         insert("먼카페온유", "CAFE", "PUBLIC", null, 131.5, 10.0, false);
         insert("가까운카페온유", "CAFE", "PUBLIC", null, 131.0, 10.0, false);
 
-        List<MapPlaceSearchItem> found = search.search(null, "카페온유", new GeoPoint(10.0, 131.0)).stream()
+        List<MapPlaceSearchItem> found = search.search(null, "카페온유", new GeoPoint(10.0, 131.0), null).stream()
                 .filter(item -> item.name().equals("가까운카페온유") || item.name().equals("먼카페온유"))
                 .toList();
 
@@ -227,14 +229,66 @@ class MapPlaceSearchIntegrationTest {
                 .containsExactly("콩온유", "콩온유카페");
     }
 
+    @Test
+    @DisplayName("건물 범위: 주소가 같고 건물 영역 안(경계 포함)의 장소만 찾고, 영역 밖은 가까워도 뺌 (#264)")
+    void buildingScope() {
+        String address = "픽콩로 300";
+        // 건물 영역: 경도 131.0000~131.0010, 위도 10.0000~10.0010 (위도 0.0001도 ≈ 11m).
+        // 프론트가 보이는 장소들의 좌표를 꼭 맞게 감싸 보내므로, 가장자리 장소는 경계 위에 있음
+        BuildingScope building = new BuildingScope(address, new BoundingBox(131.0000, 10.0000, 131.0010, 10.0010));
+        insertAt("픽콩건물카페 안", " " + address + " ", "PUBLIC", null, 131.0005, 10.0005, false);
+        insertAt("픽콩건물카페 가장자리", address, "PUBLIC", null, 131.0010, 10.0010, false);
+        insertAt("픽콩건물카페 반대 가장자리", address, "PUBLIC", null, 131.0000, 10.0000, false);
+        insertAt("픽콩건물카페 5m 밖", address, "PUBLIC", null, 131.0005, 10.00105, false);
+        insertAt("픽콩건물카페 30m 밖", address, "PUBLIC", null, 131.0005, 10.0013, false);
+        insertAt("픽콩건물카페 옆 건물", "픽콩로 302", "PUBLIC", null, 131.0005, 10.0005, false);
+        insertAt("픽콩건물카페 주소 없음", null, "PUBLIC", null, 131.0005, 10.0005, false);
+        insertAt("픽콩건물카페 내 비공개", address, "PRIVATE", me, 131.0005, 10.0005, false);
+        insertAt("픽콩건물카페 남 비공개", address, "PRIVATE", other, 131.0005, 10.0005, false);
+        insertAt("픽콩건물카페 삭제됨", address, "PUBLIC", null, 131.0005, 10.0005, true);
+
+        List<String> found = search.search(me, "픽콩건물카페", null, building).stream()
+                .map(MapPlaceSearchItem::name)
+                .toList();
+
+        assertThat(found).containsExactlyInAnyOrder(
+                "픽콩건물카페 안", "픽콩건물카페 가장자리", "픽콩건물카페 반대 가장자리", "픽콩건물카페 내 비공개");
+        // 범위가 없으면 지금처럼 전체에서 찾음
+        assertThat(names(me, "픽콩건물카페")).contains("픽콩건물카페 30m 밖", "픽콩건물카페 옆 건물");
+    }
+
+    @Test
+    @DisplayName("건물 범위 안에서도 오타 · 초성 검색과 순위 규칙은 같음")
+    void buildingScopeKeepsSearchRules() {
+        BuildingScope building = new BuildingScope("픽콩로 400", new BoundingBox(132.0, 11.0, 132.0005, 11.0005));
+        insertAt("스타벅스픽콩점", "픽콩로 400", "PUBLIC", null, 132.0002, 11.0002, false);
+        insertAt("스타벅스", "픽콩로 400", "PUBLIC", null, 132.0003, 11.0003, false);
+        insertAt("스타벅스", "다른로 1", "PUBLIC", null, 132.0003, 11.0003, false);
+
+        assertThat(search.search(null, "ㅅㅌㅂㅅ", null, building)).extracting(MapPlaceSearchItem::name)
+                .containsExactly("스타벅스", "스타벅스픽콩점");
+        assertThat(search.search(null, "스타벗스", null, building)).extracting(MapPlaceSearchItem::address)
+                .containsOnly("픽콩로 400");
+    }
+
     private List<String> names(Long viewerId, String query) {
-        return search.search(viewerId, query, null).stream().map(MapPlaceSearchItem::name).toList();
+        return search.search(viewerId, query, null, null).stream().map(MapPlaceSearchItem::name).toList();
     }
 
     private long user() {
         String username = "p" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         return jdbc.queryForObject("INSERT INTO users (username, email) VALUES (?, ?) RETURNING id",
                 Long.class, username, username + "@example.com");
+    }
+
+    private void insertAt(String name, String address, String visibility, Long ownerId,
+            double longitude, double latitude, boolean deleted) {
+        jdbc.update("""
+                INSERT INTO places (source_type, name, address, location, category, visibility, owner_id, deleted_at)
+                VALUES (?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 'CAFE', ?, ?, CASE WHEN ? THEN now() END)
+                """,
+                ownerId == null ? "SYSTEM" : "CUSTOM",
+                name, address, longitude, latitude, visibility, ownerId, deleted);
     }
 
     private void insert(String name, String category, String visibility, Long ownerId,

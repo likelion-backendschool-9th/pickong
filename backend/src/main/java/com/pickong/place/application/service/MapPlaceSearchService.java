@@ -1,6 +1,7 @@
 package com.pickong.place.application.service;
 
 import com.pickong.common.domain.GeoPoint;
+import com.pickong.place.application.dto.BuildingScope;
 import com.pickong.place.application.dto.MapPlaceSearchItem;
 import com.pickong.place.application.port.in.MapPlaceSearchUseCase;
 import com.pickong.place.application.port.out.MapPlaceSearchPort;
@@ -19,11 +20,14 @@ public class MapPlaceSearchService implements MapPlaceSearchUseCase {
     }
 
     @Override
-    public List<MapPlaceSearchItem> search(Long viewerId, String query, GeoPoint center) {
+    public List<MapPlaceSearchItem> search(Long viewerId, String query, GeoPoint center, BuildingScope building) {
         String q = query == null ? "" : query.strip();
         if (q.isEmpty()) {
             return List.of();
         }
-        return places.search(viewerId, q, center, MAX_RESULTS);
+        if (building == null) {
+            return places.search(viewerId, q, center, null, null, MAX_RESULTS);
+        }
+        return places.search(viewerId, q, center, building.address(), building.bounds(), MAX_RESULTS);
     }
 }
