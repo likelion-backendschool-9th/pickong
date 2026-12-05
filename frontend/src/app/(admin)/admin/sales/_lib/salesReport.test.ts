@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Amounts, SalesReport } from "../_api/salesApi";
-import { koreaToday, monthPeriod, periodError, presetPeriod, verify, verifyStatement, won } from "./salesReport";
+import { koreaToday, monthPeriod, periodError, presetPeriod, statementStats, verify, verifyStatement, won } from "./salesReport";
 
 const amounts = (gross: number, refund = 0): Amounts => {
   const fee = gross / 10;
@@ -63,5 +63,23 @@ describe("매출 계산 확인", () => {
     const missing = report();
     missing.daily.pop();
     expect(verify(missing)).toContain("빠진 날짜");
+  });
+});
+
+describe("월별 회사 매출 통계", () => {
+  const month = (m: number, gross: number, closed = true, refund = 0) => ({ month: `2026-${String(m).padStart(2, "0")}`, closed, ...amounts(gross, refund) });
+
+  it("첫 거래 달부터, 마감한 달만으로 평균, 최고, 전월 대비를 낸다", () => {
+    const months = [month(1, 0), month(2, 1000), month(3, 3000), month(4, 9000, false)];
+    const stats = statementStats({ year: 2026, generatedAt: "", months, total: amounts(13000, 1300) });
+    expect([stats.average, stats.closedCount, stats.best?.month, stats.change]).toEqual([200, 2, "2026-03", 2]);
+    expect([stats.current?.month, stats.refundRate]).toEqual(["2026-04", 0.1]);
+  });
+
+  it("거래가 없거나 전 달이 0이면 비율을 내지 않는다", () => {
+    const empty = statementStats({ year: 2026, generatedAt: "", months: [month(1, 0)], total: amounts(0) });
+    expect([empty.average, empty.best, empty.change, empty.refundRate]).toEqual([null, null, null, null]);
+    const zero = statementStats({ year: 2026, generatedAt: "", months: [month(1, 1000), month(2, 0), month(3, 1000)], total: amounts(2000) });
+    expect(zero.change).toBeNull();
   });
 });
