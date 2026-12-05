@@ -105,6 +105,29 @@ class VisitStatsIntegrationTest {
     }
 
     @Test
+    @DisplayName("탈퇴해도 같은 브라우저의 하루 방문자 수는 1명으로 남는다")
+    void anonymizeKeepsOneVisitorPerDay() throws Exception {
+        long me = user();
+        UUID visitor = UUID.randomUUID();
+        mvc.perform(visit(visitor, "app")).andExpect(status().isNoContent());
+        mvc.perform(asUser(me, visit(visitor, "app"))).andExpect(status().isNoContent());
+        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id, user_id, source) VALUES (CURRENT_DATE - 1, ?, ?, 'app')",
+                visitor, me);
+
+        assertThat(distinctVisitors(visitor, "CURRENT_DATE")).isEqualTo(1);
+        assertThat(distinctVisitors(visitor, "CURRENT_DATE - 1")).isEqualTo(1);
+
+        visits.anonymize(me);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM daily_visits WHERE visitor_id = ?", Long.class, visitor)).isZero();
+        assertThat(count("SELECT count(*) FROM daily_visits WHERE user_id IS NOT NULL")).isZero();
+        assertThat(count("SELECT count(*) FROM daily_visits")).isEqualTo(2);
+        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits")).isEqualTo(1);
+        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = CURRENT_DATE")).isEqualTo(1);
+        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = CURRENT_DATE - 1")).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("탈퇴하면 회원과 브라우저 연결을 모두 끊고 방문 수는 남는다")
     void anonymizes() throws Exception {
         long me = user();
@@ -162,6 +185,12 @@ class VisitStatsIntegrationTest {
 
     private List<String> sources(UUID visitor) {
         return jdbc.queryForList("SELECT source FROM daily_visits WHERE visitor_id = ?", String.class, visitor);
+    }
+
+    private long distinctVisitors(UUID visitor, String daySql) {
+        return jdbc.queryForObject(
+                "SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visitor_id = ? AND visit_date = " + daySql,
+                Long.class, visitor);
     }
 
     private long count(String sql) {
