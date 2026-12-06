@@ -889,6 +889,10 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - API: `GET /me/notification-settings` → `{ pushEnabled, items: { like, comment, follow, message, planReminder } }`(저장한 적이 없으면 기본값: 모두 켬) · `PUT /me/notification-settings` 같은 모양 전체 → 저장한 값. 항목이 빠지거나 true · false가 아니면 400 `INVALID_INPUT`
   - 방해 금지 시간은 넣지 않음. 껍데기 화면에만 있던 항목이고 요구사항에 없음(푸시 발송 #383에서도 넣지 않음)
   - **이벤트 · 혜택(마케팅 수신)은 이 API에 없음.** 마케팅 정보 수신 동의 그 자체라 동의 · 철회 일시를 남기는 약관 동의 기록이 하나뿐인 기준이고, 화면의 스위치는 `PATCH /me/agreements { type: "MARKETING" }`를 부름 (#100)
+- 기본 공개 범위(`/settings/visibility`, #482): 새 게시물 · 새 컬렉션의 공개 범위 처음 값을 따로 고름(전체 공개 · 팔로워 공개 · 비공개). 새 게시물 · 컬렉션 화면(장소 저장 중 바로 만드는 컬렉션 포함)이 이 값으로 시작하고, 만들 때마다 바꿀 수 있음
+  - API: `GET /me/default-visibility` → `{ post, collection }`(저장한 적이 없으면 `post` = `PUBLIC`, `collection` = `PRIVATE`. 이 설정 전의 화면 동작과 같음) · `PUT /me/default-visibility` 같은 모양 전체 → 저장한 값. 값이 빠지거나 `PUBLIC` · `FOLLOWERS` · `PRIVATE`가 아니면(소문자 · 숫자 포함) 400 `INVALID_INPUT`
+  - 서버는 값만 저장함. 만들기 요청(`POST /feeds` · `POST /collections`)은 지금처럼 공개 범위를 직접 보냄. 유료 컬렉션은 전체 공개만 되는 규칙(5.22)이 그대로 우선함
+- 위치 권한(`/settings/location`, #482): 프론트만. 브라우저 위치 권한 상태(허용 · 거부 · 아직 안 물음)와 쓰는 곳(지도의 내 위치), 권한 요청, 거부했을 때 브라우저에서 바꾸는 방법을 보여 주고, '지도를 열 때 내 위치로 이동'을 이 기기에 저장해 켜고 끔. 끄면 '내 위치' 버튼을 누를 때만 위치를 읽음. 위치는 서버에 보내거나 저장하지 않음
 - [껍데기] 회원 탈퇴(`/settings/withdraw`) · 탈퇴 취소(`/account/restore`): 백엔드(user · auth · feed)와 화면(탈퇴 신청 · 탈퇴 취소) 연결 완료 (#103, 자세한 내용 `backend_blueprint.md` '회원 탈퇴 결정' · '회원 탈퇴 구현')
   - 탈퇴하면 바로 로그아웃되고 30일 유예. 유예 기간에 같은 소셜 계정으로 로그인하면 탈퇴를 취소할 수 있음. 30일 뒤 이름 · 이메일 · 사진 · 소셜 연결을 지워 익명화하고, 아이디는 다른 사람이 다시 쓸 수 있게 풂
   - 게시물은 유예 기간에 숨기고(작성자 상태로 조회에서 제외) 익명화할 때 삭제. 댓글은 남기고 작성자를 "탈퇴한 사용자"로 표시

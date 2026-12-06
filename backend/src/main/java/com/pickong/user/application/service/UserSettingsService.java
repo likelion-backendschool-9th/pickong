@@ -1,5 +1,6 @@
 package com.pickong.user.application.service;
 
+import com.pickong.user.application.dto.DefaultVisibility;
 import com.pickong.user.application.dto.MapSettings;
 import com.pickong.user.application.dto.NotificationSettings;
 import com.pickong.user.application.port.in.UserSettingsUseCase;
@@ -44,5 +45,18 @@ public class UserSettingsService implements UserSettingsUseCase {
     public MapSettings updateMapSettings(Long userId, MapSettings settings) {
         settingsPersistencePort.saveMapSettings(userId, settings, OffsetDateTime.now(clock));
         return settings;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DefaultVisibility getDefaultVisibility(Long userId) {
+        return settingsPersistencePort.findDefaultVisibility(userId).orElse(DefaultVisibility.DEFAULT);
+    }
+
+    @Override
+    @Transactional
+    public DefaultVisibility updateDefaultVisibility(Long userId, DefaultVisibility visibility) {
+        settingsPersistencePort.saveDefaultVisibility(userId, visibility, OffsetDateTime.now(clock));
+        return visibility;
     }
 }
