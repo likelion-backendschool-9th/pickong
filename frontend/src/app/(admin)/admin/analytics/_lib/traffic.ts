@@ -1,4 +1,5 @@
-import type { InflowReport, RetentionReport } from "../_api/trafficApi";
+import { DIRECT, type InflowReport, type RetentionReport } from "../_api/trafficApi";
+import type { Series } from "../../_components/charts";
 
 /** 유입 분석과 활성 재방문 화면의 계산. 서버 숫자를 다시 만들지 않고 비율과 일치 여부만 다룸 */
 
@@ -17,6 +18,30 @@ export const stickiness = (dau: number, mau: number) => percent(dau, mau);
 /** 선택한 출처의 일별 방문자 수. 출처를 고르지 않으면(undefined) 전체 */
 export function dailySeries(daily: InflowReport["daily"], source?: string) {
   return daily.map((d) => ({ date: d.date, count: source === undefined ? d.visitors : (d.bySource[source] ?? 0) }));
+}
+
+/**
+ * 날마다 출처별 방문자를 차트용 층으로 묶음. 방문자가 많은 출처 max개는 따로, 나머지는 기타 하나로.
+ * 순서는 sources(방문자 많은 순)와 같아서 도넛과 같은 색이 됨
+ */
+export function foldSeries(daily: InflowReport["daily"], sources: InflowReport["sources"], max = 4): Series[] {
+  const ranked = [...sources].sort((a, b) => b.visitors - a.visitors);
+  const kept = ranked.slice(0, max);
+  const rest = ranked.slice(max);
+  const layers: Series[] = kept.map((s) => ({ label: sourceLabel(s.source), values: daily.map((d) => d.bySource[s.source ?? DIRECT] ?? 0) }));
+  if (rest.length > 0) {
+    const keys = rest.map((s) => s.source ?? DIRECT);
+    layers.push({ label: rest.length === 1 ? sourceLabel(rest[0].source) : "기타", other: true, values: daily.map((d) => keys.reduce((sum, key) => sum + (d.bySource[key] ?? 0), 0)) });
+  }
+  return layers;
+}
+
+/** 가입 k+1주째 평균 재방문율. 그 주가 이미 지난 주(코호트)만 가입자 수로 가중해 계산 */
+export function averageRetention(cohorts: RetentionReport["cohorts"], k: number): { rate: number | null; kept: number; size: number } {
+  const done = cohorts.filter((c) => c.retained[k] !== undefined);
+  const size = done.reduce((sum, c) => sum + c.size, 0);
+  const kept = done.reduce((sum, c) => sum + c.retained[k], 0);
+  return { rate: percent(kept, size), kept, size };
 }
 
 /** 회원과 비로그인 방문 합계 */

@@ -4,25 +4,29 @@ import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
-import { Delta, PeriodTabs } from "../../_components/Usage";
+import { Donut, StackedArea, SWATCH } from "../../_components/charts";
 import { ReportCard, ReportPage } from "../../_components/Report";
-import { TrendChart } from "../../_components/TrendChart";
+import { StatRow, StatTile } from "../../_components/StatTile";
+import { Delta, PeriodTabs } from "../../_components/Usage";
+import { foldSlices } from "../../_lib/charts";
 import { useInflow } from "../_api/trafficApi";
-import { StatRow, StatTile } from "../_components/StatTile";
-import { dailySeries, formatPercent, percent, sourceLabel, verifyInflow } from "../_lib/traffic";
+import { foldSeries, formatPercent, percent, sourceLabel, verifyInflow } from "../_lib/traffic";
 
-const FIELD = "h-9 rounded-md border border-line bg-bg px-3 text-[13px]";
+/** 색을 주는 출처 수. 나머지는 회색. 도넛, 면 그래프, 표가 같은 순서로 같은 색을 씀 */
+const COLORED = 5;
 
 export function InflowScreen() {
   const [days, setDays] = useState(30);
-  // undefined 는 전체, 빈 문자열은 직접 방문
-  const [picked, setPicked] = useState<string | undefined>(undefined);
   const { data, isPending, isError, error, refetch, isPlaceholderData } = useInflow(days);
   const failures = data ? verifyInflow(data) : [];
-  const top = data?.sources.reduce((a, b) => (b.visitors > a.visitors ? b : a), data.sources[0]);
-  const maxVisitors = Math.max(1, ...(data?.sources.map((s) => s.visitors) ?? [0]));
-  // 기간을 바꿔 선택한 출처가 사라지면 전체로 돌아감
-  const selected = data && picked !== undefined && data.sources.some((s) => (s.source ?? "") === picked) ? picked : undefined;
+  const ranked = data ? [...data.sources].sort((a, b) => b.visitors - a.visitors) : [];
+  const top = ranked[0];
+  const maxVisitors = Math.max(1, top?.visitors ?? 0);
+  const slices = foldSlices(ranked.map((s) => ({ label: sourceLabel(s.source), value: s.visitors })), COLORED);
+  // 가입 전환율이 가장 높은 출처. 방문자가 적으면 우연히 높게 나오므로 전체 방문자의 5% 이상인 출처만 봄
+  const best = data
+    ? ranked.filter((s) => s.visitors >= data.visitors * 0.05 && s.signups > 0).sort((a, b) => b.signups / b.visitors - a.signups / a.visitors)[0]
+    : undefined;
 
   return (
     <ReportPage
@@ -46,26 +50,32 @@ export function InflowScreen() {
           <StatRow>
             <StatTile label="방문자" value={data.visitors.toLocaleString()} unit="명" delta={<Delta value={data.visitors} before={data.previousVisitors} />} note={`최근 ${data.days}일, 같은 사람은 한 번만`} />
             <StatTile label="신규 가입" value={data.signups.toLocaleString()} unit="명" delta={<Delta value={data.signups} before={data.previousSignups} />} note="기간 안에 가입한 회원" />
-            <StatTile label="가입 전환율" value={formatPercent(percent(data.signups, data.visitors)).replace("%", "")} unit="%" note="신규 가입 ÷ 방문자" />
+            <StatTile label="가입 전환율" value={String(percent(data.signups, data.visitors) ?? "-")} unit="%" note="신규 가입 ÷ 방문자" />
             <StatTile text label="가장 많이 들어온 곳" value={top ? sourceLabel(top.source) : "-"}
               note={top ? `방문자의 ${formatPercent(percent(top.visitors, data.visitors))}, ${top.visitors.toLocaleString()}명` : undefined} />
           </StatRow>
+          {best && (
+            <p className="rounded-lg bg-fill px-4 py-2.5 text-[13px] text-ink-sub">
+              <b className="text-ink">{sourceLabel(best.source)}</b>에서 온 방문자의 {formatPercent(percent(best.signups, best.visitors))}가 가입했어요. 방문자가 충분한 출처 중 전환율이 가장 높아요.
+            </p>
+          )}
 
-          <ReportCard title="일별 방문자" note={selected === undefined ? "전체" : sourceLabel(selected || null)}>
-            <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
-              <label htmlFor="inflow-source" className="text-[13px] text-ink-sub">출처</label>
-              <select id="inflow-source" className={FIELD} value={selected ?? "__all"} onChange={(e) => setPicked(e.target.value === "__all" ? undefined : e.target.value)}>
-                <option value="__all">전체</option>
-                {data.sources.map((s) => <option key={s.source ?? "direct"} value={s.source ?? ""}>{sourceLabel(s.source)}</option>)}
-              </select>
-              <span className="text-[12px] text-ink-faint">아래 표에서 줄을 눌러도 바뀌어요</span>
+          <div className="grid gap-4 lg:grid-cols-5">
+            <div className="lg:col-span-3">
+              <ReportCard title="일별 방문자" note="출처별로 쌓아서, 그날 들어온 출처 기준">
+                <div className="py-4">
+                  <StackedArea dates={data.daily.map((d) => d.date)} series={foldSeries(data.daily, data.sources, COLORED)} unit="명" />
+                </div>
+              </ReportCard>
             </div>
-            <div className="px-3 py-4">
-              <TrendChart days={dailySeries(data.daily, selected)} label="방문자" unit="명" />
+            <div className="lg:col-span-2">
+              <ReportCard title="출처 비중" note="기간 안에 처음 들어온 출처">
+                <Donut stacked slices={slices} unit="명" totalLabel="방문자" />
+              </ReportCard>
             </div>
-          </ReportCard>
+          </div>
 
-          <ReportCard title="출처별 유입" note="기간 안에 처음 들어온 출처 기준">
+          <ReportCard title="출처별 유입" note="방문자 많은 순">
             <div className="admin-scroll">
               <table className="admin-table">
                 <thead>
@@ -79,29 +89,26 @@ export function InflowScreen() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.sources.map((s) => {
-                    const key = s.source ?? "";
-                    const on = selected === key;
-                    return (
-                      <tr key={key || "direct"} className={cn("cursor-pointer hover:bg-fill", on && "bg-fill")} onClick={() => setPicked(on ? undefined : key)}>
-                        <td className="max-w-[240px] truncate font-medium">
-                          <button type="button" aria-pressed={on} className="max-w-full truncate text-left" onClick={(e) => { e.stopPropagation(); setPicked(on ? undefined : key); }}>
-                            {sourceLabel(s.source)}
-                          </button>
-                        </td>
-                        <td>
-                          <div className="flex items-center gap-2">
-                            <div className="h-1.5 flex-1 rounded-full bg-fill"><div className="h-full rounded-full bg-admin-gauge" style={{ width: `${(s.visitors / maxVisitors) * 100}%` }} /></div>
-                            <span className="w-14 text-right tabular-nums">{s.visitors.toLocaleString()}</span>
-                          </div>
-                        </td>
-                        <td className="text-right tabular-nums">{formatPercent(percent(s.visitors, data.visitors))}</td>
-                        <td className="text-right"><Delta value={s.visitors} before={s.previousVisitors} /></td>
-                        <td className="text-right tabular-nums">{s.signups.toLocaleString()}</td>
-                        <td className="text-right tabular-nums">{formatPercent(percent(s.signups, s.visitors))}</td>
-                      </tr>
-                    );
-                  })}
+                  {ranked.map((s, i) => (
+                    <tr key={s.source ?? "direct"}>
+                      <td className="max-w-[240px] font-medium">
+                        <span className="flex items-center gap-2">
+                          <span className={cn("size-2.5 shrink-0 rounded-sm", i < COLORED ? SWATCH[i] : "bg-chart-other")} aria-hidden />
+                          <span className="truncate">{sourceLabel(s.source)}</span>
+                        </span>
+                      </td>
+                      <td>
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 flex-1 rounded-full bg-fill"><div className="h-full rounded-full bg-admin-gauge" style={{ width: `${(s.visitors / maxVisitors) * 100}%` }} /></div>
+                          <span className="w-14 text-right tabular-nums">{s.visitors.toLocaleString()}</span>
+                        </div>
+                      </td>
+                      <td className="text-right tabular-nums">{formatPercent(percent(s.visitors, data.visitors))}</td>
+                      <td className="text-right"><Delta value={s.visitors} before={s.previousVisitors} /></td>
+                      <td className="text-right tabular-nums">{s.signups.toLocaleString()}</td>
+                      <td className="text-right tabular-nums">{formatPercent(percent(s.signups, s.visitors))}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
