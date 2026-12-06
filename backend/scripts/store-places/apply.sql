@@ -5,13 +5,13 @@ DROP TABLE IF EXISTS pg_temp.store_candidates, pg_temp.store_new;
 
 -- 넣을 수 있는 행: 변환표에 있는 업종이고, 상가업소번호 · 상호명이 있고, 좌표가 대한민국 범위 안인 행.
 -- 같은 상가업소번호가 여러 번 나오면(파일을 겹쳐 넣은 경우) 하나만 씁니다.
--- 지역(region)은 행정동 이름을 동네 이름으로 줄입니다: 성수2가3동 → 성수동, 역삼1동 → 역삼동, 잠실본동 → 잠실동 (mock과 같은 규칙).
+-- 지역(region)은 넣지 않습니다. 트리거 trg_places_region이 좌표로 '서울특별시 성동구' 같은 시군구 이름을 채웁니다
+-- (피드 지역 필터가 이 형식으로 비교하므로, 값을 직접 넣으면 트리거가 건너뛰어 필터에 걸리지 않음).
 CREATE TEMP TABLE store_candidates AS
 SELECT DISTINCT ON (btrim(r.biz_id))
        btrim(r.biz_id) AS biz_id,
        concat_ws(' ', btrim(r.name), nullif(btrim(r.branch), '')) AS name,
        coalesce(nullif(btrim(r.road_address), ''), nullif(btrim(r.jibun_address), '')) AS address,
-       nullif(regexp_replace(btrim(r.adong_name), '(\d+가)?(\d+|본)?동$', '동'), '') AS region,
        m.category,
        nullif(btrim(r.small_name), '') AS description,
        c.lat,
@@ -37,10 +37,10 @@ SELECT gen_random_uuid() AS public_id, c.*
         WHERE e.provider = 'SBIZ' AND e.external_id = c.biz_id
        );
 
-INSERT INTO places (public_id, name, address, location, category, source_type, visibility, region, description)
+INSERT INTO places (public_id, name, address, location, category, source_type, visibility, description)
 SELECT n.public_id, n.name, n.address,
        ST_SetSRID(ST_MakePoint(n.lng, n.lat), 4326)::geography,
-       n.category, 'SYSTEM', 'PUBLIC', n.region, n.description
+       n.category, 'SYSTEM', 'PUBLIC', n.description
   FROM store_new n;
 
 INSERT INTO place_external_refs (place_id, provider, external_id)

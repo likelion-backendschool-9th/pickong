@@ -115,10 +115,10 @@ class StorePlaceLoadScriptTest {
                   FROM places p JOIN place_external_refs e ON e.place_id = p.id AND e.provider = 'SBIZ'
                  ORDER BY e.external_id
                 """, String.class)).containsExactly(
-                "S1|스타벅스 성수점|서울특별시 성동구 아차산로 1|성수동|CAFE|카페|SYSTEM|PUBLIC|true|true",
-                "S2|명동교자|서울특별시 중구 명동2가 25-2|명동|RESTAURANT|국수/칼국수|SYSTEM|PUBLIC|true|true",
-                "S3|갤러리다온|서울특별시 강남구 테헤란로 2|역삼동|EXHIBITION|예술품 소매업|SYSTEM|PUBLIC|true|true",
-                "S4|GS25 잠실점|서울특별시 송파구 올림픽로 3|잠실동|SHOP|편의점|SYSTEM|PUBLIC|true|true");
+                "S1|스타벅스 성수점|서울특별시 성동구 아차산로 1|서울특별시 성동구|CAFE|카페|SYSTEM|PUBLIC|true|true",
+                "S2|명동교자|서울특별시 중구 명동2가 25-2|서울특별시 중구|RESTAURANT|국수/칼국수|SYSTEM|PUBLIC|true|true",
+                "S3|갤러리다온|서울특별시 강남구 테헤란로 2|서울특별시 강남구|EXHIBITION|예술품 소매업|SYSTEM|PUBLIC|true|true",
+                "S4|GS25 잠실점|서울특별시 송파구 올림픽로 3|서울특별시 송파구|SHOP|편의점|SYSTEM|PUBLIC|true|true");
         assertThat(jdbc.queryForObject("""
                 SELECT round(ST_Y(p.location::geometry)::numeric, 4) || ',' || round(ST_X(p.location::geometry)::numeric, 4)
                   FROM places p JOIN place_external_refs e ON e.place_id = p.id
@@ -135,7 +135,7 @@ class StorePlaceLoadScriptTest {
         assertThat(jdbc.queryForObject("SELECT name FROM places WHERE name LIKE '스타벅스%'", String.class))
                 .isEqualTo("스타벅스 성수점");
         assertThat(jdbc.queryForObject("SELECT region FROM places WHERE name = '새 가게'", String.class))
-                .isEqualTo("성수동");
+                .isEqualTo("서울특별시 성동구");
     }
 
     @Test
