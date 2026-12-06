@@ -272,7 +272,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 단계 | 요청 | 응답 |
 | --- | --- | --- |
-| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`. 회원당 최근 10분 30번 · 24시간 200번(용도 합산)을 넘으면 429 `UPLOAD_LIMIT_EXCEEDED`(#354, 발급 이력 `media_upload_issues`로 세어 사진을 지워도 줄지 않음) |
+| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15) · `SAVED_PLACE` · `PROFILE_IMAGE`(프로필 사진, 5.23), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`. 회원당 최근 10분 30번 · 24시간 200번(용도 합산)을 넘으면 429 `UPLOAD_LIMIT_EXCEEDED`(#354, 발급 이력 `media_upload_issues`로 세어 사진을 지워도 줄지 않음) |
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
 | 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`FEED` · `MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
@@ -769,6 +769,20 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 사진 참조를 저장하지 않습니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다.
 
+### 5.23 프로필 사진 (#459)
+
+프로필 사진은 피드 · 댓글 · 채팅 등 여러 화면에서 누구나 보므로 **공개 저장소**에 두고, 서명 없는 공개 주소를 `profileImageUrl`에 그대로 씁니다. 경로 앞에는 `/api/v1`이 붙고, 모두 로그인 · CSRF가 필요합니다.
+
+| 할 일 | 요청 | 응답 · 오류 |
+| --- | --- | --- |
+| 사진 올리기 | `POST /media/presigned { …, purpose: "PROFILE_IMAGE" }` → 저장소 PUT → `POST /media/{id}/confirm` | 확인 응답의 `url`이 공개 주소. 게시물 사진처럼 파일 내용(형식 · 긴 변 4096px)도 확인해서 아니면 400 `MEDIA_FILE_MISMATCH` · `MEDIA_IMAGE_TOO_LARGE`. 공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
+| 바꾸기 | `PUT /me/profile-image { mediaId }` (`mediaId`는 문자열) | 200 바뀐 내 정보(`GET /me`와 같은 모양). `mediaId`가 없거나 양의 정수가 아니면 400 `INVALID_INPUT` |
+| 기본 이미지로 | `DELETE /me/profile-image` (없어도 그대로) | 200 바뀐 내 정보(`profileImageUrl: null`) |
+
+- **사진 오류(바꾸기):** 내가 올린 사진이 아니거나 없음 404 `MEDIA_NOT_FOUND`, 업로드 확인 전 400 `MEDIA_NOT_UPLOADED`, 실패한 사진 409 `MEDIA_UPLOAD_FAILED`, 다른 용도(게시물 · 채팅 · 그룹 등) 사진 400 `MEDIA_PURPOSE_MISMATCH`.
+- **온보딩:** 가입 전에는 로그인 상태가 아니라 업로드 API를 부를 수 없습니다. 앨범에서 고른 사진은 미리보기만 하고, 가입(`POST /auth/signup`, `useSocialProfileImage: false`)이 끝난 직후 위 흐름으로 올립니다. 사진이 실패해도 가입은 그대로입니다.
+- **바꾸기 전 사진 · 탈퇴한 회원의 사진 파일**은 지우지 않습니다(그룹 대표 사진과 같음). 정리는 별도 이슈입니다. 탈퇴 익명화는 지금처럼 `profileImageUrl`만 지웁니다.
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -840,7 +854,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - **안내 메시지:** 바꾸면 `IMAGE_CHANGED`("A님이 채팅방 사진을 바꿨어요"), 빼면 `IMAGE_REMOVED`("A님이 채팅방 사진을 지웠어요"). 같은 사진을 다시 넣거나 없는데 빼면 안내가 없습니다. 만들면서 넣을 때는 `CREATED`만 남습니다.
 ### A.1 인증·프로필 (1차 MVP)
 - [껍데기] 로그인 · 회원가입 / 로그아웃: 카카오 · Google 소셜 로그인만 지원하고, 로그인과 회원가입을 한 화면(`/login`)으로 합침
-  - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진 · 이름(선택, 건너뛰기) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
+  - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진(소셜 사진 · 기본 이미지 · 앨범에서 고르기, 5.23) · 이름(선택, 건너뛰기) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
   - 아이디(`users.username`): 영문으로 시작하는 3~20자(영문 소문자 · 숫자 · `_` · `.`), 중복 불가, 대소문자 무시. 프로필 주소(`/users/{아이디}`)로 쓰이고, 회원 화면에는 아이디만 보임
   - 이름(`users.display_name`): 20자까지, 한글 가능, 중복 가능, 비우면 null. **프로필의 소개 위에만** 보임. API의 표시 이름(`nickname` = 이름 ?? 아이디)은 관리자 화면에서만 씀
   - 소셜 로그인 실패 · 가입 세션 만료 · 세션 만료는 `/login?error={코드}`로 돌아와 사유를 보여 줌 (`OAUTH_CANCELLED` · `OAUTH_FAILED` · `SIGNUP_SESSION_EXPIRED` · `SESSION_EXPIRED` · `ACCOUNT_UNAVAILABLE` · `EMAIL_ALREADY_REGISTERED&provider=` 그 이메일로 가입한 수단)
@@ -863,7 +877,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - API: `GET /me/notification-settings` → `{ pushEnabled, items: { like, comment, follow, message, planReminder } }`(저장한 적이 없으면 기본값: 모두 켬) · `PUT /me/notification-settings` 같은 모양 전체 → 저장한 값. 항목이 빠지거나 true · false가 아니면 400 `INVALID_INPUT`
   - 방해 금지 시간은 넣지 않음. 껍데기 화면에만 있던 항목이고 요구사항에 없음(푸시 발송 #383에서도 넣지 않음)
   - **이벤트 · 혜택(마케팅 수신)은 이 API에 없음.** 마케팅 정보 수신 동의 그 자체라 동의 · 철회 일시를 남기는 약관 동의 기록이 하나뿐인 기준이고, 화면의 스위치는 `PATCH /me/agreements { type: "MARKETING" }`를 부름 (#100)
-- [껍데기] 회원 탈퇴(`/settings/withdraw`) · 탈퇴 취소(`/account/restore`): 백엔드(user · auth) 구현, 화면 연동 · feed 처리는 남음 (자세한 내용 `backend_blueprint.md` '회원 탈퇴 결정' · '회원 탈퇴 구현')
+- [껍데기] 회원 탈퇴(`/settings/withdraw`) · 탈퇴 취소(`/account/restore`): 백엔드(user · auth · feed)와 화면(탈퇴 신청 · 탈퇴 취소) 연결 완료 (#103, 자세한 내용 `backend_blueprint.md` '회원 탈퇴 결정' · '회원 탈퇴 구현')
   - 탈퇴하면 바로 로그아웃되고 30일 유예. 유예 기간에 같은 소셜 계정으로 로그인하면 탈퇴를 취소할 수 있음. 30일 뒤 이름 · 이메일 · 사진 · 소셜 연결을 지워 익명화하고, 아이디는 다른 사람이 다시 쓸 수 있게 풂
   - 게시물은 유예 기간에 숨기고(작성자 상태로 조회에서 제외) 익명화할 때 삭제. 댓글은 남기고 작성자를 "탈퇴한 사용자"로 표시
   - 익명화한 뒤에는 같은 소셜 계정으로 새로 가입할 수 있음. 카카오 · Google 쪽 '연결된 앱'은 회원이 직접 끊음
@@ -880,7 +894,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 사람 검색(`GET /search?type=user`, 5.20): 백엔드(#367) · 프론트 연결(#372) 완료. 대화 상대 찾기도 `BACKEND_URL`이면 실제 백엔드로 갑니다
   - 장소 첨부에서 고르는 장소 검색(`/places/search`)은 백엔드 연결됨(#430). 장소 상세와 같이 `MEMBER_MAP_BACKEND=1`일 때만 백엔드로 갑니다
 - 팔로우 / 언팔로우(#234), 팔로워·팔로잉 목록(#358, `GET /users/{username}/followers` · `/following`, 최근 팔로우순, 정상 회원 · 차단 사이가 아닌 회원만, 상대만 나를 차단했으면 404 · 내가 차단했으면 빈 목록)
-- 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 업로드 API 연결 후
+- 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 고르는 즉시 올리고 바꿈(`PUT · DELETE /me/profile-image`, 5.23)
   - 아이디는 14일에 한 번만 바꿀 수 있음(가입 후 첫 변경은 바로). 아직 바꿀 수 없으면 입력칸을 잠그고 `usernameChangeableAt`으로 다음 변경 가능 날짜를 보여 줌. 지금과 같은 아이디를 보내는 것은 변경으로 치지 않음
 
 ### A.2 위치 기반 소셜 피드 (1차 MVP)

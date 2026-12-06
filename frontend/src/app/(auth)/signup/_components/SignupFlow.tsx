@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { normalizeName, suggestedName } from "@/entities/user";
+import { useChangeProfileImage } from "@/features/change-profile-image";
 import { ApiError, errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
@@ -74,6 +75,11 @@ interface OnboardingValue {
   /** 이름 (중복 가능, 비우면 null로 보냄) */
   name: string;
   useSocialImage: boolean;
+  /**
+   * 앨범에서 고른 사진(#459). 가입 전에는 로그인 상태가 아니라 업로드 API를 부를 수 없어서,
+   * 여기서는 미리보기만 하고 가입을 마친 직후 올립니다. 고르면 소셜 사진 대신 이 사진을 씁니다.
+   */
+  photo: { file: File; url: string } | null;
   agreements: Agreements;
 }
 
@@ -82,6 +88,7 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
   const router = useRouter();
   const toast = useToast();
   const complete = useCompleteSignup();
+  const changeImage = useChangeProfileImage();
   const cancel = useCancelSignup();
   const [step, setStep] = useState<SignupStep>("nickname");
   const [leaving, setLeaving] = useState(false);
@@ -89,9 +96,18 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
     nickname: suggestedNickname(session.email),
     name: suggestedName(session.name),
     useSocialImage: session.profileImageUrl !== null,
+    photo: null,
     agreements: NO_AGREEMENTS,
   }));
   const patch = (next: Partial<OnboardingValue>) => setValue((v) => ({ ...v, ...next }));
+  /** 고른 사진 바꾸기 · 빼기. 앞의 미리보기 주소는 더 쓰지 않으므로 풀어 줍니다. */
+  const setPhoto = (file: File | null) =>
+    setValue((v) => {
+      if (v.photo) URL.revokeObjectURL(v.photo.url);
+      return { ...v, photo: file ? { file, url: URL.createObjectURL(file) } : null };
+    });
+  // 가입 요청 뒤 사진을 올리는 동안에도 다시 누르지 못하게 합니다.
+  const finishing = complete.isPending || changeImage.isPending;
 
   const go = (next: SignupStep) => {
     complete.reset();
@@ -106,18 +122,28 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
   const frame: StepFrame = { title: TITLE, step, onBack: back };
 
   const finish = () => {
-    if (complete.isPending) return;
+    if (finishing) return;
     const nickname = value.nickname;
     const name = normalizeName(value.name);
+    const photo = value.photo;
     complete.mutate(
       {
         username: nickname,
         name,
-        useSocialProfileImage: value.useSocialImage && session.profileImageUrl !== null,
+        // 앨범에서 고른 사진이 있으면 소셜 사진은 쓰지 않고, 가입 뒤 고른 사진으로 바꿉니다.
+        useSocialProfileImage: !photo && value.useSocialImage && session.profileImageUrl !== null,
         agreedTerms: agreedTermsTypes(value.agreements),
       },
       {
-        onSuccess: () => {
+        onSuccess: async () => {
+          // 가입은 끝났으니 사진이 실패해도 가입을 되돌리지 않고, 프로필 편집에서 다시 올리도록 안내합니다.
+          if (photo) {
+            try {
+              await changeImage.mutateAsync(photo.file);
+            } catch {
+              toast({ message: "사진을 올리지 못했어요. 프로필 편집에서 다시 올려 주세요." });
+            }
+          }
           toast({ message: `${nickname}님, 찜콩에 오신 걸 환영해요` });
           // replace: 가입을 마친 뒤 뒤로 가기로 온보딩에 돌아오지 않게 합니다.
           router.replace(routes.feed());
@@ -149,12 +175,15 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
           nickname={value.nickname}
           socialImageUrl={session.profileImageUrl}
           useSocialImage={value.useSocialImage}
+          photoUrl={value.photo?.url ?? null}
+          onPickPhoto={setPhoto}
           name={value.name}
           onChange={patch}
           onNext={() => go("terms")}
           // 건너뛰기: 사진 · 이름 없이 시작합니다. (기본 이미지, 이름 없음)
           onSkip={() => {
             patch({ name: "", useSocialImage: false });
+            setPhoto(null);
             go("terms");
           }}
         />
@@ -165,10 +194,10 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
         agreements={value.agreements}
         onChange={(agreements) => patch({ agreements })}
         onClose={() => {
-          if (!complete.isPending) go("profile");
+          if (!finishing) go("profile");
         }}
         onConfirm={finish}
-        pending={complete.isPending}
+        pending={finishing}
         error={step === "terms" && complete.isError ? errorMessage(complete.error) : null}
       />
 

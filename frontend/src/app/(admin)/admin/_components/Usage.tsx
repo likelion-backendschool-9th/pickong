@@ -36,11 +36,11 @@ export function PeriodTabs({ value, onChange }: { value: number; onChange: (days
 }
 
 /** 앞 기간 대비 증감. 비교할 기록이 없으면 그렇게 알림 */
-export function Delta({ value, before }: { value?: number; before?: number }) {
+export function Delta({ value, before, goodWhenDown }: { value?: number; before?: number; goodWhenDown?: boolean }) {
   const rate = changeRate(value, before);
   if (rate === null) return <span className="text-[12px] text-ink-faint">{value === undefined ? "" : "비교 기록 없음"}</span>;
   return (
-    <span className={cn("rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums", rate >= 0 ? "bg-primary/10 text-primary" : "bg-danger-soft text-danger")}>
+    <span className={cn("rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums", (rate >= 0) !== !!goodWhenDown ? "bg-primary/10 text-primary" : "bg-danger-soft text-danger")}>
       {rate >= 0 ? "▲" : "▼"} {Math.abs(rate)}%
     </span>
   );

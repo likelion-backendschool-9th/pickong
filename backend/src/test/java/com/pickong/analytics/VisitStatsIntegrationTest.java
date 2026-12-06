@@ -35,6 +35,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class VisitStatsIntegrationTest {
 
+    /**
+     * 오늘(한국 날짜). 앱은 방문 날짜를 한국 시간으로 저장하므로(VisitService.today) DB의 CURRENT_DATE와 비교하면 안 됨.
+     * CI의 DB는 UTC라 한국 시간 00:00~09:00에는 CURRENT_DATE가 하루 전이 되어 테스트가 실패했음
+     */
+    private static final String TODAY = "(now() AT TIME ZONE 'Asia/Seoul')::date";
+
     @Autowired
     MockMvc mvc;
 
@@ -111,11 +117,11 @@ class VisitStatsIntegrationTest {
         UUID visitor = UUID.randomUUID();
         mvc.perform(visit(visitor, "app")).andExpect(status().isNoContent());
         mvc.perform(asUser(me, visit(visitor, "app"))).andExpect(status().isNoContent());
-        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id, user_id, source) VALUES (CURRENT_DATE - 1, ?, ?, 'app')",
+        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id, user_id, source) VALUES (" + TODAY + " - 1, ?, ?, 'app')",
                 visitor, me);
 
-        assertThat(distinctVisitors(visitor, "CURRENT_DATE")).isEqualTo(1);
-        assertThat(distinctVisitors(visitor, "CURRENT_DATE - 1")).isEqualTo(1);
+        assertThat(distinctVisitors(visitor, TODAY)).isEqualTo(1);
+        assertThat(distinctVisitors(visitor, TODAY + " - 1")).isEqualTo(1);
 
         visits.anonymize(me);
 
@@ -123,8 +129,8 @@ class VisitStatsIntegrationTest {
         assertThat(count("SELECT count(*) FROM daily_visits WHERE user_id IS NOT NULL")).isZero();
         assertThat(count("SELECT count(*) FROM daily_visits")).isEqualTo(2);
         assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits")).isEqualTo(1);
-        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = CURRENT_DATE")).isEqualTo(1);
-        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = CURRENT_DATE - 1")).isEqualTo(1);
+        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = " + TODAY)).isEqualTo(1);
+        assertThat(count("SELECT count(DISTINCT visitor_id) FROM daily_visits WHERE visit_date = " + TODAY + " - 1")).isEqualTo(1);
     }
 
     @Test
@@ -144,8 +150,8 @@ class VisitStatsIntegrationTest {
     @Test
     @DisplayName("보관 기간이 지난 기록만 지운다")
     void purges() {
-        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (CURRENT_DATE - 500, ?)", UUID.randomUUID());
-        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (CURRENT_DATE - 30, ?)", UUID.randomUUID());
+        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (" + TODAY + " - 500, ?)", UUID.randomUUID());
+        jdbc.update("INSERT INTO daily_visits (visit_date, visitor_id) VALUES (" + TODAY + " - 30, ?)", UUID.randomUUID());
 
         assertThat(visits.purgeExpired()).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM daily_visits")).isEqualTo(1);

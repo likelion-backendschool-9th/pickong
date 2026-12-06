@@ -22,6 +22,8 @@ const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 const BACKEND_PATHS = [
   "/api/v1/auth/:path*",
   "/api/v1/me",
+  // 프로필 사진 바꾸기 · 기본 이미지로 (#459). 사진 업로드(/api/v1/media/…)는 아래에서 백엔드로 감
+  "/api/v1/me/profile-image",
   "/api/v1/me/social-accounts/:path*",
   "/api/v1/terms/:path*",
   "/api/v1/me/agreements",

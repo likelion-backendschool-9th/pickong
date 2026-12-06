@@ -56,6 +56,16 @@ public interface UserJpaRepository extends JpaRepository<UserJpaEntity, Long> {
             @Param("bio") String bio, @Param("region") String region,
             @Param("usernameChangedAt") OffsetDateTime usernameChangedAt, @Param("updatedAt") OffsetDateTime updatedAt);
 
+    /** 프로필 사진 주소만 바꿉니다 (#459). 집계 컬럼을 덮어쓰지 않으려고 행 전체를 저장하지 않습니다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update UserJpaEntity u
+               set u.profileImageUrl = :profileImageUrl, u.updatedAt = :updatedAt
+             where u.id = :id
+            """)
+    int updateProfileImage(@Param("id") Long id, @Param("profileImageUrl") String profileImageUrl,
+            @Param("updatedAt") OffsetDateTime updatedAt);
+
     /** 탈퇴 상태만 바꿉니다(신청 · 취소). 집계 컬럼을 덮어쓰지 않으려고 행 전체를 저장하지 않습니다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
