@@ -4,6 +4,10 @@ import com.pickong.analytics.application.dto.ContentPerformance;
 import com.pickong.analytics.application.dto.WithdrawalStats;
 import com.pickong.analytics.application.port.out.AdminInsightQueryPort;
 import java.time.LocalDate;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -53,12 +57,12 @@ public class AdminInsightQueryAdapter implements AdminInsightQueryPort {
                         """ + PUBLIC_FEEDS + """
                          ORDER BY f.like_count + f.bookmark_count + f.comment_count DESC, f.id DESC LIMIT 10
                         """, (rs, row) -> new ContentPerformance.TopFeed(rs.getObject(1, UUID.class), rs.getString(2),
-                        rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getLong(6))),
+                        rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getLong(6), null)),
                 jdbc.query("""
-                        SELECT p.name, p.region, count(*) FROM saved_places s
+                        SELECT p.name, p.region, count(*), p.image_url FROM saved_places s
                           JOIN places p ON p.id = s.place_id AND p.deleted_at IS NULL
-                         GROUP BY p.id, p.name, p.region ORDER BY count(*) DESC, p.id LIMIT 10
-                        """, (rs, row) -> new ContentPerformance.TopPlace(rs.getString(1), rs.getString(2), rs.getLong(3))),
+                         GROUP BY p.id, p.name, p.region, p.image_url ORDER BY count(*) DESC, p.id LIMIT 10
+                        """, (rs, row) -> new ContentPerformance.TopPlace(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getString(4))),
                 jdbc.query("""
                         SELECT p.region, count(DISTINCT f.id)
                           FROM feeds f
@@ -71,5 +75,27 @@ public class AdminInsightQueryAdapter implements AdminInsightQueryPort {
                 jdbc.query("SELECT u.username, count(*) " + PUBLIC_FEEDS + """
                          GROUP BY u.id, u.username ORDER BY count(*) DESC, u.id LIMIT 10
                         """, (rs, row) -> new ContentPerformance.Count(rs.getString(1), rs.getLong(2))));
+    }
+
+    @Override
+    public Map<UUID, String> coverPhotoKeys(List<UUID> feedIds) {
+        Map<UUID, String> keys = new HashMap<>();
+        if (feedIds.isEmpty()) {
+            return keys;
+        }
+        String marks = String.join(",", Collections.nCopies(feedIds.size(), "?"));
+        jdbc.query("""
+                SELECT DISTINCT ON (f.id) f.public_id, mf.storage_key
+                  FROM feeds f
+                  JOIN feed_photos fp ON fp.feed_id = f.id
+                  JOIN media_files mf ON mf.id = fp.media_file_id
+                 WHERE mf.status IN ('UPLOADED', 'PROCESSED') AND mf.storage_key IS NOT NULL
+                   AND f.public_id IN (""" + marks + """
+                )
+                 ORDER BY f.id, fp.sort_order, fp.id
+                """, rs -> {
+            keys.put(rs.getObject(1, UUID.class), rs.getString(2));
+        }, feedIds.toArray());
+        return keys;
     }
 }

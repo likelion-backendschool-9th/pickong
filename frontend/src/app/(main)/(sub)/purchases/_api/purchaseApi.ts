@@ -1,10 +1,18 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
 
 /* 구매 내역. 상태는 백엔드의 ACTIVE · REFUNDED만 사용합니다. */
 
 export type PurchaseStatus = "ACTIVE" | "REFUNDED";
+
+export interface MockRefundInfo {
+  status: "PAID" | "REFUND_REQUESTED" | "REFUNDED" | "REFUND_REJECTED";
+  collection: { title: string; coverImageUrl: string | null } | null;
+  refundDeadline: string;
+  refundable: boolean;
+  refund: { reason: string; detail: string; requestedAt: string; processedAt: string | null; rejectReason: string | null } | null;
+}
 
 export interface Purchase {
   id: string;
@@ -15,6 +23,9 @@ export interface Purchase {
   status: PurchaseStatus;
   firstViewedAt: string | null;
   purchasedAt: string;
+  feeRate?: number;
+  feeAmount?: number;
+  mockRefund?: MockRefundInfo;
 }
 
 interface PurchaseResponse {
@@ -26,6 +37,9 @@ interface PurchaseResponse {
   status: PurchaseStatus;
   firstViewedAt?: string | null;
   purchasedAt: string;
+  feeRate?: number;
+  feeAmount?: number;
+  mockRefund?: MockRefundInfo;
 }
 
 export interface PurchaseSnapshotPlace {
@@ -72,6 +86,9 @@ export function toPurchase(raw: PurchaseResponse): Purchase {
     status: raw.status,
     firstViewedAt: raw.firstViewedAt ?? null,
     purchasedAt: raw.purchasedAt,
+    ...(raw.feeRate !== undefined ? { feeRate: raw.feeRate } : {}),
+    ...(raw.feeAmount !== undefined ? { feeAmount: raw.feeAmount } : {}),
+    ...(raw.mockRefund ? { mockRefund: raw.mockRefund } : {}),
   };
 }
 
@@ -128,6 +145,14 @@ export function usePurchaseSnapshot(id: string, enabled: boolean) {
 
 export function isSnapshotClosed(error: unknown) {
   return error instanceof ApiError && error.code === "PURCHASE_SNAPSHOT_CLOSED";
+}
+
+export function useRequestRefund(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { reason: string; detail: string }) => http.post(`/purchases/${id}/refunds`, input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: purchasesKey }),
+  });
 }
 
 export function isPurchaseMissing(error: unknown) {

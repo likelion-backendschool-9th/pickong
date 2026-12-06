@@ -24,9 +24,15 @@ export function RegionDropdown({ value, onChange }: RegionDropdownProps) {
   const selected = value ? value.split(",").filter(Boolean) : [];
   const isFiltered = selected.length > 0;
 
+  /** 검색칸 자동 포커스. 터치 기기에서는 키보드가 올라와 목록을 가리므로 하지 않습니다. */
+  const focusSearch = () => {
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+    searchRef.current?.focus();
+  };
+
   useEffect(() => {
     if (!open) return;
-    const frame = requestAnimationFrame(() => searchRef.current?.focus());
+    const frame = requestAnimationFrame(focusSearch);
     return () => cancelAnimationFrame(frame);
   }, [open]);
 
@@ -69,7 +75,7 @@ export function RegionDropdown({ value, onChange }: RegionDropdownProps) {
   const drill = (name: string) => {
     setDrillPath((p) => [...p, name]);
     setQuery("");
-    requestAnimationFrame(() => searchRef.current?.focus());
+    requestAnimationFrame(focusSearch);
   };
 
   const back = () => { setDrillPath((p) => p.slice(0, -1)); setQuery(""); };
@@ -117,7 +123,8 @@ export function RegionDropdown({ value, onChange }: RegionDropdownProps) {
 
       {/* 패널 */}
       {open && (
-        <div className="absolute top-full right-0 z-40 mt-2 w-56 overflow-hidden rounded-2xl bg-bg shadow-[0_8px_32px_rgba(0,0,0,0.14)]">
+        // 트리거가 헤더 왼쪽에 있으므로 왼쪽 끝을 기준으로 펼칩니다(오른쪽 기준이면 화면 밖으로 잘림).
+        <div className="absolute top-full left-0 z-40 mt-2 w-56 overflow-hidden rounded-2xl bg-bg shadow-[0_8px_32px_rgba(0,0,0,0.14)]">
 
           {/* 헤더 */}
           <div className="flex items-center gap-2 px-4 pt-4 pb-3">

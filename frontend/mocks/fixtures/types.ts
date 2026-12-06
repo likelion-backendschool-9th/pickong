@@ -138,6 +138,8 @@ export interface PurchaseRow {
   userId: string;
   collectionId: string;
   amount: number;
+  /** 판매 시점에 저장한 수수료(원). 정산과 매출은 이 값을 합치고 율로 다시 계산하지 않음 */
+  fee?: number;
   /** TEST: 개발용 테스트 결제 / CARD: 카드 결제 (지금은 mock PG 승인) */
   method: "TEST" | "CARD";
   /** 카드 결제일 때 카드사 · 할부 개월 (0 = 일시불) */
@@ -146,7 +148,7 @@ export interface PurchaseRow {
   /** 구매 콘텐츠를 처음 연 시각. 없으면 아직 열람하지 않음 */
   firstViewedAt?: string | null;
   status?: "PAID" | "REFUND_REQUESTED" | "REFUNDED" | "REFUND_REJECTED";
-  refund?: { reason: string; detail: string; requestedAt: string; processedAt: string | null; rejectReason: string | null } | null;
+  refund?: { reason: string; detail: string; requestedAt: string; processedAt: string | null; processedBy?: string | null; rejectReason: string | null } | null;
 }
 
 export interface ReservationDto {

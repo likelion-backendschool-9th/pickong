@@ -16,9 +16,9 @@ vi.mock("../_api/creatorApi", () => ({
   useApplyCreator: () => ({ isPending: state.pending, mutate: vi.fn() }),
 }));
 
-function render() {
+function render(requireAccount = false) {
   const client = new QueryClient();
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CreatorApplyScreen)));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CreatorApplyScreen, { requireAccount })));
 }
 
 beforeEach(() => {
@@ -27,6 +27,12 @@ beforeEach(() => {
 });
 
 describe("크리에이터 신청 화면", () => {
+  it("계좌가 필요한데 없으면 안내를 보여 주고 버튼을 막는다", () => {
+    expect(render(true)).toContain("정산 계좌를 먼저 등록해야");
+    expect(render(true)).toContain('disabled=""');
+    expect(render()).not.toContain("정산 계좌를 먼저 등록해야");
+  });
+
   it("신청할 수 없는 상태에서는 폼 대신 안내를 보여 준다", () => {
     state.query.data = { status: "PENDING", application: null };
     expect(render()).toContain("심사 중인 신청이 있어요");

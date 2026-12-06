@@ -1,6 +1,7 @@
 import { rejectCollectionPurchase } from "../lib/collectionPurchase.ts";
 import { buyerPurchase, canSellCollections, collectionDto, collectionMemberActive, collectionPlaceIds, db, findPlace, findUser, ME_ID, nextId } from "../db.ts";
 import type { PurchaseRow } from "../fixtures/types.ts";
+import { CREATOR_FEE_RATE } from "../feeRate.ts";
 import { HttpError, notFound, type Ctx, type Route } from "../router.ts";
 import { requireUser } from "./auth.ts";
 
@@ -91,8 +92,9 @@ const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOStri
 export const REFUND_DAYS = 7;
 // 화면 확인용 구매 기록: 다른 회원이 산 지민님 컬렉션. 하나는 환불 신청 상태라 관리자 환불 화면에 보입니다.
 db.purchases.push(
-  { id: "pur-1", userId: "u-minsu", collectionId: "c-jimin-hidden", amount: 1900, method: "CARD", card: { company: "신한카드", installment: 0 }, purchasedAt: ago(4), status: "PAID", refund: null },
-  { id: "pur-2", userId: "u-haeun", collectionId: "c-jimin-hidden", amount: 1900, method: "CARD", card: { company: "현대카드", installment: 0 }, purchasedAt: ago(2), status: "REFUND_REQUESTED", refund: { reason: "WRONG_PURCHASE", detail: "다른 컬렉션과 헷갈려서 잘못 샀어요.", requestedAt: ago(1), processedAt: null, rejectReason: null } },
+  { id: "pur-1", userId: "u-minsu", collectionId: "c-jimin-hidden", amount: 1900, fee: Math.round(1900 * CREATOR_FEE_RATE), method: "CARD", card: { company: "신한카드", installment: 0 }, purchasedAt: ago(4), status: "PAID", refund: null },
+  { id: "pur-2", userId: "u-haeun", collectionId: "c-jimin-hidden", amount: 1900, fee: Math.round(1900 * CREATOR_FEE_RATE), method: "CARD", card: { company: "현대카드", installment: 0 }, purchasedAt: ago(2), status: "REFUND_REQUESTED", refund: { reason: "WRONG_PURCHASE", detail: "다른 컬렉션과 헷갈려서 잘못 샀어요.", requestedAt: ago(1), processedAt: null, rejectReason: null } },
+  { id: "pur-3", userId: "u-walker", collectionId: "c-jimin-hidden", amount: 1900, fee: Math.round(1900 * CREATOR_FEE_RATE), method: "CARD", card: { company: "국민카드", installment: 0 }, purchasedAt: ago(5), firstViewedAt: ago(4), status: "REFUND_REQUESTED", refund: { reason: "NOT_AS_DESCRIBED", detail: "소개와 달라요.", requestedAt: ago(1), processedAt: null, rejectReason: null } },
 );
 
 const purchaseOr404 = (id: string) => db.purchases.find((p) => p.id === id && p.userId === ME_ID) ?? notFound("구매 내역");
@@ -103,18 +105,27 @@ export function refundDeadline(p: PurchaseRow) {
   return new Date(new Date(p.purchasedAt).getTime() + REFUND_DAYS * 86_400_000).toISOString();
 }
 
-/** 사용자 구매 내역. 백엔드는 ACTIVE · REFUNDED와 구매 당시 제목만 돌려줍니다. */
+/** 백엔드 구매 상태와 Mock 환불 화면에 필요한 값을 구분합니다. */
 export function purchaseHistoryDto(p: PurchaseRow) {
   const c = db.collections.find((x) => x.id === p.collectionId);
+  const refund = purchaseDto(p);
   return {
     id: p.id,
     collectionId: p.collectionId,
     title: c?.title ?? null,
     sellerId: null,
     amount: p.amount,
+    ...(p.fee !== undefined ? { feeAmount: p.fee } : {}),
     status: p.status === "REFUNDED" ? "REFUNDED" : "ACTIVE",
     firstViewedAt: p.firstViewedAt ?? null,
     purchasedAt: p.purchasedAt,
+    mockRefund: {
+      status: refund.status,
+      collection: refund.collection,
+      refundDeadline: refund.refundDeadline,
+      refundable: refund.refundable,
+      refund: refund.refund,
+    },
   };
 }
 
@@ -158,8 +169,10 @@ export function purchaseDto(p: PurchaseRow) {
     purchasedAt: p.purchasedAt,
     status,
     refundDeadline: refundDeadline(p),
-    refundable: status === "PAID" && Date.now() < new Date(refundDeadline(p)).getTime(),
-    refund: p.refund ?? null,
+    refundable: status === "PAID" && !p.firstViewedAt && Date.now() < new Date(refundDeadline(p)).getTime(),
+    viewed: !!p.firstViewedAt,
+    // 처리한 관리자는 구매자에게 보내지 않음
+    refund: p.refund ? { reason: p.refund.reason, detail: p.refund.detail, requestedAt: p.refund.requestedAt, processedAt: p.refund.processedAt, rejectReason: p.refund.rejectReason } : null,
   };
 }
 
@@ -201,6 +214,7 @@ export const paymentRoutes: Route[] = [
       const p = purchaseOr404(params.id);
       const dto = purchaseDto(p);
       if (dto.status !== "PAID") throw new HttpError(409, "ALREADY_REQUESTED", "이미 환불을 신청한 구매예요.");
+      if (dto.viewed) throw new HttpError(400, "REFUND_VIEWED", "장소 목록을 연 구매는 환불할 수 없어요.");
       if (!dto.refundable) throw new HttpError(400, "REFUND_EXPIRED", `구매 후 ${REFUND_DAYS}일이 지나 환불할 수 없어요.`);
       const reason = String(body?.reason ?? "");
       if (!reason) throw new HttpError(400, "INVALID_INPUT", "환불 사유를 골라 주세요.");

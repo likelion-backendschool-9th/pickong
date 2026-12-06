@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * application.yml의 pickong.media.storage 설정 (값은 backend/.env 또는 환경변수)
  * S3 호환 저장소(지금 Supabase Storage, 나중에 AWS S3)의 주소 · 지역 · 키는 함께 쓰고, 버킷은 공개 · 게시물 · 채팅 세 개로 나눔
  * <pre>
- * public-images (공개)  관리자 장소 사진 admin-places/…   공개 주소를 DB에 저장
+ * public-images (공개)  관리자 장소 사진 admin-places/… · 프로필 사진 profiles/…   공개 주소를 DB에 저장
  * feed-images   (비공개) 게시물 사진 feeds/…              게시물 응답을 만들 때 1시간 서명 주소 (#231)
  *                       저장 장소 사진 saved-places/…     저장 장소 응답을 만들 때 같은 방식의 서명 주소 (#292)
  * dm-images     (비공개) 채팅 사진 messages/…, 그룹 채팅방 대표 사진 group-images/…   볼 때마다 몇 분짜리 서명 주소 (#230)
@@ -62,7 +62,7 @@ public record StorageProperties(String endpoint, String region, String accessKey
         return switch (purpose) {
             case FEED, SAVED_PLACE -> feedImages;
             case MESSAGE, GROUP_IMAGE -> dmImages;
-            case ADMIN_PLACE_IMAGE -> publicImages;
+            case ADMIN_PLACE_IMAGE, PROFILE_IMAGE -> publicImages;
         };
     }
 

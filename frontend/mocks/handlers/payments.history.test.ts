@@ -56,4 +56,22 @@ describe("구매 내역 mock", () => {
     expect(again.firstViewedAt).toBe(opened.firstViewedAt);
     expect(read.places).toEqual([]);
   });
+
+  it("환불 신청 상태와 저장 수수료를 실제 구매 상태와 구분해 조회한다", () => {
+    db.purchases.push({
+      id, userId: ME_ID, collectionId: "missing-collection", amount: 1500, fee: 420,
+      method: "TEST", purchasedAt: new Date().toISOString(), status: "PAID",
+    });
+    const detail = route("GET", "/api/v1/me/purchases/:id");
+    expect(detail.handler(ctx(id))).toMatchObject({
+      status: "ACTIVE", feeAmount: 420, firstViewedAt: null,
+      mockRefund: { status: "PAID", refundable: true, refund: null },
+    });
+
+    route("POST", "/api/v1/purchases/:id/refunds").handler({ ...ctx(id), body: { reason: "WRONG_PURCHASE" } });
+    expect(detail.handler(ctx(id))).toMatchObject({
+      status: "ACTIVE", feeAmount: 420, firstViewedAt: null,
+      mockRefund: { status: "REFUND_REQUESTED", refundable: false, refund: { reason: "WRONG_PURCHASE" } },
+    });
+  });
 });

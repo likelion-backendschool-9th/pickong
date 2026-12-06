@@ -7,6 +7,11 @@ export const userApi = {
   /** 프로필 수정. username은 아이디, name은 이름(중복 가능, null이면 이름 없음)입니다. */
   updateMe: async (input: { username: string; name: string | null; bio: string; region: string }) =>
     toUser(await http.patch<UserDto>("/me", input)),
+  /** 프로필 사진 바꾸기 (#459). mediaId는 PROFILE_IMAGE로 올리고 확인까지 끝난 사진 */
+  changeProfileImage: async (mediaId: number) =>
+    toUser(await http.put<UserDto>("/me/profile-image", { mediaId: String(mediaId) })),
+  /** 기본 이미지로 되돌리기 (#459) */
+  removeProfileImage: async () => toUser(await http.delete<UserDto>("/me/profile-image")),
   /** 아이디 중복 확인. 대소문자를 무시하고 비교합니다. 가입 전 온보딩에서도 부를 수 있습니다. */
   nicknameAvailability: (nickname: string, signal?: AbortSignal) =>
     http.get<{ available: boolean }>("/auth/username-availability", { query: { username: nickname }, signal }),

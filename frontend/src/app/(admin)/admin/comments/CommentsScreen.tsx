@@ -13,7 +13,7 @@ import { SearchInput } from "@/shared/ui/form";
 import { useToast } from "@/shared/ui/Toast";
 import { useAdminComments, useSetCommentHidden, type AdminComment } from "../_api/operationsApi";
 import { ReasonSheet } from "../_components/ReasonSheet";
-
+import { useBulkHide } from "../_components/useBulkHide";
 
 const FILTERS = [
   { value: "ALL", label: "전체" },
@@ -29,6 +29,12 @@ export function CommentsScreen() {
   const toast = useToast();
   const { data, isPending, isError, error, refetch } = useAdminComments(query.trim(), filter, page);
   const change = useSetCommentHidden();
+  const [opened, setOpened] = useState<number | null>(null);
+  const bulk = useBulkHide(
+    (data?.items ?? []).filter((c) => !c.hidden).map((c) => c.id),
+    (id, reason) => change.mutateAsync({ id, hidden: true, reason }),
+    "댓글",
+  );
 
   return (
     <div className="mx-auto max-w-[1200px] px-8 py-8">
@@ -42,6 +48,7 @@ export function CommentsScreen() {
               <Chip key={value} selected={filter === value} onClick={() => { setFilter(value); setPage(0); }}>{label}</Chip>
             ))}
           </div>
+          <div className="ml-auto">{bulk.button}</div>
         </div>
 
         {isPending ? (
@@ -55,6 +62,7 @@ export function CommentsScreen() {
             <table className="admin-table">
               <thead>
                 <tr>
+                  <th className="w-8">{bulk.headCheckbox}</th>
                   <th>내용</th>
                   <th>작성자</th>
                   <th>작성일</th>
@@ -65,21 +73,26 @@ export function CommentsScreen() {
               <tbody>
                 {data.items.map((c) => (
                   <tr key={c.id} className={cn(c.hidden && "bg-fill")}>
+                    <td>{bulk.checkbox(c.id, `${c.authorName} 댓글`)}</td>
                     <td className="max-w-md break-all">
-                      <Link href={routes.postComment(c.feedId, String(c.id))} target="_blank" className="line-clamp-2">
+                      <button type="button" aria-expanded={opened === c.id} onClick={() => setOpened(opened === c.id ? null : c.id)}
+                        className={cn("block text-left", opened !== c.id && "line-clamp-2")}>
                         {c.reply && <span className="mr-1 text-ink-faint">답글</span>}
                         {c.content}
-                      </Link>
+                      </button>
+                      {opened === c.id && (
+                        <Link href={routes.postComment(c.feedId, String(c.id))} target="_blank" className="mt-1 block text-[12px] text-primary-deep hover:underline">원문 게시물에서 보기</Link>
+                      )}
                       {c.hidden && <Badge tone="warning">숨김</Badge>}
                     </td>
                     <td>
-                      <span className="block font-bold">{c.authorName}</span>
+                      <Link href={`${routes.adminUsers()}?q=${encodeURIComponent(c.authorUsername)}`} className="block font-bold text-primary-deep hover:underline">{c.authorName}</Link>
                       <span className="block text-ink-faint">@{c.authorUsername}</span>
                     </td>
                     <td className="whitespace-nowrap tabular-nums">{formatDotDate(c.createdAt)}</td>
                     <td className={cn("text-right tabular-nums", c.reportCount > 0 && "font-bold text-danger")}>{c.reportCount}</td>
                     <td className="text-right">
-                      <Button size="sm" variant="outline" disabled={change.isPending}
+                      <Button size="sm" variant="outline" disabled={change.isPending || bulk.running}
                         aria-label={`${c.authorName} 댓글 ${c.hidden ? "다시 보이기" : "숨기기"}`}
                         onClick={() => { change.reset(); setTarget(c); }}>
                         {c.hidden ? "해제" : "숨김"}
@@ -99,6 +112,7 @@ export function CommentsScreen() {
         </div>
       </div>
 
+      {bulk.sheet}
       <ReasonSheet
         open={!!target}
         title={target?.hidden ? "댓글 다시 보이기" : "댓글 숨기기"}

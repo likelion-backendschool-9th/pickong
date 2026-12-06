@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Positive;
  *
  * @param contentType 올릴 파일 종류 (image/jpeg, image/png, image/webp)
  * @param sizeBytes   올릴 파일 크기 (바이트)
- * @param purpose     사진 용도 FEED(기본, 게시물) · MESSAGE(채팅, 비공개 저장소) · GROUP_IMAGE(그룹 채팅방 대표 사진, 비공개 저장소). 모르는 값이면 400 INVALID_INPUT
+ * @param purpose     사진 용도 FEED(기본, 게시물) · MESSAGE(채팅, 비공개 저장소) · GROUP_IMAGE(그룹 채팅방 대표 사진, 비공개 저장소) · SAVED_PLACE(저장 장소 사진) · PROFILE_IMAGE(프로필 사진, 공개 저장소, #459). 모르는 값이면 400 INVALID_INPUT
  */
 public record IssueUploadRequest(
         @NotBlank(message = "파일 종류는 필수입니다") String contentType,

@@ -1,8 +1,14 @@
-import type { PurchaseStatus } from "../_api/purchaseApi";
+import type { MockRefundInfo, PurchaseStatus } from "../_api/purchaseApi";
 
-export const PURCHASE_STATUS: Record<PurchaseStatus, { label: string; tone: "lime" | "neutral" }> = {
+export const PURCHASE_STATUS: Record<PurchaseStatus | MockRefundInfo["status"], {
+  label: string;
+  tone: "lime" | "neutral" | "warning" | "danger";
+}> = {
   ACTIVE: { label: "구매 완료", tone: "lime" },
+  PAID: { label: "구매 완료", tone: "lime" },
+  REFUND_REQUESTED: { label: "환불 심사 중", tone: "warning" },
   REFUNDED: { label: "환불 완료", tone: "neutral" },
+  REFUND_REJECTED: { label: "환불 거절", tone: "danger" },
 };
 
 export const REFUND_REASONS = [

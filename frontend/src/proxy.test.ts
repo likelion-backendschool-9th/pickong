@@ -63,6 +63,20 @@ it("Mock-only에서는 계좌·수익·summary를 기존 rewrite에 맡깁니다
   }
 });
 
+it("구매 환불 신청은 Mock-only에서만 Mock으로 보냅니다", () => {
+  const request = () => new NextRequest("http://localhost:3000/api/v1/purchases/pur-1/refunds", { method: "POST" });
+  vi.stubEnv("BACKEND_URL", "");
+  vi.stubEnv("API_BASE_URL", "http://localhost:4000");
+  expect(proxy(request()).status).not.toBe(404);
+
+  vi.stubEnv("BACKEND_URL", backend);
+  expect(proxy(request()).status).toBe(404);
+
+  vi.stubEnv("BACKEND_URL", "");
+  vi.stubEnv("API_BASE_URL", backend);
+  expect(proxy(request()).status).toBe(404);
+});
+
 it("기본 설정은 기존 회원 지도·상세·저장 라우팅을 유지합니다", () => {
   vi.stubEnv("MEMBER_MAP_BACKEND", "");
   vi.stubEnv("BACKEND_URL", backend);

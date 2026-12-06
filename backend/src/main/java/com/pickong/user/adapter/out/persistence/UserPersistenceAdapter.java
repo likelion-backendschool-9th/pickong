@@ -108,6 +108,12 @@ public class UserPersistenceAdapter implements UserPersistencePort {
 
     @Override
     @Transactional
+    public void updateProfileImage(User user) {
+        userJpaRepository.updateProfileImage(user.getId(), user.getProfileImageUrl(), user.getUpdatedAt());
+    }
+
+    @Override
+    @Transactional
     public void updateWithdrawal(User user) {
         userJpaRepository.updateWithdrawal(user.getId(), user.getStatus().name(), user.getWithdrawalRequestedAt(), user.getUpdatedAt());
     }
