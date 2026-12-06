@@ -2,7 +2,7 @@
 
 import { RefreshCw } from "lucide-react";
 import { StatusExtras } from "./_components/StatusExtras";
-import { findIssues, levelOf, resourceUsage, type Level } from "./_lib/status";
+import { findIssues, levelOf, missingMetrics, resourceUsage, type Level } from "./_lib/status";
 import { cn } from "@/shared/lib/cn";
 import { Skeleton } from "@/shared/ui/display";
 import { useSystemStatus } from "../_api/operationsApi";
@@ -28,6 +28,7 @@ export function StatusScreen() {
   const now = data ? Date.parse(data.checkedAt) : 0;
   const problems = data ? [...(down.length ? [`${down.map((c) => c.name).join(", ")}에 문제가 있어요`] : []), ...findIssues(data, now)] : [];
   const usage = data ? resourceUsage(data) : null;
+  const missing = data ? missingMetrics(data) : [];
 
   return (
     <div className="mx-auto max-w-[1200px] px-8 py-8">
@@ -51,7 +52,7 @@ export function StatusScreen() {
       ) : (
         <>
           <div role={problems.length ? "alert" : undefined} className={cn("mt-6 rounded-lg border px-5 py-4 text-[14px] font-bold", problems.length ? "border-danger/30 bg-danger-soft text-danger" : "border-line text-ink")}>
-            {problems.length === 0 ? "확인한 항목이 모두 정상이에요" : problems.length === 1 ? problems[0] : (
+            {problems.length === 0 ? (missing.length === 0 ? "확인한 항목이 모두 정상이에요" : `기본 서버 상태는 정상이에요. ${missing.join(", ")}은 아직 제공되지 않아 확인하지 못했어요`) : problems.length === 1 ? problems[0] : (
               <>
                 <p>확인이 필요한 곳이 {problems.length}군데 있어요</p>
                 <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-[13px] font-medium">

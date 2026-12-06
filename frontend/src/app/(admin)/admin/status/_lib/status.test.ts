@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SystemStatus } from "../../_api/operationsApi";
-import { ago, errorRate, findIssues, jobState, levelOf, percent, resourceUsage } from "./status";
+import { ago, errorRate, findIssues, jobState, levelOf, missingMetrics, percent, resourceUsage } from "./status";
 
 const NOW = Date.parse("2026-12-06T03:00:00Z");
 const base = (patch: Partial<SystemStatus> = {}): SystemStatus => ({
@@ -38,6 +38,9 @@ describe("운영 상태 계산", () => {
     expect(jobState(job(), NOW)).toBe("OK");
     expect(jobState(job({ lastResult: "FAILED" }), NOW)).toBe("FAILED");
     expect(jobState(job({ lastRunAt: null, lastResult: null }), NOW)).toBe("NEVER");
+    // 한 번도 안 돌았어도 최초 예정 시각이 5분 넘게 지났으면 늦은 것
+    expect(jobState(job({ lastRunAt: null, lastResult: null, nextRunAt: "2026-12-06T02:30:00Z" }), NOW)).toBe("LATE");
+    expect(jobState(job({ lastRunAt: null, lastResult: null, nextRunAt: "2026-12-06T02:58:00Z" }), NOW)).toBe("NEVER");
     expect(jobState(job({ nextRunAt: "2026-12-06T02:54:00Z" }), NOW)).toBe("LATE");
     expect(jobState(job({ nextRunAt: "2026-12-06T02:55:00Z" }), NOW)).toBe("OK");
   });
@@ -56,12 +59,17 @@ describe("맨 위 요약에 올릴 문제", () => {
     expect(findIssues(base({ app: { ...app, environment: "PROD", paymentMode: "NOT_CONFIGURED" } }), NOW)).toEqual(["운영 서버에 결제 설정이 없어요"]);
   });
 
-  it("오류율 1% 이상, 실패하거나 늦은 작업, 90% 넘는 자원", () => {
+  it("안 보낸 운영 지표를 알려 줌", () => {
+    expect(missingMetrics(base())).toEqual(["환경과 결제 모드", "요청 통계", "정기 작업"]);
+    expect(missingMetrics(base({ jobs: [] }))).toEqual(["환경과 결제 모드", "요청 통계"]);
+  });
+
+  it("오류율 1% 이상, 실패하거나 늦은 작업, 90% 넘는 디스크. 메모리는 요약에 올리지 않음", () => {
     const issues = findIssues(base({
       traffic: { requests24h: 1000, serverErrors24h: 10, slowRequests24h: 0, p95Ms: 100 },
       jobs: [job({ name: "결제 복구", lastResult: "FAILED" }), job({ name: "사진 정리", nextRunAt: "2026-12-06T02:00:00Z" })],
       memoryUsedMb: 1900, diskFreeGb: 5,
     }), NOW);
-    expect(issues).toEqual(["서버 오류가 24시간 동안 1%예요", "결제 복구 작업의 마지막 실행이 실패했어요", "사진 정리 작업이 예정보다 늦어요", "메모리 사용이 95%예요", "디스크 사용이 95%예요"]);
+    expect(issues).toEqual(["서버 오류가 24시간 동안 1%예요", "결제 복구 작업의 마지막 실행이 실패했어요", "사진 정리 작업이 예정보다 늦어요", "디스크 사용이 95%예요"]);
   });
 });
