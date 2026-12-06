@@ -5,6 +5,7 @@ import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { EmptyState, ErrorState, Skeleton, Thumb } from "@/shared/ui/display";
 import { useContentPerformance } from "../../_api/operationsApi";
+import { SplitBar, SWATCH } from "../../_components/charts";
 import { RankList, ReportCard, ReportPage } from "../../_components/Report";
 
 
@@ -15,7 +16,7 @@ export function PerformanceScreen() {
   const topReaction = Math.max(1, ...(data?.feeds.map((f) => f.likes + f.bookmarks + f.comments) ?? [0]));
 
   return (
-    <ReportPage title="콘텐츠 성과" description="공개 게시물 기준이에요. 반응 합계는 좋아요, 저장, 댓글을 더한 값이에요.">
+    <ReportPage title="콘텐츠 성과" description="공개 게시물 기준이에요. 반응 합계는 좋아요, 저장, 댓글을 더한 값이고, 막대는 그 구성을 보여 줘요.">
       {isPending ? (
         <Skeleton className="h-64" />
       ) : isError ? (
@@ -27,6 +28,9 @@ export function PerformanceScreen() {
               <EmptyState title="아직 데이터가 없어요" />
             ) : (
               <div className="admin-scroll">
+                <ul className="flex gap-4 px-5 py-2.5 text-[12px] text-ink-sub">
+                  {["좋아요", "저장", "댓글"].map((label, k) => <li key={label} className="flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${SWATCH[k]}`} aria-hidden />{label}</li>)}
+                </ul>
                 <table className="admin-table">
                   <thead>
                     <tr>
@@ -36,7 +40,7 @@ export function PerformanceScreen() {
                       <th className="text-right">좋아요</th>
                       <th className="text-right">저장</th>
                       <th className="text-right">댓글</th>
-                      <th className="w-[18%]">반응 합계</th>
+                      <th className="w-[22%]">반응 합계</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -55,7 +59,7 @@ export function PerformanceScreen() {
                         <td className="text-right tabular-nums">{f.comments.toLocaleString()}</td>
                         <td>
                           <div className="flex items-center gap-2">
-                            <div className="h-1.5 flex-1 rounded-full bg-fill"><div className="h-full rounded-full bg-admin-gauge" style={{ width: `${((f.likes + f.bookmarks + f.comments) / topReaction) * 100}%` }} /></div>
+                            <div className="flex-1" style={{ width: `${((f.likes + f.bookmarks + f.comments) / topReaction) * 100}%`, maxWidth: "100%" }}><SplitBar total={f.likes + f.bookmarks + f.comments} parts={[{ label: "좋아요", value: f.likes }, { label: "저장", value: f.bookmarks }, { label: "댓글", value: f.comments }]} /></div>
                             <b className="w-9 text-right tabular-nums">{(f.likes + f.bookmarks + f.comments).toLocaleString()}</b>
                           </div>
                         </td>
