@@ -1,30 +1,22 @@
 "use client";
 
-import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
-import { cn } from "@/shared/lib/cn";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { ReportCard, ReportPage } from "../../_components/Report";
-import { TrendChart } from "../../_components/TrendChart";
+import { Donut, StackedArea } from "../../_components/charts";
 import { useRetention } from "../_api/trafficApi";
-import { StatRow, StatTile } from "../_components/StatTile";
-import { formatPercent, percent, stickiness, verifyRetention, visitSplit, weekLabel } from "../_lib/traffic";
-
-type Who = "members" | "guests";
-const WHO: { key: Who; label: string }[] = [
-  { key: "members", label: "회원" },
-  { key: "guests", label: "비로그인" },
-];
+import { StatRow, StatTile } from "../../_components/StatTile";
+import { averageRetention, formatPercent, percent, stickiness, verifyRetention, visitSplit, weekLabel } from "../_lib/traffic";
 
 /** 칸 색이 진할수록 많이 돌아온 주. 글자는 항상 같은 색 */
 const tint = (rate: number | null) => (rate === null ? 0 : Math.min(0.5, (rate / 100) * 0.6));
 
 export function RetentionScreen() {
   const { data, isPending, isError, error, refetch } = useRetention();
-  const [who, setWho] = useState<Who>("members");
   const failures = data ? verifyRetention(data) : [];
   const split = data ? visitSplit(data.daily) : null;
   const weeks = data ? Math.max(0, ...data.cohorts.map((c) => c.retained.length)) : 0;
+  const next = data ? averageRetention(data.cohorts, 0) : null;
 
   return (
     <ReportPage
@@ -49,38 +41,27 @@ export function RetentionScreen() {
             <StatTile label="고착도" value={formatPercent(stickiness(data.dau, data.mau)).replace("%", "")} unit="%" note="일간 ÷ 월간. 한 달 동안 온 회원 중 하루에 오는 비율" />
           </StatRow>
 
-          <div className="grid items-start gap-4 lg:grid-cols-3">
-            <div className="lg:col-span-2">
-              <ReportCard title="일별 방문자" note="최근 30일">
-                <div className="flex items-center gap-2 border-b border-line px-5 py-3" role="group" aria-label="방문자 구분">
-                  {WHO.map(({ key, label }) => (
-                    <button key={key} type="button" aria-pressed={who === key} onClick={() => setWho(key)}
-                      className={cn("h-8 rounded-md border px-3 text-[13px]", who === key ? "border-primary bg-primary font-bold text-white" : "border-line text-ink-sub hover:bg-fill")}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="px-3 py-4">
-                  <TrendChart days={data.daily.map((d) => ({ date: d.date, count: d[who] }))} label={who === "members" ? "회원 방문자" : "비로그인 방문자"} unit="명" />
+          {next && next.rate !== null && (
+            <p className="rounded-lg bg-fill px-4 py-2.5 text-[13px] text-ink-sub">
+              가입한 회원의 <b className="text-ink">{next.rate}%</b>가 다음 주에 다시 왔어요. 가입 1주 뒤 평균이고, 이미 한 주가 지난 가입 주 {data.cohorts.filter((c) => c.retained.length > 0).length}개의 {next.size.toLocaleString()}명 기준이에요.
+            </p>
+          )}
+
+          <div className="grid items-start gap-4 lg:grid-cols-5">
+            <div className="lg:col-span-3">
+              <ReportCard title="일별 방문자" note="최근 30일, 회원과 비로그인을 쌓아서">
+                <div className="py-4">
+                  <StackedArea dates={data.daily.map((d) => d.date)} unit="명"
+                    series={[{ label: "회원", values: data.daily.map((d) => d.members) }, { label: "비로그인", values: data.daily.map((d) => d.guests) }]} />
                 </div>
               </ReportCard>
             </div>
-            <ReportCard title="회원과 비로그인" note="최근 30일 방문 합">
-              {split && split.members + split.guests > 0 ? (
-                <div className="space-y-4 px-5 py-5">
-                  <div className="flex h-3 overflow-hidden rounded-full bg-fill" role="img" aria-label={`회원 ${formatPercent(split.memberShare)}`}>
-                    <div className="bg-admin-gauge" style={{ width: `${split.memberShare ?? 0}%` }} />
-                  </div>
-                  <dl className="space-y-2 text-[13px]">
-                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2"><span className="size-2.5 rounded-sm bg-admin-gauge" aria-hidden />회원</dt><dd className="tabular-nums"><b>{formatPercent(split.memberShare)}</b> <span className="text-ink-faint">{split.members.toLocaleString()}명</span></dd></div>
-                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2"><span className="size-2.5 rounded-sm bg-fill ring-1 ring-line" aria-hidden />비로그인</dt><dd className="tabular-nums"><b>{formatPercent(percent(split.guests, split.members + split.guests))}</b> <span className="text-ink-faint">{split.guests.toLocaleString()}명</span></dd></div>
-                  </dl>
-                  <p className="text-[12px] leading-5 text-ink-faint">날마다 센 사람을 더한 값이라, 여러 날 온 사람은 여러 번 포함돼요.</p>
-                </div>
-              ) : (
-                <EmptyState title="방문 기록이 없어요" />
-              )}
-            </ReportCard>
+            <div className="lg:col-span-2">
+              <ReportCard title="회원과 비로그인" note="최근 30일 방문 합">
+                <Donut slices={[{ label: "회원", value: split?.members ?? 0 }, { label: "비로그인", value: split?.guests ?? 0 }]} unit="명" totalLabel="방문" stacked />
+                <p className="px-5 pb-4 text-[12px] leading-5 text-ink-faint">날마다 센 사람을 더한 값이라, 여러 날 온 사람은 여러 번 포함돼요.</p>
+              </ReportCard>
+            </div>
           </div>
 
           <ReportCard title="가입 주차별 재방문율" note="가입한 다음 주부터 몇 주째에 다시 왔는지">
@@ -116,6 +97,16 @@ export function RetentionScreen() {
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-line font-bold">
+                        <td>평균</td>
+                        <td className="text-right tabular-nums">{data.cohorts.reduce((sum, c) => sum + c.size, 0).toLocaleString()}명</td>
+                        {Array.from({ length: weeks }, (_, k) => {
+                          const avg = averageRetention(data.cohorts, k);
+                          return <td key={k} title={avg.size > 0 ? `가입자 ${avg.size}명 중 ${avg.kept}명` : undefined} className="text-right tabular-nums">{formatPercent(avg.rate)}</td>;
+                        })}
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
                 <p className="border-t border-line px-5 py-3 text-[12px] leading-5 text-ink-faint">
