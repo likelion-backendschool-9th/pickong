@@ -1,0 +1,175 @@
+# 자동 배포: main에 push(= dev → main PR 병합)되면 이미지를 만들어 GHCR에 올리고, 운영 서버에 SSH로 접속해 새 이미지로 다시 띄웁니다.
+#   backend  : ./gradlew build(테스트) → 이미지 빌드 · push
+#   frontend : 이미지 빌드 · push (Dockerfile 안에서 npm test · next build)
+#   deploy   : 서버에서 git checkout(이 커밋) → deploy/deploy.sh (GHCR 로그인 → pull → up → nginx 다시 읽기 → 로그아웃)
+# 이미지 태그는 커밋 SHA입니다. 되돌릴 때는 Actions에서 예전 Deploy 실행을 Re-run 합니다(GHCR에 이미지가 남아 있음).
+#
+# 값은 저장소가 아니라 "production" Environment(main에서만 사용 가능)에 둡니다. 기능 브랜치의 워크플로가 서버 접속 키를 읽지 못하게 합니다.
+#   Secrets   DEPLOY_SSH_KEY       배포 전용 SSH 개인키 (공개키는 서버 pickong 계정의 ~/.ssh/authorized_keys)
+#             DEPLOY_KNOWN_HOSTS   서버 호스트 키 한 줄 (가짜 서버 접속 방지)
+#   Variables 프론트 빌드 값: NEXT_PUBLIC_NAVER_MAP_CLIENT_ID · NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT · MEDIA_PUBLIC_HOST (필수),
+#             NEXT_PUBLIC_NAVER_MAP_STYLE_ID · NEXT_PUBLIC_NAVER_MAP_GL · NEXT_PUBLIC_FIREBASE_* (선택)
+# 서버의 비밀값(.env의 DB_PASSWORD, backend/.env)은 서버에만 있고 워크플로가 건드리지 않습니다. (README 「운영 배포」)
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 배포가 겹치면 먼저 시작한 것이 끝난 뒤에 실행합니다.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_PREFIX: ghcr.io/likelion-backendschool-9th/pickong
+  IMAGE_SOURCE: https://github.com/likelion-backendschool-9th/pickong
+  DEPLOY_HOST: cloud.newlecture.com
+  DEPLOY_USER: pickong
+  # 서버 홈 기준 경로 (저장소 clone)
+  DEPLOY_DIR: app/pickong
+
+jobs:
+  backend:
+    name: 백엔드 테스트 · 이미지
+    # 수동 실행(workflow_dispatch)을 다른 브랜치에서 해도 :main 태그를 덮어쓰지 않게 main에서만 돕니다.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # 테스트가 실패하면 이미지를 만들지 않고 배포도 하지 않습니다.
+      - name: 테스트
+        working-directory: backend
+        run: ./gradlew build --no-daemon
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          target: runner
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-backend:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}-backend:main
+          # 패키지를 이 저장소에 연결해 GITHUB_TOKEN으로 서버에서 받을 수 있게 합니다.
+          labels: org.opencontainers.image.source=${{ env.IMAGE_SOURCE }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+  frontend:
+    name: 프론트 이미지
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # 빌드 값(vars)을 읽기 위해 Environment를 씁니다.
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 필수 빌드 값 확인
+        env:
+          NAVER: ${{ vars.NEXT_PUBLIC_NAVER_MAP_CLIENT_ID }}
+          UPLOAD: ${{ vars.NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT }}
+          MEDIA: ${{ vars.MEDIA_PUBLIC_HOST }}
+        run: |
+          missing=0
+          [ -n "$NAVER" ]  || { echo "::error::production 변수 NEXT_PUBLIC_NAVER_MAP_CLIENT_ID가 없습니다"; missing=1; }
+          [ -n "$UPLOAD" ] || { echo "::error::production 변수 NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT가 없습니다"; missing=1; }
+          [ -n "$MEDIA" ]  || { echo "::error::production 변수 MEDIA_PUBLIC_HOST가 없습니다"; missing=1; }
+          exit "$missing"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # NEXT_PUBLIC_* · MEDIA_PUBLIC_HOST는 next build에서 고정됩니다 (frontend/Dockerfile builder 단계).
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend
+          target: runner
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-frontend:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}-frontend:main
+          labels: org.opencontainers.image.source=${{ env.IMAGE_SOURCE }}
+          build-args: |
+            NEXT_PUBLIC_NAVER_MAP_CLIENT_ID=${{ vars.NEXT_PUBLIC_NAVER_MAP_CLIENT_ID }}
+            NEXT_PUBLIC_NAVER_MAP_STYLE_ID=${{ vars.NEXT_PUBLIC_NAVER_MAP_STYLE_ID }}
+            NEXT_PUBLIC_NAVER_MAP_GL=${{ vars.NEXT_PUBLIC_NAVER_MAP_GL }}
+            NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT=${{ vars.NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT }}
+            MEDIA_PUBLIC_HOST=${{ vars.MEDIA_PUBLIC_HOST }}
+            NEXT_PUBLIC_FIREBASE_API_KEY=${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+            NEXT_PUBLIC_FIREBASE_PROJECT_ID=${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+            NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=${{ vars.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID }}
+            NEXT_PUBLIC_FIREBASE_APP_ID=${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID }}
+            NEXT_PUBLIC_FIREBASE_VAPID_KEY=${{ vars.NEXT_PUBLIC_FIREBASE_VAPID_KEY }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy:
+    name: 서버 반영
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://pickong.newlecture.com
+    steps:
+      - name: SSH 준비
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host deploy\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' \
+            "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
+
+      # 서버 저장소를 이 커밋으로 맞춘 뒤(.env · backend/.env는 git이 관리하지 않아 그대로) 그 커밋의 deploy.sh를 실행합니다.
+      # GHCR 토큰은 이 실행에서만 유효한 GITHUB_TOKEN이고, 표준 입력으로 넘겨 서버 디스크 · 명령줄에 남기지 않습니다.
+      - name: 서버에서 새 이미지로 실행
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GITHUB_TOKEN" | ssh deploy "
+            set -eu
+            cd '$DEPLOY_DIR'
+            git fetch --quiet origin main
+            git checkout --quiet --force --detach '$GITHUB_SHA'
+            bash deploy/deploy.sh '$GITHUB_SHA' '$GITHUB_ACTOR'
+          "
+
+      - name: SSH 키 삭제
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

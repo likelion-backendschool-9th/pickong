@@ -251,6 +251,27 @@ class MediaUploadServiceTest {
     }
 
     @Test
+    @DisplayName("프로필 사진 (#459): 공개 저장소의 profiles/에 올리고, 게시물 사진처럼 내용을 확인한 뒤 공개 주소를 남김")
+    void confirmProfileImage() {
+        UploadTicket ok = service.issueUploadUrl(ME, "image/webp", 2048, MediaPurpose.PROFILE_IMAGE);
+        String okKey = persistence.get(ok.mediaId()).getStorageKey();
+        storage.put(okKey, 2048, "image/webp");
+
+        assertThat(okKey).startsWith("profiles/");
+        assertThat(service.confirmUpload(ME, ok.mediaId()).url()).isEqualTo("https://pub.example/" + okKey);
+        assertThat(storage.rangeCalls).isPositive();
+
+        UploadTicket bad = service.issueUploadUrl(ME, "image/png", 2048, MediaPurpose.PROFILE_IMAGE);
+        String badKey = persistence.get(bad.mediaId()).getStorageKey();
+        storage.put(badKey, "image/png", new byte[2048], "\"etag\"");
+
+        assertThatThrownBy(() -> service.confirmUpload(ME, bad.mediaId()))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_FILE_MISMATCH);
+        assertThat(persistence.get(bad.mediaId()).getStatus()).isEqualTo(MediaStatus.FAILED);
+        assertThat(storage.deletedKeys).containsExactly(badKey);
+    }
+
+    @Test
     @DisplayName("게시물 사진 내용 확인 (#182): 머리는 맞는데 끝 표시(JPEG ff d9)가 없으면 400 MEDIA_FILE_MISMATCH")
     void confirmFeedTruncatedJpeg() {
         UploadTicket ticket = service.issueUploadUrl(ME, "image/jpeg", 2048, MediaPurpose.FEED);

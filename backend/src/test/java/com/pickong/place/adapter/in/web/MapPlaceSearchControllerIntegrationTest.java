@@ -24,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * {@code GET /places/search} (#430). 고정 경로가 장소 상세({@code GET /places/{placeId}}, savedplace)로 가지 않는지,
- * 보는 회원 기준(내가 만든 비공개 장소)이 HTTP까지 이어지는지 실제 컨텍스트로 확인합니다.
+ * 보는 회원 기준(내가 만든 비공개 장소)과 복합 건물 범위(#264)가 HTTP까지 이어지는지 실제 컨텍스트로 확인합니다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -56,6 +56,21 @@ class MapPlaceSearchControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("address · bbox를 주면 그 복합 건물 안의 장소만 돌려준다 (#264)")
+    void searchInsideBuilding() throws Exception {
+        long me = user();
+        placeAt("누리건물 안", "누리로 300", 131.0005, 10.0005);
+        placeAt("누리건물 옆 건물", "누리로 302", 131.0005, 10.0005);
+        placeAt("누리건물 멀리", "누리로 300", 131.0005, 10.0020);
+
+        mvc.perform(get("/api/v1/places/search").servletPath("/api/v1").param("q", "누리건물")
+                        .param("address", "누리로 300").param("bbox", "131.0000,10.0000,131.0010,10.0010")
+                        .with(authentication(member(me))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].name", Matchers.contains("누리건물 안")));
+    }
+
+    @Test
     @DisplayName("로그인하지 않으면 401 (상세 경로의 400 INVALID_INPUT이 아님)")
     void requiresLogin() throws Exception {
         mvc.perform(get("/api/v1/places/search").servletPath("/api/v1").param("q", "누리검색"))
@@ -71,6 +86,13 @@ class MapPlaceSearchControllerIntegrationTest {
                 SELECT ?, id, now() FROM terms WHERE is_required = TRUE
                 """, id);
         return id;
+    }
+
+    private void placeAt(String name, String address, double longitude, double latitude) {
+        jdbc.update("""
+                INSERT INTO places (source_type, name, address, location, category, visibility)
+                VALUES ('SYSTEM', ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 'CAFE', 'PUBLIC')
+                """, name, address, longitude, latitude);
     }
 
     private void place(String name, String visibility, Long ownerId) {

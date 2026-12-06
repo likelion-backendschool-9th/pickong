@@ -51,6 +51,50 @@ pickong/
 
 기본 프론트 모드는 Mock입니다. 관리자 지도는 Mock 또는 구현된 백엔드 경로만 연결하는 모드로 실행할 수 있습니다. 회원 지도·상세와 기존 저장 API의 실제 연동은 격리 검증 옵션으로 켭니다. 기본 Mock은 관리자도 로그인한 뒤 사용합니다. [프론트 실행](frontend/README.md#mock-api--실제-백엔드), [백엔드 검증과 배포](backend/README.md#관리자-지도-검증과-배포-점검), [관리자 지도 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 참고합니다.
 
+## 운영 배포
+
+운영 주소는 https://pickong.newlecture.com 입니다. 여러 팀이 같이 쓰는 서버라 우리는 `127.0.0.1:3015` 하나만 엽니다. 서버의 호스트 프록시가 HTTPS를 끝내고 이 포트로 넘겨 줍니다.
+
+```
+호스트 프록시(443) → proxy(nginx, 3015) ─┬─ /api/v1/ws (채팅 WebSocket) → backend:8080
+                                          └─ 나머지 (화면 · /api/*)      → frontend:3000 → (rewrites) backend:8080
+backend → db(PostGIS) · redis      ※ 바깥에 포트를 여는 건 proxy뿐
+```
+
+**자동 배포:** `dev → main` PR을 병합하면 GitHub Actions(`.github/workflows/deploy.yml`)가 배포합니다. 순서는 백엔드 테스트 → 이미지 빌드 → GHCR(`ghcr.io/likelion-backendschool-9th/pickong-{frontend,backend}:<커밋 SHA>`) → 서버에 SSH 접속 → `deploy/deploy.sh`(pull → up → healthy 확인 → nginx 다시 읽기)입니다. 서버에서는 빌드하지 않습니다. 되돌릴 때는 Actions에서 예전 Deploy 실행을 **Re-run** 합니다. 단, Flyway 마이그레이션은 되돌아가지 않으므로 스키마가 바뀐 릴리스는 이미지만 되돌리면 옛 코드와 DB가 맞지 않을 수 있습니다. 이때는 되돌리는 대신 고친 커밋으로 다시 배포합니다. 수동 배포는 Actions의 Deploy → Run workflow(main)로 합니다.
+
+| 위치 | 값 |
+| --- | --- |
+| GitHub `production` Environment (main에서만 사용) · Secrets | `DEPLOY_SSH_KEY`(배포 전용 SSH 개인키), `DEPLOY_KNOWN_HOSTS`(서버 호스트 키) |
+| GitHub `production` Environment · Variables | 프론트 빌드 값: `NEXT_PUBLIC_NAVER_MAP_CLIENT_ID` · `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT` · `MEDIA_PUBLIC_HOST`(필수), `NEXT_PUBLIC_NAVER_MAP_STYLE_ID` · `NEXT_PUBLIC_NAVER_MAP_GL` · `NEXT_PUBLIC_FIREBASE_*`(선택). 바꾸면 다음 배포부터 반영 |
+| 서버 `~/app/pickong/.env` | `DB_PASSWORD` (`.env.prod.example`), `IMAGE_TAG`(배포가 적음) |
+| 서버 `~/app/pickong/backend/.env` | JWT_SECRET · 소셜 로그인 · 저장소 · 외부 API 키 (`backend/.env.example`) |
+
+**서버 준비 (처음 한 번):** 저장소를 `~/app/pickong`에 clone하고 `.env` · `backend/.env`를 만든 뒤(`chmod 600`), 배포 전용 SSH 공개키를 `~/.ssh/authorized_keys`에 넣습니다. 서버 저장소는 배포가 `git checkout`으로 맞추므로 손으로 고치거나 `git pull` 하지 않습니다.
+
+**확인 · 로그 (서버):**
+
+```bash
+cd ~/app/pickong
+docker compose -f compose.prod.yml ps                 # 전부 running, backend healthy
+docker compose -f compose.prod.yml logs -f backend
+curl -fsS http://127.0.0.1:3015/api/v1/actuator/health
+```
+
+`compose.prod.yml`은 이것 하나만 씁니다. `compose.yml`과 합치거나 `-f` 없이 `docker compose`를 부르면 로컬 개발 구성(mock · bootRun)이 뜹니다.
+
+**외부 콘솔에 운영 도메인 등록:** 카카오 · Google 로그인 Redirect URI(`https://pickong.newlecture.com/api/v1/auth/oauth2/callback/kakao`, `.../google`), 네이버 지도 Web 서비스 URL. 웹 푸시는 Firebase Cloud Messaging만 쓰고 Firebase 로그인은 쓰지 않아 승인 도메인 등록이 필요 없습니다.
+
+`FRONTEND_BASE_URL` · `COOKIE_SECURE` · DB · Redis 주소는 `compose.prod.yml`이 넣으므로 `backend/.env`의 값은 쓰이지 않습니다.
+
+**로컬에서 운영 구성 시험:** 운영 DB 볼륨과 섞이지 않게 프로젝트 이름을 따로 줍니다.
+
+```bash
+docker build --target runner -t ghcr.io/likelion-backendschool-9th/pickong-backend:local backend
+docker build --target runner --build-arg NEXT_PUBLIC_NAVER_MAP_CLIENT_ID=... -t ghcr.io/likelion-backendschool-9th/pickong-frontend:local frontend
+IMAGE_TAG=local DB_PASSWORD=test docker compose -p pickong-prodtest -f compose.prod.yml up -d --wait
+docker compose -p pickong-prodtest -f compose.prod.yml down -v
+```
 
 ## 필요한 도구
 

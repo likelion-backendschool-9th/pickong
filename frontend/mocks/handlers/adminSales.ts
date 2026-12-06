@@ -56,7 +56,7 @@ function entries(list: Purchase[]) {
     const row = (type: "SALE" | "REFUND", at: number) => {
       const sign = type === "SALE" ? 1 : -1;
       return {
-        type, occurredAt: new Date(at).toISOString(), date: koreaDate(at), purchaseId: p.id, orderId: p.orderId,
+        type, occurredAt: new Date(at).toISOString(), date: koreaDate(at), purchaseId: String(p.id), orderId: p.orderId,
         collectionId: p.collectionId, collectionTitle: p.title, sellerUsername: p.seller, method: p.method,
         amount: sign * p.amount, feeRate: p.feeRate, fee: sign * p.fee, creatorShare: sign * (p.amount - p.fee),
       };
@@ -84,7 +84,7 @@ function amounts(rows: Entry[]) {
 function grouped(rows: Entry[], key: (r: Entry) => string) {
   const groups = new Map<string, Entry[]>();
   for (const r of rows) groups.set(key(r), [...(groups.get(key(r)) ?? []), r]);
-  return [...groups.values()].map((list) => ({ first: list[0], ...amounts(list) })).sort((a, b) => b.net - a.net || a.first.purchaseId - b.first.purchaseId);
+  return [...groups.values()].map((list) => ({ first: list[0], ...amounts(list) })).sort((a, b) => b.net - a.net || Number(a.first.purchaseId) - Number(b.first.purchaseId));
 }
 
 const byCollection = (rows: Entry[]) =>
@@ -153,7 +153,7 @@ function period(query: URLSearchParams) {
 }
 
 const within = (rows: Entry[], from: string, to: string) => rows.filter((r) => r.date >= from && r.date <= to);
-const newest = (a: Entry, b: Entry) => b.occurredAt.localeCompare(a.occurredAt) || b.purchaseId - a.purchaseId;
+const newest = (a: Entry, b: Entry) => b.occurredAt.localeCompare(a.occurredAt) || Number(b.purchaseId) - Number(a.purchaseId);
 const shift = (date: string, days: number) => new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);
 
 export function report(query: URLSearchParams, now = Date.now()) {

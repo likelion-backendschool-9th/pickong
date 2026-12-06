@@ -6,10 +6,11 @@ import { http } from "@/shared/api/http";
  * 발급(presigned) → 브라우저가 저장소(Supabase Storage, S3 호환)에 직접 PUT → 확인(confirm). 서버는 파일 내용을 받지 않음
  * 용도(purpose): 게시물 FEED(비공개 저장소, 게시물 응답의 서명 주소로 봄. #231) · 채팅 MESSAGE · 그룹 채팅방 대표 사진 GROUP_IMAGE(비공개 저장소, common 5.10)
  *   · 저장 장소 사진 SAVED_PLACE(#292, 게시물과 같은 비공개 저장소. 보는 주소는 저장 장소 응답의 photo.url)
+ *   · 프로필 사진 PROFILE_IMAGE(#459, 공개 저장소. 확인 응답의 url이 공개 주소이고 PUT /me/profile-image로 붙임)
  */
 
 /** 사진을 어디에 쓰는지. 다른 용도의 사진은 연결할 수 없음(400 MEDIA_PURPOSE_MISMATCH) */
-export type MediaPurpose = "FEED" | "MESSAGE" | "GROUP_IMAGE" | "SAVED_PLACE";
+export type MediaPurpose = "FEED" | "MESSAGE" | "GROUP_IMAGE" | "SAVED_PLACE" | "PROFILE_IMAGE";
 
 interface UploadTicketDto {
   mediaId: number;

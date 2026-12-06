@@ -16,6 +16,7 @@ import {
 } from "../db.ts";
 import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
 import { requireUser, isUsernameTaken, USERNAME_PATTERN } from "./auth.ts";
+import { ensureProfilePhoto } from "./media.ts";
 
 const userOr404 = (username: string) => findUserByName(username) ?? notFound("사용자");
 
@@ -69,6 +70,29 @@ function colorMap(value: unknown, keys: readonly string[], colors: readonly stri
 
 export const userRoutes: Route[] = [
   { method: "GET", path: "/api/v1/me", handler: (ctx) => userDto(findUser(requireUser(ctx))!) },
+  {
+    /** 프로필 사진 바꾸기 (백엔드 PUT /me/profile-image, #459). 내가 올리고 확인이 끝난 PROFILE_IMAGE만 */
+    method: "PUT",
+    path: "/api/v1/me/profile-image",
+    handler: (ctx) => {
+      const me = findUser(requireUser(ctx))!;
+      const raw = ctx.body?.mediaId;
+      const id = typeof raw === "string" && /^\d+$/.test(raw.trim()) ? Number(raw) : NaN;
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      me.profileImageUrl = ensureProfilePhoto(me.id, id);
+      return userDto(me);
+    },
+  },
+  {
+    /** 기본 이미지로 (백엔드 DELETE /me/profile-image, #459). 원래 없어도 200 */
+    method: "DELETE",
+    path: "/api/v1/me/profile-image",
+    handler: (ctx) => {
+      const me = findUser(requireUser(ctx))!;
+      me.profileImageUrl = null;
+      return userDto(me);
+    },
+  },
   {
     /**
      * 프로필 수정. 백엔드(PATCH /me)와 같은 규칙입니다.

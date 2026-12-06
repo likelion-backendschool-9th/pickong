@@ -1,12 +1,13 @@
 package com.pickong.place.application.port.in;
 
 import com.pickong.common.domain.GeoPoint;
+import com.pickong.place.application.dto.BuildingScope;
 import com.pickong.place.application.dto.MapPlaceSearchItem;
 import java.util.List;
 
 /**
  * 지도 검색 · 장소 고르기가 함께 쓰는 장소 검색 (common 5.20, #366).
- * HTTP는 {@code GET /places/search}(#430, {@code MapPlaceSearchController}), 복합건물 범위는 #262입니다.
+ * HTTP는 {@code GET /places/search}(#430, {@code MapPlaceSearchController}), 복합건물 범위는 #264입니다.
  * 링크 가져오기의 {@code PlaceSearchUseCase}와는 별개입니다.
  */
 public interface MapPlaceSearchUseCase {
@@ -23,6 +24,7 @@ public interface MapPlaceSearchUseCase {
      * @param viewerId 보는 회원. null이면 공개 장소만
      * @param query    검색어. 앞뒤 공백은 빼고, 비어 있으면 빈 목록
      * @param center   지도 중심. null이면 거리로 정렬하지 않음
+     * @param building 복합 건물 범위. 있으면 주소가 같고 건물 영역 안에 있는 장소만. null이면 전체
      */
-    List<MapPlaceSearchItem> search(Long viewerId, String query, GeoPoint center);
+    List<MapPlaceSearchItem> search(Long viewerId, String query, GeoPoint center, BuildingScope building);
 }

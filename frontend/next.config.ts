@@ -22,6 +22,8 @@ const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 const BACKEND_PATHS = [
   "/api/v1/auth/:path*",
   "/api/v1/me",
+  // 프로필 사진 바꾸기 · 기본 이미지로 (#459). 사진 업로드(/api/v1/media/…)는 아래에서 백엔드로 감
+  "/api/v1/me/profile-image",
   "/api/v1/me/social-accounts/:path*",
   "/api/v1/terms/:path*",
   "/api/v1/me/agreements",
@@ -57,6 +59,8 @@ const BACKEND_PATHS = [
   "/api/v1/admin/refunds/:path*",
   "/api/v1/admin/api-usage",
   "/api/v1/admin/api-usage/:path*",
+  // 약관 현황(#468)은 백엔드 연결 전. 실제 서버 모드에서 예시 숫자가 진짜처럼 보이지 않게 함
+  "/api/v1/admin/terms",
   "/api/v1/visits",
   // 크리에이터 신청·심사. 각 경로는 받은 주소를 그대로 같은 백엔드로 보냅니다.
   "/api/v1/admin/creators/apply/count",
