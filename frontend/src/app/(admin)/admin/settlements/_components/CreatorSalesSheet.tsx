@@ -7,7 +7,7 @@ import { formatWon } from "@/shared/lib/money";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Chip } from "@/shared/ui/controls";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
-import { COMPANY_CELL } from "../../sales/_lib/salesReport";
+import { COMPANY_CELL } from "../../_lib/companyCell";
 import { useCreatorSales, type SalesUnit } from "../_api/creatorSalesApi";
 
 type View = SalesUnit | "ALL";

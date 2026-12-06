@@ -3,8 +3,7 @@ import type { Amounts, Period, SalesReport, SalesStatement } from "../_api/sales
 const DAY = 86_400_000;
 export const MAX_DAYS = 366;
 
-/** 표에서 회사 매출 칸을 강조. 표마다 가장 오른쪽에 둠 */
-export const COMPANY_CELL = "bg-primary/10 text-[15px] font-bold print:text-[11px]";
+export { COMPANY_CELL } from "../../_lib/companyCell";
 
 export const won = (value: number) => `${value < 0 ? "-" : ""}${Math.abs(value).toLocaleString("ko-KR")}원`;
 

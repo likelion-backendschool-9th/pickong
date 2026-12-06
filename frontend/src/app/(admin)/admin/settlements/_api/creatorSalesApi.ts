@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { http } from "@/shared/api/http";
-import type { Amounts } from "../../sales/_api/salesApi";
+import type { Amounts } from "../../_api/amounts";
 
 export type SalesUnit = "DAY" | "WEEK" | "MONTH";
 
