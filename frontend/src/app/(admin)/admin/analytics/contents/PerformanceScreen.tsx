@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
-import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
+import { EmptyState, ErrorState, Skeleton, Thumb } from "@/shared/ui/display";
 import { useContentPerformance } from "../../_api/operationsApi";
 import { RankList, ReportCard, ReportPage } from "../../_components/Report";
 
@@ -11,8 +11,11 @@ import { RankList, ReportCard, ReportPage } from "../../_components/Report";
 export function PerformanceScreen() {
   const { data, isPending, isError, error, refetch } = useContentPerformance();
 
+  // 막대 길이를 맞추는 기준(가장 반응이 많은 게시물)
+  const topReaction = Math.max(1, ...(data?.feeds.map((f) => f.likes + f.bookmarks + f.comments) ?? [0]));
+
   return (
-    <ReportPage title="콘텐츠 성과">
+    <ReportPage title="콘텐츠 성과" description="공개 게시물 기준이에요. 반응 합계는 좋아요, 저장, 댓글을 더한 값이에요.">
       {isPending ? (
         <Skeleton className="h-64" />
       ) : isError ? (
@@ -27,23 +30,35 @@ export function PerformanceScreen() {
                 <table className="admin-table">
                   <thead>
                     <tr>
+                      <th className="w-10">#</th>
                       <th>게시물</th>
                       <th>작성자</th>
                       <th className="text-right">좋아요</th>
                       <th className="text-right">저장</th>
                       <th className="text-right">댓글</th>
+                      <th className="w-[18%]">반응 합계</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.feeds.map((f) => (
+                    {data.feeds.map((f, i) => (
                       <tr key={f.id}>
-                        <td className="max-w-md truncate">
-                          <Link href={routes.post(f.id)} target="_blank">{f.title || "(본문 없음)"}</Link>
+                        <td className="text-ink-faint tabular-nums">{i + 1}</td>
+                        <td className="max-w-md">
+                          <Link href={routes.post(f.id)} target="_blank" className="flex items-center gap-3">
+                            <Thumb src={f.imageUrl} alt="" className="size-10" />
+                            <span className="truncate">{f.title || "(본문 없음)"}</span>
+                          </Link>
                         </td>
                         <td>@{f.authorUsername}</td>
                         <td className="text-right tabular-nums">{f.likes.toLocaleString()}</td>
                         <td className="text-right tabular-nums">{f.bookmarks.toLocaleString()}</td>
                         <td className="text-right tabular-nums">{f.comments.toLocaleString()}</td>
+                        <td>
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 flex-1 rounded-full bg-fill"><div className="h-full rounded-full bg-admin-gauge" style={{ width: `${((f.likes + f.bookmarks + f.comments) / topReaction) * 100}%` }} /></div>
+                            <b className="w-9 text-right tabular-nums">{(f.likes + f.bookmarks + f.comments).toLocaleString()}</b>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -53,7 +68,7 @@ export function PerformanceScreen() {
           </ReportCard>
           <div className="grid gap-4 lg:grid-cols-3">
             <ReportCard title="많이 저장한 장소">
-              <RankList unit="명" rows={data.places.map((p) => ({ name: p.region ? `${p.name} (${p.region})` : p.name, count: p.saves }))} />
+              <RankList unit="명" rows={data.places.map((p) => ({ name: p.region ? `${p.name} (${p.region})` : p.name, count: p.saves, imageUrl: p.imageUrl }))} />
             </ReportCard>
             <ReportCard title="게시물 많은 지역">
               <RankList unit="개" rows={data.regions} />
