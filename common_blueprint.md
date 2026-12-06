@@ -485,7 +485,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 ### 5.16 앱 안 알림 (#319)
 
-팔로우 · 좋아요 · 댓글을 받은 회원에게 알림 목록(`/notifications`)과 종 아이콘 점으로 알립니다. 푸시는 5.21이고, 알림 설정(`/me/notification-settings`)은 푸시에만 적용할 값이라 앱 안 알림 목록에는 적용하지 않습니다.
+팔로우 · 좋아요 · 댓글을 받은 회원과 방문할 날이 다가온 일정의 주인에게 알림 목록(`/notifications`)과 종 아이콘 점으로 알립니다. 푸시는 5.21이고, 알림 설정(`/me/notification-settings`)은 푸시에만 적용할 값이라 앱 안 알림 목록에는 적용하지 않습니다.
 
 | 기능 | Method · 경로 | 성공 응답 |
 | --- | --- | --- |
@@ -503,16 +503,23 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | `COMMENT` | 내 게시물에 댓글 · 답글을 담 (답글이 내 댓글에 단 것이면 `COMMENT_REPLY`만) | 그 게시물 | 새 댓글 |
 | `COMMENT_REPLY` | 내 댓글에 답글을 담 | 그 게시물 | 새 답글 |
 | `COMMENT_LIKE` | 내 댓글을 좋아함 | 그 게시물 | 내 댓글 |
+| `PLAN_REMINDER` | 내 일정의 방문할 날이 다가옴 (#479, 아래 '일정 알림'). `actor`는 null | null | null |
 
-- `NotificationDto`: `{ id, type, actor: UserSummaryDto, postId, commentId, commentText, postHasPhoto, read, createdAt }`. `id` · `commentId`는 문자열, `postId`는 게시물 공개 id입니다. `actor.nickname`은 이름이고 없으면 아이디입니다.
+- `NotificationDto`: `{ id, type, actor: UserSummaryDto | null, postId, commentId, commentText, postHasPhoto, plan, read, createdAt }`. `id` · `commentId`는 문자열, `postId`는 게시물 공개 id입니다. `actor.nickname`은 이름이고 없으면 아이디입니다. `actor`는 일정 알림만 null입니다. `plan`은 일정 알림의 `{ id(일정 공개 id), title, date(YYYY-MM-DD) }`이고 다른 알림은 null입니다.
 - **문구와 이동 경로는 프론트가 `type`으로 만듭니다.** 서버는 문구를 저장하지 않습니다. `commentText`는 댓글 본문의 첫 줄을 100자까지 자른 값이고, `postHasPhoto`가 true이면 게시물 대표 사진(`/feeds/{postId}/cover`)을 보여 줄 수 있습니다.
 - **숨긴 댓글(#233):** `CommentDto.hidden: true`. 작성자 본인과 관리자가 아니면 `author` · `content`가 `null`이고, 화면은 "숨김 처리된 댓글입니다" 자리만 보여 줍니다(메뉴 · 답글 달기 없음). 본인에게는 내용과 "숨김 처리됨"을 보여 주고 삭제만 할 수 있습니다. 수정 · 답글 · 좋아요는 400 `COMMENT_HIDDEN`, 댓글 수에는 포함합니다.
 - **내 북마크 목록(#420):** `GET /api/v1/me/bookmarked-feeds?cursor=&limit=`(로그인 필수, limit 1~50) → 게시물 목록과 같은 `{ feeds, nextCursor, hasNext }`. 북마크한 시각 최신순이고, 지금 볼 수 없는 글은 빠지되 북마크는 남습니다.
 - **탈퇴한 사용자(#103):** 작성자가 탈퇴 유예 또는 탈퇴 회원이면 `author`는 `{ id: null, username: "탈퇴한 사용자", nickname: "탈퇴한 사용자", profileImageUrl: null, region: null }`이고 내용은 그대로입니다. 화면은 `author.id`가 null이면 프로필 링크와 답글의 `@아이디`를 넣지 않습니다.
 - **댓글 알림은 그 댓글로 바로 갑니다.** 화면은 `/posts/{postId}?comment={commentId}`로 열고, 댓글 시트에서 `GET /feeds/{postId}/comments/{commentId}`(200 `{ comment: CommentDto, reply: CommentDto | null }`)로 받은 댓글을 맨 위에 강조합니다. 답글이면 `comment`가 원래 댓글(지웠으면 `deleted: true`), `reply`가 그 답글입니다. 댓글 목록과 같은 기준으로 볼 수 없으면 404 `COMMENT_NOT_FOUND`이고, 화면은 "알림의 댓글이 지워졌거나 볼 수 없어요"만 보여 줍니다.
-- **보이는 알림:** 한 사람이 정상(ACTIVE) 회원이고 나와 차단 사이가 아니며(누가 차단했든), 대상 댓글이 지워지거나 숨겨지지 않았고, 대상 게시물이 지워지거나 숨겨지지 않았으면서 내가 아직 볼 수 있는 것(게시물 상세와 같은 공개 범위 기준)만 목록에 나옵니다. **안 읽은 수도 같은 기준**이라 목록에 없는 알림이 점에 세어지지 않습니다. 조건이 풀리면(차단 해제 · 팔로우) 다시 보입니다.
+- **보이는 알림:** 한 사람이 있으면 정상(ACTIVE) 회원이고 나와 차단 사이가 아니며(누가 차단했든), 대상 댓글이 지워지거나 숨겨지지 않았고, 대상 게시물이 지워지거나 숨겨지지 않았으면서 내가 아직 볼 수 있는 것(게시물 상세와 같은 공개 범위 기준)만 목록에 나옵니다. 일정 알림은 그 일정을 지우면 빠집니다(다녀온 일정이 되어도 남음). **안 읽은 수도 같은 기준**이라 목록에 없는 알림이 점에 세어지지 않습니다. 조건이 풀리면(차단 해제 · 팔로우) 다시 보입니다.
 - 내가 나에게 한 일은 알리지 않습니다. 팔로우 · 좋아요는 같은 사람이 취소했다가 다시 해도 알림이 하나만 남고, 취소해도 알림은 지우지 않습니다. 댓글은 쓸 때마다 하나씩 생깁니다.
-- 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음 표시). 일정 · 구매 · 크리에이터 알림은 후속입니다.
+- 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음 표시). 구매 · 크리에이터 알림은 후속입니다.
+- **일정 알림 (#479):** 회원이 고른 시각(알림 설정의 `planReminderTime`, 기본 전날 20시, 한국 시간)에 그 날 방문할 일정을 알립니다.
+  - 대상: 계획 중(`PLANNING`) · 계획 완료(`UPCOMING`) 일정 중 보이는 장소(일정 화면과 같은 기준)가 1곳 이상인 것. 다녀온 일정(`DONE`)과 알릴 시각 뒤에 만든 일정은 알리지 않습니다(저녁에 내일 일정을 만들자마자 알림이 오지 않게).
+  - 일정 하나에 한 번만 알립니다. 알린 뒤 시각을 바꾸거나 일정을 고쳐도 다시 알리지 않습니다.
+  - 서버는 매시 정각에 확인합니다. 배포 · 재시작으로 그 시각을 놓치면 3시간 안의 다음 확인에서 보냅니다.
+  - 다른 알림처럼 일정 알림(`planReminder`) 스위치는 푸시에만 적용합니다. 꺼도 목록에는 남습니다.
+  - 화면 문구는 알림을 만든 날(한국 시간)과 `plan.date`를 비교해 `내일 “{제목}” 일정이 있어요.` · `오늘 “{제목}” 일정이 있어요.`(그 밖은 `12월 8일 …`)이고, 누르면 `/plans/{plan.id}`로 갑니다.
 - **실시간:** 새 알림이 생기면 받는 사람의 `/user/queue/notifications`로 `{ "type": "NOTIFICATION_CREATED" }`가 옵니다(5.9의 연결을 같이 씀). 내용은 싣지 않으므로 받으면 안 읽은 수 · 목록을 HTTP로 다시 불러옵니다. 끊긴 동안의 소식은 다시 오지 않으니 다시 연결되면 안 읽은 수를 다시 불러옵니다.
 - 탈퇴한 회원이 익명화되면 그 회원이 받은 알림과 그 회원이 한 일의 알림을 지웁니다.
 
@@ -705,7 +712,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 **보내는 조건 (모두 맞아야 보냄)**
 
 1. 받는 사람이 정상(ACTIVE) 회원입니다. 탈퇴 유예 · 정지 중에는 보내지 않고, 익명화할 때 기기를 지웁니다.
-2. 알림 설정(`/me/notification-settings`)의 `pushEnabled`와 그 종류의 항목이 켜져 있습니다. 좋아요 = `FEED_LIKE` · `COMMENT_LIKE`, 댓글 = `COMMENT` · `COMMENT_REPLY`, 새 팔로워 = `FOLLOW`, 메시지 = 새 메시지입니다. 일정 알림(`planReminder`)은 아직 보내는 곳이 없습니다.
+2. 알림 설정(`/me/notification-settings`)의 `pushEnabled`와 그 종류의 항목이 켜져 있습니다. 좋아요 = `FEED_LIKE` · `COMMENT_LIKE`, 댓글 = `COMMENT` · `COMMENT_REPLY`, 새 팔로워 = `FOLLOW`, 메시지 = 새 메시지, 일정 알림 = `PLAN_REMINDER`(#479)입니다.
 3. 기기별 `pushEnabled`가 켜진 기기에만 보냅니다.
 4. 앱 안 알림은 **새로 저장된 알림만** 보냅니다. 같은 사람이 다시 좋아요 · 다시 팔로우해서 하나로 합쳐지면 보내지 않습니다. 또한 알림 목록에 보일 알림(5.16의 '보이는 알림')만 보냅니다.
 5. 메시지는 새 메시지가 전달되는 참여자(차단으로 숨긴 사람 제외)에게 보내고, 그 대화방의 알림을 끈(`muted`) 사람에게는 보내지 않습니다. 그룹 안내 메시지(만들기 · 초대 · 나가기 등)는 보내지 않습니다.
@@ -719,6 +726,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | `COMMENT` | 찜콩 | `{아이디}님이 회원님의 게시물에 댓글을 남겼어요: {댓글 첫 줄}` | `/posts/{postId}?comment={commentId}` |
 | `COMMENT_REPLY` | 찜콩 | `{아이디}님이 회원님의 댓글에 답글을 남겼어요: {답글 첫 줄}` | 위와 같음 |
 | `COMMENT_LIKE` | 찜콩 | `{아이디}님이 회원님의 댓글을 좋아해요: {내 댓글 첫 줄}` | 위와 같음 |
+| `PLAN_REMINDER` | 찜콩 | `내일 “{일정 제목}” 일정이 있어요.` (당일 알림이면 `오늘 …`) | `/plans/{planId}` |
 | `MESSAGE` (1:1) | `{보낸 사람 아이디}` | 본문 첫 줄. 첨부만 있으면 `사진을 보냈어요.` · `장소를 공유했어요.` · `게시물을 공유했어요.` | `/messages/{conversationId}` |
 | `MESSAGE` (그룹) | `{그룹 이름}` | `{보낸 사람 아이디}: {1:1과 같은 본문}` | 위와 같음 |
 
@@ -726,7 +734,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - 앱이 앞에 떠 있으면 프론트는 푸시를 띄우지 않습니다. 종 아이콘(5.16)과 대화 목록(5.9)이 실시간으로 바뀌기 때문입니다.
 - **발송은 커밋 뒤 비동기**로 합니다. 실패해도 원래 작업과 앱 안 알림은 그대로이고, 다시 보내지 않습니다. FCM이 무효 토큰이라고 답하면(`UNREGISTERED` 등) 그 기기를 지웁니다.
 - 서버에 Firebase 키가 없으면(로컬 · 테스트) 보내지 않고 로그만 남깁니다. 기기 등록 API는 그대로 동작합니다.
-- 만들지 않은 것: 일정 알림(스케줄러가 먼저 필요), 마케팅 푸시, 방해 금지 시간, 다른 기기 로그아웃(로그인 세션 관리는 별도 기능).
+- 만들지 않은 것: 마케팅 푸시, 방해 금지 시간, 다른 기기 로그아웃(로그인 세션 관리는 별도 기능).
 
 ### 5.22 유료 컬렉션 판매 (#352, 구매 제외)
 
@@ -886,7 +894,8 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 로그인 직후 동의 받을 약관이 있으면 `/feed` 대신 `/terms/consent`로 이동
   - API: `GET /me/agreements/pending` → `[{ type, title, required, version }]`(지금 시행 중인 버전, 없으면 빈 배열) · `POST /me/agreements` `{ agreedTerms: ["SERVICE", "PRIVACY"] }` → 바뀐 동의 목록(`GET /me/agreements`와 같은 모양). 동의 받을 필수 약관이 빠지면 400 `REQUIRED_TERMS_NOT_AGREED`, 모르는 종류 400 `UNKNOWN_TERMS`
 - 푸시 알림 설정(`/settings/notifications`): 푸시 전체 켜기, 좋아요 · 댓글 · 새 팔로워 · 메시지 · 일정 알림. 푸시를 보낼 때 이 값을 확인함(5.21)
-  - API: `GET /me/notification-settings` → `{ pushEnabled, items: { like, comment, follow, message, planReminder } }`(저장한 적이 없으면 기본값: 모두 켬) · `PUT /me/notification-settings` 같은 모양 전체 → 저장한 값. 항목이 빠지거나 true · false가 아니면 400 `INVALID_INPUT`
+  - API: `GET /me/notification-settings` → `{ pushEnabled, items: { like, comment, follow, message, planReminder }, planReminderTime: { day, hour } }`(저장한 적이 없으면 기본값: 모두 켬, 일정 알림은 전날 20시) · `PUT /me/notification-settings` 같은 모양 전체 → 저장한 값. 항목이 빠지거나 true · false가 아니면 400 `INVALID_INPUT`
+  - 일정 알림 시각(#479): `day`는 `DAY_BEFORE`(방문할 날의 전날) · `SAME_DAY`(당일), `hour`는 6~23 정수(한국 시간 정각). 틀리면 400 `INVALID_INPUT`. PUT에서 `planReminderTime`을 빼면 저장된 시각을 그대로 둡니다(이전 화면 호환)
   - 방해 금지 시간은 넣지 않음. 껍데기 화면에만 있던 항목이고 요구사항에 없음(푸시 발송 #383에서도 넣지 않음)
   - **이벤트 · 혜택(마케팅 수신)은 이 API에 없음.** 마케팅 정보 수신 동의 그 자체라 동의 · 철회 일시를 남기는 약관 동의 기록이 하나뿐인 기준이고, 화면의 스위치는 `PATCH /me/agreements { type: "MARKETING" }`를 부름 (#100)
 - [껍데기] 회원 탈퇴(`/settings/withdraw`) · 탈퇴 취소(`/account/restore`): 백엔드(user · auth · feed)와 화면(탈퇴 신청 · 탈퇴 취소) 연결 완료 (#103, 자세한 내용 `backend_blueprint.md` '회원 탈퇴 결정' · '회원 탈퇴 구현')
