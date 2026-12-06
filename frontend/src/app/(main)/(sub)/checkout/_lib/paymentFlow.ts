@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { PaymentResult } from "../_api/paymentApi";
-import { snapshotPathAfterPayment } from "../_api/paymentApi";
+import { purchasePathAfterPayment } from "../_api/paymentApi";
 
 const PENDING_KEY = "pickong.payment.pending";
 
@@ -86,8 +86,8 @@ export function parseSuccessQuery(params: URLSearchParams): { paymentKey: string
 }
 
 /** 성공 URL에 도착한 것만으로는 구매 완료가 아닙니다. */
-export function outcomeAfterConfirm(payment: PaymentResult): "snapshot" | "pending" | "failed" | "incomplete" {
-  if (snapshotPathAfterPayment(payment)) return "snapshot";
+export function outcomeAfterConfirm(payment: PaymentResult): "purchase" | "pending" | "failed" | "incomplete" {
+  if (purchasePathAfterPayment(payment)) return "purchase";
   if (payment.status === "APPROVING") return "pending";
   if (payment.status === "FAILED") return "failed";
   return "incomplete";

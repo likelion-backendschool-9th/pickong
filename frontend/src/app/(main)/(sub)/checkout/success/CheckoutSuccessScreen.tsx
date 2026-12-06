@@ -7,7 +7,7 @@ import { routes } from "@/shared/config/routes";
 import { Button, ButtonLink } from "@/shared/ui/Button";
 import { EmptyState, Notice } from "@/shared/ui/display";
 import { Screen, TopBar } from "@/shared/ui/layout";
-import { snapshotPathAfterPayment, useConfirmPayment } from "../_api/paymentApi";
+import { purchasePathAfterPayment, useConfirmPayment } from "../_api/paymentApi";
 import {
   claimConfirm, clearPendingOrder, confirmFailureKind, outcomeAfterConfirm,
   parseSuccessQuery, readPendingOrder, usePendingOrder,
@@ -29,7 +29,7 @@ export function CheckoutSuccessScreen() {
     confirming.current = true;
     try {
       const payment = await mutateAsync({ orderId, paymentKey, amount }).catch(() => null);
-      const path = payment && snapshotPathAfterPayment(payment);
+      const path = payment && purchasePathAfterPayment(payment);
       if (path) {
         clearPendingOrder(orderId);
         router.replace(path);
@@ -47,7 +47,7 @@ export function CheckoutSuccessScreen() {
   const outcome = data && outcomeAfterConfirm(data);
   const failure = error && confirmFailureKind(error instanceof ApiError ? error.code : undefined);
   const phase = mismatch ? "mismatch" : failure
-    ?? (outcome === "incomplete" ? "error" : outcome === "snapshot" ? "idle" : outcome ?? "idle");
+    ?? (outcome === "incomplete" ? "error" : outcome === "purchase" ? "idle" : outcome ?? "idle");
   const message = failure === "error" ? "결제 결과를 확인하지 못했어요. 새 결제는 만들지 않았어요." : null;
   const back = pending ? routes.collection(pending.collectionId) : routes.purchases();
 

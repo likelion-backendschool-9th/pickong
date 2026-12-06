@@ -66,7 +66,7 @@ export function CheckoutScreen({ collectionId }: { collectionId: string }) {
       {collection.isError ? <ErrorState message={errorMessage(collection.error)} /> : null}
       {detail && detail.isPurchased && detail.purchaseId ? (
         <EmptyState title="이미 구매한 컬렉션이에요" description="구매 당시 내용을 볼 수 있어요.">
-          <ButtonLink href={routes.purchaseSnapshot(detail.purchaseId)} block>구매 콘텐츠 보기</ButtonLink>
+          <ButtonLink href={routes.purchase(detail.purchaseId)} block>구매 상세 보기</ButtonLink>
         </EmptyState>
       ) : null}
       {detail && !(detail.isPurchased && detail.purchaseId) && !detail.canPurchase ? (
@@ -113,6 +113,7 @@ export function CheckoutScreen({ collectionId }: { collectionId: string }) {
           </div>
 
           <BottomCta>
+            <p className="mb-2 text-center text-[12px] text-ink-sub">콘텐츠를 열람하면 환불이 어렵습니다.</p>
             {!collection.isSignedIn ? (
               <ButtonLink href={routes.login()} block>로그인하고 구매하기</ButtonLink>
             ) : (

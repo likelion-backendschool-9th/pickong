@@ -22,7 +22,7 @@ describe("승인 결과", () => {
     expect(outcomeAfterConfirm({
       orderId: "p1", amount: 500, status: "APPROVED", purpose: "COLLECTION",
       targetId: "col", orderName: "제목", paymentKey: "pay", approvedAt: null, purchaseId: 15,
-    })).toBe("snapshot");
+    })).toBe("purchase");
   });
 
   it("확인 중과 실패는 구매 완료가 아닙니다", () => {

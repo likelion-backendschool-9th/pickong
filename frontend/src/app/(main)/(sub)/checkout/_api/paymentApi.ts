@@ -33,17 +33,18 @@ export const confirmPayment = (input: ConfirmPaymentInput) => http.post<PaymentR
 export const listMyPayments = () => http.get<PaymentResult[]>("/me/payments");
 
 /**
- * 컬렉션 결제가 승인되고 구매 ID가 있을 때만 스냅샷 경로를 만듭니다.
+ * 컬렉션 결제가 승인되고 구매 ID가 있을 때만 구매 상세 경로를 만듭니다.
  * 구매 ID가 없거나 다른 목적이거나 승인이 아니면 이동하지 않습니다.
  */
-export function snapshotPathAfterPayment(payment: {
+export function purchasePathAfterPayment(payment: {
   status?: string | null;
   purpose?: string | null;
   purchaseId?: number | string | null;
 }): string | null {
   if (payment.status !== "APPROVED" || payment.purpose !== "COLLECTION") return null;
-  if (payment.purchaseId == null || payment.purchaseId === "") return null;
-  return routes.purchaseSnapshot(String(payment.purchaseId));
+  const purchaseId = String(payment.purchaseId ?? "");
+  if (!/^[1-9]\d*$/.test(purchaseId)) return null;
+  return routes.purchase(purchaseId);
 }
 
 export function usePreparePayment() {
@@ -55,7 +56,7 @@ export function useConfirmPayment() {
   return useMutation({
     mutationFn: confirmPayment,
     onSuccess: (payment) => {
-      if (snapshotPathAfterPayment(payment) == null) return;
+      if (purchasePathAfterPayment(payment) == null) return;
       queryClient.invalidateQueries({ queryKey: ["me", "purchases"] });
       if (payment.targetId) queryClient.invalidateQueries({ queryKey: ["collections", payment.targetId] });
     },

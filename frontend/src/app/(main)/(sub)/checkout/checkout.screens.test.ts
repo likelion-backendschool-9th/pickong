@@ -63,14 +63,16 @@ describe("checkout screens", () => {
     } as const;
     const fail = createElement(CheckoutFailScreen);
     expect(render(fail, { ...payment, status: "APPROVING" })).toContain("아직 결제 확인 중");
-    expect(render(fail, { ...payment, status: "FAILED" })).not.toContain("/snapshot");
-    expect(render(fail, { ...payment, status: "APPROVED", purchaseId: 42 })).toContain("/purchases/42/snapshot");
+    expect(render(fail, { ...payment, status: "FAILED" })).not.toContain("/purchases/42");
+    expect(render(fail, { ...payment, status: "APPROVED", purchaseId: 42 })).toContain("/purchases/42");
   });
 
   it("offers the checkout button only when the server allows the purchase", () => {
     const screen = createElement(CheckoutScreen, { collectionId: "collection-1" });
     expect(render(screen)).not.toContain("구매하기");
     fixture.canPurchase = true;
-    expect(render(screen)).toContain("구매하기");
+    const html = render(screen);
+    expect(html).toContain("구매하기");
+    expect(html).toContain("콘텐츠를 열람하면 환불이 어렵습니다.");
   });
 });
