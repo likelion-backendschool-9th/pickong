@@ -168,7 +168,7 @@ function SharedPreview({ id, type, onNavigate }: { id: string; type: SharedAttac
   );
 }
 
-/** 그룹 초대 폼 (멤버 누구나, 아이디로). 대화방 메뉴와 채팅방 설정에서 씁니다 */
+/** 그룹 초대 폼 (멤버 누구나, 팔로잉 · 사람 검색에서 고름). 대화방 메뉴와 채팅방 설정에서 씁니다 */
 export function InviteForm({ g, seats, onClose }: { g: Conversation; seats: number; onClose: () => void }) {
   const [picked, setPicked] = useState<PickedUser[]>([]);
   const invite = useInviteMembers(g.id);
