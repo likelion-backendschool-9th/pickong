@@ -40,6 +40,9 @@ public interface UserPersistencePort {
      */
     void updateProfile(User user);
 
+    /** 프로필 사진 주소만 저장합니다 (#459) */
+    void updateProfileImage(User user);
+
     /** 탈퇴 상태(상태 · 탈퇴 신청 시각)만 저장합니다. 집계 컬럼 등 다른 컬럼은 건드리지 않습니다. */
     void updateWithdrawal(User user);
 

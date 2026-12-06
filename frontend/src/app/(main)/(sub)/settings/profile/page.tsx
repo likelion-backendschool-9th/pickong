@@ -17,11 +17,12 @@ import {
   useUpdateMe,
   type User,
 } from "@/entities/user";
+import { ProfileImagePicker, useChangeProfileImage, useRemoveProfileImage } from "@/features/change-profile-image";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button";
-import { Avatar, Notice, Skeleton } from "@/shared/ui/display";
+import { Notice, Skeleton } from "@/shared/ui/display";
 import { Field, Input, Textarea } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
@@ -36,6 +37,11 @@ function EditProfileForm({ me }: { me: User }) {
   const router = useRouter();
   const toast = useToast();
   const update = useUpdateMe();
+  // 사진은 고르는 즉시 올리고 바꿉니다(아래 '프로필 저장'과 따로). 실패하면 기존 사진이 그대로 남습니다.
+  const changeImage = useChangeProfileImage();
+  const removeImage = useRemoveProfileImage();
+  const imageBusy = changeImage.isPending || removeImage.isPending;
+  const onImageError = (error: unknown) => toast({ message: errorMessage(error) });
   // 아이디: 바꾸면 프로필 주소(/users/아이디)도 함께 바뀝니다.
   const [nickname, setNickname] = useState(me.username);
   // 이름: 중복 가능, 비우면 null. 프로필의 소개 위에만 보입니다(다른 화면은 아이디만)
@@ -55,8 +61,16 @@ function EditProfileForm({ me }: { me: User }) {
       <TopBar title="프로필 편집" backHref={routes.user(me.username)} />
       <div className="space-y-6 px-5 pt-2 pb-6">
         <div className="flex flex-col items-center gap-2">
-          <Avatar src={me.profileImageUrl} name={name.trim() || nickname || me.username} size={84} />
-          <span className="text-[12px] text-ink-faint">사진 변경은 업로드 API 연결 후 제공돼요</span>
+          <ProfileImagePicker
+            src={me.profileImageUrl}
+            name={name.trim() || nickname || me.username}
+            busy={imageBusy}
+            onPick={(file) => changeImage.mutate(file, { onSuccess: () => toast({ message: "프로필 사진을 바꿨어요" }), onError: onImageError })}
+            onRemove={() => removeImage.mutate(undefined, { onSuccess: () => toast({ message: "기본 이미지로 바꿨어요" }), onError: onImageError })}
+          />
+          <span className="text-[12px] text-ink-faint" aria-live="polite">
+            {imageBusy ? "사진을 올리고 있어요…" : "사진을 눌러 바꿀 수 있어요"}
+          </span>
         </div>
         <Field
           label="아이디"

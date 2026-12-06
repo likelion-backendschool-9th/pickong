@@ -116,6 +116,11 @@ public class User {
         return toBuilder().displayName(normalizeName(name)).updatedAt(now).build();
     }
 
+    /** 프로필 사진을 바꿉니다(#459). null이면 기본 이미지. 주소는 media가 확인한 공개 주소만 받습니다. */
+    public User changeProfileImage(String profileImageUrl, OffsetDateTime now) {
+        return toBuilder().profileImageUrl(profileImageUrl).updatedAt(now).build();
+    }
+
     /** 소개를 바꿉니다. 앞뒤 공백 정리 → 비면 null → 150자 초과면 INVALID_BIO (줄바꿈은 그대로 둠) */
     public User changeBio(String bio, OffsetDateTime now) {
         return toBuilder().bio(normalizeText(bio, BIO_MAX, UserErrorCode.INVALID_BIO)).updatedAt(now).build();
