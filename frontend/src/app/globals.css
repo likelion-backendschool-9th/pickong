@@ -63,6 +63,14 @@
   --color-primary-deep: #517c26; /* 초록 강조: 영문 라벨·선택 탭 밑줄·강조 텍스트·선택 아이콘 */
   --color-on-primary: #1a2e05; /* 라임그린 위 텍스트 (흰색보다 대비가 충분함) */
 
+  /* 로고 원본(pickong-logo.svg) 색. 외곽선 라임은 primary와 조금 다르므로 로고 그림에만 씁니다 (스플래시) */
+  --color-logo-lime: #91c700; /* 핀 외곽선 · 새싹 줄기 · 강조선 */
+  --color-logo-leaf: #c5e477; /* 새싹 잎 */
+  --color-logo-belly: #d6ec99; /* 핀 아랫부분 */
+  --color-logo-face: #fffbf3; /* 얼굴 */
+  --color-logo-brown: #682e09; /* 눈 · 입 */
+  --color-logo-coral: #fa5743; /* 바닥 위치 원 · 착지 파동 */
+
   /* 소셜 로그인: 카카오 로그인 디자인 가이드의 버튼 색 (Google 버튼은 bg · line · ink를 그대로 씀) */
   --color-kakao: #fee500;
   --color-kakao-ink: #191919;
