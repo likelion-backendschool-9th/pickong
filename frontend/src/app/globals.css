@@ -49,6 +49,13 @@
   --color-admin-hover: #f0f0f1;
   --color-admin-backdrop: #f3f4f6;
   --color-admin-gauge: #334155;
+  /* 차트 구분 색 (관리자 통계): 순서대로 쓰고 순환하지 않음. 6번째부터는 기타 */
+  --color-chart-1: #2563eb;
+  --color-chart-2: #d97706;
+  --color-chart-3: #0d9488;
+  --color-chart-4: #7c3aed;
+  --color-chart-5: #e11d48;
+  --color-chart-other: #94a3b8;
   --color-success: #16a34a;
   --color-success-ink: #15803d;
   /* 배경 */
