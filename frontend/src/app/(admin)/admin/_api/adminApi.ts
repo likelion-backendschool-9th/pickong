@@ -69,6 +69,7 @@ export interface CreatorApplicationReview {
  * - 누가 언제 처리했는지(processedBy, processedAt) 남김
  */
 export interface RefundRequest {
+  processingStatus?: "REQUESTED" | "PROCESSING" | "CANCEL_UNKNOWN" | "REJECTED" | "COMPLETED";
   viewedAt: string | null;
   settlementId: string | null;
   blockedReason: "VIEWED" | "EXPIRED" | "SETTLED" | null;
@@ -78,7 +79,7 @@ export interface RefundRequest {
   collection: { id: string; title: string; coverImageUrl: string | null; ownerNickname: string } | null;
   buyer: { username: string; nickname: string } | null;
   amount: number;
-  method: "TEST" | "CARD";
+  method: string | null;
   card: { company: string; installment: number } | null;
   purchasedAt: string;
   status: "PAID" | "REFUND_REQUESTED" | "REFUNDED" | "REFUND_REJECTED";
@@ -271,10 +272,26 @@ export function useReviewCreator() {
 }
 
 export const useRefundRequests = (status: "PENDING" | "DONE") =>
-  useQuery({ queryKey: [...adminKey, "refunds", status], queryFn: () => http.get<RefundRequest[]>("/admin/refunds", { query: { status } }) });
+  useQuery({
+    queryKey: [...adminKey, "refunds", status],
+    queryFn: () => http.get<RefundRequest[]>("/admin/refunds", { query: { status } }),
+    refetchInterval: (query) => query.state.data?.some((item) =>
+      item.processingStatus === "PROCESSING" || item.processingStatus === "CANCEL_UNKNOWN") ? 15_000 : false,
+  });
 
-export const useProcessRefund = () =>
-  useAdminMutation(({ id, ...body }: { id: string; approve: boolean; rejectReason: string }) => http.post<RefundRequest>(`/admin/refunds/${id}`, body));
+export function useProcessRefund() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; approve: boolean; rejectReason: string }) =>
+      http.post<RefundRequest>(`/admin/refunds/${id}`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminKey }),
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        return qc.invalidateQueries({ queryKey: [...adminKey, "refunds"] });
+      }
+    },
+  });
+}
 
 export const useSettlements = (status: "SCHEDULED" | "TRANSFERRING" | "DONE") =>
   useQuery({ queryKey: [...adminKey, "settlements", status], queryFn: () => http.get<Settlement[]>("/admin/settlements", { query: { status } }) });

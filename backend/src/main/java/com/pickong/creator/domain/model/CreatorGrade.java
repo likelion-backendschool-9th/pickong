@@ -49,4 +49,12 @@ public final class CreatorGrade {
         }
         return new CreatorGrade(id, name, feeRate, createdAt);
     }
+
+    /** 이름과 생성 시각은 유지하고 수수료율만 바꿉니다. */
+    public CreatorGrade changeFeeRate(BigDecimal feeRate) {
+        if (id == null) {
+            throw new CreatorDomainException(INVALID_SNAPSHOT, "저장된 크리에이터 등급의 식별자가 필요합니다.");
+        }
+        return new CreatorGrade(id, name, feeRate, createdAt);
+    }
 }

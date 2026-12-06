@@ -75,6 +75,17 @@ pickong:
     host: ${REDIS_HOST:}
     port: ${REDIS_PORT:6379}
     password: ${REDIS_PASSWORD:}
+  # 토스페이먼츠 API 개별 연동. 값이 없으면 승인을 성공으로 처리하지 않습니다. 시크릿은 backend/.env에만 둡니다.
+  payment:
+    toss:
+      secret-key: ${TOSS_SECRET_KEY:}
+      webhook-security-key: ${TOSS_WEBHOOK_SECURITY_KEY:}
+      base-url: https://api.tosspayments.com
+    recovery:
+      interval-ms: ${PAYMENT_RECOVERY_INTERVAL_MS:60000}
+      initial-delay-ms: ${PAYMENT_RECOVERY_INITIAL_DELAY_MS:60000}
+      min-age-seconds: ${PAYMENT_RECOVERY_MIN_AGE_SECONDS:60}
+      batch-size: ${PAYMENT_RECOVERY_BATCH_SIZE:20}
   # 서버 상태 알림: Discord 채널의 웹훅 주소(비밀값). 비우면 알림을 보내지 않음
   monitoring:
     discord-webhook-url: ${DISCORD_WEBHOOK_URL:}

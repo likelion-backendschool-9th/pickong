@@ -30,6 +30,11 @@ public class UserStatusService implements UserStatusUseCase {
     }
 
     @Override
+    public boolean isActive(long userId) {
+        return users.findById(userId).map(user -> user.getStatus() == UserStatus.ACTIVE).orElse(false);
+    }
+
+    @Override
     public boolean isActiveForUpdate(long userId) {
         return load(userId).getStatus() == UserStatus.ACTIVE;
     }
