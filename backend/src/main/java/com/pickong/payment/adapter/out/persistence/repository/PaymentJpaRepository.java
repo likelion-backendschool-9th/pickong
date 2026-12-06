@@ -12,6 +12,10 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface PaymentJpaRepository extends JpaRepository<PaymentJpaEntity, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM PaymentJpaEntity p WHERE p.id = :id")
+    Optional<PaymentJpaEntity> findByIdForUpdate(@Param("id") long id);
+
     Optional<PaymentJpaEntity> findByOrderId(String orderId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

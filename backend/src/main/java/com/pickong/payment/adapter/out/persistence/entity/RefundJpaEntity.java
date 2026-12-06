@@ -1,5 +1,7 @@
 package com.pickong.payment.adapter.out.persistence.entity;
 
+import com.pickong.payment.domain.model.Refund;
+import com.pickong.payment.domain.vo.RefundStatus;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -24,24 +26,31 @@ public class RefundJpaEntity {
     @Column(name = "payment_id", nullable = false)
     private Long paymentId;
 
-    /** 환불 사유. RefundReason VO. */
-    @Column(name = "reason", nullable = false)
+    @Column(name = "reason", nullable = false, length = 20)
     private String reason;
 
-    /** 환불 상태. 값 목록: REQUESTED, COMPLETED, FAILED */
+    @Column(name = "detail", nullable = false, length = 300)
+    private String detail;
+
+    @Column(name = "reject_reason", length = 300)
+    private String rejectReason;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
-    private String status;
+    private RefundStatus status;
 
     @Column(name = "requested_by", nullable = false)
     private Long requestedBy;
 
-    /** 관리자가 처리한 경우 관리자 id. FK 여부 팀 확인. */
     @Column(name = "handled_by")
     private Long handledBy;
 
-    /** PG 취소 키. COMPLETED 상태일 때 세팅. */
+    /** PG가 제공한 취소 거래 식별자입니다. */
     @Column(name = "pg_cancel_key")
     private String pgCancelKey;
+
+    @Column(name = "processed_at")
+    private OffsetDateTime processedAt;
 
     @Column(name = "completed_at")
     private OffsetDateTime completedAt;
@@ -51,4 +60,31 @@ public class RefundJpaEntity {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+    public void apply(Refund refund) {
+        this.status = refund.getStatus();
+        this.handledBy = refund.getHandledBy();
+        this.rejectReason = refund.getRejectReason();
+        this.pgCancelKey = refund.getPgCancelKey();
+        this.processedAt = refund.getProcessedAt();
+        this.completedAt = refund.getCompletedAt();
+        this.updatedAt = refund.getUpdatedAt();
+    }
+
+    public Refund toDomain() {
+        return Refund.builder()
+                .id(id)
+                .paymentId(paymentId)
+                .reason(reason)
+                .detail(detail)
+                .rejectReason(rejectReason)
+                .status(status)
+                .requestedBy(requestedBy)
+                .handledBy(handledBy)
+                .pgCancelKey(pgCancelKey)
+                .processedAt(processedAt)
+                .completedAt(completedAt)
+                .createdAt(createdAt)
+                .updatedAt(updatedAt)
+                .build();
+    }
 }

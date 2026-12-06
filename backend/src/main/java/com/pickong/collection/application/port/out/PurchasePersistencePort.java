@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PurchasePersistencePort {
+    Optional<CollectionPurchase> findById(long purchaseId);
+
     Optional<CollectionPurchase> findByPaymentId(long paymentId);
 
     Optional<CollectionPurchase> findByPaymentIdForUpdate(long paymentId);
@@ -21,8 +23,12 @@ public interface PurchasePersistencePort {
 
     Optional<CollectionPurchase> findOwned(long userId, long purchaseId);
 
+    /** 같은 구매 행을 잠그는 권한 회수와 최초 열람을 직렬화합니다. */
+    Optional<CollectionPurchase> findOwnedForUpdate(long userId, long purchaseId);
+
     List<CollectionPurchase> listOwned(long userId);
 
     /** 첫 열람 시각이 비어 있을 때만 기록합니다. 기록했으면 true. */
-    boolean markFirstViewedIfAbsent(long purchaseId, long userId, OffsetDateTime viewedAt);
+    /** 호출자가 구매 행을 잠근 트랜잭션에서 최초 열람 시각을 저장합니다. */
+    void recordFirstView(CollectionPurchase viewedPurchase);
 }

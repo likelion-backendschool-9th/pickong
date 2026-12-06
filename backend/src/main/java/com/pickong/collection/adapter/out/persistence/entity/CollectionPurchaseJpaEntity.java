@@ -106,4 +106,9 @@ public class CollectionPurchaseJpaEntity {
         this.status = PurchaseStatus.REFUNDED.name();
         this.updatedAt = refundedAt;
     }
+
+    public void recordFirstView(OffsetDateTime viewedAt) {
+        this.firstViewedAt = viewedAt;
+        this.updatedAt = viewedAt;
+    }
 }

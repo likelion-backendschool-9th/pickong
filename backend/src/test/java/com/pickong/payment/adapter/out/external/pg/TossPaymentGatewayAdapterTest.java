@@ -169,6 +169,28 @@ class TossPaymentGatewayAdapterTest {
     }
 
     @Test
+    void refundsWithTheOriginalAmountAndTheSameRefundKeyAfterTimeout() {
+        String url = "https://api.tosspayments.com/v1/payments/pay/cancel";
+        server.expect(requestTo(url))
+                .andExpect(header("Idempotency-Key", "refund-42"))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath("$.cancelAmount").value(500))
+                .andRespond(withException(new SocketTimeoutException("timed out")));
+        server.expect(requestTo(url))
+                .andExpect(header("Idempotency-Key", "refund-42"))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath("$.cancelAmount").value(500))
+                .andRespond(withSuccess("""
+                        {"status":"CANCELED","paymentKey":"pay","orderId":"order-1","totalAmount":500,
+                         "balanceAmount":0,"lastTransactionKey":"txn-refund"}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThat(adapter.cancelRefund("pay", 500, 42).found()).isFalse();
+        var confirmed = adapter.cancelRefund("pay", 500, 42);
+        assertThat(confirmed.isFullCancellation()).isTrue();
+        assertThat(confirmed.cancelKey()).isEqualTo("txn-refund");
+        server.verify();
+    }
+
+    @Test
     void keepsApprovalUnknownWhileTossIsProcessingTheSameIdempotencyKey() {
         server.expect(requestTo("https://api.tosspayments.com/v1/payments/confirm"))
                 .andExpect(header("Idempotency-Key", "approve-order-1"))

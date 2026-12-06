@@ -30,6 +30,16 @@ public class PaymentPersistenceAdapter implements PaymentPersistencePort {
     }
 
     @Override
+    public Optional<Payment> findById(long id) {
+        return payments.findById(id).map(PaymentJpaEntity::toDomain);
+    }
+
+    @Override
+    public Optional<Payment> findByIdForUpdate(long id) {
+        return payments.findByIdForUpdate(id).map(PaymentJpaEntity::toDomain);
+    }
+
+    @Override
     public Optional<Payment> findByOrderId(String orderId) {
         return payments.findByOrderId(orderId).map(PaymentJpaEntity::toDomain);
     }

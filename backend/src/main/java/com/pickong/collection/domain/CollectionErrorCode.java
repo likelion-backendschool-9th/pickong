@@ -46,7 +46,8 @@ public enum CollectionErrorCode implements ErrorCode {
     CREATOR_FEE_RATE_UNAVAILABLE(409, "판매자의 수수료율을 확인할 수 없어요."),
     ALREADY_PURCHASED(409, "이미 구매한 컬렉션이에요."),
     PURCHASE_NOT_FOUND(404, "구매 내역을 찾을 수 없어요."),
-    PURCHASE_SNAPSHOT_CLOSED(403, "환불된 구매의 내용은 볼 수 없어요.");
+    PURCHASE_SNAPSHOT_CLOSED(403, "환불된 구매의 내용은 볼 수 없어요."),
+    REFUND_BLOCKED(409, "현재 구매 상태에서는 이 요청을 처리할 수 없어요.");
 
     private final int status;
     private final String message;

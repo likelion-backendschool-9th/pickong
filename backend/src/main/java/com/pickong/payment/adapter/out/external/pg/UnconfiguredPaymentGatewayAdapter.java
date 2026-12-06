@@ -18,6 +18,11 @@ public class UnconfiguredPaymentGatewayAdapter implements PaymentGatewayPort {
     }
 
     @Override
+    public GatewayInquiry cancelRefund(String paymentKey, int originalAmount, long refundId) {
+        return GatewayInquiry.unknown("PG_NOT_CONFIGURED");
+    }
+
+    @Override
     public GatewayInquiry inquireByPaymentKey(String paymentKey) {
         return GatewayInquiry.unknown("PG_NOT_CONFIGURED");
     }

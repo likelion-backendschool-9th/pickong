@@ -35,6 +35,36 @@ class CollectionPurchaseSchemaMigrationTest {
     }
 
     @Test
+    void refundMigrationEnforcesPaymentUniquenessAndStateIntegrity() {
+        long buyer = user("refund-buyer");
+        long paymentId = payment(buyer, "order-refund-migration");
+        long otherPayment = payment(buyer, "order-refund-state");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM flyway_schema_history
+                WHERE version = '202612071200' AND success
+                """, Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM pg_indexes WHERE indexname = 'ix_refunds_recovery'
+                """, Integer.class)).isEqualTo(1);
+        insertRefund(paymentId, buyer, "REQUESTED");
+        assertThatThrownBy(() -> insertRefund(paymentId, buyer, "REQUESTED"))
+                .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("ux_refunds_payment");
+        assertThatThrownBy(() -> insertRefund(Long.MAX_VALUE, buyer, "REQUESTED"))
+                .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("refunds_payment_id_fkey");
+        assertThatThrownBy(() -> insertRefund(otherPayment, buyer, "FAILED"))
+                .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("ck_refunds_");
+        assertThatThrownBy(() -> insertRefund(otherPayment, buyer, "COMPLETED"))
+                .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("ck_refunds_completion");
+    }
+
+    private void insertRefund(long paymentId, long buyer, String status) {
+        jdbc.update("""
+                INSERT INTO refunds (payment_id, requested_by, reason, detail, status, created_at, updated_at, processed_at)
+                VALUES (?, ?, 'DUPLICATE', '', ?, now(), now(), CASE WHEN ? = 'COMPLETED' THEN now() END)
+                """, paymentId, buyer, status, status);
+    }
+
+    @Test
     void storesOnePurchasePerPaymentAndOneActivePurchasePerBuyer() throws Exception {
         long seller = user("seller");
         long buyer = user("buyer");

@@ -5,5 +5,5 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 public record PurchaseSnapshot(long purchaseId, long versionId, int versionNo, String title, String description,
-        OffsetDateTime firstViewedAt, List<CollectionVersionPlace> places) {
+        OffsetDateTime firstViewedAt, int placeCount, List<CollectionVersionPlace> places) {
 }

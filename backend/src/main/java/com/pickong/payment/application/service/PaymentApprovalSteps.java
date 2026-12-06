@@ -13,10 +13,12 @@ import com.pickong.payment.application.port.out.GatewayApproval;
 import com.pickong.payment.application.port.out.GatewayInquiry;
 import com.pickong.payment.application.port.out.PaymentPersistencePort;
 import com.pickong.payment.application.port.out.PaymentPurposeHandler;
+import com.pickong.payment.application.port.out.RefundPersistencePort;
 import com.pickong.payment.application.port.out.PaymentPurposeHandler.PaidOrder;
 import com.pickong.payment.domain.model.Payment;
 import com.pickong.payment.domain.vo.PaymentPurpose;
 import com.pickong.payment.domain.vo.PaymentStatus;
+import com.pickong.payment.domain.vo.RefundStatus;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import java.time.Clock;
@@ -38,12 +40,15 @@ public class PaymentApprovalSteps {
     private final PaymentPersistencePort payments;
     private final Map<PaymentPurpose, PaymentPurposeHandler> handlers;
     private final Clock clock;
+    private final RefundPersistencePort refunds;
 
-    public PaymentApprovalSteps(PaymentPersistencePort payments, List<PaymentPurposeHandler> handlers, Clock clock) {
+    public PaymentApprovalSteps(PaymentPersistencePort payments, List<PaymentPurposeHandler> handlers, Clock clock,
+            RefundPersistencePort refunds) {
         this.payments = payments;
         this.handlers = handlers.stream()
                 .collect(Collectors.toMap(PaymentPurposeHandler::purpose, Function.identity()));
         this.clock = clock;
+        this.refunds = refunds;
     }
 
     @Transactional
@@ -163,7 +168,7 @@ public class PaymentApprovalSteps {
     }
 
     private boolean applyCanceled(Payment payment, GatewayInquiry inquiry, boolean identity) {
-        if (!identity || inquiry.balanceAmount() == null || inquiry.balanceAmount() != 0) {
+        if (!identity || !inquiry.isFullCancellation()) {
             return note(payment, "CANCEL_NOT_FULL", "전액 취소가 확인되지 않아 구매 권한을 유지합니다.");
         }
         PaymentPurposeHandler handler = handler(payment.getPurpose());
@@ -175,7 +180,12 @@ public class PaymentApprovalSteps {
             payments.update(payment.failed(code, "PG 조회에서 전액 취소가 확인됐습니다.", now()));
             return true;
         }
-        return false;
+        return refunds.findByPaymentIdForUpdate(payment.getId())
+                .filter(refund -> refund.getStatus() == RefundStatus.REQUESTED || refund.getStatus().inProgress())
+                .map(refund -> {
+                    refunds.update(refund.complete(inquiry.cancelKey(), now()));
+                    return true;
+                }).orElse(false);
     }
 
     @Transactional

@@ -8,6 +8,10 @@ import java.util.Optional;
 public interface PaymentPersistencePort {
     Payment insert(Payment payment);
 
+    Optional<Payment> findById(long id);
+
+    Optional<Payment> findByIdForUpdate(long id);
+
     Optional<Payment> findByOrderId(String orderId);
 
     Optional<Payment> findByOrderIdForUpdate(String orderId);

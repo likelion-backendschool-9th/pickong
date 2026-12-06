@@ -5,6 +5,8 @@ import com.pickong.collection.adapter.out.persistence.repository.CollectionPurch
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
 import com.pickong.collection.domain.model.CollectionPurchase;
 import com.pickong.collection.domain.vo.PurchaseStatus;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -15,9 +17,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class PurchasePersistenceAdapter implements PurchasePersistencePort {
     private final CollectionPurchaseJpaRepository purchases;
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public PurchasePersistenceAdapter(CollectionPurchaseJpaRepository purchases) {
         this.purchases = purchases;
+    }
+
+    @Override
+    public Optional<CollectionPurchase> findById(long purchaseId) {
+        return purchases.findById(purchaseId).map(CollectionPurchaseJpaEntity::toDomain);
     }
 
     @Override
@@ -27,7 +36,7 @@ public class PurchasePersistenceAdapter implements PurchasePersistencePort {
 
     @Override
     public Optional<CollectionPurchase> findByPaymentIdForUpdate(long paymentId) {
-        return purchases.findByPaymentIdForUpdate(paymentId).map(CollectionPurchaseJpaEntity::toDomain);
+        return purchases.findByPaymentIdForUpdate(paymentId).map(this::refreshLockedPurchase);
     }
 
     @Override
@@ -67,6 +76,11 @@ public class PurchasePersistenceAdapter implements PurchasePersistencePort {
     }
 
     @Override
+    public Optional<CollectionPurchase> findOwnedForUpdate(long userId, long purchaseId) {
+        return purchases.findOwnedForUpdate(purchaseId, userId).map(this::refreshLockedPurchase);
+    }
+
+    @Override
     public List<CollectionPurchase> listOwned(long userId) {
         return purchases.findByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
                 .map(CollectionPurchaseJpaEntity::toDomain).toList();
@@ -74,7 +88,16 @@ public class PurchasePersistenceAdapter implements PurchasePersistencePort {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean markFirstViewedIfAbsent(long purchaseId, long userId, OffsetDateTime viewedAt) {
-        return purchases.markFirstViewedIfAbsent(purchaseId, userId, viewedAt) == 1;
+    public void recordFirstView(CollectionPurchase viewedPurchase) {
+        CollectionPurchaseJpaEntity entity = purchases.findById(viewedPurchase.getId())
+                .orElseThrow(() -> new IllegalStateException("열람할 구매가 없습니다."));
+        entity.recordFirstView(viewedPurchase.getFirstViewedAt());
+        purchases.flush();
+    }
+
+    private CollectionPurchase refreshLockedPurchase(CollectionPurchaseJpaEntity entity) {
+        // 앞서 조회한 엔티티가 있어도 행 잠금을 얻은 시점의 상태와 열람 시각을 사용합니다.
+        entityManager.refresh(entity);
+        return entity.toDomain();
     }
 }

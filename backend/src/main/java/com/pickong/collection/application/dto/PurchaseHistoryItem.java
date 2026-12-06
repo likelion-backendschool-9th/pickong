@@ -11,5 +11,5 @@ import java.util.UUID;
  */
 public record PurchaseHistoryItem(long id, UUID collectionPublicId, String title, Long sellerId, int amount,
         BigDecimal feeRate, int feeAmount, PurchaseStatus status, OffsetDateTime firstViewedAt,
-        OffsetDateTime purchasedAt) {
+        OffsetDateTime purchasedAt, PurchaseRefund refundInfo) {
 }

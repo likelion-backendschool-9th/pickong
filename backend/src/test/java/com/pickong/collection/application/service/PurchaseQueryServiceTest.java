@@ -4,6 +4,8 @@ import static com.pickong.collection.domain.CollectionErrorCode.PURCHASE_NOT_FOU
 import static com.pickong.collection.domain.CollectionErrorCode.PURCHASE_SNAPSHOT_CLOSED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,6 +21,8 @@ import com.pickong.collection.domain.vo.PurchaseStatus;
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.common.error.BusinessException;
 import java.math.BigDecimal;
+import com.pickong.payment.application.port.in.RefundRecordUseCase;
+import com.pickong.collection.application.port.in.PurchaseRefundUseCase;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -43,12 +47,14 @@ class PurchaseQueryServiceTest {
     @Mock PurchasePersistencePort purchases;
     @Mock CollectionPersistencePort collections;
     @Mock CollectionVersionPersistencePort versions;
+    @Mock RefundRecordUseCase refunds;
+    @Mock PurchaseRefundUseCase refundQueries;
 
     private PurchaseQueryService service;
 
     @BeforeEach
     void setUp() {
-        service = new PurchaseQueryService(purchases, collections, versions,
+        service = new PurchaseQueryService(purchases, collections, versions, refunds, refundQueries,
                 Clock.fixed(Instant.parse("2026-12-04T12:00:00Z"), ZoneOffset.UTC));
     }
 
@@ -96,35 +102,36 @@ class PurchaseQueryServiceTest {
         var snapshot = service.snapshot(BUYER, 1L);
 
         assertThat(snapshot.versionId()).isEqualTo(77L);
-        assertThat(snapshot.places()).hasSize(1);
+        assertThat(snapshot.placeCount()).isEqualTo(1);
+        assertThat(snapshot.places()).isEmpty();
         assertThat(snapshot.firstViewedAt()).isNull();
-        verify(purchases, never()).markFirstViewedIfAbsent(org.mockito.ArgumentMatchers.anyLong(),
-                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any());
+        verify(purchases, never()).recordFirstView(any());
     }
 
     @Test
     void recordsTheFirstOpenAndKeepsItOnTheNextOpen() {
         OffsetDateTime opened = OffsetDateTime.parse("2026-12-04T12:00:00Z");
-        given(purchases.findOwned(BUYER, 1L)).willReturn(Optional.of(active(null)), Optional.of(active(opened)),
-                Optional.of(active(opened)), Optional.of(active(opened)));
+        given(purchases.findOwnedForUpdate(BUYER, 1L)).willReturn(Optional.of(active(null)), Optional.of(active(opened)));
+        given(purchases.findOwned(BUYER, 1L)).willReturn(Optional.of(active(opened)));
         given(versions.findById(77L)).willReturn(Optional.of(version()));
-        given(purchases.markFirstViewedIfAbsent(1L, BUYER, opened)).willReturn(true, false);
 
         assertThat(service.openSnapshot(BUYER, 1L).firstViewedAt()).isEqualTo(opened);
         assertThat(service.openSnapshot(BUYER, 1L).firstViewedAt()).isEqualTo(opened);
+        assertThat(service.snapshot(BUYER, 1L).places()).hasSize(1);
+        verify(purchases).recordFirstView(argThat(purchase -> opened.equals(purchase.getFirstViewedAt())));
     }
 
     @Test
     void hidesARefundedSnapshot() {
         CollectionPurchase refunded = active(null).refund(BOUGHT.plusDays(1));
         given(purchases.findOwned(BUYER, 1L)).willReturn(Optional.of(refunded));
+        given(purchases.findOwnedForUpdate(BUYER, 1L)).willReturn(Optional.of(refunded));
 
         assertThatThrownBy(() -> service.snapshot(BUYER, 1L)).isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getErrorCode()).isEqualTo(PURCHASE_SNAPSHOT_CLOSED);
         assertThatThrownBy(() -> service.openSnapshot(BUYER, 1L)).isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getErrorCode()).isEqualTo(PURCHASE_SNAPSHOT_CLOSED);
-        verify(purchases, never()).markFirstViewedIfAbsent(org.mockito.ArgumentMatchers.anyLong(),
-                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any());
+        verify(purchases, never()).recordFirstView(any());
     }
 
     private static CollectionPurchase active(OffsetDateTime viewedAt) {

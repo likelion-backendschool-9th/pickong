@@ -2,6 +2,7 @@ package com.pickong.payment.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
@@ -25,46 +26,67 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.admin.application.port.in.AdminActionLogUseCase;
+import com.pickong.collection.application.port.in.PurchaseQueryUseCase;
+import com.pickong.collection.application.port.in.PurchaseRefundUseCase;
+import com.pickong.collection.application.port.out.CollectionVersionPersistencePort;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.security.LoginUser;
+import com.pickong.common.security.AdminPrincipal;
+import com.pickong.common.security.AdminSessionAuthenticationFilter;
 import com.pickong.payment.application.port.in.PaymentRecoveryUseCase;
 import com.pickong.payment.application.port.in.PaymentUseCase;
+import com.pickong.payment.application.port.in.RefundRecoveryUseCase;
 import com.pickong.payment.application.port.out.GatewayApproval;
 import com.pickong.payment.application.port.out.GatewayCancellation;
 import com.pickong.payment.application.port.out.GatewayInquiry;
 import com.pickong.payment.application.port.out.PaymentGatewayPort;
 import com.pickong.payment.application.port.out.PaymentPersistencePort;
+import com.pickong.payment.application.port.out.RefundPersistencePort;
+import com.pickong.payment.application.service.PaymentApprovalSteps;
 import com.pickong.payment.domain.PaymentErrorCode;
+import com.pickong.payment.domain.model.Refund;
+import com.pickong.payment.domain.vo.RefundStatus;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = "pickong.payment.recovery.initial-delay-ms=3600000")
 @AutoConfigureMockMvc
@@ -83,9 +105,25 @@ class PaymentHttpIntegrationTest {
     PaymentUseCase payments;
     @Autowired
     PaymentPersistencePort paymentRows;
+    @Autowired
+    PaymentApprovalSteps approvalSteps;
+    @Autowired
+    PlatformTransactionManager transactionManager;
+    @Autowired
+    PurchaseQueryUseCase purchaseQueries;
+    @Autowired
+    PurchaseRefundUseCase purchaseRefunds;
 
     @MockitoBean
     PaymentGatewayPort gateway;
+    @MockitoSpyBean
+    CollectionVersionPersistencePort versions;
+    @Autowired
+    RefundRecoveryUseCase refundRecovery;
+    @MockitoSpyBean
+    RefundPersistencePort refundRows;
+    @MockitoSpyBean
+    AdminActionLogUseCase adminLogs;
 
     private long seller;
     private long buyer;
@@ -115,6 +153,7 @@ class PaymentHttpIntegrationTest {
             return;
         }
         jdbc.update("DELETE FROM collection_purchases WHERE user_id IN (?, ?) OR seller_id IN (?, ?)", seller, buyer, seller, buyer);
+        jdbc.update("DELETE FROM refunds WHERE requested_by IN (?, ?)", seller, buyer);
         jdbc.update("DELETE FROM payments WHERE user_id IN (?, ?)", seller, buyer);
         jdbc.execute("ALTER TABLE collection_version_places DISABLE TRIGGER collection_immutable_version_places");
         jdbc.execute("ALTER TABLE collection_versions DISABLE TRIGGER collection_immutable_versions");
@@ -136,7 +175,10 @@ class PaymentHttpIntegrationTest {
         jdbc.update("DELETE FROM creators WHERE user_id IN (?, ?)", seller, buyer);
         jdbc.update("DELETE FROM creator_applications WHERE user_id IN (?, ?)", seller, buyer);
         grades.forEach(id -> jdbc.update("DELETE FROM creator_grades WHERE id = ?", id));
-        admins.forEach(id -> jdbc.update("DELETE FROM admins WHERE id = ?", id));
+        admins.forEach(id -> {
+            jdbc.update("DELETE FROM admin_action_logs WHERE admin_id = ?", id);
+            jdbc.update("DELETE FROM admins WHERE id = ?", id);
+        });
         jdbc.update("DELETE FROM user_terms_agreements WHERE user_id IN (?, ?)", seller, buyer);
         jdbc.update("DELETE FROM users WHERE id IN (?, ?)", seller, buyer);
     }
@@ -184,6 +226,7 @@ class PaymentHttpIntegrationTest {
                 java.math.BigDecimal.class, paymentId)).isEqualByComparingTo("0.10");
         assertThat(jdbc.queryForObject("SELECT fee_amount FROM collection_purchases WHERE payment_id = ?",
                 Integer.class, paymentId)).isEqualTo(50);
+        assertThat(firstViewedAt(purchaseId)).isNull();
         assertThat(jdbc.queryForObject("SELECT pg_raw_response FROM payments WHERE id = ?", String.class, paymentId)).isNull();
 
         mvc.perform(get("/api/v1/me/payments").servletPath("/api/v1").with(authentication(member(buyer))))
@@ -468,6 +511,116 @@ class PaymentHttpIntegrationTest {
     }
 
     @Test
+    void hidesPaidPlacesUntilTheFirstOfTwoConcurrentOpensCommits() throws Exception {
+        approveCreator(seller, true);
+        long purchaseId = purchaseIdFor(approve(onSaleCollection(seller)));
+        String path = "/api/v1/me/purchases/" + purchaseId + "/snapshot";
+
+        mvc.perform(get(path).servletPath("/api/v1").with(authentication(member(buyer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstViewedAt").value(nullValue()))
+                .andExpect(jsonPath("$.placeCount").value(3))
+                .andExpect(jsonPath("$.places").doesNotHaveJsonPath());
+        assertThat(firstViewedAt(purchaseId)).isNull();
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
+            Callable<ResultActions> open = () -> {
+                ready.countDown();
+                assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
+                return openSnapshot(purchaseId);
+            };
+            var first = threads.submit(open);
+            var second = threads.submit(open);
+            boolean bothReady = ready.await(10, TimeUnit.SECONDS);
+            start.countDown();
+            assertThat(bothReady).isTrue();
+            String firstBody = first.get(10, TimeUnit.SECONDS)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.places.length()").value(3))
+                    .andReturn().getResponse().getContentAsString();
+            String viewedAt = JsonPath.read(firstBody, "$.firstViewedAt");
+            assertThat(viewedAt).isNotBlank();
+            second.get(10, TimeUnit.SECONDS)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.places.length()").value(3))
+                    .andExpect(jsonPath("$.firstViewedAt").value(viewedAt));
+            assertThat(firstViewedAt(purchaseId)).isEqualTo(OffsetDateTime.parse(viewedAt));
+            mvc.perform(get(path).servletPath("/api/v1").with(authentication(member(buyer))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.places.length()").value(3))
+                    .andExpect(jsonPath("$.firstViewedAt").value(viewedAt));
+        }
+    }
+
+    @Test
+    void rollsBackTheFirstViewWhenTheSnapshotCannotBeLoaded() throws Exception {
+        approveCreator(seller, true);
+        long purchaseId = purchaseIdFor(approve(onSaleCollection(seller)));
+        long versionId = jdbc.queryForObject(
+                "SELECT collection_version_id FROM collection_purchases WHERE id = ?", Long.class, purchaseId);
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            assertThat(firstViewedAt(purchaseId)).isNotNull();
+            return Optional.empty();
+        }).when(versions).findById(versionId);
+
+        openSnapshot(purchaseId).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PURCHASE_NOT_FOUND"))
+                .andExpect(jsonPath("$.places").doesNotHaveJsonPath());
+        assertThat(firstViewedAt(purchaseId)).isNull();
+    }
+
+    @Test
+    void openWaitsForAnInFlightFullCancelAndCannotReturnRevokedContent() throws Exception {
+        approveCreator(seller, true);
+        String orderId = approve(onSaleCollection(seller));
+        long purchaseId = purchaseIdFor(orderId);
+        GatewayInquiry canceled = GatewayInquiry.found("CANCELED", "pay-" + orderId, orderId, 500, 0, null, "카드");
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            Future<ResultActions> open = new TransactionTemplate(transactionManager).execute(transaction -> {
+                approvalSteps.applyInquiry(orderId, canceled);
+                assertThat(jdbc.queryForObject("SELECT status FROM collection_purchases WHERE id = ?",
+                        String.class, purchaseId)).isEqualTo("REFUNDED");
+                int cancellationPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                Future<ResultActions> attempt = threads.submit(() -> openSnapshot(purchaseId));
+                awaitPurchaseLockWait(cancellationPid);
+                return attempt;
+            });
+
+            open.get(10, TimeUnit.SECONDS).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("PURCHASE_SNAPSHOT_CLOSED"))
+                    .andExpect(jsonPath("$.places").doesNotHaveJsonPath());
+            assertThat(firstViewedAt(purchaseId)).isNull();
+        }
+    }
+
+    @Test
+    void fullCancelPreservesTheFirstViewWhenOpeningWinsThePurchaseLock() throws Exception {
+        approveCreator(seller, true);
+        String orderId = approve(onSaleCollection(seller));
+        long purchaseId = purchaseIdFor(orderId);
+        GatewayInquiry canceled = GatewayInquiry.found("CANCELED", "pay-" + orderId, orderId, 500, 0, null, "카드");
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            var opened = new TransactionTemplate(transactionManager).execute(transaction -> {
+                var snapshot = purchaseQueries.openSnapshot(buyer, purchaseId);
+                assertThat(snapshot.places()).hasSize(3);
+                int openingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var revoke = threads.submit(() -> approvalSteps.applyInquiry(orderId, canceled));
+                awaitPurchaseLockWait(openingPid);
+                return Map.entry(snapshot.firstViewedAt(), revoke);
+            });
+
+            opened.getValue().get(10, TimeUnit.SECONDS);
+            assertThat(jdbc.queryForObject("SELECT status FROM collection_purchases WHERE id = ?",
+                    String.class, purchaseId)).isEqualTo("REFUNDED");
+            assertThat(firstViewedAt(purchaseId)).isEqualTo(opened.getKey());
+            openSnapshot(purchaseId).andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
     void revokesThePurchaseOnlyAfterAFullCancelIsConfirmed() throws Exception {
         approveCreator(seller, true);
         String orderId = approve(onSaleCollection(seller));
@@ -545,6 +698,404 @@ class PaymentHttpIntegrationTest {
                 SELECT count(*) FROM collection_purchases cp JOIN payments p ON p.id=cp.payment_id
                 WHERE p.order_id=? AND cp.status='ACTIVE'
                 """, Integer.class, order);
+    }
+
+    private long purchaseIdFor(String orderId) {
+        return jdbc.queryForObject("""
+                SELECT cp.id FROM collection_purchases cp JOIN payments p ON p.id = cp.payment_id
+                WHERE p.order_id = ?
+                """, Long.class, orderId);
+    }
+
+    private OffsetDateTime firstViewedAt(long purchaseId) {
+        return jdbc.queryForObject("SELECT first_viewed_at FROM collection_purchases WHERE id = ?",
+                OffsetDateTime.class, purchaseId);
+    }
+
+    @Test
+    void concurrentRefundRequestsCreateOneRecord() throws Exception {
+        long purchaseId = createRefundablePurchase();
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            Future<ResultActions> duplicate = new TransactionTemplate(transactionManager).execute(transaction -> {
+                purchaseRefunds.request(buyer, purchaseId, "DUPLICATE", "");
+                int requestingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var attempt = threads.submit(() -> requestRefund(purchaseId));
+                awaitPurchaseLockWait(requestingPid);
+                return attempt;
+            });
+            duplicate.get(10, TimeUnit.SECONDS).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("REFUND_BLOCKED"));
+            assertThat(refundCount(purchaseId)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void openWaitsForRefundRequestAndCannotRecordAView() throws Exception {
+        long purchaseId = createRefundablePurchase();
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            Future<ResultActions> opening = new TransactionTemplate(transactionManager).execute(transaction -> {
+                purchaseRefunds.request(buyer, purchaseId, "DUPLICATE", "");
+                int requestingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var attempt = threads.submit(() -> openSnapshot(purchaseId));
+                awaitPurchaseLockWait(requestingPid);
+                return attempt;
+            });
+            opening.get(10, TimeUnit.SECONDS).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("REFUND_BLOCKED"));
+            assertThat(firstViewedAt(purchaseId)).isNull();
+        }
+    }
+
+    @Test
+    void refundWaitsForTheFirstViewAndThenRejectsTheRequest() throws Exception {
+        long purchaseId = createRefundablePurchase();
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            Future<ResultActions> requesting = new TransactionTemplate(transactionManager).execute(transaction -> {
+                assertThat(purchaseQueries.openSnapshot(buyer, purchaseId).places()).hasSize(3);
+                int openingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var attempt = threads.submit(() -> requestRefund(purchaseId));
+                awaitPurchaseLockWait(openingPid);
+                return attempt;
+            });
+            requesting.get(10, TimeUnit.SECONDS).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("REFUND_BLOCKED"));
+            assertThat(refundCount(purchaseId)).isZero();
+        }
+    }
+
+    @Test
+    void rollingBackRefundRequestLeavesThePurchaseOpenable() throws Exception {
+        long purchaseId = createRefundablePurchase();
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            purchaseRefunds.request(buyer, purchaseId, "DUPLICATE", "");
+            assertThat(refundCount(purchaseId)).isEqualTo(1);
+            transaction.setRollbackOnly();
+        });
+        assertThat(refundCount(purchaseId)).isZero();
+        openSnapshot(purchaseId).andExpect(status().isOk());
+    }
+
+    @Test
+    void adminRefundsRequireAdminSessionAndCsrfAndFilterByState() throws Exception {
+        var item = newRefund();
+        String path = "/api/v1/admin/refunds";
+        mvc.perform(get(path).servletPath("/api/v1")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).servletPath("/api/v1").with(authentication(member(buyer))))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path + "/" + item.purchaseId()).servletPath("/api/v1").session(adminSession())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"approve\":true}")).andExpect(status().isForbidden());
+        listRefunds("PENDING").andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(Long.toString(item.purchaseId())))
+                .andExpect(jsonPath("$[0].amount").value(item.amount()))
+                .andExpect(jsonPath("$[0].processingStatus").value("REQUESTED"))
+                .andExpect(jsonPath("$[0].paymentKey").doesNotHaveJsonPath());
+        listRefunds("DONE").andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void approvesUsingTheSavedRequestTimeAndCompletesPaymentAndPurchaseTogether() throws Exception {
+        var item = newRefund();
+        jdbc.update("UPDATE collection_purchases SET created_at = now() - interval '8 days' WHERE id = ?", item.purchaseId());
+        jdbc.update("UPDATE refunds SET created_at = now() - interval '2 days' WHERE id = ?", item.refundId());
+        mockRefundInquiry(item, "DONE", item.amount());
+        when(gateway.cancelRefund(item.paymentKey(), item.amount(), item.refundId())).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat(refundStatus(item)).isEqualTo("PROCESSING");
+            assertThat(auditCount(item)).isEqualTo(1);
+            return inquiry(item, "CANCELED", 0);
+        });
+        review(item, true, "").andExpect(status().isOk()).andExpect(jsonPath("$.processingStatus").value("COMPLETED"));
+        assertCompleted(item);
+        review(item, true, "").andExpect(status().isOk());
+        verify(gateway, times(1)).cancelRefund(item.paymentKey(), item.amount(), item.refundId());
+        openSnapshot(item.purchaseId()).andExpect(status().isForbidden());
+        listRefunds("DONE").andExpect(jsonPath("$[0].processingStatus").value("COMPLETED"));
+    }
+
+    @Test
+    void rejectsOnlyPendingRefundsAndAllowsOpeningAgain() throws Exception {
+        var item = newRefund();
+        review(item, false, "   ").andExpect(status().isBadRequest());
+        review(item, false, "신청 내용 확인").andExpect(status().isOk())
+                .andExpect(jsonPath("$.processingStatus").value("REJECTED"))
+                .andExpect(jsonPath("$.refund.rejectReason").value("신청 내용 확인"));
+        assertThat(auditCount(item)).isEqualTo(1);
+        review(item, true, "").andExpect(status().isConflict());
+        openSnapshot(item.purchaseId()).andExpect(status().isOk());
+        verify(gateway, never()).cancelRefund(anyString(), anyInt(), org.mockito.ArgumentMatchers.anyLong());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"VIEWED", "SETTLED", "EXPIRED"})
+    void adminApprovalRevalidatesEligibility(String condition) throws Exception {
+        var item = newRefund();
+        switch (condition) {
+            case "VIEWED" -> jdbc.update("UPDATE collection_purchases SET first_viewed_at = now() WHERE id = ?", item.purchaseId());
+            case "SETTLED" -> jdbc.update("UPDATE collection_purchases SET settlement_id = 1 WHERE id = ?", item.purchaseId());
+            case "EXPIRED" -> jdbc.update("""
+                    UPDATE refunds SET created_at = (SELECT created_at + interval '168 hours'
+                        FROM collection_purchases WHERE id = ?) WHERE id = ?
+                    """, item.purchaseId(), item.refundId());
+            default -> throw new AssertionError(condition);
+        }
+        review(item, true, "").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REFUND_BLOCKED"));
+        assertThat(refundStatus(item)).isEqualTo("REQUESTED");
+        assertThat(auditCount(item)).isZero();
+        verify(gateway, never()).cancelRefund(anyString(), anyInt(), org.mockito.ArgumentMatchers.anyLong());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PARTIAL", "MISMATCHED_KEY", "MISMATCHED_AMOUNT", "TIMEOUT"})
+    void uncertainPgResultsKeepAccessBlocked(String result) throws Exception {
+        var item = newRefund();
+        mockRefundInquiry(item, "DONE", item.amount());
+        GatewayInquiry canceled = switch (result) {
+            case "PARTIAL" -> inquiry(item, "PARTIAL_CANCELED", 100);
+            case "MISMATCHED_KEY" -> GatewayInquiry.found("CANCELED", "wrong", item.orderId(), item.amount(), 0, null, "CARD");
+            case "MISMATCHED_AMOUNT" -> GatewayInquiry.found("CANCELED", item.paymentKey(), item.orderId(), item.amount() + 1, 0, null, "CARD");
+            case "TIMEOUT" -> GatewayInquiry.unknown("PG_TIMEOUT");
+            default -> throw new AssertionError(result);
+        };
+        when(gateway.cancelRefund(item.paymentKey(), item.amount(), item.refundId())).thenReturn(canceled);
+        review(item, true, "").andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.processingStatus").value("CANCEL_UNKNOWN"));
+        openSnapshot(item.purchaseId()).andExpect(status().isConflict());
+        review(item, false, "반려 불가").andExpect(status().isConflict());
+        review(item, true, "").andExpect(status().isAccepted());
+        verify(gateway, times(1)).cancelRefund(item.paymentKey(), item.amount(), item.refundId());
+    }
+
+    @Test
+    void refundRecoveryInquiresBeforeRetryingTheSameCancellation() throws Exception {
+        var item = newRefund();
+        mockRefundInquiry(item, "DONE", item.amount());
+        when(gateway.cancelRefund(item.paymentKey(), item.amount(), item.refundId()))
+                .thenReturn(GatewayInquiry.unknown("PG_TIMEOUT"), inquiry(item, "CANCELED", 0));
+        review(item, true, "").andExpect(status().isAccepted());
+        ageClaim(item);
+        assertThat(refundRecovery.recoverRefunds()).isEqualTo(1);
+        assertCompleted(item);
+        var order = org.mockito.Mockito.inOrder(gateway);
+        order.verify(gateway).inquireByPaymentKey(item.paymentKey());
+        order.verify(gateway).cancelRefund(item.paymentKey(), item.amount(), item.refundId());
+        order.verify(gateway).inquireByPaymentKey(item.paymentKey());
+        order.verify(gateway).cancelRefund(item.paymentKey(), item.amount(), item.refundId());
+    }
+
+    @Test
+    void overlappingRecoveryRunsCannotClaimTheSameRefund() throws Exception {
+        var item = newRefund();
+        review(item, true, "").andExpect(status().isAccepted());
+        ageClaim(item);
+        CountDownLatch inquiryEntered = new CountDownLatch(1);
+        CountDownLatch reply = new CountDownLatch(1);
+        when(gateway.inquireByPaymentKey(item.paymentKey())).thenAnswer(invocation -> {
+            inquiryEntered.countDown();
+            assertThat(reply.await(10, TimeUnit.SECONDS)).isTrue();
+            return inquiry(item, "CANCELED", 0);
+        });
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            var first = threads.submit(refundRecovery::recoverRefunds);
+            try {
+                assertThat(inquiryEntered.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(refundRecovery.recoverRefunds()).isZero();
+            } finally {
+                reply.countDown();
+            }
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+        }
+        assertCompleted(item);
+        verify(gateway, never()).cancelRefund(item.paymentKey(), item.amount(), item.refundId());
+    }
+
+    @Test
+    void recoveryStopsSendingCancellationsAfterTheIdempotencyWindow() throws Exception {
+        var item = newRefund();
+        review(item, true, "").andExpect(status().isAccepted());
+        jdbc.update("UPDATE refunds SET processed_at = now() - interval '16 days' WHERE id = ?", item.refundId());
+        ageClaim(item);
+        mockRefundInquiry(item, "DONE", item.amount());
+        assertThat(refundRecovery.recoverRefunds()).isZero();
+        assertThat(refundStatus(item)).isEqualTo("CANCEL_UNKNOWN");
+        verify(gateway, never()).cancelRefund(item.paymentKey(), item.amount(), item.refundId());
+    }
+
+    @Test
+    void recoveryKeepsGoingAfterAnotherRefundLookupFails() throws Exception {
+        var failed = newRefund();
+        String orderId = approve(onSaleCollection(seller));
+        var succeeding = refundFor(purchaseIdFor(orderId));
+        review(failed, true, "").andExpect(status().isAccepted());
+        review(succeeding, true, "").andExpect(status().isAccepted());
+        ageClaim(failed);
+        ageClaim(succeeding);
+        when(gateway.inquireByPaymentKey(failed.paymentKey())).thenThrow(new IllegalStateException("PG transport fixture"));
+        mockRefundInquiry(succeeding, "CANCELED", 0);
+        assertThat(refundRecovery.recoverRefunds()).isEqualTo(1);
+        assertThat(refundStatus(failed)).isEqualTo("CANCEL_UNKNOWN");
+        assertCompleted(succeeding);
+    }
+
+    @Test
+    void webhookWinsWithoutLettingTheOldAdministratorOrRecoveryOverwriteCompletion() throws Exception {
+        var item = newRefund();
+        mockRefundInquiry(item, "DONE", item.amount());
+        CountDownLatch cancelEntered = new CountDownLatch(1);
+        CountDownLatch reply = new CountDownLatch(1);
+        when(gateway.cancelRefund(item.paymentKey(), item.amount(), item.refundId())).thenAnswer(invocation -> {
+            cancelEntered.countDown();
+            assertThat(reply.await(10, TimeUnit.SECONDS)).isTrue();
+            return GatewayInquiry.unknown("LATE_TIMEOUT");
+        });
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            var approval = threads.submit(() -> review(item, true, ""));
+            try {
+                assertThat(cancelEntered.await(10, TimeUnit.SECONDS)).isTrue();
+                review(item, true, "").andExpect(status().isAccepted());
+                review(item, false, "처리 중").andExpect(status().isConflict());
+                ageClaim(item);
+                mockRefundInquiry(item, "CANCELED", 0);
+                postWebhook(webhookEvent(item.orderId(), item.paymentKey())).andExpect(status().isOk());
+                assertThat(refundRecovery.recoverRefunds()).isZero();
+            } finally {
+                reply.countDown();
+            }
+            approval.get(10, TimeUnit.SECONDS).andExpect(status().isOk());
+        }
+        assertCompleted(item);
+        verify(gateway, times(1)).cancelRefund(item.paymentKey(), item.amount(), item.refundId());
+    }
+
+    @Test
+    void pgSuccessWithDbFailureLeavesPurchaseActiveAndCanRecoverFromLookup() throws Exception {
+        var item = newRefund();
+        mockRefundInquiry(item, "DONE", item.amount());
+        when(gateway.cancelRefund(item.paymentKey(), item.amount(), item.refundId())).thenReturn(inquiry(item, "CANCELED", 0));
+        var firstFailure = new java.util.concurrent.atomic.AtomicBoolean(true);
+        doAnswer(invocation -> {
+            Refund refund = invocation.getArgument(0);
+            if (refund.getStatus() == RefundStatus.COMPLETED && firstFailure.getAndSet(false)) {
+                throw new IllegalStateException("DB failure fixture");
+            }
+            return invocation.callRealMethod();
+        }).when(refundRows).update(org.mockito.ArgumentMatchers.any(Refund.class));
+
+        review(item, true, "").andExpect(status().isAccepted());
+        assertThat(refundStatus(item)).isEqualTo("CANCEL_UNKNOWN");
+        assertThat(jdbc.queryForObject("SELECT status FROM collection_purchases WHERE id = ?", String.class, item.purchaseId()))
+                .isEqualTo("ACTIVE");
+        ageClaim(item);
+        mockRefundInquiry(item, "CANCELED", 0);
+        assertThat(refundRecovery.recoverRefunds()).isEqualTo(1);
+        assertCompleted(item);
+        verify(gateway, times(1)).cancelRefund(item.paymentKey(), item.amount(), item.refundId());
+    }
+
+    @Test
+    void auditFailureRollsBackApprovalAndPreventsAnyPgCall() throws Exception {
+        var item = newRefund();
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            throw new IllegalStateException("audit failure fixture");
+        }).when(AopTestUtils.<AdminActionLogUseCase>getUltimateTargetObject(adminLogs))
+                .record(org.mockito.ArgumentMatchers.any());
+        assertThatThrownBy(() -> review(item, true, ""))
+                .hasRootCauseInstanceOf(IllegalStateException.class)
+                .hasRootCauseMessage("audit failure fixture");
+        assertThat(refundStatus(item)).isEqualTo("REQUESTED");
+        assertThat(auditCount(item)).isZero();
+        verify(gateway, never()).inquireByPaymentKey(item.paymentKey());
+    }
+
+    private RefundFixture newRefund() throws Exception {
+        return refundFor(createRefundablePurchase());
+    }
+
+    private RefundFixture refundFor(long purchaseId) {
+        var request = purchaseRefunds.request(buyer, purchaseId, "DUPLICATE", "");
+        var payment = paymentRows.findById(request.purchase().getPaymentId()).orElseThrow();
+        long refundId = jdbc.queryForObject("SELECT id FROM refunds WHERE payment_id = ?", Long.class, payment.getId());
+        return new RefundFixture(purchaseId, refundId, payment.getOrderId(), payment.getPaymentKey(), payment.getAmount());
+    }
+
+    private record RefundFixture(long purchaseId, long refundId, String orderId, String paymentKey, int amount) {
+    }
+
+    private MockHttpSession adminSession() {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(AdminSessionAuthenticationFilter.ADMIN_SESSION, new AdminPrincipal(admins.getFirst()));
+        return session;
+    }
+
+    private ResultActions listRefunds(String group) throws Exception {
+        return mvc.perform(get("/api/v1/admin/refunds").servletPath("/api/v1").param("status", group).session(adminSession()));
+    }
+
+    private ResultActions review(RefundFixture item, boolean approve, String reason) throws Exception {
+        return mvc.perform(post("/api/v1/admin/refunds/" + item.purchaseId()).servletPath("/api/v1").with(csrf())
+                .session(adminSession()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"approve\":" + approve + ",\"rejectReason\":\"" + reason + "\"}"));
+    }
+
+    private GatewayInquiry inquiry(RefundFixture item, String state, int balance) {
+        return GatewayInquiry.found(state, item.paymentKey(), item.orderId(), item.amount(), balance, null, "CARD");
+    }
+
+    private void mockRefundInquiry(RefundFixture item, String state, int balance) {
+        when(gateway.inquireByPaymentKey(item.paymentKey())).thenReturn(inquiry(item, state, balance));
+    }
+
+    private String refundStatus(RefundFixture item) {
+        return jdbc.queryForObject("SELECT status FROM refunds WHERE id = ?", String.class, item.refundId());
+    }
+
+    private void ageClaim(RefundFixture item) {
+        jdbc.update("UPDATE refunds SET updated_at = now() - interval '5 minutes' WHERE id = ?", item.refundId());
+    }
+
+    private int auditCount(RefundFixture item) {
+        return jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE target_type = 'PURCHASE' AND target_id = ?",
+                Integer.class, item.purchaseId());
+    }
+
+    private void assertCompleted(RefundFixture item) {
+        assertThat(refundStatus(item)).isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject("SELECT status FROM collection_purchases WHERE id = ?", String.class, item.purchaseId()))
+                .isEqualTo("REFUNDED");
+        assertThat(paymentRows.findByOrderId(item.orderId()).orElseThrow().getStatus().name()).isEqualTo("APPROVED");
+    }
+
+    private long createRefundablePurchase() throws Exception {
+        approveCreator(seller, true);
+        long purchaseId = purchaseIdFor(approve(onSaleCollection(seller)));
+        jdbc.update("UPDATE collection_purchases SET created_at = now() - interval '1 day' WHERE id = ?", purchaseId);
+        return purchaseId;
+    }
+
+    private int refundCount(long purchaseId) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM refunds r JOIN collection_purchases p ON p.payment_id = r.payment_id
+                WHERE p.id = ?
+                """, Integer.class, purchaseId);
+    }
+
+    private ResultActions requestRefund(long purchaseId) throws Exception {
+        return mvc.perform(post("/api/v1/purchases/" + purchaseId + "/refunds").servletPath("/api/v1")
+                .with(csrf()).with(authentication(member(buyer)))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"DUPLICATE\"}"));
+    }
+
+    private ResultActions openSnapshot(long purchaseId) throws Exception {
+        return mvc.perform(post("/api/v1/me/purchases/" + purchaseId + "/snapshot/open").servletPath("/api/v1")
+                .with(csrf()).with(authentication(member(buyer))));
+    }
+
+    private void awaitPurchaseLockWait(int blockingPid) {
+        await().atMost(10, TimeUnit.SECONDS).until(() -> Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))
+                )
+                """, Boolean.class, blockingPid)));
     }
 
     private static byte[] webhookEvent(String order, String key) {

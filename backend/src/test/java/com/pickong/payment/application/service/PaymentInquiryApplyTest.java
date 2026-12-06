@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import com.pickong.payment.application.port.out.GatewayInquiry;
 import com.pickong.payment.application.port.out.PaymentPersistencePort;
 import com.pickong.payment.application.port.out.PaymentPurposeHandler;
+import com.pickong.payment.application.port.out.RefundPersistencePort;
 import com.pickong.payment.domain.model.Payment;
 import com.pickong.payment.domain.vo.PaymentPurpose;
 import com.pickong.payment.domain.vo.PaymentStatus;
@@ -41,7 +42,7 @@ class PaymentInquiryApplyTest {
     @BeforeEach
     void setUp() {
         given(collections.purpose()).willReturn(PaymentPurpose.COLLECTION);
-        steps = new PaymentApprovalSteps(payments, List.of(collections), CLOCK);
+        steps = new PaymentApprovalSteps(payments, List.of(collections), CLOCK, org.mockito.Mockito.mock(RefundPersistencePort.class));
     }
 
     @Test

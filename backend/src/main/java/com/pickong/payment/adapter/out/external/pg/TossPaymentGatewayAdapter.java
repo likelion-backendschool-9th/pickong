@@ -62,18 +62,23 @@ public class TossPaymentGatewayAdapter implements PaymentGatewayPort {
     @Override
     public GatewayCancellation cancel(String paymentKey, String orderId, int amount, String reason) {
         String cancelReason = reason == null || reason.isBlank() ? CANCEL_REASON_LIMIT : limit(reason, 200);
-        TossCall call = post("/v1/payments/{paymentKey}/cancel", "compensate-" + orderId,
-                Map.of("cancelReason", cancelReason), paymentKey);
-        if (!(call instanceof TossCall.Ok ok)) {
-            return GatewayCancellation.unknown(call instanceof TossCall.Error error ? error.code() : "TOSS_UNREACHABLE");
+        GatewayInquiry result = paymentResult(post("/v1/payments/{paymentKey}/cancel", "compensate-" + orderId,
+                Map.of("cancelReason", cancelReason), paymentKey));
+        if (result.failureCode() != null) {
+            return GatewayCancellation.unknown(result.failureCode());
         }
-        ParsedPayment payment = parse(ok.body());
-        if (payment == null || !"CANCELED".equals(payment.status()) || payment.balanceAmount() == null
-                || payment.balanceAmount() != 0 || !paymentKey.equals(payment.paymentKey())
-                || !orderId.equals(payment.orderId())) {
+        if (!result.isFullCancellation() || !paymentKey.equals(result.paymentKey())
+                || !orderId.equals(result.orderId()) || !Integer.valueOf(amount).equals(result.amount())) {
             return GatewayCancellation.unknown("TOSS_CANCEL_NOT_CONFIRMED");
         }
         return GatewayCancellation.succeeded();
+    }
+
+    @Override
+    public GatewayInquiry cancelRefund(String paymentKey, int originalAmount, long refundId) {
+        // 조회 직후 부분 취소가 들어와도 남은 잔액만 취소되지 않도록 원결제 금액을 명시합니다.
+        return paymentResult(post("/v1/payments/{paymentKey}/cancel", "refund-" + refundId,
+                Map.of("cancelReason", "관리자 환불 승인", "cancelAmount", originalAmount), paymentKey));
     }
 
     @Override
@@ -87,7 +92,10 @@ public class TossPaymentGatewayAdapter implements PaymentGatewayPort {
     }
 
     private GatewayInquiry inquire(String path, String id) {
-        TossCall call = get(path, id);
+        return paymentResult(get(path, id));
+    }
+
+    private GatewayInquiry paymentResult(TossCall call) {
         if (!(call instanceof TossCall.Ok ok)) {
             return GatewayInquiry.unknown(call instanceof TossCall.Error error ? error.code() : "TOSS_UNREACHABLE");
         }
@@ -95,8 +103,9 @@ public class TossPaymentGatewayAdapter implements PaymentGatewayPort {
         if (payment == null) {
             return GatewayInquiry.unknown("TOSS_RESPONSE_INVALID");
         }
-        return GatewayInquiry.found(payment.status(), payment.paymentKey(), payment.orderId(), payment.amount(),
-                payment.balanceAmount(), payment.approvedAt(), payment.method());
+        return new GatewayInquiry(true, payment.status(), payment.paymentKey(), payment.orderId(), payment.amount(),
+                payment.balanceAmount(), payment.approvedAt(), payment.method(), null,
+                "CANCELED".equals(payment.status()) ? text(ok.body(), "lastTransactionKey") : null);
     }
 
     private TossCall post(String path, String idempotencyKey, Map<String, Object> body, Object... uriVariables) {
