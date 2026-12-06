@@ -1,0 +1,35 @@
+# 테스트 전용 설정. classpath:/config/application.yml은 main의 application.yml 위에 덮어써지므로
+# 여기에는 테스트에서 바꿀 값만 둡니다. (main 설정 전체를 가리지 않도록 파일 이름 · 위치를 이렇게 둠)
+#
+# main 설정은 개발자 로컬의 backend/.env도 읽기 때문에(COOKIE_SECURE=false 등),
+# 테스트가 기대하는 값은 여기서 고정해 .env 내용과 관계없이 같은 결과가 나오게 합니다.
+pickong:
+  frontend:
+    base-url: http://localhost:3000
+  auth:
+    jwt:
+      secret: test-only-jwt-secret-0123456789-abcdefghij
+    cookie:
+      # 운영 기본값(HTTPS 전용 · 지금 도메인)을 기준으로 검증합니다.
+      secure: true
+      domain: ""
+  place-import:
+    # 개발자 backend/.env의 GEMINI_API_KEY로 테스트가 실제 API를 부르지 않게 비웁니다 (통합 테스트는 추출 포트를 바꿔 넣음)
+    gemini:
+      api-key: ""
+    # 개발자 backend/.env의 행정안전부 승인키로 테스트가 실제 API를 부르지 않게 비웁니다
+    juso:
+      search-key: ""
+      coord-key: ""
+  # 개발자 backend/.env의 카카오 REST API 키로 테스트가 실제 도보 경로 API를 부르지 않게 비웁니다
+  route:
+    kakao:
+      rest-api-key: ""
+    # 재시도 테스트가 기다리지 않게
+    retry-backoff: 0s
+    # 테스트 중에 오래 멈춘 작업 정리가 돌지 않게
+    stale-check-interval-ms: 3600000
+  # 개발자 backend/.env의 REDIS_HOST(compose 서비스 이름)로 테스트가 Redis에 붙지 않게 비웁니다.
+  # Redis가 필요한 테스트는 DynamicPropertySource로 주소를 넣습니다.
+  redis:
+    host: ""

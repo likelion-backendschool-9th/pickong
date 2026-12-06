@@ -1,0 +1,29 @@
+package com.pickong.collection.application.dto;
+
+import java.util.List;
+
+/**
+ * 컬렉션 수정 (PUT /collections/{collectionId}). 여러 항목을 함께 바꾸므로 PUT이고, null인 항목은 그대로 둡니다.
+ *
+ * @param collectionId   컬렉션 공개 id (문자열 그대로. 형식이 틀리면 404)
+ * @param listed         탐색 노출 여부
+ * @param description    빈 문자열이면 설명을 지움
+ * @param visibility     PUBLIC · FOLLOWERS · PRIVATE
+ * @param pinColor       LIME · GREEN · BROWN
+ * @param pinIcon        빈 문자열이면 아이콘을 지움
+ * @param price          생략, 무료 전환 또는 가격 설정
+ * @param removePlaceIds 컬렉션에서 뺄 장소 공개 id. 저장 장소는 남깁니다. 담기지 않은 장소 · 형식이 틀린 값은 건너뜀
+ */
+public record UpdateCollectionCommand(
+        long userId,
+        String collectionId,
+        Boolean listed,
+        String title,
+        String description,
+        String visibility,
+        String pinColor,
+        String pinIcon,
+        CollectionPriceUpdate price,
+        String saleStatus,
+        List<String> removePlaceIds) {
+}

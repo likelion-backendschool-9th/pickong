@@ -1,0 +1,349 @@
+@import "tailwindcss";
+
+/* 세로가 짧은 화면(작은 휴대폰 · 브라우저 주소창이 보이는 상태): 한 화면에 담아야 하는 로그인 · 회원가입에서 여백을 줄입니다. */
+@custom-variant short (@media (max-height: 680px));
+
+/*
+ * 찜콩 디자인 토큰 — 색상 값은 이 파일에서만 정의합니다.
+ * 컴포넌트에서는 hex 대신 토큰 이름(bg-primary, text-ink 등)을 사용합니다.
+ */
+
+/*
+ * 지도 핀 색. 카테고리 핀(SYSTEM 장소)과 저장 핀 팔레트. 기준과 대비 계산은 place_category_mapping.md 10장.
+ * 지도 마커가 실행 중에 CSS 변수로 읽으므로(getComputedStyle), 쓰는 클래스가 없어도 항상 내보내도록 static으로 둡니다.
+ * 일반 @theme은 소스에서 쓰인 토큰만 내보내서, 개발 서버가 사용처를 늦게 반영하면 변수가 빠져 핀이 회색이 됩니다.
+ */
+@theme static {
+  /* 카테고리 핀 팔레트: 색 이름 토큰. 카테고리별 기본 색과 회원이 고른 색은 entities/place/pinColors.ts에서 정합니다 */
+  --color-pin-orange: #d9480f;
+  --color-pin-brown: #8d5b3a;
+  --color-pin-pink: #d6336c;
+  --color-pin-purple: #7048e8;
+  --color-pin-magenta: #ae3ec9;
+  --color-pin-teal: #0c8599;
+  --color-pin-green: #2b8a3e;
+  --color-pin-indigo: #364fc7;
+  --color-pin-slate: #5f6f81;
+  --color-pin-gray: #737b85;
+  /* 복합 건물: 같은 주소 · 좌표에 장소가 여러 곳 (팔레트와 겹치지 않는 차콜, 사각형 핀) */
+  --color-pin-complex: #343a40;
+
+  /* 저장 핀 팔레트: 회원이 방문 상태별로 고르는 색 (place_category_mapping.md 10.5) */
+  --color-saved-pin-lime: #86cb16;
+  --color-saved-pin-white: #ffffff;
+  --color-saved-pin-amber: #f59f00;
+  --color-saved-pin-forest: #517c26;
+  --color-saved-pin-rose: #c2255c;
+  --color-saved-pin-violet: #5f3dc4;
+  --color-saved-pin-navy: #1c3d8c;
+  --color-saved-pin-ink: #20251f;
+  /* 저장 핀 위 번호 글자: 밝은 핀은 진한 글자, 진한 핀은 흰 글자 */
+  --color-saved-pin-text-dark: #1a2e05;
+  --color-saved-pin-text-light: #ffffff;
+}
+
+@theme {
+  /* 관리자 화면: 좌측 패널, 선택한 메뉴, 로그인 바탕, 정상 상태 표시 */
+  --color-admin-side: #fafafa;
+  --color-admin-selected: #ececee;
+  --color-admin-hover: #f0f0f1;
+  --color-admin-backdrop: #f3f4f6;
+  --color-admin-gauge: #334155;
+  /* 차트 구분 색 (관리자 통계): 순서대로 쓰고 순환하지 않음. 6번째부터는 기타 */
+  --color-chart-1: #2563eb;
+  --color-chart-2: #d97706;
+  --color-chart-3: #0d9488;
+  --color-chart-4: #7c3aed;
+  --color-chart-5: #e11d48;
+  --color-chart-other: #94a3b8;
+  --color-success: #16a34a;
+  --color-success-ink: #15803d;
+  /* 배경 */
+  --color-bg: #ffffff; /* 메인 배경: 화면·바텀시트·헤더·하단 내비게이션 */
+  --color-soft: #f7fceb; /* 라임 화이트: 설명 영역·안내 카드·위치 확인 배경 */
+  --color-selected: #f1fad9; /* 라임 크림: 체크박스 선택 배경·선택된 칩·작은 선택 요소 */
+  --color-fill: #f5f6f3; /* 중립 채움: 검색창·비활성·스켈레톤 */
+  --color-accent-soft: #f0f6e7; /* 연한 초록: 보조 버튼 배경 (피드 지도 버튼 등) */
+
+  /* 브랜드 */
+  --color-primary: #86cb16; /* 연두 포인트: 주요 CTA·브랜드 점·선택된 핀 */
+  --color-primary-deep: #517c26; /* 초록 강조: 영문 라벨·선택 탭 밑줄·강조 텍스트·선택 아이콘 */
+  --color-on-primary: #1a2e05; /* 라임그린 위 텍스트 (흰색보다 대비가 충분함) */
+
+  /* 로고 원본(pickong-logo.svg) 색. 외곽선 라임은 primary와 조금 다르므로 로고 그림에만 씁니다 (스플래시) */
+  --color-logo-lime: #91c700; /* 핀 외곽선 · 새싹 줄기 · 강조선 */
+  --color-logo-leaf: #c5e477; /* 새싹 잎 */
+  --color-logo-belly: #d6ec99; /* 핀 아랫부분 */
+  --color-logo-face: #fffbf3; /* 얼굴 */
+  --color-logo-brown: #682e09; /* 눈 · 입 */
+  --color-logo-coral: #fa5743; /* 바닥 위치 원 · 착지 파동 */
+
+  /* 소셜 로그인: 카카오 로그인 디자인 가이드의 버튼 색 (Google 버튼은 bg · line · ink를 그대로 씀) */
+  --color-kakao: #fee500;
+  --color-kakao-ink: #191919;
+
+  /* 텍스트·선 */
+  --color-ink: #20251f; /* 주요 글자 · 선택된 컬렉션 */
+  --color-ink-sub: #5d6357; /* 부가 설명 */
+  --color-ink-faint: #9aa093; /* 메타·비활성 텍스트 */
+  --color-line: #e9ece6; /* 구분선·테두리 */
+
+  /* 의미 색상 — 일반 선택 상태(라임)와 구분 */
+  --color-warning: #b45309;
+  --color-warning-soft: #fff6e5;
+  --color-danger: #c62828;
+  --color-danger-soft: #fdecec;
+
+  /* 지도 일러스트 */
+  --color-map-land: #f4f5f0;
+  --color-map-road: #ffffff;
+  --color-map-park: #dfeccd;
+  --color-map-water: #d7e6ee;
+  --color-map-me: #2f80ed; /* 내 위치 (장소 핀과 구분) */
+
+  --font-sans: var(--font-noto), system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
+  /* 화면 제목 타이포: 기능 제목(한글) · 영문(라벨 · 아이디) */
+  --font-title: var(--font-plex), var(--font-noto), system-ui, sans-serif;
+  --font-latin: var(--font-inter), system-ui, sans-serif;
+
+  --radius-card: 12px;
+  --radius-control: 10px;
+
+  --animate-sheet-up: sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-fade-in: fade-in 180ms ease-out;
+  --animate-toast-in: toast-in 220ms ease-out;
+  /* 빠뜨린 항목을 알릴 때 위아래로 한 번 떨림 (탈퇴 확인 체크 등). 움직임 줄이기 설정이면 쓰지 않음(motion-safe:) */
+  --animate-shake-y: shake-y 360ms ease-in-out;
+
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @keyframes shake-y {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    20% {
+      transform: translateY(-4px);
+    }
+    40% {
+      transform: translateY(4px);
+    }
+    60% {
+      transform: translateY(-3px);
+    }
+    80% {
+      transform: translateY(3px);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes map-me-pulse {
+    0% {
+      transform: scale(0.7);
+      opacity: 0.45;
+    }
+    70% {
+      transform: scale(1.6);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1.6);
+      opacity: 0;
+    }
+  }
+
+  --animate-map-me-pulse: map-me-pulse 1.8s ease-out infinite;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    word-break: keep-all;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary-deep);
+    outline-offset: 2px;
+  }
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/*
+ * 관리자 화면 전용 디자인 (#424). 토큰 값을 바꿔 공용 컴포넌트까지 한 번에 적용합니다.
+ * 바텀시트와 토스트는 body에 붙으므로 body 기준으로 판단합니다.
+ */
+body:has([data-admin]) {
+  --color-primary: #2563eb;
+  --color-primary-deep: #1d4ed8;
+  --color-on-primary: #ffffff;
+  --color-soft: #eff4ff;
+  --color-selected: #e8efff;
+  --color-accent-soft: #eff4ff;
+  --color-fill: #f3f4f6;
+  --color-ink: #111827;
+  --color-ink-sub: #4b5563;
+  --color-ink-faint: #6b7280;
+  --color-line: #e5e7eb;
+  --radius-card: 8px;
+  --radius-control: 6px;
+}
+
+body:has([data-admin]) [aria-pressed],
+body:has([data-admin]) main [class~="rounded-lg"],
+body:has([data-admin]) main [class~="rounded-md"] {
+  border-radius: 4px;
+}
+
+[data-admin] main header {
+  height: 56px;
+  padding-inline: 24px;
+  background: transparent;
+  position: static;
+}
+[data-admin] main header h1 {
+  font-size: 20px;
+  padding-left: 0;
+}
+
+.admin-panel {
+  margin: 0 24px 24px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  overflow: hidden;
+}
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+.admin-toolbar div:has(> input) {
+  width: 280px;
+  max-width: 100%;
+  height: 36px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  font-size: 13px;
+}
+.admin-toolbar input {
+  font-size: 13px;
+}
+.admin-toolbar div:has(> input) > input {
+  height: 100%;
+  border-radius: inherit;
+  background: transparent;
+}
+.admin-toolbar select {
+  height: 36px;
+  min-width: 140px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.admin-tabs {
+  padding-inline: 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+.admin-scroll {
+  overflow-x: auto;
+}
+.admin-table {
+  width: 100%;
+  min-width: 760px;
+  text-align: left;
+  font-size: 13px;
+}
+.admin-table th {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-line);
+  background: #f9fafb;
+  color: var(--color-ink-faint);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.admin-table td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-line);
+  vertical-align: middle;
+}
+.admin-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.admin-table tbody tr:hover {
+  background: #f9fafb;
+}
+
+/* 관리자 데스크톱에서는 바텀시트를 가운데 창으로 */
+@media (min-width: 1024px) {
+  body:has([data-admin]) [data-sheet-panel] {
+    top: 50%;
+    bottom: auto;
+    translate: 0 -50%;
+    border-radius: 8px;
+    animation: none;
+  }
+  body:has([data-admin]) [data-sheet-panel] > div:first-child {
+    display: none;
+  }
+}
+
+/* 관리자 인쇄 (매출표): 화면 높이를 채우는 틀과 회색 바탕이 빈 쪽을 만들지 않게 함 */
+@media print {
+  body:has([data-admin]) {
+    background: var(--color-bg);
+  }
+  body:has([data-admin]) .min-h-dvh {
+    min-height: 0;
+  }
+}
