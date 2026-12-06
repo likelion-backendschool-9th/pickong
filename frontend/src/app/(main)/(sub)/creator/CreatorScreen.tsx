@@ -14,7 +14,6 @@ import { TopBar } from "@/shared/ui/layout";
 import { useCreator, useEarnings, useRefreshMeOnApproval, type CreatorApplication } from "./_api/creatorApi";
 import { MemberCard } from "./_components/MemberCard";
 import { CREATOR_CATEGORIES, creatorHistoryRows } from "./_lib/creator";
-import { CREATOR_FEE_PERCENT } from "@/shared/config/feeRate";
 
 const STATUS_LABEL: Record<CreatorApplication["status"], { label: string; tone: "lime" | "warning" | "danger" }> = {
   PENDING: { label: "심사 중", tone: "warning" },
@@ -53,7 +52,7 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
               <h2 className="mt-3 text-[22px] leading-snug font-bold">나만의 장소 지도로<br />수익을 만들어 보세요</h2>
               <ul className="mt-4 space-y-1.5 text-[13px] text-ink-sub">
                 <li>· 전체 공개 컬렉션에 500~50,000원 가격을 정할 수 있어요</li>
-                <li>· 판매 금액에서 수수료 {CREATOR_FEE_PERCENT}%와 원천징수 3.3%를 뺀 금액을 매달 정산해 드려요 (10만원 미만은 이월)</li>
+                <li>· 판매 금액에서 등급별 수수료와 원천징수 3.3%를 뺀 금액을 매달 정산해 드려요 (10만원 미만은 이월)</li>
                 <li>· 프로필에 크리에이터 배지가 붙어요</li>
               </ul>
               <ButtonLink href={routes.creatorApply()} block className="mt-6">

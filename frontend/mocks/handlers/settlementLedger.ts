@@ -46,7 +46,7 @@ export function salesOf(userId: string, feeRate = CREATOR_FEE_RATE): LedgerSale[
   const mine = new Map(db.collections.filter((c) => c.ownerId === userId).map((c) => [c.id, c.title]));
   const bought = db.purchases.filter((p) => mine.has(p.collectionId)).map((p) => ({
     id: p.id, userId, collectionTitle: mine.get(p.collectionId)!, buyerUsername: findUser(p.userId)?.username ?? "알 수 없음",
-    soldAt: p.purchasedAt, amount: p.amount, fee: Math.round(p.amount * feeRate), refunded: p.status === "REFUNDED", refundPending: p.status === "REFUND_REQUESTED",
+    soldAt: p.purchasedAt, amount: p.amount, fee: p.fee ?? Math.round(p.amount * feeRate), refunded: p.status === "REFUNDED", refundPending: p.status === "REFUND_REQUESTED",
   }));
   return [...seeded.filter((s) => s.userId === userId), ...bought].sort((a, b) => b.soldAt.localeCompare(a.soldAt));
 }

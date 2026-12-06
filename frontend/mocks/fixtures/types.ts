@@ -140,6 +140,8 @@ export interface PurchaseRow {
   userId: string;
   collectionId: string;
   amount: number;
+  /** 판매 시점에 저장한 수수료(원). 정산과 매출은 이 값을 합치고 율로 다시 계산하지 않음 */
+  fee?: number;
   /** TEST: 개발용 테스트 결제 / CARD: 카드 결제 (지금은 mock PG 승인) */
   method: "TEST" | "CARD";
   /** 카드 결제일 때 카드사 · 할부 개월 (0 = 일시불) */
