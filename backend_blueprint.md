@@ -128,8 +128,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
-| `creator` | 신청·심사·자격과 관리자 등급·수수료 운영 구현. 자격 박탈 API·정산 계좌는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
-| `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
+| `creator` | 신청·심사·자격과 관리자 등급·수수료 운영 구현. 자격 박탈 API·정산 계좌는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 마감 (`settlement`) |
+| `settlement` | 월 정산 마감 · 외부 취소 보류 · 조정 기록 | `creator_settlements`, `settlement_cancellation_adjustments` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
 | `monitoring` | 서버 상태 확인, 장애 알림 | 없음 | 서버가 멈춘 것의 감지 (외부 감시) |
@@ -730,7 +730,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 기존 행의 공개 범위 · 노출 · 핀 색 값은 바꾸지 않고 기본값만 바꿨습니다. savedplace의 `SourceVisibilitySql`은 게시물(`user_id`)과 컬렉션(`owner_id`)의 작성자 컬럼이 달라져 `feedReadableBy` · `collectionReadableBy`로 나눴습니다.
 
-**유료 판매와 스냅샷 (#352, #440).** 판매용 버전 저장은 #352에서 구축했고, 구매 스냅샷 조회와 결제·구매 권한 연결은 5.2.4~5.2.5를 따릅니다. 버전 목록·상세 관리 API와 환불 신청·정산은 후속입니다.
+**유료 판매와 스냅샷 (#352, #440).** 판매용 버전 저장은 #352에서 구축했고, 구매 스냅샷 조회와 결제·구매 권한 연결은 5.2.4~5.2.5를 따릅니다. 환불 신청·관리자 처리와 실제 정산 마감은 5.2.5~5.2.6을 따릅니다. 버전 목록·상세 관리 API는 후속입니다.
 
 - 판매 자격은 creator 공개 포트 `SellerQueryUseCase.lockEligibility`입니다. 회원 ACTIVE와 크리에이터 APPROVED를 회원 → 크리에이터 순으로 잠그고, 그 다음 컬렉션을 잠급니다. 프론트는 `GET /me/creator`의 `status === APPROVED`로 가격·판매 버튼을 엽니다.
 - 가격은 null(무료) 또는 500~50,000원, 100원 단위 정수입니다. 유료 컬렉션은 PUBLIC입니다(`ck_collections_paid_public`). `sale_enabled`는 판매 의사와 조건 충족을 저장하고, 응답 `saleStatus`는 위 표의 계산값입니다. `isListed`와는 별개입니다.
@@ -942,7 +942,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET · PUT | `/me/creator/payout-account` | creator | 미구현. 계좌 API 없음 |
 | PATCH | `/admin/creator/deprive/{userId}` | creator | 미구현. 자격 정지 API 없음 |
 | GET | `/me/creator/settlements`, `/{settlementId}` | settlement | 미구현. 정산 조회는 계획 |
-| POST | `/admin/settlements/{settlementId}/confirm` | settlement | 미구현. 정산 확정은 계획 |
+| POST | `/admin/settlements/close` | `SettlementCloseUseCase.close` | 판매자·월 집계 및 구매 연결. 조회·확정·지급 API는 후속 (5.2.6) |
 | POST | `/payments/prepare` | payment | `PaymentUseCase.prepare` |
 | POST | `/payments/confirm` | payment | `PaymentUseCase.confirm` |
 | GET | `/me/payments` | payment | `PaymentQueryUseCase.myPayments` |
@@ -1003,7 +1003,7 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 - `creator_status_histories`: 자격 변경 이력. `changed_by`는 관리자, `application_id`는 신청 회차입니다. 최초 승인만 현재 만들고, 반려는 만들지 않습니다. 삭제는 RESTRICT입니다.
 - `admin_action_logs`: 기존 테이블. 행동과 대상 타입은 위와 같습니다.
 
-정산 계좌 테이블과 정산 테이블은 이 마이그레이션에 없습니다.
+이 크리에이터 신청 마이그레이션은 지급 계좌를 만들지 않습니다. 정산 마감 테이블은 5.2.6의 별도 마이그레이션에서 생성합니다.
 
 **탈퇴.** 완료 이벤트의 같은 트랜잭션(`Propagation.MANDATORY`)에서 그 회원의 아직 비식별화가 아닌 신청을 고칩니다. `category`, `intro`, `plan`, `channel_url`, `rejection_reason`을 비우고 `redacted_at`을 신청·심사 시각보다 이른 값으로 두지 않습니다. 공개 UUID, 상태, 신청·심사 시각, 심사자, 자격, 감사 로그는 남습니다. `redacted_at IS NULL` 조건이라 다시 실행해도 이미 지운 행을 다시 쓰지 않습니다. 보존 기간은 정하지 않았습니다.
 
@@ -1512,28 +1512,29 @@ route/
 
 #### 5.2.1 모듈 협력 방식
 
-#440에서 구현한 범위는 결제 준비·승인·복구와 구매 권한 부여 및 PG 전액 취소 확인 후 권한 회수입니다. 아래 환불 신청·정산·알림 경로는 후속 설계입니다.
+결제 준비·승인·복구, 구매 권한과 최초 열람, 회원·관리자 환불, 월 마감과 외부 취소에 따른 정산 기록을 다룹니다. 구매·환불 알림은 후속입니다.
 
 ```
           ┌─────────────────────── collection ───────────────────────┐
           │  CollectionPaymentHandler (adapter/in/payment)            │
           │      implements payment.PaymentPurposeHandler   ◀────────┼──── payment가 호출 (SPI)
-          │  PurchaseRefundService ─────────────────────────────────┼──▶ payment.RefundPaymentUseCase
+          │  PurchaseRefundService ─────────────────────────────────┼──▶ payment.RefundRecordUseCase
           │  SellerQueryUseCase 호출 ───────────────────────────────┼──▶ creator
           └───────────────────────────────────────────────────────────┘
-settlement ──▶ collection.PurchaseSettlementUseCase, creator.PayoutAccountUseCase
+settlement ──▶ collection.PurchaseSettlementUseCase
+collection ──▶ LinkedPurchaseRefunded (동기 이벤트) ──▶ settlement
 ```
 
 | 협력 | 방식 | 이벤트로 하지 않는 이유 |
 | --- | --- | --- |
 | 결제 준비 시 금액 · 대상 확인 | payment → `PaymentPurposeHandler.prepare` (SPI, 동기) | 결과(금액)가 지금 필요 |
 | 승인 후 구매 권한 부여 | payment → `PaymentPurposeHandler.onApproved` (SPI, **같은 트랜잭션**) | 결제 APPROVED와 구매 생성은 함께 성공하거나 함께 실패해야 함. 이벤트는 커밋 후 유실 가능 |
-| 환불 신청 | collection → `RefundPaymentUseCase.refund` (동기) | 가능 판정과 실행이 한 요청 안에서 끝나야 함 |
+| 환불 신청 | collection → `RefundRecordUseCase.recordRequest` (동기) | 자격 재검증과 신청 저장을 한 트랜잭션에서 처리 |
 | 환불 완료 후 구매 회수 | payment → `PaymentPurposeHandler.onRefunded` (SPI, 같은 트랜잭션) | 위와 같음 |
-| 구매 알림 · 환불 알림 | `CollectionPurchasedEvent`, `PurchaseRefundedEvent` → notification (커밋 후) | 실패해도 구매는 유효 |
+| 정산 연결 구매의 권한 회수 | `LinkedPurchaseRefunded` → settlement (동기, 같은 트랜잭션) | 구매 회수와 보류·조정 기록이 함께 성공해야 함 |
 | 크리에이터 박탈 시 판매 처리 | `CreatorSuspendedEvent` → collection (정책 미정, 8.5 #5) | creator가 collection을 부르면 순환 |
 
-**SPI(`PaymentPurposeHandler`)로 순환을 끊는 방법:** 인터페이스는 `payment/application/port/out`에 있고(payment가 "결제 목적별 처리"를 바깥에 요구), 구현은 `collection/adapter/in/payment`에 있습니다. 컴파일 의존은 `collection → payment` 한 방향뿐이고, payment는 "컬렉션"이라는 단어를 모릅니다. Plus 구독이 생기면 그 모듈이 구현체를 하나 더 둡니다.
+**SPI(`PaymentPurposeHandler`)로 순환을 끊는 방법:** 인터페이스는 `payment/application/port/out`에 있고(payment가 "결제 목적별 처리"를 바깥에 요구), 구현은 `collection/adapter/in/payment`에 있습니다. 결제 승인과 전액 취소의 권한 변경은 SPI로 위임합니다. 관리자 환불은 구매 자격·잠금에 `PurchaseRefundUseCase`를 사용합니다. 정산 모듈은 `PurchaseSettlementUseCase`와 구매 회수 이벤트를 사용합니다.
 
 #### 5.2.2 `collection` 상세 트리
 
@@ -1547,20 +1548,18 @@ collection/
 │   │   ├── CollectionPlace.java            # 저장 장소 id, 장소 id, 순서 (앞 2곳 = 미리보기)
 │   │   ├── CollectionVersion.java          # 별도 애그리거트. 버전 번호, 제목·설명·장소 수, 장소 목록(이름 포함) — 추가만
 │   │   └── CollectionPurchase.java         # 별도 애그리거트. 금액·수수료율·수수료, ACTIVE/REFUNDED, 첫 열람, 버전, 결제, 정산
-│   │                                       # markFirstViewed(now) · refund() · linkSettlement(id)
+│   │                                       # 최초 열람·권한 회수. 정산 번호 연결은 포트에서 조건부 UPDATE
 │   ├── vo/
 │   │   ├── CollectionPrice.java            # null(무료) 또는 500~50,000 · 100원 단위
 │   │   ├── PurchaseStatus.java
 │   │   └── PinColor.java                # LIME · GREEN · BROWN (DB collections.pin_color, 기본 GREEN)
 │   ├── policy/
 │   │   ├── CollectionAccessPolicy.java     # (공개 범위 허용?, 가격, 소유자?, 구매 상태) → FULL / PREVIEW(앞 2곳) / NONE
-│   │   ├── RefundWindowPolicy.java         # 환불 가능 = ACTIVE · 첫 열람 전 · 기한 내 · 정산 전. 정산 가능 = 그 반대 조건
+│   │   ├── RefundWindowPolicy.java         # 환불 가능 = ACTIVE · 첫 열람 전 · 168시간 미만 · 정산 전
 │   │   │                                   # 환불과 정산이 같은 기준을 써야 하므로 한 클래스에 둠
 │   │   └── VersionSnapshotPolicy.java      # 최신 버전과 현재 내용(fingerprint)이 다르면 새 버전 필요
-│   └── event/
-│       ├── CollectionPurchasedEvent.java
-│       └── PurchaseRefundedEvent.java
 ├── application/
+│   ├── dto/LinkedPurchaseRefunded.java     # 정산 연결 구매 회수
 │   ├── port/
 │   │   ├── in/
 │   │   │   ├── CollectionCommandUseCase.java    # 생성·수정·삭제, 장소 추가·수정·제거·순서
@@ -1572,7 +1571,7 @@ collection/
 │   │   └── out/
 │   │       ├── CollectionPersistencePort.java   # Collection + CollectionPlace
 │   │       ├── CollectionVersionPersistencePort.java
-│   │       ├── PurchasePersistencePort.java     # findByIdForUpdate(행 잠금), markFirstViewedIfAbsent(조건부 UPDATE)
+│   │       ├── PurchasePersistencePort.java     # 본인·결제 기준 잠금, 최초 열람 저장, 정산 후보 잠금·연결
 │   │       └── CollectionQueryPort.java         # 상세·탐색·목록 (잠금 반영, savedByMe JOIN)
 │   ├── service/
 │   │   ├── CollectionCommandService.java        # 가격 설정 시 SellerQueryUseCase로 판매 자격 확인
@@ -1618,14 +1617,15 @@ payment/
 │   ├── model/
 │   │   ├── Payment.java                    # READY → APPROVING → APPROVED | FAILED
 │   │   │                                   # approving(key, now) · approved(…) · failed(…) · note(…)
-│   │   └── Refund.java                     # REQUESTED → COMPLETED | FAILED, 요청자 또는 처리자 필수, COMPLETED면 취소 키 필수
+│   │   └── Refund.java                     # REQUESTED · PROCESSING · CANCEL_UNKNOWN · REJECTED · COMPLETED
 │   └── vo/
-│       └── PaymentStatus.java · PaymentPurpose.java · RefundReason.java
+│       └── PaymentStatus.java · PaymentPurpose.java · RefundStatus.java
 ├── application/
 │   ├── port/
 │   │   ├── in/
 │   │   │   ├── PaymentUseCase.java         # prepare, confirm
-│   │   │   ├── RefundPaymentUseCase.java   # refund(paymentId, reason, requestedBy | handledBy) — collection · (향후) 관리자
+│   │   │   ├── RefundRecordUseCase.java    # 회원 신청·상태 조회
+│   │   │   ├── AdminRefundUseCase.java · RefundRecoveryUseCase.java
 │   │   │   ├── PaymentQueryUseCase.java    # 내 결제 내역
 │   │   │   └── PaymentRecoveryUseCase.java # 스케줄러 · 웹훅의 결제 복구
 │   │   └── out/
@@ -1638,7 +1638,7 @@ payment/
 │   │   ├── PaymentService.java             # confirm은 트랜잭션 없이 아래 단계를 순서대로 호출
 │   │   ├── PaymentApprovalSteps.java       # @Transactional 단계 메서드: begin(tx1), complete(tx2), markFailed
 │   │   │                                   # 별도 빈인 이유: 같은 클래스 안 호출은 Spring 트랜잭션 프록시를 거치지 않음
-│   │   ├── RefundService.java · RefundSteps.java
+│   │   ├── RefundRecordService.java · AdminRefundService.java · RefundProcessingSteps.java
 │   │   ├── PaymentQueryService.java
 │   │   ├── PaymentCompensationService.java # confirm · 복구 공통 보상
 │   │   └── PaymentReconciliationService.java
@@ -1646,8 +1646,9 @@ payment/
 │       └── ApprovalStart.java · PaymentResult.java
 └── adapter/
     ├── in/web/PaymentController.java       # /payments/prepare, /payments/confirm, /me/payments (+ request/ · response/)
+    ├── in/web/admin/AdminRefundController.java
     ├── in/web/TossWebhookController.java · TossWebhookVerifier.java
-    ├── in/scheduler/PaymentRecoveryScheduler.java    # 오래된 APPROVING 주문 PG 조회
+    ├── in/scheduler/PaymentRecoveryScheduler.java    # 오래된 승인·환불을 별도 배치로 조회
     ├── out/persistence/
     └── out/external/pg/
         ├── TossPaymentGatewayAdapter.java  # 승인·조회·보상 전액 취소
@@ -1687,64 +1688,48 @@ POST /payments/confirm { orderId, paymentKey, amount }
 | --- | --- |
 | 카드 결제창 | 프론트는 `NEXT_PUBLIC_TOSS_CLIENT_KEY`의 `test_ck` 계열만 SDK로 엽니다. `live_ck`를 사용하는 운영 결제창은 현재 프론트에서 열리지 않습니다. |
 | 서버 인증 | `TOSS_SECRET_KEY`는 비운영 프로필에서 `test_sk`, `prod`에서 `live_sk` 계열만 허용합니다. 누락 시 `UnconfiguredPaymentGatewayAdapter`로 승인 거절 처리합니다. 서버 키와 `TOSS_WEBHOOK_SECURITY_KEY`는 서버 환경에만 둡니다. |
-| 승인·조회·취소 | 승인 `POST /v1/payments/confirm`, 조회 `GET /v1/payments/{paymentKey}` 또는 `GET /v1/payments/orders/{orderId}`, 보상 전액 취소 `POST /v1/payments/{paymentKey}/cancel`. POST 멱등 키는 승인 `approve-{orderId}`, 보상 `compensate-{orderId}`이며 같은 보상 요청에 키와 취소 사유를 유지합니다. 토스의 멱등 키 유효 기간은 15일입니다. |
+| 승인·조회·취소 | 승인 `POST /v1/payments/confirm`, 조회 `GET /v1/payments/{paymentKey}` 또는 `GET /v1/payments/orders/{orderId}`, 보상 전액 취소 `POST /v1/payments/{paymentKey}/cancel`. POST 멱등 키는 승인 `approve-{orderId}`, 보상 `compensate-{orderId}`, 회원 환불 `refund-{refundId}`입니다. 각 재시도는 같은 키와 취소 사유를 사용합니다. 토스의 멱등 키 유효 기간은 15일입니다. |
 | 웹훅 | `POST /api/v1/payments/toss/webhook`은 원문과 전송 시각의 HMAC-SHA256 서명 및 시각 오차 5분 이내를 검증합니다. `PAYMENT_STATUS_CHANGED`에서 주문번호로 조회 대상을 찾아 PG 조회로 교차 검증하며, 웹훅 본문만으로 상태나 권한을 바꾸지 않습니다. |
 
 토스의 [웹훅 이벤트 계약](https://docs.tosspayments.com/reference/using-api/webhook-events)과 [멱등 키 정책](https://docs.tosspayments.com/reference/using-api/authorization)을 참고합니다. 실제 상점 키·공개 웹훅 주소를 이용한 운영 검증은 이 구현 범위에 포함되지 않습니다.
 
 **보상과 복구.** confirm·웹훅·스케줄러는 `PaymentCompensationService`를 공유합니다. 권한 부여가 롤백된 뒤 별도 트랜잭션에서 `APPROVING` 행을 잠그고 보상 사유를 기존 `failed_code`에 기록합니다. 이 기록이 있는 주문은 승인 완료할 수 없고, 이미 정상 승인되었거나 구매 참조가 있는 주문은 보상을 시작하지 않습니다. PG가 주문·키에 대한 전액 취소와 잔액 0을 확인하면 `FAILED`로 처리합니다. 취소 실패·미확정이면 `APPROVING`을 유지하고, 별도 트랜잭션에서 메모와 `updated_at`을 갱신합니다. 재시도는 스케줄러가 PG를 다시 조회해 일치하는 `DONE`을 확인한 경우에만 같은 보상 요청으로 수행합니다.
 
-**스케줄러.** 기본 시작 지연과 실행 완료 후 간격은 각각 60,000ms, 대상은 마지막 갱신 후 60초 이상 지난 `APPROVING` 주문, 한 배치는 기본 20건(설정 상한 100건)입니다(`PAYMENT_RECOVERY_INITIAL_DELAY_MS`, `PAYMENT_RECOVERY_INTERVAL_MS`, `PAYMENT_RECOVERY_MIN_AGE_SECONDS`, `PAYMENT_RECOVERY_BATCH_SIZE`). `updated_at` 오래된 순, 동률은 내부 ID 순으로 처리합니다. 조회나 처리에 실패한 주문의 메모와 시각을 갱신하고, 주문별 처리·기록 예외를 격리합니다. 보상 재시도에는 설정된 최소 대기와 15초 중 큰 값을 적용합니다. 조회에서 일치하는 `ABORTED`·`EXPIRED`는 보상 대기 중이 아닌 `APPROVING`을 `FAILED`로 바꿉니다. 전액 `CANCELED`가 확인된 정상 승인 건은 기존 구매 권한만 회수하며, 부분 취소는 권한을 회수하지 않습니다.
+**스케줄러.** 기본 시작 지연과 실행 완료 후 간격은 각각 60,000ms, 대상은 마지막 갱신 후 60초 이상 지난 `APPROVING` 주문, 한 배치는 기본 20건(설정 상한 100건)입니다(`PAYMENT_RECOVERY_INITIAL_DELAY_MS`, `PAYMENT_RECOVERY_INTERVAL_MS`, `PAYMENT_RECOVERY_MIN_AGE_SECONDS`, `PAYMENT_RECOVERY_BATCH_SIZE`). `updated_at` 오래된 순, 동률은 내부 ID 순으로 처리합니다. 조회나 처리에 실패한 주문의 메모와 시각을 갱신하고, 주문별 처리·기록 예외를 격리합니다. 보상 재시도에는 설정된 최소 대기와 15초 중 큰 값을 적용합니다. 조회에서 일치하는 `ABORTED`·`EXPIRED`는 보상 대기 중이 아닌 `APPROVING`을 `FAILED`로 바꿉니다. 전액 `CANCELED`가 확인된 정상 승인 건은 기존 결제 승인 이력을 유지하고 구매 권한을 회수합니다. 환불 완료 및 정산 보류·조정은 아래 공통 확정 경로에서 처리합니다. 부분 취소는 구매 권한을 회수하지 않습니다.
 
 #### 5.2.5 버전 스냅샷 · 첫 열람 · 환불
 
-**버전 저장:** `CollectionVersionService.createOrReuse`가 `VersionSnapshotPolicy`(SHA-256 fingerprint v1)로 최신 버전과 현재 내용을 비교합니다. 같으면 그 버전 id를 재사용하고, 다르면 `collection_versions` · `collection_version_places`를 한 트랜잭션에 추가합니다. HTTP 핸들러와 스케줄러는 이 서비스를 직접 호출하지 않습니다. 결제 승인 트랜잭션의 `PurchaseGrantService`가 구매 시점 버전을 확보하고, `SellerQueryUseCase.lockEligibility().feeRate()`와 원 단위 HALF_UP 수수료 금액, 당시 `seller_id`를 `collection_purchases`에 남깁니다. 스냅샷에는 사진이 없습니다 (8.4 #1). 실제 구매 공개 전에 미디어 보존과 구매자 권한 검증이 필요합니다. 환불 요청 API와 정산은 아직 없습니다. `onRefunded`는 구매 상태를 `REFUNDED`로 바꾸는 입구만 있습니다.
+**버전과 열람.** 승인 트랜잭션의 `PurchaseGrantService`가 `CollectionVersionService.createOrReuse`로 구매 버전을 확보하고, 판매자·수수료율·원 단위 HALF_UP 수수료액을 구매에 저장합니다. 승인 직후 `first_viewed_at`은 null입니다. GET은 읽기 전용이며 미열람 응답은 장소 수와 메타데이터를 반환합니다. POST `…/snapshot/open`만 본인 활성 구매 행을 잠근 뒤 최초 시각을 기록하고 같은 트랜잭션에서 콘텐츠를 조회합니다. 조회가 실패하면 기록도 롤백됩니다. 반복·동시 열람은 최초 시각을 보존합니다. 환불 신청과 열람은 같은 구매 잠금으로 선후관계를 결정합니다. 사진과 미디어 보존은 후속입니다(8.4 #1).
 
-**첫 열람 기록:** 구매자의 `GET /me/purchases/{purchaseId}/snapshot`은 읽기 전용입니다. `POST /me/purchases/{purchaseId}/snapshot/open`만 활성 구매의 `first_viewed_at`을 조건부 갱신하며 처음 시각을 유지합니다. 조회·열람 응답은 구매에 연결된 버전의 제목·설명과 장소 순서·이름·주소·카테고리를 사용합니다.
+**신청과 관리자 처리.** `PurchaseRefundService`는 서버 시각을 기준으로 승인된 활성 구매의 미열람·미정산·168시간 미만 조건을 확인합니다. 결제 → 구매 → 환불 순으로 잠그고 자격을 다시 확인합니다. 신청 건은 `REQUESTED`로 저장하고 결제당 UNIQUE로 중복 신청을 막습니다. 회원·관리자 DTO와 오류는 [common 5.22](common_blueprint.md#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다.
 
-**환불 신청 후속 설계 (`POST /purchases/{purchaseId}/refunds`):**
-```
-tx1  PurchaseRefundService
-     구매 SELECT … FOR UPDATE                     ← 같은 구매의 열람 기록 · 정산 연결과 직렬화
-     RefundWindowPolicy: ACTIVE · 첫 열람 전 · 기한 내 · 정산 전?
-     RefundPaymentUseCase.refund → Refund(REQUESTED) 저장, 커밋
-PG 취소 (트랜잭션 밖, 멱등 키 = refund id)
-tx2  RefundSteps.complete: Refund COMPLETED(pg_cancel_key, completed_at)
-     handler.onRefunded → 구매 REFUNDED
-     커밋 후 PurchaseRefundedEvent → notification
-```
-REQUESTED 상태인 동안은 잠긴 장소 열람을 막습니다 (제안: 환불 판정 이후 열람으로 콘텐츠를 가져가는 것 방지).
+| 전이 | 트랜잭션과 결과 |
+| --- | --- |
+| `REQUESTED → PROCESSING` | `RefundProcessingSteps`가 현재 구매 상태·열람·정산 조건을 재검증합니다. 기한은 저장된 신청 시각 기준입니다. 활성 쓰기 권한을 다시 확인하고 `APPROVE_REFUND` 감사 로그와 선점을 함께 커밋한 뒤 PG를 호출합니다. 중복 승인은 기존 상태를 반환합니다. |
+| `REQUESTED → REJECTED` | 반려 사유와 `REJECT_REFUND` 감사 로그를 같은 트랜잭션에서 저장합니다. 기존 조건에 따라 열람과 정산 후보 재진입을 허용합니다. |
+| `PROCESSING → CANCEL_UNKNOWN` | 취소 확인이 불가능하면 열람·정산 제한을 유지합니다. `REQUESTED`를 포함한 세 진행 상태에서 스냅샷 GET·POST를 모두 차단합니다. |
+| 전액 취소 확인 → `COMPLETED` | PG 응답의 주문번호·결제 키·원결제 금액 일치, `CANCELED`, 잔액 0을 확인합니다. `PaymentApprovalSteps.applyInquiry`의 공통 경로에서 환불 완료·구매 회수·필요한 정산 기록을 함께 커밋합니다. 외부 취소는 진행 중 신청을 완료할 수 있으며, 신청이 없어도 구매 권한을 회수합니다. 과거 반려 기록은 유지합니다. |
+
+**PG 취소·복구.** `AdminRefundService`는 트랜잭션 밖에서 PG 상태를 먼저 조회하고, 식별 정보가 일치하는 `DONE` 및 원결제 금액과 동일한 잔액에 한해 원결제 금액을 명시해 취소합니다. 복구는 승인 배치와 분리된 `PROCESSING`·`CANCEL_UNKNOWN`을 대상으로 합니다. 대기 기준은 60초와 설정된 결제 복구 최소 대기 중 큰 값입니다. 상태와 `updated_at`을 구매·환불 잠금 안에서 재확인하고, 이전 작업자가 최신 상태를 덮어쓰지 못하게 합니다. 실패는 건별로 격리합니다.
+
+자동 취소 재전송은 처리 선점 시각부터 15일 이전에만 동일한 멱등 키로 합니다. 이후에는 PG 조회만 유지합니다. 타임아웃·부분 취소·식별 불일치·확정 거절에 대한 운영 확인은 관리자 상태와 복구 로그를 사용합니다. `CANCEL_UNKNOWN`의 강제 종료·반려·재승인 API는 없습니다.
 
 #### 5.2.6 `settlement` 상세 트리
 
-```
-settlement/
-├── domain/
-│   ├── model/Settlement.java               # PENDING → CONFIRMED → PAID, HELD(사유). 크리에이터·월당 1개
-│   ├── vo/
-│   │   ├── SettlementPeriod.java           # 월 단위 (1일 ~ 말일)
-│   │   └── PayoutAccountSnapshot.java      # 은행 · 예금주 · 뒤 4자리만
-│   └── policy/
-│       ├── SettlementCalculator.java       # 합계 − 수수료 − 원천징수(개인 3.3%) = 지급액(≥ 0). 원 단위 처리 규칙 미정 (8.5 #6)
-│       └── SettlementHoldPolicy.java       # 계좌 없음 · 미인증 · 주민번호 없음 · 크리에이터 정지 → HELD
-├── application/
-│   ├── port/in/
-│   │   ├── SettlementQueryUseCase.java     # 내 정산 목록 · 상세
-│   │   ├── SettlementAdminUseCase.java     # 정산 확정 (관리자 작업 기록 포함)
-│   │   └── SettlementAggregationUseCase.java   # 월 집계 (스케줄러)
-│   ├── port/out/SettlementPersistencePort.java · SettlementQueryPort.java
-│   ├── service/
-│   │   ├── SettlementAggregationService.java   # 크리에이터마다 별도 트랜잭션 (한 명 실패가 전체를 막지 않음)
-│   │   ├── SettlementAdminService.java · SettlementQueryService.java
-│   └── dto/
-└── adapter/
-    ├── in/web/SettlementController.java            # /me/creator/settlements/**
-    ├── in/web/admin/AdminSettlementController.java # /admin/settlements/{settlementId}/confirm
-    ├── in/scheduler/MonthlySettlementScheduler.java
-    └── out/persistence/
-```
+`SettlementCloseController` → `SettlementCloseUseCase` → `SettlementCloseService`가 실제 마감 진입점입니다. 구매 선별·연결은 `PurchaseSettlementUseCase`, 마감·조정 기록은 `SettlementPersistencePort`와 `CreatorSettlementJpaRepository`가 담당합니다. 월 자동 마감과 지급 실행은 후속입니다.
 
-**집계 한 건의 흐름:** `PurchaseSettlementUseCase.findSettleable(creatorId, 기준 시각)` (행 잠금, `settlement_id IS NULL`, `RefundWindowPolicy` 정산 가능) → `SettlementCalculator` → `PayoutAccountUseCase.snapshot` → `SettlementHoldPolicy` → 저장 (`UNIQUE(creator_id, period_start)`로 재실행해도 중복 없음) → `linkSettlement` (조건부 UPDATE).
+**선별·마감.** 설정된 월 경계에서 168시간이 경과한 승인·활성·미연결 구매를 구매 ID 오름차순으로 잠그고 다시 검증합니다. 환불 신청 없음과 `REJECTED`는 기존 조건에 따라 포함합니다. `REQUESTED`·`PROCESSING`·`CANCEL_UNKNOWN`·`COMPLETED` 및 `REFUNDED` 구매는 제외합니다. 결제는 읽기만 해 결제 → 구매 → 환불 쓰기 순서와 역순 잠금을 피합니다. 저장된 판매액과 수수료로 만든 마감·구매의 조건부 연결·감사 로그를 한 트랜잭션에 저장합니다. 판매자·월 UNIQUE와 재실행 시 기존 결과 반환으로 중복 집계를 막습니다. 최소액 미달 및 뒤늦게 적격이 된 미연결 구매는 다음 마감으로 넘기며 기존 마감과 구매 연결을 유지합니다.
+
+**외부 전액 취소.** 구매 잠금 아래 권한을 회수합니다. 미연결 건은 정산 후보에서 제외됩니다. 연결된 건은 동기 `LinkedPurchaseRefunded` 이벤트로 `SettlementCancellationService`가 정산을 잠급니다. 지급 전은 `HELD`와 `PAYOUT_HELD`를 기록하고, 지급 후는 `PAID`·지급 시각·금액·연결을 보존하면서 `PAID_REVIEW_REQUIRED`를 기록합니다. 조정 테이블의 구매 PK로 중복 기록을 막습니다. 자동 차감·조정액 이월·회수 및 보류 자동 해제는 후속입니다.
+
+**Flyway와 무결성.**
+
+| 신규 파일 | 저장 및 제약 |
+| --- | --- |
+| `V202612071200__create_refunds.sql` | `refunds`의 결제 FK·UNIQUE, 회원·관리자 FK, 사유·상태·반려·완료 CHECK, `PROCESSING`·`CANCEL_UNKNOWN` 복구 부분 인덱스 |
+| `V202612071300__create_creator_settlements.sql` | `creator_settlements`의 판매자·연·월 UNIQUE, 금액·수수료·순액 및 지급 상태 CHECK, 구매의 정산 ID·판매자 복합 FK와 미정산 부분 인덱스. `settlement_cancellation_adjustments`는 구매 PK, 구매·정산 FK, 조정 유형 CHECK 보유 |
+
+**운영 적용.** 이번 기준은 `pickong.settlement.zone=Asia/Seoul`(환경 변수 `PICKONG_SETTLEMENT_ZONE`), 그 시간대의 다음 달 1일 00:00 및 판매 순액 합계 100,000원입니다. 서버는 설정된 `ZoneId`를 사용하며 기본값이 없어 미설정이면 마감에서 503 `SETTLEMENT_ZONE_REQUIRED`를 반환합니다. 운영 설정 적용 여부와 공유 DB의 기존 `settlement_id` 고아 연결·판매자 불일치는 배포 전에 확인해야 합니다. FK는 기존 데이터를 검증하며 임의 수정하지 않습니다. STEP 8 판정은 이 운영 전 확인이 남아 CONDITIONAL PASS입니다. 실제 지급·송금·계좌·세금 계산과 관리자 정산 페이지 전체의 실제 API 연결은 후속입니다.
 
 ---
 
@@ -2162,7 +2147,7 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | `FeedLikedEvent`, `CommentCreatedEvent`, `CommentLikedEvent` | feed | 저장 후 | notification | 커밋 후 (#319 구현). 댓글 이벤트에 답글이면 원래 댓글 작성자 id |
 | `SavedPlaceDeletingEvent` | savedplace | **삭제 직전** (FK 때문에 구성 장소를 먼저 지움) | collection | 동기, 같은 트랜잭션 |
 | `SavedPlaceCollectionsChangedEvent` | savedplace | 저장 · 수정 직후 (요청에 컬렉션 필드가 있을 때) | collection | 동기, 같은 트랜잭션. 컬렉션 소유자 검증 실패면 저장도 롤백 (8.1 #13) |
-| `CollectionPurchasedEvent`, `PurchaseRefundedEvent` | collection | 구매 생성 · 환불 반영 후 | notification | 커밋 후 |
+| `LinkedPurchaseRefunded` | collection | 정산 연결 구매 회수 | settlement | 동기 · 같은 트랜잭션 |
 | `CreatorApprovedEvent`, `CreatorRejectedEvent` | creator | 상태 변경 후 | notification | 커밋 후 |
 | `CreatorSuspendedEvent` | creator | 박탈 후 | collection (정책 미정), notification | 커밋 후 |
 | `MessageSentEvent` | conversation | 회원이 보낸 메시지 저장 후 (받을 사람이 있을 때) | notification (푸시만, 알림 목록에는 넣지 않음) | 커밋 후 + 푸시 스레드 (#383 구현) |
@@ -2348,9 +2333,9 @@ class ArchitectureTest {
 | 3 | prepare ~ confirm 사이 가격 변경 | 구현됨. confirm 시작에서 `PAYMENT_PRICE_CHANGED`, 권한 부여 시 가격 불일치는 롤백 후 보상 (5.2.4) |
 | 4 ★ | 최초 열람 기록 | 구현됨. GET은 읽기 전용, POST `…/snapshot/open`에서 최초 시각 기록 (5.2.5) |
 | 5 | 크리에이터 박탈(SUSPENDED) · 유료 컬렉션을 PRIVATE으로 바꿀 때(가격은 PUBLIC만) 판매 · 기존 구매자 열람 | 판매 중지, 기존 구매자는 계속 열람 등 |
-| 6 | 환불 기한 · 수수료 · 원천징수 원 단위 처리(내림/반올림), 정산 기간 기준(구매일 vs 환불 불가가 된 날) | 숫자와 기준 |
+| 6 | 환불 기한 · 수수료 · 정산 월 | 168시간 미만, 판매 시점 HALF_UP 수수료, Asia/Seoul 월 경계 기준(5.2.5~5.2.6). 원천징수 계산은 후속 |
 | 7 | 정지(SUSPENDED) 회원이 할 수 있는 일 (로그인 · 조회 · DM) | 정책. DM은 HTTP와 같이 계정 상태로 제한합니다(5.4.3, common 5.8) |
-| 8 | `refunds.reason_code`에 ADMIN · PAYMENT_ERROR가 있음 ↔ "열람 전에만 환불", "정산 후 환불 불가" | 관리자 환불은 예외인지, 정산 후 환불은 어떻게 차감하는지 |
+| 8 | 관리자 승인과 외부 PG 전액 취소 | 관리자도 미열람·미정산·기한 내 신청을 재검증. 외부 취소는 지급 여부에 따라 보류·조정 기록(5.2.5~5.2.6) |
 | 9 | 프론트 결제 경로 | `/payments/prepare`·`/payments/confirm` 연동. 레거시 구매·주문 경로는 프록시에서 차단 |
 
 ### 8.6 외부 공개 UUID와 내부 BIGINT 기준
