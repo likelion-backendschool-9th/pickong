@@ -10,6 +10,7 @@ import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { emitHomeReselect } from "@/shared/lib/events";
 import { ComposeMenu } from "./ComposeMenu";
+import { useKeyboardOpen } from "./useKeyboardOpen";
 
 /** 하단 내비게이션: 홈 / 내 지도 / 추가(+) / DM / 프로필 (일정은 내 프로필의 일정 탭) */
 export function BottomTabBar() {
@@ -19,6 +20,8 @@ export function BottomTabBar() {
   /** 이미 피드 목록을 보고 있을 때 홈을 누르면: 이동 대신 맨 위로 + 새로고침 */
   const onFeedList = pathname === routes.feed() && params.get("view") !== "map";
   const [composeOpen, setComposeOpen] = useState(false);
+  // 입력 중(키보드가 열림)에는 하단바가 키보드 위로 따라 올라오지 않도록 숨깁니다.
+  const keyboardOpen = useKeyboardOpen();
   // 탭 화면에 있는 동안 실시간 연결을 유지해 새 메시지 배지 · 대화 목록이 바로 바뀌게 합니다.
   useConversationRealtime();
   const unread = useUnreadMessageCount();
@@ -47,7 +50,10 @@ export function BottomTabBar() {
     <>
       <nav
         aria-label="주요 메뉴"
-        className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[480px] border-t border-line bg-bg pb-safe"
+        className={cn(
+          "fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[480px] border-t border-line bg-bg pb-safe",
+          keyboardOpen && "hidden",
+        )}
       >
         <ul className="grid h-[60px] grid-cols-5">
           {tabs.map((tab, i) =>
