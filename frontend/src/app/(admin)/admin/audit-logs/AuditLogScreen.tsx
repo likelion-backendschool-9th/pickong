@@ -4,8 +4,9 @@ import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
-import { useAuditLogs, type AuditLog } from "../_api/operationsApi";
-
+import { useToast } from "@/shared/ui/Toast";
+import { fetchAuditLogs, useAuditLogs, type AuditLog } from "../_api/operationsApi";
+import { collectPages, downloadCsv } from "../_lib/csv";
 
 const ACTIONS: Record<string, string> = {
   SANCTION_USER: "회원 제재",
@@ -51,6 +52,23 @@ export function AuditLogScreen() {
     setFilter((current) => ({ ...current, [key]: value }));
     setPage(0);
   };
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+  // 보고 있는 쪽이 아니라 조건에 맞는 기록 전체를 담음
+  const exportAll = async () => {
+    setExporting(true);
+    try {
+      const { items, truncated } = await collectPages((n) => fetchAuditLogs(filter, n));
+      downloadCsv("감사기록", ["번호", "일시", "관리자", "권한", "작업", "대상", "사유", "내용", "신고 번호"],
+        items.map((log) => [log.id, new Date(log.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }), log.adminUsername,
+          ROLES[log.adminRole], actionLabel(log.actionType), targetLabel(log), log.reason, log.detail, log.sourceReportId]));
+      if (truncated) toast({ message: "일부만 담았어요. 기간을 좁혀 다시 받아 주세요." });
+    } catch (e) {
+      toast({ message: errorMessage(e) });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-[1200px] px-8 py-8">
@@ -67,6 +85,9 @@ export function AuditLogScreen() {
           <input className={FIELD} type="date" aria-label="시작일" value={filter.from} onChange={(e) => change("from", e.target.value)} />
           <span className="text-ink-faint">~</span>
           <input className={FIELD} type="date" aria-label="종료일" value={filter.to} onChange={(e) => change("to", e.target.value)} />
+          <Button size="sm" variant="outline" className="ml-auto" disabled={exporting || !data?.items.length} onClick={exportAll}>
+            {exporting ? "모으는 중" : "CSV 내려받기"}
+          </Button>
         </div>
 
         {isPending ? (

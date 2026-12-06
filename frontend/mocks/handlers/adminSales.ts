@@ -1,5 +1,6 @@
 import { HttpError, RawResponse, type Ctx, type Route } from "../router.ts";
 import { requireAdmin } from "./adminAuth.ts";
+import { CREATOR_FEE_RATE } from "../feeRate.ts";
 
 /** 매출 현황 mock (#442). 모든 합계를 아래의 구매 목록 하나에서 계산해 서로 어긋나지 않게 함 */
 const DAY = 86_400_000;
@@ -20,10 +21,10 @@ interface Purchase {
 }
 
 const COLLECTIONS = [
-  { title: "성수 카페 지도", seller: "mock_walker", price: 4900, feeRate: 0.1 },
-  { title: "마포 야장 모음", seller: "mock_user", price: 3000, feeRate: 0.15 },
-  { title: "비 오는 날 서울", seller: "mock_cafe", price: 9900, feeRate: 0.1 },
-  { title: "퇴근길 산책 코스", seller: null, price: 500, feeRate: 0.15 },
+  { title: "성수 카페 지도", seller: "mock_walker", price: 4900, feeRate: CREATOR_FEE_RATE },
+  { title: "마포 야장 모음", seller: "mock_user", price: 3000, feeRate: CREATOR_FEE_RATE },
+  { title: "비 오는 날 서울", seller: "mock_cafe", price: 9900, feeRate: CREATOR_FEE_RATE },
+  { title: "퇴근길 산책 코스", seller: null, price: 500, feeRate: CREATOR_FEE_RATE },
 ];
 
 function purchases(now = Date.now()): Purchase[] {

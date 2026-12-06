@@ -26,11 +26,12 @@ export function PayoutAccountScreen() {
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
-  if (data.status !== "APPROVED") {
+  // 신청 전에 계좌를 등록해야 해서 정지된 자격만 막음
+  if (data.status === "SUSPENDED") {
     return (
       <Screen>
         <TopBar title="정산 계좌" backHref={routes.creator()} />
-        <ErrorState message="크리에이터 승인 후 정산 계좌를 등록할 수 있어요." />
+        <ErrorState message="정지된 동안에는 정산 계좌를 바꿀 수 없어요." />
       </Screen>
     );
   }
@@ -44,7 +45,8 @@ export function PayoutAccountScreen() {
       {
         onSuccess: () => {
           toast({ message: "정산 계좌를 저장했어요" });
-          router.replace(routes.creator());
+          const applying = data.status === "NONE" || data.status === "REJECTED";
+          router.replace(applying ? routes.creatorApply() : routes.creator());
         },
       },
     );
@@ -68,7 +70,7 @@ export function PayoutAccountScreen() {
         )}
         <div>
           <h2 className="text-[20px] font-bold">{data.account ? "새 계좌로 바꾸기" : "정산받을 계좌를 등록해 주세요"}</h2>
-          <p className="mt-1.5 text-[13px] text-ink-sub">매달 말일까지의 수익을 다음 달 10일에 보내 드려요. 본인 명의 계좌만 등록할 수 있어요.</p>
+          <p className="mt-1.5 text-[13px] text-ink-sub">10만원 이상 쌓이면 매달 정산해 보내 드려요. 본인 명의 계좌만 등록할 수 있어요.</p>
         </div>
 
         <div>

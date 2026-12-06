@@ -3,8 +3,7 @@ import type { Amounts, Period, SalesReport, SalesStatement } from "../_api/sales
 const DAY = 86_400_000;
 export const MAX_DAYS = 366;
 
-/** 표에서 회사 매출 칸을 강조. 표마다 가장 오른쪽에 둠 */
-export const COMPANY_CELL = "bg-primary/10 text-[15px] font-bold print:text-[11px]";
+export { COMPANY_CELL } from "../../_lib/companyCell";
 
 export const won = (value: number) => `${value < 0 ? "-" : ""}${Math.abs(value).toLocaleString("ko-KR")}원`;
 
@@ -74,4 +73,24 @@ export function verifyStatement(statement: SalesStatement): string[] {
   if (KEYS.some((key) => statement.months.reduce((sum, m) => sum + m[key], 0) !== statement.total[key])) failures.push("월별 합과 연간 합계");
   if (statement.months.some((m, i) => m.month !== `${statement.year}-${String(i + 1).padStart(2, "0")}`)) failures.push("빠진 달");
   return failures;
+}
+
+/**
+ * 월별 회사 매출 통계. 첫 거래가 있는 달부터 셈
+ * - 평균, 최고, 전월 대비는 마감한 달만. 진행 중인 달과 비교하면 늘 줄어든 것처럼 보임
+ * - change는 바로 전 마감 달이 0 이하면 null (비율이 뜻을 잃음)
+ */
+export function statementStats({ months, total }: SalesStatement) {
+  const first = months.findIndex((m) => m.salesCount > 0 || m.refundCount > 0);
+  const closed = first < 0 ? [] : months.slice(first).filter((m) => m.closed);
+  const [before, last] = [closed.at(-2), closed.at(-1)];
+  return {
+    current: months.find((m) => !m.closed) ?? null,
+    last: last ?? null,
+    change: before && last && before.netFee > 0 ? (last.netFee - before.netFee) / before.netFee : null,
+    average: closed.length ? Math.round(closed.reduce((n, m) => n + m.netFee, 0) / closed.length) : null,
+    closedCount: closed.length,
+    best: closed.length ? closed.reduce((a, b) => (b.netFee > a.netFee ? b : a)) : null,
+    refundRate: total.gross > 0 ? total.refund / total.gross : null,
+  };
 }

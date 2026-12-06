@@ -9,6 +9,7 @@ import { cn } from "@/shared/lib/cn";
 import { Skeleton } from "@/shared/ui/display";
 import { useAdminStats, useAdminSummary, usePendingCreatorApplicationCount } from "./_api/adminApi";
 import { useContentPerformance, useUsageTrend, type UsageMetric } from "./_api/operationsApi";
+import { ApiCallsSummary } from "./_components/ApiCallsSummary";
 import { RecentActivity } from "./_components/Activity";
 import { Ring, SourceBars } from "./_components/Gauges";
 import { Heatmap } from "./_components/Heatmap";
@@ -174,7 +175,7 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
               countNote={creatorCount.isError ? "확인 불가" : undefined}
             />
             <Todo href={routes.adminRefunds()} label="환불" count={data?.pendingRefunds} countNote={summaryNote} />
-            <Todo href={routes.adminSettlements()} label="정산" count={data?.scheduledSettlements} countLabel="지급 예정" countNote={summaryNote} />
+            <Todo href={routes.adminSettlements()} label="정산" count={data?.scheduledSettlements} countLabel="지급 대상" countNote={summaryNote} />
             <Todo href={routes.adminUsers()} label="제재 중인 사용자" count={data?.sanctionedUsers} countLabel="제재 중" countNote={summaryNote} />
             <Todo href={routes.adminContents()} label="숨긴 콘텐츠" count={data?.hiddenContents} countLabel="숨김" countNote={summaryNote} />
           </ul>
@@ -184,6 +185,9 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
             </Card>
             <Card title="AI 장소 추출" aside={period}>
               <AiCost data={usage?.ai} />
+            </Card>
+            <Card title="유료 API 호출">
+              <ApiCallsSummary />
             </Card>
             <Card title="일별 방문자" aside="최근 7일">
               <table className="w-full text-[13px] tabular-nums">

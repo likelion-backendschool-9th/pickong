@@ -7,6 +7,7 @@ import { cn } from "@/shared/lib/cn";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
 import { statementCsvUrl, useSalesStatement, type Amounts } from "../_api/salesApi";
 import { COMPANY_CELL, koreaDateTime, verifyStatement, won } from "../_lib/salesReport";
+import { StatementCharts } from "./StatementCharts";
 import { salesHref, yearFrom } from "../_lib/salesUrl";
 
 /** 매출표를 볼 수 있는 첫 해 (서비스 시작) */
@@ -63,6 +64,8 @@ export function Statement({ thisYear, onMonth }: { thisYear: number; onMonth: (m
             <p className={cn("text-[32px] leading-9 font-bold tracking-[-0.8px] tabular-nums print:text-[20px]", data.total.netFee < 0 && "text-danger")}>{won(data.total.netFee)}</p>
             <p className="pb-0.5 text-[12px] text-ink-faint">순 거래액 {won(data.total.net)} 중 수수료. 토스 수수료, 부가세, 비용을 빼기 전</p>
           </div>
+          {/* 합계가 맞지 않는 자료는 그래프로 보여 주지 않음 */}
+          {failures.length === 0 && <StatementCharts statement={data} />}
           <div className="overflow-x-auto">
             <table className="w-full text-[13px] print:text-[10px]">
               <thead className="text-[12px] text-ink-faint print:text-[10px]">

@@ -1,5 +1,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { http } from "@/shared/api/http";
+import type { Amounts } from "../../_api/amounts";
+
+export type { Amounts };
 
 /**
  * 매출 응답 계약 (#442). 백엔드는 #440의 collection_purchases가 병합된 뒤에 연결
@@ -12,23 +15,6 @@ import { http } from "@/shared/api/http";
  * 5. 삭제, 숨김 컬렉션과 탈퇴한 판매자의 금액도 포함
  * 6. 금액은 모두 원 단위 정수. 화면은 서버 값을 보여 주기만 하고 금액을 만들지 않음
  */
-export interface Amounts {
-  salesCount: number;
-  /** 기간에 결제된 금액. 나중에 환불된 것도 포함 */
-  gross: number;
-  refundCount: number;
-  /** 기간에 환불된 금액 (양수) */
-  refund: number;
-  /** gross - refund. 음수일 수 있음 */
-  net: number;
-  /** 기간 판매분의 수수료 */
-  fee: number;
-  refundedFee: number;
-  /** fee - refundedFee */
-  netFee: number;
-  /** net - netFee. 정산을 마쳤다는 뜻이 아님 */
-  creatorShare: number;
-}
 
 export type DailyAmounts = Amounts & { date: string };
 

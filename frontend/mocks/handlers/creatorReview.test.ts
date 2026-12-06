@@ -15,6 +15,8 @@ function reset() {
   creatorState.applications.splice(0, creatorState.applications.length, ...structuredClone(baseline));
   for (const key of Object.keys(creatorState.qualifications)) delete creatorState.qualifications[key];
   for (const user of db.users) user.isCreator = creators.get(user.id) ?? false;
+  // 신청에는 정산 계좌가 필요함
+  creatorState.accounts[ME_ID] = { bank: "국민은행", accountNumber: "123456789012", holder: "예시" };
 }
 
 const reviewPaths = new Set([
@@ -134,6 +136,10 @@ describe("크리에이터 Mock 계약", () => {
 
   it("회원 신청과 관리자 심사가 같은 신청 이력을 본다", async () => {
     await up();
+    delete creatorState.accounts[ME_ID];
+    const blocked = await call(base, "POST", "/api/v1/creators/apply", undefined, { category: "CAFE", intro: "계좌 없이 신청해 봅니다.", plan: "안 됨", channelUrl: null });
+    expect(blocked.json.code).toBe("PAYOUT_ACCOUNT_REQUIRED");
+    creatorState.accounts[ME_ID] = { bank: "국민은행", accountNumber: "123456789012", holder: "예시" };
     const created = await call(base, "POST", "/api/v1/creators/apply", undefined, {
       category: "CAFE", intro: "  성수 카페를 오래 기록했습니다.  ", plan: "숨은 카페", channelUrl: "",
     });

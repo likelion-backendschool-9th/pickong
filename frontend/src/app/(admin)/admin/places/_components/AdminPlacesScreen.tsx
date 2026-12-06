@@ -9,6 +9,7 @@ import { Button, ButtonLink } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { SearchInput } from "@/shared/ui/form";
 import { TopBar } from "@/shared/ui/layout";
+import { downloadCsv } from "../../_lib/csv";
 import { useAdminPlaces } from "../_api/queries";
 import {
   adminPlaceSearchParams,
@@ -145,6 +146,12 @@ export function AdminPlacesScreen() {
               초기화
             </button>
           )}
+          <Button size="md" variant="outline" disabled={filtered.length === 0}
+            onClick={() => downloadCsv("장소", ["장소명", "주소", "카테고리", "출처"],
+              filtered.map((place) => [place.name, place.address, place.category,
+                SOURCE_OPTIONS.find((option) => option.value === place.sourceType)?.label ?? place.sourceType]))}>
+            CSV 내려받기
+          </Button>
         </div>
       </div>
 

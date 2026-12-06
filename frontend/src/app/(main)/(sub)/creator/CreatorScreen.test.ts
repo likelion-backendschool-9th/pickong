@@ -10,6 +10,11 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }) }));
+vi.mock("@/entities/user", () => ({
+  useMe: () => ({
+    data: { username: "mock_user", profileImageUrl: null, bio: "", region: "서울", postCount: 3, followerCount: 12 },
+  }),
+}));
 vi.mock("./_api/creatorApi", () => ({
   useCreator: () => state.query,
   useEarnings: (enabled: boolean) => {
@@ -42,6 +47,13 @@ beforeEach(() => {
 });
 
 describe("회원 크리에이터 화면", () => {
+  it("맨 위에 내 회원 정보를 보여 준다", () => {
+    const html = render(false);
+    expect(html).toContain("mock_user");
+    expect(html).toContain("팔로워 12");
+    expect(html).toContain("프로필 수정");
+  });
+
   it("NONE은 신청으로 이동하고 조회 오류를 신청 가능으로 바꾸지 않는다", () => {
     expect(render()).toContain('href="/creator/apply"');
     state.query = { data: undefined, isPending: false, isError: true, error: new Error("결과를 불러오지 못했어요"), refetch: vi.fn() };
