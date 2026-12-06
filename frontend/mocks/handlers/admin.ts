@@ -464,6 +464,14 @@ export const adminRoutes: Route[] = [
       importRuns24h: 24,
       importFailures24h: 1,
       alertConfigured: false,
+      app: { environment: "DEV", version: "0.9.0", commit: "370ae12c0d4e", builtAt: new Date(Date.now() - 20 * 3_600_000).toISOString(), paymentMode: "TEST" },
+      traffic: { requests24h: 48_212, serverErrors24h: 61, slowRequests24h: 214, p95Ms: 420 },
+      jobs: [
+        { name: "상태 점검과 알림", lastRunAt: new Date(Date.now() - 40_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 180, nextRunAt: new Date(Date.now() + 20_000).toISOString(), failures24h: 0 },
+        { name: "결제 승인 복구", lastRunAt: new Date(Date.now() - 3 * 60_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 640, nextRunAt: new Date(Date.now() + 2 * 60_000).toISOString(), failures24h: 0 },
+        { name: "AI 장소 추출 정리", lastRunAt: new Date(Date.now() - 50 * 60_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 2300, nextRunAt: new Date(Date.now() + 10 * 60_000).toISOString(), failures24h: 1 },
+        { name: "사진 정리", lastRunAt: new Date(Date.now() - 5 * 3_600_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 12_400, nextRunAt: new Date(Date.now() + 19 * 3_600_000).toISOString(), failures24h: 0 },
+      ],
     }),
   },
 

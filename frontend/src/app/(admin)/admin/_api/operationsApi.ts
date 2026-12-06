@@ -13,6 +13,17 @@ export interface SystemStatus {
   importRuns24h: number;
   importFailures24h: number;
   alertConfigured: boolean;
+  /**
+   * 아래 세 가지는 서버가 지원할 때만 옴 (#469, 백엔드 연결 전). 없으면 화면이 해당 칸을 그리지 않음
+   * app: 환경, 버전, 배포 시각, 결제 모드. 운영(PROD)인데 paymentMode 가 LIVE 가 아니면 화면이 경고함.
+   *   TEST 키로 결제하면 테스트 결제가 매출처럼 쌓일 수 있음
+   * traffic: 최근 24시간 요청 수, 서버 오류(5xx) 수, 1초를 넘은 요청 수, 응답 시간 p95(밀리초)
+   * jobs: 정기 작업마다 마지막 실행 시각과 결과, 걸린 시간, 다음 실행 예정, 최근 24시간 실패 횟수.
+   *   한 번도 안 돌았으면 lastRunAt 과 lastResult 가 null
+   */
+  app?: { environment: "PROD" | "DEV" | "LOCAL"; version: string; commit: string; builtAt: string; paymentMode: "LIVE" | "TEST" | "NOT_CONFIGURED" };
+  traffic?: { requests24h: number; serverErrors24h: number; slowRequests24h: number; p95Ms: number };
+  jobs?: { name: string; lastRunAt: string | null; lastResult: "SUCCESS" | "FAILED" | null; lastDurationMs: number | null; nextRunAt: string | null; failures24h: number }[];
 }
 
 export interface AuditLog {
