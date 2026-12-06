@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
-import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
 import { TrendChart } from "../_components/TrendChart";
@@ -14,6 +13,7 @@ import {
   type Amounts, type CollectionSales, type DailyAmounts, type IssueType, type Period, type SalesPage, type SalesReport, type SellerSales,
 } from "./_api/salesApi";
 import { Statement } from "./_components/Statement";
+import { ledgerTypeFrom, periodFrom, salesHref } from "./_lib/salesUrl";
 import { COMPANY_CELL, koreaDateTime, koreaToday, monthPeriod, periodError, presetPeriod, verify, won, type Preset } from "./_lib/salesReport";
 
 const PRESETS: { key: Preset; label: string }[] = [
@@ -45,7 +45,6 @@ type View = (typeof VIEWS)[number]["key"];
 /** 요약 화면에서 영역마다 보여 줄 줄 수 */
 const PREVIEW = 5;
 
-const viewHref = (view: View) => (view ? `${routes.adminSales()}?view=${view}` : routes.adminSales());
 
 const FIELD = "h-9 rounded-md border border-line bg-bg px-3 text-[13px]";
 const CARD = "overflow-hidden rounded-xl border border-line bg-bg shadow-sm";
@@ -67,9 +66,13 @@ function Section({ title, aside, children }: { title: string; aside?: React.Reac
   );
 }
 
+/** 주소만 바꾸고 화면 기록은 늘리지 않음. 입력칸이 늦게 따라오지 않게 router 대신 history 사용 */
+const replaceUrl = (href: string) => window.history.replaceState(null, "", href);
+
 function ViewAll({ view, count }: { view: View; count?: number }) {
+  const params = useSearchParams();
   return (
-    <Link href={viewHref(view)} className="flex items-center gap-0.5 text-[13px] font-medium text-primary-deep hover:underline">
+    <Link href={salesHref(params, { view })} className="flex items-center gap-0.5 text-[13px] font-medium text-primary-deep hover:underline">
       전체보기{count !== undefined && ` ${count.toLocaleString()}`} <ChevronRight size={14} aria-hidden />
     </Link>
   );
@@ -220,14 +223,16 @@ function AllGroups<T extends CollectionSales | SellerSales>({ kind, title, head,
 }
 
 function Ledger({ period, preview }: { period: Period; preview?: boolean }) {
-  const [type, setType] = useState("");
+  const params = useSearchParams();
+  // 요약의 미리보기는 종류를 고를 수 없으므로 전부
+  const type = preview ? "" : ledgerTypeFrom(params);
   const [page, setPage] = useState(0);
   const { data, isError, error } = useSalesLedger(period, type, page, true);
   return (
     <Section title="거래 원장" aside={
       <div className="flex items-center gap-3">
         {!preview && (
-          <select className={FIELD} aria-label="거래 종류" value={type} onChange={(e) => { setType(e.target.value); setPage(0); }}>
+          <select className={FIELD} aria-label="거래 종류" value={type} onChange={(e) => { replaceUrl(salesHref(params, { type: e.target.value })); setPage(0); }}>
             <option value="">판매와 환불</option>
             <option value="SALE">판매만</option>
             <option value="REFUND">환불만</option>
@@ -318,17 +323,18 @@ export function SalesScreen() {
 }
 
 function SalesContent() {
-  const requested = useSearchParams()?.get("view") ?? "";
+  const params = useSearchParams();
+  const requested = params?.get("view") ?? "";
   const view: View = VIEWS.find((v) => v.key === requested)?.key ?? "";
   const [today] = useState(() => koreaToday());
-  const [period, setPeriod] = useState<Period>(() => presetPeriod("thisMonth", today));
+  const period = periodFrom(params, today);
+  const setPeriod = (next: Period) => replaceUrl(salesHref(params, next));
   const invalid = periodError(period, today);
   const router = useRouter();
   // 매출표는 연도로 고르므로 기간 선택을 쓰지 않음
   const yearly = view === "statement";
   const openMonth = (month: string) => {
-    setPeriod(monthPeriod(month, today));
-    router.push(viewHref("ledger"));
+    router.push(salesHref(params, { view: "ledger", type: "", ...monthPeriod(month, today) }));
   };
   const { data, isError, error, refetch, isPlaceholderData } = useSalesReport(period, !invalid);
   const selected = PRESETS.find(({ key }) => {
@@ -360,7 +366,7 @@ function SalesContent() {
 
       <nav aria-label="매출 보기" className="flex flex-wrap gap-1 border-b border-line print:hidden">
         {VIEWS.map((v) => (
-          <Link key={v.key} href={viewHref(v.key)} aria-current={view === v.key ? "page" : undefined}
+          <Link key={v.key} href={salesHref(params, { view: v.key })} aria-current={view === v.key ? "page" : undefined}
             className={cn("-mb-px border-b-2 px-3 py-2 text-[13px]", view === v.key ? "border-primary font-bold text-ink" : "border-transparent text-ink-sub hover:text-ink")}>
             {v.label}
           </Link>
@@ -379,7 +385,7 @@ function SalesContent() {
         // 기간을 바꾼 직후에는 이전 기간의 숫자가 남아 있으므로 흐리게 표시
         <div key={`${period.from}-${period.to}`} className={cn("space-y-5", isPlaceholderData && "opacity-40")} aria-busy={isPlaceholderData}>
           {view !== "" && (
-            <Link href={viewHref("")} className="flex w-fit items-center gap-0.5 text-[13px] text-ink-sub hover:text-ink">
+            <Link href={salesHref(params, { view: "" })} className="flex w-fit items-center gap-0.5 text-[13px] text-ink-sub hover:text-ink">
               <ChevronLeft size={14} aria-hidden /> 요약으로
             </Link>
           )}

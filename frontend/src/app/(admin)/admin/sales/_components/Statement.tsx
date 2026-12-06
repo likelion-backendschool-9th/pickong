@@ -1,12 +1,13 @@
 "use client";
 
 import { Download, Printer } from "lucide-react";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
 import { statementCsvUrl, useSalesStatement, type Amounts } from "../_api/salesApi";
 import { COMPANY_CELL, koreaDateTime, verifyStatement, won } from "../_lib/salesReport";
+import { salesHref, yearFrom } from "../_lib/salesUrl";
 
 /** 매출표를 볼 수 있는 첫 해 (서비스 시작) */
 const FIRST_YEAR = 2026;
@@ -20,7 +21,8 @@ const cells = (a: Amounts) => [a.gross, a.refund, a.net, a.fee, a.refundedFee, a
 const money = (value: number, key: number) => <td key={key} className={cn(TD, value < 0 && "text-danger", key === 6 && COMPANY_CELL)}>{won(value)}</td>;
 
 export function Statement({ thisYear, onMonth }: { thisYear: number; onMonth: (month: string) => void }) {
-  const [year, setYear] = useState(thisYear);
+  const params = useSearchParams();
+  const year = yearFrom(params, FIRST_YEAR, thisYear);
   const { data, isError, error, refetch } = useSalesStatement(year);
   const failures = data ? verifyStatement(data) : [];
 
@@ -32,7 +34,7 @@ export function Statement({ thisYear, onMonth }: { thisYear: number; onMonth: (m
           {data && <p className="mt-0.5 text-[12px] text-ink-faint">{koreaDateTime(data.generatedAt)} 집계, 한국 시간, 단위 원</p>}
         </div>
         <div className="flex items-center gap-2 print:hidden">
-          <select className={FIELD} aria-label="연도" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+          <select className={FIELD} aria-label="연도" value={year} onChange={(e) => window.history.replaceState(null, "", salesHref(params, { year: e.target.value }))}>
             {Array.from({ length: Math.max(1, thisYear - FIRST_YEAR + 1) }, (_, i) => thisYear - i).map((y) => <option key={y} value={y}>{y}년</option>)}
           </select>
           <a href={statementCsvUrl(year)} download className={cn(FIELD, "flex items-center gap-1.5 font-bold hover:bg-fill")}>

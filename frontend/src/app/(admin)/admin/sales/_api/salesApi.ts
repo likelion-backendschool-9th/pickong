@@ -75,7 +75,7 @@ export interface SalesReport {
 export interface LedgerEntry {
   type: "SALE" | "REFUND";
   occurredAt: string;
-  purchaseId: number;
+  purchaseId: string;
   orderId: string;
   collectionTitle: string;
   sellerUsername: string | null;
