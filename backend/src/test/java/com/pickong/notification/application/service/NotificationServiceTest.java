@@ -54,7 +54,7 @@ class NotificationServiceTest {
         NewNotification n = NewNotification.follow(2L, 1L);
         given(persistence.insert(n)).willReturn(OptionalLong.of(55L));
 
-        service.notify(n);
+        assertThat(service.notify(n)).isTrue();
 
         verify(push).pushCreated(2L);
         verify(events).publishEvent(new NotificationCreatedEvent(2L, 55L));
@@ -66,7 +66,7 @@ class NotificationServiceTest {
         NewNotification n = NewNotification.onFeed(2L, NotificationType.FEED_LIKE, 1L, 10L);
         given(persistence.insert(n)).willReturn(OptionalLong.empty());
 
-        service.notify(n);
+        assertThat(service.notify(n)).isFalse();
 
         verify(push, never()).pushCreated(2L);
         verifyNoInteractions(events);
@@ -79,6 +79,17 @@ class NotificationServiceTest {
 
         verify(persistence, never()).insert(any());
         verifyNoInteractions(push, events);
+    }
+
+    @Test
+    @DisplayName("알림 만들기: 한 사람이 없는 일정 알림은 나에게 한 일로 보지 않고 저장함 (#479)")
+    void notifyPlanReminder() {
+        NewNotification n = NewNotification.planReminder(2L, 7L);
+        given(persistence.insert(n)).willReturn(OptionalLong.of(56L));
+
+        assertThat(service.notify(n)).isTrue();
+
+        verify(events).publishEvent(new NotificationCreatedEvent(2L, 56L));
     }
 
     @Test
@@ -116,6 +127,6 @@ class NotificationServiceTest {
     private static NotificationResult result(long id) {
         return new NotificationResult(id, NotificationType.FOLLOW,
                 new NotificationResult.Actor(UUID.randomUUID(), "user" + id, null, null),
-                null, null, null, false, false, OffsetDateTime.now());
+                null, null, null, false, null, false, OffsetDateTime.now());
     }
 }

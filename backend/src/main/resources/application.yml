@@ -91,6 +91,12 @@ pickong:
       stale-after: 15d
       # 매일 04:20(한국 시간). 04:15 게시물 사진 정리와 04:30 탈퇴 익명화 사이
       cleanup-cron: "0 20 4 * * *"
+  notification:
+    # 일정 알림 (PlanReminderScheduler, #479). 회원이 고르는 시각이 정각(6~23시)이라 매시 정각(한국 시간)에 돕니다.
+    # 알릴 시각이 catch-up 안에 지난 일정까지 보내서, 배포 · 재시작으로 한 번 놓쳐도 다음 실행이 보냅니다.
+    plan-reminder:
+      cron: "0 0 * * * *"
+      catch-up: 3h
   user:
     withdrawal:
       # 탈퇴 신청 후 30일이 지난 회원을 매일 04:30(한국 시간)에 익명화합니다. (WithdrawalAnonymizationScheduler)

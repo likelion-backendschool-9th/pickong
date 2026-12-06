@@ -5,6 +5,7 @@ import com.pickong.user.adapter.out.persistence.repository.UserSettingsJpaReposi
 import com.pickong.user.application.dto.MapSettings;
 import com.pickong.user.application.dto.MapScope;
 import com.pickong.user.application.dto.NotificationSettings;
+import com.pickong.user.application.dto.PlanReminderTime;
 import com.pickong.user.application.port.out.UserSettingsPersistencePort;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -27,7 +28,7 @@ public class UserSettingsPersistenceAdapter implements UserSettingsPersistencePo
     @Override
     public void saveNotificationSettings(Long userId, NotificationSettings s, OffsetDateTime updatedAt) {
         repository.upsertNotificationSettings(userId, s.pushEnabled(), s.like(), s.comment(), s.follow(), s.message(),
-                s.planReminder(), updatedAt);
+                s.planReminder(), s.planReminderTime().day().name(), s.planReminderTime().hour(), updatedAt);
     }
 
     @Override
@@ -42,6 +43,7 @@ public class UserSettingsPersistenceAdapter implements UserSettingsPersistencePo
 
     private static NotificationSettings toNotificationSettings(UserSettingsJpaEntity e) {
         return new NotificationSettings(e.isPushEnabled(), e.isNotificationFeedLike(), e.isNotificationComment(),
-                e.isNotificationFollow(), e.isNotificationMessage(), e.isNotificationPlanReminder());
+                e.isNotificationFollow(), e.isNotificationMessage(), e.isNotificationPlanReminder(),
+                new PlanReminderTime(PlanReminderTime.Day.valueOf(e.getPlanReminderDay()), e.getPlanReminderHour()));
     }
 }
