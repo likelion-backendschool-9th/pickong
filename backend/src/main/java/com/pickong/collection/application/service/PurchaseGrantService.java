@@ -11,6 +11,7 @@ import static com.pickong.collection.domain.CollectionErrorCode.PURCHASE_NOT_FOU
 import static com.pickong.collection.domain.CollectionErrorCode.SELF_COLLECTION_PURCHASE;
 
 import com.pickong.collection.application.dto.GrantPurchaseCommand;
+import com.pickong.collection.application.dto.LinkedPurchaseRefunded;
 import com.pickong.collection.application.port.in.PurchaseGrantUseCase;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
@@ -30,6 +31,7 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,15 +43,17 @@ public class PurchaseGrantService implements PurchaseGrantUseCase {
     private final SellerQueryUseCase sellers;
     private final UserStatusUseCase users;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public PurchaseGrantService(PurchasePersistencePort purchases, CollectionPersistencePort collections,
-            CollectionVersionService versions, SellerQueryUseCase sellers, UserStatusUseCase users, Clock clock) {
+            CollectionVersionService versions, SellerQueryUseCase sellers, UserStatusUseCase users, Clock clock, ApplicationEventPublisher events) {
         this.purchases = purchases;
         this.collections = collections;
         this.versions = versions;
         this.sellers = sellers;
         this.users = users;
         this.clock = clock;
+        this.events = events;
     }
 
     @Override
@@ -128,7 +132,11 @@ public class PurchaseGrantService implements PurchaseGrantUseCase {
         if (purchase.getStatus() == PurchaseStatus.REFUNDED) {
             return purchase;
         }
-        return purchases.refund(purchase, OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
+        CollectionPurchase revoked = purchases.refund(purchase, OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
+        if (purchase.getSettlementId() != null) {
+            events.publishEvent(new LinkedPurchaseRefunded(purchase.getId(), purchase.getSettlementId()));
+        }
+        return revoked;
     }
 
     private SellerEligibility lockBuyerAndSeller(long buyerId, long sellerId) {

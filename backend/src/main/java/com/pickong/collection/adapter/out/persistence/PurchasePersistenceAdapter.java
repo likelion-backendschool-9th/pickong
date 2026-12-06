@@ -25,6 +25,16 @@ public class PurchasePersistenceAdapter implements PurchasePersistencePort {
     }
 
     @Override
+    public List<CollectionPurchase> lockUnsettledSales(long sellerId, OffsetDateTime purchasedBefore) {
+        return purchases.lockUnsettledSales(sellerId, purchasedBefore).stream().map(this::refreshLockedPurchase).toList();
+    }
+
+    @Override
+    public int linkSettlement(long settlementId, List<Long> purchaseIds) {
+        return purchases.linkSettlement(settlementId, purchaseIds);
+    }
+
+    @Override
     public Optional<CollectionPurchase> findById(long purchaseId) {
         return purchases.findById(purchaseId).map(CollectionPurchaseJpaEntity::toDomain);
     }

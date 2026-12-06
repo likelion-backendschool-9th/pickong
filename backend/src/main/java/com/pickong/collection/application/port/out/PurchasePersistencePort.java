@@ -8,6 +8,10 @@ import java.util.Optional;
 public interface PurchasePersistencePort {
     Optional<CollectionPurchase> findById(long purchaseId);
 
+    List<CollectionPurchase> lockUnsettledSales(long sellerId, OffsetDateTime purchasedBefore);
+
+    int linkSettlement(long settlementId, List<Long> purchaseIds);
+
     Optional<CollectionPurchase> findByPaymentId(long paymentId);
 
     Optional<CollectionPurchase> findByPaymentIdForUpdate(long paymentId);

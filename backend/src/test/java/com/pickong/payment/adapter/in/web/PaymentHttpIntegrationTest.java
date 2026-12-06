@@ -47,8 +47,12 @@ import com.pickong.payment.application.service.PaymentApprovalSteps;
 import com.pickong.payment.domain.PaymentErrorCode;
 import com.pickong.payment.domain.model.Refund;
 import com.pickong.payment.domain.vo.RefundStatus;
+import com.pickong.settlement.application.port.in.SettlementCloseUseCase;
+import com.pickong.settlement.application.port.out.SettlementPersistencePort;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Map;
@@ -88,7 +92,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-@SpringBootTest(properties = "pickong.payment.recovery.initial-delay-ms=3600000")
+@SpringBootTest(properties = {"pickong.payment.recovery.initial-delay-ms=3600000", "pickong.settlement.zone=UTC"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -120,6 +124,10 @@ class PaymentHttpIntegrationTest {
     CollectionVersionPersistencePort versions;
     @Autowired
     RefundRecoveryUseCase refundRecovery;
+    @Autowired
+    SettlementCloseUseCase settlementClose;
+    @MockitoSpyBean
+    SettlementPersistencePort settlementRows;
     @MockitoSpyBean
     RefundPersistencePort refundRows;
     @MockitoSpyBean
@@ -152,7 +160,12 @@ class PaymentHttpIntegrationTest {
         if (seller == 0) {
             return;
         }
+        jdbc.update("""
+                DELETE FROM settlement_cancellation_adjustments WHERE purchase_id IN
+                    (SELECT id FROM collection_purchases WHERE seller_id = ?)
+                """, seller);
         jdbc.update("DELETE FROM collection_purchases WHERE user_id IN (?, ?) OR seller_id IN (?, ?)", seller, buyer, seller, buyer);
+        jdbc.update("DELETE FROM creator_settlements WHERE creator_id = ?", seller);
         jdbc.update("DELETE FROM refunds WHERE requested_by IN (?, ?)", seller, buyer);
         jdbc.update("DELETE FROM payments WHERE user_id IN (?, ?)", seller, buyer);
         jdbc.execute("ALTER TABLE collection_version_places DISABLE TRIGGER collection_immutable_version_places");
@@ -831,7 +844,8 @@ class PaymentHttpIntegrationTest {
         var item = newRefund();
         switch (condition) {
             case "VIEWED" -> jdbc.update("UPDATE collection_purchases SET first_viewed_at = now() WHERE id = ?", item.purchaseId());
-            case "SETTLED" -> jdbc.update("UPDATE collection_purchases SET settlement_id = 1 WHERE id = ?", item.purchaseId());
+            case "SETTLED" -> jdbc.update("UPDATE collection_purchases SET settlement_id = ? WHERE id = ?",
+                    fixtureSettlement(false), item.purchaseId());
             case "EXPIRED" -> jdbc.update("""
                     UPDATE refunds SET created_at = (SELECT created_at + interval '168 hours'
                         FROM collection_purchases WHERE id = ?) WHERE id = ?
@@ -1063,6 +1077,271 @@ class PaymentHttpIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM collection_purchases WHERE id = ?", String.class, item.purchaseId()))
                 .isEqualTo("REFUNDED");
         assertThat(paymentRows.findByOrderId(item.orderId()).orElseThrow().getStatus().name()).isEqualTo("APPROVED");
+    }
+
+    @Test
+    void closesOnlyEligibleSalesAndCarriesLateRejectedRefundsToTheNextMonth() throws Exception {
+        approveCreator(seller, true);
+        var first = settlementSale(null);
+        var second = settlementSale(null);
+        var rejected = settlementSale("REJECTED");
+        var pending = settlementSale("REQUESTED");
+        var processing = settlementSale("PROCESSING");
+        var unknown = settlementSale("CANCEL_UNKNOWN");
+        var completed = settlementSale("COMPLETED");
+        var refunded = settlementSale(null);
+        jdbc.update("UPDATE collection_purchases SET status = 'REFUNDED' WHERE id = ?", refunded.purchaseId());
+        jdbc.update("UPDATE collection_purchases SET fee_amount = 3500 WHERE id = ?", second.purchaseId());
+
+        var result = closeMonth(period()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.sales").value(135000)).andExpect(jsonPath("$.fees").value(8500))
+                .andExpect(jsonPath("$.netAmount").value(126500)).andReturn().getResponse();
+        long settlementId = Long.parseLong(JsonPath.read(result.getContentAsString(), "$.id"));
+        assertThat(linkedTo(first)).isEqualTo(settlementId);
+        assertThat(linkedTo(second)).isEqualTo(settlementId);
+        assertThat(linkedTo(rejected)).isEqualTo(settlementId);
+        for (var excluded : List.of(pending, processing, unknown, completed, refunded)) {
+            assertThat(linkedTo(excluded)).isNull();
+        }
+        jdbc.update("""
+                UPDATE refunds SET status='REJECTED', handled_by=?, processed_at=now(), reject_reason='반려'
+                WHERE payment_id IN (SELECT payment_id FROM collection_purchases WHERE id IN (?, ?, ?))
+                """, admins.getFirst(), pending.purchaseId(), processing.purchaseId(), unknown.purchaseId());
+        closeMonth(period()).andExpect(jsonPath("$.id").value(Long.toString(settlementId)));
+        assertThat(linkedTo(pending)).isNull();
+        var next = settlementClose.close(admins.getFirst(), sellerUsername(), period().plusMonths(1)).orElseThrow();
+        assertThat(next.getTotalSales()).isEqualTo(135000L);
+        assertThat(linkedTo(pending)).isEqualTo(next.getId());
+        assertThat(linkedTo(first)).isEqualTo(settlementId);
+    }
+
+    @Test
+    void simultaneousClosesCannotDuplicateTheMonthOrPurchaseLinks() throws Exception {
+        approveCreator(seller, true);
+        var first = settlementSale(null);
+        settlementSale(null);
+        settlementSale(null);
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            var contender = new TransactionTemplate(transactionManager).execute(transaction -> {
+                var settlement = settlementClose.close(admins.getFirst(), sellerUsername(), period()).orElseThrow();
+                int closingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                assertThat(linkedTo(first)).isEqualTo(settlement.getId());
+                var attempt = threads.submit(() -> closeMonth(period()));
+                awaitPurchaseLockWait(closingPid);
+                return Map.entry(settlement.getId(), attempt);
+            });
+            contender.getValue().get(10, TimeUnit.SECONDS).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(Long.toString(contender.getKey())));
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM creator_settlements WHERE creator_id = ?", Integer.class, seller))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void failedCloseRollsBackBothTheSettlementAndAllLinks() throws Exception {
+        approveCreator(seller, true);
+        var first = settlementSale(null);
+        settlementSale(null);
+        settlementSale(null);
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            var settled = settlementClose.close(admins.getFirst(), sellerUsername(), period()).orElseThrow();
+            assertThat(linkedTo(first)).isEqualTo(settled.getId());
+            transaction.setRollbackOnly();
+        });
+        assertThat(linkedTo(first)).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM creator_settlements WHERE creator_id = ?", Integer.class, seller))
+                .isZero();
+    }
+
+    @Test
+    void pendingRefundThatWinsThePurchaseLockIsExcludedFromClosing() throws Exception {
+        approveCreator(seller, true);
+        var first = settlementSale(null);
+        settlementSale(null);
+        settlementSale(null);
+        var disputed = settlementSale(null);
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            var close = new TransactionTemplate(transactionManager).execute(transaction -> {
+                // 요청이 유효했던 시점에 생성된 신청을 구매 행과 같은 트랜잭션으로 커밋합니다.
+                jdbc.queryForObject("SELECT id FROM collection_purchases WHERE id = ? FOR UPDATE", Long.class, disputed.purchaseId());
+                insertSettlementRefund(disputed, "REQUESTED");
+                int requestingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var attempt = threads.submit(() -> closeMonth(period()));
+                awaitPurchaseLockWait(requestingPid);
+                return attempt;
+            });
+            close.get(10, TimeUnit.SECONDS).andExpect(status().isOk()).andExpect(jsonPath("$.sales").value(135000));
+            assertThat(linkedTo(disputed)).isNull();
+            assertThat(linkedTo(first)).isNotNull();
+        }
+    }
+
+    @Test
+    void externalCancellationWaitsForCloseThenHoldsTheSettlement() throws Exception {
+        approveCreator(seller, true);
+        var canceled = settlementSale(null);
+        settlementSale(null);
+        settlementSale(null);
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            var webhook = new TransactionTemplate(transactionManager).execute(transaction -> {
+                settlementClose.close(admins.getFirst(), sellerUsername(), period()).orElseThrow();
+                int closingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var attempt = threads.submit(() -> fullCancel(canceled));
+                awaitPurchaseLockWait(closingPid);
+                return attempt;
+            });
+            webhook.get(10, TimeUnit.SECONDS);
+        }
+        fullCancel(canceled);
+        assertThat(jdbc.queryForObject("SELECT status FROM creator_settlements WHERE id = ?", String.class, linkedTo(canceled)))
+                .isEqualTo("HELD");
+        assertThat(jdbc.queryForObject("SELECT total_sales FROM creator_settlements WHERE id = ?", Long.class, linkedTo(canceled)))
+                .isEqualTo(135000L);
+        assertAdjustment(canceled, "PAYOUT_HELD");
+    }
+
+    @Test
+    void fullCancellationAfterPayoutKeepsThePaidLedgerAndRecordsOneAdjustment() throws Exception {
+        approveCreator(seller, true);
+        var canceled = settlementSale(null);
+        long settlement = fixtureSettlement(true);
+        jdbc.update("UPDATE collection_purchases SET settlement_id = ? WHERE id = ?", settlement, canceled.purchaseId());
+        OffsetDateTime paidAt = jdbc.queryForObject("SELECT paid_at FROM creator_settlements WHERE id = ?", OffsetDateTime.class, settlement);
+        fullCancel(canceled);
+        fullCancel(canceled);
+        assertAdjustment(canceled, "PAID_REVIEW_REQUIRED");
+        assertThat(linkedTo(canceled)).isEqualTo(settlement);
+        assertThat(jdbc.queryForObject("SELECT status FROM creator_settlements WHERE id = ?", String.class, settlement)).isEqualTo("PAID");
+        assertThat(jdbc.queryForObject("SELECT paid_at FROM creator_settlements WHERE id = ?", OffsetDateTime.class, settlement)).isEqualTo(paidAt);
+    }
+
+    @Test
+    void refundRequestWaitingOnCloseCannotChangeALinkedPurchase() throws Exception {
+        approveCreator(seller, true);
+        var sale = settlementSale(null);
+        settlementSale(null);
+        settlementSale(null);
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            var requested = new TransactionTemplate(transactionManager).execute(transaction -> {
+                settlementClose.close(admins.getFirst(), sellerUsername(), period()).orElseThrow();
+                int closingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var attempt = threads.submit(() -> requestRefund(sale.purchaseId()));
+                awaitPurchaseLockWait(closingPid);
+                return attempt;
+            });
+            requested.get(10, TimeUnit.SECONDS).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("REFUND_BLOCKED"));
+        }
+        assertThat(linkedTo(sale)).isNotNull();
+        assertThat(refundCount(sale.purchaseId())).isZero();
+    }
+
+    @Test
+    void cancellationThatWinsThePurchaseLockIsExcludedAndCreatesNoAdjustment() throws Exception {
+        approveCreator(seller, true);
+        var canceled = settlementSale(null);
+        settlementSale(null);
+        settlementSale(null);
+        settlementSale(null);
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            var close = new TransactionTemplate(transactionManager).execute(transaction -> {
+                fullCancel(canceled);
+                int cancelingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var attempt = threads.submit(() -> closeMonth(period()));
+                awaitPurchaseLockWait(cancelingPid);
+                return attempt;
+            });
+            close.get(10, TimeUnit.SECONDS).andExpect(status().isOk()).andExpect(jsonPath("$.sales").value(135000));
+        }
+        assertThat(linkedTo(canceled)).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_cancellation_adjustments WHERE purchase_id = ?",
+                Integer.class, canceled.purchaseId())).isZero();
+    }
+
+    @Test
+    void failedAdjustmentRollsBackTheHoldAndPurchaseRevocation() throws Exception {
+        approveCreator(seller, true);
+        var canceled = settlementSale(null);
+        long settlement = fixtureSettlement(false);
+        jdbc.update("UPDATE collection_purchases SET settlement_id = ? WHERE id = ?", settlement, canceled.purchaseId());
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            throw new IllegalStateException("adjustment failure fixture");
+        }).when(settlementRows).recordExternalCancellation(org.mockito.ArgumentMatchers.eq(settlement),
+                org.mockito.ArgumentMatchers.eq(canceled.purchaseId()), org.mockito.ArgumentMatchers.any());
+
+        assertThatThrownBy(() -> fullCancel(canceled)).isInstanceOf(IllegalStateException.class)
+                .hasMessage("adjustment failure fixture");
+        assertThat(jdbc.queryForObject("SELECT status FROM collection_purchases WHERE id = ?", String.class, canceled.purchaseId()))
+                .isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT status FROM creator_settlements WHERE id = ?", String.class, settlement))
+                .isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_cancellation_adjustments WHERE purchase_id = ?",
+                Integer.class, canceled.purchaseId())).isZero();
+    }
+
+    private static YearMonth period() {
+        return YearMonth.now(ZoneOffset.UTC).minusMonths(2);
+    }
+
+    private String sellerUsername() {
+        return jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, seller);
+    }
+
+    private ResultActions closeMonth(YearMonth period) throws Exception {
+        return mvc.perform(post("/api/v1/admin/settlements/close").servletPath("/api/v1").with(csrf())
+                .session(adminSession()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"period\":\"" + period + "\",\"sellerUsername\":\"" + sellerUsername() + "\"}"));
+    }
+
+    private SettlementSale settlementSale(String refundState) throws Exception {
+        String order = approve(onSaleCollection(seller));
+        long purchaseId = purchaseIdFor(order);
+        OffsetDateTime soldAt = period().atDay(3).atStartOfDay().atOffset(ZoneOffset.UTC);
+        jdbc.update("UPDATE payments SET amount = 45000, approved_at = ? WHERE order_id = ?", soldAt, order);
+        jdbc.update("UPDATE collection_purchases SET amount = 45000, fee_amount = 2500, created_at = ? WHERE id = ?", soldAt, purchaseId);
+        var sale = new SettlementSale(purchaseId, order, "pay-" + order);
+        if (refundState != null) insertSettlementRefund(sale, refundState);
+        return sale;
+    }
+
+    private void insertSettlementRefund(SettlementSale sale, String state) {
+        boolean requested = state.equals("REQUESTED");
+        jdbc.update("""
+                INSERT INTO refunds (payment_id, requested_by, reason, detail, status, created_at, updated_at,
+                        handled_by, processed_at, reject_reason, completed_at)
+                SELECT payment_id, user_id, 'DUPLICATE', '', ?, created_at + interval '1 day', now(), ?, ?, ?, ?
+                FROM collection_purchases WHERE id = ?
+                """, state, requested ? null : admins.getFirst(), requested ? null : OffsetDateTime.now(),
+                state.equals("REJECTED") ? "반려" : null, state.equals("COMPLETED") ? OffsetDateTime.now() : null, sale.purchaseId());
+    }
+
+    private long fixtureSettlement(boolean paid) {
+        return jdbc.queryForObject("""
+                INSERT INTO creator_settlements (creator_id, period_year, period_month, total_sales, total_fee,
+                    net_amount, status, created_at, updated_at, paid_at)
+                VALUES (?, ?, ?, 45000, 2500, 42500, ?, now(), now(), ?) RETURNING id
+                """, Long.class, seller, period().getYear(), period().getMonthValue(), paid ? "PAID" : "PENDING",
+                paid ? OffsetDateTime.now() : null);
+    }
+
+    private Long linkedTo(SettlementSale sale) {
+        return jdbc.queryForObject("SELECT settlement_id FROM collection_purchases WHERE id = ?", Long.class, sale.purchaseId());
+    }
+
+    private void fullCancel(SettlementSale sale) {
+        approvalSteps.applyInquiry(sale.order(), GatewayInquiry.found("CANCELED", sale.paymentKey(), sale.order(),
+                45000, 0, null, "CARD"));
+    }
+
+    private void assertAdjustment(SettlementSale sale, String disposition) {
+        assertThat(jdbc.queryForList("SELECT disposition FROM settlement_cancellation_adjustments WHERE purchase_id = ?",
+                String.class, sale.purchaseId())).containsExactly(disposition);
+        assertThat(jdbc.queryForObject("SELECT status FROM collection_purchases WHERE id = ?", String.class, sale.purchaseId()))
+                .isEqualTo("REFUNDED");
+    }
+
+    private record SettlementSale(long purchaseId, String order, String paymentKey) {
     }
 
     private long createRefundablePurchase() throws Exception {

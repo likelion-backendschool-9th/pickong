@@ -35,6 +35,7 @@ import com.pickong.creator.domain.vo.CreatorStatus;
 import com.pickong.user.application.port.in.UserStatusUseCase;
 import java.math.BigDecimal;
 import java.time.Clock;
+import org.springframework.context.ApplicationEventPublisher;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -66,12 +67,14 @@ class PurchaseGrantServiceTest {
     @Mock UserStatusUseCase users;
     @Mock Collection collection;
 
+    @Mock ApplicationEventPublisher events;
+
     private PurchaseGrantService service;
 
     @BeforeEach
     void setUp() {
         service = new PurchaseGrantService(purchases, collections, versions, sellers, users,
-                Clock.fixed(Instant.parse("2026-12-04T12:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-12-04T12:00:00Z"), ZoneOffset.UTC), events);
     }
 
     @Test

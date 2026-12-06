@@ -35,6 +35,41 @@ class CollectionPurchaseSchemaMigrationTest {
     }
 
     @Test
+    void settlementMigrationEnforcesSellerMonthAndPurchaseOwnership() {
+        long seller = user("settlement-seller");
+        long buyer = user("settlement-buyer");
+        long other = user("settlement-other");
+        long collection = collection(seller);
+        long payment = payment(buyer, "settlement-purchase");
+        insert(collection, seller, buyer, payment, version(collection), "ACTIVE");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM flyway_schema_history WHERE version = '202612071300' AND success
+                """, Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT settlement_id FROM collection_purchases WHERE payment_id = ?", Long.class, payment))
+                .isNull();
+
+        long settlement = insertSettlement(seller, 450);
+        long wrongSeller = insertSettlement(other, 450);
+        assertThatThrownBy(() -> insertSettlement(seller, 450)).isInstanceOf(DataIntegrityViolationException.class)
+                .hasStackTraceContaining("ux_creator_settlements_month");
+        assertThatThrownBy(() -> insertSettlement(buyer, 451)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE collection_purchases SET settlement_id = ? WHERE payment_id = ?",
+                wrongSeller, payment)).isInstanceOf(DataIntegrityViolationException.class)
+                .hasStackTraceContaining("fk_collection_purchases_settlement_seller");
+        jdbc.update("UPDATE collection_purchases SET settlement_id = ? WHERE payment_id = ?", settlement, payment);
+        assertThat(jdbc.queryForObject("SELECT settlement_id FROM collection_purchases WHERE payment_id = ?", Long.class, payment))
+                .isEqualTo(settlement);
+    }
+
+    private long insertSettlement(long seller, long net) {
+        return jdbc.queryForObject("""
+                INSERT INTO creator_settlements (creator_id, period_year, period_month, total_sales, total_fee, net_amount,
+                    status, created_at, updated_at)
+                VALUES (?, 2026, 11, 500, 50, ?, 'PENDING', now(), now()) RETURNING id
+                """, Long.class, seller, net);
+    }
+
+    @Test
     void refundMigrationEnforcesPaymentUniquenessAndStateIntegrity() {
         long buyer = user("refund-buyer");
         long paymentId = payment(buyer, "order-refund-migration");

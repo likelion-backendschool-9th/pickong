@@ -309,7 +309,14 @@ class PurchaseHttpIntegrationTest {
         purchasedAt(NOW.minusDays(1));
         switch (prerequisite) {
             case "VIEWED" -> jdbc.update("UPDATE collection_purchases SET first_viewed_at = ? WHERE id = ?", NOW, purchaseId);
-            case "SETTLED" -> jdbc.update("UPDATE collection_purchases SET settlement_id = 1 WHERE id = ?", purchaseId);
+            case "SETTLED" -> {
+                long settlementId = jdbc.queryForObject("""
+                        INSERT INTO creator_settlements (creator_id, period_year, period_month, total_sales, total_fee,
+                            net_amount, status, created_at, updated_at)
+                        VALUES (?, 2026, 11, 1900, 627, 1273, 'PENDING', now(), now()) RETURNING id
+                        """, Long.class, seller);
+                jdbc.update("UPDATE collection_purchases SET settlement_id = ? WHERE id = ?", settlementId, purchaseId);
+            }
             case "REFUNDED" -> jdbc.update("UPDATE collection_purchases SET status = 'REFUNDED' WHERE id = ?", purchaseId);
             case "NOT_APPROVED" -> jdbc.update("UPDATE payments SET status = 'FAILED' WHERE id = ?", paymentId);
             default -> throw new AssertionError(prerequisite);
