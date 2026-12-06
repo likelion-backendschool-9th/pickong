@@ -83,8 +83,9 @@ export function NoticesScreen() {
             </p>
           )}
           <div className="grid gap-4 lg:grid-cols-3">
-            {data.types.map(({ type, versions }) => {
-              const s = typeSummary(versions, data.members, data.generatedAt);
+            {data.types.map((entry) => {
+              const { type } = entry;
+              const s = typeSummary(entry, data.members, data.generatedAt);
               const required = s.current?.required ?? false;
               const warn = required && s.notAgreed > 0;
               return (
@@ -99,7 +100,7 @@ export function NoticesScreen() {
                   </p>
                   <div className="mt-4 space-y-1.5">
                     <p className="flex justify-between text-[13px]">
-                      <span className="text-ink-sub">현재 버전 동의</span>
+                      <span className="text-ink-sub">유효한 동의</span>
                       <span className="tabular-nums"><b>{formatRate(s.agreeRate)}</b> <span className="text-ink-faint">{s.agreed.toLocaleString()}명</span></span>
                     </p>
                     <Bar value={s.agreeRate} />
@@ -117,11 +118,11 @@ export function NoticesScreen() {
               );
             })}
           </div>
-          <p className="text-[12px] text-ink-faint">가입 회원 {data.members.toLocaleString()}명 기준이에요. 탈퇴한 회원과 철회한 동의는 빼고 세어요.</p>
+          <p className="text-[12px] text-ink-faint">가입 회원 {data.members.toLocaleString()}명 기준이에요. 유효한 동의는 재동의가 필요한 버전 이후에 동의한 경우만 세고, 탈퇴한 회원과 철회한 동의는 빼요.</p>
 
-          {data.types.map(({ type, versions }) => (
-            <ReportCard key={type} title={`${TYPE_LABEL[type]} 버전 이력`}>
-              <Versions versions={versions} states={typeSummary(versions, data.members, data.generatedAt).states} now={data.generatedAt} />
+          {data.types.map((entry) => (
+            <ReportCard key={entry.type} title={`${TYPE_LABEL[entry.type]} 버전 이력`}>
+              <Versions versions={entry.versions} states={typeSummary(entry, data.members, data.generatedAt).states} now={data.generatedAt} />
             </ReportCard>
           ))}
 
