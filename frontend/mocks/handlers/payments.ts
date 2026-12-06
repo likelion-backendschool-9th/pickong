@@ -1,9 +1,11 @@
 import { rejectCollectionPurchase } from "../lib/collectionPurchase.ts";
-import { buyerPurchase, canSellCollections, collectionDto, collectionMemberActive, collectionPlaceIds, db, findPlace, findUser, ME_ID, nextId } from "../db.ts";
+import { buyerPurchase, canSellCollections, collectionDto, collectionMemberActive, collectionPlaceIds, db, findPlace, findUser, nextId } from "../db.ts";
 import type { PurchaseRow } from "../fixtures/types.ts";
 import { CREATOR_FEE_RATE } from "../feeRate.ts";
-import { HttpError, notFound, type Ctx, type Route } from "../router.ts";
+import { HttpError, type Ctx, type Route } from "../router.ts";
 import { requireUser } from "./auth.ts";
+import { blocksPurchaseAccess, processingStatusOf } from "./refundRules.ts";
+import { settlementRows } from "./settlementLedger.ts";
 
 interface MockPayment {
   orderId: string;
@@ -97,7 +99,12 @@ db.purchases.push(
   { id: "pur-3", userId: "u-walker", collectionId: "c-jimin-hidden", amount: 1900, fee: Math.round(1900 * CREATOR_FEE_RATE), method: "CARD", card: { company: "국민카드", installment: 0 }, purchasedAt: ago(5), firstViewedAt: ago(4), status: "REFUND_REQUESTED", refund: { reason: "NOT_AS_DESCRIBED", detail: "소개와 달라요.", requestedAt: ago(1), processedAt: null, rejectReason: null } },
 );
 
-const purchaseOr404 = (id: string) => db.purchases.find((p) => p.id === id && p.userId === ME_ID) ?? notFound("구매 내역");
+function purchaseOr404(ctx: Ctx) {
+  const userId = requireUser(ctx);
+  const purchase = db.purchases.find((p) => p.id === ctx.params.id && p.userId === userId);
+  if (!purchase) throw new HttpError(404, "PURCHASE_NOT_FOUND", "구매 내역을 찾을 수 없어요.");
+  return purchase;
+}
 
 const statusOf = (p: PurchaseRow) => p.status ?? "PAID";
 
@@ -108,7 +115,6 @@ export function refundDeadline(p: PurchaseRow) {
 /** 백엔드 구매 상태와 Mock 환불 화면에 필요한 값을 구분합니다. */
 export function purchaseHistoryDto(p: PurchaseRow) {
   const c = db.collections.find((x) => x.id === p.collectionId);
-  const refund = purchaseDto(p);
   return {
     id: p.id,
     collectionId: p.collectionId,
@@ -119,20 +125,21 @@ export function purchaseHistoryDto(p: PurchaseRow) {
     status: p.status === "REFUNDED" ? "REFUNDED" : "ACTIVE",
     firstViewedAt: p.firstViewedAt ?? null,
     purchasedAt: p.purchasedAt,
-    mockRefund: {
-      status: refund.status,
-      collection: refund.collection,
-      refundDeadline: refund.refundDeadline,
-      refundable: refund.refundable,
-      refund: refund.refund,
-    },
+    refundInfo: memberRefundDto(p),
   };
 }
 
-function snapshotDto(p: PurchaseRow) {
-  if (p.status === "REFUNDED") {
+function memberRefundDto(p: PurchaseRow) {
+  const { id, amount, purchasedAt, status, processingStatus, refundDeadline, refundable, settled, collection, refund } = purchaseDto(p);
+  return { id, amount, purchasedAt, status, processingStatus, refundDeadline, refundable, settled, collection, refund,
+    firstViewedAt: p.firstViewedAt ?? null };
+}
+
+function snapshotDto(p: PurchaseRow, open = false) {
+  if (p.status === "REFUNDED" || processingStatusOf(p) === "COMPLETED") {
     throw new HttpError(403, "PURCHASE_SNAPSHOT_CLOSED", "환불된 구매는 콘텐츠를 볼 수 없어요.");
   }
+  if (blocksPurchaseAccess(p)) throw new HttpError(409, "REFUND_BLOCKED", "환불을 확인하는 동안 콘텐츠를 열 수 없어요.");
   const c = db.collections.find((x) => x.id === p.collectionId);
   const places = c
     ? collectionPlaceIds(c).flatMap((id, position) => {
@@ -140,6 +147,7 @@ function snapshotDto(p: PurchaseRow) {
         return place ? [{ position, name: place.name, address: place.address, category: place.category }] : [];
       })
     : [];
+  if (open && !p.firstViewedAt) p.firstViewedAt = new Date().toISOString();
   return {
     purchaseId: p.id,
     versionId: 1,
@@ -147,13 +155,15 @@ function snapshotDto(p: PurchaseRow) {
     title: c?.title ?? null,
     description: c?.description ?? null,
     firstViewedAt: p.firstViewedAt ?? null,
-    places,
+    placeCount: places.length,
+    ...(p.firstViewedAt ? { places } : {}),
   };
 }
 
 export function purchaseDto(p: PurchaseRow) {
   const c = db.collections.find((x) => x.id === p.collectionId);
   const status = statusOf(p);
+  const settled = settlementRows.some((row) => row.saleIds.includes(p.id));
   return {
     id: p.id,
     collection: c
@@ -168,8 +178,10 @@ export function purchaseDto(p: PurchaseRow) {
     card: p.card ?? null,
     purchasedAt: p.purchasedAt,
     status,
+    processingStatus: processingStatusOf(p),
     refundDeadline: refundDeadline(p),
-    refundable: status === "PAID" && !p.firstViewedAt && Date.now() < new Date(refundDeadline(p)).getTime(),
+    settled,
+    refundable: status === "PAID" && !p.refund && !settled && !p.firstViewedAt && Date.now() < new Date(refundDeadline(p)).getTime(),
     viewed: !!p.firstViewedAt,
     // 처리한 관리자는 구매자에게 보내지 않음
     refund: p.refund ? { reason: p.refund.reason, detail: p.refund.detail, requestedAt: p.refund.requestedAt, processedAt: p.refund.processedAt, rejectReason: p.refund.rejectReason } : null,
@@ -184,43 +196,55 @@ export const paymentRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/me/purchases",
-    handler: () =>
-      db.purchases
-        .filter((p) => p.userId === ME_ID)
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = requireUser(ctx);
+      return db.purchases
+        .filter((p) => p.userId === userId)
         .sort((a, b) => b.purchasedAt.localeCompare(a.purchasedAt))
-        .map(purchaseHistoryDto),
+        .map(purchaseHistoryDto);
+    },
   },
   {
     method: "GET",
     path: "/api/v1/me/purchases/:id/snapshot",
-    handler: ({ params }) => snapshotDto(purchaseOr404(params.id)),
+    includeErrorStatus: true,
+    handler: (ctx) => snapshotDto(purchaseOr404(ctx)),
   },
   {
     method: "POST",
     path: "/api/v1/me/purchases/:id/snapshot/open",
-    handler: ({ params }) => {
-      const p = purchaseOr404(params.id);
-      const current = snapshotDto(p);
-      if (!p.firstViewedAt) p.firstViewedAt = new Date().toISOString();
-      return { ...current, firstViewedAt: p.firstViewedAt };
-    },
+    includeErrorStatus: true,
+    handler: (ctx) => snapshotDto(purchaseOr404(ctx), true),
   },
-  { method: "GET", path: "/api/v1/me/purchases/:id", handler: ({ params }) => purchaseHistoryDto(purchaseOr404(params.id)) },
+  {
+    method: "GET",
+    path: "/api/v1/me/purchases/:id",
+    includeErrorStatus: true,
+    handler: (ctx) => purchaseHistoryDto(purchaseOr404(ctx)),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/purchases/:id/refunds",
+    includeErrorStatus: true,
+    handler: (ctx) => memberRefundDto(purchaseOr404(ctx)),
+  },
   {
     method: "POST",
     path: "/api/v1/purchases/:id/refunds",
+    includeErrorStatus: true,
     delay: 500,
-    handler: ({ params, body }) => {
-      const p = purchaseOr404(params.id);
-      const dto = purchaseDto(p);
-      if (dto.status !== "PAID") throw new HttpError(409, "ALREADY_REQUESTED", "이미 환불을 신청한 구매예요.");
-      if (dto.viewed) throw new HttpError(400, "REFUND_VIEWED", "장소 목록을 연 구매는 환불할 수 없어요.");
-      if (!dto.refundable) throw new HttpError(400, "REFUND_EXPIRED", `구매 후 ${REFUND_DAYS}일이 지나 환불할 수 없어요.`);
-      const reason = String(body?.reason ?? "");
-      if (!reason) throw new HttpError(400, "INVALID_INPUT", "환불 사유를 골라 주세요.");
+    handler: (ctx) => {
+      const p = purchaseOr404(ctx);
+      const { reason, detail = "" } = ctx.body ?? {};
+      if (!["WRONG_PURCHASE", "NOT_AS_DESCRIBED", "CLOSED_PLACES", "DUPLICATE", "ETC"].includes(reason)
+          || (detail !== null && (typeof detail !== "string" || detail.length > 300))) {
+        throw new HttpError(400, "INVALID_INPUT", "환불 사유와 상세 내용을 확인해 주세요.");
+      }
+      if (!memberRefundDto(p).refundable) throw new HttpError(409, "REFUND_BLOCKED", "현재 구매 상태에서는 이 요청을 처리할 수 없어요.");
       p.status = "REFUND_REQUESTED";
-      p.refund = { reason, detail: String(body?.detail ?? "").slice(0, 300), requestedAt: new Date().toISOString(), processedAt: null, rejectReason: null };
-      return purchaseDto(p);
+      p.refund = { reason, detail: detail ?? "", requestedAt: new Date().toISOString(), processedAt: null, rejectReason: null };
+      return memberRefundDto(p);
     },
   },
 ];

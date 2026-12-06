@@ -6,7 +6,7 @@ const base = { viewedAt: null, requestedAt: "2026-12-05T00:00:00Z", deadline: "2
 describe("환불 승인 판정", () => {
   it("열람 전, 기한 내 신청, 정산 전이면 승인할 수 있다", () => {
     expect(refundBlock(base)).toBeNull();
-    expect(refundBlock({ ...base, requestedAt: base.deadline })).toBeNull();
+    expect(refundBlock({ ...base, requestedAt: base.deadline })).toBe("EXPIRED");
   });
 
   it("열람, 기한 지난 신청, 정산 포함은 막는다", () => {

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ApiError, errorMessage } from "@/shared/api/errors";
+import { useRef, useState } from "react";
+import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatDotDate } from "@/shared/lib/date";
 import { formatWon } from "@/shared/lib/money";
@@ -16,7 +16,7 @@ import { ConfirmSheet } from "../_components/ConfirmSheet";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { downloadCsv } from "../_lib/csv";
 import { RefundDetailSheet } from "./_components/RefundDetailSheet";
-import { BLOCK_LABEL, REASON } from "./_lib/labels";
+import { BLOCK_LABEL, REASON, refundReviewable, refundStatusLabel } from "./_lib/labels";
 
 export function RefundsScreen() {
   const [status, setStatus] = useState<"PENDING" | "DONE">("PENDING");
@@ -27,6 +27,30 @@ export function RefundsScreen() {
   const [approving, setApproving] = useState<RefundRequest | null>(null);
   const [query, setQuery] = useState("");
   const [detail, setDetail] = useState<RefundRequest | null>(null);
+  const submitting = useRef(false);
+  const selectedDetail = data?.find((item) => item.id === detail?.id) ?? detail;
+  const review = async (item: RefundRequest, approve: boolean, reason: string) => {
+    const current = data?.find((row) => row.id === item.id);
+    if (submitting.current || !current || !refundReviewable(current) || (approve && !!current.blockedReason)) return;
+    const rejectReason = reason.trim();
+    if (!approve && (!rejectReason || rejectReason.length > 300)) {
+      toast({ message: "거절 사유를 300자 이내로 입력해 주세요" });
+      return;
+    }
+    submitting.current = true;
+    try {
+      const result = await process.mutateAsync({ id: item.id, approve, rejectReason });
+      const label = refundStatusLabel(result);
+      toast({ message: result.status === "REFUNDED" ? `${formatWon(result.amount)} 환불이 완료됐어요` : label });
+      setDetail((previous) => previous?.id === result.id ? result : previous);
+      setApproving(null);
+      setRejecting(null);
+    } catch {
+      // 현재 입력을 유지하고 처리 오류를 시트에 표시합니다.
+    } finally {
+      submitting.current = false;
+    }
+  };
   const keyword = query.trim().toLowerCase();
   const rows = (data ?? []).filter((p) => !keyword
     || [p.buyer?.nickname, p.buyer?.username, p.collection?.title, p.collection?.ownerNickname].join(" ").toLowerCase().includes(keyword));
@@ -36,18 +60,9 @@ export function RefundsScreen() {
       rows.map((p) => [p.id, p.collection?.title, p.buyer?.username, p.collection?.ownerNickname, p.amount, formatDotDate(p.purchasedAt),
         p.refund && (REASON[p.refund.reason] ?? p.refund.reason), p.refund?.detail, p.refund && formatDotDate(p.refund.requestedAt),
         p.refund?.processedAt && formatDotDate(p.refund.processedAt),
-        p.status === "REFUNDED" ? "환불 완료" : p.status === "REFUND_REJECTED" ? "거절" : "대기", p.refund?.rejectReason, p.viewedAt && formatDotDate(p.viewedAt),
+        refundStatusLabel(p), p.refund?.rejectReason, p.viewedAt && formatDotDate(p.viewedAt),
         p.blockedReason && BLOCK_LABEL[p.blockedReason], p.processedBy]));
 
-  // 백엔드 연결 전에는 예시 환불 대신 안내만 보여 줌
-  if (error instanceof ApiError && error.status === 404) {
-    return (
-      <div>
-        <TopBar title="환불 처리" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
-        <EmptyState title="환불은 아직 서버에 연결되지 않았어요" />
-      </div>
-    );
-  }
 
   return (
     <div>
@@ -120,7 +135,8 @@ export function RefundsScreen() {
                       <Button size="sm" variant="outline" onClick={() => setDetail(p)}>상세</Button>
                       {p.status === "REFUNDED" && <Badge tone="neutral">환불 완료</Badge>}
                       {p.status === "REFUND_REJECTED" && <Badge tone="danger">거절</Badge>}
-                      {p.status === "REFUND_REQUESTED" && (
+                      {p.status === "REFUND_REQUESTED" && !refundReviewable(p) && <Badge tone="warning">{refundStatusLabel(p)}</Badge>}
+                      {refundReviewable(p) && (
                         <>
                           <Button size="sm" variant="outline" disabled={process.isPending} onClick={() => { process.reset(); setRejecting(p); }}>
                             거절
@@ -131,7 +147,7 @@ export function RefundsScreen() {
                         </>
                       )}
                     </div>
-                    {p.status === "REFUND_REQUESTED" && (
+                    {refundReviewable(p) && (
                       <p className={`mt-1 text-right text-[12px] ${p.blockedReason ? "text-danger" : "text-ink-faint"}`}>
                         {p.blockedReason ? `승인 불가: ${BLOCK_LABEL[p.blockedReason]}` : "승인 가능"}
                       </p>
@@ -146,15 +162,13 @@ export function RefundsScreen() {
       {process.isError && !rejecting && !approving && <Notice tone="danger" className="mx-5 mt-3">{errorMessage(process.error)}</Notice>}
 
       </div>
-      {detail && <RefundDetailSheet refund={detail} onClose={() => setDetail(null)} />}
+      {selectedDetail && <RefundDetailSheet refund={selectedDetail} onClose={() => setDetail(null)} />}
       {approving && (
         <ConfirmSheet title="환불 승인" confirmLabel="승인하고 결제 취소" loading={process.isPending} error={process.isError ? process.error : null}
           rows={[["컬렉션", approving.collection?.title ?? "삭제된 컬렉션"], ["구매자", approving.buyer?.nickname ?? "알 수 없음"], ["환불 금액", formatWon(approving.amount)]]}
           note="카드 결제가 취소되고 열람 권한이 회수돼요. 되돌릴 수 없어요."
           onClose={() => { setApproving(null); process.reset(); }}
-          onConfirm={() => process.mutate({ id: approving.id, approve: true, rejectReason: "" }, {
-            onSuccess: () => { toast({ message: `${formatWon(approving.amount)} 환불을 승인했어요` }); setApproving(null); },
-          })}
+          onConfirm={() => void review(approving, true, "")}
         />
       )}
       <ReasonSheet
@@ -170,18 +184,7 @@ export function RefundsScreen() {
           setRejecting(null);
           process.reset();
         }}
-        onConfirm={(reason) =>
-          rejecting &&
-          process.mutate(
-            { id: rejecting.id, approve: false, rejectReason: reason },
-            {
-              onSuccess: () => {
-                toast({ message: "환불 신청을 거절했어요" });
-                setRejecting(null);
-              },
-            },
-          )
-        }
+        onConfirm={(reason) => { if (rejecting) void review(rejecting, false, reason); }}
       />
     </div>
   );

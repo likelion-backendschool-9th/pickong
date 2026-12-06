@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { userApi } from "@/entities/user";
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
 
@@ -6,11 +7,15 @@ import { http } from "@/shared/api/http";
 
 export type PurchaseStatus = "ACTIVE" | "REFUNDED";
 
-export interface MockRefundInfo {
+export type RefundProcessingStatus = "REQUESTED" | "PROCESSING" | "CANCEL_UNKNOWN" | "REJECTED" | "COMPLETED";
+
+export interface RefundInfo {
+  processingStatus?: RefundProcessingStatus | null;
   status: "PAID" | "REFUND_REQUESTED" | "REFUNDED" | "REFUND_REJECTED";
-  collection: { title: string; coverImageUrl: string | null } | null;
+  collection?: { title: string; coverImageUrl: string | null } | null;
   refundDeadline: string;
   refundable: boolean;
+  settled?: boolean;
   refund: { reason: string; detail: string; requestedAt: string; processedAt: string | null; rejectReason: string | null } | null;
 }
 
@@ -25,7 +30,7 @@ export interface Purchase {
   purchasedAt: string;
   feeRate?: number;
   feeAmount?: number;
-  mockRefund?: MockRefundInfo;
+  refundInfo?: RefundInfo;
 }
 
 interface PurchaseResponse {
@@ -39,7 +44,8 @@ interface PurchaseResponse {
   purchasedAt: string;
   feeRate?: number;
   feeAmount?: number;
-  mockRefund?: MockRefundInfo;
+  refundInfo?: RefundInfo;
+  mockRefund?: RefundInfo;
 }
 
 export interface PurchaseSnapshotPlace {
@@ -56,6 +62,7 @@ export interface PurchaseSnapshot {
   title: string | null;
   description: string | null;
   firstViewedAt: string | null;
+  placeCount: number;
   places: PurchaseSnapshotPlace[];
 }
 
@@ -66,6 +73,7 @@ interface PurchaseSnapshotResponse {
   title?: string | null;
   description?: string | null;
   firstViewedAt?: string | null;
+  placeCount: number;
   places?: Array<{
     position: number;
     name: string;
@@ -88,7 +96,7 @@ export function toPurchase(raw: PurchaseResponse): Purchase {
     purchasedAt: raw.purchasedAt,
     ...(raw.feeRate !== undefined ? { feeRate: raw.feeRate } : {}),
     ...(raw.feeAmount !== undefined ? { feeAmount: raw.feeAmount } : {}),
-    ...(raw.mockRefund ? { mockRefund: raw.mockRefund } : {}),
+    ...((raw.refundInfo ?? raw.mockRefund) ? { refundInfo: raw.refundInfo ?? raw.mockRefund } : {}),
   };
 }
 
@@ -100,7 +108,8 @@ export function toSnapshot(raw: PurchaseSnapshotResponse): PurchaseSnapshot {
     title: raw.title ?? null,
     description: raw.description ?? null,
     firstViewedAt: raw.firstViewedAt ?? null,
-    places: (raw.places ?? [])
+    placeCount: raw.placeCount,
+    places: (raw.firstViewedAt ? raw.places ?? [] : [])
       .map((place) => ({
         position: place.position,
         name: place.name,
@@ -111,34 +120,100 @@ export function toSnapshot(raw: PurchaseSnapshotResponse): PurchaseSnapshot {
   };
 }
 
-export const usePurchases = () =>
-  useQuery({
-    queryKey: purchasesKey,
-    queryFn: async () => (await http.get<PurchaseResponse[]>("/me/purchases")).map(toPurchase),
-  });
+const purchaseViewerKey = ["purchase-viewer"] as const;
+const viewerPurchasesKey = (viewerId: string | undefined) => [...purchasesKey, viewerId] as const;
+const purchaseDetailKey = (viewerId: string | undefined, id: string) => [...viewerPurchasesKey(viewerId), id] as const;
+const purchaseSnapshotKey = (viewerId: string | undefined, id: string) => [...purchaseDetailKey(viewerId, id), "snapshot"] as const;
 
-export const usePurchase = (id: string) =>
-  useQuery({
-    queryKey: [...purchasesKey, id],
-    queryFn: async () => toPurchase(await http.get<PurchaseResponse>(`/me/purchases/${id}`)),
-  });
-
-/** 콘텐츠 화면을 열 때 조회(GET) 뒤 최초 열람(POST)을 기록합니다. GET은 열람 시각을 바꾸지 않습니다. */
-export function usePurchaseSnapshot(id: string, enabled: boolean) {
-  const qc = useQueryClient();
+function usePurchaseViewer() {
   return useQuery({
-    queryKey: [...purchasesKey, id, "snapshot"],
-    enabled,
+    queryKey: purchaseViewerKey,
+    queryFn: async () => (await userApi.me()).id,
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
     retry: false,
-    queryFn: async () => {
-      const read = toSnapshot(await http.get<PurchaseSnapshotResponse>(`/me/purchases/${id}/snapshot`));
-      const opened = toSnapshot(await http.post<PurchaseSnapshotResponse>(`/me/purchases/${id}/snapshot/open`));
-      const snapshot = { ...read, firstViewedAt: opened.firstViewedAt };
-      const remember = (current: Purchase | undefined) =>
-        current && current.id === id ? { ...current, firstViewedAt: snapshot.firstViewedAt } : current;
-      qc.setQueryData<Purchase>([...purchasesKey, id], remember);
-      qc.setQueryData<Purchase[]>(purchasesKey, (current) => current?.map((item) => remember(item) ?? item));
+  });
+}
+
+function verifiedPurchaseQuery<T>(query: UseQueryResult<T>, viewer: ReturnType<typeof usePurchaseViewer>) {
+  if (viewer.isError) {
+    return { ...query, data: undefined, isPending: false as const, isError: true as const, error: viewer.error, refetch: viewer.refetch };
+  }
+  if (viewer.isPending || viewer.isFetching) {
+    return { ...query, data: undefined, isPending: true as const, isError: false as const };
+  }
+  return query;
+}
+
+export function usePurchases() {
+  const viewer = usePurchaseViewer();
+  const query = useQuery({
+    queryKey: viewerPurchasesKey(viewer.data),
+    enabled: viewer.isSuccess,
+    queryFn: async ({ signal }) => (await http.get<PurchaseResponse[]>("/me/purchases", { signal })).map(toPurchase),
+  });
+  return verifiedPurchaseQuery(query, viewer);
+}
+
+export function usePurchase(id: string) {
+  const viewer = usePurchaseViewer();
+  const query = useQuery({
+    queryKey: purchaseDetailKey(viewer.data, id),
+    enabled: viewer.isSuccess,
+    retry: false,
+    queryFn: async ({ signal }) => toPurchase(await http.get<PurchaseResponse>(`/me/purchases/${id}`, { signal })),
+  });
+  return verifiedPurchaseQuery(query, viewer);
+}
+
+export function usePurchaseSnapshot(id: string, enabled: boolean) {
+  const viewer = usePurchaseViewer();
+  const query = useQuery({
+    queryKey: purchaseSnapshotKey(viewer.data, id),
+    enabled: enabled && viewer.isSuccess,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    queryFn: async ({ signal }) => toSnapshot(await http.get<PurchaseSnapshotResponse>(`/me/purchases/${id}/snapshot`, { signal })),
+  });
+  const result = verifiedPurchaseQuery(query, viewer);
+  return {
+    ...result,
+    data: query.isFetchedAfterMount && !query.isFetching && !result.isError ? result.data : undefined,
+  };
+}
+
+export function useOpenPurchaseSnapshot(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const viewerId = qc.getQueryData<string>(purchaseViewerKey);
+      if (!viewerId) throw new Error("로그인 정보를 확인할 수 없어요.");
+      const snapshot = toSnapshot(await http.post<PurchaseSnapshotResponse>(`/me/purchases/${id}/snapshot/open`));
+      const snapshotKey = purchaseSnapshotKey(viewerId, id);
+      await qc.cancelQueries({ queryKey: snapshotKey });
+      if (qc.getQueryData<string>(purchaseViewerKey) !== viewerId) return null;
+      if (!snapshot.firstViewedAt) throw new Error("콘텐츠를 열지 못했어요.");
+
+      const remember = (current: Purchase | undefined) => {
+        if (current?.id !== id || current.status !== "ACTIVE") return current;
+        return {
+          ...current,
+          firstViewedAt: snapshot.firstViewedAt,
+          ...(current.refundInfo ? { refundInfo: { ...current.refundInfo, refundable: false } } : {}),
+        };
+      };
+      qc.setQueryData<Purchase>(purchaseDetailKey(viewerId, id), remember);
+      qc.setQueryData<Purchase[]>(viewerPurchasesKey(viewerId), (current) => current?.map((item) => remember(item) ?? item));
+      qc.setQueryData(snapshotKey, snapshot);
       return snapshot;
+    },
+    onError: (error) => {
+      if (isPurchaseMissing(error) || isSnapshotClosed(error) || isRefundBlocked(error)) {
+        return qc.invalidateQueries({ queryKey: purchasesKey });
+      }
     },
   });
 }
@@ -147,12 +222,36 @@ export function isSnapshotClosed(error: unknown) {
   return error instanceof ApiError && error.code === "PURCHASE_SNAPSHOT_CLOSED";
 }
 
+export interface MemberRefund extends RefundInfo {
+  id: string;
+  amount: number;
+  purchasedAt: string;
+  firstViewedAt: string | null;
+}
+
+export function usePurchaseRefund(id: string) {
+  const viewer = usePurchaseViewer();
+  const query = useQuery({
+    queryKey: [...purchaseDetailKey(viewer.data, id), "refund"],
+    enabled: viewer.isSuccess,
+    queryFn: ({ signal }) => http.get<MemberRefund>(`/purchases/${id}/refunds`, { signal }),
+  });
+  return verifiedPurchaseQuery(query, viewer);
+}
+
 export function useRequestRefund(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { reason: string; detail: string }) => http.post(`/purchases/${id}/refunds`, input),
+    mutationFn: (input: { reason: string; detail: string }) => http.post<MemberRefund>(`/purchases/${id}/refunds`, input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: purchasesKey }),
+    onError: (error) => {
+      if (isRefundBlocked(error)) return queryClient.invalidateQueries({ queryKey: purchasesKey });
+    },
   });
+}
+
+export function isRefundBlocked(error: unknown) {
+  return error instanceof ApiError && error.code === "REFUND_BLOCKED";
 }
 
 export function isPurchaseMissing(error: unknown) {

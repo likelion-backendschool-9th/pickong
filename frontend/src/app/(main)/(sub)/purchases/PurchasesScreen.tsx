@@ -9,7 +9,7 @@ import { formatWon } from "@/shared/lib/money";
 import { Badge, EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 import { usePurchases, type Purchase } from "./_api/purchaseApi";
-import { PURCHASE_STATUS, refundDaysLeft, refundReasonLabel } from "./_lib/refund";
+import { PURCHASE_STATUS, refundDaysLeft, refundProgressLabel, refundInProgress, refundReasonLabel } from "./_lib/refund";
 
 export function PurchasesScreen() {
   const { data, isPending, isError, error, refetch } = usePurchases();
@@ -37,7 +37,7 @@ export function PurchasesScreen() {
 }
 
 function PurchaseCard({ p }: { p: Purchase }) {
-  const eligibility = p.mockRefund;
+  const eligibility = p.refundInfo;
   const status = PURCHASE_STATUS[eligibility?.status ?? p.status];
   const refund = eligibility?.refund;
 
@@ -46,7 +46,7 @@ function PurchaseCard({ p }: { p: Purchase }) {
       <Link href={routes.purchase(p.id)} className="block">
         <div className="flex items-center justify-between text-[12px] text-ink-sub">
           <span>{formatDotDate(p.purchasedAt)}</span>
-          <Badge tone={status.tone}>{status.label}</Badge>
+          <Badge tone={status.tone}>{refundInProgress(eligibility) ? refundProgressLabel(eligibility) : status.label}</Badge>
         </div>
         <p className="mt-3 truncate text-[15px] font-bold">{p.title ?? "제목을 확인할 수 없어요"}</p>
         <div className="mt-3 flex items-baseline justify-end border-t border-line pt-3">

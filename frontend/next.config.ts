@@ -22,9 +22,10 @@ const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 const BACKEND_PATHS = [
   "/api/v1/auth/:path*",
   "/api/v1/me",
-  // 구매 내역 · 상세 · 스냅샷. 환불 신청은 백엔드에 없어 여기 넣지 않습니다.
+  // 구매 내역 · 상세 · 스냅샷과 회원 환불.
   "/api/v1/me/purchases",
   "/api/v1/me/purchases/:path*",
+  "/api/v1/purchases/:purchaseId/refunds",
   // 프로필 사진 바꾸기 · 기본 이미지로 (#459). 사진 업로드(/api/v1/media/…)는 아래에서 백엔드로 감
   "/api/v1/me/profile-image",
   "/api/v1/me/social-accounts/:path*",

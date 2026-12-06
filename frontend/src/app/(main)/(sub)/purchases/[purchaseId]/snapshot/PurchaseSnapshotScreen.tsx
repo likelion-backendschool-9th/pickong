@@ -3,13 +3,16 @@
 import { CATEGORY_LABEL, categoryLabel, type PlaceCategory } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
+import { ButtonLink } from "@/shared/ui/Button";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
 import { Screen, TopBar } from "@/shared/ui/layout";
-import { isPurchaseMissing, isSnapshotClosed, usePurchase, usePurchaseSnapshot } from "../../_api/purchaseApi";
+import { refundInProgress } from "../../_lib/refund";
+import { isRefundBlocked, isPurchaseMissing, isSnapshotClosed, usePurchase, usePurchaseSnapshot } from "../../_api/purchaseApi";
 
 export function PurchaseSnapshotScreen({ purchaseId }: { purchaseId: string }) {
   const purchase = usePurchase(purchaseId);
-  const canOpen = purchase.data?.status === "ACTIVE";
+  const refundPending = refundInProgress(purchase.data?.refundInfo);
+  const canOpen = purchase.data?.status === "ACTIVE" && !refundPending;
   const snapshot = usePurchaseSnapshot(purchaseId, canOpen);
 
   if (purchase.isPending || (canOpen && snapshot.isPending)) return <Skeleton className="h-dvh rounded-none" />;
@@ -22,6 +25,15 @@ export function PurchaseSnapshotScreen({ purchaseId }: { purchaseId: string }) {
           message={isPurchaseMissing(purchase.error) ? "구매 내역을 찾을 수 없어요." : errorMessage(purchase.error)}
           onRetry={isPurchaseMissing(purchase.error) ? undefined : () => purchase.refetch()}
         />
+      </Screen>
+    );
+  }
+
+  if (refundPending || (snapshot.isError && isRefundBlocked(snapshot.error))) {
+    return (
+      <Screen>
+        <TopBar title="구매 콘텐츠" backHref={routes.purchase(purchaseId)} />
+        <ErrorState message="환불을 확인하는 동안 구매 콘텐츠를 열 수 없어요." />
       </Screen>
     );
   }
@@ -56,7 +68,13 @@ export function PurchaseSnapshotScreen({ purchaseId }: { purchaseId: string }) {
       <article className="px-5 pt-2 pb-10">
         <h2 className="text-[20px] font-bold">{data.title ?? "제목을 확인할 수 없어요"}</h2>
         {data.description && <p className="mt-3 text-[14px] leading-relaxed text-ink-sub">{data.description}</p>}
-        {data.places.length === 0 ? (
+        {!data.firstViewedAt && (
+          <div className="mt-6 space-y-3">
+            <p className="text-[14px] text-ink-sub">장소 {data.placeCount}개 · 구매 상세에서 콘텐츠를 열 수 있어요.</p>
+            <ButtonLink href={routes.purchase(purchaseId)} block>구매 상세 보기</ButtonLink>
+          </div>
+        )}
+        {data.firstViewedAt && (data.places.length === 0 ? (
           <p className="mt-8 text-[14px] text-ink-sub">저장된 장소가 없어요.</p>
         ) : (
           <ol className="mt-6 space-y-3">
@@ -69,7 +87,7 @@ export function PurchaseSnapshotScreen({ purchaseId }: { purchaseId: string }) {
               </li>
             ))}
           </ol>
-        )}
+        ))}
       </article>
     </Screen>
   );

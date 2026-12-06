@@ -25,8 +25,7 @@ export function proxy(request: NextRequest) {
       { status: 409, headers: { "cache-control": "no-store" } },
     );
   }
-  const isMockRefund = request.method === "POST" && /^\/api\/v1\/purchases\/[^/]+\/refunds$/.test(path);
-  if ((BLOCKED_WHEN_NOT_MOCK.has(path) || isMockRefund) && !mockOnlyApi()) {
+  if (BLOCKED_WHEN_NOT_MOCK.has(path) && !mockOnlyApi()) {
     return NextResponse.json(
       { status: 404, code: "NOT_FOUND", message: "아직 연결되지 않은 기능이에요." },
       { status: 404, headers: { "cache-control": "no-store" } },
@@ -49,7 +48,6 @@ export const config = {
   matcher: [
     "/api/v1/collections/:collectionId/purchase",
     "/api/v1/payments/orders",
-    "/api/v1/purchases/:purchaseId/refunds",
     "/api/v1/places",
     "/api/v1/places/:placeId",
     "/api/v1/me/creator/account",

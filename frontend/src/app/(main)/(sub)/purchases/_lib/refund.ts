@@ -1,6 +1,6 @@
-import type { MockRefundInfo, PurchaseStatus } from "../_api/purchaseApi";
+import type { RefundInfo, PurchaseStatus } from "../_api/purchaseApi";
 
-export const PURCHASE_STATUS: Record<PurchaseStatus | MockRefundInfo["status"], {
+export const PURCHASE_STATUS: Record<PurchaseStatus | RefundInfo["status"], {
   label: string;
   tone: "lime" | "neutral" | "warning" | "danger";
 }> = {
@@ -25,4 +25,15 @@ export const refundReasonLabel = (value: string) => REFUND_REASONS.find((r) => r
 export function refundDaysLeft(deadlineIso: string, now: number = Date.now()): number {
   const ms = new Date(deadlineIso).getTime() - now;
   return ms <= 0 ? 0 : Math.ceil(ms / 86_400_000);
+}
+
+export function refundInProgress(info: RefundInfo | undefined) {
+  return info?.status === "REFUND_REQUESTED"
+    || info?.processingStatus === "PROCESSING" || info?.processingStatus === "CANCEL_UNKNOWN";
+}
+
+export function refundProgressLabel(info: Pick<RefundInfo, "processingStatus"> | undefined) {
+  if (info?.processingStatus === "CANCEL_UNKNOWN") return "결제 취소 결과 확인 중";
+  if (info?.processingStatus === "PROCESSING") return "결제 취소 처리 중";
+  return "환불 심사 중";
 }

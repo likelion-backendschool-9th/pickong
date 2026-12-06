@@ -148,7 +148,7 @@ export interface PurchaseRow {
   /** 구매 콘텐츠를 처음 연 시각. 없으면 아직 열람하지 않음 */
   firstViewedAt?: string | null;
   status?: "PAID" | "REFUND_REQUESTED" | "REFUNDED" | "REFUND_REJECTED";
-  refund?: { reason: string; detail: string; requestedAt: string; processedAt: string | null; processedBy?: string | null; rejectReason: string | null } | null;
+  refund?: { processingStatus?: "REQUESTED" | "PROCESSING" | "CANCEL_UNKNOWN" | "REJECTED" | "COMPLETED"; reason: string; detail: string; requestedAt: string; processedAt: string | null; processedBy?: string | null; rejectReason: string | null } | null;
 }
 
 export interface ReservationDto {
