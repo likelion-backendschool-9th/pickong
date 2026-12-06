@@ -577,7 +577,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
   - `duplicateOf`: 같은 글에서 먼저 나온 같은 장소 후보의 `tempId`(목록에서 뺌). `alreadySaved`: 확인된 장소가 이미 내 지도에 있음.
   - `PlaceDto`는 저장 장소 응답의 `place`와 같은 모양입니다.
   - `geocodedLocation`: 우리 DB에서 확인되지 않았고 주소가 있는 후보만, 그 주소를 행정안전부 도로명주소 API로 바꾼 위치(WGS84)입니다. **건물 기준**이라 실제 매장 위치와 조금 다를 수 있어, 화면은 이 위치를 지도에 보여 주고 사용자가 확인하면 내 장소 등록(`POST /places`)으로 저장합니다. 자동으로 장소를 만들거나 저장하지 않습니다. 주소에 맞는 건물이 여러 곳이거나, 찾지 못했거나, 호출에 실패하면 null이고 사용자가 지도에서 직접 지정합니다.
-- **매칭 대상은 우리 DB의 공개 장소(SYSTEM)뿐입니다.** 외부 지도 API는 쓰지 않습니다. 상가 정보 CSV를 아직 적재하지 않아 지금은 대부분 확인 필요가 됩니다(적재는 별도 이슈).
+- **매칭 대상은 우리 DB의 공개 장소(SYSTEM)뿐입니다.** 외부 지도 API는 쓰지 않습니다. 매칭 대상은 상가(상권)정보 CSV로 넣은 SYSTEM 장소입니다(#455, 서울 일부 · 대전 약 5.6만 곳). 적재 스크립트를 실행하지 않은 DB에서는 대부분 확인 필요가 됩니다.
 - **지원 링크:** 일반 웹페이지와 네이버 블로그(PC · 모바일 · 짧은 주소). 로그인이 필요하거나 화면을 JS로만 그리는 곳(인스타그램 등)은 본문이 없어 `CONTENT_EMPTY` · `SOURCE_NOT_FOUND`가 되므로 텍스트 붙여넣기를 씁니다.
 - 오류(요청 단계): 400 `IMPORT_SOURCE_REQUIRED` · `IMPORT_SOURCE_CONFLICT`(둘 다 보냄) · `INVALID_IMPORT_URL`(http(s)가 아님) · `IMPORT_TEXT_TOO_LONG`(20,000자), 404 `IMPORT_JOB_NOT_FOUND`(없거나 남의 작업, 숫자가 아닌 id), 429 `IMPORT_ALREADY_RUNNING`(진행 중 2개) · `IMPORT_DAILY_LIMIT`(하루 30번, 한국 시간 0시 기준. 결과를 재사용한 요청은 세지 않음). 내가 24시간 안에 같은 링크로 끝낸 작업이 있으면 새 작업을 만들지 않고 그 작업(같은 `id`)을 201로 돌려줍니다.
 - 후보는 읽을 때마다 지금 장소 상태를 반영합니다. 그사이 지워졌거나 공개가 끝난 장소는 `matchedPlace` · `alternatives`에서 빠지고, 확인된 장소가 빠진 후보는 `needsReview: true`가 됩니다.
@@ -963,7 +963,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - 링크 수집 · Gemini 추출 · 우리 DB 장소 매칭 · 진행 상태 API와 `/import` 화면 연결 (#333, 5.18)
 - 동일 장소 중복 표시 (백엔드 `duplicateOf`)
 - 장소별 원본 출처 링크 기록 (`saved_places.source_url`)
-- 상가 정보 CSV를 SYSTEM 장소로 적재 (매칭 대상, 별도 이슈)
+- 상가 정보 CSV를 SYSTEM 장소로 적재 (매칭 대상, #455 `backend/scripts/store-places`)
 - 추출 정확도 · 중복 처리 개선 (2차)
 - Instagram 등 추가 플랫폼은 공식 허용 범위 확인 후 확대
 
