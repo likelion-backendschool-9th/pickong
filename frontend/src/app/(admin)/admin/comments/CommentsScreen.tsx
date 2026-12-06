@@ -14,6 +14,8 @@ import { useToast } from "@/shared/ui/Toast";
 import { useAdminComments, useSetCommentHidden, type AdminComment } from "../_api/operationsApi";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { useBulkHide } from "../_components/useBulkHide";
+import { oneOf, pageOf, pageParam } from "../_lib/urlParams";
+import { useAdminSearch } from "../_lib/useAdminSearch";
 
 const FILTERS = [
   { value: "ALL", label: "전체" },
@@ -22,9 +24,14 @@ const FILTERS = [
 ] as const;
 
 export function CommentsScreen() {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["value"]>("ALL");
-  const [page, setPage] = useState(0);
+  const { params, setParam } = useAdminSearch();
+  const query = params.get("q") ?? "";
+  const filter = oneOf(params.get("filter"), FILTERS.map((f) => f.value), "ALL");
+  const page = pageOf(params.get("page"));
+  // 검색어나 필터가 바뀌면 첫 쪽으로
+  const setQuery = (value: string) => { setParam("q", value); setParam("page", "1", "1"); };
+  const setFilter = (value: (typeof FILTERS)[number]["value"]) => { setParam("filter", value, "ALL"); setParam("page", "1", "1"); };
+  const setPage = (next: number) => setParam("page", pageParam(next), "1");
   const [target, setTarget] = useState<AdminComment | null>(null);
   const toast = useToast();
   const { data, isPending, isError, error, refetch } = useAdminComments(query.trim(), filter, page);

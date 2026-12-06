@@ -7,6 +7,8 @@ import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
 import { fetchAuditLogs, useAuditLogs, type AuditLog } from "../_api/operationsApi";
 import { collectPages, downloadCsv } from "../_lib/csv";
+import { dateOf, pageOf, pageParam } from "../_lib/urlParams";
+import { useAdminSearch } from "../_lib/useAdminSearch";
 
 const ACTIONS: Record<string, string> = {
   SANCTION_USER: "회원 제재",
@@ -45,12 +47,14 @@ export function targetLabel(log: Pick<AuditLog, "targetType" | "targetId" | "tar
 }
 
 export function AuditLogScreen() {
-  const [filter, setFilter] = useState({ action: "", adminUsername: "", from: "", to: "" });
-  const [page, setPage] = useState(0);
+  const { params, setParam } = useAdminSearch();
+  const filter = { action: params.get("action") ?? "", adminUsername: params.get("admin") ?? "", from: dateOf(params.get("from")), to: dateOf(params.get("to")) };
+  const page = pageOf(params.get("page"));
+  const setPage = (next: number) => setParam("page", pageParam(next), "1");
   const { data, isPending, isError, error, refetch } = useAuditLogs(filter, page);
   const change = (key: keyof typeof filter, value: string) => {
-    setFilter((current) => ({ ...current, [key]: value }));
-    setPage(0);
+    setParam(key === "adminUsername" ? "admin" : key, value);
+    setParam("page", "1", "1");
   };
   const toast = useToast();
   const [exporting, setExporting] = useState(false);

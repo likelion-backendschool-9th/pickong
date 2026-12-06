@@ -15,17 +15,22 @@ import { useProcessRefund, useRefundRequests, type RefundRequest } from "../_api
 import { ConfirmSheet } from "../_components/ConfirmSheet";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { downloadCsv } from "../_lib/csv";
+import { oneOf } from "../_lib/urlParams";
+import { useAdminSearch } from "../_lib/useAdminSearch";
 import { RefundDetailSheet } from "./_components/RefundDetailSheet";
 import { BLOCK_LABEL, REASON } from "./_lib/labels";
 
 export function RefundsScreen() {
-  const [status, setStatus] = useState<"PENDING" | "DONE">("PENDING");
+  const { params, setParam } = useAdminSearch();
+  const status = oneOf(params.get("status"), ["PENDING", "DONE"] as const, "PENDING");
+  const setStatus = (value: "PENDING" | "DONE") => setParam("status", value, "PENDING");
   const { data, isPending, isError, error, refetch } = useRefundRequests(status);
   const process = useProcessRefund();
   const toast = useToast();
   const [rejecting, setRejecting] = useState<RefundRequest | null>(null);
   const [approving, setApproving] = useState<RefundRequest | null>(null);
-  const [query, setQuery] = useState("");
+  const query = params.get("q") ?? "";
+  const setQuery = (value: string) => setParam("q", value);
   const [detail, setDetail] = useState<RefundRequest | null>(null);
   const keyword = query.trim().toLowerCase();
   const rows = (data ?? []).filter((p) => !keyword
