@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { readImage, uploadPhoto } from "@/entities/media";
 import { useCreatePost, useUpdatePost, type Post } from "@/entities/post";
 import { usePlan } from "@/entities/plan";
-import { useMe } from "@/entities/user";
+import { FALLBACK_DEFAULT_VISIBILITY, useDefaultVisibility, useMe } from "@/entities/user";
 import { routes } from "@/shared/config/routes";
 import type { Visibility } from "@/shared/config/visibility";
 import { prepareImage } from "@/shared/lib/image";
@@ -70,7 +70,12 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
   // 본문 나누기: 켜면 사진마다 한마디 (게시물 본문은 선택)
   const [split, setSplit] = useState(initial?.split ?? false);
   const [content, setContent] = useState(initial?.content ?? "");
-  const [visibility, setVisibility] = useState<Visibility>(initial?.visibility ?? "PUBLIC");
+  // 새 게시물은 고르기 전까지 설정의 기본 공개 범위(#482)를 따르고, 수정은 원래 값으로 시작
+  const defaults = useDefaultVisibility();
+  const [chosenVisibility, setVisibility] = useState<Visibility | null>(initial?.visibility ?? null);
+  const visibility = chosenVisibility ?? defaults.data?.post ?? FALLBACK_DEFAULT_VISIBILITY.post;
+  // 기본값을 불러오는 중에는 게시하지 않음(비공개로 정해 둔 회원의 글이 잠깐 전체 공개로 올라가지 않게)
+  const visibilityLoading = chosenVisibility === null && defaults.isPending;
   // 미리보기 작성자 = 나 (불러오기 전이면 빈 이름)
   const { data: me } = useMe();
   const [created, setCreated] = useState<Post | null>(null);
@@ -237,7 +242,7 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
             onBack={() => setStep("items")}
             onPublish={publish}
             submitLabel={editing ? "수정 완료" : "게시하기"}
-            publishing={uploading || save.isPending}
+            publishing={uploading || save.isPending || visibilityLoading}
             progress={progress}
             error={uploadError ?? publishError(save.error)}
           />
