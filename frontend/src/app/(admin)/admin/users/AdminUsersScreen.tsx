@@ -39,11 +39,12 @@ export function AdminUsersScreen() {
   const busy = sanction.isPending || lift.isPending || isPlaceholderData || q !== query.trim();
 
   return (
-    <div className="pb-10">
-      <TopBar title="사용자 제재" backHref={routes.admin()} />
-      <div className="space-y-3 px-5 pt-1 pb-2">
+    <div>
+      <TopBar title="회원 관리" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
+      <div className="admin-panel">
+      <div className="admin-toolbar">
         <SearchInput value={query} onChange={(e) => setParam("q", e.target.value)} placeholder="이름 · 아이디 검색" aria-label="사용자 검색" />
-        <div className="flex gap-2">
+        <div className="flex gap-1.5">
           {(
             [
               ["ALL", "전체"],
@@ -56,7 +57,7 @@ export function AdminUsersScreen() {
             </Chip>
           ))}
         </div>
-        <p className="text-[12px] text-ink-sub">신고 받음은 전체 신고 이력, 제재 중은 경고를 포함한 유효한 제재 기준이에요.</p>
+        <p className="ml-auto text-[12px] text-ink-faint">신고 받음은 전체 신고 이력, 제재 중은 경고를 포함한 유효한 제재 기준이에요.</p>
       </div>
       {isPending ? (
         <Skeleton className="m-5 h-48" />
@@ -65,41 +66,63 @@ export function AdminUsersScreen() {
       ) : data.length === 0 ? (
         <EmptyState title="해당하는 사용자가 없어요" />
       ) : (
-        <ul className="divide-y divide-line px-5">
-          {data.map((u) => (
-            <li key={u.id} className="py-3.5">
-              <div className="flex items-center gap-3">
-                <Link href={routes.user(u.username)} target="_blank" className="flex min-w-0 flex-1 items-center gap-3">
-                  <Avatar src={u.profileImageUrl} name={u.nickname} size={40} />
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate text-[14px] font-bold">{u.nickname}</span>
+        <div className="admin-scroll">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>사용자</th>
+                <th>상태</th>
+                <th className="text-right">게시물</th>
+                <th className="text-right">신고</th>
+                <th>유효한 제재</th>
+                <th className="text-right">작업</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((u) => (
+                <tr key={u.id}>
+                  <td>
+                    <Link href={routes.user(u.username)} target="_blank" className="flex items-center gap-3">
+                      <Avatar src={u.profileImageUrl} name={u.nickname} size={36} />
+                      <span className="min-w-0">
+                        <span className="block text-[14px] font-bold">{u.nickname}</span>
+                        <span className="block text-ink-sub">@{u.username}</span>
+                      </span>
+                    </Link>
+                  </td>
+                  <td>
+                    <span className="flex flex-wrap gap-1">
                       <Badge tone={STATUS[u.status].tone}>{STATUS[u.status].label}</Badge>
                       {u.isCreator === true && <Badge tone="neutral">크리에이터</Badge>}
                     </span>
-                    <span className="block truncate text-[12px] text-ink-sub">
-                      @{u.username} · 게시물 {u.postCount} · 신고 {u.reportCount}
-                      {u.isCreator === null && " · 크리에이터 여부 확인 불가"}
-                    </span>
-                  </span>
-                </Link>
-                <Button size="sm" variant="danger" disabled={busy || !canSanction(u.status, "WARNING")}
-                  onClick={() => { sanction.reset(); setType("WARNING"); setTarget(u); }}>
-                  제재
-                </Button>
-              </div>
-              {u.sanctions.map((active) => (
-                <div key={active.id} className="mt-2 ml-[52px] flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-2">
-                  <p className="min-w-0 flex-1 break-words text-[12px] text-warning">{sanctionSummary(active)} · {active.reason}</p>
-                  <Button size="sm" variant="outline" disabled={busy} aria-label={`${u.nickname} ${sanctionSummary(active)} 해제`}
-                    onClick={() => { lift.reset(); setRevokeTarget({ user: u, sanction: active }); }}>해제</Button>
-                </div>
+                    {u.isCreator === null && <span className="mt-1 block text-ink-faint">크리에이터 여부 확인 불가</span>}
+                  </td>
+                  <td className="text-right tabular-nums">{u.postCount}</td>
+                  <td className="text-right tabular-nums">{u.reportCount}</td>
+                  <td>
+                    {u.sanctions.length === 0 && <span className="text-ink-faint">없음</span>}
+                    {u.sanctions.map((active) => (
+                      <div key={active.id} className="mb-1 flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-1.5">
+                        <p className="min-w-0 flex-1 break-words text-[12px] text-warning">{sanctionSummary(active)} · {active.reason}</p>
+                        <Button size="sm" variant="outline" disabled={busy} aria-label={`${u.nickname} ${sanctionSummary(active)} 해제`}
+                          onClick={() => { lift.reset(); setRevokeTarget({ user: u, sanction: active }); }}>해제</Button>
+                      </div>
+                    ))}
+                  </td>
+                  <td className="text-right">
+                    <Button size="sm" variant="danger" disabled={busy || !canSanction(u.status, "WARNING")}
+                      onClick={() => { sanction.reset(); setType("WARNING"); setTarget(u); }}>
+                      제재
+                    </Button>
+                  </td>
+                </tr>
               ))}
-            </li>
-          ))}
-        </ul>
+            </tbody>
+          </table>
+        </div>
       )}
 
+      </div>
       <ReasonSheet
         open={!!target}
         title={`${target?.nickname ?? ""}님 제재`}

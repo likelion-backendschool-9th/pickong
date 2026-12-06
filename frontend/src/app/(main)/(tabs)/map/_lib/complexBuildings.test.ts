@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MapPlace } from "@/entities/place";
 import { distanceMeters } from "@/shared/lib/geo";
-import { buildingOf, groupComplexBuildings, SAME_BUILDING_METERS } from "./complexBuildings";
+import { buildingOf, filterBuildingPlaces, groupComplexBuildings, SAME_BUILDING_METERS } from "./complexBuildings";
 
 const place = (id: string, address: string | null, lat = 37.5, lng = 127): MapPlace =>
   ({ publicSummary: true, id, name: id, address, location: { lat, lng }, category: "CAFE", sourceType: "SYSTEM" }) as MapPlace;
@@ -73,5 +73,31 @@ describe("groupComplexBuildings", () => {
     expect(again.id).toBe(first.id);
     expect(buildingOf([first], "b")).toBe(first);
     expect(buildingOf([first], "z")).toBeNull();
+  });
+});
+
+describe("filterBuildingPlaces", () => {
+  const named = (id: string, name: string, category: string | null) => ({ ...place(id, "문정로 96"), name, category }) as MapPlace;
+  const list = [named("a", "Blue Bottle", "CAFE"), named("b", "을지면옥", "RESTAURANT"), named("c", "카페 노티드", "SHOP")];
+  const found = (query: string) => filterBuildingPlaces(list, query).map((p) => p.id);
+
+  it("검색어가 비었거나 공백뿐이면 전체를 받은 순서대로 돌려준다", () => {
+    expect(found("")).toEqual(["a", "b", "c"]);
+    expect(found("   ")).toEqual(["a", "b", "c"]);
+  });
+
+  it("이름이나 카테고리 이름에 검색어가 들어 있으면 찾는다 (순서 유지)", () => {
+    expect(found("면옥")).toEqual(["b"]);
+    expect(found("카페")).toEqual(["a", "c"]);
+    expect(found("식당")).toEqual(["b"]);
+  });
+
+  it("대소문자와 앞뒤 공백은 무시한다", () => {
+    expect(found("  blue BOTTLE ")).toEqual(["a"]);
+  });
+
+  it("주소로는 찾지 않고, 맞는 장소가 없으면 빈 목록이다", () => {
+    expect(found("문정로")).toEqual([]);
+    expect(found("없는 가게")).toEqual([]);
   });
 });

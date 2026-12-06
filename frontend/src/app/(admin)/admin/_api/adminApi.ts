@@ -107,10 +107,36 @@ function useAdminMutation<T, R>(fn: (input: T) => Promise<R>, moderation = false
   });
 }
 
+export interface AdminStats {
+  todayVisitors: number;
+  totalUsers: number;
+  totalFeeds: number;
+  totalPlaces: number;
+  /** 최근 14일, 오래된 날짜부터 */
+  dailyVisitors: { date: string; count: number }[];
+  dailySignups?: { date: string; count: number }[];
+  dailyFeeds?: { date: string; count: number }[];
+  activeUsers7d?: number;
+  todayMemberVisitors?: number;
+  publicFeeds?: number;
+  feedsWithPlace?: number;
+  /** 환불 대기와 지급 예정 정산. 백엔드에 결제가 생기기 전에는 없음 */
+  pendingRefunds?: number;
+  scheduledSettlements?: number;
+  /** 최근 14일 상위 5개. source가 null이면 직접 방문 */
+  sources?: { source: string | null; count: number }[];
+}
+
 export const useAdminSummary = (enabled = true) => useQuery({
   queryKey: [...adminKey, "summary"],
   queryFn: () => http.get<AdminSummary>("/admin/summary"),
   enabled,
+});
+
+/** 방문자와 전체 수치 (#428) */
+export const useAdminStats = () => useQuery({
+  queryKey: [...adminKey, "stats"],
+  queryFn: () => http.get<AdminStats>("/admin/stats"),
 });
 
 export const useReports = (status: Report["status"]) =>

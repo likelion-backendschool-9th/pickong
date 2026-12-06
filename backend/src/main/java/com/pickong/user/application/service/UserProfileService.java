@@ -1,6 +1,7 @@
 package com.pickong.user.application.service;
 
 import com.pickong.common.error.BusinessException;
+import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.user.application.dto.MyProfile;
 import com.pickong.user.application.dto.ProfileBlock;
 import com.pickong.user.application.dto.UpdateProfileCommand;
@@ -34,14 +35,17 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
     private final UserJpaRepository userJpaRepository;
     // 프로필의 팔로우 여부 (follows를 조회 SQL로 읽음, #234)
     private final UserQueryPort userQueryPort;
+    // 프로필 사진이 내가 올린 PROFILE_IMAGE인지 확인하고 공개 주소를 받음 (#459, 6.2 user → media)
+    private final MediaAttachmentUseCase mediaAttachmentUseCase;
     private final Clock clock;
 
     public UserProfileService(UserPersistencePort userPersistencePort, UserJpaRepository userJpaRepository, Clock clock,
-            UserQueryPort userQueryPort) {
+            UserQueryPort userQueryPort, MediaAttachmentUseCase mediaAttachmentUseCase) {
         this.userPersistencePort = userPersistencePort;
         this.userJpaRepository = userJpaRepository;
         this.clock = clock;
         this.userQueryPort = userQueryPort;
+        this.mediaAttachmentUseCase = mediaAttachmentUseCase;
     }
 
     @Override
@@ -129,6 +133,21 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
 
         userPersistencePort.updateProfile(user);
         return toMyProfile(user, now);
+    }
+
+    /**
+     * 프로필 사진 바꾸기 · 빼기 (#459). 사진 확인은 media가 하고(사진 행을 이 트랜잭션 끝까지 잠금), 받은 공개 주소를 저장합니다.
+     * 바꾸기 전 사진 파일은 지우지 않습니다(그룹 대표 사진과 같음, 정리 작업은 별도 이슈).
+     */
+    @Override
+    @Transactional
+    public MyProfile changeProfileImage(Long userId, Long mediaId) {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        User user = load(userId);
+        String url = mediaId == null ? null : mediaAttachmentUseCase.ensureAttachableToProfileImage(userId, mediaId);
+        User changed = user.changeProfileImage(url, now);
+        userPersistencePort.updateProfileImage(changed);
+        return toMyProfile(changed, now);
     }
 
     /** 아이디 변경. 형식 확인(Username.of)과 14일 제한(User)은 domain이, 사용 중 확인은 여기서 합니다. */

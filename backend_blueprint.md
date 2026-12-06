@@ -131,6 +131,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `creator` | 신청·심사·자격은 구현. 박탈 API·등급 운영·정산 계좌는 미구현 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 계산 (`settlement`, 미구현) |
 | `settlement` | 월 정산 집계 · 확정 · 보류 · 지급 상태 | `creator_settlements` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
+| `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
+| `monitoring` | 서버 상태 확인, 장애 알림 | 없음 | 서버가 멈춘 것의 감지 (외부 감시) |
 | `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
@@ -301,6 +303,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/auth/username-availability` | `UserQueryUseCase.isUsernameAvailable` | 경로는 auth지만 데이터는 user. 대소문자 무시, 예약어는 사용 중 |
 | GET | `/me` | `UserQueryUseCase.getMe` | 프론트 UserDto 모양 + `usernameChangeableAt` |
 | PATCH | `/me` | `UserCommandUseCase.updateProfile` | 보낸 항목만 변경 (아이디 · 이름 · 소개 · 활동 지역) |
+| PUT · DELETE | `/me/profile-image` | `UserCommandUseCase.changeProfileImage` | 프로필 사진 바꾸기 `{ mediaId }` · 기본 이미지로(#459, common 5.23). 200 `GET /me`와 같은 모양. 사진은 media의 `ensureAttachableToProfileImage`(내가 올리고 확인이 끝난 `PROFILE_IMAGE`, 사진 행을 이 트랜잭션 끝까지 잠금)로 확인하고 받은 공개 주소를 `users.profile_image_url`에 저장(`updateProfileImage`, 집계 컬럼은 건드리지 않음). 바꾸기 전 사진 파일은 지우지 않음(그룹 대표 사진과 같음) |
 | GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
 | GET | `/search?type=user` | `UserSearchUseCase.search` | 통합 검색 중 사용자(#367, common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
@@ -313,7 +316,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **검증:** PUT은 설정 전체를 받습니다. 켜고 끄는 값은 JSON true · false만(빠짐 · 숫자 · 문자열이면 400 `INVALID_INPUT`, 약관 PATCH와 같은 방식).
 > - **지도 표시 범위 (#300):** 같은 `user_settings` 행의 `map_scope`(V50, `VARCHAR(20) NOT NULL DEFAULT 'MINE_AND_FEED'`, CHECK 세 값). 알림 설정과 같이 저장한 적이 없으면 GET은 기본값을 주고 행을 만들지 않으며, PATCH는 `map_scope` · `updated_at`만 바꾸는 `INSERT … ON CONFLICT` 한 문장이라 알림 설정을 덮어쓰지 않습니다. 서버는 값만 저장하고, 어떤 층을 그릴지는 프론트가 정합니다(내 장소 `/saved-places`, 게시물 장소 `/feeds/places/in-bounds`, SYSTEM 장소 `/places?system=true`). 요청은 `JsonNode`로 받아 문자열이 정확히 세 값 중 하나인지 봅니다(enum으로 받으면 숫자 · 대소문자 처리가 Jackson 설정에 따라 달라짐).
 > - **방해 금지 시간은 두지 않았습니다.** 껍데기 화면에만 있던 항목이고 요구사항에 없습니다. 푸시 발송(#383)에서도 넣지 않았습니다.
-> - **마케팅 수신은 terms가 기준입니다.** 화면의 '이벤트 · 혜택'은 마케팅 정보 수신 동의 그 자체라, 동의 · 철회 일시를 남기는 `user_terms_agreements`가 하나뿐인 기준입니다. 알림 설정에 따로 두면 두 값을 맞추는 작업이 필요하고, 설정 API가 terms를 부르면 user → terms 의존이 생깁니다(user는 다른 모듈에 의존하지 않음). 그래서 화면이 약관 API(`PATCH /me/agreements`)를 직접 부릅니다. 나중에 마케팅 푸시를 보내는 쪽이 terms의 동의 상태를 확인합니다.
+> - **마케팅 수신은 terms가 기준입니다.** 화면의 '이벤트 · 혜택'은 마케팅 정보 수신 동의 그 자체라, 동의 · 철회 일시를 남기는 `user_terms_agreements`가 하나뿐인 기준입니다. 알림 설정에 따로 두면 두 값을 맞추는 작업이 필요하고, 설정 API가 terms를 부르면 user → terms 의존이 생깁니다(user는 프로필 사진 확인용 media 외에는 다른 모듈에 의존하지 않음, 6.2). 그래서 화면이 약관 API(`PATCH /me/agreements`)를 직접 부릅니다. 나중에 마케팅 푸시를 보내는 쪽이 terms의 동의 상태를 확인합니다.
 > - 푸시 발송(#383)이 이 설정을 `UserSettingsUseCase.getNotificationSettings`로 읽어 보낼지 정합니다(notification 'notification' 절의 푸시 구현).
 
 ### social
@@ -404,7 +407,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 발급: 요청 `{contentType, sizeBytes}`, 응답 201 `{mediaId, uploadUrl, uploadHeaders}`. 저장소 설정값이 하나라도 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`이고 기록을 만들지 않음. `image/jpeg` · `image/png` · `image/webp`만, 10MB 이하(`MediaFile.issue`). 그 외 400 `MEDIA_TYPE_NOT_ALLOWED` · `MEDIA_TOO_LARGE`. `media_files`(V21)에 PENDING 저장. 파일 이름은 `feeds/{랜덤 UUID}.{확장자}`이고 회원 id를 넣지 않음
 - Presigned PUT URL: 5분(`pickong.media.storage.upload-url-ttl`) 유효하고 `Content-Type` · `Content-Length` · `If-None-Match: *`가 서명에 들어감. 브라우저는 `uploadHeaders`(`Content-Type`, `If-None-Match`)를 그대로 넣어 PUT해야 하고, 빠지거나 다르면 403. Presigned URL은 일회용이 아니어서 `If-None-Match: *`(key에 객체가 없을 때만 저장)로 같은 URL의 두 번째 PUT을 412로 막음(AWS S3 · R2). **Supabase Storage는 이 조건을 무시해서 업로드 주소 유효 시간(5분) 안에는 같은 크기 · 종류로 덮어쓸 수 있음**(2026-12-01 실제 확인). 주소는 올린 본인만 받고, 크기 · 종류는 서명에 묶여 있음. AWS S3로 옮기면 다시 412로 막힘
 - 버킷 최대 크기를 넘으면 저장소가 PUT을 413 `EntityTooLarge`로 거부함(Supabase 버킷 설정)
-- 확인: 응답 200 `{mediaId, url, contentType, sizeBytes}`. 행을 잠그고 읽은 뒤 저장소에 HEAD로 실제 크기 · 종류를 비교함. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 이미 확인된 사진은 같은 결과(멱등), 저장소에 파일 없음 400 `MEDIA_NOT_UPLOADED`(PENDING 유지), 종류 · 크기가 다르면 FAILED로 커밋하고 저장소 파일을 지운 뒤 400 `MEDIA_FILE_MISMATCH`, 이미 실패한 사진 409 `MEDIA_UPLOAD_FAILED`. **게시물 사진(`FEED`)은 파일 내용도 확인(#182):** HEAD의 ETag로 고정한 채 앞부분(JPEG 64KB, 그 밖 32바이트)과 꼬리(JPEG · PNG 12바이트)만 `readRange`로 읽어 형식의 머리 · 끝 표시(`ImageFileSignature`, 관리자 업로드와 같음)와 가로 · 세로(`ImageDimensions`)를 봄. 형식이 아니거나 JPEG 앞 64KB 안에 SOF가 없으면 400 `MEDIA_FILE_MISMATCH`, 긴 변 4096px 초과면 400 `MEDIA_IMAGE_TOO_LARGE`(둘 다 FAILED + 파일 삭제). ETag가 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`, 그 사이 파일이 없어지면 400 `MEDIA_NOT_UPLOADED`(둘 다 PENDING 유지). 사진을 디코딩하지 않고, 채팅 · 저장 장소 사진은 종류 · 크기만 봄 저장소 삭제가 실패해도 FAILED는 커밋하고 경고 로그만 남김(남은 파일은 정리 스케줄러 대상)
+- 확인: 응답 200 `{mediaId, url, contentType, sizeBytes}`. 행을 잠그고 읽은 뒤 저장소에 HEAD로 실제 크기 · 종류를 비교함. 남의 사진 · 없는 사진 404 `MEDIA_NOT_FOUND`, 이미 확인된 사진은 같은 결과(멱등), 저장소에 파일 없음 400 `MEDIA_NOT_UPLOADED`(PENDING 유지), 종류 · 크기가 다르면 FAILED로 커밋하고 저장소 파일을 지운 뒤 400 `MEDIA_FILE_MISMATCH`, 이미 실패한 사진 409 `MEDIA_UPLOAD_FAILED`. **게시물 사진(`FEED`)과 프로필 사진(`PROFILE_IMAGE`, #459, 공개 주소로 바로 열려서)은 파일 내용도 확인(#182):** HEAD의 ETag로 고정한 채 앞부분(JPEG 64KB, 그 밖 32바이트)과 꼬리(JPEG · PNG 12바이트)만 `readRange`로 읽어 형식의 머리 · 끝 표시(`ImageFileSignature`, 관리자 업로드와 같음)와 가로 · 세로(`ImageDimensions`)를 봄. 형식이 아니거나 JPEG 앞 64KB 안에 SOF가 없으면 400 `MEDIA_FILE_MISMATCH`, 긴 변 4096px 초과면 400 `MEDIA_IMAGE_TOO_LARGE`(둘 다 FAILED + 파일 삭제). ETag가 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`, 그 사이 파일이 없어지면 400 `MEDIA_NOT_UPLOADED`(둘 다 PENDING 유지). 사진을 디코딩하지 않고, 채팅 · 저장 장소 사진은 종류 · 크기만 봄 저장소 삭제가 실패해도 FAILED는 커밋하고 경고 로그만 남김(남은 파일은 정리 스케줄러 대상)
 - 게시물 연결(#212): `POST /feeds` · `PUT /feeds/{feedId}`의 `photos[].mediaFileId`(최대 10장, null 항목 불가. 예전 `mediaFileIds`도 받음). 순서: 중복 400 `FEED_PHOTO_DUPLICATED` → media의 `MediaAttachmentUseCase.ensureAttachable`(사진 행을 id 순서로 잠그고, 없는 사진 · 남의 사진 404 `MEDIA_NOT_FOUND`, 실패 409 `MEDIA_UPLOAD_FAILED`, 확인 전 400 `MEDIA_NOT_UPLOADED`) → 다른 게시물에서 쓰는 사진 409 `FEED_PHOTO_IN_USE`(수정 중인 게시물의 사진은 허용). 수정은 본인 글 확인(403) 뒤에 사진을 확인함
 - 사진별 장소(#214): `photos[].placeId`(장소 공개 id, 없으면 null). 사진 확인 뒤 place의 `PlaceLinkUseCase.resolveLinkable`로 공개 id → 내부 id(삭제 안 됨 + 공개이거나 본인 장소, 하나라도 아니면 404 `PLACE_NOT_FOUND`). `feed_photos.place_id`에 사진마다 저장하고, `feed_places`에는 그 장소들을 중복 없이 같이 저장해 지도 · 장소 저장 · 응답의 게시물 장소가 그대로 읽음(V38에서 두 컬럼 모두 `places` FK). 응답 `photos[].placeId`는 게시물 장소와 같은 기준으로 볼 수 없는 장소면 null
   - 사진 한 장은 게시물 하나에만 연결함. 같은 파일을 두 게시물이 쓰면 한쪽을 지울 때 다른 쪽 사진이 깨지기 때문. V25가 `feed_photos.media_file_id`에 `media_files` FK(`RESTRICT`)와 UNIQUE를 걸어 동시 요청도 DB가 막음
@@ -422,7 +425,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 공개 방식은 8.7 #5 참고
 
 **공개 · 비공개 사진 (#230 · #231, common 5.10):** 볼 수 있는 사람이 정해진 사진(게시물 · 채팅 · 그룹 대표 사진 · 저장 장소 사진)은 공개 주소가 없는 버킷에 두고, 누구나 보는 사진(관리자 장소)만 공개 버킷에 둡니다.
-- **용도 `purpose`:** 발급 요청의 `purpose`는 `FEED`(기본) · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, V45) · `SAVED_PLACE`(저장 장소 사진, #292 · V48: 게시물 버킷의 `saved-places/`, 응답은 게시물 사진처럼 서명 주소). `media_files.purpose`(V28)에 저장합니다. 용도마다 공개 여부와 파일 이름 앞부분이 정해지고(`MediaPurpose`), 버킷 · 공개 주소 · 서명 시간은 버킷마다 설정합니다(`pickong.media.storage.public-images` · `.feed-images` · `.dm-images`, 용도 → 버킷은 `StorageProperties.store`).
+- **용도 `purpose`:** 발급 요청의 `purpose`는 `FEED`(기본) · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, V45) · `SAVED_PLACE`(저장 장소 사진, #292 · V48: 게시물 버킷의 `saved-places/`, 응답은 게시물 사진처럼 서명 주소) · `PROFILE_IMAGE`(프로필 사진, #459 · `V202612061200`: 공개 버킷의 `profiles/`, 확인 응답의 `url`이 공개 주소). `media_files.purpose`(V28)에 저장합니다. 용도마다 공개 여부와 파일 이름 앞부분이 정해지고(`MediaPurpose`), 버킷 · 공개 주소 · 서명 시간은 버킷마다 설정합니다(`pickong.media.storage.public-images` · `.feed-images` · `.dm-images`, 용도 → 버킷은 `StorageProperties.store`).
   | 용도 | 공개 여부 | 버킷 (환경변수) | 파일 이름 | 서명 주소 유효 시간 |
   | --- | --- | --- | --- | --- |
   | `FEED` | 비공개 | `feed-images` (`STORAGE_FEED_BUCKET`) | `feeds/…` | 1시간 (30분 단위로 맞춤) |
@@ -430,10 +433,11 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   | `GROUP_IMAGE` | 비공개 | `dm-images` (채팅 사진과 같은 버킷) | `group-images/…` | 10분 |
   | `SAVED_PLACE` | 비공개 | `feed-images` (게시물 사진과 같은 버킷) | `saved-places/…` | 1시간 (30분 단위로 맞춤, `savedPlacePhotoUrls`) |
   | `ADMIN_PLACE_IMAGE` | 공개 | `public-images` (`STORAGE_PUBLIC_BUCKET` + `STORAGE_PUBLIC_BASE_URL`) | `admin-places/…` | 없음 (공개 주소 저장) |
+  | `PROFILE_IMAGE` | 공개 | `public-images` (관리자 장소 사진과 같은 버킷) | `profiles/…` | 없음 (공개 주소를 `users.profile_image_url`에 저장, #459) |
   - 저장소 out-port(`ObjectStoragePort`)는 모든 메서드가 용도를 받습니다. 그래서 용도마다 다른 버킷에 섞이지 않습니다. 버킷이 Public이면 서명된 주소에 보이는 파일 이름으로 영구히 열리므로, **비공개 버킷은 Supabase에서 Public을 켜지 않습니다.**
 - 확인(`confirm`)은 그 용도의 버킷에 HEAD로 확인합니다. 비공개 사진은 `url`을 채우지 않습니다(응답 `url: null`). 그 용도의 버킷 설정이 없으면 그 용도 발급만 503 `MEDIA_STORAGE_UNAVAILABLE`(공개 용도는 공개 주소까지 필요)
   - 저장소 요청(HEAD, 게시물 사진의 Range GET)은 트랜잭션 밖에서 하고, 행 잠금과 상태 다시 확인, 상태 전환만 짧은 트랜잭션으로 묶습니다(#363, 관리자 장소 사진 확인과 같은 구조). 저장소가 느려도 게시물 작성(`ensureAttachable`)과 정리 스케줄러가 그 사진 행을 기다리지 않습니다. 같은 사진의 확인 요청이 동시에 오면 먼저 끝난 쪽 결과를 유지하고, FAILED는 커밋한 뒤 저장소 파일을 지웁니다
-- **연결 확인:** `MediaAttachmentUseCase`의 게시물용 `ensureAttachable`은 `FEED`, 메시지용 `ensureAttachableToMessage`는 `MESSAGE`, 그룹 대표 사진용 `ensureAttachableToGroupImage`는 `GROUP_IMAGE`, 저장 장소용 `ensureAttachableToSavedPlace`는 `SAVED_PLACE`만 받고 다르면 400 `MEDIA_PURPOSE_MISMATCH`(공개 게시물에 비공개 사진이 붙어 깨지거나, 채팅에 공개 사진이 붙어 주소로 열리는 것을 막음). 소유자 · 상태 확인 순서는 위와 같음
+- **연결 확인:** `MediaAttachmentUseCase`의 게시물용 `ensureAttachable`은 `FEED`, 메시지용 `ensureAttachableToMessage`는 `MESSAGE`, 그룹 대표 사진용 `ensureAttachableToGroupImage`는 `GROUP_IMAGE`, 저장 장소용 `ensureAttachableToSavedPlace`는 `SAVED_PLACE`, 프로필용 `ensureAttachableToProfileImage`(#459, 공개 주소를 돌려줌)는 `PROFILE_IMAGE`만 받고 다르면 400 `MEDIA_PURPOSE_MISMATCH`(공개 게시물에 비공개 사진이 붙어 깨지거나, 채팅에 공개 사진이 붙어 주소로 열리는 것을 막음). 소유자 · 상태 확인 순서는 위와 같음
 - **보기:** `MediaDownloadUseCase.privateDownloadUrl(mediaId)`가 그 사진 용도의 버킷 · 유효 시간으로 Presigned GET 주소를 만듭니다(채팅 10분, `pickong.media.storage.dm-images.download-url-ttl`). 저장소를 부르지 않고 서명만 계산합니다. **볼 권한은 부르는 모듈이 먼저 확인합니다**(채팅은 conversation이 참여자 · 메시지 볼 수 있는지 확인 후). media는 권한을 모릅니다
 - 피드 사진 서명 주소(#231): 게시물 응답(`FeedViewService`)은 `storage_key`를 읽어 `MediaDownloadUseCase.feedPhotoUrls`로 한 번에 서명합니다(서명 시각을 30분 단위로 맞춰 같은 30분 안에는 같은 주소 → 브라우저 캐시, 1시간 유효. S3Presigner는 항상 지금 시각이라 서명기에 시각을 넘기는 `ObjectStoragePort.createDownloadUrl(용도, key, 서명 시각)`을 씀). Supabase 전환(2026-12-01)으로 `FEED`는 비공개(새 사진은 공개 주소를 저장하지 않음), 관리자 장소 사진은 `public-images`로 나눴습니다.
 - 게시물 대표 사진(`GET /feeds/{feedId}/cover`, `FeedCoverUseCase`): 상세와 같은 공개 범위 검사(`FeedUseCase.getFeed`) → 첫 사진의 서명 주소(`feedPhotoUrls`)로 302 + `Cache-Control: private, max-age=1500`(서명 주소는 받는 순간 최소 30분 남음). 바뀌지 않는 주소라 채팅의 게시물 카드처럼 오래 남는 곳에 씁니다. 볼 수 없으면 상세와 같은 오류, 사진이 없으면 404 `FEED_PHOTO_NOT_FOUND`. 비로그인도 전체 공개 글이면 열림(SecurityConfig `GET /feeds/*/cover` 허용)
@@ -452,13 +456,13 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
-| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 구현됨(유스케이스 #366, HTTP #430, `MapPlaceSearchController`). 지도 장소 검색(common 5.20). 로그인 필수, `q` · 선택 `lat` · `lng`(둘 다 있을 때만 거리 정렬, 틀리면 400 `INVALID_INPUT`), 응답은 프론트 `PlaceDto` 배열(`isCustom` = 출처 `CUSTOM`, `businessHours` null). 고정 경로라 savedplace의 `GET /places/{placeId}`보다 먼저 선택됨 (`MapPlaceSearchControllerIntegrationTest`). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
+| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 구현됨(유스케이스 #366, HTTP #430, `MapPlaceSearchController`). 지도 장소 검색(common 5.20). 로그인 필수, `q` · 선택 `lat` · `lng`(둘 다 있을 때만 거리 정렬, 틀리면 400 `INVALID_INPUT`) · 선택 `address` · `bbox`(복합건물 범위 #264, 함께 보냄. 틀리거나 `lat` · `lng`와 함께 오면 400 `INVALID_INPUT`), 응답은 프론트 `PlaceDto` 배열(`isCustom` = 출처 `CUSTOM`, `businessHours` null). 고정 경로라 savedplace의 `GET /places/{placeId}`보다 먼저 선택됨 (`MapPlaceSearchControllerIntegrationTest`). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
 
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 단, `system=true`(SYSTEM 장소)는 개수와 관계없이 **항상 격자로** 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고, 한 칸에 한 곳뿐이면 장소로 돌려줍니다(#255). 내 지도는 이 묶음을 GL 줌 12~16에서 쓰고, 17 이상에서는 묶지 않은 목록(`cluster=false`)을 씁니다. 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 지도 표시 범위가 `ALL`일 때만 `system=true`로 SYSTEM 장소를 조회하고, `SYSTEM`이 아닌 장소는 이 API로 그리지 않습니다. 게시물 장소는 `GET /feeds/places/in-bounds`, #300). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy` → common `BoundingBox`, `/feeds/places/in-bounds`와 같은 규칙. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
 **이름으로 장소 찾기 (#333):** `PlaceSearchUseCase.searchByName(name, limit)`은 공백을 빼고 소문자로 바꾼 이름이 서로 포함되는 공개 · 삭제되지 않은 장소를 돌려줍니다(이름이 같은 곳 먼저, 그다음 이름 길이가 가까운 순, 2자 미만이면 빈 목록). 링크 가져오기의 매칭(5.3.4) 전용입니다. 지도 장소 검색(`/places/search`)은 규칙(개수 · 오타 · 초성 · 거리)이 달라 `MapPlaceSearchUseCase`로 따로 둡니다(#365). SQL은 `PlaceSearchQueryAdapter`이고 인덱스 없이 훑습니다.
 
-**지도 장소 검색 (#366):** `MapPlaceSearchUseCase.search(viewerId, query, center)`는 장소 이름으로 최대 20곳을 찾습니다. HTTP는 `GET /places/search`(#430), 복합건물 범위는 #262입니다. 검색어의 앞뒤 공백을 빼고, 비어 있으면 빈 목록입니다. 삭제되지 않은 공개 장소와 보는 회원이 만든 비공개 장소만 나옵니다(`viewerId`가 없으면 공개만). 역(`STATION`)은 검색어에 "역"이 있을 때만 넣습니다. 정렬은 완전 일치 > 앞부분 일치 > 포함 > 유사도이고, `center`가 있으면 같은 단계 안에서 가까운 순입니다. 오타는 `word_similarity`(검색어와 이름 안에서 가장 비슷한 부분의 유사도)로 보고 기준값은 `pg_trgm` 기본값 0.6입니다. 장소 이름에는 지점명이 붙어(`스타벅스강남R`) 이름 전체를 비교하는 `similarity`로는 오타가 거의 걸리지 않기 때문입니다. `V202612040923__add_place_name_search.sql`이 `pg_trgm`과 `name_jamo`(`place_name_jamo` = `normalize(lower(name), NFKD)`에서 공백을 지운 값. 이름은 대부분 붙여 쓰고 검색어는 띄어 쓰므로) · `name_choseong`(그 값에서 중성 · 종성을 지움) 생성 컬럼을 만듭니다. 함수 안에서 다른 함수는 `public.`을 붙여 부릅니다(`search_path`가 빈 `pg_restore` 세션에서도 계산되도록). `lower()`는 STABLE이라 생성 컬럼에 바로 쓰지 못하고, 같은 식을 IMMUTABLE 함수로 감쌌습니다. 검색어도 그 함수로 정규화합니다. 초성만 있는 검색어(`ㅅㅌㅂㅅ`)는 `name_choseong`과 비교하고(검색어에 한글 초성이 하나 이상 있을 때만. 초성 함수는 한글 밖의 글자를 그대로 두므로, 이 확인이 없으면 영문 · 숫자만 친 검색어도 초성 검색이 됨, #429), 겹자음 한 글자(`ㅄ`)는 자음 두 개로 풀어 비교합니다. 입력 도중 다음 글자의 첫 자음이 받침으로 붙은 검색어(`블룹`)는 그 받침을 옮긴 값(`블루ㅂ`)으로도 앞부분 · 포함 일치를 봅니다(겹받침은 뒤 자음만). 초성 · 받침을 옮긴 값으로 이름 전체가 같으면 완전 일치(0단계)입니다(`ㅅㅌㅂㅅ` → `스타벅스`가 `스타벅스강남R`보다 먼저, #429). 같은 단계 안에서는 원래 검색어로 일치한 곳이 먼저입니다(`수선` → `보리수선릉점`이 `수서난원`보다 먼저). 이 두 가지는 공유 커널의 `HangulQueryPolicy`(순수 함수, 4.5)이고, 컬렉션 검색도 같은 정책을 씁니다(#410). SQL은 `MapPlaceSearchQueryAdapter`이고, 찾는 조건은 인덱스를 쓰는 연산자(`LIKE` · `<%`)로만 씁니다(아래 "검색 인덱스 (#370)"). 자모 3자 미만 검색어는 오타 조건을 보지 않습니다(인덱스를 못 쓰고, 0.6을 넘는 이름은 어차피 포함 일치로 걸림). 거리 정렬은 구면 거리(`ST_Distance(…, false)`)입니다. 회전타원체 계산은 프로세스마다 처음 한 번 준비에 약 100ms가 들고 병렬 작업자는 매번 새 프로세스라, 검색마다 그 비용을 냈습니다(#370). 검색엔진으로 바꿀 때는 `MapPlaceSearchPort` 어댑터만 바꿉니다.
+**지도 장소 검색 (#366):** `MapPlaceSearchUseCase.search(viewerId, query, center, building)`는 장소 이름으로 최대 20곳을 찾습니다. HTTP는 `GET /places/search`(#430)입니다. `building`(`BuildingScope`: 주소 + 영역, #264)이 있으면 주소가 같고(`btrim`) 영역 안(경계 포함)의 장소만 찾습니다. 건물은 사용자가 지도에서 본 건물이라, 프론트가 시트 장소들을 꼭 맞게 감싼 영역을 보내고 서버는 넓히지 않습니다(common 5.20). 어댑터는 `ix_places_location_geom`(GiST)을 쓰는 `location::geometry && ST_MakeEnvelope(…)`로 거릅니다. 범위가 없으면 이 조건을 SQL에서 빼서 지도 검색의 쿼리 계획은 그대로입니다. 검색어의 앞뒤 공백을 빼고, 비어 있으면 빈 목록입니다. 삭제되지 않은 공개 장소와 보는 회원이 만든 비공개 장소만 나옵니다(`viewerId`가 없으면 공개만). 역(`STATION`)은 검색어에 "역"이 있을 때만 넣습니다. 정렬은 완전 일치 > 앞부분 일치 > 포함 > 유사도이고, `center`가 있으면 같은 단계 안에서 가까운 순입니다. 오타는 `word_similarity`(검색어와 이름 안에서 가장 비슷한 부분의 유사도)로 보고 기준값은 `pg_trgm` 기본값 0.6입니다. 장소 이름에는 지점명이 붙어(`스타벅스강남R`) 이름 전체를 비교하는 `similarity`로는 오타가 거의 걸리지 않기 때문입니다. `V202612040923__add_place_name_search.sql`이 `pg_trgm`과 `name_jamo`(`place_name_jamo` = `normalize(lower(name), NFKD)`에서 공백을 지운 값. 이름은 대부분 붙여 쓰고 검색어는 띄어 쓰므로) · `name_choseong`(그 값에서 중성 · 종성을 지움) 생성 컬럼을 만듭니다. 함수 안에서 다른 함수는 `public.`을 붙여 부릅니다(`search_path`가 빈 `pg_restore` 세션에서도 계산되도록). `lower()`는 STABLE이라 생성 컬럼에 바로 쓰지 못하고, 같은 식을 IMMUTABLE 함수로 감쌌습니다. 검색어도 그 함수로 정규화합니다. 초성만 있는 검색어(`ㅅㅌㅂㅅ`)는 `name_choseong`과 비교하고(검색어에 한글 초성이 하나 이상 있을 때만. 초성 함수는 한글 밖의 글자를 그대로 두므로, 이 확인이 없으면 영문 · 숫자만 친 검색어도 초성 검색이 됨, #429), 겹자음 한 글자(`ㅄ`)는 자음 두 개로 풀어 비교합니다. 입력 도중 다음 글자의 첫 자음이 받침으로 붙은 검색어(`블룹`)는 그 받침을 옮긴 값(`블루ㅂ`)으로도 앞부분 · 포함 일치를 봅니다(겹받침은 뒤 자음만). 초성 · 받침을 옮긴 값으로 이름 전체가 같으면 완전 일치(0단계)입니다(`ㅅㅌㅂㅅ` → `스타벅스`가 `스타벅스강남R`보다 먼저, #429). 같은 단계 안에서는 원래 검색어로 일치한 곳이 먼저입니다(`수선` → `보리수선릉점`이 `수서난원`보다 먼저). 이 두 가지는 공유 커널의 `HangulQueryPolicy`(순수 함수, 4.5)이고, 컬렉션 검색도 같은 정책을 씁니다(#410). SQL은 `MapPlaceSearchQueryAdapter`이고, 찾는 조건은 인덱스를 쓰는 연산자(`LIKE` · `<%`)로만 씁니다(아래 "검색 인덱스 (#370)"). 자모 3자 미만 검색어는 오타 조건을 보지 않습니다(인덱스를 못 쓰고, 0.6을 넘는 이름은 어차피 포함 일치로 걸림). 거리 정렬은 구면 거리(`ST_Distance(…, false)`)입니다. 회전타원체 계산은 프로세스마다 처음 한 번 준비에 약 100ms가 들고 병렬 작업자는 매번 새 프로세스라, 검색마다 그 비용을 냈습니다(#370). 검색엔진으로 바꿀 때는 `MapPlaceSearchPort` 어댑터만 바꿉니다.
 
 **상가 정보 적재 (#455):** SYSTEM 장소는 저장소 루트의 소상공인시장진흥공단 상가(상권)정보 CSV를 `backend/scripts/store-places/load.sh`로 넣습니다. 마이그레이션이 아니라 DB마다 손으로 한 번 실행하는 스크립트입니다(배포 때 자동으로 돌지 않음, 실행 방법은 README '운영 배포').
 - 순서: `prepare.sql`(임시 테이블 `store_rows` · 변환표 `store_category_codes`) → 파일마다 `\copy store_rows FROM STDIN` → `apply.sql`. 전부 한 세션 · 한 트랜잭션이라 중간에 실패하면 아무것도 바뀌지 않습니다. 헤더가 상가(상권)정보 CSV와 정확히 같은 파일만 받습니다(열 순서가 다르면 값이 다른 열에 들어가므로).
@@ -915,6 +919,18 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/users` | moderation | `UserAdminQueryUseCase.list` (`q`, `filter`, 배열 응답) |
 | POST | `/admin/users/{userId}/sanctions` | moderation | `SanctionUseCase.sanction` → `UserStatusUseCase`, 201 |
 | DELETE | `/admin/users/{userId}/sanctions/{sanctionId}` | moderation | `SanctionUseCase.revoke`, 204 |
+| POST | `/visits` | analytics | `VisitUseCase.record` (비로그인 허용, CSRF 필요, 204) |
+| GET | `/admin/stats` | analytics | `ServiceStatsQueryUseCase.getStats` |
+| GET | `/admin/audit-logs` | admin | `AdminAuditLogQueryUseCase.list` (최고 관리자만, `action`, `adminUsername`, `from`, `to`, `page`, 50개씩) |
+| GET | `/admin/comments` | feed | `AdminCommentQueryUseCase.list` (`q`, `filter`=ALL, REPORTED, HIDDEN, `page`) |
+| PATCH | `/admin/comments/{commentId}` | feed | `FeedModerationUseCase.setCommentHidden` (204, 숨길 때 사유 필수) |
+| GET | `/admin/stats/withdrawals` | analytics | `AdminInsightQueryUseCase.withdrawals` |
+| GET | `/admin/stats/contents` | analytics | `AdminInsightQueryUseCase.contentPerformance` |
+| GET | `/admin/stats/usage` | analytics | `UsageTrendQueryUseCase.getTrend` (`days`=7, 30, 90) |
+| GET | `/admin/stats/regions`, `/admin/stats/region-shapes` | analytics | 지역별 게시물과 저장 수, 시군구 경계(GeoJSON) |
+| GET | `/admin/stats/activity` | analytics | 최근 가입, 게시물, 댓글, 신고 12건 |
+| GET | `/admin/stats/heatmap` | analytics | 요일과 시간대별 활동 (`days`=7, 30, 90) |
+| GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
@@ -2074,12 +2090,26 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 
 피드 사진은 새로 연결하는 ID에 대해 미디어의 소유자·용도·확정 상태를 검증합니다. 수정 요청에서 이미 해당 글에 연결된 ID를 유지하는 경우 기존 참조의 상태를 재검증하지 않습니다. 요청 내 중복 ID와 신규 사진의 다른 글 점유는 계속 차단합니다.
 
+> **방문 기록 (#428)**
+> - 하루에 브라우저와 회원 조합마다 한 줄. 날짜는 한국 시간. 저장하는 것은 브라우저의 임의 값, 회원 id, 유입 출처 이름뿐이고 **IP와 기기 정보는 저장하지 않습니다.**
+> - 방문자 수는 `visitor_id`, 활성 회원 수는 `user_id`를 중복 없이 셉니다.
+> - `GET /admin/stats`는 일별 방문, 가입, 게시물(14일)과 최근 7일 활성 회원, 오늘 회원 방문, 전체 공개 게시물, 장소 태그 게시물, 유입 출처 상위 5개도 줍니다.
+> - 회원 익명화 때 `user_id`를 지우고 `visitor_id`를 새 값으로 바꿉니다. 400일이 지난 행은 매일 지웁니다.
+> - 공개 API라 호출 횟수 제한이 없습니다. 값을 부풀릴 수 있으니 통계는 참고용입니다.
+> - **배포 전 필요:** 개인정보 처리방침의 수집 항목에 서비스 이용 기록을 추가해야 합니다.
+
+> **서버 상태 알림**
+> - 1분마다 DB, Redis, 사진 저장소를 확인해 2번 연속 실패하면 Discord로 알리고, 돌아오면 한 번 더 알립니다.
+> - `DISCORD_WEBHOOK_URL`이 없으면 알림을 끕니다. 배포 설정에도 이 변수를 넘겨야 합니다.
+> - 서버가 통째로 멈추면 알림을 못 보내므로 외부 감시가 따로 필요합니다.
+
 ### 6.2 모듈 의존 그래프 (허용 목록)
 
 화살표는 "왼쪽이 오른쪽의 공개 API를 사용"입니다. 이벤트 구독도 의존으로 칩니다.
 
 ```
 notification ──▶ user, social, feed, collection, creator, conversation, plan   (이벤트 구독, 수신 설정 확인)
+analytics    ──▶ user, media   (탈퇴 이벤트 구독, 인기 게시물 사진의 서명 주소)
 moderation   ──▶ user, feed, collection, conversation, admin, media   (신고 증거 사진 서명 주소, #362)
 settlement   ──▶ creator, collection, admin
 collection   ──▶ user, social, place, savedplace, media, creator, payment
@@ -2092,9 +2122,10 @@ savedplace   ──▶ user, social, place, media   (저장 장소 사진 연결
 route        ──▶ place
 place        ──▶ media, admin, user   (공개 권한·감사 UseCase, 탈퇴 이벤트 구독: 핀 색 설정 정리)
 media        ──▶ admin           (공개 권한 UseCase)
+user         ──▶ media           (프로필 사진 연결 확인 · 공개 주소, #459)
 social       ──▶ user
 auth         ──▶ user, terms
-user · terms · payment · admin   (다른 모듈에 의존하지 않음)
+terms · payment · admin   (다른 모듈에 의존하지 않음)
 common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지 않음)
 ```
 

@@ -35,9 +35,10 @@ export function CreatorReviewScreen() {
   const showActions = (application: CreatorApplicationReview) => canShowCreatorReviewActions(role, application);
 
   return (
-    <div className="pb-10">
-      <TopBar title="크리에이터 심사" backHref={routes.admin()} />
-      <div className="border-b border-line px-5">
+    <div>
+      <TopBar title="크리에이터 심사" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
+      <div className="admin-panel">
+      <div className="admin-tabs">
         <Tabs
           items={[
             { value: "PENDING", label: "심사 대기" },
@@ -54,75 +55,82 @@ export function CreatorReviewScreen() {
       ) : data.length === 0 ? (
         <EmptyState title={status === "PENDING" ? "심사할 신청이 없어요" : "심사한 신청이 없어요"} />
       ) : (
-        <ul className="space-y-3 px-5 pt-4">
-          {data.map((a) => (
-            <li key={a.id} className="rounded-card border border-line p-4">
-              <div className="flex items-center gap-3">
-                <Avatar src={a.applicant?.profileImageUrl} name={a.applicant?.nickname ?? "?"} size={40} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-bold">
-                    {a.applicant?.nickname} <span className="font-normal text-ink-sub">@{a.applicant?.username}</span>
-                  </p>
-                  <p className="text-[12px] text-ink-sub">
-                    {(a.category && CATEGORY[a.category]) ?? a.category ?? "분야 없음"} · {formatDotDate(a.submittedAt)} 신청
-                  </p>
-                </div>
-                {a.status !== "PENDING" && <Badge tone={a.status === "APPROVED" ? "lime" : "danger"}>{a.status === "APPROVED" ? "승인" : "반려"}</Badge>}
-              </div>
-              <dl className="mt-3 space-y-2 text-[13px]">
-                <div>
-                  <dt className="text-[12px] font-bold text-ink-faint">소개</dt>
-                  <dd className="mt-0.5 leading-relaxed">{a.intro}</dd>
-                </div>
-                <div>
-                  <dt className="text-[12px] font-bold text-ink-faint">만들고 싶은 컬렉션</dt>
-                  <dd className="mt-0.5">{a.plan}</dd>
-                </div>
-                {a.channelUrl && (
-                  <div>
-                    <dt className="text-[12px] font-bold text-ink-faint">채널</dt>
-                    <dd className="mt-0.5">
-                      <a href={a.channelUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-primary-deep underline underline-offset-2">
+        <div className="admin-scroll">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>신청자</th>
+                <th>분야 / 신청일</th>
+                <th>신청 내용</th>
+                <th className="text-right">상태 / 처리</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((a) => (
+                <tr key={a.id}>
+                  <td className="whitespace-nowrap">
+                    <div className="flex items-center gap-2.5">
+                      <Avatar src={a.applicant?.profileImageUrl} name={a.applicant?.nickname ?? "?"} size={32} />
+                      <span>
+                        <span className="block font-bold">{a.applicant?.nickname}</span>
+                        <span className="block text-ink-faint">@{a.applicant?.username}</span>
+                      </span>
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {(a.category && CATEGORY[a.category]) ?? a.category ?? "분야 없음"}
+                    <span className="block text-ink-faint tabular-nums">{formatDotDate(a.submittedAt)} 신청</span>
+                  </td>
+                  <td className="max-w-md break-words">
+                    <p><b className="mr-1.5 text-ink-faint">소개</b>{a.intro}</p>
+                    <p className="mt-1"><b className="mr-1.5 text-ink-faint">계획</b>{a.plan}</p>
+                    {a.channelUrl && (
+                      <a href={a.channelUrl} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex items-center gap-1 text-primary-deep underline underline-offset-2">
                         {a.channelUrl} <ExternalLink size={12} />
                       </a>
-                    </dd>
-                  </div>
-                )}
-              </dl>
-              {a.status === "PENDING" && showActions(a) ? (
-                <div className="mt-4 grid grid-cols-2 gap-2">
-                  <Button size="md" variant="outline" disabled={review.isPending} onClick={() => { if (canSubmitCreatorReview(role, a, review.isPending)) setRejecting(a); }}>
-                    반려
-                  </Button>
-                  <Button
-                    size="md"
-                    loading={reviewingId === a.id}
-                    disabled={review.isPending}
-                    onClick={() => {
-                      if (!claimSubmit(submitting, canSubmitCreatorReview(role, a, review.isPending))) return;
-                      review.mutate(
-                        { id: a.id, approve: true },
-                        {
-                          onSuccess: () => toast({ message: `${a.applicant?.nickname ?? "회원"}님을 크리에이터로 승인했어요` }),
-                          onSettled: releaseSubmit,
-                        },
-                      );
-                    }}
-                  >
-                    승인
-                  </Button>
-                </div>
-              ) : a.status === "PENDING" ? (
-                <p className="mt-4 text-[12px] text-ink-sub">{role && (role === "SUPER_ADMIN" || role === "OPERATOR") ? "이 신청은 지금 심사할 수 없어요." : "조회만 할 수 있어요."}</p>
-              ) : (
-                a.rejectReason && <p className="mt-3 text-[12px] text-danger">반려 사유: {a.rejectReason}</p>
-              )}
-            </li>
-          ))}
-        </ul>
+                    )}
+                    {a.status !== "PENDING" && a.rejectReason && <p className="mt-1 text-danger">반려 사유: {a.rejectReason}</p>}
+                  </td>
+                  <td>
+                    <div className="flex justify-end gap-1.5">
+                      {a.status !== "PENDING" && <Badge tone={a.status === "APPROVED" ? "lime" : "danger"}>{a.status === "APPROVED" ? "승인" : "반려"}</Badge>}
+                      {a.status === "PENDING" && showActions(a) ? (
+                        <>
+                          <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => { if (canSubmitCreatorReview(role, a, review.isPending)) setRejecting(a); }}>
+                            반려
+                          </Button>
+                          <Button
+                            size="sm"
+                            loading={reviewingId === a.id}
+                            disabled={review.isPending}
+                            onClick={() => {
+                              if (!claimSubmit(submitting, canSubmitCreatorReview(role, a, review.isPending))) return;
+                              review.mutate(
+                                { id: a.id, approve: true },
+                                {
+                                  onSuccess: () => toast({ message: `${a.applicant?.nickname ?? "회원"}님을 크리에이터로 승인했어요` }),
+                                  onSettled: releaseSubmit,
+                                },
+                              );
+                            }}
+                          >
+                            승인
+                          </Button>
+                        </>
+                      ) : a.status === "PENDING" ? (
+                        <span className="text-ink-sub">{role && (role === "SUPER_ADMIN" || role === "OPERATOR") ? "이 신청은 지금 심사할 수 없어요." : "조회만 할 수 있어요."}</span>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {review.isError && !rejecting && <Notice tone="danger" className="mx-5 mt-3">{errorMessage(review.error)}</Notice>}
 
+      </div>
       <ReasonSheet
         open={!!rejecting}
         title="신청 반려"

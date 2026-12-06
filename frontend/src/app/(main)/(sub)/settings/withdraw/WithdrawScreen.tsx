@@ -12,6 +12,7 @@ import { Textarea } from "@/shared/ui/form";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { cn } from "@/shared/lib/cn";
+import { resetVisitorId } from "@/app/visit";
 import { useWithdraw } from "../_api/accountApi";
 import { withdrawAction } from "./_lib/withdraw";
 
@@ -73,6 +74,7 @@ export function WithdrawScreen() {
         onSuccess: () => {
           // 서버가 세션 쿠키를 지웠으므로 남은 내 정보 캐시도 비웁니다.
           qc.clear();
+          resetVisitorId();
           toast({ message: "탈퇴를 신청했어요. 30일 안에 다시 로그인하면 취소할 수 있어요." });
           router.replace(routes.start());
         },

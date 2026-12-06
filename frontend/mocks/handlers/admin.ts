@@ -4,6 +4,7 @@ import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, ty
 import { collectionDto, db, findUser, pauseIneligibleSales, postDto } from "../db.ts";
 import { HttpError, RawResponse, notFound, type Route } from "../router.ts";
 import { requireAdmin } from "./adminAuth.ts";
+import seoulDistricts from "../data/seoulDistricts.json" with { type: "json" };
 import { accountDto, creatorState, pendingCreatorCount, reviewApplication, sortedApplications, type CreatorApplication } from "./creator.ts";
 import { purchaseDto } from "./payments.ts";
 
@@ -386,6 +387,12 @@ function adminApplicationDto(app: CreatorApplication) {
   };
 }
 
+/** 댓글 관리 화면용 예시. 숨김 상태만 바뀜 */
+const mockComments = [
+  { id: 2, feedId: "00000000-0000-0000-0000-000000000001", content: "여기 광고 보고 가세요", authorUsername: "mock_ad", authorName: "광고계정", reply: false, hidden: false, reportCount: 3, createdAt: "2026-12-04T03:10:00Z" },
+  { id: 1, feedId: "00000000-0000-0000-0000-000000000001", content: "분위기 좋아 보여요", authorUsername: "mock_user", authorName: "예시회원", reply: true, hidden: false, reportCount: 0, createdAt: "2026-12-03T11:20:00Z" },
+];
+
 export const adminRoutes: Route[] = [
   {
     method: "GET",
@@ -397,6 +404,228 @@ export const adminRoutes: Route[] = [
       scheduledSettlements: creatorState.settlements.filter((s) => s.status === "SCHEDULED").length,
       sanctionedUsers: db.users.filter((u) => sanctionOf(u.id)).length,
       hiddenContents: hidden.size,
+    }),
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats",
+    handler: () => {
+      // 방문 기록이 없는 mock이라 화면 확인용 고정 숫자
+      const counts = [132, 148, 141, 167, 190, 236, 221, 158, 172, 181, 196, 214, 268, 243];
+      const day = 24 * 60 * 60 * 1000;
+      const series = (values: number[]) => values.map((count, i) => ({
+        date: new Date(Date.now() - (values.length - 1 - i) * day).toISOString().slice(0, 10),
+        count,
+      }));
+      return {
+        todayVisitors: counts.at(-1),
+        totalUsers: db.users.length,
+        totalFeeds: db.posts.length,
+        totalPlaces: db.places.length,
+        dailyVisitors: series(counts),
+        dailySignups: series([3, 5, 2, 4, 6, 9, 7, 3, 4, 5, 6, 8, 11, 9]),
+        dailyFeeds: series([12, 15, 11, 18, 22, 31, 27, 16, 19, 21, 20, 25, 34, 29]),
+        activeUsers7d: Math.ceil(db.users.length * 0.7),
+        todayMemberVisitors: 151,
+        pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
+        scheduledSettlements: creatorState.settlements.filter((s) => s.status === "SCHEDULED").length,
+        publicFeeds: db.posts.filter((p) => p.visibility === "PUBLIC").length,
+        feedsWithPlace: Math.ceil(db.posts.length * 0.8),
+        sources: [
+          { source: null, count: 1210 },
+          { source: "instagram", count: 640 },
+          { source: "search.naver.com", count: 402 },
+          { source: "www.google.com", count: 188 },
+          { source: "blog.naver.com", count: 86 },
+        ],
+      };
+    },
+  },
+
+  // 방문 기록은 mock에 남기지 않음
+  { method: "POST", path: "/api/v1/visits", handler: () => undefined },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/system-status",
+    handler: () => ({
+      checkedAt: new Date().toISOString(),
+      components: [
+        { name: "데이터베이스", state: "UP", latencyMs: 4 },
+        { name: "Redis", state: "NOT_CONFIGURED", latencyMs: null },
+        { name: "사진 저장소", state: "UP", latencyMs: 86 },
+      ],
+      uptimeSeconds: 93784,
+      memoryUsedMb: 412,
+      memoryMaxMb: 2048,
+      diskFreeGb: 38,
+      diskTotalGb: 100,
+      importRuns24h: 24,
+      importFailures24h: 1,
+      alertConfigured: false,
+      app: { environment: "DEV", version: "0.9.0", commit: "370ae12c0d4e", builtAt: new Date(Date.now() - 20 * 3_600_000).toISOString(), paymentMode: "TEST" },
+      traffic: { requests24h: 48_212, serverErrors24h: 61, slowRequests24h: 214, p95Ms: 420 },
+      jobs: [
+        { name: "상태 점검과 알림", lastRunAt: new Date(Date.now() - 40_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 180, nextRunAt: new Date(Date.now() + 20_000).toISOString(), failures24h: 0 },
+        { name: "결제 승인 복구", lastRunAt: new Date(Date.now() - 3 * 60_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 640, nextRunAt: new Date(Date.now() + 2 * 60_000).toISOString(), failures24h: 0 },
+        { name: "AI 장소 추출 정리", lastRunAt: new Date(Date.now() - 50 * 60_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 2300, nextRunAt: new Date(Date.now() + 10 * 60_000).toISOString(), failures24h: 1 },
+        { name: "사진 정리", lastRunAt: new Date(Date.now() - 5 * 3_600_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 12_400, nextRunAt: new Date(Date.now() + 19 * 3_600_000).toISOString(), failures24h: 0 },
+      ],
+    }),
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/audit-logs",
+    handler: () => ({
+      hasNext: false,
+      items: [
+        { id: 3, createdAt: "2026-12-04T05:20:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "SANCTION_USER", targetType: "USER", targetId: 2, targetName: "@mock_user", reason: "반복적인 광고 게시", detail: null, sourceReportId: 7 },
+        { id: 2, createdAt: "2026-12-03T09:02:00Z", adminUsername: "mock-admin", adminRole: "OPERATOR", actionType: "HIDE_CONTENT", targetType: "FEED", targetId: 11, targetName: null, reason: "부적절한 사진", detail: null, sourceReportId: null },
+        { id: 1, createdAt: "2026-12-02T01:40:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "CREATE_PLACE", targetType: "PLACE", targetId: 5, targetName: "예시 장소", reason: null, detail: null, sourceReportId: null },
+      ],
+    }),
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/comments",
+    handler: ({ query }) => {
+      const q = (query.get("q") ?? "").trim().toLowerCase();
+      const filter = query.get("filter") ?? "ALL";
+      const items = mockComments.filter(
+        (c) =>
+          (filter !== "REPORTED" || c.reportCount > 0) &&
+          (filter !== "HIDDEN" || c.hidden) &&
+          (!q || `${c.content} ${c.authorUsername} ${c.authorName}`.toLowerCase().includes(q)),
+      );
+      return { items, hasNext: false };
+    },
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/comments/:id",
+    handler: ({ params, body }) => {
+      if (typeof body?.hidden !== "boolean") throw new HttpError(400, "INVALID_INPUT", "숨김 여부를 확인해 주세요.");
+      const validation = reasonError(String(body?.reason ?? ""), body.hidden);
+      if (validation) throw new HttpError(400, "INVALID_INPUT", validation);
+      const comment = mockComments.find((c) => String(c.id) === params.id);
+      if (!comment) notFound("댓글");
+      comment!.hidden = body.hidden;
+      return null;
+    },
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/withdrawals",
+    handler: () => ({
+      totalUsers: 120,
+      withdrawnUsers: 9,
+      reasons: [{ reason: "RARELY_USED", count: 4 }, { reason: "MISSING_FEATURE", count: 3 }, { reason: "ETC", count: 2 }],
+      months: [{ month: "2026-12", count: 3 }, { month: "2026-11", count: 6 }],
+      recentDetails: [{ requestedOn: "2026-12-02", reason: "ETC", detail: "알림이 너무 자주 와요" }],
+    }),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/contents",
+    handler: () => {
+      const photo = (name: string) => `/images/photos/${name}.jpg`;
+      const feed = (n: number, title: string, user: string, likes: number, image: string | null) => ({
+        id: `00000000-0000-0000-0000-00000000000${n}`, title, authorUsername: user, likes,
+        bookmarks: Math.round(likes / 3), comments: Math.round(likes / 6), imageUrl: image && photo(image),
+      });
+      return {
+        feeds: [
+          feed(1, "성수 카페 다녀옴", "mock_user", 42, "cafe"),
+          feed(2, "주말에 걷기 좋은 길", "mock_walker", 35, "park"),
+          feed(3, "숨은 소품샵 발견", "mock_user", 28, "shop"),
+          feed(4, "퇴근길 골목", "mock_walker", 19, "street"),
+          feed(5, "사진 없는 후기", "mock_user", 11, null),
+        ],
+        places: [
+          { name: "예시 카페", region: "성동구", saves: 31, imageUrl: photo("cafe") },
+          { name: "예시 공원", region: "마포구", saves: 17, imageUrl: photo("park") },
+          { name: "예시 소품샵", region: "종로구", saves: 12, imageUrl: photo("shop") },
+          { name: "예시 거리", region: "용산구", saves: 8, imageUrl: photo("street") },
+          { name: "사진 없는 장소", region: null, saves: 3, imageUrl: null },
+        ],
+        regions: [{ name: "성동구", count: 24 }, { name: "마포구", count: 15 }],
+        authors: [{ name: "mock_user", count: 12 }, { name: "mock_walker", count: 8 }],
+      };
+    },
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/usage",
+    handler: ({ query }) => {
+      const days = Number(query.get("days") ?? 30);
+      if (![7, 30, 90].includes(days)) throw new HttpError(400, "INVALID_INPUT", "기간을 확인해 주세요.");
+      // 화면 확인용 예시: 날짜마다 조금씩 달라지는 값
+      const value = (base: number, i: number) => Math.round(base * (1 + 0.35 * Math.sin(i / 3) + i / days / 4));
+      const daily = Array.from({ length: days }, (_, i) => ({
+        date: new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+        visitors: value(180, i), signups: value(6, i), feeds: value(20, i), likes: value(90, i),
+        comments: value(30, i), feedBookmarks: value(18, i), placeSaves: value(40, i),
+      }));
+      return {
+        days,
+        daily,
+        previous: { visitors: 165 * days, signups: 5 * days, feeds: 19 * days, likes: 80 * days, comments: 32 * days, feedBookmarks: 15 * days, placeSaves: 33 * days },
+        activation: { signups: 6 * days, savedPlace: 4 * days, posted: 2 * days },
+        waiting: { oldestReportAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), oldestSubmissionAt: new Date().toISOString() },
+        ai: { runs: 14 * days, failures: days, costUsd: 0.08 * days, previousCostUsd: 0.06 * days },
+      };
+    },
+  },
+
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/region-shapes",
+    handler: () => seoulDistricts.map((d) => ({ code: d.code, name: d.name, geometry: JSON.stringify(d.geometry) })),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/regions",
+    // 화면 확인용 예시 값
+    handler: () =>
+      seoulDistricts.map((d, i) => {
+        const weight = /마포|성동|용산|종로|강남/.test(d.name) ? 6 : (i % 5) / 2;
+        return { name: d.name, feeds: Math.round(weight * 14), saves: Math.round(weight * 31) };
+      }),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/activity",
+    handler: () => {
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const feedId = "00000000-0000-0000-0000-000000000001";
+      return [
+        { type: "SIGNUP", at: ago(0), username: "mock_newbie", feedId: null },
+        { type: "FEED", at: ago(4), username: "mock_walker", feedId },
+        { type: "COMMENT", at: ago(11), username: "mock_user", feedId },
+        { type: "REPORT", at: ago(38), username: "mock_user", feedId: null },
+        { type: "FEED", at: ago(95), username: "mock_user", feedId },
+        { type: "SIGNUP", at: ago(180), username: "mock_cafe", feedId: null },
+        { type: "COMMENT", at: ago(1500), username: "mock_walker", feedId },
+      ];
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/heatmap",
+    handler: ({ query }) => ({
+      days: Number(query.get("days") ?? 30),
+      cells: Array.from({ length: 7 * 24 }, (_, i) => {
+        const dayOfWeek = Math.floor(i / 24) + 1;
+        const hour = i % 24;
+        const evening = Math.max(0, 9 - Math.abs(hour - 20) * 1.6);
+        const lunch = Math.max(0, 5 - Math.abs(hour - 12) * 2);
+        return { dayOfWeek, hour, count: Math.round((evening + lunch + (hour > 7 ? 1 : 0)) * (dayOfWeek >= 6 ? 7 : 4)) };
+      }).filter((c) => c.count > 0),
     }),
   },
 

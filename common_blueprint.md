@@ -272,7 +272,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 | 단계 | 요청 | 응답 |
 | --- | --- | --- |
-| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`. 회원당 최근 10분 30번 · 24시간 200번(용도 합산)을 넘으면 429 `UPLOAD_LIMIT_EXCEEDED`(#354, 발급 이력 `media_upload_issues`로 세어 사진을 지워도 줄지 않음) |
+| 발급 | `POST /media/presigned { contentType, sizeBytes, purpose: "MESSAGE" }` (`purpose`는 `FEED` · `MESSAGE` · `GROUP_IMAGE`(그룹 대표 사진, 5.15) · `SAVED_PLACE` · `PROFILE_IMAGE`(프로필 사진, 5.23), 없으면 `FEED`) | 201 `{ mediaId, uploadUrl, uploadHeaders }`. 비공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE`. 회원당 최근 10분 30번 · 24시간 200번(용도 합산)을 넘으면 429 `UPLOAD_LIMIT_EXCEEDED`(#354, 발급 이력 `media_upload_issues`로 세어 사진을 지워도 줄지 않음) |
 | 저장소에 PUT | `uploadUrl`에 `uploadHeaders` 그대로 | (저장소 응답) |
 | 확인 | `POST /media/{mediaId}/confirm` | 200 `{ mediaId, url, contentType, sizeBytes }`. **`FEED` · `MESSAGE`는 `url`이 null**(공개 주소 없음) |
 | 보내기 | STOMP `/app/dm.send`의 `attachment: { type: "IMAGE", mediaId }` (5.9) | `MESSAGE_CREATED` |
@@ -646,22 +646,34 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - 오타 · 자동완성은 자모 분해 값(`normalize(…, NFKD)`)에 `pg_trgm`을 씁니다. 검색어도 같은 방식으로 정규화합니다. 오타는 제목 전체가 아니라 제목 안에서 가장 비슷한 부분과 비교합니다(`word_similarity`, 장소 검색과 같음). 기준값은 `pg_trgm` 기본값 0.6입니다(#370에서 유지). 검색어가 짧으면 한 글자 오타도 0.6에 못 미칠 수 있습니다(`골묵 기록` → `골목 기록`은 0.44).
 - 게시물 의미검색은 게시물 데이터가 쌓일 때까지 보류합니다(#373).
 
-**지도 장소 검색: `GET /api/v1/places/search?q=&lat=&lng=` (유스케이스 #366, HTTP #430)**
+**지도 장소 검색: `GET /api/v1/places/search?q=&lat=&lng=&address=&bbox=` (유스케이스 #366, HTTP #430, 복합건물 범위 #264)**
 
-통합 검색에서는 빠지지만, 지도 검색 · 복합건물 안 검색(#262) · 장소 직접 추가 · DM 장소 첨부 · 일정 장소 고르기가 같은 장소 검색 로직을 씁니다. 로직은 #366, HTTP 연결은 #430이고, 복합건물 범위 조건은 #262에서 붙입니다.
+통합 검색에서는 빠지지만, 지도 검색 · 복합건물 안 검색(#262) · 장소 직접 추가 · DM 장소 첨부 · 일정 장소 고르기가 같은 장소 검색 로직을 씁니다. 로직은 #366, HTTP 연결은 #430이고, 복합건물 범위 조건(`address` · `bbox`)은 #264에서 붙였습니다.
 
 | 항목 | 규칙 |
 | --- | --- |
 | 접근 | 로그인 필수(비로그인 401) |
-| 파라미터 | `q` 검색어(앞뒤 공백 제거, 없거나 비면 빈 목록). `lat` · `lng` 지도 중심(선택, 둘 다 있을 때만 거리 정렬에 씀). 지도 탭 검색만 보내고, 장소 고르기 화면들은 보내지 않습니다 |
+| 파라미터 | `q` 검색어(앞뒤 공백 제거, 없거나 비면 빈 목록). `lat` · `lng` 지도 중심(선택, 둘 다 있을 때만 거리 정렬에 씀). 지도 탭 검색만 보내고, 장소 고르기 화면들은 보내지 않습니다. `address` · `bbox` 복합건물 범위(선택, 함께 보냄, 아래 "복합건물 안 검색") |
 | 응답 | 장소 배열 `[PlaceDto]`(`id` 공개 id, `name`, `address`, `region`, `lat`, `lng`, `category`, `isCustom`(출처가 `CUSTOM`), `visibility`, `description`, `imageUrl`, `businessHours`는 늘 `null`) |
-| 오류 | `lat` · `lng` 중 하나만 있거나, 숫자가 아니거나(NaN · Infinity 포함), 범위(위도 ±90 · 경도 ±180)를 벗어나면 400 `INVALID_INPUT` |
+| 오류 | `lat` · `lng` 중 하나만 있거나, 숫자가 아니거나(NaN · Infinity 포함), 범위(위도 ±90 · 경도 ±180)를 벗어나면 400 `INVALID_INPUT`. `address` · `bbox` 중 하나만 있거나(공백뿐인 `address`는 없는 것으로 봄), `bbox`가 `서,남,동,북` 숫자 네 개가 아니거나 서 > 동 · 남 > 북 · 좌표 범위 밖이거나 한 변이 16km를 넘거나, `lat` · `lng`와 함께 오면 400 `INVALID_INPUT` |
 | 찾는 곳 | 장소 이름 |
 | 기능 | 오타 · 자동완성 · 초성(`ㅅㅌㅂㅅ`, 초성만 뽑은 값과 비교. 검색어에 한글 초성이 하나 이상 있을 때만, 영문 · 숫자와 섞어도 됨). 띄어쓰기는 무시합니다(`맥도날드 강남` = `맥도날드강남`). 오타는 이름 전체가 아니라 이름 안에서 가장 비슷한 부분과 비교합니다(`스타벗스` → `스타벅스강남점`). 기준은 `word_similarity` 0.6(`pg_trgm` 기본값, #370에서 유지) |
 | 개수 | 최대 20곳. 50곳 넘게 보이면 목록이 어지럽습니다 |
 | 역(`STATION`) | 검색어에 "역"이 들어 있을 때만 넣습니다 |
 | 정렬 | 완전 일치 > 앞부분 일치 > 포함 > 유사도. 초성 · 받침을 옮긴 값으로 이름 전체가 같아도 완전 일치입니다(`ㅅㅌㅂㅅ` = `스타벅스`, #429). 같은 단계 안에서는 원래 검색어 일치가 입력 도중 받침을 옮긴 값(`블룹` → `블루ㅂ`)으로만 일치한 곳보다 먼저이고, 지도 중심 좌표를 받으면 그다음 가까운 순 |
 | 보이는 조건 | 삭제되지 않은 공개 장소 + 보는 회원이 만든 비공개 장소(장소 상세와 같은 기준) |
+
+**복합건물 안 검색 (#264):** 프론트는 지도에 불러온 장소 중 주소가 같고 서로 10m 이내로 이어지는 장소를 복합건물 하나로 묶습니다(`frontend` `complexBuildings.ts`, `place_category_mapping.md` 10.7). 롯데타워처럼 가게가 수백 곳이면 목록에서 찾기 어려워, 그 건물 안에서만 찾게 합니다(#262). **검색 대상은 사용자가 지도에서 본 건물, 곧 시트 목록의 장소입니다.** 시트 목록과 검색 결과는 늘 같은 장소 집합에서 나와야 합니다.
+
+| 항목 | 규칙 |
+| --- | --- |
+| 파라미터 | `address` 건물 주소, `bbox` 시트 장소들의 좌표를 꼭 맞게 감싼 영역(`서,남,동,북`, `/places`와 같은 형식, 넓히지 않음). 함께 보냅니다 |
+| 범위 | 주소가 같고(앞뒤 공백 무시) `bbox` 안(경계 포함)의 장소. 서버는 영역을 넓히지 않습니다. 넓히면 시트에 없는 장소가 섞이고, 최대 20곳 안에서 시트의 장소를 밀어냅니다. 영역 밖이면 가까워도, 영역 안이어도 주소가 다르거나 없으면 뺍니다 |
+| 프론트 처리 | 받은 결과 중 시트 목록에 있는 장소(id)만 남깁니다. 지도 조회가 잘려(아래) 건물 일부만 불러온 경우에도 시트에 없는 장소는 보이지 않게 하기 위해서입니다 |
+| 그 밖 | 검색어 · 기능 · 개수 · 역 · 정렬 · 보이는 조건은 위 표와 같습니다. 지도 중심(`lat` · `lng`)은 함께 받지 않아 거리로 정렬하지 않습니다 |
+| 프론트 · mock | 아직 연결하지 않았습니다. 지금 복합건물 시트(#263)는 시트 목록을 브라우저에서 이름 · 카테고리 포함 검색으로 거릅니다. 서버 검색을 붙이면 초성 · 오타 검색이 더해집니다. 연결할 때 mock(`/places/search`)도 같은 범위 규칙으로 맞춥니다 |
+
+- 알려진 한계: 줌 17 이상의 SYSTEM 장소는 화면당 최대 500곳을 이름순으로 잘라 받습니다(`PlaceQueryService.MAX_LIST`). 가게가 아주 많은 곳에서는 건물의 장소 일부가 지도에 없을 수 있고, 그때 건물 핀 · 시트에는 불러온 장소만 보입니다. 지도 조회의 문제라 검색에서 메우지 않고 따로 다룹니다.
 
 - 링크 가져오기의 장소 매칭(`PlaceSearchUseCase.searchByName`, 5.18)과는 **별개 유스케이스**입니다. 규칙(개수 · 오타 · 초성 · 거리)이 다르고, 링크 가져오기는 진행 중인 작업이라 그 유스케이스를 바꾸지 않습니다.
 
@@ -769,6 +781,20 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 사진 참조를 저장하지 않습니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다.
 
+### 5.23 프로필 사진 (#459)
+
+프로필 사진은 피드 · 댓글 · 채팅 등 여러 화면에서 누구나 보므로 **공개 저장소**에 두고, 서명 없는 공개 주소를 `profileImageUrl`에 그대로 씁니다. 경로 앞에는 `/api/v1`이 붙고, 모두 로그인 · CSRF가 필요합니다.
+
+| 할 일 | 요청 | 응답 · 오류 |
+| --- | --- | --- |
+| 사진 올리기 | `POST /media/presigned { …, purpose: "PROFILE_IMAGE" }` → 저장소 PUT → `POST /media/{id}/confirm` | 확인 응답의 `url`이 공개 주소. 게시물 사진처럼 파일 내용(형식 · 긴 변 4096px)도 확인해서 아니면 400 `MEDIA_FILE_MISMATCH` · `MEDIA_IMAGE_TOO_LARGE`. 공개 저장소 설정이 없으면 503 `MEDIA_STORAGE_UNAVAILABLE` |
+| 바꾸기 | `PUT /me/profile-image { mediaId }` (`mediaId`는 문자열) | 200 바뀐 내 정보(`GET /me`와 같은 모양). `mediaId`가 없거나 양의 정수가 아니면 400 `INVALID_INPUT` |
+| 기본 이미지로 | `DELETE /me/profile-image` (없어도 그대로) | 200 바뀐 내 정보(`profileImageUrl: null`) |
+
+- **사진 오류(바꾸기):** 내가 올린 사진이 아니거나 없음 404 `MEDIA_NOT_FOUND`, 업로드 확인 전 400 `MEDIA_NOT_UPLOADED`, 실패한 사진 409 `MEDIA_UPLOAD_FAILED`, 다른 용도(게시물 · 채팅 · 그룹 등) 사진 400 `MEDIA_PURPOSE_MISMATCH`.
+- **온보딩:** 가입 전에는 로그인 상태가 아니라 업로드 API를 부를 수 없습니다. 앨범에서 고른 사진은 미리보기만 하고, 가입(`POST /auth/signup`, `useSocialProfileImage: false`)이 끝난 직후 위 흐름으로 올립니다. 사진이 실패해도 가입은 그대로입니다.
+- **바꾸기 전 사진 · 탈퇴한 회원의 사진 파일**은 지우지 않습니다(그룹 대표 사진과 같음). 정리는 별도 이슈입니다. 탈퇴 익명화는 지금처럼 `profileImageUrl`만 지웁니다.
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -840,7 +866,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - **안내 메시지:** 바꾸면 `IMAGE_CHANGED`("A님이 채팅방 사진을 바꿨어요"), 빼면 `IMAGE_REMOVED`("A님이 채팅방 사진을 지웠어요"). 같은 사진을 다시 넣거나 없는데 빼면 안내가 없습니다. 만들면서 넣을 때는 `CREATED`만 남습니다.
 ### A.1 인증·프로필 (1차 MVP)
 - [껍데기] 로그인 · 회원가입 / 로그아웃: 카카오 · Google 소셜 로그인만 지원하고, 로그인과 회원가입을 한 화면(`/login`)으로 합침
-  - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진 · 이름(선택, 건너뛰기) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
+  - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진(소셜 사진 · 기본 이미지 · 앨범에서 고르기, 5.23) · 이름(선택, 건너뛰기) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
   - 아이디(`users.username`): 영문으로 시작하는 3~20자(영문 소문자 · 숫자 · `_` · `.`), 중복 불가, 대소문자 무시. 프로필 주소(`/users/{아이디}`)로 쓰이고, 회원 화면에는 아이디만 보임
   - 이름(`users.display_name`): 20자까지, 한글 가능, 중복 가능, 비우면 null. **프로필의 소개 위에만** 보임. API의 표시 이름(`nickname` = 이름 ?? 아이디)은 관리자 화면에서만 씀
   - 소셜 로그인 실패 · 가입 세션 만료 · 세션 만료는 `/login?error={코드}`로 돌아와 사유를 보여 줌 (`OAUTH_CANCELLED` · `OAUTH_FAILED` · `SIGNUP_SESSION_EXPIRED` · `SESSION_EXPIRED` · `ACCOUNT_UNAVAILABLE` · `EMAIL_ALREADY_REGISTERED&provider=` 그 이메일로 가입한 수단)
@@ -863,7 +889,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - API: `GET /me/notification-settings` → `{ pushEnabled, items: { like, comment, follow, message, planReminder } }`(저장한 적이 없으면 기본값: 모두 켬) · `PUT /me/notification-settings` 같은 모양 전체 → 저장한 값. 항목이 빠지거나 true · false가 아니면 400 `INVALID_INPUT`
   - 방해 금지 시간은 넣지 않음. 껍데기 화면에만 있던 항목이고 요구사항에 없음(푸시 발송 #383에서도 넣지 않음)
   - **이벤트 · 혜택(마케팅 수신)은 이 API에 없음.** 마케팅 정보 수신 동의 그 자체라 동의 · 철회 일시를 남기는 약관 동의 기록이 하나뿐인 기준이고, 화면의 스위치는 `PATCH /me/agreements { type: "MARKETING" }`를 부름 (#100)
-- [껍데기] 회원 탈퇴(`/settings/withdraw`) · 탈퇴 취소(`/account/restore`): 백엔드(user · auth) 구현, 화면 연동 · feed 처리는 남음 (자세한 내용 `backend_blueprint.md` '회원 탈퇴 결정' · '회원 탈퇴 구현')
+- [껍데기] 회원 탈퇴(`/settings/withdraw`) · 탈퇴 취소(`/account/restore`): 백엔드(user · auth · feed)와 화면(탈퇴 신청 · 탈퇴 취소) 연결 완료 (#103, 자세한 내용 `backend_blueprint.md` '회원 탈퇴 결정' · '회원 탈퇴 구현')
   - 탈퇴하면 바로 로그아웃되고 30일 유예. 유예 기간에 같은 소셜 계정으로 로그인하면 탈퇴를 취소할 수 있음. 30일 뒤 이름 · 이메일 · 사진 · 소셜 연결을 지워 익명화하고, 아이디는 다른 사람이 다시 쓸 수 있게 풂
   - 게시물은 유예 기간에 숨기고(작성자 상태로 조회에서 제외) 익명화할 때 삭제. 댓글은 남기고 작성자를 "탈퇴한 사용자"로 표시
   - 익명화한 뒤에는 같은 소셜 계정으로 새로 가입할 수 있음. 카카오 · Google 쪽 '연결된 앱'은 회원이 직접 끊음
@@ -880,7 +906,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 사람 검색(`GET /search?type=user`, 5.20): 백엔드(#367) · 프론트 연결(#372) 완료. 대화 상대 찾기도 `BACKEND_URL`이면 실제 백엔드로 갑니다
   - 장소 첨부에서 고르는 장소 검색(`/places/search`)은 백엔드 연결됨(#430). 장소 상세와 같이 `MEMBER_MAP_BACKEND=1`일 때만 백엔드로 갑니다
 - 팔로우 / 언팔로우(#234), 팔로워·팔로잉 목록(#358, `GET /users/{username}/followers` · `/following`, 최근 팔로우순, 정상 회원 · 차단 사이가 아닌 회원만, 상대만 나를 차단했으면 404 · 내가 차단했으면 빈 목록)
-- 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 업로드 API 연결 후
+- 프로필 편집: 아이디(바꾸면 프로필 주소도 바뀜) · 이름 · 소개 · 활동 지역 (`PATCH /me` `{ username, name, bio, region }`, 보낸 항목만 변경). 사진은 고르는 즉시 올리고 바꿈(`PUT · DELETE /me/profile-image`, 5.23)
   - 아이디는 14일에 한 번만 바꿀 수 있음(가입 후 첫 변경은 바로). 아직 바꿀 수 없으면 입력칸을 잠그고 `usernameChangeableAt`으로 다음 변경 가능 날짜를 보여 줌. 지금과 같은 아이디를 보내는 것은 변경으로 치지 않음
 
 ### A.2 위치 기반 소셜 피드 (1차 MVP)

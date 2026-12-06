@@ -146,6 +146,23 @@ class MediaAttachmentServiceTest {
     }
 
     @Test
+    void 프로필에는_내_프로필_사진만_통과하고_공개_주소를_돌려줌() {
+        long profile = persistence.save(MediaFile.builder().userId(ME).status(MediaStatus.UPLOADED)
+                .purpose(MediaPurpose.PROFILE_IMAGE).storageKey("profiles/a.webp").url("https://pub.example/profiles/a.webp").build()).getId();
+        long others = media(OTHER, MediaStatus.UPLOADED, MediaPurpose.PROFILE_IMAGE);
+        long group = media(ME, MediaStatus.UPLOADED, MediaPurpose.GROUP_IMAGE);
+        long pending = media(ME, MediaStatus.PENDING, MediaPurpose.PROFILE_IMAGE);
+
+        assertThat(service.ensureAttachableToProfileImage(ME, profile)).isEqualTo("https://pub.example/profiles/a.webp");
+        assertThatThrownBy(() -> service.ensureAttachableToProfileImage(ME, others))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_FOUND);
+        assertThatThrownBy(() -> service.ensureAttachableToProfileImage(ME, group))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_PURPOSE_MISMATCH);
+        assertThatThrownBy(() -> service.ensureAttachableToProfileImage(ME, pending))
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_NOT_UPLOADED);
+    }
+
+    @Test
     void 저장_장소_사진도_남의_사진은_404_확인_전은_400_실패는_409() {
         long others = media(OTHER, MediaStatus.UPLOADED, MediaPurpose.SAVED_PLACE);
         long pending = media(ME, MediaStatus.PENDING, MediaPurpose.SAVED_PLACE);

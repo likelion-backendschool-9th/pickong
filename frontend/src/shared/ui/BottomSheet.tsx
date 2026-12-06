@@ -104,6 +104,7 @@ export function BottomSheet({
       <div className="absolute inset-0 animate-fade-in bg-black/40" onClick={close} aria-hidden />
       <div
         ref={panelRef}
+        data-sheet-panel
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}

@@ -43,6 +43,21 @@
 }
 
 @theme {
+  /* 관리자 화면: 좌측 패널, 선택한 메뉴, 로그인 바탕, 정상 상태 표시 */
+  --color-admin-side: #fafafa;
+  --color-admin-selected: #ececee;
+  --color-admin-hover: #f0f0f1;
+  --color-admin-backdrop: #f3f4f6;
+  --color-admin-gauge: #334155;
+  /* 차트 구분 색 (관리자 통계): 순서대로 쓰고 순환하지 않음. 6번째부터는 기타 */
+  --color-chart-1: #2563eb;
+  --color-chart-2: #d97706;
+  --color-chart-3: #0d9488;
+  --color-chart-4: #7c3aed;
+  --color-chart-5: #e11d48;
+  --color-chart-other: #94a3b8;
+  --color-success: #16a34a;
+  --color-success-ink: #15803d;
   /* 배경 */
   --color-bg: #ffffff; /* 메인 배경: 화면·바텀시트·헤더·하단 내비게이션 */
   --color-soft: #f7fceb; /* 라임 화이트: 설명 영역·안내 카드·위치 확인 배경 */
@@ -54,6 +69,14 @@
   --color-primary: #86cb16; /* 연두 포인트: 주요 CTA·브랜드 점·선택된 핀 */
   --color-primary-deep: #517c26; /* 초록 강조: 영문 라벨·선택 탭 밑줄·강조 텍스트·선택 아이콘 */
   --color-on-primary: #1a2e05; /* 라임그린 위 텍스트 (흰색보다 대비가 충분함) */
+
+  /* 로고 원본(pickong-logo.svg) 색. 외곽선 라임은 primary와 조금 다르므로 로고 그림에만 씁니다 (스플래시) */
+  --color-logo-lime: #91c700; /* 핀 외곽선 · 새싹 줄기 · 강조선 */
+  --color-logo-leaf: #c5e477; /* 새싹 잎 */
+  --color-logo-belly: #d6ec99; /* 핀 아랫부분 */
+  --color-logo-face: #fffbf3; /* 얼굴 */
+  --color-logo-brown: #682e09; /* 눈 · 입 */
+  --color-logo-coral: #fa5743; /* 바닥 위치 원 · 착지 파동 */
 
   /* 소셜 로그인: 카카오 로그인 디자인 가이드의 버튼 색 (Google 버튼은 bg · line · ink를 그대로 씀) */
   --color-kakao: #fee500;
@@ -187,4 +210,135 @@
 
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/*
+ * 관리자 화면 전용 디자인 (#424). 토큰 값을 바꿔 공용 컴포넌트까지 한 번에 적용합니다.
+ * 바텀시트와 토스트는 body에 붙으므로 body 기준으로 판단합니다.
+ */
+body:has([data-admin]) {
+  --color-primary: #2563eb;
+  --color-primary-deep: #1d4ed8;
+  --color-on-primary: #ffffff;
+  --color-soft: #eff4ff;
+  --color-selected: #e8efff;
+  --color-accent-soft: #eff4ff;
+  --color-fill: #f3f4f6;
+  --color-ink: #111827;
+  --color-ink-sub: #4b5563;
+  --color-ink-faint: #6b7280;
+  --color-line: #e5e7eb;
+  --radius-card: 8px;
+  --radius-control: 6px;
+}
+
+body:has([data-admin]) [aria-pressed],
+body:has([data-admin]) main [class~="rounded-lg"],
+body:has([data-admin]) main [class~="rounded-md"] {
+  border-radius: 4px;
+}
+
+[data-admin] main header {
+  height: 56px;
+  padding-inline: 24px;
+  background: transparent;
+  position: static;
+}
+[data-admin] main header h1 {
+  font-size: 20px;
+  padding-left: 0;
+}
+
+.admin-panel {
+  margin: 0 24px 24px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+  overflow: hidden;
+}
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+.admin-toolbar div:has(> input) {
+  width: 280px;
+  max-width: 100%;
+  height: 36px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  font-size: 13px;
+}
+.admin-toolbar input {
+  font-size: 13px;
+}
+.admin-toolbar select {
+  height: 36px;
+  min-width: 140px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.admin-tabs {
+  padding-inline: 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+.admin-scroll {
+  overflow-x: auto;
+}
+.admin-table {
+  width: 100%;
+  min-width: 760px;
+  text-align: left;
+  font-size: 13px;
+}
+.admin-table th {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-line);
+  background: #f9fafb;
+  color: var(--color-ink-faint);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.admin-table td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-line);
+  vertical-align: middle;
+}
+.admin-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.admin-table tbody tr:hover {
+  background: #f9fafb;
+}
+
+/* 관리자 데스크톱에서는 바텀시트를 가운데 창으로 */
+@media (min-width: 1024px) {
+  body:has([data-admin]) [data-sheet-panel] {
+    top: 50%;
+    bottom: auto;
+    translate: 0 -50%;
+    border-radius: 8px;
+    animation: none;
+  }
+  body:has([data-admin]) [data-sheet-panel] > div:first-child {
+    display: none;
+  }
+}
+
+/* 관리자 인쇄 (매출표): 화면 높이를 채우는 틀과 회색 바탕이 빈 쪽을 만들지 않게 함 */
+@media print {
+  body:has([data-admin]) {
+    background: var(--color-bg);
+  }
+  body:has([data-admin]) .min-h-dvh {
+    min-height: 0;
+  }
 }

@@ -132,6 +132,8 @@ pickong/
     │   │   ├── layout.tsx                  # Server: html, 폰트, 세션 조회 → Providers
     │   │   ├── providers.tsx               # Client: QueryClientProvider, SessionProvider
     │   │   ├── globals.css                 # Tailwind + 디자인 토큰(@theme)
+    │   │   ├── _components/splash/         # 첫 진입 스플래시: SplashScreen(body 맨 앞) · 부위별 SVG 레이어 · splash.css · 타이밍 splashTimeline.ts
+    │   │   ├── dev/splash/                 # 개발 전용 스플래시 미리보기 (운영 빌드에서는 404)
     │   │   ├── global-error.tsx
     │   │   ├── not-found.tsx
     │   │   ├── (auth)/
@@ -153,7 +155,7 @@ pickong/
     │   │   ├── (admin)/                    # 관리자
     │   │   │   └── admin/
     │   │   │       ├── page.tsx            # /admin
-    │   │   │       ├── AdminDashboard.tsx  # 제보 관리 · 지도 관리(/admin/places) 메뉴
+    │   │   │       ├── AdminDashboard.tsx  # 통계와 처리할 일. 왼쪽 메뉴는 _components/AdminShell.tsx
     │   │   │       ├── places/             # 지도 관리. 제보 심사와 별도. 파일은 9.4
     │   │   │       └── place-submissions/  # 기존 관리자 제보 목록·상세
     │   │   │           ├── page.tsx        # /admin/place-submissions
@@ -616,6 +618,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `widgets/place-sheet` | 지도와 컬렉션 상세의 장소 바텀시트가 같은 구성이 될 때 |
 | `features/purchase-collection` | 유료 컬렉션(3차)이 컬렉션 상세와 크리에이터 페이지 양쪽에 생길 때 |
 | `widgets/feed-list` | 피드·프로필·장소 상세의 게시물 목록이 같은 무한 스크롤 구성이 될 때 |
+| `shared/ui` 착지 · 파동 효과 (`app/_components/splash/PinDropRipple`) | 찜하기 버튼 등 스플래시 밖에서 같은 효과를 쓸 때 |
 
 ### 승격·강등 절차
 
@@ -884,7 +887,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 ```
 
 - 압축: 긴 변 1440px(피드 최대 폭 480px × 고해상도 3배), WebP 0.8. 브라우저가 WebP를 못 만들면(일부 Safari는 PNG를 돌려줌) JPEG 0.82. 1MB를 넘으면 품질을 0.7 → 0.6으로 낮추고, 그래도 넘으면 긴 변을 0.8배씩 줄여 다시 시도합니다(최대 3번). 끝까지 10MB(서버 제한)를 넘으면 올리지 않습니다. 재시도 순서는 `encodeWithinTarget`(저장 함수를 받는 순수 로직)로 테스트합니다.
-- 위치: 채팅 사진(#230)이 두 번째 사용처라 승격했습니다(6장). 발급 · 저장소 PUT · 확인은 `entities/media`(`uploadPhoto(file, purpose)`, 용도 `FEED` · `MESSAGE` · `GROUP_IMAGE` · `SAVED_PLACE`(저장 장소 사진, #301)), 다시 그리기 · 압축은 도메인이 없는 `shared/lib/image.ts`(크기 계산은 순수 함수)입니다. 여러 장을 순서대로 올리는 `_lib/uploadPhotos.ts`는 게시물 작성에만 있어 페이지 범위에 남깁니다.
+- 위치: 채팅 사진(#230)이 두 번째 사용처라 승격했습니다(6장). 발급 · 저장소 PUT · 확인은 `entities/media`(`uploadPhoto(file, purpose)`, 용도 `FEED` · `MESSAGE` · `GROUP_IMAGE` · `SAVED_PLACE`(저장 장소 사진, #301) · `PROFILE_IMAGE`(프로필 사진, #459)), 다시 그리기 · 압축은 도메인이 없는 `shared/lib/image.ts`(크기 계산은 순수 함수)입니다. 여러 장을 순서대로 올리는 `_lib/uploadPhotos.ts`는 게시물 작성에만 있어 페이지 범위에 남깁니다.
 - 보여 주기(#231): 게시물 사진 주소는 백엔드가 만든 1시간 서명 주소(비공개 버킷 `feed-images`, 30분 단위로 같은 주소)입니다. `Photo`는 최적화를 건너뛰어 `next/image`의 호스트 검사를 거치지 않으므로 `next.config.ts`의 `remotePatterns`에는 넣지 않습니다(넣으면 최적화 서버가 아무 저장소의 서명 주소든 받아 변환함, #276 리뷰). 최적화를 건너뛰는 기준은 `shared/lib/imageSource.ts`의 `skipsImageOptimization`입니다(기기 사진 · 권한 확인 API(`/api/…`, 채팅 사진 · 게시물 대표 사진) · S3 서명 쿼리 `X-Amz-Signature`가 붙은 저장소 서명 주소). 저장소 종류(Supabase → AWS S3)가 바뀌어도 서명 방식이 같아서 호스트 대신 서명 쿼리로 판단합니다.
 - 채팅의 게시물 카드 사진은 바뀌지 않는 대표 사진 주소(`/api/v1/feeds/{id}/cover`, 302 → 서명 주소, common 5.13)라 대화방을 오래 열어 둬도 만료되지 않습니다. `next.config.ts`의 `BACKEND_PATHS`에 이 경로가 있습니다. 업로드 때 이미 줄여서 다시 줄일 필요가 없고, 주소가 바뀔 때마다 Next 서버가 다시 처리하지 않게 하려는 것입니다. 피드는 `staleTime` 30초라 화면에 다시 들어오면 새 주소를 받습니다.
 - 저장소 PUT은 우리 API가 아니라서 `http`(쿠키 · CSRF)를 쓰지 않고 `fetch`로 보냅니다(`_api` 안에서만).
@@ -929,6 +932,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
 - 데이터: 저장 장소 응답의 `photo: { id, url, createdAt } | null`(`SavedPlace.photo`). 별도 목록 API는 없고, `url`은 서명 주소라 저장 장소 목록을 다시 받을 때마다 새로 씁니다.
 - 위치: 업로드 · 교체 · 삭제와 편집 UI는 `features/saved-place-photo`(`SavedPlacePhotoEditor`, 저장 직후 단계 `SavedPlacePhotoStep`). 사용처가 내 지도 선택 관리(`map/_components/SavedListView`)와 장소 직접 추가(`places/new`) 두 곳이라 feature에 둡니다. API 호출은 `entities/place`의 `savedPlaceApi.addPhoto / replacePhoto / removePhoto`입니다.
+- **프로필 사진 (#459, common 5.23):** `features/change-profile-image`. 사용처가 프로필 편집과 온보딩 두 곳이라 feature에 둡니다. `ProfileImagePicker`(사진이 없으면 바로 앨범, 있으면 '앨범에서 고르기 · 기본 이미지로' 창), `useChangeProfileImage`(8.9 `prepareImage` → `uploadPhoto(file, "PROFILE_IMAGE")` → `PUT /me/profile-image`, 순서는 순수 함수 `changeProfileImage`와 테스트), `useRemoveProfileImage`. 프로필 편집은 고르는 즉시 바꾸고('프로필 저장'과 따로), 온보딩은 가입 전이라 미리보기만 하다가 가입 완료 직후 올립니다(실패해도 가입은 유지, 안내 토스트).
 - 사진 바꾸기: 압축 · 업로드(presigned → PUT → confirm)를 먼저 하고, 사진이 있으면 **바꾸기 API(`PUT /saved-places/{id}/photos/{photoId}`) 한 번**, 없으면 등록입니다. 서버가 한 트랜잭션에서 바꾸므로 어느 단계가 실패해도 기존 사진은 남습니다(삭제 → 등록으로 나누면 등록 실패 때 기존 사진이 사라짐, #310 리뷰). 순서는 `changeSavedPlacePhoto`(API를 넘겨받는 순수 로직)로 테스트합니다. 성공 · 실패 모두 저장 목록과 장소 상세를 다시 받습니다.
 - 입구: ① 내 지도 > 목록 > **선택 관리**에서 한 곳만 골랐을 때 **사진** 버튼(여러 곳을 고르면 비활성) ② 장소 직접 추가(`/places/new`)에서 검색으로 고른 장소를 저장하거나 지도로 지정한 위치에 내 장소를 만든 뒤(#312) **사진 추가(건너뛰기 가능)** 단계. 저장 응답에 저장 장소 id가 없어 다시 받은 저장 목록에서 장소 id로 찾습니다.
 - 예전 `/places/[placeId]/photos`(최대 20장, mock `/me/places/{id}/photos`)는 삭제했고, 장소 상세의 '내 사진' 링크도 없앴습니다.
@@ -940,7 +944,11 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 **관리자.** 대기 탭은 `PENDING`, 완료 탭은 `REVIEWED`입니다. 카드 id는 신청 공개 UUID입니다. 채널·프로필·심사 시각·반려 사유가 없으면 그 줄을 만들지 않습니다. 로딩, 빈 목록, 오류를 구분합니다. 승인·반려 버튼은 세션 역할이 SUPER_ADMIN 또는 OPERATOR이고, 신청이 PENDING이며 `reviewable`이고, 요청 중이 아닐 때입니다. CS와 역할을 아직 모르거나 알 수 없는 역할은 `조회만 할 수 있어요`입니다. 역할은 맞지만 `reviewable`이 아니면 `이 신청은 지금 심사할 수 없어요`입니다. 완료 탭에는 심사 버튼이 없습니다. 승인은 `{ approve: true }`만 보냅니다. 반려는 ReasonSheet에서 사유를 정규화한 뒤 `{ approve: false, rejectReason }`를 보냅니다. 빈 값·공백·200자를 넘는 사유는 요청 전에 막습니다. 성공 토스트는 승인이 `{닉네임}님을 크리에이터로 승인했어요`, 반려가 `신청을 반려했어요`입니다. 반려 실패 시 시트와 입력은 남습니다. 별도 승인 확인창은 없습니다.
 
-**대시보드.** 크리에이터 배지는 `GET /admin/creators/apply/count`만 사용합니다. 실패하면 `확인 불가`이고 0으로 바꾸지 않습니다. 0이면 배지를 숨깁니다. `mockOnlyApi()`일 때만 `useAdminSummary(true)`로 기존 합계를 냅니다. Mixed·Real은 summary 조회를 끄고 다른 메뉴 건수를 `미연동`으로 두며, 환불·정산이 섞인 합계를 만들지 않습니다. 메뉴 링크는 유지합니다.
+**대시보드.** 크리에이터 배지는 `GET /admin/creators/apply/count`만 사용합니다. 실패하면 `확인 불가`이고 0으로 바꾸지 않습니다. 0이면 배지를 숨깁니다. `mockOnlyApi()`일 때만 `useAdminSummary(true)`로 기존 합계를 냅니다. Mixed·Real은 summary 조회를 끄고 다른 건수를 `미연동`으로 두며, 환불·정산이 섞인 합계를 만들지 않습니다. 처리할 일의 링크는 유지합니다.
+
+**관리자 틀 (#424).** 관리자 화면은 회원용 480px 열을 쓰지 않고 전체 폭입니다. 루트 레이아웃이 `data-admin`을 보고 폭 제한을 풉니다. 메뉴는 `AdminShell`의 왼쪽 패널(1024px 미만은 위쪽 가로 목록)이고, 목록 화면의 뒤로 가기는 넓은 화면에서 숨깁니다. 사용자와 콘텐츠는 표, 나머지 목록은 두 열 카드이며, 바텀시트는 가운데 창으로 뜹니다.
+
+**통계 (#424, #428).** 첫 화면의 방문자, 전체 회원, 게시물, 장소, 일별 방문자는 `GET /admin/stats`(`useAdminStats`)를 씁니다. 불러오지 못하면 `확인 불가`로 두고 숫자를 만들지 않습니다. 응답은 `{ todayVisitors, totalUsers, totalFeeds, totalPlaces, dailyVisitors: [{ date, count }] }`(최근 14일, 오래된 날짜부터)입니다. 방문 기록은 `app/VisitBeacon.tsx`가 관리자 화면을 뺀 화면에서 하루 한 번 `POST /visits`로 보냅니다.
 
 **회원.** `NONE`은 신청 안내와 버튼, `PENDING`은 심사 중, `REJECTED`는 사유와 재신청, `APPROVED`는 활동 중이고 추가 신청이 없습니다. `SUSPENDED`는 정지 안내와 신청 제한입니다. 조회 실패를 NONE으로 바꾸지 않습니다. 신청 폼은 분야, 소개 10자, 활동 계획, 선택 채널을 검사합니다. 빈 채널은 null입니다. 운영 정책 확인은 화면 체크이고 백엔드 약관 재동의(`TERMS_RECONSENT_REQUIRED`)와 다릅니다. 재신청 폼은 이전 소개·계획·분야를 채우지만 POST는 새 회차를 만듭니다. 이력 표시는 최신 회차를 상태 카드에 두고, 같은 id를 이력 목록에서 빼서 두 번 그리지 않습니다.
 
@@ -1338,7 +1346,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages/[conversationId]` | DM 대화방 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (첨부 보내기 미지원) |
 | `/messages/[conversationId]/shared` | 대화방에서 공유한 이미지 · 장소 모아 보기 (`?tab=images\|places`) | 로그인 | Client (무한 스크롤) | 백엔드 연동 |
 | `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
-| `/settings`, `/settings/profile` | 설정 · 프로필 편집 (아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
+| `/settings`, `/settings/profile` | 설정 · 프로필 편집 (프로필 사진 · 아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |
 | `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정(이 기기에서 받기, 8.11) · 푸시를 받는 기기 관리(`/me/devices`, #383) · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
@@ -1359,6 +1367,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/admin/places/new` | SYSTEM 장소 등록. 성공·취소는 검색 조건 없는 목록으로 | 관리자 세션 | 폼 + 지도(Client) | 껍데기 |
 | `/admin/places/[placeId]` | 장소 상세. `placeId`는 공개 UUID. 수정은 같은 주소의 `?mode=edit`이고 별도 `/edit`는 없습니다. 상세·수정에서 목록으로 돌아올 때 `q` · `category` · `source`를 유지합니다 | 관리자 세션 | Client | 껍데기 |
 | `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 API 연결. 기타 관리 화면은 mock. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 세션 연결, 컬렉션은 후속 |
+| `/dev/splash` | 개발 전용 스플래시 미리보기: 다시 재생 · 느리게(0.5x · 0.25x) · 시점 고정(`?t=ms`) · 마지막 화면 유지. 운영 빌드에서는 `notFound()`. 실제 진입 흐름은 개발 환경에서 아무 주소에 `?splash` | 개발 환경 | Client | 개발 도구 |
 
 **하단 탭 (모바일 우선):** 홈(`/feed`) · 내 지도(`/map`, `/collections`) · ➕ · DM(`/messages`) · 프로필(`/users/[username]`, 일정 탭 포함).
 ➕는 게시물 올리기(`/posts/new`) · 장소 직접 추가(`/places/new`) · AI 링크로 가져오기(`/import`) 세 갈래로 분기합니다. 탐색은 홈의 ‘추천’ 탭과 통합 검색(`/search`)이 대신합니다.

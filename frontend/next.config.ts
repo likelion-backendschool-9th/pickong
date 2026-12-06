@@ -22,6 +22,8 @@ const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 const BACKEND_PATHS = [
   "/api/v1/auth/:path*",
   "/api/v1/me",
+  // 프로필 사진 바꾸기 · 기본 이미지로 (#459). 사진 업로드(/api/v1/media/…)는 아래에서 백엔드로 감
+  "/api/v1/me/profile-image",
   "/api/v1/me/social-accounts/:path*",
   "/api/v1/terms/:path*",
   "/api/v1/me/agreements",
@@ -40,11 +42,18 @@ const BACKEND_PATHS = [
   "/api/v1/saved-places/:path*",
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
+  "/api/v1/admin/comments/:path*",
   "/api/v1/admin/reports/:path*",
   "/api/v1/admin/auth/csrf",
   "/api/v1/admin/auth/login",
   "/api/v1/admin/auth/me",
   "/api/v1/admin/auth/logout",
+  "/api/v1/admin/audit-logs",
+  "/api/v1/admin/stats/:path*",
+  "/api/v1/admin/system-status",
+  // 약관 현황(#468)은 백엔드 연결 전. 실제 서버 모드에서 예시 숫자가 진짜처럼 보이지 않게 함
+  "/api/v1/admin/terms",
+  "/api/v1/visits",
   // 크리에이터 신청·심사. 각 경로는 받은 주소를 그대로 같은 백엔드로 보냅니다.
   "/api/v1/admin/creators/apply/count",
   "/api/v1/admin/creators/apply",
@@ -108,6 +117,8 @@ const BACKEND_PATHS = [
   // 저장 장소 자격 조회와 회원 접수 · 관리자 심사는 같은 백엔드를 사용합니다.
   "/api/v1/place-submissions",
   "/api/v1/admin/place-submissions/:path*",
+  // 매출 (#442): 백엔드를 연결한 실행에서 mock의 예시 금액이 보이지 않게 함. API가 없으면 오류로 표시
+  "/api/v1/admin/sales/:path*",
 ];
 
 const nextConfig: NextConfig = {
