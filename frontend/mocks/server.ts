@@ -11,6 +11,7 @@ import { adminPlaceMediaRoutes, handleAdminPlaceMedia } from "./handlers/adminPl
 import { accountRoutes } from "./handlers/account.ts";
 import { adminRoutes } from "./handlers/admin.ts";
 import { adminSalesRoutes } from "./handlers/adminSales.ts";
+import { adminTermsRoutes } from "./handlers/adminTerms.ts";
 import { adminPlaceRoutes } from "./handlers/adminPlaces.ts";
 import { authRoutes } from "./handlers/auth.ts";
 import { creatorRoutes } from "./handlers/creator.ts";
@@ -54,6 +55,7 @@ const handle = createRouter([
   ...adminPlaceMediaRoutes.map(requireAdmin),
   ...adminRoutes,
   ...adminSalesRoutes,
+  ...adminTermsRoutes,
 ]);
 
 // 관리자 지도 관리의 mock 사진 업로드(이진 본문)는 라우터보다 먼저 처리함 (#215)
