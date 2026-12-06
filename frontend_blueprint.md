@@ -1345,11 +1345,11 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages` | DM 대화 목록 | 로그인 | Client (실시간 구독, 8.8) | 1:1 · 그룹 · 사람 검색 백엔드 연동 (#372) |
 | `/messages/[conversationId]` | DM 대화방 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (첨부 보내기 미지원) |
 | `/messages/[conversationId]/shared` | 대화방에서 공유한 이미지 · 장소 모아 보기 (`?tab=images\|places`) | 로그인 | Client (무한 스크롤) | 백엔드 연동 |
-| `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
+| `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조, 일정 알림 → 일정. 일정 알림은 한 사람이 없어 프로필 사진 대신 달력 아이콘이고 "내일 “제목” 일정이 있어요." 한 문장, #479), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (프로필 사진 · 아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |
-| `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정(이 기기에서 받기, 8.11) · 푸시를 받는 기기 관리(`/me/devices`, #383) · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
+| `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정(이 기기에서 받기, 8.11, 일정 알림 시각 전날 · 당일 + 정각 6~23시 #479) · 푸시를 받는 기기 관리(`/me/devices`, #383) · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
 | `/terms/[type]` | 약관 전문 (`service` · `privacy` · `marketing`) | 공개 | Client | 껍데기 |
 | `/terms/consent` | 바뀐 약관 재동의 (`?next=` 동의한 뒤 돌아갈 찜콩 안 경로, 없으면 피드). 로그인 직후 서버가 보내거나, 403 `TERMS_RECONSENT_REQUIRED`를 받으면 QueryClient가 보냄. 고정 경로라 `[type]`보다 먼저 맞음 | 로그인 | Client | 1차 |
 | `/account/restore` | 탈퇴 취소. 탈퇴 유예 중(30일 안)인 회원이 로그인하면 서버가 탈퇴 취소 쿠키(10분)와 함께 보냄. 취소하면 세션을 받고 피드로, 유지하면 시작 화면으로. 쿠키가 만료되면 `/login?error=RESTORE_SESSION_EXPIRED` | 탈퇴 취소 쿠키 | Client | 1차 |

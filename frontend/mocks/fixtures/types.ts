@@ -184,9 +184,12 @@ export interface PlanRow {
 /** 앱 안 알림 (common_blueprint 5.16). id는 숫자 문자열(커서 비교), 받는 사람은 mock의 내 계정 */
 export interface NotificationRow {
   id: string;
-  type: "FOLLOW" | "FEED_LIKE" | "COMMENT" | "COMMENT_REPLY" | "COMMENT_LIKE";
-  actorId: string;
+  type: "FOLLOW" | "FEED_LIKE" | "COMMENT" | "COMMENT_REPLY" | "COMMENT_LIKE" | "PLAN_REMINDER";
+  /** 한 사람. 일정 알림은 null */
+  actorId: string | null;
   postId: string | null;
+  /** 일정 알림의 mock 일정(db.plans) id. 아니면 없음 */
+  planId?: string;
   /** mock 댓글(db.comments) id. 본문은 그 댓글에서 읽음 */
   commentId: string | null;
   createdAt: string;

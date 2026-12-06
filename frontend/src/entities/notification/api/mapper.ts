@@ -12,11 +12,12 @@ export const toNotification = (dto: NotificationDto): AppNotification | null => 
   return {
     id: dto.id,
     type: dto.type,
-    actor: toUserSummary(dto.actor),
+    actor: dto.actor ? toUserSummary(dto.actor) : null,
     postId: dto.postId,
     commentId: dto.commentId,
     commentText: dto.commentText,
     postImageUrl: dto.postId && dto.postHasPhoto ? coverUrl(dto.postId) : null,
+    plan: dto.plan ? { id: dto.plan.id, title: dto.plan.title, date: dto.plan.date } : null,
     read: dto.read,
     createdAt: dto.createdAt,
   };

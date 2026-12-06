@@ -17,10 +17,18 @@ export interface Agreement {
 
 export type NotificationItem = "like" | "comment" | "follow" | "message" | "planReminder";
 
+/** 일정 알림 시각 (#479): 방문할 날의 전날 · 당일과 한국 시간 정각(6~23시). 기본은 전날 20시 */
+export interface PlanReminderTime {
+  day: "DAY_BEFORE" | "SAME_DAY";
+  hour: number;
+}
+
 /** 푸시 알림 설정. 마케팅 수신(이벤트 · 혜택)은 여기에 없습니다. 약관 동의 기록이 기준이라 화면이 약관 API(useUpdateAgreement)로 바꿉니다. */
 export interface NotificationSettings {
   pushEnabled: boolean;
   items: Record<NotificationItem, boolean>;
+  /** 일정 알림이 오는 시각. 알림 목록에 남는 시각이기도 해서 푸시를 꺼도 쓰입니다 */
+  planReminderTime: PlanReminderTime;
 }
 
 /** 푸시를 받는 기기 (common 5.21). '이 기기'인지는 서버가 모르므로 화면이 thisDeviceId()와 비교합니다 */

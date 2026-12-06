@@ -86,7 +86,10 @@ const agreementList = () =>
 const notificationSettings = {
   pushEnabled: true,
   items: { like: true, comment: true, follow: true, message: true, planReminder: true },
+  // 일정 알림 시각 (#479): 전날 · 당일과 한국 시간 정각 6~23시. 기본 전날 20시
+  planReminderTime: { day: "DAY_BEFORE", hour: 20 },
 };
+const PLAN_REMINDER_DAYS: unknown[] = ["DAY_BEFORE", "SAME_DAY"];
 
 /** 지도 표시 범위 (#300, 백엔드 V50 기본값과 같음): 내 장소 + 게시물 장소 / 전체(+ SYSTEM) / 내 장소만 */
 const MAP_SCOPES: unknown[] = ["MINE_AND_FEED", "ALL", "MINE_ONLY"];
@@ -195,6 +198,13 @@ export const accountRoutes: Route[] = [
     method: "PUT",
     path: "/api/v1/me/notification-settings",
     handler: ({ body }) => {
+      // 일정 알림 시각은 빠져도 되고(그대로 둠), 있으면 백엔드처럼 정확한 값만 받음
+      const time = body?.planReminderTime;
+      if (time !== undefined && time !== null) {
+        if (!PLAN_REMINDER_DAYS.includes(time?.day) || !Number.isInteger(time?.hour) || time.hour < 6 || time.hour > 23)
+          throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+        notificationSettings.planReminderTime = { day: time.day, hour: time.hour };
+      }
       if (typeof body?.pushEnabled === "boolean") notificationSettings.pushEnabled = body.pushEnabled;
       if (body?.items && typeof body.items === "object") {
         for (const key of Object.keys(notificationSettings.items) as (keyof typeof notificationSettings.items)[]) {
