@@ -18,4 +18,14 @@ public interface CustomPlaceUseCase {
      *         400 INVALID_COORDINATES (좌표가 없거나 범위 밖)
      */
     CustomPlaceCreated create(CreateCustomPlaceCommand command);
+
+    /**
+     * 남의 내 장소(CUSTOM)를 가져올 때 쓸 내 복제본의 내부 id (#509). 이미 같은 원본에서 복제한 살아 있는 장소가 있으면
+     * 그것을, 없으면 이름 · 주소 · 지역 · 위치 · 카테고리 · 설명을 복사해 CUSTOM · 비공개 · ownerId 소유로 새로 만듭니다.
+     * 원본을 볼 수 있는지는 부르는 쪽이 먼저 확인합니다. 부르는 쪽 트랜잭션 안에서 불러야 저장과 함께 되돌아갑니다.
+     *
+     * @param sourcePlaceId 원본 장소의 내부 id. 삭제되지 않은 CUSTOM 장소여야 합니다.
+     * @throws IllegalArgumentException 원본이 없거나, 삭제됐거나, CUSTOM이 아닐 때
+     */
+    long copyFor(long ownerId, long sourcePlaceId);
 }

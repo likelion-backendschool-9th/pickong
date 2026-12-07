@@ -7,6 +7,7 @@ import com.pickong.collection.application.dto.SalesIssue;
 import com.pickong.collection.application.dto.SalesLedgerLine;
 import com.pickong.collection.application.dto.SalesSlice;
 import com.pickong.collection.application.dto.SellerSalesRow;
+import com.pickong.collection.application.dto.SellerSalesHistory;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -25,4 +26,6 @@ public interface SalesQueryUseCase {
     List<SalesAmounts> months(int year, int lastMonth);
 
     List<SalesIssue> issues();
+
+    SellerSalesHistory sellerHistory(long sellerId, SellerSalesHistory.Unit unit, int offset, int limit);
 }

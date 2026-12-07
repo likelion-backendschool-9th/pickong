@@ -7,6 +7,7 @@ import com.pickong.collection.application.dto.SalesIssue;
 import com.pickong.collection.application.dto.SalesLedgerLine;
 import com.pickong.collection.application.dto.SalesSlice;
 import com.pickong.collection.application.dto.SellerSalesRow;
+import com.pickong.collection.application.dto.SellerSalesHistory;
 import com.pickong.collection.application.port.out.SalesQueryPort;
 import java.sql.Date;
 import java.sql.ResultSet;
@@ -65,6 +66,10 @@ public class SalesQueryAdapter implements SalesQueryPort {
               ) sales_lines
             """;
 
+    private static final String SELLER_LINES = LINES
+            .replace("cp.created_at >= ? AND cp.created_at < ?", "cp.seller_id = ?")
+            .replace("rf.completed_at >= ? AND rf.completed_at < ?", "cp.seller_id = ? AND rf.completed_at IS NOT NULL");
+
     private static final String AMOUNT_COLUMNS = """
             count(*) FILTER (WHERE line_type = 'SALE') AS sales_count,
             coalesce(sum(amount) FILTER (WHERE line_type = 'SALE'), 0) AS gross,
@@ -88,6 +93,25 @@ public class SalesQueryAdapter implements SalesQueryPort {
         return jdbc.queryForObject("""
                 SELECT %s FROM (%s) lines
                 """.formatted(AMOUNT_COLUMNS, LINES), (rs, row) -> amounts(rs), bounds(from, to));
+    }
+
+    @Override
+    public SellerSalesHistory sellerHistory(long sellerId, SellerSalesHistory.Unit unit, int offset, int limit) {
+        var total = jdbc.queryForObject("SELECT " + AMOUNT_COLUMNS + " FROM (" + SELLER_LINES + ") lines",
+                (rs, row) -> amounts(rs), sellerId, sellerId);
+        var periods = jdbc.query("""
+                SELECT date_trunc(?, sale_date::timestamp)::date AS period_start, %s
+                  FROM (%s) lines GROUP BY period_start ORDER BY period_start DESC LIMIT ? OFFSET ?
+                """.formatted(AMOUNT_COLUMNS, SELLER_LINES), (rs, row) -> {
+            LocalDate from = rs.getObject("period_start", LocalDate.class);
+            LocalDate to = switch (unit) {
+                case DAY -> from;
+                case WEEK -> from.plusDays(6);
+                case MONTH -> from.withDayOfMonth(from.lengthOfMonth());
+            };
+            return new SellerSalesHistory.Period(from, to, amounts(rs));
+        }, unit.name().toLowerCase(java.util.Locale.ROOT), sellerId, sellerId, limit, offset);
+        return new SellerSalesHistory(periods, total);
     }
 
     @Override

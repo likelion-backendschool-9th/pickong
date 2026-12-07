@@ -113,6 +113,38 @@ public class PlacePersistenceAdapter implements PlacePersistencePort {
                 publicId, ownerId).stream().findFirst();
     }
 
+    /**
+     * 1. 원본을 복사해 넣기(이미 살아 있는 복제본이 있으면 유니크 인덱스에 걸려 넣지 않음) → 2. 넣지 않았으면 기존 복제본을 읽기.
+     * ON CONFLICT는 먼저 넣은 다른 트랜잭션이 끝날 때까지 기다리므로, 2의 새 문장은 그 복제본을 봅니다.
+     */
+    @Override
+    public Optional<Long> copyCustomPlace(long ownerId, long sourcePlaceId, OffsetDateTime now) {
+        Optional<Long> inserted = jdbc.query("""
+                INSERT INTO places (
+                    public_id, source_type, visibility, owner_id, copied_from_place_id,
+                    name, address, region, country_code, location, category, description, created_at, updated_at
+                )
+                SELECT gen_random_uuid(), 'CUSTOM', 'PRIVATE', ?, p.id,
+                       p.name, p.address, p.region, p.country_code, p.location, p.category, p.description, ?, ?
+                  FROM places p
+                 WHERE p.id = ? AND p.source_type = 'CUSTOM' AND p.deleted_at IS NULL
+                ON CONFLICT (owner_id, copied_from_place_id)
+                   WHERE copied_from_place_id IS NOT NULL AND deleted_at IS NULL
+                   DO NOTHING
+                RETURNING id
+                """, (rs, rowNum) -> rs.getLong("id"), ownerId, now, now, sourcePlaceId).stream().findFirst();
+        if (inserted.isPresent()) {
+            return inserted;
+        }
+        return jdbc.query("""
+                SELECT c.id
+                  FROM places c
+                  JOIN places p ON p.id = c.copied_from_place_id
+                 WHERE c.owner_id = ? AND c.copied_from_place_id = ? AND c.deleted_at IS NULL
+                   AND p.source_type = 'CUSTOM' AND p.deleted_at IS NULL
+                """, (rs, rowNum) -> rs.getLong("id"), ownerId, sourcePlaceId).stream().findFirst();
+    }
+
     @Override
     public List<Place> findAll() {
         return jdbc.query(SELECT_PUBLIC + " ORDER BY id", (rs, rowNum) -> toPlace(rs));

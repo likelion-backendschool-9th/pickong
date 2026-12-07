@@ -129,10 +129,10 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
 | `creator` | 신청·심사·자격, 정산 계좌, 승인 시 기본 등급, 관리자 등급·수수료 운영 구현. 자격 박탈 API는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`, `payout_accounts` | 정산 마감 (`settlement`) |
-| `settlement` | 월 정산 마감 · 외부 취소 보류 · 조정 기록 | `creator_settlements`, `settlement_cancellation_adjustments` | 정산 대상 구매 판정 (`collection`) |
+| `settlement` | 월 정산 마감 · 관리자 및 회원 조회 · 보류·이력 | `creator_settlements`, `settlement_cancellation_adjustments`, `settlement_events`, `settlement_auto_runs` | 구매 판정·매출(`collection`), 계좌·자격(`creator`), 인가·감사(`admin`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
-| `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록 | 없음 | 서버가 멈춘 것의 감지 (외부 감시) |
+| `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록, 유료 API 월 한도 및 호출 집계 | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts` | 서버가 멈춘 것의 감지 (외부 감시) |
 | `admin` | 관리자 계정 · 로그인 · 역할(최고 관리자 · 관리자 · 스태프)과 계정 관리, 접속 기록 · IP 차단, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs`, `admin_access_logs`, `admin_ip_blocks` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
@@ -280,6 +280,10 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - **정리는 익명화와 같은 트랜잭션의 동기 이벤트(`@EventListener`)로 합니다.** 한 모듈이라도 실패하면 익명화까지 되돌아가 회원이 `WITHDRAWN_PENDING`으로 남고, 다음 날 예약 작업이 그 회원을 다시 집어 처음부터 처리합니다(회원마다 트랜잭션을 나눠 한 명의 실패가 다른 회원을 막지 않음). 그래서 '익명화됐는데 데이터가 남음' 상태가 생기지 않고 모듈별 재처리 작업이 필요 없습니다. 실패한 회원은 로그에 남깁니다.
 >   - 검토한 다른 안: 커밋 후 이벤트 + 모듈별 재처리 작업(`status = WITHDRAWN`인데 남은 데이터를 찾아 다시 지움). 모듈 오류가 익명화를 막지 않지만, 모듈마다 재처리 작업이 필요하고 그동안 데이터가 남습니다.
 >   - 구독하는 모듈은 각 리스너가 여러 번 불려도 결과가 같게(이미 지운 것은 건너뛰게) 만듭니다.
+> - **저장 장소 · 컬렉션 (#357):** 저장 장소(메모 · 방문 표시 · 사진 연결 포함)는 지우고, 컬렉션은 판매한 것까지 회원이 직접 지울 때처럼 소프트 삭제(`deleted_at`) · 판매 중지합니다.
+>   - **판매한 컬렉션도 행을 남기는 이유:** `collection_purchases` · `collection_versions`가 컬렉션을 `RESTRICT`로 가리키고, 구매자가 산 버전(스냅샷)은 저장 장소가 아니라 `places`를 복사해 두어 계속 열람합니다. 구매 · 환불 · 정산 기록은 payment · settlement · creator가 지금처럼 다룹니다.
+>   - 남이 이 회원의 컬렉션에서 가져간 저장 장소는 그 회원의 것이라 남깁니다(출처는 삭제된 컬렉션이라 기존 `deleted_at` 조건으로 가려짐).
+>   - 검토한 다른 안: 판매 기록이 있는 컬렉션은 남기기(탈퇴 회원의 컬렉션이 계속 보이거나 별도 숨김 규칙이 필요), 판매 기록이 있으면 탈퇴 막기(회원이 탈퇴할 방법이 없어짐).
 > - **소셜 제공자:** 찜콩 DB에서만 연결을 지웁니다(카카오 unlink · Google revoke 호출 안 함). 카카오 · Google 계정 설정의 '연결된 앱'은 회원이 직접 끊습니다.
 > - **탈퇴 사유:** 사유와 기타 입력, 날짜만 저장하고 회원 id는 남기지 않습니다(통계용, 익명화 뒤에도 개인과 연결되지 않게). `withdrawal_reasons`(V11)는 **시각 대신 날짜(`requested_on DATE`)**만 둡니다. 정확한 시각을 남기면 `users.withdrawal_requested_at`과 맞춰 보고 누구의 사유인지 알아낼 수 있기 때문입니다.
 > - **안내 문구:** 결제 기록 보관 · 크리에이터 정산 안내는 그 기능을 만들 때 약관과 함께 넣습니다. 탈퇴 · 재가입 · 파기 조항은 약관 1.1에 넣습니다(먼저 새 버전 재동의 #99).
@@ -462,7 +466,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
-| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 구현됨(유스케이스 #366, HTTP #430, `MapPlaceSearchController`). 지도 장소 검색(common 5.20). 로그인 필수, `q` · 선택 `lat` · `lng`(둘 다 있을 때만 거리 정렬, 틀리면 400 `INVALID_INPUT`) · 선택 `address` · `bbox`(복합건물 범위 #264, 함께 보냄. 틀리거나 `lat` · `lng`와 함께 오면 400 `INVALID_INPUT`), 응답은 프론트 `PlaceDto` 배열(`isCustom` = 출처 `CUSTOM`, `businessHours` null). 고정 경로라 savedplace의 `GET /places/{placeId}`보다 먼저 선택됨 (`MapPlaceSearchControllerIntegrationTest`). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
+| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 구현됨(유스케이스 #366, HTTP #430, `MapPlaceSearchController`). 지도 장소 검색(common 5.20). 로그인 필수, `q` · 선택 `lat` · `lng`(둘 다 있을 때만 거리 정렬, 틀리면 400 `INVALID_INPUT`) · 선택 `address` · `bbox`(복합건물 범위 #264, 함께 보냄. 틀리거나 `lat` · `lng`와 함께 오면 400 `INVALID_INPUT`), 응답은 프론트 `PlaceDto` 배열(`isCustom` = 출처 `CUSTOM`, `businessHours` null), 최대 8곳(`MAX_RESULTS`, #432). 검색어가 한글 자음 한 글자뿐이면(`HangulQueryPolicy.isSingleInitialConsonant`, 겹자음 제외) 조회하지 않고 빈 목록(#432). 고정 경로라 savedplace의 `GET /places/{placeId}`보다 먼저 선택됨 (`MapPlaceSearchControllerIntegrationTest`). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
 
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 단, `system=true`(SYSTEM 장소)는 개수와 관계없이 **항상 격자로** 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고, 한 칸에 한 곳뿐이면 장소로 돌려줍니다(#255). 내 지도는 이 묶음을 GL 줌 12~16에서 쓰고, 17 이상에서는 묶지 않은 목록(`cluster=false`)을 씁니다. 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 지도 표시 범위가 `ALL`일 때만 `system=true`로 SYSTEM 장소를 조회하고, `SYSTEM`이 아닌 장소는 이 API로 그리지 않습니다. 게시물 장소는 `GET /feeds/places/in-bounds`, #300). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy` → common `BoundingBox`, `/feeds/places/in-bounds`와 같은 규칙. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
@@ -568,8 +572,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 | 메서드 | 경로 | 입력 포트 · 메서드 | 상태 |
 | --- | --- | --- | --- |
-| GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨. 항목별 `canSubmitPlace`를 일괄 계산. 인증 회원 소유의 활성 CUSTOM · PRIVATE 장소이고 대기 · 승인 이력이 없으면 `true`. 원본 소유자 id와 타인의 제보 상태는 반환하지 않음 |
-| GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`. 비인증 401, 잘못된 UUID 400, 미존재 · 볼 수 없는 PRIVATE · 소프트 삭제 404. 내가 만든 PRIVATE 장소, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200(#312, 8.3 #6) (`MemberPlaceDetailControllerIntegrationTest`, #149) |
+| GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨. 항목별 `canSubmitPlace`를 일괄 계산. 인증 회원 소유의 활성 CUSTOM · PRIVATE 장소이고 대기 · 승인 이력이 없으면 `true`. 원본 소유자 id와 타인의 제보 상태는 반환하지 않음. 남의 장소를 가져온 복제본이면 `copiedFromPlaceId`(원본 공개 id, 아니면 null, #509) |
+| GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`(남의 장소를 복제본으로 가져왔으면 원본 id로 열어도 그 기록, #509). 비인증 401, 잘못된 UUID 400, 미존재 · 볼 수 없는 PRIVATE · 소프트 삭제 404. 내가 만든 PRIVATE 장소, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200(#312, 8.3 #6) (`MemberPlaceDetailControllerIntegrationTest`, #149) |
 | POST | `/places` | `MyPlaceUseCase.create` | 구현됨 (#312). 내 장소 만들기: place의 `CustomPlaceUseCase`로 CUSTOM · 비공개 장소를 만들고 같은 트랜잭션에서 내 지도에 저장(`source_type` CUSTOM). 본문 `{ name, lat, lng, category, description }`(visibility · imageUrl은 받지 않음) → 201 `PlaceDto` + `savedPlaceId`. 400 `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY`(place_categories) · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`. 장소 직접 추가 · 게시물 작성의 장소 연결 · 링크 가져오기의 위치 바로잡기가 함께 씀 (`MyPlaceIntegrationTest`) |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
 | POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현됨 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
@@ -599,6 +603,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - `placeIds`의 중복은 하나로 합칩니다. 비어 있으면 400입니다.
 - 장소가 없거나 볼 수 없으면(삭제됨, 남의 비공개 장소) 404이고, 이때는 아무것도 저장하지 않습니다.
+- **남의 내 장소(CUSTOM, 내가 볼 수 있는 게시물에 올라와 있어 저장할 수 있음)는 내 복제본을 저장합니다(#509, 8.3 #6).** place의 `CustomPlaceUseCase.copyFor`가 같은 트랜잭션에서 이름 · 주소 · 지역 · 위치 · 카테고리 · 설명을 복사해 내 소유 CUSTOM · PRIVATE 장소를 만들고(`INSERT … SELECT … ON CONFLICT DO NOTHING`), 이미 같은 원본에서 만든 살아 있는 복제본이 있으면 그것을 씁니다. 출처 게시물 연결(`source_feed_id`)은 원본이 그 게시물에 들어 있는지로 판단하고, 응답의 `createdPlaceIds` · `linkedPlaceIds`는 요청한 원본 id입니다. SYSTEM 장소와 내가 만든 장소는 원래 장소를 저장합니다. 남의 CUSTOM을 볼 수 있는 길은 게시물뿐이라(`placeVisibleTo`), 컬렉션 · 링크 가져오기 · 검색에서는 복제가 일어나지 않습니다 (`SharedCustomPlaceCopyIntegrationTest`).
 - 이미 저장한 장소는 새로 만들지 않고 `linkedPlaceIds`에 넣습니다. 회원당 장소 하나는 한 번만 저장됩니다(`uk_saved_places_user_place`). 방문 상태 · 메모 · 저장 시각 · 처음 출처는 바뀌지 않습니다.
 - 새로 저장한 장소는 `WANT_TO_GO`, 메모 없음으로 시작합니다.
 - `source`를 생략하면 직접 저장(`SEARCH`)입니다. 출처는 ERD(`saved_places`)의 컬럼에 아래처럼 저장합니다. 출처는 처음 저장할 때만 남기고, 이미 저장한 장소를 다시 저장해도 바꾸지 않습니다.
@@ -663,6 +668,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - 저장 기록만 지웁니다. 공용 장소(`places`)와 일정의 장소는 지우지 않습니다.
 - 지울 내 저장 장소 행을 id 순서로 잠그고(`SavedPlacePersistencePort.lockMine`, `SELECT … ORDER BY id FOR UPDATE`) 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). 잠근 채로 정리하므로 그 사이에 컬렉션 담기가 이 장소를 새로 담지 못합니다(#348, 아래 collection 담기 참고). 컬렉션 담기는 같은 행을 `SavedPlaceCommandUseCase.lockMineForShare`(in-port, `FOR SHARE`)로 잠급니다. collection의 `adapter/in/event/SavedPlaceDeletingListener`가 `collection_places` 행을 지우고 `collections.place_count`를 줄입니다(`collection_places.saved_place_id`는 `ON DELETE RESTRICT`).
+- **탈퇴 정리 (#357):** 익명화(`UserWithdrawnEvent`)를 `adapter/in/event/SavedPlaceWithdrawalListener`가 같은 트랜잭션에서 받아 `SavedPlaceCommandUseCase.deleteAllOf`로 그 회원의 저장 장소를 모두 지웁니다. 위 삭제와 같은 순서(`lockAllMine` id 순 잠금 → `SavedPlaceDeletingEvent` → 삭제)라 컬렉션 구성 장소가 먼저 정리되고, 사진 연결은 CASCADE로 지워져 정리 스케줄러(#307)가 사진 기록 · 파일을 지웁니다. 한 요청 개수 제한(100)은 두지 않고, 모두 잠근 뒤 1,000곳씩 나눠 이벤트 발행 · 삭제를 반복합니다(IN 목록이 JDBC 바인딩 값 상한 32,767개를 넘어 익명화가 매번 실패하지 않게). 없으면 아무것도 하지 않습니다(`SavedPlaceWithdrawalIntegrationTest`).
 
 **저장 장소 사진 (#292):**
 - SYSTEM 장소를 포함해 내가 저장한 장소라면, 장소 기본 사진(`places.image_url`)이 있어도 내 사진을 둘 수 있습니다. 화면은 내 사진(`saved.photo`)을 먼저, 없으면 기본 사진을 보여 줍니다.
@@ -767,6 +773,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - `collection_versions` · `collection_version_places`는 추가만 가능합니다(UPDATE·DELETE 트리거). 장소 행은 이름·주소·좌표·카테고리와 `detail_snapshot`(phone·description·businessHours만)을 복사합니다. 사진 URL·미디어 id는 저장하지 않습니다(사진 보존 DEFERRED). fingerprint는 SHA-256 v1이고, 최신 버전과 같으면 행을 재사용합니다.
 - `CollectionVersionService.createOrReuse`는 구매 확정 트랜잭션용입니다. HTTP·스케줄러는 호출하지 않습니다. 판매 중이 아니면 내부 오류 `COLLECTION_NOT_ON_SALE`입니다. 좌표가 SQL NULL이면 `COLLECTION_SNAPSHOT_LOCATION_INVALID`로 실패하고 버전 행은 남지 않습니다. `(0, 0)`은 정상 좌표입니다. 버전 목록·상세 API(#290·#291)는 없습니다.
 - 저장 장소 출처는 컬렉션에서 장소를 빼거나 컬렉션을 지워도 `saved_places` 행을 지우지 않습니다. 삭제된 컬렉션 출처는 기존 `deleted_at` 조건으로 가립니다.
+- **탈퇴 정리 (#357):** 익명화(`UserWithdrawnEvent`)를 `adapter/in/event/CollectionWithdrawalListener`가 같은 트랜잭션에서 받아 `CollectionCommandUseCase.deleteAllOf`로 그 회원의 삭제되지 않은 컬렉션을 id 순으로 잠그고(`findAllActiveByOwnerForUpdate`) 모두 소프트 삭제 · 판매 중지합니다(`DELETE`와 같은 `Collection.delete`). 판매한 컬렉션도 같고, 구매 행은 그대로라 구매자는 스냅샷을 계속 봅니다(위 '회원 탈퇴 결정'). 이미 지운 컬렉션은 건너뜁니다. 구성 장소는 savedplace가 저장 장소를 지울 때 `SavedPlaceDeletingListener`가 정리하므로 두 리스너의 순서는 상관없습니다(`CollectionWithdrawalIntegrationTest`).
 
 ### plan
 **현재 구현 (#342, common 5.19).** 일정 편집을 단순화한 프론트 9.3의 계약을 따릅니다. 장소 목록은 항목별 API 대신 `PUT`으로 통째로 저장하고, 방문은 항목별 `PATCH` 대신 방문 기록 한 번으로 처리합니다.
@@ -965,6 +972,8 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/inflow` | analytics | `TrafficQueryUseCase.inflow` (`days`=7, 30, 90. 기본 30) |
 | GET | `/admin/stats/retention` | analytics | `TrafficQueryUseCase.retention` (기준은 어제) |
 | GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크, 배포 정보, 최근 24시간 요청, 정기 작업) |
+| GET | `/admin/api-usage` | monitoring | `ApiUsageUseCase.list` (활성 관리자, 이번 달 및 최근 7일) |
+| PUT | `/admin/api-usage/{id}/limit` | monitoring | `ApiUsageUseCase.updateLimit` (SUPER_ADMIN, CSRF, 감사 기록) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
@@ -975,7 +984,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET · PUT | `/me/creator/payout-account` | creator | 계좌 조회·등록·변경. 평문 계좌번호는 반환하지 않음 |
 | PATCH | `/admin/creator/deprive/{userId}` | creator | 미구현. 자격 정지 API 없음 |
 | GET | `/me/creator/settlements`, `/{settlementId}` | settlement | 미구현. 정산 조회는 계획 |
-| POST | `/admin/settlements/close` | `SettlementCloseUseCase.close` | 판매자·월 집계 및 구매 연결. 조회·확정·지급 API는 후속 (5.2.6) |
+| POST | `/admin/settlements/close` | `SettlementCloseUseCase.close` | 판매자·월 집계 및 구매 연결 (5.2.6) |
 | POST | `/payments/prepare` | payment | `PaymentUseCase.prepare` |
 | POST | `/payments/confirm` | payment | `PaymentUseCase.confirm` |
 | GET | `/me/payments` | payment | `PaymentQueryUseCase.myPayments` |
@@ -1633,6 +1642,7 @@ collection/
     ├── in/payment/CollectionPaymentHandler.java    # PaymentPurposeHandler 구현 → PurchaseGrantUseCase 호출만
     ├── in/event/
     │   ├── SavedPlaceDeletingListener.java  # 같은 트랜잭션: 구성 장소 제거 · place_count 갱신
+    │   ├── CollectionWithdrawalListener.java  # 같은 트랜잭션: 탈퇴 회원 컬렉션 소프트 삭제 · 판매 중지 (#357)
     │   ├── SavedPlaceCollectionsChangedListener.java  # 같은 트랜잭션: 저장하면서 고른 컬렉션에 담기 · 빼기 (8.1 #13)
     │   └── CreatorSuspendedListener.java    # 정책 확정 후 구현
     └── out/persistence/
@@ -1756,9 +1766,13 @@ POST /payments/confirm { orderId, paymentKey, amount }
 
 #### 5.2.6 `settlement` 상세 트리
 
-`SettlementCloseController` → `SettlementCloseUseCase` → `SettlementCloseService`가 실제 마감 진입점입니다. 구매 선별·연결은 `PurchaseSettlementUseCase`, 마감·조정 기록은 `SettlementPersistencePort`와 `CreatorSettlementJpaRepository`가 담당합니다. 월 자동 마감과 지급 실행은 후속입니다.
+`SettlementCloseController` → `SettlementCloseUseCase` → `SettlementCloseService`가 실제 마감 진입점입니다. 구매 선별·연결은 `PurchaseSettlementUseCase`, 마감·조정 기록은 `SettlementPersistencePort`와 `CreatorSettlementJpaRepository`가 담당합니다. 자동 마감도 같은 서비스와 구매 선별·연결 포트를 사용합니다.
 
 **선별·마감.** 설정된 월 경계에서 168시간이 경과한 승인·활성·미연결 구매를 구매 ID 오름차순으로 잠그고 다시 검증합니다. 환불 신청 없음과 `REJECTED`는 기존 조건에 따라 포함합니다. `REQUESTED`·`PROCESSING`·`CANCEL_UNKNOWN`·`COMPLETED` 및 `REFUNDED` 구매는 제외합니다. 결제는 읽기만 해 결제 → 구매 → 환불 쓰기 순서와 역순 잠금을 피합니다. 저장된 판매액과 수수료로 만든 마감·구매의 조건부 연결·감사 로그를 한 트랜잭션에 저장합니다. 판매자·월 UNIQUE와 재실행 시 기존 결과 반환으로 중복 집계를 막습니다. 최소액 미달 및 뒤늦게 적격이 된 미연결 구매는 다음 마감으로 넘기며 기존 마감과 구매 연결을 유지합니다.
+
+**월별 자동 마감.** 설정 시간대의 매월 1일 00:00부터 직전 월을 마감합니다. 시간 단위 재시도에서 해당 월 완료 행이 없으면 다시 실행하므로 중단 후에도 당월 안에서 복구합니다. 판매자를 ID 순으로 나눠 읽고 각 판매자를 독립 트랜잭션으로 처리합니다. 판매자별 트랜잭션 advisory lock으로 자동·수동 및 여러 서버의 처리를 직렬화합니다. 빈 실행과 최소액 미달도 정상 완료입니다. 실패가 있으면 완료 행을 남기지 않으며 다음 실행에서 커밋된 정산은 재사용합니다. 이미 더 최근 월을 마감한 판매자는 스킵합니다. 시스템 마감은 정산 이력의 관리자 ID가 null입니다.
+
+**조회와 상태 전이.** 읽기 어댑터는 정산 스냅샷·구매·환불을 조회합니다. 관리자의 판매 기간 집계는 collection의 `SalesQueryUseCase`를 사용합니다. 계좌를 읽는 관리자 상세는 creator의 `PayoutAccountUseCase`에만 의존하며 끝 4자리 마스킹과 `updatedAt`을 사용합니다. 회원은 본인 활성 승인 여부를 공개 자격 포트로 확인하고, 본인 구매 연결·누적·정산만 읽습니다. 활성 금융 쓰기 권한과 CSRF가 있는 관리자는 정산 행 잠금과 조건부 갱신을 통해 `PENDING`·`CONFIRMED`를 `HELD`로 바꾸고 수동 보류를 직전 상태로 복원할 수 있습니다. 외부 취소 보류와 이전 상태가 확인되지 않는 보류는 해제할 수 없습니다. 정산 이력과 `admin_action_logs`를 같은 트랜잭션에 기록하며 상태 변경 실패나 롤백 시 이력도 남지 않습니다. 이력의 UPDATE·DELETE는 DB 트리거가 거부합니다.
 
 **외부 전액 취소.** 구매 잠금 아래 권한을 회수합니다. 미연결 건은 정산 후보에서 제외됩니다. 연결된 건은 동기 `LinkedPurchaseRefunded` 이벤트로 `SettlementCancellationService`가 정산을 잠급니다. 지급 전은 `HELD`와 `PAYOUT_HELD`를 기록하고, 지급 후는 `PAID`·지급 시각·금액·연결을 보존하면서 `PAID_REVIEW_REQUIRED`를 기록합니다. 조정 테이블의 구매 PK로 중복 기록을 막습니다. 자동 차감·조정액 이월·회수 및 보류 자동 해제는 후속입니다.
 
@@ -1768,8 +1782,11 @@ POST /payments/confirm { orderId, paymentKey, amount }
 | --- | --- |
 | `V202612071200__create_refunds.sql` | `refunds`의 결제 FK·UNIQUE, 회원·관리자 FK, 사유·상태·반려·완료 CHECK, `PROCESSING`·`CANCEL_UNKNOWN` 복구 부분 인덱스 |
 | `V202612071300__create_creator_settlements.sql` | `creator_settlements`의 판매자·연·월 UNIQUE, 금액·수수료·순액 및 지급 상태 CHECK, 구매의 정산 ID·판매자 복합 FK와 미정산 부분 인덱스. `settlement_cancellation_adjustments`는 구매 PK, 구매·정산 FK, 조정 유형 CHECK 보유 |
+| `V202612071822__create_settlement_events_and_auto_runs.sql` | 추가 전용 정산 이벤트와 월별 자동 실행 완료 표식 |
+| `V202612072205__index_settlement_reads.sql` | 정산 상태·기간과 판매 조회 인덱스 |
+| `V202612072210__protect_settlement_events.sql` | 정산 이력 UPDATE·DELETE 차단 트리거 |
 
-**운영 적용.** 이번 기준은 `pickong.settlement.zone=Asia/Seoul`(환경 변수 `PICKONG_SETTLEMENT_ZONE`), 그 시간대의 다음 달 1일 00:00 및 판매 순액 합계 100,000원입니다. 서버는 설정된 `ZoneId`를 사용하며 기본값이 없어 미설정이면 마감에서 503 `SETTLEMENT_ZONE_REQUIRED`를 반환합니다. 운영 설정 적용 여부와 공유 DB의 기존 `settlement_id` 고아 연결·판매자 불일치는 배포 전에 확인해야 합니다. FK는 기존 데이터를 검증하며 임의 수정하지 않습니다. STEP 8 판정은 이 운영 전 확인이 남아 CONDITIONAL PASS입니다. 실제 지급·송금·계좌·세금 계산과 관리자 정산 페이지 전체의 실제 API 연결은 후속입니다.
+**운영 적용.** `pickong.settlement.zone`(`PICKONG_SETTLEMENT_ZONE`) 기본값은 `Asia/Seoul`입니다. 명시적으로 비우면 자동 마감을 끄고 수동 마감은 503 `SETTLEMENT_ZONE_REQUIRED`를 반환합니다. 공유 DB의 기존 `settlement_id` 고아 연결·판매자 불일치와 배포 시간대는 운영 적용 전에 확인합니다. 마이그레이션은 기존 결제 수수료나 정산 금액을 재계산하지 않습니다. 개인·사업자 원천징수 및 절사 기준, 실지급액, 지급 방식·증빙·최종 권한이 확정되기 전에는 이체 및 지급을 활성화하지 않습니다.
 
 ---
 
@@ -2104,6 +2121,18 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 
 ## 6. 모듈 간 의존 · 이벤트 · 트랜잭션
 
+### 유료 API 사용량
+
+`V202612071823__create_api_usage.sql`이 호출 정책, 월·일별 집계와 알림 이력을 생성합니다.
+
+Gemini 장소 추출과 카카오 도보 HTTP 요청만 집계합니다. 어댑터에서 재전송할 때마다 새 호출로 기록하며, 호출 경로에 진입하지 않는 캐시 적중·키 미설정·기존 카카오 일일 제한은 집계에서 제외합니다. 관리자가 보는 수치는 호출 시도 횟수입니다.
+
+서울 시간 기준 월·일 키를 사용합니다. 호출 어댑터가 실행 직전에 `PaidApiMeter`를 호출하면 독립 트랜잭션이 API 정책을 잠그고 차단 여부를 판단합니다. 허용된 호출만 같은 트랜잭션에서 월간·일간 집계를 증가시킵니다. HTTP 또는 응답 오류는 호출을 보낸 월에 실패 건으로 따로 기록합니다. 정책 변경은 같은 정책 잠금을 거치고 실제 관리자 ID와 변경 전후 값을 `ADMIN_API_USAGE_LIMIT_CHANGE`로 기록합니다.
+
+호출 집계·한도 변경 트랜잭션이 80%·100% 알림 발송 대기 행을 API·월·임계값별 한 건씩 저장합니다. 별도 작업이 `FOR UPDATE SKIP LOCKED`로 대기 행을 가져와 기존 `DiscordAlertAdapter`에 전달하며, 실패한 행은 1분이 지난 뒤 다시 시도합니다. `DISCORD_WEBHOOK_URL`이 없으면 발송을 건너뜁니다. Discord가 요청을 수락한 뒤 DB 커밋 전에 장애가 나면 재시도에서 알림이 중복될 수 있습니다. 성공이 기록된 행은 다시 발송하지 않습니다.
+
+`placeimport`와 `route`는 `monitoring`의 호출 예약 입력 포트를 사용합니다. `monitoring`은 `admin`의 권한·감사 입력 포트를 사용하며, 관리자의 잠금은 admin 모듈에서 담당합니다.
+
 ### 6.1 다른 모듈 참조 기준
 
 | 대상 | 허용 | 위치 |
@@ -2150,11 +2179,12 @@ settlement   ──▶ creator, collection, admin
 collection   ──▶ user, social, place, savedplace, media, creator, payment
 creator      ──▶ user, admin
 plan         ──▶ user, social, place, savedplace, route
-placeimport  ──▶ place, savedplace
+placeimport  ──▶ place, savedplace, monitoring
 conversation ──▶ user, social, media, place, feed
 feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place, media   (저장 장소 사진 연결 확인 · 서명 주소, #292)
-route        ──▶ place
+route        ──▶ place, monitoring
+monitoring   ──▶ admin
 place        ──▶ media, admin, user   (공개 권한·감사 UseCase, 탈퇴 이벤트 구독: 핀 색 설정 정리)
 media        ──▶ admin           (공개 권한 UseCase)
 user         ──▶ media           (프로필 사진 연결 확인 · 공개 주소, #459)
@@ -2350,7 +2380,7 @@ class ArchitectureTest {
 | 3 | 프로필 방문 지도(`/users/{username}/places`)의 기준 | **결정 (#360):** feed (게시물에 연결한 장소, 프론트 부록 A.1 기준). 저장 장소(`saved_places`)의 VISITED와는 별개 | — |
 | 4 | `payments.target_id` | payment 소유, 컬렉션 내부 ID | 결제 목적별 해석은 SPI가 담당 |
 | 5 | `reports.target_type/target_id`, `notifications.target_*` | 다형 참조 (FK 없음) | 대상 삭제 시 처리 (신고는 스냅샷이 있어 유지) |
-| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 별도 SYSTEM 장소 생성)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** 신규 공개 장소(관리자 등록 · 제보 승인)는 SYSTEM · PUBLIC으로 생성한다. 기존 승인 데이터는 보존하고, 컬럼은 아래 조회 조건에서 사용한다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 활성 공개 장소(`system=true`면 SYSTEM만), 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |
+| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 별도 SYSTEM 장소 생성)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** **남이 그 장소를 내 지도에 저장하면 원본을 가리키지 않고, 저장한 회원 소유의 CUSTOM · PRIVATE 복제본(`places.copied_from_place_id` = 원본)을 만들어 저장한다(#509).** 그래서 원래 게시물 · 원래 장소가 지워지거나 볼 수 없게 돼도 가져온 장소는 남고, 원래 주인이 장소를 지워도(#508) 남이 저장한 장소는 따로 처리하지 않아도 유지된다. 회원 · 원본마다 살아 있는 복제본은 하나(`uk_places_owner_copied_from`)라 다시 가져오면 같은 복제본을 쓴다. 이 변경 전에 원본을 그대로 저장한 행은 `V202612072000`이 회원별 복제본으로 옮겼다(작성자 본인 · SYSTEM · 지워진 원본은 제외, 판매 버전 스냅샷은 그대로). 신규 공개 장소(관리자 등록 · 제보 승인)는 SYSTEM · PUBLIC으로 생성한다. 기존 승인 데이터는 보존하고, 컬럼은 아래 조회 조건에서 사용한다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 활성 공개 장소(`system=true`면 SYSTEM만), 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |
 
 ### 8.4 트랜잭션 · 제약 조건 누락
 

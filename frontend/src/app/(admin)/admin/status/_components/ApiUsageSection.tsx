@@ -6,6 +6,7 @@ import { Button } from "@/shared/ui/Button";
 import { Badge, Notice, Skeleton } from "@/shared/ui/display";
 import { useApiUsage } from "../../_api/apiUsageApi";
 import { apisOverThreshold, limitState } from "../../_lib/apiUsage";
+import { useAdminSession } from "../../_lib/adminSession";
 import { downloadCsv } from "../../_lib/csv";
 import { LimitSheet } from "./LimitSheet";
 
@@ -14,6 +15,7 @@ const BAR = { ok: "bg-admin-gauge", warn: "bg-warning", over: "bg-danger" } as c
 /** 유료 API별 호출 횟수, 실패, 한도 사용률 */
 export function ApiUsageSection() {
   const { data, isError } = useApiUsage();
+  const canEdit = useAdminSession()?.role === "SUPER_ADMIN";
   const [editing, setEditing] = useState<string | null>(null);
   const target = data?.apis.find((api) => api.id === editing);
   const over = apisOverThreshold(data?.apis ?? []);
@@ -37,7 +39,7 @@ export function ApiUsageSection() {
         <p className="px-5 pt-3 text-[12px] text-danger">Discord 알림 주소가 없어 한도 알림이 전송되지 않아요.</p>
       )}
       {!data ? (
-        isError ? <p className="px-5 py-8 text-center text-[13px] text-ink-faint">아직 집계가 연결되지 않았어요.</p> : <Skeleton className="m-5 h-32" />
+        isError ? <p className="px-5 py-8 text-center text-[13px] text-ink-faint">API 사용량을 불러오지 못했어요.</p> : <Skeleton className="m-5 h-32" />
       ) : (
         <div className="admin-scroll">
           <table className="admin-table">
@@ -73,9 +75,11 @@ export function ApiUsageSection() {
                         </>
                       ) : <span className="text-ink-faint">정하지 않음</span>}
                       {api.blockOnLimit && !api.blocked && <span className="block text-[12px] text-ink-sub">초과 시 차단</span>}
-                      <button type="button" className="mt-0.5 block text-[12px] text-primary-deep hover:underline" onClick={() => setEditing(api.id)}>
-                        한도 {state ? "바꾸기" : "정하기"}
-                      </button>
+                      {canEdit && (
+                        <button type="button" className="mt-0.5 block text-[12px] text-primary-deep hover:underline" onClick={() => setEditing(api.id)}>
+                          한도 {state ? "바꾸기" : "정하기"}
+                        </button>
+                      )}
                       {api.alerts.map((alert) => (
                         <span key={alert.percent} className="block text-[11px] text-ink-faint">
                           {alert.percent}% 알림 {new Date(alert.sentAt).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })} 보냄
@@ -90,7 +94,7 @@ export function ApiUsageSection() {
           </table>
         </div>
       )}
-      {target && <LimitSheet api={target} onClose={() => setEditing(null)} />}
+      {canEdit && target && <LimitSheet api={target} onClose={() => setEditing(null)} />}
     </section>
   );
 }

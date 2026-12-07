@@ -3,10 +3,13 @@ package com.pickong.place.adapter.out.persistence;
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.place.adapter.out.persistence.repository.PlaceSubmissionJpaRepository;
 import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort;
+import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort.LatestSubmission;
 import com.pickong.place.domain.model.PlaceSubmission;
 import com.pickong.place.domain.vo.PlaceSubmissionStatus;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -91,6 +94,25 @@ public class PlaceSubmissionPersistenceAdapter implements PlaceSubmissionPersist
                     statement.setLong(1, ownerId);
                     statement.setArray(2, statement.getConnection().createArrayOf("uuid", publicIds.toArray(UUID[]::new)));
                 }, (rs, rowNum) -> rs.getObject("public_id", UUID.class)));
+    }
+
+    @Override
+    public Map<UUID, LatestSubmission> findLatestSubmissions(long ownerId, Collection<UUID> publicIds) {
+        Map<UUID, LatestSubmission> latest = new HashMap<>();
+        jdbc.query("""
+                SELECT DISTINCT ON (s.source_place_public_id) s.source_place_public_id, s.status, s.reject_reason
+                  FROM place_submissions s
+                  JOIN places p ON p.public_id = s.source_place_public_id
+                 WHERE p.owner_id = ? AND p.public_id = ANY (?) AND p.deleted_at IS NULL
+                 ORDER BY s.source_place_public_id, s.submitted_at DESC, s.id DESC
+                """, statement -> {
+                    statement.setLong(1, ownerId);
+                    statement.setArray(2, statement.getConnection().createArrayOf("uuid", publicIds.toArray(UUID[]::new)));
+                }, rs -> {
+                    latest.put(rs.getObject("source_place_public_id", UUID.class), new LatestSubmission(
+                            PlaceSubmissionStatus.valueOf(rs.getString("status")), rs.getString("reject_reason")));
+                });
+        return Map.copyOf(latest);
     }
 
     @Override

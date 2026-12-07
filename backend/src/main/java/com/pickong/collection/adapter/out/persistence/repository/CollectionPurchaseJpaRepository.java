@@ -44,6 +44,13 @@ public interface CollectionPurchaseJpaRepository extends JpaRepository<Collectio
     List<CollectionPurchaseJpaEntity> lockUnsettledSales(@Param("sellerId") long sellerId,
             @Param("purchasedBefore") OffsetDateTime purchasedBefore);
 
+    @Query(value = """
+            SELECT DISTINCT seller_id FROM collection_purchases
+             WHERE seller_id > :after AND status = 'ACTIVE' AND settlement_id IS NULL AND created_at <= :cutoff
+             ORDER BY seller_id LIMIT :limit
+            """, nativeQuery = true)
+    List<Long> candidateSellers(OffsetDateTime cutoff, long after, int limit);
+
     @Modifying
     @Query("""
             UPDATE CollectionPurchaseJpaEntity p SET p.settlementId = :settlementId

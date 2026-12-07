@@ -30,6 +30,11 @@ public class PurchasePersistenceAdapter implements PurchasePersistencePort {
     }
 
     @Override
+    public List<Long> candidateSellers(OffsetDateTime cutoff, long after, int limit) {
+        return purchases.candidateSellers(cutoff, after, limit);
+    }
+
+    @Override
     public int linkSettlement(long settlementId, List<Long> purchaseIds) {
         return purchases.linkSettlement(settlementId, purchaseIds);
     }

@@ -33,6 +33,7 @@ import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Badge, Skeleton, Thumb } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
 import { PlaceClusterSheet } from "../../../_components/PlaceClusterSheet";
+import { SubmitPlaceHint } from "../../../_components/SubmitPlaceHint";
 import { VisitToggleButton } from "./VisitToggleButton";
 import { findCluster, toClusterMarker } from "../../../_lib/clusterMarker";
 import {
@@ -506,6 +507,8 @@ export const MyMapView = memo(function MyMapView({
           onToggle={() => setExpanded((v) => !v)}
           action={<PlaceSaveToggle place={selectedSaved.place} savedId={selectedSaved.id} />}
           badge={selectedSaved.visitStatus === "VISITED" ? <Badge tone="neutral">방문 완료</Badge> : null}
+          // 제보 진입점은 카드를 펼치지 않아도 보이게 둡니다 (#517)
+          footer={<SubmitPlaceHint saved={selectedSaved} className="mt-2" />}
         >
           <p className="truncate text-[12px] text-ink-faint">{selectedSaved.source.label}</p>
           <div className="mt-3">
@@ -581,6 +584,7 @@ function PlaceCard({
   onToggle,
   badge,
   action,
+  footer,
   children,
 }: {
   place: MapPlace;
@@ -588,6 +592,8 @@ function PlaceCard({
   onToggle: () => void;
   badge?: ReactNode;
   action?: ReactNode;
+  /** 접힌 상태에서도 제목 아래에 보이는 영역 */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -613,6 +619,7 @@ function PlaceCard({
         </button>
         {action}
       </div>
+      {footer}
       {expanded && <div className="mt-2 border-t border-line pt-2">{children}</div>}
     </div>
   );

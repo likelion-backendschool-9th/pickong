@@ -1,6 +1,7 @@
 package com.pickong.place.application.service;
 
 import com.pickong.common.domain.GeoPoint;
+import com.pickong.common.domain.HangulQueryPolicy;
 import com.pickong.place.application.dto.BuildingScope;
 import com.pickong.place.application.dto.MapPlaceSearchItem;
 import com.pickong.place.application.port.in.MapPlaceSearchUseCase;
@@ -22,7 +23,8 @@ public class MapPlaceSearchService implements MapPlaceSearchUseCase {
     @Override
     public List<MapPlaceSearchItem> search(Long viewerId, String query, GeoPoint center, BuildingScope building) {
         String q = query == null ? "" : query.strip();
-        if (q.isEmpty()) {
+        // 자음 한 글자는 거의 모든 장소에 걸리고 인덱스도 못 써 표를 훑으므로 보내지 않습니다 (#432)
+        if (q.isEmpty() || HangulQueryPolicy.isSingleInitialConsonant(q)) {
             return List.of();
         }
         if (building == null) {

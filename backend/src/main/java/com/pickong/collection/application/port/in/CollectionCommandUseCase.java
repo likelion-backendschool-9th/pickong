@@ -41,6 +41,13 @@ public interface CollectionCommandUseCase {
     void delete(long userId, String collectionId);
 
     /**
+     * 탈퇴 회원 익명화 때 그 회원의 컬렉션을 모두 {@link #delete}와 같이 소프트 삭제하고 판매를 멈춥니다 (#357).
+     * 컬렉션 행은 남아 구매 · 버전 기록이 그대로이고, 구매자는 산 버전(스냅샷)을 계속 봅니다.
+     * 이미 지운 컬렉션은 건너뛰고, 없으면 아무것도 하지 않습니다.
+     */
+    void deleteAllOf(long userId);
+
+    /**
      * 내 지도에 저장한 장소를 컬렉션 맨 뒤에 보낸 순서대로 담습니다. 이미 담긴 장소는 건너뜁니다.
      * 하나라도 저장하지 않은 장소가 있으면 아무것도 담지 않습니다. 버전 스냅샷은 만들지 않습니다(#290).
      *

@@ -215,6 +215,17 @@ pickong/
 - 콘텐츠 통계 기본값은 전체 기간(`0`)과 상위 `10`건입니다. 기간을 지정하면 서울 기준 오늘을 포함한 첫날 자정부터 반응·장소 저장·게시물 생성 시각을 집계합니다. 잘못된 값은 400 `INVALID_INPUT`입니다.
 - 감사 CSV 기록은 활성 `SUPER_ADMIN`과 CSRF가 필요합니다. 인증된 관리자 ID, 서버 시각, 필터 요약과 클라이언트가 보고한 행 수·잘림 여부를 기존 `ADMIN_AUDIT_LOG_CSV_EXPORT` 감사 행으로 저장합니다. 일치하는 관리자 필터는 내부 ID로 기록합니다. 감사 행의 의미는 내보내기 요청이며 브라우저 파일 저장 성공은 별도로 확인할 수 없습니다.
 
+**관리자 유료 API 사용량**
+
+| 기능 | 요청 | 권한과 응답 |
+| --- | --- | --- |
+| 사용량 조회 | `GET /api/v1/admin/api-usage` | `SUPER_ADMIN` · `OPERATOR`(#502, 스태프 403), 200 `{generatedAt, alertConfigured, apis}` |
+| 한도 변경 | `PUT /api/v1/admin/api-usage/{id}/limit` | SUPER_ADMIN과 CSRF, `{monthlyLimit, blockOnLimit}` → 200 해당 API의 사용량 |
+
+API ID는 `gemini`와 `kakao-walk`입니다. `monthlyLimit`은 null 또는 1~10,000,000 정수이고, null이면 차단을 켤 수 없습니다. 기본값은 한도 없음과 차단 OFF입니다. 잘못된 입력은 400 `INVALID_INPUT`, 미등록 ID는 404 `API_USAGE_NOT_FOUND`입니다.
+
+`today`, `month`, `failedMonth`는 서울 기준 호출 횟수입니다. `daily`는 오늘 포함 7일간의 호출 수를 반환하며, `alerts`는 이번 달 성공적으로 전송한 임계값과 시각을 반환합니다. 차단된 요청은 집계에서 제외되며, 차단 OFF 상태에서는 한도를 넘은 호출도 집계합니다. 한도 변경에는 인증된 관리자 ID와 변경 전후 값이 감사 로그에 저장됩니다.
+
 ### 5.9 WebSocket (STOMP) 계약
 
 DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정 이유는 [backend_blueprint.md](backend_blueprint.md) 5.4에 있습니다.
@@ -389,7 +400,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 **내 장소 만들기 (#312)**
 
-장소 직접 추가(`/places/new`)에서 지도로 지정한 위치에 내 장소를 만들고 내 지도에 저장합니다. 제보와는 별개입니다(공개 지도에 올리는 길은 저장 장소 관리 쪽의 제보, #311).
+장소 직접 추가(`/places/new`)에서 지도로 지정한 위치에 내 장소를 만들고 내 지도에 저장합니다. 제보와는 별개입니다(공개 지도에 올리는 길은 내 지도 장소 카드의 제보, #311 · #517).
 
 | 요청 | 본문 | 응답 |
 | --- | --- | --- |
@@ -403,18 +414,21 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
 
-#### 회원 장소 제보 (#311)
+#### 회원 장소 제보 (#311 · #519)
 
 | 요청 | 본문 | 응답 |
 | --- | --- | --- |
 | `POST /place-submissions` | `{ sourcePlaceId, name, category, description? }` | 201 `PlaceSubmissionResponse`, 상태 `PENDING` |
-| `GET /saved-places` | 없음 | 기존 저장 목록 항목에 `canSubmitPlace: boolean` 추가 |
+| `GET /saved-places` | 없음 | 기존 저장 목록 항목에 `canSubmitPlace: boolean`, `submissionStatus?: "PENDING" \| "APPROVED" \| "REJECTED"` · `submissionRejectReason?: string`(#519) 추가 |
 | `GET /admin/place-submissions` · `GET /admin/place-submissions/{id}` | 없음 | 200 제보 배열(페이지 없음) · 제보 상세 |
 | `POST /admin/place-submissions/{id}/approve` · `POST /admin/place-submissions/{id}/reject` | 승인 없음 · 반려 `{ reason }` | 200 갱신한 제보 |
 
 - `sourcePlaceId`는 본인 소유의 활성 CUSTOM · PRIVATE 원본 장소 공개 UUID입니다. `name`은 필수(최대 40 Unicode 코드 포인트), `category`는 등록된 카테고리 코드, `description`은 선택(최대 200 코드 포인트)입니다. 서버는 인증된 회원과 원본 주소 · 좌표를 사용합니다. 개인 메모 · 사진은 포함하지 않으며 신규 제보의 `imageUrl`은 `null`입니다.
 - `PlaceSubmissionResponse`는 `id`(제보 id 문자열), `name`, `category`, `address`, `lat`, `lng`, `description`, `imageUrl`, `submitter`(`{ id, username, nickname }` 또는 `null`), `submittedAt`, `status`, `reviewedAt`, `rejectReason`, `placeId`를 반환합니다. 접수 시 `reviewedAt` · `rejectReason` · `placeId`는 `null`입니다. 승인 결과의 `placeId`는 새 SYSTEM · PUBLIC 장소의 공개 UUID입니다. 반려는 사유와 심사 시각을 남기고 같은 원본의 재제보를 허용합니다.
-- `canSubmitPlace`는 원본 소유권 · 활성 상태 · 장소 유형/공개 범위와 대기 · 승인 제보를 기준으로 일괄 계산합니다. 이 필드는 저장 목록 항목에 포함되고 상세 · 수정 응답에는 생략될 수 있습니다. 서버는 접수 시 자격을 다시 검사합니다.
+- `canSubmitPlace`는 원본 소유권 · 활성 상태 · 장소 유형/공개 범위와 대기 · 승인 제보를 기준으로 일괄 계산합니다. 이 필드는 저장 목록 항목과 장소 상세(`GET /places/{placeId}`)의 `saved`(#524)에 포함되고, 수정 응답에는 생략될 수 있습니다. 서버는 접수 시 자격을 다시 검사합니다.
+- `submissionStatus`(#519)는 본인 소유 원본 장소를 대상으로 한 **가장 최근 제보**(접수 시각 → id 역순)의 상태입니다. 제보한 적이 없거나 남의 장소면 필드를 생략합니다. 반려 뒤 다시 제보하면 새 제보의 상태가 됩니다. `canSubmitPlace`와 같이 저장 목록과 장소 상세의 `saved`(#524)에만 있고 수정 응답에는 없습니다. 프론트는 모르는 값을 생략과 같이 다룹니다.
+- `submissionRejectReason`(#519)은 가장 최근 제보가 `REJECTED`일 때만 관리자가 남긴 반려 사유(최대 200 코드 포인트)를 담고, 그 밖에는 생략합니다. 다시 제보하면 새 제보 기준이라 지난 사유는 사라집니다. 제보한 회원 본인의 저장 목록 · 장소 상세 `saved`에만 나옵니다.
+- 장소 상세(#524)는 내가 저장한 장소일 때만(`saved`가 있을 때만) 위 세 필드를 저장 목록과 같은 규칙으로 붙입니다. 제보 화면이 저장 목록에서 원본을 찾기 때문에, 저장하지 않은 내 장소는 `saved: null` 그대로입니다.
 - 기존 인증 쿠키와 CSRF 계약(5.3)을 사용합니다. 제보자와 심사자는 요청 본문에서 받지 않습니다. 오류 형식은 `{ status, code, message }`입니다. 누락 · 잘못된 원본 UUID 및 원본 UUID 없는 기존 좌표 기반 요청은 400 `INVALID_INPUT`, 접근 불가 원본은 404 `PLACE_NOT_FOUND`, 중복 제보는 409 `PLACE_SUBMISSION_ALREADY_EXISTS`, 재심사는 409 `ALREADY_REVIEWED`입니다. 반려 사유는 필수이고 최대 200 Unicode 코드 포인트입니다. 이름 · 카테고리 · 설명 · 좌표 검증은 위 직접 추가와 같은 코드로 응답합니다.
 
 **저장 장소 사진 (#292)**
@@ -427,6 +441,12 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | `DELETE /saved-places/{savedPlaceId}/photos/{photoId}` | 없음 | 204. 사진 파일까지 지움 |
 | `PUT /saved-places/{savedPlaceId}/photos/{photoId}` | `{ mediaId }` (새 사진, 올리는 방법은 등록과 같음) | 200 `{ id, url, createdAt }`. 사진 id는 그대로이고 `url` · `createdAt`이 바뀜. 실패하면 기존 사진이 그대로 남고, 성공하면 기존 사진 파일을 지움 |
 | 저장 장소 응답(`GET` · `PATCH /saved-places`, `GET /places/{placeId}`의 `saved`) | — | `photo: { id, url, createdAt } \| null` |
+
+**남의 내 장소 가져오기 (#509)**
+
+- 게시물에 올라온 남의 내 장소(CUSTOM · PRIVATE)를 `POST /saved-places`로 저장하면, 원본이 아니라 **내 소유의 비공개 복제본**(같은 이름 · 주소 · 위치 · 카테고리 · 설명)을 만들어 저장합니다. 응답의 `createdPlaceIds` · `linkedPlaceIds`는 요청한 원본 id이고, 같은 장소를 다시 저장하면 같은 복제본에 연결(`linkedPlaceIds`)합니다. SYSTEM 장소와 내가 만든 장소는 그대로 저장합니다.
+- 복제본은 내 장소라 원래 게시물 · 원래 장소가 지워지거나 볼 수 없게 돼도 남고, '직접 등록한 장소'(`/me/places`)에도 나와 수정 · 삭제할 수 있습니다. 저장 출처(게시물)는 그대로 남습니다.
+- 저장 장소 응답에 `copiedFromPlaceId: string | null`(복제본이면 원본 장소 공개 id)을 추가합니다. 화면은 원래 게시물의 장소(원본 id)도 이 값으로 "저장됨"을 판단하고, `GET /places/{원본 id}`의 `saved`에도 내 복제본 저장 기록이 옵니다.
 
 `url`은 서명된 주소라 응답마다 새로 받습니다. 오류는 404 `SAVED_PLACE_NOT_FOUND`(없거나 남의 저장 장소), 사진 확인 오류(404 `MEDIA_NOT_FOUND` · 400 `MEDIA_NOT_UPLOADED` · 400 `MEDIA_PURPOSE_MISMATCH` · 409 `MEDIA_UPLOAD_FAILED`), 409 `SAVED_PLACE_PHOTO_LIMIT`(이미 사진이 있음), 409 `PHOTO_ALREADY_ATTACHED`, 삭제 · 바꿀 사진이 없거나 그 저장 장소의 사진이 아니면 404 `SAVED_PLACE_PHOTO_NOT_FOUND`입니다(#293). 바꾸기에서 지금 사진과 같은 사진을 보내도 409 `PHOTO_ALREADY_ATTACHED`입니다.
 
@@ -543,7 +563,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 **구현된 범위:** 관리자 목록·대기 건수·승인·반려, 회원 신청·결과·이력·재신청, 자격 1건 생성, 승인 시 기본 등급 `일반`(수수료율 0.30, 임시), 정산 계좌 등록·조회, 계좌 없는 신청·승인 거절, 역할별 심사, 제재 회원의 심사 제한, 탈퇴 회원의 목록 제외와 신청 본문 비식별화, 감사 로그, 조건부 갱신에 의한 동시 심사 방지, 화면의 동기 중복 클릭 방지.
 
-**연결 범위:** 관리자 등급과 구매 수수료, 유료 판매는 5.22를 따릅니다. 구매 시점 수수료 스냅샷은 그대로입니다. 관리자의 자격 정지·해제·회수, 프로필 배지, 수익, 실제 정산 지급, 심사 결과 알림, 예금주 실명 확인은 후속입니다. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
+**연결 범위:** 관리자 등급과 구매 수수료, 유료 판매는 5.22를 따릅니다. 구매 시점 수수료 스냅샷은 그대로입니다. 관리자의 자격 정지·해제·회수, 프로필 배지, 실제 정산 지급, 심사 결과 알림, 예금주 실명 확인은 후속입니다. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
 
 신청 회차 상태는 `PENDING` · `APPROVED` · `REJECTED`입니다. 자격 상태는 `APPROVED` · `SUSPENDED`입니다. 본인 조회 상태는 `NONE` · `PENDING` · `APPROVED` · `REJECTED` · `SUSPENDED`입니다. 본인 조회 응답의 `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 관리자 목록 필터는 `PENDING` · `REVIEWED`입니다. `NONE`과 `REVIEWED`는 DB에 저장하는 신청 상태가 아닙니다. `REVIEWED`는 `APPROVED`와 `REJECTED` 회차를 함께 봅니다.
 
@@ -672,12 +692,12 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 항목 | 규칙 |
 | --- | --- |
 | 접근 | 로그인 필수(비로그인 401) |
-| 파라미터 | `q` 검색어(앞뒤 공백 제거, 없거나 비면 빈 목록). `lat` · `lng` 지도 중심(선택, 둘 다 있을 때만 거리 정렬에 씀). 지도 탭 검색만 보내고, 장소 고르기 화면들은 보내지 않습니다. `address` · `bbox` 복합건물 범위(선택, 함께 보냄, 아래 "복합건물 안 검색") |
+| 파라미터 | `q` 검색어(앞뒤 공백 제거, 없거나 비면 빈 목록). **한글 자음 한 글자뿐이면(`ㅂ`, 쌍자음 `ㅆ` 포함) 검색하지 않고 200 빈 목록입니다(#432).** 입력기가 `ㅂ` → `부` → `북`을 거치는 사이에 나가는 검색어로, 거의 모든 장소에 걸리고 인덱스도 못 써 표를 훑기 때문입니다. 겹자음 한 글자(`ㅄ`, 풀면 자음 두 개) · 한 음절(`성`) · 영문 · 숫자 한 글자는 검색합니다. 프론트도 같은 규칙이면 요청을 보내지 않고 "조금 더 입력해 주세요"를 보여 줍니다. `lat` · `lng` 지도 중심(선택, 둘 다 있을 때만 거리 정렬에 씀). 지도 탭 검색만 보내고, 장소 고르기 화면들은 보내지 않습니다. `address` · `bbox` 복합건물 범위(선택, 함께 보냄, 아래 "복합건물 안 검색") |
 | 응답 | 장소 배열 `[PlaceDto]`(`id` 공개 id, `name`, `address`, `region`, `lat`, `lng`, `category`, `isCustom`(출처가 `CUSTOM`), `visibility`, `description`, `imageUrl`, `businessHours`는 늘 `null`) |
 | 오류 | `lat` · `lng` 중 하나만 있거나, 숫자가 아니거나(NaN · Infinity 포함), 범위(위도 ±90 · 경도 ±180)를 벗어나면 400 `INVALID_INPUT`. `address` · `bbox` 중 하나만 있거나(공백뿐인 `address`는 없는 것으로 봄), `bbox`가 `서,남,동,북` 숫자 네 개가 아니거나 서 > 동 · 남 > 북 · 좌표 범위 밖이거나 한 변이 16km를 넘거나, `lat` · `lng`와 함께 오면 400 `INVALID_INPUT` |
 | 찾는 곳 | 장소 이름 |
 | 기능 | 오타 · 자동완성 · 초성(`ㅅㅌㅂㅅ`, 초성만 뽑은 값과 비교. 검색어에 한글 초성이 하나 이상 있을 때만, 영문 · 숫자와 섞어도 됨). 띄어쓰기는 무시합니다(`맥도날드 강남` = `맥도날드강남`). 오타는 이름 전체가 아니라 이름 안에서 가장 비슷한 부분과 비교합니다(`스타벗스` → `스타벅스강남점`). 기준은 `word_similarity` 0.6(`pg_trgm` 기본값, #370에서 유지) |
-| 개수 | 최대 20곳. 50곳 넘게 보이면 목록이 어지럽습니다 |
+| 개수 | 최대 8곳(#432, 이전 20곳). 정렬이 완전 일치 > 앞부분 > 포함 > 유사도라 찾는 장소는 위에 있습니다. 지도 검색 · 장소 직접 추가 · DM 장소 첨부 · 일정 장소 고르기 · 링크 가져오기 위치 바로잡기가 모두 8곳이고, 더 필요한 화면이 생기면 `limit` 파라미터를 추가합니다 |
 | 역(`STATION`) | 검색어에 "역"이 들어 있을 때만 넣습니다 |
 | 정렬 | 완전 일치 > 앞부분 일치 > 포함 > 유사도. 초성 · 받침을 옮긴 값으로 이름 전체가 같아도 완전 일치입니다(`ㅅㅌㅂㅅ` = `스타벅스`, #429). 같은 단계 안에서는 원래 검색어 일치가 입력 도중 받침을 옮긴 값(`블룹` → `블루ㅂ`)으로만 일치한 곳보다 먼저이고, 지도 중심 좌표를 받으면 그다음 가까운 순 |
 | 보이는 조건 | 삭제되지 않은 공개 장소 + 보는 회원이 만든 비공개 장소(장소 상세와 같은 기준) |
@@ -687,7 +707,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 항목 | 규칙 |
 | --- | --- |
 | 파라미터 | `address` 건물 주소, `bbox` 시트 장소들의 좌표를 꼭 맞게 감싼 영역(`서,남,동,북`, `/places`와 같은 형식, 넓히지 않음). 함께 보냅니다 |
-| 범위 | 주소가 같고(앞뒤 공백 무시) `bbox` 안(경계 포함)의 장소. 서버는 영역을 넓히지 않습니다. 넓히면 시트에 없는 장소가 섞이고, 최대 20곳 안에서 시트의 장소를 밀어냅니다. 영역 밖이면 가까워도, 영역 안이어도 주소가 다르거나 없으면 뺍니다 |
+| 범위 | 주소가 같고(앞뒤 공백 무시) `bbox` 안(경계 포함)의 장소. 서버는 영역을 넓히지 않습니다. 넓히면 시트에 없는 장소가 섞이고, 최대 8곳 안에서 시트의 장소를 밀어냅니다. 영역 밖이면 가까워도, 영역 안이어도 주소가 다르거나 없으면 뺍니다 |
 | 프론트 처리 | 받은 결과 중 시트 목록에 있는 장소(id)만 남깁니다. 지도 조회가 잘려(아래) 건물 일부만 불러온 경우에도 시트에 없는 장소는 보이지 않게 하기 위해서입니다 |
 | 그 밖 | 검색어 · 기능 · 개수 · 역 · 정렬 · 보이는 조건은 위 표와 같습니다. 지도 중심(`lat` · `lng`)은 함께 받지 않아 거리로 정렬하지 않습니다 |
 | 프론트 · mock | 아직 연결하지 않았습니다. 지금 복합건물 시트(#263)는 시트 목록을 브라우저에서 이름 · 카테고리 포함 검색으로 거릅니다. 서버 검색을 붙이면 초성 · 오타 검색이 더해집니다. 연결할 때 mock(`/places/search`)도 같은 범위 규칙으로 맞춥니다 |
@@ -696,7 +716,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 - 링크 가져오기의 장소 매칭(`PlaceSearchUseCase.searchByName`, 5.18)과는 **별개 유스케이스**입니다. 규칙(개수 · 오타 · 초성 · 거리)이 다르고, 링크 가져오기는 진행 중인 작업이라 그 유스케이스를 바꾸지 않습니다.
 
-**mock:** 테스트용으로 위 규칙에 맞춥니다(#372, 규칙은 `frontend/mocks/lib/search.ts`). `/search`는 `user` · `post` · `collection`만 최대 50개이고, `type`이 없거나 세 값이 아니면(`place` 포함) 400 `INVALID_INPUT`입니다. 찾는 곳 · 정렬 · 보이는 조건은 위 표와 같습니다(사용자는 아이디만, 게시물은 본문 · 텍스트 항목 · 사진 한마디 · 장소 이름, 컬렉션은 제목만 + 탐색 비노출 제외). `/places/search`는 최대 20곳과 역 규칙입니다. **오타 · 초성 검색은 흉내 내지 않고** 포함 검색만 하므로, 오타 · 초성 결과는 실제 백엔드에서 확인합니다.
+**mock:** 테스트용으로 위 규칙에 맞춥니다(#372, 규칙은 `frontend/mocks/lib/search.ts`). `/search`는 `user` · `post` · `collection`만 최대 50개이고, `type`이 없거나 세 값이 아니면(`place` 포함) 400 `INVALID_INPUT`입니다. 찾는 곳 · 정렬 · 보이는 조건은 위 표와 같습니다(사용자는 아이디만, 게시물은 본문 · 텍스트 항목 · 사진 한마디 · 장소 이름, 컬렉션은 제목만 + 탐색 비노출 제외). `/places/search`는 최대 8곳 · 자음 한 글자 빈 목록(#432)과 역 규칙입니다(규칙은 `frontend/mocks/lib/placeSearch.ts`). **오타 · 초성 검색은 흉내 내지 않고** 포함 검색만 하므로, 오타 · 초성 결과는 실제 백엔드에서 확인합니다.
 
 **프론트 연결(#372):** `/search`는 `BACKEND_PATHS`에 있어 `BACKEND_URL`을 정하면 홈 검색과 DM 대화 상대 찾기가 실제 백엔드로 갑니다. 프론트는 대상마다 엔티티의 `search`(`userApi` · `postApi` · `collectionApi`)를 부르고, 응답 항목을 바로 도메인 모델로 바꿉니다(결과마다 상세를 다시 부르지 않음).
 
@@ -845,10 +865,26 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 **정산 마감 API**
 
-활성 `SUPER_ADMIN`의 세션과 CSRF가 필요합니다(#502, `OPERATOR`도 403). `POST /api/v1/admin/settlements/close`는 `{sellerUsername, period}`를 받으며 `period`는 `YYYY-MM`입니다. 마감 생성 또는 동일 판매자·월 재요청은 200 `{id, status, year, month, sales, fees, netAmount}`을 반환합니다. 새 마감의 상태는 `PENDING`입니다. 적격 순액이 최소액 미만이면 204, 아직 마감할 수 없으면 409 `SETTLEMENT_PERIOD_OPEN`, 해당 월의 이력이 없고 더 최근 월을 이미 마감했으면 409 `SETTLEMENT_PERIOD_OUT_OF_ORDER`입니다. 시간대 설정 누락은 503 `SETTLEMENT_ZONE_REQUIRED`입니다.
+활성 `SUPER_ADMIN`의 세션과 CSRF가 필요합니다(#502, `OPERATOR`도 403). `POST /api/v1/admin/settlements/close`는 `{sellerUsername, period}`를 받으며 `period`는 `YYYY-MM`입니다. 마감 생성 또는 동일 판매자·월 재요청은 200 `{id, status, year, month, sales, fees, netAmount}`을 반환합니다. 새 마감의 상태는 `PENDING`입니다. 적격 순액이 최소액 미만이면 204, 아직 마감할 수 없으면 409 `SETTLEMENT_PERIOD_OPEN`, 해당 월의 이력이 없고 더 최근 월을 이미 마감했으면 409 `SETTLEMENT_PERIOD_OUT_OF_ORDER`입니다. 기본 시간대는 `Asia/Seoul`이며 시간대를 명시적으로 비우면 503 `SETTLEMENT_ZONE_REQUIRED`입니다.
 
 이번 기준은 `Asia/Seoul`의 다음 달 1일 00:00과 최소 정산액 100,000원입니다. 최소액은 판매 시점 금액에서 저장 수수료를 뺀 적격 판매 순액의 합계로 계산합니다. 미달·뒤늦게 적격이 된 미연결 구매는 이후 마감 후보에 남습니다. 마감 집계는 계좌·세금 계산이나 지급을 수행하지 않습니다. 세부 후보·잠금·외부 취소 정책은 [backend 5.2.6](backend_blueprint.md#526-settlement-상세-트리)를 따릅니다.
 
+
+**정산 조회와 상태 전이 (#446)**
+
+| 메서드 | 경로 | 계약 |
+| --- | --- | --- |
+| GET | `/admin/settlements` | 활성 관리자. `status`는 실제 상태 또는 `SCHEDULED`(PENDING·CONFIRMED·HELD), `DONE`(PAID). `q`는 크리에이터 이름 검색이며 `page`로 마감 월 최신순 조회 |
+| GET | `/admin/settlements/{id}` | 활성 관리자. 판매·이력은 `salePage`, `eventPage`로 조회. 현재 계좌는 마스킹·`updatedAt`만으로 표시하고 최근 7일 변경은 경고로 제공. 계좌 조회 불가 시 `accountUnavailable` |
+| GET | `/admin/settlements/accruals` | 활성 관리자. `page`별 적격 세전 누적과 환불 가능 기간·환불 처리 대기 금액 |
+| GET | `/admin/settlements/creators/{id}/sales` | 활성 관리자. 회원 공개 UUID, `unit=DAY\|WEEK\|MONTH`, `page`별 집계와 전체 합계, `salePage`별 건별 판매 |
+| GET | `/me/creator/earnings` | 로그인한 활성 승인 크리에이터 본인. `summary`, `payout` 누적 요약, `page`별 판매, `settlementPage`별 정산. 구매자, 관리자 보류 사유, 계좌 정보는 응답에서 제외 |
+| POST | `/admin/settlements/{id}` | 활성 SUPER_ADMIN·OPERATOR와 CSRF. `{action: HOLD\|RELEASE, reason?}` 및 200 `{id,status}`. HOLD 사유 2~200자 필수. 중복·불가 전이 409 |
+| POST | `/admin/settlements/transfers` · `/admin/settlements/paid` | 지급 정책과 증빙 미확정으로 409 `SETTLEMENT_PAYOUT_UNAVAILABLE`. 송금 파일은 제공하지 않음 |
+
+페이지 인덱스는 0부터 시작하며 최대 25개씩 `{items,hasNext}`를 반환합니다. 기간 집계는 `rows,total,hasNext,sales`이며 판매는 구매 ID와 컬렉션 공개 UUID, 저장 수수료, 환불과 정산 연결 상태를 제공합니다. 동일 시각에도 ID 순서로 안정적으로 정렬합니다. 정산·크리에이터를 찾을 수 없으면 404입니다. 자동 마감과 외부 취소는 시스템 이력을 남기며 관리자의 보류·해제는 전후 상태, 관리자, 사유, 시각을 기록합니다.
+
+`preTaxAmount`는 판매 시점 수수료를 뺀 세전 금액입니다. 기지급 건도 표시 금액은 세전 기록이며 실지급액과 원천징수액은 제공하지 않습니다. [백엔드 정산 설계](backend_blueprint.md#526-settlement-상세-트리)
 
 **크리에이터 등급 API (#440)**
 
@@ -958,12 +994,14 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | 크리에이터 | 심사, 등급 부여 (`/admin/creators/**`) | ○ | ○ | ✕ |
 | | 등급 정의 생성 · 수수료 변경 (`/admin/creator-grades` 쓰기) | ○ | ✕ | ✕ |
 | 매출 | 환불 처리 (`/admin/refunds`) | ○ | ○ | ✕ |
+| | 정산 조회 · 상태 전이 (`GET /admin/settlements/**` · `POST /admin/settlements/{id}`) | ○ | ○ | ✕ |
 | | 매출 조회 (`/admin/sales/**`), 정산 마감 (`/admin/settlements/close`) | ○ | ✕ | ✕ |
 | 시스템 | 감사 기록 전체 (`/admin/audit-logs`) | ○ | ✕ | ✕ |
 | | 관리자 계정 (`/admin/accounts/**`) | ○ | ○ (스태프만) | ✕ |
 | | 관리자 접속 기록 (`/admin/access-logs`) | ○ | ○ (본인 · 스태프 · 없는 아이디) | ✕ |
 | | 관리자 화면 IP 차단 · 해제 (`/admin/ip-blocks`) | ○ | ○ (해제는 관리자가 막은 것만) | ✕ |
-| | 약관 현황 (`/admin/terms`), 운영 상태 (`/admin/system-status`) 조회 | ○ | ○ | ✕ |
+| | 약관 현황 (`/admin/terms`), 운영 상태 (`/admin/system-status`) · 유료 API 사용량 (`GET /admin/api-usage`) 조회 | ○ | ○ | ✕ |
+| | 유료 API 월 한도 변경 (`PUT /admin/api-usage/{id}/limit`) | ○ | ✕ | ✕ |
 
 역할과 활성 상태는 매 요청 DB에서 다시 읽습니다. 그래서 정지 · 삭제 · 역할 변경은 그 관리자의 다음 요청부터 바로 적용되고, 정지 · 삭제된 관리자의 세션은 401로 끊깁니다.
 
@@ -1219,7 +1257,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 ### A.8 확장 기능 (3차~4차)
 - 위치 기반 스토리 · 체크인 (사진 1장 + 짧은 글, 시간 제한 노출, 위치 표시 지연)
-- 크리에이터 신청·심사와 정산 계좌는 [5.17](#517-크리에이터-신청과-심사-현재-구현), 유료 판매와 관리자 등급 API는 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다. 회원·관리자 환불과 정산 마감도 5.22를 따릅니다. 수익 화면과 실제 지급은 후속입니다.
+- 크리에이터 신청·심사와 정산 계좌는 [5.17](#517-크리에이터-신청과-심사-현재-구현), 유료 판매와 관리자 등급 API는 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다. 회원·관리자 환불과 정산 마감도 5.22를 따릅니다. 수익 조회도 5.22를 따르며 실제 지급은 후속입니다.
 - 유료 컬렉션 판매·결제·구매와 구매자 스냅샷은 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다.
   - 승인된 활동 크리에이터만 전체 공개 컬렉션에 가격을 정할 수 있음 (500~50,000원, 100원 단위)
   - 사지 않은 사람에게는 공개 적격 장소 최대 2곳만 미리보기하고, 나머지는 개수만 보여 줌. 구매 버튼과 checkout은 서버의 `canPurchase` 판정을 따름

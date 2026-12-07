@@ -37,9 +37,11 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
                    p.public_id, p.name, p.address, p.region,
                    ST_Y(p.location::geometry) AS lat, ST_X(p.location::geometry) AS lng,
                    p.category, p.source_type AS place_source, p.visibility, p.description, p.image_url,
+                   origin.public_id AS copied_from_public_id,
                    ph.id AS photo_id, ph.storage_key AS photo_storage_key, ph.created_at AS photo_created_at
               FROM saved_places s
               JOIN places p ON p.id = s.place_id
+              LEFT JOIN places origin ON origin.id = p.copied_from_place_id
               LEFT JOIN LATERAL (
                   SELECT sp.id, mf.storage_key, sp.created_at
                     FROM saved_place_photos sp
@@ -86,10 +88,12 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
         return jdbc.query(SELECT_MINE + " AND s.id IN (:ids)" + ORDER, params, (rs, rowNum) -> toResult(rs));
     }
 
+    /** 그 장소를 저장한 기록. 남의 내 장소를 가져와 복제본으로 저장했으면 원본 id로도 찾습니다(#509). 둘 다 있으면 그 장소 자체를 먼저 */
     @Override
     public Optional<SavedPlaceResult> findByUserIdAndPlace(long userId, UUID placeId) {
         var params = new MapSqlParameterSource("userId", userId).addValue("placeId", placeId);
-        return jdbc.query(SELECT_MINE + " AND p.public_id = :placeId", params, (rs, rowNum) -> toResult(rs))
+        return jdbc.query(SELECT_MINE + " AND (p.public_id = :placeId OR origin.public_id = :placeId)"
+                        + " ORDER BY (p.public_id = :placeId) DESC, s.id LIMIT 1", params, (rs, rowNum) -> toResult(rs))
                 .stream().findFirst();
     }
 
@@ -114,7 +118,8 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
                         rs.getString("place_source"),
                         rs.getString("visibility"),
                         rs.getString("description"),
-                        rs.getString("image_url")),
+                        rs.getString("image_url"),
+                        rs.getObject("copied_from_public_id", UUID.class)),
                 rs.getString("visit_status"),
                 rs.getString("memo"),
                 source,

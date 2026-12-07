@@ -61,7 +61,7 @@ class MapPlaceSearchIntegrationTest {
 
         assertThat(names(null, "스타벗스")).contains("스타벅스").doesNotContain("커피빈");
         assertThat(names(null, "ㅅㅌㅂㅅ")).contains("스타벅스").doesNotContain("커피빈");
-        assertThat(names(null, "ㅅ")).contains("스타벅스");
+        assertThat(names(null, "ㅅㅌ")).contains("스타벅스");
         assertThat(names(null, "스타벅")).contains("스타벅스").doesNotContain("커피빈");
     }
 
@@ -173,7 +173,7 @@ class MapPlaceSearchIntegrationTest {
     }
 
     @Test
-    @DisplayName("최대 20곳")
+    @DisplayName("최대 8곳 (#432)")
     void limit() {
         for (int i = 1; i <= 25; i++) {
             insert("개수제한장소" + i, "CAFE", "PUBLIC", null, 128.0 + i * 0.01, 36.0, false);
@@ -181,8 +181,24 @@ class MapPlaceSearchIntegrationTest {
 
         List<String> found = names(null, "개수제한장소");
 
-        assertThat(found).hasSize(MapPlaceSearchUseCase.MAX_RESULTS);
+        assertThat(found).hasSize(8).hasSize(MapPlaceSearchUseCase.MAX_RESULTS);
         assertThat(found).allMatch(name -> name.startsWith("개수제한장소"));
+    }
+
+    @Test
+    @DisplayName("자음 한 글자(ㅂ · ㅆ)는 검색하지 않고, 겹자음 ㅄ · 한 음절 · 영문 · 숫자 한 글자는 검색함 (#432)")
+    void singleConsonantNotSearched() {
+        insert("ㅂ자음장소", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("버스정류장앞", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+        insert("성수a카페1", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
+
+        assertThat(names(null, "ㅂ")).isEmpty();
+        assertThat(names(null, " ㅂ ")).isEmpty();
+        assertThat(names(null, "ㅆ")).isEmpty();
+        assertThat(names(null, "ㅄ")).contains("버스정류장앞");
+        assertThat(names(null, "성")).contains("성수a카페1");
+        assertThat(names(null, "a")).contains("성수a카페1");
+        assertThat(names(null, "1")).contains("성수a카페1");
     }
 
     @Test
@@ -210,12 +226,13 @@ class MapPlaceSearchIntegrationTest {
     }
 
     @Test
-    @DisplayName("자모 3자 미만 검색어(카 = ㅋㅏ, ㅋ)도 포함 일치로 찾음 (오타 조건은 보지 않음, #370)")
+    @DisplayName("자모 3자 미만 검색어(카 = ㅋㅏ, ㅍㅋ)도 포함 일치로 찾음 (오타 조건은 보지 않음, #370). 자음 한 글자 ㅋ은 검색하지 않음 (#432)")
     void shortQueries() {
         insert("픽콩카", "CAFE", "PUBLIC", null, 127.0, 37.5, false);
 
         assertThat(names(null, "카")).contains("픽콩카");
-        assertThat(names(null, "ㅋ")).contains("픽콩카");
+        assertThat(names(null, "ㅍㅋ")).contains("픽콩카");
+        assertThat(names(null, "ㅋ")).isEmpty();
     }
 
     @Test
