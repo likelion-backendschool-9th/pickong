@@ -73,9 +73,9 @@ export interface ContentPerformance {
   regions: { name: string; count: number }[];
   authors: { name: string; count: number }[];
   /**
-   * 기간과 개수 계약 (#445, 백엔드 연결 전). GET /admin/stats/contents?days={0|7|30|90}&limit={10|100}
+   * 기간과 개수 계약. GET /admin/stats/contents?days={0|7|30|90}&limit={10|100}
    * days=0은 전체 기간, 아니면 최근 days일에 생긴 반응과 게시물만 셈. limit은 네 목록 모두에 적용
-   * 서버가 적용한 값을 applied로 돌려줘야 화면에 선택 칸이 나옴
+   * 서버와 Mock은 실제 적용값을 applied로 반환함
    */
   applied?: { days: number; limit: number };
 }
@@ -93,6 +93,17 @@ export const fetchAuditLogs = (filter: AuditLogFilter, page: number) => {
   for (const [key, value] of Object.entries(filter)) if (value.trim()) params.set(key, value.trim());
   return http.get<{ items: AuditLog[]; hasNext: boolean }>(`/admin/audit-logs?${params}`);
 };
+
+/** 페이지를 모두 모은 뒤, CSV를 만들기 직전에 한 번 호출합니다. 관리자 id는 보내지 않습니다. */
+export const recordAuditLogExport = (filter: AuditLogFilter, summary: { rowCount: number; truncated: boolean }) =>
+  http.post<void>("/admin/audit-logs/export", {
+    action: filter.action.trim() || null,
+    adminUsername: filter.adminUsername.trim() || null,
+    from: filter.from.trim() || null,
+    to: filter.to.trim() || null,
+    rowCount: summary.rowCount,
+    truncated: summary.truncated,
+  }, { expectedStatus: 204 });
 
 export const useAuditLogs = (filter: AuditLogFilter, page: number) =>
   useQuery({

@@ -16,6 +16,8 @@ public interface SanctionPersistencePort {
     /** 시작 시각 내림차순, 같으면 id 내림차순. 종료된 이력도 포함합니다. */
     List<Sanction> findByUserId(long userId);
 
+    List<Sanction> findRecentByUserId(long userId, int limit);
+
     /** 만료 미처리 정지와 경고도 포함합니다. 현재 효력은 도메인이 기준 시각으로 판단합니다. */
     List<Sanction> findOpenByUserId(long userId);
 

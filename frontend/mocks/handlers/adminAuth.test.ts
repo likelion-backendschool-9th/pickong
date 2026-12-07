@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { HttpError, RawResponse, type Ctx, type Route } from "../router.ts";
+import { adminRoutes } from "./admin.ts";
 import { adminAuthRoutes, requireAdmin } from "./adminAuth.ts";
 
 const path = "/api/v1/admin";
@@ -34,4 +35,30 @@ it("쓰기에는 CSRF가 필요하고 로그인 재발급·로그아웃은 이�
   const logout = route("logout").handler(next) as RawResponse;
   expect(logout.status).toBe(204);
   expect(() => route("me").handler(next)).toThrowError(HttpError);
+});
+
+it("콘텐츠 통계 Mock은 실제 적용값과 허용된 조회 조건을 사용합니다", () => {
+  const contents = adminRoutes.find(({ path: routePath }) => routePath === path + "/stats/contents")!;
+  const admin = login("mock-cs");
+  expect(contents.handler(admin)).toMatchObject({ applied: { days: 0, limit: 10 } });
+  for (const days of [0, 7, 30, 90]) {
+    expect(contents.handler({ ...admin, query: new URLSearchParams({ days: String(days), limit: "100" }) }))
+      .toMatchObject({ applied: { days, limit: 100 } });
+  }
+  expect(() => contents.handler({ ...admin, query: new URLSearchParams({ days: "8" }) })).toThrow(HttpError);
+  expect(() => contents.handler({ ...admin, query: new URLSearchParams({ limit: "11" }) })).toThrow(HttpError);
+});
+
+it("감사 CSV Mock은 최고 관리자 세션과 CSRF를 확인하고 요청을 기록합니다", () => {
+  const csv = adminRoutes.find(({ path: routePath }) => routePath === path + "/audit-logs/export")!;
+  const logs = adminRoutes.find(({ path: routePath }) => routePath === path + "/audit-logs")!;
+  const body = { action: "HIDE_CONTENT", rowCount: 2, truncated: false };
+  const admin = login("mock-super-admin");
+  expect(() => csv.handler({ ...ctx, body })).toThrowError(HttpError);
+  expect(() => csv.handler({ ...login("mock-operator"), body })).toThrowError(HttpError);
+  expect(() => csv.handler({ ...admin, headers: {}, body })).toThrowError("CSRF");
+  expect(() => csv.handler({ ...admin, body: { ...body, rowCount: -1 } })).toThrowError(HttpError);
+  expect(csv.handler({ ...admin, body })).toBeUndefined();
+  expect(logs.handler({ ...admin, query: new URLSearchParams({ action: "ADMIN_AUDIT_LOG_CSV_EXPORT" }) }))
+    .toMatchObject({ items: [{ adminUsername: "mock-super-admin", actionType: "ADMIN_AUDIT_LOG_CSV_EXPORT" }] });
 });

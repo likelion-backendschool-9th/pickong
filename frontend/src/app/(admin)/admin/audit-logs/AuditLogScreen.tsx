@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
-import { fetchAuditLogs, useAuditLogs, type AuditLog } from "../_api/operationsApi";
+import { fetchAuditLogs, recordAuditLogExport, useAuditLogs, type AuditLog } from "../_api/operationsApi";
 import { collectPages, downloadCsv } from "../_lib/csv";
+import { createExportGate, exportAuditCsv } from "./exportAuditCsv";
 import { dateOf, pageOf, pageParam } from "../_lib/urlParams";
 import { useAdminSearch } from "../_lib/useAdminSearch";
 
@@ -21,6 +22,7 @@ const ACTIONS: Record<string, string> = {
   CREATE_PLACE: "장소 등록",
   UPDATE_PLACE: "장소 수정",
   DELETE_PLACE: "장소 삭제",
+  ADMIN_AUDIT_LOG_CSV_EXPORT: "감사 기록 내보내기 요청",
 };
 
 const TARGETS: Record<string, string> = {
@@ -58,20 +60,29 @@ export function AuditLogScreen() {
   ]);
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
-  // 보고 있는 쪽이 아니라 조건에 맞는 기록 전체를 담음
-  const exportAll = async () => {
-    setExporting(true);
-    try {
-      const { items, truncated } = await collectPages((n) => fetchAuditLogs(filter, n));
-      downloadCsv("감사기록", ["번호", "일시", "관리자", "권한", "작업", "대상", "사유", "내용", "신고 번호"],
-        items.map((log) => [log.id, new Date(log.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }), log.adminUsername,
-          ROLES[log.adminRole], actionLabel(log.actionType), targetLabel(log), log.reason, log.detail, log.sourceReportId]));
-      if (truncated) toast({ message: "일부만 담았어요. 기간을 좁혀 다시 받아 주세요." });
-    } catch (e) {
-      toast({ message: errorMessage(e) });
-    } finally {
-      setExporting(false);
-    }
+  const gate = useRef(createExportGate());
+  // 보고 있는 쪽이 아니라 조건에 맞는 기록 전체를 담은 뒤에만 다운로드를 기록함
+  const exportAll = () => {
+    void gate.current(async () => {
+      setExporting(true);
+      try {
+        await exportAuditCsv({
+          collect: () => collectPages((n) => fetchAuditLogs(filter, n)),
+          record: (summary) => recordAuditLogExport(filter, summary),
+          download: (items, truncated) => {
+            downloadCsv("감사기록", ["번호", "일시", "관리자", "권한", "작업", "대상", "사유", "내용", "신고 번호"],
+              items.map((log) => [log.id, new Date(log.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }), log.adminUsername,
+                ROLES[log.adminRole], actionLabel(log.actionType), targetLabel(log), log.reason, log.detail, log.sourceReportId]));
+            void refetch();
+            if (truncated) toast({ message: "일부만 담았어요. 기간을 좁혀 다시 받아 주세요." });
+          },
+        });
+      } catch (e) {
+        toast({ message: errorMessage(e) });
+      } finally {
+        setExporting(false);
+      }
+    });
   };
 
   return (
