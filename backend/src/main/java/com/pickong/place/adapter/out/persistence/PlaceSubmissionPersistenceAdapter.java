@@ -103,7 +103,7 @@ public class PlaceSubmissionPersistenceAdapter implements PlaceSubmissionPersist
                 SELECT DISTINCT ON (s.source_place_public_id) s.source_place_public_id, s.status, s.reject_reason
                   FROM place_submissions s
                   JOIN places p ON p.public_id = s.source_place_public_id
-                 WHERE p.owner_id = ? AND p.public_id = ANY (?)
+                 WHERE p.owner_id = ? AND p.public_id = ANY (?) AND p.deleted_at IS NULL
                  ORDER BY s.source_place_public_id, s.submitted_at DESC, s.id DESC
                 """, statement -> {
                     statement.setLong(1, ownerId);

@@ -620,7 +620,7 @@ function PlaceCard({
         {action}
       </div>
       {footer}
-      {expanded &&<div className="mt-2 border-t border-line pt-2">{children}</div>}
+      {expanded && <div className="mt-2 border-t border-line pt-2">{children}</div>}
     </div>
   );
 }
