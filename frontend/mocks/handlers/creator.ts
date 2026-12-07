@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db, findUser, ME_ID } from "../db.ts";
 import { CREATOR_CATEGORIES, normalizeChannelUrl, trimEdges } from "../lib/creator.ts";
 import { HttpError, RawResponse, type Route } from "../router.ts";
-import { accrual, publicRow, salesOf, settlementRows } from "./settlementLedger.ts";
+import { accrual, publicRow, saleDto, salesOf, settlementPage, settlementRows } from "./settlementLedger.ts";
 import { CREATOR_FEE_RATE } from "../feeRate.ts";
 
 /* 크리에이터 신청 · 심사 · 정산 계좌 · 수익 (관리자 화면과 상태를 함께 씁니다) */
@@ -145,25 +145,22 @@ function submitApplication(userId: string, body: { category?: unknown; intro?: u
   return app;
 }
 
-function earnings(userId: string) {
+function earnings(userId: string, query: URLSearchParams) {
   const sales = salesOf(userId, CREATOR_FEE_RATE);
-  const mine = settlementRows.filter((r) => r.userId === userId).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+  const mine = settlementRows.filter((r) => r.userId === userId).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt) || b.id.localeCompare(a.id));
   const payout = accrual(userId);
-  const sum = (status: string[]) => mine.filter((r) => status.includes(r.status)).reduce((n, r) => n + r.amount, 0);
+  const sum = (paid: boolean) => mine.filter((row) => (row.status === "PAID") === paid).reduce((n, row) => n + row.preTaxAmount, 0);
   return {
     summary: {
-      totalSales: sales.filter((s) => !s.refunded).reduce((n, s) => n + s.amount, 0),
+      totalSales: sales.filter((sale) => !sale.refunded).reduce((n, sale) => n + sale.amount, 0),
       unsettled: payout.share + payout.pendingShare,
-      scheduled: sum(["SCHEDULED", "HELD", "TRANSFERRING"]),
-      paidTotal: sum(["PAID"]),
+      scheduled: sum(false),
+      paidTotal: sum(true),
       feeRate: CREATOR_FEE_RATE,
     },
     payout,
-    sales: sales.map((s) => ({
-      id: s.id, collectionTitle: s.collectionTitle, buyerUsername: s.buyerUsername, amount: s.amount,
-      fee: s.refunded ? 0 : s.fee, net: s.refunded ? 0 : s.amount - s.fee, status: s.refunded ? "REFUNDED" : "PAID", soldAt: s.soldAt,
-    })),
-    settlements: mine.map(publicRow),
+    sales: settlementPage(sales.map(saleDto), query.get("page")),
+    settlements: settlementPage(mine.map(publicRow), query.get("settlementPage")),
   };
 }
 
@@ -213,9 +210,9 @@ export const creatorRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/me/creator/earnings",
-    handler: () => {
-      if (!findUser(ME_ID)!.isCreator) throw new HttpError(403, "NOT_CREATOR", "크리에이터 승인 후 볼 수 있어요.");
-      return earnings(ME_ID);
+    handler: ({ query }) => {
+      if (qualificationOf(ME_ID) !== "APPROVED") throw new HttpError(403, "NOT_CREATOR", "크리에이터 승인 후 볼 수 있어요.");
+      return earnings(ME_ID, query);
     },
   },
 ];

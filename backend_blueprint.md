@@ -129,7 +129,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
 | `creator` | 신청·심사·자격, 정산 계좌, 승인 시 기본 등급, 관리자 등급·수수료 운영 구현. 자격 박탈 API는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`, `payout_accounts` | 정산 마감 (`settlement`) |
-| `settlement` | 월 정산 마감 · 외부 취소 보류 · 조정 기록 | `creator_settlements`, `settlement_cancellation_adjustments` | 정산 대상 구매 판정 (`collection`) |
+| `settlement` | 월 정산 마감 · 관리자 및 회원 조회 · 보류·이력 | `creator_settlements`, `settlement_cancellation_adjustments`, `settlement_events`, `settlement_auto_runs` | 구매 판정·매출(`collection`), 계좌·자격(`creator`), 인가·감사(`admin`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
 | `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록, 유료 API 월 한도 및 호출 집계 | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts` | 서버가 멈춘 것의 감지 (외부 감시) |
@@ -975,7 +975,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET · PUT | `/me/creator/payout-account` | creator | 계좌 조회·등록·변경. 평문 계좌번호는 반환하지 않음 |
 | PATCH | `/admin/creator/deprive/{userId}` | creator | 미구현. 자격 정지 API 없음 |
 | GET | `/me/creator/settlements`, `/{settlementId}` | settlement | 미구현. 정산 조회는 계획 |
-| POST | `/admin/settlements/close` | `SettlementCloseUseCase.close` | 판매자·월 집계 및 구매 연결. 조회·확정·지급 API는 후속 (5.2.6) |
+| POST | `/admin/settlements/close` | `SettlementCloseUseCase.close` | 판매자·월 집계 및 구매 연결 (5.2.6) |
 | POST | `/payments/prepare` | payment | `PaymentUseCase.prepare` |
 | POST | `/payments/confirm` | payment | `PaymentUseCase.confirm` |
 | GET | `/me/payments` | payment | `PaymentQueryUseCase.myPayments` |
@@ -1757,9 +1757,13 @@ POST /payments/confirm { orderId, paymentKey, amount }
 
 #### 5.2.6 `settlement` 상세 트리
 
-`SettlementCloseController` → `SettlementCloseUseCase` → `SettlementCloseService`가 실제 마감 진입점입니다. 구매 선별·연결은 `PurchaseSettlementUseCase`, 마감·조정 기록은 `SettlementPersistencePort`와 `CreatorSettlementJpaRepository`가 담당합니다. 월 자동 마감과 지급 실행은 후속입니다.
+`SettlementCloseController` → `SettlementCloseUseCase` → `SettlementCloseService`가 실제 마감 진입점입니다. 구매 선별·연결은 `PurchaseSettlementUseCase`, 마감·조정 기록은 `SettlementPersistencePort`와 `CreatorSettlementJpaRepository`가 담당합니다. 자동 마감도 같은 서비스와 구매 선별·연결 포트를 사용합니다.
 
 **선별·마감.** 설정된 월 경계에서 168시간이 경과한 승인·활성·미연결 구매를 구매 ID 오름차순으로 잠그고 다시 검증합니다. 환불 신청 없음과 `REJECTED`는 기존 조건에 따라 포함합니다. `REQUESTED`·`PROCESSING`·`CANCEL_UNKNOWN`·`COMPLETED` 및 `REFUNDED` 구매는 제외합니다. 결제는 읽기만 해 결제 → 구매 → 환불 쓰기 순서와 역순 잠금을 피합니다. 저장된 판매액과 수수료로 만든 마감·구매의 조건부 연결·감사 로그를 한 트랜잭션에 저장합니다. 판매자·월 UNIQUE와 재실행 시 기존 결과 반환으로 중복 집계를 막습니다. 최소액 미달 및 뒤늦게 적격이 된 미연결 구매는 다음 마감으로 넘기며 기존 마감과 구매 연결을 유지합니다.
+
+**월별 자동 마감.** 설정 시간대의 매월 1일 00:00부터 직전 월을 마감합니다. 시간 단위 재시도에서 해당 월 완료 행이 없으면 다시 실행하므로 중단 후에도 당월 안에서 복구합니다. 판매자를 ID 순으로 나눠 읽고 각 판매자를 독립 트랜잭션으로 처리합니다. 판매자별 트랜잭션 advisory lock으로 자동·수동 및 여러 서버의 처리를 직렬화합니다. 빈 실행과 최소액 미달도 정상 완료입니다. 실패가 있으면 완료 행을 남기지 않으며 다음 실행에서 커밋된 정산은 재사용합니다. 이미 더 최근 월을 마감한 판매자는 스킵합니다. 시스템 마감은 정산 이력의 관리자 ID가 null입니다.
+
+**조회와 상태 전이.** 읽기 어댑터는 정산 스냅샷·구매·환불을 조회합니다. 관리자의 판매 기간 집계는 collection의 `SalesQueryUseCase`를 사용합니다. 계좌를 읽는 관리자 상세는 creator의 `PayoutAccountUseCase`에만 의존하며 끝 4자리 마스킹과 `updatedAt`을 사용합니다. 회원은 본인 활성 승인 여부를 공개 자격 포트로 확인하고, 본인 구매 연결·누적·정산만 읽습니다. 활성 금융 쓰기 권한과 CSRF가 있는 관리자는 정산 행 잠금과 조건부 갱신을 통해 `PENDING`·`CONFIRMED`를 `HELD`로 바꾸고 수동 보류를 직전 상태로 복원할 수 있습니다. 외부 취소 보류와 이전 상태가 확인되지 않는 보류는 해제할 수 없습니다. 정산 이력과 `admin_action_logs`를 같은 트랜잭션에 기록하며 상태 변경 실패나 롤백 시 이력도 남지 않습니다. 이력의 UPDATE·DELETE는 DB 트리거가 거부합니다.
 
 **외부 전액 취소.** 구매 잠금 아래 권한을 회수합니다. 미연결 건은 정산 후보에서 제외됩니다. 연결된 건은 동기 `LinkedPurchaseRefunded` 이벤트로 `SettlementCancellationService`가 정산을 잠급니다. 지급 전은 `HELD`와 `PAYOUT_HELD`를 기록하고, 지급 후는 `PAID`·지급 시각·금액·연결을 보존하면서 `PAID_REVIEW_REQUIRED`를 기록합니다. 조정 테이블의 구매 PK로 중복 기록을 막습니다. 자동 차감·조정액 이월·회수 및 보류 자동 해제는 후속입니다.
 
@@ -1769,8 +1773,11 @@ POST /payments/confirm { orderId, paymentKey, amount }
 | --- | --- |
 | `V202612071200__create_refunds.sql` | `refunds`의 결제 FK·UNIQUE, 회원·관리자 FK, 사유·상태·반려·완료 CHECK, `PROCESSING`·`CANCEL_UNKNOWN` 복구 부분 인덱스 |
 | `V202612071300__create_creator_settlements.sql` | `creator_settlements`의 판매자·연·월 UNIQUE, 금액·수수료·순액 및 지급 상태 CHECK, 구매의 정산 ID·판매자 복합 FK와 미정산 부분 인덱스. `settlement_cancellation_adjustments`는 구매 PK, 구매·정산 FK, 조정 유형 CHECK 보유 |
+| `V202612071822__create_settlement_events_and_auto_runs.sql` | 추가 전용 정산 이벤트와 월별 자동 실행 완료 표식 |
+| `V202612072205__index_settlement_reads.sql` | 정산 상태·기간과 판매 조회 인덱스 |
+| `V202612072210__protect_settlement_events.sql` | 정산 이력 UPDATE·DELETE 차단 트리거 |
 
-**운영 적용.** 이번 기준은 `pickong.settlement.zone=Asia/Seoul`(환경 변수 `PICKONG_SETTLEMENT_ZONE`), 그 시간대의 다음 달 1일 00:00 및 판매 순액 합계 100,000원입니다. 서버는 설정된 `ZoneId`를 사용하며 기본값이 없어 미설정이면 마감에서 503 `SETTLEMENT_ZONE_REQUIRED`를 반환합니다. 운영 설정 적용 여부와 공유 DB의 기존 `settlement_id` 고아 연결·판매자 불일치는 배포 전에 확인해야 합니다. FK는 기존 데이터를 검증하며 임의 수정하지 않습니다. STEP 8 판정은 이 운영 전 확인이 남아 CONDITIONAL PASS입니다. 실제 지급·송금·계좌·세금 계산과 관리자 정산 페이지 전체의 실제 API 연결은 후속입니다.
+**운영 적용.** `pickong.settlement.zone`(`PICKONG_SETTLEMENT_ZONE`) 기본값은 `Asia/Seoul`입니다. 명시적으로 비우면 자동 마감을 끄고 수동 마감은 503 `SETTLEMENT_ZONE_REQUIRED`를 반환합니다. 공유 DB의 기존 `settlement_id` 고아 연결·판매자 불일치와 배포 시간대는 운영 적용 전에 확인합니다. 마이그레이션은 기존 결제 수수료나 정산 금액을 재계산하지 않습니다. 개인·사업자 원천징수 및 절사 기준, 실지급액, 지급 방식·증빙·최종 권한이 확정되기 전에는 이체 및 지급을 활성화하지 않습니다.
 
 ---
 

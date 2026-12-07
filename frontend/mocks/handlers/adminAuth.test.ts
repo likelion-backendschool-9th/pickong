@@ -80,3 +80,27 @@ it("감사 CSV Mock은 최고 관리자 세션과 CSRF를 확인하고 요청을
   expect(logs.handler({ ...admin, query: new URLSearchParams({ action: "ADMIN_AUDIT_LOG_CSV_EXPORT" }) }))
     .toMatchObject({ items: [{ adminUsername: "mock-super-admin", actionType: "ADMIN_AUDIT_LOG_CSV_EXPORT" }] });
 });
+
+it("정산 Mock은 계좌 없이 목록을 조회하고 이체 및 지급을 차단합니다", () => {
+  const getRoute = (method: string, suffix: string) =>
+    adminRoutes.find((route) => route.method === method && route.path === path + "/settlements" + suffix)!;
+  const list = getRoute("GET", "");
+  expect(() => list.handler(ctx)).toThrow(HttpError);
+  const cs = login("mock-cs");
+  const operator = login("mock-operator");
+  const result = list.handler(cs);
+  expect(result).toMatchObject({ items: [{ status: "PENDING", preTaxAmount: expect.any(Number) }, expect.anything()], hasNext: false });
+  expect(JSON.stringify(result)).not.toMatch(/withholding|accountNumber|batchId/);
+  const detail = getRoute("GET", "/:id").handler({ ...cs, params: { id: "st-2" } });
+  expect(detail).toMatchObject({ sales: { items: expect.any(Array) }, events: { items: [{ action: "CLOSE" }] } });
+  const hold = { params: { id: "st-2" }, body: { action: "HOLD", reason: "계좌 확인 중" } };
+  const change = getRoute("POST", "/:id");
+  expect(() => change.handler({ ...cs, ...hold })).toThrow("조회 전용 관리자");
+  expect(() => change.handler({ ...operator, ...hold, headers: {} })).toThrow("CSRF");
+  expect(change.handler({ ...operator, ...hold })).toMatchObject({ status: "HELD" });
+  expect(() => change.handler({ ...operator, ...hold })).toThrow("이미");
+  expect(change.handler({ ...operator, ...hold, body: { action: "RELEASE" } })).toMatchObject({ status: "PENDING" });
+  for (const endpoint of ["/transfers", "/paid"]) {
+    expect(() => getRoute("POST", endpoint).handler(operator)).toThrow("지급 정책");
+  }
+});

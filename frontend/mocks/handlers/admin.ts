@@ -1,5 +1,5 @@
 import { creatorSales } from "./adminCreatorSales.ts";
-import { accrual, creatorIds, markPaid, processSettlement, publicRow, record, salesOf, settlementById, settlementRows, startTransfer, type SettlementRow } from "./settlementLedger.ts";
+import { accrual, creatorIds, processSettlement, publicRow, saleDto, salesOf, settlementById, settlementPage, settlementRows, type SettlementRow } from "./settlementLedger.ts";
 import { normalizeReason, reasonError } from "../lib/reason.ts";
 import { excerpt } from "../lib/reportContentComparison.ts";
 import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
@@ -305,8 +305,12 @@ function adminRefund(p: (typeof db.purchases)[number]) {
   return { ...purchaseDto(p), viewedAt, settlementId, blockedReason, processedBy: p.refund?.processedBy ?? null };
 }
 
+function payoutUnavailable(): never {
+  throw new HttpError(409, "SETTLEMENT_PAYOUT_UNAVAILABLE", "지급 정책이 확정될 때까지 사용할 수 없어요.");
+}
+
 const adminSettlement = (r: SettlementRow) =>
-  ({ ...publicRow(r), creator: userSummary(r.userId), account: accountDto(r.userId), warnings: payoutWarnings(r.userId) });
+  ({ ...publicRow(r), creator: userSummary(r.userId), holdReason: r.holdReason, releasable: r.status === "HELD", warnings: payoutWarnings(r.userId) });
 
 const adminUserDto = (id: string) => {
   const u = findUser(id)!;
@@ -475,7 +479,7 @@ export const adminRoutes: Route[] = [
       pendingReports: reports.filter((r) => r.status === "PENDING").length,
       pendingCreatorApplications: pendingCreatorCount(),
       pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
-      scheduledSettlements: settlementRows.filter((s) => s.status === "SCHEDULED").length,
+      scheduledSettlements: settlementRows.filter((s) => s.status === "PENDING").length,
       sanctionedUsers: db.users.filter((u) => sanctionOf(u.id)).length,
       hiddenContents: hidden.size,
     }),
@@ -503,7 +507,7 @@ export const adminRoutes: Route[] = [
         activeUsers7d: Math.ceil(db.users.length * 0.7),
         todayMemberVisitors: 151,
         pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
-        scheduledSettlements: settlementRows.filter((s) => s.status === "SCHEDULED").length,
+        scheduledSettlements: settlementRows.filter((s) => s.status === "PENDING").length,
         publicFeeds: db.posts.filter((p) => p.visibility === "PUBLIC").length,
         feedsWithPlace: Math.ceil(db.posts.length * 0.8),
         sources: [
@@ -987,84 +991,78 @@ export const adminRoutes: Route[] = [
     },
   }),
 
-  // ── 정산 처리 ──────────────────────────────────────
-  {
+  // 정산 조회 및 보류
+  requireAdmin({
     method: "GET",
     path: "/api/v1/admin/settlements/creators/:creatorId/sales",
     handler: ({ params, query }) => {
+      if (!findUser(params.creatorId)) notFound("크리에이터");
       const unit = query.get("unit") ?? "MONTH";
       if (!["DAY", "WEEK", "MONTH"].includes(unit)) throw new HttpError(400, "INVALID_INPUT", "집계 단위를 확인해 주세요.");
-      return creatorSales(salesOf(params.creatorId), unit);
+      const sales = salesOf(params.creatorId);
+      const { rows, total } = creatorSales(sales, unit);
+      const page = settlementPage(rows, query.get("page"));
+      return { rows: page.items, hasNext: page.hasNext, total, sales: settlementPage(sales.map(saleDto), query.get("salePage")) };
     },
-  },
-  {
+  }),
+  requireAdmin({
     method: "GET",
     path: "/api/v1/admin/settlements",
     handler: ({ query }) => {
-      const tab = query.get("status") ?? "SCHEDULED";
-      const statuses = tab === "SCHEDULED" ? ["SCHEDULED", "HELD"] : tab === "TRANSFERRING" ? ["TRANSFERRING"] : ["PAID"];
-      return settlementRows
-        .filter((r) => statuses.includes(r.status))
-        .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))
-        .map(adminSettlement);
+      const filter = query.get("status") ?? "SCHEDULED";
+      if (!["SCHEDULED", "DONE", "PENDING", "CONFIRMED", "HELD", "PAID"].includes(filter)) {
+        throw new HttpError(400, "INVALID_INPUT", "정산 상태를 확인해 주세요.");
+      }
+      const statuses = filter === "SCHEDULED" ? ["PENDING", "CONFIRMED", "HELD"] : filter === "DONE" ? ["PAID"] : [filter];
+      const term = (query.get("q") ?? "").trim().toLowerCase();
+      const rows = settlementRows.filter((r) => statuses.includes(r.status))
+        .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt) || b.id.localeCompare(a.id))
+        .map(adminSettlement)
+        .filter((r) => !term || r.creator?.nickname.toLowerCase().includes(term) || r.creator?.username.toLowerCase().includes(term));
+      return settlementPage(rows, query.get("page"));
     },
-  },
-  {
+  }),
+  requireAdmin({
     method: "GET",
     path: "/api/v1/admin/settlements/accruals",
-    handler: () => creatorIds()
+    handler: ({ query }) => settlementPage(creatorIds()
       .map((id) => {
         const { minAmount, salesCount, salesAmount, fee, share, pendingShare, eligible } = accrual(id);
-        return { creator: userSummary(id), account: accountDto(id), minAmount, salesCount, salesAmount, fee, share, pendingShare, eligible };
+        return { creator: userSummary(id), minAmount, salesCount, salesAmount, fee, share, pendingShare, eligible };
       })
       .filter((a) => a.share > 0 || a.pendingShare > 0)
-      .sort((a, b) => b.share - a.share),
-  },
-  {
+      .sort((a, b) => b.share - a.share), query.get("page")),
+  }),
+  ...["transfers", "paid"].map((path) => requireAdmin({
     method: "POST",
-    path: "/api/v1/admin/settlements/transfers",
-    handler: ({ body, adminAccountId }) =>
-      startTransfer(Array.isArray(body?.ids) ? body.ids.map(String) : [], (userId) => !!creatorState.accounts[userId], adminAccountId),
-  },
-  {
-    /** 은행 일괄 송금 파일. mock은 CSV, 실제 서버는 계좌번호를 문자 칸으로 둔 엑셀 */
-    method: "GET",
-    path: "/api/v1/admin/settlements/transfers/:batchId/file",
-    handler: ({ params, adminAccountId }) => {
-      const rows = settlementRows.filter((r) => r.batchId === params.batchId);
-      if (!rows.length) notFound("송금 묶음");
-      for (const r of rows) record(r, adminAccountId ?? "mock", "FILE_DOWNLOADED", params.batchId);
-      const lines = rows.map((r) => {
-        const account = creatorState.accounts[r.userId];
-        return [account.bank, account.accountNumber, account.holder, r.amount, "찜콩정산"].join(",");
-      });
-      return new RawResponse(200, {
-        "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="transfer_${params.batchId}.csv"`,
-      }, "\uFEFF" + ["은행,계좌번호,예금주,금액,받는 통장 표시", ...lines].join("\r\n"));
+    path: "/api/v1/admin/settlements/" + path,
+    handler: payoutUnavailable,
+  })),
+  requireAdmin({
+    method: "POST",
+    path: "/api/v1/admin/settlements/:id",
+    handler: ({ params, body, adminAccountId }) => {
+      const action = String(body?.action ?? "");
+      if (action === "CANCEL_TRANSFER") payoutUnavailable();
+      const { id, status } = processSettlement(params.id, action, adminAccountId, String(body?.reason ?? ""));
+      return { id, status };
     },
-  },
-  {
-    method: "POST",
-    path: "/api/v1/admin/settlements/paid",
-    handler: ({ body, adminAccountId }) => markPaid(Array.isArray(body?.ids) ? body.ids.map(String) : [], adminAccountId),
-  },
-  {
-    /** 보류, 보류 해제, 이체 취소(송금하지 않은 건을 지급 대상으로 되돌림) */
-    method: "POST",
-    path: "/api/v1/admin/settlements/:id",
-    handler: ({ params, body, adminAccountId }) =>
-      adminSettlement(processSettlement(params.id, String(body?.action ?? ""), adminAccountId, String(body?.reason ?? ""))),
-  },
-  {
-    /** 정산 한 건의 근거: 묶인 판매와 처리 기록 */
+  }),
+  requireAdmin({
     method: "GET",
     path: "/api/v1/admin/settlements/:id",
-    handler: ({ params }) => {
+    handler: ({ params, query }) => {
       const found = settlementById(params.id);
       const ids = new Set(found.saleIds);
-      const sales = salesOf(found.userId).filter((s) => ids.has(s.id))
-        .map(({ id, soldAt, collectionTitle, buyerUsername, amount, fee, refunded }) => ({ id, soldAt, collectionTitle, buyerUsername, amount, fee, refunded }));
-      return { ...adminSettlement(found), sales, events: found.events };
+      const sales = salesOf(found.userId).filter((sale) => ids.has(sale.id)).map(saleDto);
+      const states = {
+        CLOSE: [null, "PENDING"], HOLD: ["PENDING", "HELD"], RELEASE: ["HELD", "PENDING"], PAID: ["CONFIRMED", "PAID"],
+      };
+      const events = found.events.map((event, index) => ({
+        ...event, id: String(index + 1), fromStatus: states[event.action][0], toStatus: states[event.action][1],
+      }));
+      return { ...adminSettlement(found), account: accountDto(found.userId), accountUnavailable: false,
+        sales: settlementPage(sales, query.get("salePage")), events: settlementPage(events, query.get("eventPage")) };
     },
-  },
+  }),
 ];
