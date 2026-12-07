@@ -1,6 +1,7 @@
 package com.pickong.savedplace.application.service;
 
 import com.pickong.common.error.BusinessException;
+import com.pickong.place.application.port.in.CustomPlaceUseCase;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesCommand;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesResult;
 import com.pickong.savedplace.application.dto.SavedPlaceResult;
@@ -10,6 +11,7 @@ import com.pickong.savedplace.application.port.out.SavedPlacePersistencePort;
 import com.pickong.savedplace.application.port.out.SavedPlaceQueryPort;
 import com.pickong.savedplace.application.port.out.SavedPlaceTargetLookupPort;
 import com.pickong.savedplace.application.port.out.SavedPlaceTargetLookupPort.SourceRef;
+import com.pickong.savedplace.application.port.out.SavedPlaceTargetLookupPort.VisiblePlace;
 import com.pickong.savedplace.domain.SavedPlaceErrorCode;
 import com.pickong.savedplace.domain.event.SavedPlaceDeletingEvent;
 import com.pickong.savedplace.domain.model.SavedPlace;
@@ -50,6 +52,7 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final SavedPlacePhotoUrls photoUrls;
+    private final CustomPlaceUseCase customPlaces;
 
     public SavedPlaceCommandService(
             SavedPlacePersistencePort savedPlaces,
@@ -57,13 +60,15 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
             SavedPlaceTargetLookupPort targets,
             ApplicationEventPublisher events,
             Clock clock,
-            SavedPlacePhotoUrls photoUrls) {
+            SavedPlacePhotoUrls photoUrls,
+            CustomPlaceUseCase customPlaces) {
         this.savedPlaces = savedPlaces;
         this.savedPlaceQuery = savedPlaceQuery;
         this.targets = targets;
         this.events = events;
         this.clock = clock;
         this.photoUrls = photoUrls;
+        this.customPlaces = customPlaces;
     }
 
     @Override
@@ -74,7 +79,7 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
         }
         checkSize(placeIds.size());
         // 하나라도 없거나 볼 수 없으면 아무것도 저장하지 않습니다.
-        Map<UUID, Long> visible = targets.findVisiblePlaceIds(command.userId(), placeIds);
+        Map<UUID, VisiblePlace> visible = targets.findVisiblePlaces(command.userId(), placeIds);
         if (!visible.keySet().containsAll(placeIds)) {
             throw new BusinessException(SavedPlaceErrorCode.PLACE_NOT_FOUND);
         }
@@ -84,9 +89,12 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
         List<UUID> created = new ArrayList<>();
         List<UUID> linked = new ArrayList<>();
         for (UUID placeId : placeIds) {
-            long internalPlaceId = visible.get(placeId);
-            SavedPlace savedPlace = SavedPlace.create(command.userId(), internalPlaceId,
-                    origin(command, source, internalPlaceId), now);
+            VisiblePlace place = visible.get(placeId);
+            // 남의 내 장소는 내 복제본을 저장합니다(#509). 원래 게시물 · 장소가 바뀌어도 남고, 같은 원본은 같은 복제본을 씁니다.
+            long target = place.othersCustom() ? customPlaces.copyFor(command.userId(), place.id()) : place.id();
+            // 출처 게시물에 들어 있는지는 원본으로 봅니다(복제본은 게시물에 없음).
+            SavedPlace savedPlace = SavedPlace.create(command.userId(), target, origin(command, source, place.id()), now);
+            // 응답은 요청한 원본 id 기준이라 화면이 고른 장소와 그대로 맞춥니다.
             (savedPlaces.saveIfAbsent(savedPlace) ? created : linked).add(placeId);
         }
         return new SaveSavedPlacesResult(created, linked);

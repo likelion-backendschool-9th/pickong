@@ -73,7 +73,7 @@ class PostedPlaceVisibilityIntegrationTest {
     }
 
     @Test
-    @DisplayName("공개 게시물에 올리면: 다른 회원도 게시물에서 장소를 보고, 상세를 열고, 내 지도에 저장해 목록에서 본다")
+    @DisplayName("공개 게시물에 올리면: 다른 회원도 게시물에서 장소를 보고, 상세를 열고, 내 지도에 저장해 목록에서 본다 (복제본, #509)")
     void publicPost() throws Exception {
         long feed = postWithPlace("PUBLIC");
 
@@ -83,7 +83,7 @@ class PostedPlaceVisibilityIntegrationTest {
         detail(viewer).andExpect(status().isOk()).andExpect(jsonPath("$.place.name").value("노을 벤치"));
         save(viewer).andExpect(status().isOk()).andExpect(jsonPath("$.createdPlaceIds[0]").value(placeId));
         mvc.perform(as(viewer, get("/api/v1/saved-places")))
-                .andExpect(jsonPath("$[*].place.id").value(hasItem(placeId)));
+                .andExpect(jsonPath("$[*].copiedFromPlaceId").value(hasItem(placeId)));
     }
 
     @Test
@@ -144,7 +144,7 @@ class PostedPlaceVisibilityIntegrationTest {
     }
 
     @Test
-    @DisplayName("게시물이 지워지거나 숨겨지면 다시 안 보이고, 저장해 둔 회원의 목록에서도 빠진다 (게시물 공개 범위를 따름)")
+    @DisplayName("게시물이 지워지거나 숨겨지면 원본은 다시 안 보인다. 저장해 둔 회원은 복제본이라 목록에 그대로 남는다 (#509)")
     void followsPostLifecycle() throws Exception {
         long feed = postWithPlace("PUBLIC");
         save(viewer).andExpect(status().isOk());
@@ -152,7 +152,8 @@ class PostedPlaceVisibilityIntegrationTest {
         jdbc.update("UPDATE feeds SET hidden_at = now() WHERE id = ?", feed);
         detail(viewer).andExpect(status().isNotFound());
         mvc.perform(as(viewer, get("/api/v1/saved-places")))
-                .andExpect(jsonPath("$[*].place.id").value(not(hasItem(placeId))));
+                .andExpect(jsonPath("$[*].place.id").value(not(hasItem(placeId))))
+                .andExpect(jsonPath("$[*].copiedFromPlaceId").value(hasItem(placeId)));
 
         jdbc.update("UPDATE feeds SET hidden_at = NULL, deleted_at = now() WHERE id = ?", feed);
         detail(viewer).andExpect(status().isNotFound());

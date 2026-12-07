@@ -44,6 +44,8 @@ export interface SavedPlaceDto {
   /** 내가 올린 사진 (#292). 백엔드 · mock 모두 내려주지만, 예전 응답과 맞추려고 없을 수도 있게 둡니다. */
   photo?: SavedPlacePhotoDto | null;
   canSubmitPlace?: boolean | null;
+  /** 남이 공유한 내 장소를 가져와 만든 복제본이면 원본 장소 id (#509) */
+  copiedFromPlaceId?: string | null;
 }
 
 /** POST /saved-places/{savedPlaceId}/photos 응답 · 저장 장소 응답의 photo */
