@@ -616,6 +616,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 - 홈(`AdminHome`)은 통계 권한이 없는 스태프에게 대시보드 대신 처리할 일(신고 · 제보 · 회원 · 콘텐츠) 목록을 보여 줍니다.
 - 스태프에게는 영구 정지 선택지(`sanctionTypesFor(role)`)와 제재 해제 버튼을 숨깁니다.
 - `/admin/accounts`(목록, 상태 탭은 URL `status`)와 `/admin/accounts/[adminId]`(정보 · 정지 · 해제 · 역할 변경 · 비밀번호 초기화 · 삭제, 그 관리자가 한 작업은 URL `page`)입니다. 작업 이름은 감사 기록과 같은 `admin/_lib/auditLabels.ts`를 씁니다. 관리 버튼은 응답의 `manageable` · `roleChangeable`로만 그립니다.
+- `/admin/access-logs`(접속 기록, 조건 · 쪽은 URL)와 `/admin/ip-blocks`(차단 중 · 끝난 차단 탭)는 최고 관리자 · 관리자만 엽니다. API · 캐시는 `admin/_api/accessApi.ts`, 표는 `_components/AccessLogTable.tsx`, 차단 시트는 `_components/BlockIpSheet.tsx`(접속 기록 · 계정 상세에서 IP를 채워 엶)로 공통 부모에 둡니다. 해제 버튼은 응답의 `releasable`로만 그립니다. 관리자 계정 상세에도 그 사람의 접속 기록(URL `accessPage`)이 있습니다.
 
 ### 앞으로 생길 승격 후보 (지금 만들지 않음)
 
