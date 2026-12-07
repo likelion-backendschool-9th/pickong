@@ -13,6 +13,7 @@ import com.pickong.place.domain.model.PlaceSubmission;
 import com.pickong.place.domain.vo.PlaceSubmissionStatus;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -78,6 +79,11 @@ class PublicPlaceVisibilityTest {
     private static final class MemoryPlaces implements PlacePersistencePort {
         private final List<Place> rows = new ArrayList<>();
         private long nextId = 1;
+
+        @Override
+        public Optional<Long> copyCustomPlace(long ownerId, long sourcePlaceId, OffsetDateTime now) {
+            throw new UnsupportedOperationException();
+        }
 
         @Override
         public Place save(Place place) {

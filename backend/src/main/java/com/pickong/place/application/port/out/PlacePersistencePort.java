@@ -1,6 +1,7 @@
 package com.pickong.place.application.port.out;
 
 import com.pickong.place.domain.model.Place;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,13 @@ public interface PlacePersistencePort {
 
     record SubmissionSource(String address, Double latitude, Double longitude) {
     }
+
+    /**
+     * ownerId 소유의, 원본(sourcePlaceId)에서 복제한 살아 있는 CUSTOM 장소의 내부 id (#509).
+     * 없으면 원본을 복사해 비공개로 만들고, 동시에 다른 요청이 먼저 만들었으면 그 장소를 돌려줍니다.
+     * 원본이 없거나 삭제됐거나 CUSTOM이 아니면 비어 있습니다.
+     */
+    Optional<Long> copyCustomPlace(long ownerId, long sourcePlaceId, OffsetDateTime now);
 
     /** 공개 장소 전체. 비공개 · 삭제된 장소는 제외합니다. 대기 · 반려 제보는 이 테이블에 없습니다. */
     List<Place> findAll();
