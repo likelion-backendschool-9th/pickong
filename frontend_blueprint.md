@@ -925,6 +925,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 **내 지도에서 장소 제보 (#311 · #517, common '회원 장소 제보'):**
 - 내 지도 → 저장 장소 핀 선택 → 장소 카드의 "나만 보는 장소예요 · 공개 지도에 제보하기" → `/places/[placeId]/submit`. 이 줄은 서버의 `canSubmitPlace === true`와 장소 공개 UUID가 모두 있을 때만 보이고, 카드를 펼치지 않아도 제목 아래에 보입니다(`SubmitPlaceHint`). 공개 지도 장소 · 이미 제보한 장소에는 보이지 않습니다.
+- 이미 제보한 장소는 같은 자리에 저장 목록의 `submissionStatus`(#519)로 상태를 보여 줍니다. `PENDING`은 "제보 검토 중이에요", `APPROVED`는 "공개 지도에 등록된 장소예요"(둘 다 링크 없음), 가장 최근 제보가 `REJECTED`이고 `canSubmitPlace`이면 "제보가 반려됐어요 · 다시 제보하기" 링크와 그 아래 반려 사유(`submissionRejectReason`, 두 줄까지)입니다. 다시 제보하는 화면 위에는 전체 반려 사유를 경고 안내로 보여 줍니다. 고르는 규칙은 `map/_lib/submissionHint.ts`(순수 함수 · 테스트)에 있습니다. 접수에 성공하면 목록을 다시 받기 전에도 캐시의 그 장소를 `PENDING`으로 바꿉니다. 제보 화면에 직접 들어왔는데 이미 제보한 장소면 빈 화면 제목으로 그 상태를 알립니다.
 - 목록 보기의 선택 관리에는 제보 버튼이 없습니다(컬렉션 → 방문 완료/방문 취소 → 사진 → 삭제 4칸). 한 곳만 대상으로 하는 동작이라 지도 카드로 옮겼습니다(#517).
 - 라우트는 저장 항목 id 대신 원본 장소 공개 UUID를 씁니다. 직접 접근 · 새로고침에서도 `GET /saved-places`를 다시 조회해 본인의 제보 가능 장소만 엽니다. 이름 · 카테고리 · 설명은 편집하고 주소 · 좌표는 읽기 전용으로 보여 줍니다. 개인 메모 · 사진은 표시하지 않습니다.
 - 제출 중에는 입력과 버튼을 잠그고 연속 제출을 막습니다. 일반 네트워크 실패는 입력을 보존해 다시 시도할 수 있습니다. 중복(409)은 이미 제보한 상태를 안내하고 목록 자격을 갱신합니다. 성공 시 저장 목록에서 해당 장소의 제보 자격을 끄고 재조회를 요청하고 `/map`으로 돌아가 `pickong:place-reported`를 소비해 한 번만 토스트를 띄웁니다.
@@ -1460,6 +1461,10 @@ interface SavedPlace {
   memo?: string;
   /** 저장 목록의 서버 제보 자격을 매핑한 값. 응답에서 생략되면 false (#311). */
   canSubmitPlace: boolean;
+  /** 이 장소를 원본으로 한 가장 최근 제보의 상태. 생략 · 모르는 값이면 null (#519). */
+  submissionStatus: "PENDING" | "APPROVED" | "REJECTED" | null;
+  /** 가장 최근 제보가 반려일 때만 그 사유. 아니면 null (#519). */
+  submissionRejectReason: string | null;
   /** 내가 올린 사진 1장 (#301). 실제 정의는 entities/place/model.ts */
   photo: { id: Id; url: string; createdAt: string } | null;
   source?: { type: 'POST' | 'COLLECTION' | 'LINK_IMPORT' | 'SEARCH'; refId?: Id; url?: string };

@@ -21,7 +21,7 @@ import {
 import type { CollectionRow, PlaceRow, SavedPlaceRow } from "../fixtures/types.ts";
 import { PLACE_CATEGORIES } from "../lib/placeCategories.ts";
 import { currentUserId, requireUser } from "./auth.ts";
-import { canSubmitPlace } from "./placeSubmissions.ts";
+import { canSubmitPlace, latestSubmission } from "./placeSubmissions.ts";
 import { deleteSavedPlaceMedia, ensureSavedPlacePhoto } from "./media.ts";
 import { clusterPlaces, inBounds, listPlaces } from "../lib/placeMap.ts";
 import { isSingleInitialConsonant, PLACE_SEARCH_LIMIT, searchPlaces } from "../lib/placeSearch.ts";
@@ -304,7 +304,17 @@ export const placeRoutes: Route[] = [
       return mySaved(userId ?? ME_ID)
         .filter((saved) => findPlace(saved.placeId))
         .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
-        .map((saved) => ({ ...savedPlaceDto(saved), canSubmitPlace: canSubmitPlace(findPlace(saved.placeId), userId) }));
+        .map((saved) => {
+          const place = findPlace(saved.placeId);
+          const submission = latestSubmission(place, userId);
+          // 백엔드처럼 제보한 적이 없거나 반려가 아니면 해당 필드를 넣지 않습니다
+          return {
+            ...savedPlaceDto(saved),
+            canSubmitPlace: canSubmitPlace(place, userId),
+            ...(submission && { submissionStatus: submission.status }),
+            ...(submission?.rejectReason && { submissionRejectReason: submission.rejectReason }),
+          };
+        });
     },
   },
   {

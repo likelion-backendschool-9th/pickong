@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { ALL_CATEGORIES, CATEGORY_LABEL, useSavedPlaces, type Place } from "@/entities/place";
+import { ALL_CATEGORIES, CATEGORY_LABEL, useSavedPlaces, type Place, type SavedPlace } from "@/entities/place";
 import { useSubmitPlace } from "@/entities/place-submission";
 import { ApiError, errorMessage, SESSION_EXPIRED } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -49,9 +49,10 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
       ) : saved.isError ? (
         <ErrorState message={errorMessage(saved.error)} onRetry={() => void saved.refetch()} />
       ) : target?.canSubmitPlace === true ? (
-        <SubmissionForm place={target.place} draft={draft} onEdit={setDraft} submission={submission} />
+        <SubmissionForm place={target.place} rejectReason={target.submissionRejectReason} draft={draft} onEdit={setDraft}
+          submission={submission} />
       ) : (
-        <EmptyState title={target ? "제보할 수 없는 장소예요" : "장소를 찾을 수 없어요"}
+        <EmptyState title={unavailableTitle(target)}
           description="내 지도에서 제보할 수 있는 장소를 다시 선택해 주세요.">
           <ButtonLink size="md" variant="secondary" href={routes.map()}>내 지도로 가기</ButtonLink>
         </EmptyState>
@@ -60,8 +61,18 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
   );
 }
 
-function SubmissionForm({ place, draft, onEdit, submission }: {
+/** 제보 화면을 열 수 없을 때의 제목. 이미 제보한 장소면 그 상태를 알려 줍니다 (#519) */
+function unavailableTitle(target: SavedPlace | undefined) {
+  if (!target) return "장소를 찾을 수 없어요";
+  if (target.submissionStatus === "PENDING") return "제보 검토 중인 장소예요";
+  if (target.submissionStatus === "APPROVED") return "이미 공개 지도에 등록된 장소예요";
+  return "제보할 수 없는 장소예요";
+}
+
+function SubmissionForm({ place, rejectReason, draft, onEdit, submission }: {
   place: Place;
+  /** 지난 제보가 반려됐으면 그 사유. 고쳐서 다시 제보하도록 위에 보여 줍니다 (#519) */
+  rejectReason: string | null;
   draft: SubmissionFields | null;
   onEdit: (fields: SubmissionFields) => void;
   submission: ReturnType<typeof useSubmitPlace>;
@@ -108,6 +119,11 @@ function SubmissionForm({ place, draft, onEdit, submission }: {
           <p>직접 등록한 장소를 제보하면 관리자 검토를 거쳐 공개 지도에 등록할 수 있어요.</p>
           <p>내 지도에 저장한 장소와 기록은 그대로 유지돼요. 제보한 정보는 접수 시점을 기준으로 검토돼요.</p>
         </div>
+        {rejectReason && (
+          <Notice tone="warning" title="지난 제보가 반려됐어요">
+            <span className="whitespace-pre-line break-words">{rejectReason}</span>
+          </Notice>
+        )}
 
         <Field label="장소 이름" htmlFor="submission-name" error={errors.name}>
           <Input id="submission-name" required value={fields.name} aria-invalid={!!errors.name}
