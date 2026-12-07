@@ -72,19 +72,27 @@ export function CollectionPicker({ selected, onChange, lockedIds = [] }: Collect
       })}
 
       {creating ? (
-        <div className="mt-2 flex gap-2 px-3">
-          <Input
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submitNew()}
-            placeholder="새 컬렉션 이름"
-            aria-label="새 컬렉션 이름"
-            maxLength={30}
-          />
-          <Button size="lg" variant="secondary" onClick={submitNew} loading={create.isPending} disabled={!title.trim() || defaults.isPending}>
-            만들기
-          </Button>
+        <div className="mt-2 px-3">
+          <div className="flex gap-2">
+            <Input
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submitNew()}
+              placeholder="새 컬렉션 이름"
+              aria-label="새 컬렉션 이름"
+              maxLength={30}
+            />
+            <Button size="lg" variant="secondary" onClick={submitNew} loading={create.isPending} disabled={!title.trim() || defaults.isPending}>
+              만들기
+            </Button>
+          </div>
+          {/* 공개 범위를 고르는 칸이 없어 무엇으로 만들어지는지 알려 줌 (설정 > 기본 공개 범위에서 바꿈) */}
+          {!defaults.isPending && (
+            <p className="mt-1.5 text-[12px] text-ink-faint">
+              {visibilityLabel(defaults.data?.collection ?? FALLBACK_DEFAULT_VISIBILITY.collection)}로 만들어져요
+            </p>
+          )}
         </div>
       ) : (
         <button

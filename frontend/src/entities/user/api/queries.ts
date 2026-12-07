@@ -7,6 +7,8 @@ import { userApi } from "./userApi";
 export const userKeys = {
   all: ["users"] as const,
   me: () => [...userKeys.all, "me"] as const,
+  /** 새 게시물 · 컬렉션의 기본 공개 범위 (#482) */
+  defaultVisibility: () => [...userKeys.all, "default-visibility"] as const,
   detail: (username: string) => [...userKeys.all, "detail", username] as const,
   followers: (username: string) => [...userKeys.all, "followers", username] as const,
   following: (username: string) => [...userKeys.all, "following", username] as const,

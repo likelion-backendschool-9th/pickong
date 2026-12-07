@@ -1,4 +1,4 @@
-export type { User, UserSummary } from "./model";
+export type { DefaultVisibility, User, UserSummary } from "./model";
 export type { UserDto, UserSummaryDto } from "./api/dto";
 export { toUser, toUserSummary } from "./api/mapper";
 export { userApi } from "./api/userApi";
@@ -18,9 +18,4 @@ export { NAME_MAX, nameError, normalizeName, suggestedName } from "./name";
 export { NicknameStatusIcon } from "./ui/NicknameStatusIcon";
 export { UserRow } from "./ui/UserRow";
 export { creatorKey, creatorOverviewQuery, useCreatorQualification, type CreatorQualification } from "./api/creatorStatus";
-export {
-  FALLBACK_DEFAULT_VISIBILITY,
-  useDefaultVisibility,
-  useSaveDefaultVisibility,
-  type DefaultVisibility,
-} from "./api/defaultVisibility";
+export { FALLBACK_DEFAULT_VISIBILITY, useDefaultVisibility, useSaveDefaultVisibility } from "./api/defaultVisibility";

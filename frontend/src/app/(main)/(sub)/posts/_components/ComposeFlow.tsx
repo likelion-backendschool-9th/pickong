@@ -73,7 +73,9 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
   // 새 게시물은 고르기 전까지 설정의 기본 공개 범위(#482)를 따르고, 수정은 원래 값으로 시작
   const defaults = useDefaultVisibility();
   const [chosenVisibility, setVisibility] = useState<Visibility | null>(initial?.visibility ?? null);
-  const visibility = chosenVisibility ?? defaults.data?.post ?? FALLBACK_DEFAULT_VISIBILITY.post;
+  // 불러오지 못했으면 비공개로 시작(비공개로 정해 둔 회원의 글이 일시적인 오류로 공개되지 않게)하고 안내함
+  const defaultsFailed = chosenVisibility === null && defaults.isError;
+  const visibility = chosenVisibility ?? defaults.data?.post ?? (defaultsFailed ? "PRIVATE" : FALLBACK_DEFAULT_VISIBILITY.post);
   // 기본값을 불러오는 중에는 게시하지 않음(비공개로 정해 둔 회원의 글이 잠깐 전체 공개로 올라가지 않게)
   const visibilityLoading = chosenVisibility === null && defaults.isPending;
   // 미리보기 작성자 = 나 (불러오기 전이면 빈 이름)
@@ -238,6 +240,7 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
             content={content}
             onContent={setContent}
             visibility={visibility}
+            visibilityHint={defaultsFailed ? "기본 공개 범위를 불러오지 못해 비공개로 시작했어요" : undefined}
             onVisibility={setVisibility}
             onBack={() => setStep("items")}
             onPublish={publish}
