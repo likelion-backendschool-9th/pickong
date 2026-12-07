@@ -27,6 +27,7 @@ import com.pickong.creator.domain.model.Creator;
 import com.pickong.creator.domain.model.CreatorApplication;
 import com.pickong.creator.domain.model.CreatorStatusHistory;
 import com.pickong.user.application.port.in.UserStatusUseCase;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -77,9 +78,18 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
         if (userId <= 0) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
         }
-        var qualification = qualifications.findByUserId(userId).map(Creator::getStatus).orElse(null);
+        var creator = qualifications.findByUserId(userId).orElse(null);
         var history = applications.findHistory(userId).stream().map(CreatorApplicationView::from).toList();
-        return MyCreatorStatus.from(qualification, history);
+        return MyCreatorStatus.from(creator == null ? null : creator.getStatus(), history, feeRateOf(creator));
+    }
+
+    private BigDecimal feeRateOf(Creator creator) {
+        if (creator == null || creator.getGradeId() == null) {
+            return null;
+        }
+        return qualifications.findGrade(creator.getGradeId())
+                .orElseThrow(() -> new IllegalStateException("크리에이터 등급을 조회할 수 없습니다."))
+                .getFeeRate();
     }
 
     @Override

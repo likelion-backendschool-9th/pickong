@@ -114,7 +114,7 @@ describe("컬렉션 만들기 · 내 목록 mock", () => {
     const seller = await signIn(base, "jimin");
     const before = db.purchases.length;
     const write = (method: string, path: string, body?: unknown) => call(method, path, body, seller);
-    expect((await write("GET", "/api/v1/me/creator")).json.status).toBe("APPROVED");
+    expect((await write("GET", "/api/v1/me/creator")).json).toMatchObject({ status: "APPROVED", feeRate: 0.3 });
     expect((await call("POST", "/api/v1/collections", { title: "denied", price: 500, visibility: "PUBLIC" })).json.code)
       .toBe("CREATOR_SELLING_NOT_ALLOWED");
     const initial = await write("POST", "/api/v1/collections", { title: "paid", price: 500, visibility: "PUBLIC" });

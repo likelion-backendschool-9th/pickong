@@ -150,6 +150,7 @@ class CreatorApplicationIntegrationTest {
     void memberSeesOnlyOwnHistoryAndCanReapplyAfterRejection() {
         assertThat(member.myStatus(userId).status()).isEqualTo("NONE");
         assertThat(member.myStatus(userId).application()).isNull();
+        assertThat(member.myStatus(userId).feeRate()).isNull();
         var other = member.apply(otherUserId, FORM);
         var first = member.apply(userId, FORM);
         assertError(ALREADY_PENDING, () -> member.apply(userId, FORM));
@@ -162,6 +163,7 @@ class CreatorApplicationIntegrationTest {
         var result = member.myStatus(userId);
         assertThat(result.status()).isEqualTo("PENDING");
         assertThat(result.qualificationStatus()).isNull();
+        assertThat(result.feeRate()).isNull();
         assertThat(result.application()).isEqualTo(latest);
         assertThat(result.history()).containsExactly(latest, decided).doesNotContain(other);
         assertError(ALREADY_REVIEWED, () -> admin.review(adminId, decision(first.publicId(), true)));
@@ -211,6 +213,7 @@ class CreatorApplicationIntegrationTest {
         assertError(ALREADY_REVIEWED, () -> admin.review(adminId, decision(pending.publicId(), true)));
         assertThat(member.myStatus(userId).qualificationStatus()).isEqualTo(CreatorStatus.APPROVED);
         assertThat(member.myStatus(userId).status()).isEqualTo("APPROVED");
+        assertThat(member.myStatus(userId).feeRate()).isNull();
     }
 
     @Test
@@ -247,6 +250,7 @@ class CreatorApplicationIntegrationTest {
                 .isEqualTo(new BigDecimal("0.30"));
         assertThat(member.myStatus(userId).status()).isEqualTo("SUSPENDED");
         assertThat(member.myStatus(userId).application().status()).isEqualTo(CreatorApplicationStatus.APPROVED);
+        assertThat(member.myStatus(userId).feeRate()).isEqualByComparingTo("0.30");
         assertError(ALREADY_CREATOR, () -> member.apply(userId, FORM));
     }
 

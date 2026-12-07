@@ -155,6 +155,7 @@ describe("크리에이터 Mock 계약", () => {
     expect(rejected.status).toBe(200);
     const overview = await call(base, "GET", "/api/v1/me/creator");
     expect(overview.json.status).toBe("REJECTED");
+    expect(overview.json.feeRate).toBeNull();
     expect(overview.json.application.rejectReason).toBe("계획을 보완해 주세요.");
     const reapplied = await call(base, "POST", "/api/v1/creators/apply", undefined, {
       category: "FOOD", intro: "망원 맛집을 다시 정리해서 소개합니다.", plan: "점심 코스", channelUrl: null,
