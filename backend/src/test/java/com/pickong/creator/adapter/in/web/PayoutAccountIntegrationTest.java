@@ -1,0 +1,204 @@
+package com.pickong.creator.adapter.in.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.pickong.TestcontainersConfiguration;
+import com.pickong.auth.adapter.in.security.AuthCookies;
+import com.pickong.auth.application.port.in.TokenUseCase;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase.SaveCommand;
+import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class PayoutAccountIntegrationTest {
+
+    private static final String NUMBER = "110123456789";
+    private static final String CHANGED = "220987654321";
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired TokenUseCase tokens;
+    @Autowired PayoutAccountUseCase accounts;
+
+    private long me;
+    private long other;
+    private Cookie access;
+    private Cookie otherAccess;
+
+    @BeforeEach
+    void setUp() {
+        me = insertUser();
+        other = insertUser();
+        access = new Cookie(AuthCookies.ACCESS_TOKEN, tokens.issue(me).accessToken());
+        otherAccess = new Cookie(AuthCookies.ACCESS_TOKEN, tokens.issue(other).accessToken());
+    }
+
+    @AfterEach
+    void removeFixtures() {
+        jdbc.update("DELETE FROM payout_accounts WHERE user_id IN (?, ?)", me, other);
+        jdbc.update("DELETE FROM refresh_tokens WHERE user_id IN (?, ?)", me, other);
+        jdbc.update("DELETE FROM users WHERE id IN (?, ?)", me, other);
+    }
+
+    @Test
+    void registersMasksAndReplacesTheOnlyAccount() throws Exception {
+        mvc.perform(get("/api/v1/me/creator/payout-account").servletPath("/api/v1").cookie(access))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PAYOUT_ACCOUNT_NOT_FOUND"));
+
+        putAccount(access, body("국민은행", NUMBER, " 홍길동 "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bank").value("국민은행"))
+                .andExpect(jsonPath("$.accountNumberMasked").value("********6789"))
+                .andExpect(jsonPath("$.holder").value("홍길동"))
+                .andExpect(jsonPath("$.updatedAt").isNotEmpty())
+                .andExpect(jsonPath("$.accountNumber").doesNotExist());
+
+        OffsetDateTime created = timestamp("created_at");
+        OffsetDateTime updated = timestamp("updated_at");
+        byte[] firstIv = bytes("account_number_iv");
+        assertStoredSecretIsNotPlaintext(NUMBER);
+        Thread.sleep(5);
+
+        putAccount(access, body("신한은행", CHANGED, "김정산"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bank").value("신한은행"))
+                .andExpect(jsonPath("$.accountNumberMasked").value("********4321"))
+                .andExpect(jsonPath("$.holder").value("김정산"));
+
+        assertThat(count(me)).isEqualTo(1);
+        assertThat(timestamp("created_at")).isEqualTo(created);
+        assertThat(timestamp("updated_at")).isAfter(updated);
+        assertThat(bytes("account_number_iv")).isNotEqualTo(firstIv);
+        assertStoredSecretIsNotPlaintext(CHANGED);
+        assertThat(jdbc.queryForList("""
+                SELECT column_name FROM information_schema.columns
+                 WHERE table_name = 'payout_accounts' AND column_name LIKE '%resident%'
+                """)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM creators WHERE user_id = ?", Long.class, me)).isZero();
+
+        mvc.perform(get("/api/v1/me/creator/payout-account").servletPath("/api/v1").queryParam("userId", Long.toString(other))
+                        .cookie(access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountNumberMasked").value("********4321"));
+        mvc.perform(get("/api/v1/me/creator/payout-account").servletPath("/api/v1").cookie(otherAccess))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PAYOUT_ACCOUNT_NOT_FOUND"));
+    }
+
+    @Test
+    void concurrentFirstSavesLeaveOneRow() throws Exception {
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> first = executor.submit(() -> accounts.save(me, new SaveCommand("국민은행", "1000000001", "하나")));
+            Future<?> second = executor.submit(() -> accounts.save(me, new SaveCommand("우리은행", "1000000002", "둘")));
+            first.get();
+            second.get();
+        }
+        assertThat(count(me)).isEqualTo(1);
+        assertThat(accounts.get(me).accountNumberMasked()).isIn("******0001", "******0002");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "국민,110123456789,홍길동",
+            "국민은행,123456789,홍길동",
+            "국민은행,110123456789012345,홍길동",
+            "국민은행,110-123456789,홍길동",
+            "국민은행,110123456789,",
+            "국민은행,110123456789,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    })
+    void rejectsInvalidInput(String bank, String number, String holder) throws Exception {
+        putAccount(access, body(bank, number, holder))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        assertThat(count(me)).isZero();
+    }
+
+    @Test
+    void requiresAuthenticationAndCsrf() throws Exception {
+        mvc.perform(get("/api/v1/me/creator/payout-account").servletPath("/api/v1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        mvc.perform(put("/api/v1/me/creator/payout-account").servletPath("/api/v1").cookie(access)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("국민은행", NUMBER, "홍길동")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
+    }
+
+    @Test
+    void corruptedCiphertextFailsWithoutReturningPlaintext() throws Exception {
+        accounts.save(me, new SaveCommand("국민은행", NUMBER, "홍길동"));
+        jdbc.update("UPDATE payout_accounts SET account_number_ciphertext = ? WHERE user_id = ?", new byte[] {1, 2, 3}, me);
+
+        mvc.perform(get("/api/v1/me/creator/payout-account").servletPath("/api/v1").cookie(access))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("PAYOUT_ACCOUNT_UNAVAILABLE"))
+                .andExpect(jsonPath("$.message").value("정산 계좌를 처리할 수 없어요."));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions putAccount(Cookie cookie, String json) throws Exception {
+        return mvc.perform(put("/api/v1/me/creator/payout-account").servletPath("/api/v1").with(csrf()).cookie(cookie)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    private void assertStoredSecretIsNotPlaintext(String number) {
+        byte[] ciphertext = bytes("account_number_ciphertext");
+        assertThat(ciphertext).isNotEmpty().isNotEqualTo(number.getBytes(StandardCharsets.UTF_8));
+        assertThat(new String(ciphertext, StandardCharsets.UTF_8)).doesNotContain(number);
+        assertThat(bytes("account_number_iv")).hasSize(12);
+    }
+
+    private byte[] bytes(String column) {
+        return jdbc.queryForObject("SELECT " + column + " FROM payout_accounts WHERE user_id = ?", byte[].class, me);
+    }
+
+    private OffsetDateTime timestamp(String column) {
+        return jdbc.queryForObject("SELECT " + column + " FROM payout_accounts WHERE user_id = ?", OffsetDateTime.class, me);
+    }
+
+    private long count(long userId) {
+        return jdbc.queryForObject("SELECT count(*) FROM payout_accounts WHERE user_id = ?", Long.class, userId);
+    }
+
+    private long insertUser() {
+        return jdbc.queryForObject("""
+                INSERT INTO users (username, display_name) VALUES (?, '계좌 테스트') RETURNING id
+                """, Long.class, "pa" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
+    }
+
+    private static String body(String bank, String number, String holder) {
+        return "{\"bank\":" + json(bank) + ",\"accountNumber\":" + json(number) + ",\"holder\":" + json(holder) + "}";
+    }
+
+    private static String json(String value) {
+        if (value == null) {
+            return "null";
+        }
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+}
