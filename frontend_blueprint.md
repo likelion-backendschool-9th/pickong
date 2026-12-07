@@ -612,6 +612,13 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 
 관리자 사용자 제재·게시물 관리의 현재 API 계약은 `common_blueprint.md` 5.8을 기준으로 합니다. `/admin` 공통 모델은 `_lib/models.ts`, DTO·변환·호출·캐시는 `_api`에 두며 형제 라우트의 `_` 폴더를 서로 import하지 않습니다. 사용자 검색·필터와 콘텐츠 검색·탭은 URL에 보존하고, 유효한 모든 제재에 `sanctionId`별 해제를 제공합니다. `isCreator: null`은 확인 불가, 탈퇴 상태는 원본으로 표시합니다. 콘텐츠 `link: null`은 링크를 만들지 않으며 컬렉션 탭은 연동 준비 안내만 표시하고 조회·변경 API를 호출하지 않습니다. 사유는 Unicode 공백과 코드 포인트 기준으로 검증하고, mutation 진행 중 중복 입력·시트 닫기를 제한합니다. 이 구현 방향의 팀 전체 합의·외부 API 명세 공유는 아직 미완료입니다.
 
+**관리자 역할 (#502).** 역할은 `SUPER_ADMIN`(최고 관리자) · `OPERATOR`(관리자) · `STAFF`(스태프)이고, 권한표는 `common_blueprint.md` 5.28과 `admin/_lib/permissions.ts`(`can` · `canManage` · `canOpen`)가 같습니다. 백엔드 `AdminPermission`을 바꾸면 이 파일과 `mocks/lib/adminRoles.ts`도 같이 고칩니다.
+- `AdminShell`은 역할이 열 수 없는 메뉴와 빈 묶음을 숨기고, 주소로 직접 들어와도 본문 대신 `이 메뉴를 볼 권한이 없어요`를 보여 줍니다. 배지(`useAdminBadges(role)`)도 열 수 없는 메뉴의 API는 부르지 않습니다.
+- 홈(`AdminHome`)은 통계 권한이 없는 스태프에게 대시보드 대신 처리할 일(신고 · 제보 · 회원 · 콘텐츠) 목록을 보여 줍니다.
+- 스태프에게는 영구 정지 선택지(`sanctionTypesFor(role)`)와 제재 해제 버튼을 숨깁니다.
+- `/admin/accounts`(목록, 상태 탭은 URL `status`)와 `/admin/accounts/[adminId]`(정보 · 정지 · 해제 · 역할 변경 · 비밀번호 초기화 · 삭제, 그 관리자가 한 작업은 URL `page`)입니다. 작업 이름은 감사 기록과 같은 `admin/_lib/auditLabels.ts`를 씁니다. 관리 버튼은 응답의 `manageable` · `roleChangeable`로만 그립니다.
+- `/admin/access-logs`(접속 기록, 조건 · 쪽은 URL)와 `/admin/ip-blocks`(차단 중 · 끝난 차단 탭)는 최고 관리자 · 관리자만 엽니다. API · 캐시는 `admin/_api/accessApi.ts`, 표는 `_components/AccessLogTable.tsx`, 차단 시트는 `_components/BlockIpSheet.tsx`(접속 기록 · 계정 상세에서 IP를 채워 엶)로 공통 부모에 둡니다. 해제 버튼은 응답의 `releasable`로만 그립니다. 관리자 계정 상세에도 그 사람의 접속 기록(URL `accessPage`)이 있습니다.
+
 ### 앞으로 생길 승격 후보 (지금 만들지 않음)
 
 | 후보 | 승격 조건 |
@@ -682,7 +689,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `/places/[placeId]` | `/places/custom/new`, `/notifications`, `/settings/**` |
 | `/collections/[collectionId]` (공개 컬렉션) | |
 | `/users/[username]`, `/explore` | `/tags/**`, `/creator/**`, `/checkout/**`, `/purchases/**` |
-| | `/admin/**` (관리자 계정만) |
+| | `/admin/**` (관리자 계정만. 역할별로 열 수 있는 메뉴가 다름, 아래 「관리자 역할」) |
 
 - 공개 페이지는 `generateMetadata`로 제목·설명·OG 이미지를 설정합니다.
 - 로그인하지 않은 사용자가 찜 같은 행동을 누르면 로그인 화면으로 보냅니다 (feature 컴포넌트에서 처리).
@@ -959,7 +966,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 백엔드 계약은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 공통 정책은 [common_blueprint.md](common_blueprint.md#517-크리에이터-신청과-심사-현재-구현)입니다. 화면 코드는 `app/(admin)/admin/creators`와 `app/(main)/(sub)/creator`에 있고, 회원 경로가 관리자 폴더를 import하지 않습니다.
 
-**관리자.** 대기 탭은 `PENDING`, 완료 탭은 `REVIEWED`입니다. 카드 id는 신청 공개 UUID입니다. 채널·프로필·심사 시각·반려 사유가 없으면 그 줄을 만들지 않습니다. 로딩, 빈 목록, 오류를 구분합니다. 승인·반려 버튼은 세션 역할이 SUPER_ADMIN 또는 OPERATOR이고, 신청이 PENDING이며 `reviewable`이고, 요청 중이 아닐 때입니다. CS와 역할을 아직 모르거나 알 수 없는 역할은 `조회만 할 수 있어요`입니다. 역할은 맞지만 `reviewable`이 아니면 `이 신청은 지금 심사할 수 없어요`입니다. 완료 탭에는 심사 버튼이 없습니다. 승인은 `{ approve: true }`만 보냅니다. 반려는 ReasonSheet에서 사유를 정규화한 뒤 `{ approve: false, rejectReason }`를 보냅니다. 빈 값·공백·200자를 넘는 사유는 요청 전에 막습니다. 성공 토스트는 승인이 `{닉네임}님을 크리에이터로 승인했어요`, 반려가 `신청을 반려했어요`입니다. 반려 실패 시 시트와 입력은 남습니다. 별도 승인 확인창은 없습니다.
+**관리자.** 대기 탭은 `PENDING`, 완료 탭은 `REVIEWED`입니다. 카드 id는 신청 공개 UUID입니다. 채널·프로필·심사 시각·반려 사유가 없으면 그 줄을 만들지 않습니다. 로딩, 빈 목록, 오류를 구분합니다. 승인·반려 버튼은 세션 역할이 SUPER_ADMIN 또는 OPERATOR이고, 신청이 PENDING이며 `reviewable`이고, 요청 중이 아닐 때입니다. 역할을 아직 모르거나 알 수 없는 역할은 `조회만 할 수 있어요`입니다. STAFF는 크리에이터 메뉴 자체를 열 수 없습니다(#502). 역할은 맞지만 `reviewable`이 아니면 `이 신청은 지금 심사할 수 없어요`입니다. 완료 탭에는 심사 버튼이 없습니다. 승인은 `{ approve: true }`만 보냅니다. 반려는 ReasonSheet에서 사유를 정규화한 뒤 `{ approve: false, rejectReason }`를 보냅니다. 빈 값·공백·200자를 넘는 사유는 요청 전에 막습니다. 성공 토스트는 승인이 `{닉네임}님을 크리에이터로 승인했어요`, 반려가 `신청을 반려했어요`입니다. 반려 실패 시 시트와 입력은 남습니다. 별도 승인 확인창은 없습니다.
 
 **대시보드.** 크리에이터 배지는 `GET /admin/creators/apply/count`만 사용합니다. 실패하면 `확인 불가`이고 0으로 바꾸지 않습니다. 0이면 배지를 숨깁니다. `mockOnlyApi()`일 때만 `useAdminSummary(true)`로 기존 합계를 냅니다. Mixed·Real은 summary 조회를 끄고 다른 건수를 `미연동`으로 두며, 환불·정산이 섞인 합계를 만들지 않습니다. 처리할 일의 링크는 유지합니다.
 
@@ -1200,7 +1207,7 @@ frontend/mocks/
 
 **조회와 쓰기 권한**
 
-활성 PUBLIC 장소를 조회합니다. 쓰기는 확인된 SUPER_ADMIN·OPERATOR와 SYSTEM 장소에 한정합니다. CS와 비-SYSTEM 장소는 조회만 가능합니다. 비공개·삭제 장소의 상세는 404입니다. `?mode=edit` 직접 진입에도 같은 UI 제한을 적용하고 서버에서 다시 인가합니다.
+활성 PUBLIC 장소를 조회합니다. 쓰기는 확인된 SUPER_ADMIN·OPERATOR와 SYSTEM 장소에 한정합니다. STAFF와 비-SYSTEM 장소는 조회만 가능합니다. 비공개·삭제 장소의 상세는 404입니다. `?mode=edit` 직접 진입에도 같은 UI 제한을 적용하고 서버에서 다시 인가합니다.
 
 `admin/layout.tsx`는 공통 `AdminSessionGate`를 사용합니다. Mock HTTP 서버와 백엔드 모두 CSRF 준비, 로그인, `/admin/auth/me`, 로그아웃 계약을 제공합니다. `writeAccess.tsx`는 서버 세션과 역할로 쓰기 권한을 판단합니다.
 

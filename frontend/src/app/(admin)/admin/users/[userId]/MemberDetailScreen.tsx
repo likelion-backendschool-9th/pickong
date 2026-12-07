@@ -101,7 +101,7 @@ function Content({ tab, member }: { tab: Tab; member: MemberDetail }) {
 export function MemberDetailScreen({ userId }: { userId: string }) {
   const { data, isError, error, refetch } = useMemberDetail(userId);
   const [tab, setTab] = useState<Tab>("posts");
-  const { pending, openSanction, openRevoke, sheets } = useSanctionSheets();
+  const { pending, canRevoke, openSanction, openRevoke, sheets } = useSanctionSheets();
 
   if (isError) return <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />;
   if (!data) return <Skeleton className="m-8 h-72" />;
@@ -140,7 +140,7 @@ export function MemberDetailScreen({ userId }: { userId: string }) {
           {user.sanctions.map((active) => (
             <div key={active.id} className="flex items-center gap-3 rounded-lg bg-warning-soft px-3 py-2">
               <p className="min-w-0 flex-1 break-words text-[13px] text-warning">{sanctionSummary(active)}, {active.reason}</p>
-              <Button size="sm" variant="outline" disabled={pending} onClick={() => openRevoke(user, active)}>해제</Button>
+              {canRevoke && <Button size="sm" variant="outline" disabled={pending} onClick={() => openRevoke(user, active)}>해제</Button>}
             </div>
           ))}
         </section>

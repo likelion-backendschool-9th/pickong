@@ -7,6 +7,7 @@ import { Badge, Notice, Skeleton } from "@/shared/ui/display";
 import { useApiUsage } from "../../_api/apiUsageApi";
 import { apisOverThreshold, limitState } from "../../_lib/apiUsage";
 import { useAdminSession } from "../../_lib/adminSession";
+import { can } from "../../_lib/permissions";
 import { downloadCsv } from "../../_lib/csv";
 import { LimitSheet } from "./LimitSheet";
 
@@ -15,7 +16,7 @@ const BAR = { ok: "bg-admin-gauge", warn: "bg-warning", over: "bg-danger" } as c
 /** 유료 API별 호출 횟수, 실패, 한도 사용률 */
 export function ApiUsageSection() {
   const { data, isError } = useApiUsage();
-  const canEdit = useAdminSession()?.role === "SUPER_ADMIN";
+  const canEdit = can(useAdminSession()?.role, "MANAGE_API_LIMITS");
   const [editing, setEditing] = useState<string | null>(null);
   const target = data?.apis.find((api) => api.id === editing);
   const over = apisOverThreshold(data?.apis ?? []);

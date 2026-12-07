@@ -5,48 +5,15 @@ import { errorMessage } from "@/shared/api/errors";
 import { Button } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
-import { fetchAuditLogs, recordAuditLogExport, useAuditLogs, type AuditLog } from "../_api/operationsApi";
+import { fetchAuditLogs, recordAuditLogExport, useAuditLogs } from "../_api/operationsApi";
+import { ACTIONS, actionLabel, auditTime, targetLabel } from "../_lib/auditLabels";
 import { collectPages, downloadCsv } from "../_lib/csv";
 import { createExportGate, exportAuditCsv } from "./exportAuditCsv";
 import { dateOf, pageOf, pageParam } from "../_lib/urlParams";
+import { roleLabel } from "../_lib/permissions";
 import { useAdminSearch } from "../_lib/useAdminSearch";
 
-const ACTIONS: Record<string, string> = {
-  SANCTION_USER: "회원 제재",
-  REVOKE_SANCTION: "제재 해제",
-  HIDE_CONTENT: "콘텐츠 숨김",
-  RESTORE_CONTENT: "콘텐츠 복원",
-  DISMISS_REPORT: "신고 기각",
-  APPROVE_CREATOR_APPLICATION: "크리에이터 승인",
-  REJECT_CREATOR_APPLICATION: "크리에이터 반려",
-  CREATE_PLACE: "장소 등록",
-  UPDATE_PLACE: "장소 수정",
-  DELETE_PLACE: "장소 삭제",
-  ADMIN_AUDIT_LOG_CSV_EXPORT: "감사 기록 내보내기 요청",
-};
-
-const TARGETS: Record<string, string> = {
-  USER: "회원",
-  FEED: "게시물",
-  COMMENT: "댓글",
-  REPORT: "신고",
-  PLACE: "장소",
-  CREATOR_APPLICATION: "크리에이터 신청",
-};
-
-const ROLES = { SUPER_ADMIN: "최고 관리자", OPERATOR: "운영자", CS: "CS" };
-
 const FIELD = "h-9 rounded-lg border border-line bg-bg px-3 text-[13px]";
-
-/** 모르는 작업이나 대상은 저장된 값을 그대로 보여 줌 */
-export function actionLabel(action: string) {
-  return ACTIONS[action] ?? action;
-}
-
-export function targetLabel(log: Pick<AuditLog, "targetType" | "targetId" | "targetName">) {
-  if (!log.targetType) return "-";
-  return `${TARGETS[log.targetType] ?? log.targetType} ${log.targetName ?? `#${log.targetId}`}`;
-}
 
 export function AuditLogScreen() {
   const { params, setParam, setParams } = useAdminSearch();
@@ -71,8 +38,8 @@ export function AuditLogScreen() {
           record: (summary) => recordAuditLogExport(filter, summary),
           download: (items, truncated) => {
             downloadCsv("감사기록", ["번호", "일시", "관리자", "권한", "작업", "대상", "사유", "내용", "신고 번호"],
-              items.map((log) => [log.id, new Date(log.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }), log.adminUsername,
-                ROLES[log.adminRole], actionLabel(log.actionType), targetLabel(log), log.reason, log.detail, log.sourceReportId]));
+              items.map((log) => [log.id, auditTime(log.createdAt), log.adminUsername,
+                roleLabel(log.adminRole), actionLabel(log.actionType), targetLabel(log), log.reason, log.detail, log.sourceReportId]));
             void refetch();
             if (truncated) toast({ message: "일부만 담았어요. 기간을 좁혀 다시 받아 주세요." });
           },
@@ -126,10 +93,10 @@ export function AuditLogScreen() {
               <tbody>
                 {data.items.map((log) => (
                   <tr key={log.id}>
-                    <td className="whitespace-nowrap tabular-nums">{new Date(log.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</td>
+                    <td className="whitespace-nowrap tabular-nums">{auditTime(log.createdAt)}</td>
                     <td>
                       <span className="block font-bold">{log.adminUsername}</span>
-                      <span className="block text-ink-faint">{ROLES[log.adminRole]}</span>
+                      <span className="block text-ink-faint">{roleLabel(log.adminRole)}</span>
                     </td>
                     <td className="whitespace-nowrap">{actionLabel(log.actionType)}</td>
                     <td>

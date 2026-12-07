@@ -123,7 +123,7 @@ describe("크리에이터 Mock 계약", () => {
       id: "c0ffee00-0000-4000-8000-000000000001", userId: "u-yujin", category: "TRAVEL", channelUrl: null,
       intro: "반려 사유 길이 확인용 신청입니다.", plan: "근교", status: "PENDING", submittedAt: new Date().toISOString(), reviewedAt: null, rejectReason: null,
     });
-    const cs = login("mock-cs");
+    const cs = login("mock-staff");
     expect((await call(base, "PATCH", "/api/v1/admin/creators/apply/c0ffee00-0000-4000-8000-000000000001", cs, { approve: false, rejectReason: "불가" })).status).toBe(403);
     expect((await call(base, "PATCH", "/api/v1/admin/creators/apply/c0ffee00-0000-4000-8000-000000000001", superAdmin, { approve: false, rejectReason: "가".repeat(200) })).status).toBe(200);
     creatorState.applications.push({

@@ -28,7 +28,7 @@ export function AdminUsersScreen() {
   const filter: AdminUserFilter = rawFilter === "REPORTED" || rawFilter === "SANCTIONED" ? rawFilter : "ALL";
   const q = useDebounced(query.trim());
   const { data, isPending, isError, error, refetch, isPlaceholderData } = useAdminUsers(q, filter);
-  const { pending, openSanction, openRevoke, sheets } = useSanctionSheets();
+  const { pending, canRevoke, openSanction, openRevoke, sheets } = useSanctionSheets();
   const busy = pending || isPlaceholderData || q !== query.trim();
 
   return (
@@ -97,8 +97,10 @@ export function AdminUsersScreen() {
                     {u.sanctions.map((active) => (
                       <div key={active.id} className="mb-1 flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-1.5">
                         <p className="min-w-0 flex-1 break-words text-[12px] text-warning">{sanctionSummary(active)} · {active.reason}</p>
-                        <Button size="sm" variant="outline" disabled={busy} aria-label={`${u.nickname} ${sanctionSummary(active)} 해제`}
-                          onClick={() => openRevoke(u, active)}>해제</Button>
+                        {canRevoke && (
+                          <Button size="sm" variant="outline" disabled={busy} aria-label={`${u.nickname} ${sanctionSummary(active)} 해제`}
+                            onClick={() => openRevoke(u, active)}>해제</Button>
+                        )}
                       </div>
                     ))}
                   </td>

@@ -153,9 +153,10 @@ export const useAdminSummary = (enabled = true) => useQuery({
 });
 
 /** 방문자와 전체 수치 (#428) */
-export const useAdminStats = () => useQuery({
+export const useAdminStats = (enabled = true) => useQuery({
   queryKey: [...adminKey, "stats"],
   queryFn: () => http.get<AdminStats>("/admin/stats"),
+  enabled,
 });
 
 export const useReports = (status: Report["status"]) =>
@@ -244,8 +245,8 @@ export function reviewCreatorMutation(client: QueryClient) {
 export const useCreatorApplications = (status: "PENDING" | "REVIEWED") =>
   useQuery(creatorApplicationsQuery(status));
 
-export const usePendingCreatorApplicationCount = () =>
-  useQuery(creatorApplicationCountQuery());
+export const usePendingCreatorApplicationCount = (enabled = true) =>
+  useQuery({ ...creatorApplicationCountQuery(), enabled });
 
 export function useReviewCreator() {
   const client = useQueryClient();

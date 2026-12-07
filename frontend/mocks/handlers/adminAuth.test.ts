@@ -18,11 +18,12 @@ function login(username: string, existing: Record<string, string> = {}) {
   const signedIn = route("login").handler(auth) as RawResponse;
   return { ...auth, cookies: { ...auth.cookies, pickong_admin_sid: cookie(signedIn) } };
 }
-it("API 사용량 Mock은 관리자 조회와 최고 관리자 한도 변경 계약을 따른다", () => {
+it("API 사용량 Mock은 관리자 이상 조회와 최고 관리자 한도 변경 계약을 따른다 (#502)", () => {
   const read = adminRoutes.find(({ path: p }) => p === path + "/api-usage")!;
   const write = adminRoutes.find(({ path: p }) => p === path + "/api-usage/:id/limit")!;
   expect(() => read.handler(ctx)).toThrow(HttpError);
-  expect(read.handler(login("mock-cs"))).toMatchObject({ alertConfigured: false });
+  expect(() => read.handler(login("mock-staff"))).toThrow(HttpError);
+  expect(read.handler(login("mock-operator"))).toMatchObject({ alertConfigured: false });
   const admin = login("mock-super-admin");
   const mutation = { params: { id: "gemini" }, body: { monthlyLimit: 1, blockOnLimit: true } };
   expect(() => write.handler({ ...login("mock-operator"), ...mutation })).toThrow(HttpError);
@@ -36,12 +37,12 @@ it("API 사용량 Mock은 관리자 조회와 최고 관리자 한도 변경 계
     .toMatchObject({ id: "gemini", monthlyLimit: null, blocked: false });
 });
 
-it("관리자 Mock은 로그인 없이 조회를 막고 CS는 조회만 허용합니다", () => {
+it("관리자 Mock은 로그인 없이 조회를 막고, 스태프는 장소 쓰기를 못 한다 (#502)", () => {
   expect(() => handler("GET").handler(ctx)).toThrowError(HttpError);
-  const admin = login("mock-cs");
-  expect(route("me").handler(admin)).toMatchObject({ role: "CS" });
-  expect(handler("GET").handler(admin)).toBe("allowed");
-  expect(() => handler("POST").handler(admin)).toThrowError("조회 전용 관리자");
+  const staff = login("mock-staff");
+  expect(route("me").handler(staff)).toMatchObject({ id: "3", username: "mock-staff", role: "STAFF" });
+  expect(handler("GET").handler(staff)).toBe("allowed");
+  expect(() => handler("POST").handler(staff)).toThrowError("권한");
 });
 it("쓰기에는 CSRF가 필요하고 로그인 재발급·로그아웃은 이전 세션을 무효화합니다", () => {
   const first = login("mock-operator");
@@ -57,7 +58,7 @@ it("쓰기에는 CSRF가 필요하고 로그인 재발급·로그아웃은 이�
 
 it("콘텐츠 통계 Mock은 실제 적용값과 허용된 조회 조건을 사용합니다", () => {
   const contents = adminRoutes.find(({ path: routePath }) => routePath === path + "/stats/contents")!;
-  const admin = login("mock-cs");
+  const admin = login("mock-operator");
   expect(contents.handler(admin)).toMatchObject({ applied: { days: 0, limit: 10 } });
   for (const days of [0, 7, 30, 90]) {
     expect(contents.handler({ ...admin, query: new URLSearchParams({ days: String(days), limit: "100" }) }))
@@ -86,16 +87,17 @@ it("정산 Mock은 계좌 없이 목록을 조회하고 이체 및 지급을 차
     adminRoutes.find((route) => route.method === method && route.path === path + "/settlements" + suffix)!;
   const list = getRoute("GET", "");
   expect(() => list.handler(ctx)).toThrow(HttpError);
-  const cs = login("mock-cs");
+  // 정산은 관리자 이상만 봅니다 (#502)
+  expect(() => list.handler(login("mock-staff"))).toThrow(HttpError);
   const operator = login("mock-operator");
-  const result = list.handler(cs);
+  const result = list.handler(operator);
   expect(result).toMatchObject({ items: [{ status: "PENDING", preTaxAmount: expect.any(Number) }, expect.anything()], hasNext: false });
   expect(JSON.stringify(result)).not.toMatch(/withholding|accountNumber|batchId/);
-  const detail = getRoute("GET", "/:id").handler({ ...cs, params: { id: "st-2" } });
+  const detail = getRoute("GET", "/:id").handler({ ...operator, params: { id: "st-2" } });
   expect(detail).toMatchObject({ sales: { items: expect.any(Array) }, events: { items: [{ action: "CLOSE" }] } });
   const hold = { params: { id: "st-2" }, body: { action: "HOLD", reason: "계좌 확인 중" } };
   const change = getRoute("POST", "/:id");
-  expect(() => change.handler({ ...cs, ...hold })).toThrow("조회 전용 관리자");
+  expect(() => change.handler({ ...login("mock-staff"), ...hold })).toThrow(HttpError);
   expect(() => change.handler({ ...operator, ...hold, headers: {} })).toThrow("CSRF");
   expect(change.handler({ ...operator, ...hold })).toMatchObject({ status: "HELD" });
   expect(() => change.handler({ ...operator, ...hold })).toThrow("이미");
