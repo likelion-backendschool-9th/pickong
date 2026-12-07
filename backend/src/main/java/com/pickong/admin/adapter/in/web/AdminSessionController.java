@@ -8,6 +8,7 @@ import com.pickong.common.error.CommonErrorCode;
 import com.pickong.common.security.AdminPrincipal;
 import com.pickong.common.security.AdminSessionAuthenticationFilter;
 import com.pickong.common.security.CurrentAdmin;
+import com.pickong.common.web.ClientIp;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -45,7 +46,8 @@ public class AdminSessionController {
 
     @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     public SessionView login(@RequestBody LoginRequest credentials, HttpServletRequest request) {
-        var account = admins.authenticate(credentials.username(), credentials.password(), request.getRemoteAddr());
+        var account = admins.authenticate(credentials.username(), credentials.password(), ClientIp.of(request),
+                request.getHeader(HttpHeaders.USER_AGENT));
         invalidate(request.getSession(false));
         HttpSession session = request.getSession(true);
         String cacheKey = UUID.randomUUID().toString();
@@ -66,9 +68,20 @@ public class AdminSessionController {
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(HttpServletRequest request, HttpServletResponse response) {
+        admins.recordLogout(sessionAdminId(request.getSession(false)), ClientIp.of(request), request.getHeader(HttpHeaders.USER_AGENT));
         invalidate(request.getSession(false));
         response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from("pickong_admin_sid", "")
                 .path("/api/v1/admin").maxAge(0).httpOnly(true).secure(secureCookies).sameSite("Lax").build().toString());
+    }
+
+    /** 로그아웃 기록용. 세션이 없거나 이미 끝났으면 null */
+    private static Long sessionAdminId(HttpSession session) {
+        try {
+            return session != null && session.getAttribute(AdminSessionAuthenticationFilter.ADMIN_SESSION) instanceof AdminPrincipal admin
+                    ? admin.adminId() : null;
+        } catch (IllegalStateException ignored) {
+            return null;
+        }
     }
 
     private static void invalidate(HttpSession session) {

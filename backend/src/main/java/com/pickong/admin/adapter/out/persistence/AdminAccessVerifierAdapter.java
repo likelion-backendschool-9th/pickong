@@ -38,6 +38,12 @@ public class AdminAccessVerifierAdapter implements AdminAccountPort {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Optional<String> findUsername(long id) {
+        return admins.findById(id).map(admin -> admin.getUsername());
+    }
+
+    @Override
     @Transactional
     public void recordLogin(long id, OffsetDateTime at) {
         admins.updateLastLoginAt(id, at);

@@ -29,6 +29,10 @@ public enum AdminPermission {
     VIEW_AUDIT_LOGS(AdminRole.SUPER_ADMIN),
     /** 관리자 계정 메뉴. 실제로 관리할 수 있는 대상은 {@link AdminRole#canManage}로 정합니다 */
     MANAGE_ADMIN_ACCOUNTS(AdminRole.OPERATOR),
+    /** 관리자 접속 기록(IP) 조회. 관리자는 본인 · 스태프 · 없는 아이디의 기록만 봅니다 */
+    VIEW_ACCESS_LOGS(AdminRole.OPERATOR),
+    /** 관리자 화면 IP 차단 · 해제. 관리자는 관리자가 막은 것만 풉니다 */
+    MANAGE_IP_BLOCKS(AdminRole.OPERATOR),
     /** 관리자 · 스태프 사이의 역할 변경 */
     CHANGE_ADMIN_ROLES(AdminRole.SUPER_ADMIN);
 

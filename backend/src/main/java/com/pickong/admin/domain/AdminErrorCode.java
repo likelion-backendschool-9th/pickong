@@ -17,6 +17,15 @@ public enum AdminErrorCode implements ErrorCode {
     ADMIN_USERNAME_TAKEN(409, "이미 사용 중인 아이디예요."),
     /** 지금 상태에서 할 수 없는 작업 (정지된 계정 정지, 삭제된 계정 변경 등) */
     ADMIN_STATUS_CONFLICT(409, "계정 상태가 바뀌었어요. 다시 확인해 주세요."),
+    /** IP 형식이 틀림 (IPv4 · IPv6 주소 하나만) */
+    INVALID_IP(400, "IP 주소를 확인해 주세요."),
+    /** 지금 내가 쓰는 IP는 막을 수 없음 */
+    CANNOT_BLOCK_OWN_IP(400, "지금 접속한 IP는 차단할 수 없어요."),
+    /** 이미 차단 중인 IP */
+    ADMIN_IP_ALREADY_BLOCKED(409, "이미 차단 중인 IP예요."),
+    /** 이미 풀렸거나 기간이 지난 차단 */
+    ADMIN_IP_BLOCK_ENDED(409, "이미 해제된 차단이에요."),
+    ADMIN_IP_BLOCK_NOT_FOUND(404, "차단 기록을 찾을 수 없어요."),
     /** 관리자 계정이 없거나 볼 수 없음 */
     ADMIN_NOT_FOUND(404, "관리자 계정을 찾을 수 없어요.");
 

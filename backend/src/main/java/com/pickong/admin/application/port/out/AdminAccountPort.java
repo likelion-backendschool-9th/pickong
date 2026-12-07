@@ -11,6 +11,9 @@ public interface AdminAccountPort {
 
     Optional<AdminAccount> lockActiveAccountForShare(long id);
 
+    /** 상태와 상관없이 아이디 (로그아웃 기록용) */
+    Optional<String> findUsername(long id);
+
     /** 로그인에 성공한 시각을 남깁니다 (관리자 계정 목록의 마지막 로그인) */
     void recordLogin(long id, OffsetDateTime at);
 

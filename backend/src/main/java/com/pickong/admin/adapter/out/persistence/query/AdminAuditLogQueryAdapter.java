@@ -27,12 +27,13 @@ public class AdminAuditLogQueryAdapter implements AdminAuditLogQueryPort {
     public List<AdminAuditLogPage.Item> find(AdminAuditLogFilter filter, int limit, long offset) {
         StringBuilder sql = new StringBuilder("""
                 SELECT l.id, l.created_at, a.username, a.role, l.action_type, l.target_type, l.target_id,
-                       COALESCE('@' || u.username, p.name, t.username) AS target_name, l.reason, l.detail, l.source_report_id
+                       COALESCE('@' || u.username, p.name, t.username, ib.ip) AS target_name, l.reason, l.detail, l.source_report_id
                   FROM admin_action_logs l
                   JOIN admins a ON a.id = l.admin_id
                   LEFT JOIN users u ON l.target_type = 'USER' AND u.id = l.target_id
                   LEFT JOIN places p ON l.target_type = 'PLACE' AND p.id = l.target_id
                   LEFT JOIN admins t ON l.target_type = 'ADMIN' AND t.id = l.target_id
+                  LEFT JOIN admin_ip_blocks ib ON l.target_type = 'IP_BLOCK' AND ib.id = l.target_id
                  WHERE TRUE
                 """);
         List<Object> args = new ArrayList<>();

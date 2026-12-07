@@ -5,6 +5,7 @@ import com.pickong.common.security.AccessTokenVerifier;
 import com.pickong.common.security.AdminAccessVerifier;
 import com.pickong.common.security.AdminAccountStatusFilter;
 import com.pickong.common.security.AdminAuthorities;
+import com.pickong.common.security.AdminIpBlockVerifier;
 import com.pickong.common.security.AdminSessionAuthenticationFilter;
 import com.pickong.user.application.port.in.UserAccountUseCase;
 import com.pickong.terms.application.port.in.TermsUseCase;
@@ -25,6 +26,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -87,16 +89,16 @@ public class SecurityConfig {
     /** 최고 관리자만 여는 관리자 경로: 감사 기록 전체, 매출 */
     private static final String[] SUPER_ADMIN_PATHS = {"/admin/audit-logs/**", "/admin/sales/**"};
 
-    /** 관리자 이상(스태프 제외)이 여는 경로: 분석 · 운영 상태 · 약관, 크리에이터 · 환불 · 정산, 관리자 계정, 장소 사진 업로드 */
+    /** 관리자 이상(스태프 제외)이 여는 경로: 분석 · 운영 상태 · 약관, 크리에이터 · 환불 · 정산, 관리자 계정 · 접속 기록 · IP 차단, 장소 사진 업로드 */
     private static final String[] OPERATOR_PATHS = {"/admin/stats/**", "/admin/system-status/**", "/admin/terms/**",
             "/admin/creators/**", "/admin/creator-grades/**", "/admin/refunds/**", "/admin/settlements/**",
-            "/admin/accounts/**", "/admin/media/**"};
+            "/admin/accounts/**", "/admin/access-logs/**", "/admin/ip-blocks/**", "/admin/media/**"};
 
     @Bean
     @Order(1)
     SecurityFilterChain adminSecurityFilterChain(HttpSecurity http, AccessTokenVerifier verifier, UserAccountUseCase accounts,
             AdminAccessVerifier admins, RestAuthenticationEntryPoint authenticationEntryPoint, RestAccessDeniedHandler accessDeniedHandler,
-            PathPatternRequestMatcher.Builder matchers) {
+            PathPatternRequestMatcher.Builder matchers, AdminIpBlockVerifier ipBlocks, ErrorResponseWriter errorWriter) {
         var adminPaths = matchers.matcher("/admin/**");
         return http.securityMatcher(adminPaths)
                 .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfTokenRepository()))
@@ -110,6 +112,8 @@ public class SecurityConfig {
                 .addFilterBefore(new JwtCookieAuthenticationFilter(verifier, accounts), AnonymousAuthenticationFilter.class)
                 .addFilterBefore(new AdminAccountStatusFilter(admins), AuthorizationFilter.class)
                 .addFilterBefore(new AdminSessionAuthenticationFilter(adminPaths), AdminAccountStatusFilter.class)
+                // 차단된 IP는 CSRF · 세션보다 먼저 403 ADMIN_IP_BLOCKED (#502). 로그인은 서비스가 확인하고 접속 기록에 남깁니다.
+                .addFilterBefore(new AdminIpBlockFilter(ipBlocks, errorWriter), CsrfFilter.class)
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(authorize -> authorize
