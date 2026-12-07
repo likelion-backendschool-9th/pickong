@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
-import { EmptyState } from "@/shared/ui/display";
+import { EmptyState, Skeleton } from "@/shared/ui/display";
 import { useAdminLogout, useAdminSession } from "../_lib/adminSession";
 import { canOpen, ROLE_LABEL, type AdminRole } from "../_lib/permissions";
 import { useAdminBadges } from "../_lib/useAdminBadges";
@@ -100,7 +100,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <main className="min-w-0 flex-1 bg-bg">
-        <Suspense fallback={<div className="w-full">{children}</div>}>
+        {/* 주소를 알기 전에는 권한을 판단할 수 없으므로 본문 대신 자리만 그림. 권한 없는 페이지가 먼저 API를 부르지 않게 (#502) */}
+        <Suspense fallback={<ContentSkeleton />}>
           <AdminContent role={role}>{children}</AdminContent>
         </Suspense>
       </main>
@@ -126,6 +127,15 @@ function AdminContent({ role, children }: { role?: AdminRole; children: ReactNod
   if (pathname === routes.admin()) return <div className="w-full">{children}</div>;
   const detail = /^\/admin\/(places|place-submissions)\/./.test(pathname);
   return <div className={cn("w-full py-2", detail ? "mx-auto my-4 max-w-3xl rounded-card border border-line bg-bg" : "max-w-[1440px]")}>{children}</div>;
+}
+
+function ContentSkeleton() {
+  return (
+    <div className="w-full max-w-[1440px] space-y-3 px-8 py-8" aria-busy="true">
+      <Skeleton className="h-7 w-40" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
 }
 
 function ActiveAdminNav({ role }: { role?: AdminRole }) {
