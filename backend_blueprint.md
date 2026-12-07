@@ -360,6 +360,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PATCH | `/me/agreements` | `TermsUseCase.updateAgreement` (선택 약관만 동의 · 철회) |
 | GET | `/me/agreements/pending` | `TermsUseCase.getPendingTerms` (재동의 화면: 지금 동의 받을 약관) |
 | POST | `/me/agreements` | `TermsUseCase.agreeToPendingTerms` (재동의 화면의 동의를 한 번에) |
+| GET | `/admin/terms` | `AdminTermsQueryUseCase.overview` (관리자. `validAgreed`는 유효 규칙과 같음) |
 
 > **약관 동의 결정**
 > - 가입할 때의 동의는 `POST /auth/signup` 안에서 `TermsUseCase.agreeOnSignup`으로 남깁니다(위 auth 표).
@@ -372,6 +373,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **버전마다 DB에서 정합니다(`terms.requires_reconsent`, V10).** `true`면 이 버전이 시행된 뒤 이전 버전에 한 동의를 인정하지 않고, `false`면 공지만 하고 이전 동의를 그대로 인정합니다. 예: 개인정보 수집 항목 · 목적이 바뀌면 `true`, 문구 정리는 `false`. 새 버전을 넣는 마이그레이션에서 고릅니다.
 >   - 검토한 다른 안: 항상 재동의(오타만 고쳐도 모두에게 동의 화면), 재동의 없음(개인정보 항목이 바뀔 때 다시 동의를 받을 방법이 없음).
 > - **유효 규칙(`terms.domain.model.TermsHistory`):** 그 종류에서 가장 최근에 시행된 '재동의 필요' 버전이 기준입니다. 회원이 동의한 버전이 기준과 같거나 그 뒤에 시행된 것이면 유효합니다. 예: 1.0 → 1.1(필요) → 1.2(필요 없음)이면 1.1 · 1.2 동의는 유효, 1.0 동의는 무효. 문구 정리 버전이 나올 때마다 다시 묻지 않으려고 기준을 '지금 버전'이 아니라 '마지막 재동의 필요 버전'으로 둡니다.
+> - **관리자 현황(`GET /admin/terms`, common 5.24):** `validAgreed`는 이 규칙으로 센 회원 수입니다. 철회한 동의와 탈퇴한 회원은 빼고, 아직 시행 전인 버전도 목록에 둡니다.
 > - **동의 받을 약관(`getPendingTerms`):** 필수 약관은 재동의 필요 버전이 시행됐는데 유효한 동의가 없을 때, 선택 약관은 예전 동의가 남아 있지만 더 이상 유효하지 않을 때(예전에 동의했던 회원에게만 다시 묻기). 재동의 필요 버전이 없는 종류는 동의 기록이 없어도 묻지 않습니다. 그래서 **새 필수 약관 종류를 추가할 때는 `requires_reconsent = true`로 넣어야** 기존 회원에게 동의를 받습니다.
 > - **필수 약관 차단:** 동의할 때까지 서비스를 쓸 수 없습니다. 화면뿐 아니라 서버도 막습니다. `auth`의 `TermsConsentFilter`가 인가 단계 뒤에서 로그인한 요청마다 `TermsUseCase.hasPendingRequiredTerms`를 확인하고 403 `TERMS_RECONSENT_REQUIRED`를 줍니다. 열어 둔 요청: `/terms/**` · `/me/agreements/**` · `GET /me` · `POST /me/withdrawal`(탈퇴 신청) · `/auth/**`(로그아웃 · 재발급).
 >   - 확인은 요청마다 DB로 합니다(시행된 약관 · 내 동의 조회 두 번). 토큰에 넣으면 새 버전 시행 뒤 최대 15분(Access Token 수명) 동안 막지 못하고, 동의한 뒤 토큰을 다시 발급해야 합니다. 약관 행은 몇 개뿐이라 캐시는 두지 않았습니다.
