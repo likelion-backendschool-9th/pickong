@@ -75,7 +75,7 @@ class CreatorGradeAdminServiceTest {
 
     @Test
     void createsAGradeWithTheRequestedFee() {
-        allowReview();
+        allowGradeDefinition();
         given(qualifications.insertGrade(any())).willAnswer(invocation -> {
             CreatorGrade grade = invocation.getArgument(0);
             return CreatorGrade.restore(4L, grade.getName(), grade.getFeeRate(), grade.getCreatedAt());
@@ -90,7 +90,7 @@ class CreatorGradeAdminServiceTest {
 
     @Test
     void rejectsADuplicateGradeName() {
-        allowReview();
+        allowGradeDefinition();
         given(qualifications.insertGrade(any())).willThrow(new DataIntegrityViolationException("duplicate"));
 
         assertThatThrownBy(() -> service().createGrade(ADMIN_ID, "기본", new BigDecimal("0.30")))
@@ -101,7 +101,7 @@ class CreatorGradeAdminServiceTest {
 
     @Test
     void rejectsFeeRatesOutsideTheDatabaseRangeOrMissingPrecision() {
-        allowReview();
+        allowGradeDefinition();
         assertThatThrownBy(() -> service().createGrade(ADMIN_ID, "기본", new BigDecimal("-0.01")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo(CreatorErrorCode.INVALID_CREATOR_FEE_RATE));
@@ -113,7 +113,7 @@ class CreatorGradeAdminServiceTest {
 
     @Test
     void changesOnlyTheFeeRate() {
-        allowReview();
+        allowGradeDefinition();
         var current = CreatorGrade.restore(4L, "기본", new BigDecimal("0.30"), NOW.minusDays(1));
         given(qualifications.findGrade(4L)).willReturn(Optional.of(current));
         given(qualifications.updateFeeRate(any())).willAnswer(invocation -> invocation.getArgument(0));
@@ -200,6 +200,26 @@ class CreatorGradeAdminServiceTest {
     private void allowReview() {
         given(admins.canReviewCreatorApplications(ADMIN_ID)).willReturn(true);
         given(admins.lockCreatorReviewAccess(ADMIN_ID)).willReturn(true);
+    }
+
+    /** 등급 정의 생성 · 수수료 변경은 최고 관리자 잠금 확인을 씁니다 */
+    private void allowGradeDefinition() {
+        given(admins.canReviewCreatorApplications(ADMIN_ID)).willReturn(true);
+        given(admins.lockCreatorGradeDefinitionAccess(ADMIN_ID)).willReturn(true);
+    }
+
+    @Test
+    /** 관리자(심사 권한만)는 등급을 부여할 수 있지만 등급 정의는 만들거나 바꿀 수 없다 (#502) */
+    void onlySuperAdminDefinesGrades() {
+        given(admins.canReviewCreatorApplications(ADMIN_ID)).willReturn(true);
+        given(admins.lockCreatorGradeDefinitionAccess(ADMIN_ID)).willReturn(false);
+
+        assertThatThrownBy(() -> service().createGrade(ADMIN_ID, "기본", new BigDecimal("0.30")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.FORBIDDEN));
+        assertThatThrownBy(() -> service().changeFeeRate(ADMIN_ID, 4L, new BigDecimal("0.25")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.FORBIDDEN));
     }
 
     private static Creator approvedCreator(Long gradeId) {

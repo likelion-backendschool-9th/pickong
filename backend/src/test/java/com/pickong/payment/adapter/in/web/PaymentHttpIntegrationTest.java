@@ -1433,9 +1433,10 @@ class PaymentHttpIntegrationTest {
                 INSERT INTO creator_applications (user_id, category, intro, plan)
                 VALUES (?, 'CAFE', 'Intro', 'Plan') RETURNING id
                 """, Long.class, userId);
+        // 환불 처리와 정산 마감(#502부터 최고 관리자만)을 함께 쓰므로 최고 관리자
         long admin = jdbc.queryForObject("""
                 INSERT INTO admins (username, password_hash, role, status)
-                VALUES (?, 'fixture', 'OPERATOR', 'ACTIVE') RETURNING id
+                VALUES (?, 'fixture', 'SUPER_ADMIN', 'ACTIVE') RETURNING id
                 """, Long.class, username());
         admins.add(admin);
         jdbc.update("""

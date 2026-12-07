@@ -133,7 +133,7 @@ class AdminPlaceQueryIntegrationTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"SUPER_ADMIN", "OPERATOR", "CS"})
+        @ValueSource(strings = {"SUPER_ADMIN", "OPERATOR", "STAFF"})
         void existingActiveRolesCanReadAnEmptyListWithoutCsrf(String role) throws Exception {
             asAdmin(PATH, insertAdmin(role, "ACTIVE")).andExpect(status().isOk())
                     .andExpect(content().json("[]", JsonCompareMode.STRICT));
