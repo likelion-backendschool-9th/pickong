@@ -775,7 +775,7 @@ export const adminRoutes: Route[] = [
         reports: newest(reports.filter((r) => r.reportedUserId === params.id)).slice(0, 20).map((r) => ({
           id: r.id, targetType: r.targetType, reason: r.reason, detail: r.detail ?? null, status: r.status, createdAt: r.createdAt,
         })),
-        sanctionHistory: [...(sanctions[params.id] ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+        sanctionHistory: [...(sanctions[params.id] ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 20),
       };
     },
   },

@@ -9,7 +9,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.pickong.common.error.BusinessException;
 import com.pickong.moderation.application.dto.AdminUserView;
 import com.pickong.moderation.application.dto.AdminUserView.ActiveSanction;
+import com.pickong.feed.application.port.in.AdminMemberContentQueryUseCase;
 import com.pickong.moderation.application.port.out.AdminUserQueryPort;
+import com.pickong.moderation.application.port.out.MemberReportQueryPort;
+import com.pickong.moderation.application.port.out.SanctionPersistencePort;
+import com.pickong.user.application.port.in.UserQueryUseCase;
 import com.pickong.moderation.domain.vo.SanctionType;
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -28,11 +32,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class UserAdminQueryServiceTest {
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-11-25T03:00:00Z");
     @Mock AdminUserQueryPort port;
+    @Mock UserQueryUseCase members;
+    @Mock AdminMemberContentQueryUseCase content;
+    @Mock MemberReportQueryPort reports;
+    @Mock SanctionPersistencePort sanctions;
     private UserAdminQueryService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserAdminQueryService(port, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+        service = new UserAdminQueryService(port, members, content, reports, sanctions, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
     }
 
     @ParameterizedTest

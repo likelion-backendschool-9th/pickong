@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +46,12 @@ public class SanctionPersistenceAdapter implements SanctionPersistencePort {
     @Override
     public List<Sanction> findByUserId(long userId) {
         return repository.findByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
+                .map(UserSanctionJpaEntity::toDomain).toList();
+    }
+
+    @Override
+    public List<Sanction> findRecentByUserId(long userId, int limit) {
+        return repository.findByUserIdOrderByCreatedAtDescIdDesc(userId, Limit.of(limit)).stream()
                 .map(UserSanctionJpaEntity::toDomain).toList();
     }
 

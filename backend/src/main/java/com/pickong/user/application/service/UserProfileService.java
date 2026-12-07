@@ -2,6 +2,7 @@ package com.pickong.user.application.service;
 
 import com.pickong.common.error.BusinessException;
 import com.pickong.media.application.port.in.MediaAttachmentUseCase;
+import com.pickong.user.application.dto.AdminMemberProfile;
 import com.pickong.user.application.dto.MyProfile;
 import com.pickong.user.application.dto.ProfileBlock;
 import com.pickong.user.application.dto.UpdateProfileCommand;
@@ -82,6 +83,16 @@ public class UserProfileService implements UserQueryUseCase, UserCommandUseCase,
         User user = loadActive(username);
         return new UserSummary(user.getId(), user.getPublicId(), user.getUsername(), user.getDisplayName(),
                 user.getProfileImageUrl());
+    }
+
+    @Override
+    public AdminMemberProfile findForAdmin(long userId) {
+        User user = userPersistencePort.findById(userId)
+                .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
+        String displayName = user.getDisplayName();
+        String nickname = displayName == null || displayName.isBlank() ? user.getUsername() : displayName;
+        return new AdminMemberProfile(user.getId(), user.getUsername(), nickname, user.getProfileImageUrl(),
+                user.getStatus().name(), user.getCreatedAt(), user.getFollowerCount(), user.getFollowingCount());
     }
 
     private User loadActive(String username) {
