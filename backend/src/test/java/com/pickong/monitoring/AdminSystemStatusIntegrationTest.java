@@ -65,7 +65,7 @@ class AdminSystemStatusIntegrationTest {
         assertThat(((Number) JsonPath.read(second, "$.traffic.p95Ms")).longValue()).isNotNegative();
 
         List<String> names = JsonPath.read(second, "$.jobs[*].name");
-        assertThat(names).contains("결제 승인 복구", "방문 기록 정리", "만료된 채팅 연결 정리");
+        assertThat(names).contains("결제 승인 복구", "방문 기록 정리", "만료된 채팅 연결 정리", "일정 알림");
         List<String> next = JsonPath.read(second, "$.jobs[?(@.name=='방문 기록 정리')].nextRunAt");
         assertThat(next).singleElement().isNotNull();
         List<Object> last = JsonPath.read(second, "$.jobs[?(@.name=='방문 기록 정리')].lastRunAt");

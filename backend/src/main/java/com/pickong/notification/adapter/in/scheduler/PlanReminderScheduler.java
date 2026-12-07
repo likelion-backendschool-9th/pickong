@@ -1,5 +1,6 @@
 package com.pickong.notification.adapter.in.scheduler;
 
+import com.pickong.common.scheduling.JobName;
 import com.pickong.notification.application.port.in.PlanReminderUseCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +22,7 @@ public class PlanReminderScheduler {
         this.planReminders = planReminders;
     }
 
+    @JobName("일정 알림")
     @Scheduled(cron = "${pickong.notification.plan-reminder.cron}", zone = "Asia/Seoul")
     public void run() {
         int sent = planReminders.sendDue();
