@@ -1003,7 +1003,7 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 - `creator_status_histories`: 자격 변경 이력. `changed_by`는 관리자, `application_id`는 신청 회차입니다. 최초 승인만 현재 만들고, 반려는 만들지 않습니다. 삭제는 RESTRICT입니다.
 - `admin_action_logs`: 기존 테이블. 행동과 대상 타입은 위와 같습니다.
 
-**정산 계좌 (`V202612071500__create_payout_accounts.sql`).** 회원당 1행이고 `user_id` UNIQUE, `users` FK는 ON DELETE RESTRICT입니다. 은행명은 화면의 정식 이름입니다. 계좌번호는 AES-256-GCM 암호문과 12바이트 IV만 저장하고 평문과 주민등록번호는 없습니다. 키는 환경 변수 `PAYOUT_ACCOUNT_ENCRYPTION_KEY`(Base64 32바이트)이며 JWT 비밀과 분리합니다. 키가 없거나 잘못되면 앱 기동은 되고 계좌 처리만 500 `PAYOUT_ACCOUNT_UNAVAILABLE`입니다. 조회는 끝 4자리만 남긴 마스킹입니다. 등록과 변경은 PUT 200이고 삭제는 없습니다. 회원 계정의 인증·인가를 적용하며 크리에이터 자격 SUSPENDED 상태에서도 본인 계좌를 바꿀 수 있습니다. 계좌 변경은 크리에이터 자격에 영향을 주지 않습니다. 첫 등록은 회원 행을 잠근 뒤 UNIQUE로 한 행만 남깁니다. 예금주 실명 확인은 하지 않습니다. 정산 마감 테이블은 5.2.6의 별도 마이그레이션에서 생성합니다.
+**정산 계좌 (`V202612071500__create_payout_accounts.sql`).** 회원당 1행이고 `user_id` UNIQUE, `users` FK는 ON DELETE RESTRICT입니다. 은행명은 화면의 정식 이름입니다. 계좌번호는 AES-256-GCM 암호문과 12바이트 IV만 저장하고 평문과 주민등록번호는 없습니다. 키는 환경 변수 `PAYOUT_ACCOUNT_ENCRYPTION_KEY`(Base64 32바이트)이며 JWT 비밀과 분리합니다. 키가 없거나 잘못되면 앱 기동은 되고 계좌 처리만 500 `PAYOUT_ACCOUNT_UNAVAILABLE`입니다. 조회는 끝 4자리만 남긴 마스킹입니다. 등록과 변경은 PUT 200이고 삭제는 없습니다. 회원 계정의 인증·인가를 적용하며 크리에이터 자격 SUSPENDED 상태에서도 본인 계좌를 바꿀 수 있습니다. 계좌 변경은 크리에이터 자격에 영향을 주지 않습니다. 저장 트랜잭션에서 user 모듈의 공개 입력 포트로 회원 행을 잠급니다. 잠금은 커밋까지 유지되며 UNIQUE는 회원당 한 행을 보장합니다. 예금주 실명 확인은 하지 않습니다. 정산 마감 테이블은 5.2.6의 별도 마이그레이션에서 생성합니다.
 
 **탈퇴.** 완료 이벤트의 같은 트랜잭션(`Propagation.MANDATORY`)에서 그 회원의 아직 비식별화가 아닌 신청을 고칩니다. `category`, `intro`, `plan`, `channel_url`, `rejection_reason`을 비우고 `redacted_at`을 신청·심사 시각보다 이른 값으로 두지 않습니다. 공개 UUID, 상태, 신청·심사 시각, 심사자, 자격, 감사 로그는 남습니다. `redacted_at IS NULL` 조건이라 다시 실행해도 이미 지운 행을 다시 쓰지 않습니다. 보존 기간은 정하지 않았습니다.
 

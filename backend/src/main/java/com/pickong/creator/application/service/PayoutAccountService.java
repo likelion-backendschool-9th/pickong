@@ -8,6 +8,7 @@ import com.pickong.creator.application.port.out.PayoutAccountPersistencePort;
 import com.pickong.creator.domain.CreatorErrorCode;
 import com.pickong.creator.domain.PayoutAccountNumbers;
 import com.pickong.creator.domain.model.PayoutAccount;
+import com.pickong.user.application.port.in.UserStatusUseCase;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -24,11 +25,14 @@ public class PayoutAccountService implements PayoutAccountUseCase {
 
     private final PayoutAccountPersistencePort accounts;
     private final EncryptionPort encryption;
+    private final UserStatusUseCase users;
     private final Clock clock;
 
-    public PayoutAccountService(PayoutAccountPersistencePort accounts, EncryptionPort encryption, Clock clock) {
+    public PayoutAccountService(PayoutAccountPersistencePort accounts, EncryptionPort encryption,
+            UserStatusUseCase users, Clock clock) {
         this.accounts = accounts;
         this.encryption = encryption;
+        this.users = users;
         this.clock = clock;
     }
 
@@ -55,6 +59,7 @@ public class PayoutAccountService implements PayoutAccountUseCase {
         String number = requireAccountNumber(command.accountNumber());
         String holder = requireHolder(command.holder());
         EncryptionPort.Ciphertext secret = encryption.encrypt(number);
+        users.lock(userId);
         OffsetDateTime now = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
         PayoutAccount saved = accounts.save(PayoutAccount.create(userId, bank, secret.value(), secret.iv(), holder, now));
         return view(saved, number);

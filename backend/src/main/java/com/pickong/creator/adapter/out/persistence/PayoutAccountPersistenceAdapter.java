@@ -4,9 +4,7 @@ import com.pickong.creator.adapter.out.persistence.entity.PayoutAccountJpaEntity
 import com.pickong.creator.adapter.out.persistence.repository.PayoutAccountJpaRepository;
 import com.pickong.creator.application.port.out.PayoutAccountPersistencePort;
 import com.pickong.creator.domain.model.PayoutAccount;
-import java.util.List;
 import java.util.Optional;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,11 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class PayoutAccountPersistenceAdapter implements PayoutAccountPersistencePort {
 
     private final PayoutAccountJpaRepository accounts;
-    private final JdbcTemplate jdbc;
 
-    public PayoutAccountPersistenceAdapter(PayoutAccountJpaRepository accounts, JdbcTemplate jdbc) {
+    public PayoutAccountPersistenceAdapter(PayoutAccountJpaRepository accounts) {
         this.accounts = accounts;
-        this.jdbc = jdbc;
     }
 
     @Override
@@ -35,18 +31,10 @@ public class PayoutAccountPersistenceAdapter implements PayoutAccountPersistence
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public PayoutAccount save(PayoutAccount incoming) {
-        lockUser(incoming.getUserId());
         return findByUserId(incoming.getUserId())
                 .map(current -> update(current.replace(incoming.getBankName(), incoming.getAccountNumberCiphertext(),
                         incoming.getAccountNumberIv(), incoming.getAccountHolder(), incoming.getUpdatedAt())))
                 .orElseGet(() -> insert(incoming));
-    }
-
-    private void lockUser(long userId) {
-        List<Long> locked = jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, userId);
-        if (locked.isEmpty()) {
-            throw new IllegalStateException("정산 계좌의 회원을 찾을 수 없습니다.");
-        }
     }
 
     private PayoutAccount insert(PayoutAccount account) {

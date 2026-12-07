@@ -11,15 +11,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.auth.adapter.in.security.AuthCookies;
 import com.pickong.auth.application.port.in.TokenUseCase;
+import com.pickong.creator.adapter.out.external.crypto.AesGcmEncryptionAdapter;
+import com.pickong.creator.adapter.out.external.crypto.PayoutAccountEncryptionProperties;
 import com.pickong.creator.application.port.in.PayoutAccountUseCase;
 import com.pickong.creator.application.port.in.PayoutAccountUseCase.SaveCommand;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.util.Base64;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,7 +37,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -46,6 +52,7 @@ class PayoutAccountIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired TokenUseCase tokens;
     @Autowired PayoutAccountUseCase accounts;
+    @Autowired PlatformTransactionManager transactions;
 
     private long me;
     private long other;
@@ -127,7 +134,6 @@ class PayoutAccountIntegrationTest {
     }
 
     @Test
-    @Transactional
     void suspendedCreatorCanChangeAccountWithoutRestoringQualification() throws Exception {
         long admin = jdbc.queryForObject("INSERT INTO admins(username,password_hash,role,status) VALUES (?,'fixture','OPERATOR','ACTIVE') RETURNING id",
                 Long.class, "pa-" + UUID.randomUUID());
@@ -138,27 +144,75 @@ class PayoutAccountIntegrationTest {
         jdbc.update("INSERT INTO creators(user_id,approved_application_id,grade_id,status,approved_at) VALUES (?,?,?,'SUSPENDED',now())",
                 me, application, grade);
 
-        putAccount(access, body("국민은행", NUMBER, "이름")).andExpect(status().isOk());
-        putAccount(access, body("신한은행", CHANGED, "이름")).andExpect(status().isOk());
-        mvc.perform(get("/api/v1/me/creator").servletPath("/api/v1").cookie(access))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("SUSPENDED"))
-                .andExpect(jsonPath("$.account.accountNumberMasked").value("********4321"));
-
-        jdbc.update("DELETE FROM creators WHERE user_id = ?", me);
-        jdbc.update("DELETE FROM creator_applications WHERE id = ?", application);
+        try {
+            putAccount(access, body("국민은행", NUMBER, "이름")).andExpect(status().isOk());
+            putAccount(access, body("신한은행", CHANGED, "이름")).andExpect(status().isOk());
+            mvc.perform(get("/api/v1/me/creator").servletPath("/api/v1").cookie(access))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("SUSPENDED"))
+                    .andExpect(jsonPath("$.account.accountNumberMasked").value("********4321"));
+        } finally {
+            jdbc.update("DELETE FROM creators WHERE user_id = ?", me);
+            jdbc.update("DELETE FROM creator_applications WHERE id = ?", application);
+            jdbc.update("DELETE FROM creator_grades WHERE id = ?", grade);
+            jdbc.update("DELETE FROM admins WHERE id = ?", admin);
+        }
     }
 
     @Test
     void concurrentFirstSavesLeaveOneRow() throws Exception {
-        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-            Future<?> first = executor.submit(() -> accounts.save(me, new SaveCommand("국민은행", "1000000001", "하나")));
-            Future<?> second = executor.submit(() -> accounts.save(me, new SaveCommand("우리은행", "1000000002", "둘")));
-            first.get();
-            second.get();
-        }
+        raceAccountWrites();
         assertThat(count(me)).isEqualTo(1);
-        assertThat(accounts.get(me).accountNumberMasked()).isIn("******0001", "******0002");
+        assertConsistentAccount();
+    }
+
+    @Test
+    void concurrentChangesKeepOneCoherentAccountAndOriginalCreationTime() throws Exception {
+        accounts.save(me, new SaveCommand("국민은행", NUMBER, "초기"));
+        var createdAt = timestamp("created_at");
+        raceAccountWrites();
+        assertThat(count(me)).isEqualTo(1);
+        assertThat(timestamp("created_at")).isEqualTo(createdAt);
+        assertConsistentAccount();
+    }
+
+    @Test
+    void outerRollbackDoesNotKeepAccountChanges() {
+        accounts.save(me, new SaveCommand("국민은행", NUMBER, "초기"));
+        byte[] ciphertext = bytes("account_number_ciphertext");
+        byte[] iv = bytes("account_number_iv");
+
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            accounts.save(me, new SaveCommand("우리은행", CHANGED, "변경"));
+            status.setRollbackOnly();
+        });
+
+        assertThat(bytes("account_number_ciphertext")).isEqualTo(ciphertext);
+        assertThat(bytes("account_number_iv")).isEqualTo(iv);
+        assertThat(accounts.get(me).accountNumberMasked()).isEqualTo("********6789");
+    }
+
+    private void raceAccountWrites() throws Exception {
+        var start = new CyclicBarrier(2);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> first = executor.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return accounts.save(me, new SaveCommand("국민은행", "1000000001", "하나"));
+            });
+            Future<?> second = executor.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return accounts.save(me, new SaveCommand("우리은행", "1000000002", "둘"));
+            });
+            first.get(20, TimeUnit.SECONDS);
+            second.get(20, TimeUnit.SECONDS);
+        }
+    }
+
+    private void assertConsistentAccount() {
+        var stored = accounts.get(me);
+        assertThat(java.util.List.of(stored.bank(), stored.accountNumberMasked(), stored.holder()))
+                .isIn(java.util.List.of("국민은행", "******0001", "하나"),
+                        java.util.List.of("우리은행", "******0002", "둘"));
     }
 
     @ParameterizedTest
@@ -200,6 +254,20 @@ class PayoutAccountIntegrationTest {
         mvc.perform(get("/api/v1/me/creator").servletPath("/api/v1").cookie(access))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("PAYOUT_ACCOUNT_UNAVAILABLE"));
+    }
+
+    @Test
+    void ciphertextEncryptedWithAnotherKeyReturns500OnBothEndpoints() throws Exception {
+        accounts.save(me, new SaveCommand("국민은행", NUMBER, "이름"));
+        String otherKey = Base64.getEncoder().encodeToString(new byte[32]);
+        var encrypted = new AesGcmEncryptionAdapter(new PayoutAccountEncryptionProperties(otherKey)).encrypt(NUMBER);
+        jdbc.update("UPDATE payout_accounts SET account_number_ciphertext = ?, account_number_iv = ? WHERE user_id = ?",
+                encrypted.value(), encrypted.iv(), me);
+        for (String path : java.util.List.of("/api/v1/me/creator", "/api/v1/me/creator/payout-account")) {
+            mvc.perform(get(path).servletPath("/api/v1").cookie(access))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("PAYOUT_ACCOUNT_UNAVAILABLE"));
+        }
     }
 
     private org.springframework.test.web.servlet.ResultActions putAccount(Cookie cookie, String json) throws Exception {
