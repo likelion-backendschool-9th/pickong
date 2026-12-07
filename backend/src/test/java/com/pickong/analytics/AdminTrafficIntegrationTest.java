@@ -98,6 +98,10 @@ class AdminTrafficIntegrationTest {
         visit(LocalDate.of(2026, 11, 28), UUID.randomUUID(), null, "google.com", "2026-11-28T00:00:00Z");
         visit(LocalDate.of(2026, 11, 30), UUID.randomUUID(), null, "instagram.com", "2026-11-30T00:00:00Z");
         visit(LocalDate.of(2026, 11, 10), UUID.randomUUID(), november, null, "2026-11-10T00:00:00Z");
+        UUID shared = UUID.randomUUID();
+        visit(LocalDate.of(2026, 12, 4), shared, early, "a.com", "2026-12-04T02:00:00Z");
+        long sharedSignup = user("2026-12-04T03:00:00Z");
+        visit(LocalDate.of(2026, 12, 4), shared, sharedSignup, null, "2026-12-04T03:00:00Z");
     }
 
     @Test
@@ -108,9 +112,9 @@ class AdminTrafficIntegrationTest {
         assertThat(report.from()).isEqualTo(LocalDate.of(2026, 12, 1));
         assertThat(report.to()).isEqualTo(TODAY);
         assertThat(report.daily()).hasSize(7);
-        assertThat(report.visitors()).isEqualTo(9);
+        assertThat(report.visitors()).isEqualTo(10);
         assertThat(report.previousVisitors()).isEqualTo(2);
-        assertThat(report.signups()).isEqualTo(3);
+        assertThat(report.signups()).isEqualTo(4);
         assertThat(report.previousSignups()).isEqualTo(2);
         assertThat(report.sources().stream().mapToLong(InflowReport.Source::visitors).sum()).isEqualTo(report.visitors());
         assertThat(report.sources().stream().mapToLong(InflowReport.Source::signups).sum()).isEqualTo(report.signups());
@@ -119,14 +123,15 @@ class AdminTrafficIntegrationTest {
         assertThat(report.daily()).allSatisfy(day -> assertThat(day.bySource().values().stream().mapToLong(Long::longValue).sum())
                 .isEqualTo(day.visitors()));
 
-        assertThat(source(report, null)).containsExactly(4L, 1L, 0L);
+        assertThat(source(report, null)).containsExactly(4L, 2L, 0L);
+        assertThat(source(report, "a.com")).containsExactly(1L, 0L, 0L);
         assertThat(source(report, "instagram.com")).containsExactly(2L, 1L, 1L);
         assertThat(source(report, "naver.com")).containsExactly(1L, 1L, 0L);
         assertThat(source(report, "newsletter")).containsExactly(1L, 0L, 0L);
         assertThat(source(report, "t.co")).containsExactly(1L, 0L, 0L);
         assertThat(source(report, "google.com")).containsExactly(0L, 0L, 1L);
         assertThat(report.sources()).extracting(InflowReport.Source::source)
-                .containsExactly(null, "instagram.com", "naver.com", "newsletter", "t.co", "google.com");
+                .containsExactly(null, "instagram.com", "naver.com", "a.com", "newsletter", "t.co", "google.com");
 
         InflowReport.Day second = report.daily().get(1);
         assertThat(second.date()).isEqualTo(LocalDate.of(2026, 12, 2));
@@ -143,8 +148,8 @@ class AdminTrafficIntegrationTest {
 
         assertThat(report.asOf()).isEqualTo(ASOF);
         assertThat(report.dau()).isEqualTo(1);
-        assertThat(report.wau()).isEqualTo(5);
-        assertThat(report.mau()).isEqualTo(6);
+        assertThat(report.wau()).isEqualTo(6);
+        assertThat(report.mau()).isEqualTo(7);
         assertThat(report.dau()).isLessThanOrEqualTo(report.wau());
         assertThat(report.wau()).isLessThanOrEqualTo(report.mau());
         assertThat(report.daily()).hasSize(30);
@@ -168,7 +173,7 @@ class AdminTrafficIntegrationTest {
             assertThat(cohort.retained()).containsExactly(1L);
         });
         assertThat(cohort(report, LocalDate.of(2026, 11, 30))).satisfies(cohort -> {
-            assertThat(cohort.size()).isEqualTo(3);
+            assertThat(cohort.size()).isEqualTo(4);
             assertThat(cohort.retained()).isEmpty();
         });
         assertThat(cohort(report, TODAY).size()).isZero();
@@ -193,7 +198,7 @@ class AdminTrafficIntegrationTest {
     void adminCanRead() throws Exception {
         String inflow = mvc.perform(get("/api/v1/admin/stats/inflow?days=7").servletPath("/api/v1").with(authentication(admin())))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(((Number) JsonPath.read(inflow, "$.visitors")).intValue()).isEqualTo(9);
+        assertThat(((Number) JsonPath.read(inflow, "$.visitors")).intValue()).isEqualTo(10);
         assertThat((String) JsonPath.read(inflow, "$.from")).isEqualTo("2026-12-01");
 
         String retention = mvc.perform(get("/api/v1/admin/stats/retention").servletPath("/api/v1").with(authentication(admin())))

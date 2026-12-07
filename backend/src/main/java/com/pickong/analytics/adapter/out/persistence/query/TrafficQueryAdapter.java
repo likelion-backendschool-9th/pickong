@@ -34,7 +34,7 @@ public class TrafficQueryAdapter implements TrafficQueryPort {
              GROUP BY visit_date, source
             """;
 
-    // 첫 방문은 기간 밖도 포함. 같은 브라우저의 비로그인 행도 그 회원의 방문
+    // 첫 방문은 기간 밖도 포함. 같은 브라우저의 비로그인 행만 그 회원의 방문. 다른 회원이 로그인한 행은 아님
     private static final String SIGNUP_SOURCE = """
             SELECT first_visit.source AS source, count(*) AS total
               FROM users AS member
@@ -42,9 +42,10 @@ public class TrafficQueryAdapter implements TrafficQueryPort {
                     SELECT visit.source
                       FROM daily_visits AS visit
                      WHERE visit.user_id = member.id
-                        OR visit.visitor_id IN (
-                               SELECT linked.visitor_id FROM daily_visits AS linked WHERE linked.user_id = member.id
-                           )
+                        OR (visit.user_id IS NULL
+                            AND visit.visitor_id IN (
+                                   SELECT linked.visitor_id FROM daily_visits AS linked WHERE linked.user_id = member.id
+                               ))
                      ORDER BY visit.visit_date, visit.first_seen_at, visit.user_id NULLS FIRST
                      LIMIT 1
                    ) AS first_visit ON TRUE
