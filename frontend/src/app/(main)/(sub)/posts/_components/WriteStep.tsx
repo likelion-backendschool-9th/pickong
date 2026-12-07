@@ -30,6 +30,7 @@ export function WriteStep({
   content,
   onContent,
   visibility,
+  visibilityHint,
   onVisibility,
   onBack,
   onPublish,
@@ -45,6 +46,8 @@ export function WriteStep({
   content: string;
   onContent: (v: string) => void;
   visibility: Visibility;
+  /** 공개 범위 아래 안내 (기본 공개 범위를 불러오지 못했을 때) */
+  visibilityHint?: string;
   onVisibility: (v: Visibility) => void;
   onBack: () => void;
   onPublish: () => void;
@@ -114,7 +117,7 @@ export function WriteStep({
             maxLength={2000}
           />
         </Field>
-        <Field label="공개 범위" htmlFor="post-vis">
+        <Field label="공개 범위" htmlFor="post-vis" hint={visibilityHint}>
           <SelectTrigger
             id="post-vis"
             value={visibilityLabel(visibility)}
