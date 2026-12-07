@@ -15,6 +15,10 @@ public interface SavedPlaceQueryPort {
     /** findByUserId 중 ids에 해당하는 것만. 같은 순서입니다. */
     List<SavedPlaceResult> findByUserIdAndIds(long userId, Collection<Long> ids);
 
+    /**
+     * 회원이 그 장소를 저장한 기록. 남의 내 장소를 가져와 복제본으로 저장했으면 원본 공개 id로도 찾습니다(#509).
+     * 원래 게시물에서 장소를 열어도 "저장됨"과 내 기록이 보입니다.
+     */
     Optional<SavedPlaceResult> findByUserIdAndPlace(long userId, UUID placeId);
 
     /**
