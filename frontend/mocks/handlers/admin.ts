@@ -611,8 +611,11 @@ export const adminRoutes: Route[] = [
     method: "GET",
     path: "/api/v1/admin/stats/contents",
     handler: ({ query }) => {
-      const days = Number(query.get("days") ?? 0);
-      const limit = Number(query.get("limit") ?? 10);
+      const days = Number(query.get("days")?.trim() || 0);
+      const limit = Number(query.get("limit")?.trim() || 10);
+      if (![0, 7, 30, 90].includes(days) || ![10, 100].includes(limit)) {
+        throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      }
       const photo = (name: string) => `/images/photos/${name}.jpg`;
       const feed = (n: number, title: string, user: string, likes: number, image: string | null) => ({
         id: `00000000-0000-0000-0000-00000000000${n}`, title, authorUsername: user, likes,

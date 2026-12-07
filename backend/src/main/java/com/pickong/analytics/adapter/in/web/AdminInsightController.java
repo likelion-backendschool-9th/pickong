@@ -4,6 +4,7 @@ import com.pickong.analytics.application.dto.ContentPerformance;
 import com.pickong.analytics.application.dto.WithdrawalStats;
 import com.pickong.analytics.application.port.in.AdminInsightQueryUseCase;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -21,7 +22,7 @@ public class AdminInsightController {
     }
 
     @GetMapping("/admin/stats/contents")
-    public ContentPerformance contents() {
-        return reports.contentPerformance();
+    public ContentPerformance contents(@RequestParam(defaultValue = "0") int days, @RequestParam(defaultValue = "10") int limit) {
+        return reports.contentPerformance(days, limit);
     }
 }
