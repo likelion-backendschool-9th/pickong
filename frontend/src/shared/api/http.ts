@@ -61,9 +61,9 @@ async function send(method: Method, url: string, init: { body?: string; signal?:
 
 /**
  * 같은 브라우저의 다른 탭과 재발급이 겹치지 않도록 잠금 안에서 실행합니다.
- * Refresh Token은 쓸 때마다 바뀌고(로테이션) 서버는 유예 시간 없이 재사용을 막으므로,
- * 두 탭이 같은 토큰으로 동시에 재발급하면 뒤에 온 요청이 재사용으로 판단되어 세션 전체가 폐기됩니다.
- * 줄을 서면 뒤 탭은 앞 탭이 받아 둔 새 Refresh Token 쿠키로 요청하므로 문제가 없습니다.
+ * Refresh Token은 쓸 때마다 바뀝니다(로테이션). 두 탭이 같은 토큰으로 동시에 재발급하면 서버는 둘 다 받아 주지만
+ * (30초 재시도 유예), 두 응답이 거꾸로 도착하면 브라우저에 먼저 폐기된 토큰이 남아 다음 재발급에서 세션이 끝날 수 있습니다.
+ * 줄을 서면 잠금은 응답(Set-Cookie)을 받은 뒤 풀리므로, 뒤 탭은 앞 탭이 받아 둔 새 Refresh Token 쿠키로 요청해 문제가 없습니다.
  * Web Locks를 지원하지 않는 환경(테스트 · 아주 오래된 브라우저)에서는 잠금 없이 실행합니다.
  */
 async function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
