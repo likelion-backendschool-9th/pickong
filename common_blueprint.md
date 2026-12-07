@@ -403,6 +403,20 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
 
+**직접 등록한 장소 목록 (#506)**
+
+설정 > 직접 등록한 장소(`/places/mine`)의 목록입니다. 수정(`PATCH /places/{id}`, #507) · 삭제(`DELETE /places/{id}`, #508)는 아직 백엔드에 없습니다.
+
+| 요청 | 응답 |
+| --- | --- |
+| `GET /me/places` | 200 `PlaceDto[]` |
+
+- 로그인 필수(비로그인 401). 내가 만든(`owner_id` = 나) CUSTOM 장소 중 삭제되지 않은 것만 돌려줍니다. 남의 장소 · SYSTEM 장소(내가 제보해 승인된 장소 포함) · 삭제된 장소는 빠집니다.
+- 남이 공유한 장소를 가져와 만든 복제본(#509)도 내 장소라 나옵니다.
+- **최신순**(만든 시각, 같으면 나중에 만든 장소 먼저)입니다. 페이지 없이 전부 돌려주고, 없으면 빈 배열입니다.
+- 각 항목은 `isCustom: true`, `visibility: "PRIVATE"`, `businessHours: null`입니다. `imageUrl`은 장소 기본 사진이라 내 장소에는 보통 null이고, 개인 사진은 저장 장소 사진입니다.
+- 장소별 태그(`/me/places/{id}/tags`)는 별개 API이고 아직 mock입니다.
+
 #### 회원 장소 제보 (#311)
 
 | 요청 | 본문 | 응답 |
