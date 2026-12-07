@@ -24,6 +24,17 @@ export function canSubmitPlace(place: PlaceRow | undefined, userId: string | nul
   return isSubmissionSource(place, userId) && !hasActiveSubmission(place.id);
 }
 
+/** 본인 장소를 원본으로 한 가장 최근 제보의 상태. 제보한 적이 없거나 남의 장소면 null (#519, 백엔드와 같은 규칙) */
+export function latestSubmissionStatus(place: PlaceRow | undefined, userId: string | null) {
+  if (!place || !userId || place.ownerId !== userId) return null;
+  // 새 제보는 배열 앞에 넣으므로, 접수 시각이 같으면 앞쪽(나중에 접수한 쪽)을 씁니다
+  let latest: PlaceSubmissionRow | null = null;
+  for (const row of submissions) {
+    if (row.sourcePlaceId === place.id && (!latest || row.submittedAt > latest.submittedAt)) latest = row;
+  }
+  return latest?.status ?? null;
+}
+
 function placeFrom(row: PlaceSubmissionRow, id: string, legacy = false): PlaceRow {
   return {
     id, name: row.name, address: row.address ?? "", region: row.region, lat: row.lat, lng: row.lng,
