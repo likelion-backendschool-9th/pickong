@@ -27,7 +27,7 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
 
   return (
     <Screen>
-      <TopBar title="장소 제보" backHref={routes.map("list")} />
+      <TopBar title="장소 제보" backHref={routes.map()} />
       {needsLogin ? (
         <EmptyState title="로그인이 필요해요" description="로그인한 뒤 내 지도에서 제보할 수 있어요.">
           <ButtonLink size="md" href={routes.login(SESSION_EXPIRED)}>로그인</ButtonLink>
@@ -37,7 +37,7 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
           description={accessError.code === "PLACE_SUBMISSION_ALREADY_EXISTS"
             ? "이미 접수된 제보가 있어요. 내 지도에서 장소를 다시 확인해 주세요."
             : "내 지도에서 제보할 수 있는 장소를 다시 선택해 주세요."}>
-          <ButtonLink size="md" variant="secondary" href={routes.map("list")}>내 지도로 가기</ButtonLink>
+          <ButtonLink size="md" variant="secondary" href={routes.map()}>내 지도로 가기</ButtonLink>
         </EmptyState>
       ) : submission.isSuccess ? (
         <p role="status" className="px-5 py-5 text-ink-sub">내 지도로 이동하는 중이에요.</p>
@@ -53,7 +53,7 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
       ) : (
         <EmptyState title={target ? "제보할 수 없는 장소예요" : "장소를 찾을 수 없어요"}
           description="내 지도에서 제보할 수 있는 장소를 다시 선택해 주세요.">
-          <ButtonLink size="md" variant="secondary" href={routes.map("list")}>내 지도로 가기</ButtonLink>
+          <ButtonLink size="md" variant="secondary" href={routes.map()}>내 지도로 가기</ButtonLink>
         </EmptyState>
       )}
     </Screen>
@@ -95,7 +95,7 @@ function SubmissionForm({ place, draft, onEdit, submission }: {
         } catch {
           toast({ message: "장소 제보가 접수되었습니다.", detail: "관리자 검토 후 승인되면 지도에 표시됩니다." });
         }
-        router.replace(routes.map("list"));
+        router.replace(routes.map());
       },
       onError: () => { submitting.current = false; },
     });
