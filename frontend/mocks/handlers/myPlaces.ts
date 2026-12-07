@@ -86,9 +86,11 @@ export const myPlaceRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/me/places",
+    // 백엔드(#506)처럼 최신순. mock 장소에는 만든 시각이 없어, 새 장소를 끝에 넣는 배열을 거꾸로 읽습니다.
     handler: () =>
       db.places
         .filter((p) => p.isCustom && p.ownerId === ME_ID)
+        .reverse()
         .map(placeDto),
   },
   {
