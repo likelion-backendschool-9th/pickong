@@ -116,6 +116,11 @@ describe("크리에이터 실행 모드 HTTP 라우팅", () => {
     expect(mock.hits).toHaveLength(0);
     expect(backend.hits.some((hit) => hit.url.includes("/account"))).toBe(false);
 
+    const payout = await fetch(origin + "/api/v1/me/creator/payout-account", { headers });
+    expect(payout.status).toBe(200);
+    expect(backend.hits.some((hit) => hit.url === "/api/v1/me/creator/payout-account")).toBe(true);
+    expect(mock.hits).toHaveLength(0);
+
     const count = await fetch(origin + "/api/v1/admin/creators/apply/count", { headers });
     expect(count.status).toBe(200);
     expect(await count.json()).toEqual({ pendingCreatorApplications: 2 });

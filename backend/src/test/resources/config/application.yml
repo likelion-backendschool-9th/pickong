@@ -43,3 +43,7 @@ pickong:
       initial-delay-ms: 600000
       min-age-seconds: 0
       batch-size: 20
+  # 테스트 전용 계좌 키. "0123456789abcdef0123456789abcdef"의 Base64이며 운영 키가 아닙니다.
+  creator:
+    payout-account:
+      encryption-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

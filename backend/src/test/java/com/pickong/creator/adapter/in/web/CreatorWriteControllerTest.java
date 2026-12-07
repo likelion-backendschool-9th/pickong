@@ -19,6 +19,7 @@ import com.pickong.creator.application.dto.MyCreatorStatus;
 import com.pickong.creator.application.dto.CreatorApplicationView;
 import com.pickong.creator.application.port.in.CreatorReviewUseCase;
 import com.pickong.creator.application.port.in.CreatorUseCase;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase;
 import com.pickong.creator.domain.CreatorDomainException;
 import com.pickong.creator.domain.vo.CreatorApplicationCategory;
 import com.pickong.creator.domain.vo.CreatorApplicationStatus;
@@ -49,11 +50,13 @@ class CreatorWriteControllerTest {
 
     @Mock CreatorUseCase members;
     @Mock CreatorReviewUseCase reviews;
+    @Mock PayoutAccountUseCase payoutAccounts;
     private MockMvc mvc;
 
     @BeforeEach
     void setup() {
-        mvc = MockMvcBuilders.standaloneSetup(new CreatorController(members), new AdminCreatorApplicationController(reviews))
+        mvc = MockMvcBuilders.standaloneSetup(new CreatorController(members, payoutAccounts),
+                new AdminCreatorApplicationController(reviews))
                 .setControllerAdvice(new GlobalExceptionHandler(), new CreatorHttpExceptionHandler())
                 .setCustomArgumentResolvers(new CurrentUserArgumentResolver(), new CurrentAdminArgumentResolver())
                 .setMessageConverters(new StringHttpMessageConverter(StandardCharsets.UTF_8),

@@ -128,7 +128,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
-| `creator` | 신청·심사·자격과 관리자 등급·수수료 운영 구현. 자격 박탈 API·정산 계좌는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 마감 (`settlement`) |
+| `creator` | 신청·심사·자격, 정산 계좌, 승인 시 기본 등급, 관리자 등급·수수료 운영 구현. 자격 박탈 API는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`, `payout_accounts` | 정산 마감 (`settlement`) |
 | `settlement` | 월 정산 마감 · 외부 취소 보류 · 조정 기록 | `creator_settlements`, `settlement_cancellation_adjustments` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
@@ -957,11 +957,11 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
-| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (현재 구현. `account`는 null, `feeRate`는 등급 수수료율 또는 null) |
+| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (마스킹 `account` 또는 null, 등급 `feeRate` 또는 null) |
 | GET | `/admin/creators/apply` | creator | `CreatorReviewUseCase.applications` (현재 구현. `status=PENDING\|REVIEWED`) |
 | GET | `/admin/creators/apply/count` | creator | `CreatorReviewUseCase.pendingCount` (현재 구현) |
 | PATCH | `/admin/creators/apply/{applicationId}` | creator | `CreatorReviewUseCase.reviewWithApplicant` (현재 구현. 신청 공개 UUID) |
-| GET · PUT | `/me/creator/payout-account` | creator | 미구현. 계좌 API 없음 |
+| GET · PUT | `/me/creator/payout-account` | creator | 계좌 조회·등록·변경. 평문 계좌번호는 반환하지 않음 |
 | PATCH | `/admin/creator/deprive/{userId}` | creator | 미구현. 자격 정지 API 없음 |
 | GET | `/me/creator/settlements`, `/{settlementId}` | settlement | 미구현. 정산 조회는 계획 |
 | POST | `/admin/settlements/close` | `SettlementCloseUseCase.close` | 판매자·월 집계 및 구매 연결. 조회·확정·지급 API는 후속 (5.2.6) |
@@ -1018,21 +1018,21 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 
 **목록.** `status`를 생략하면 PENDING입니다. `REVIEWED`는 APPROVED와 REJECTED입니다. 정렬은 `submitted_at DESC, id DESC`입니다. 검색과 페이지는 없습니다. 항목은 공개 UUID `id`, `applicant`(`username`, `nickname`, `profileImageUrl`. 신청자 id는 없음), `category`, `channelUrl`, `intro`, `plan`, `status`, `reviewable`, `submittedAt`, `reviewedAt`, `rejectReason`입니다. `channelUrl`, `profileImageUrl`, `reviewedAt`, `rejectReason`은 없을 수 있습니다. 보이는 조건은 `redacted_at IS NULL`, `users.deleted_at IS NULL`, 회원 상태가 ACTIVE · SUSPENDED · BANNED입니다. `reviewable`은 PENDING이고 회원이 ACTIVE이며 `creators` 행이 없을 때입니다. 제재 회원의 PENDING은 목록과 count에 들어가고 `reviewable`은 false입니다. 탈퇴 유예·완료는 둘 다에서 빠집니다. count는 `{ "pendingCreatorApplications": N }`이고, 심사 가능 건수와 같지 않을 수 있습니다.
 
-**심사.** 요청 본문은 DTO 바인딩 대신 `CreatorRequestJson`이 원문을 읽습니다. `approve`가 JSON boolean이 아니거나 같은 키가 두 번이면 400입니다. 숫자·문자열로의 강제 변환과 중복 키를 막기 위한 선택이며, 공통 Jackson 설정은 바꾸지 않습니다. 승인은 `{ "approve": true }`입니다. `rejectReason`은 빼거나 null입니다. 빈 문자열은 거절합니다. 반려는 `{ "approve": false, "rejectReason": "..." }`입니다. 사유는 양끝 공백(Java `isWhitespace` · `isSpaceChar` · U+0085)을 빼고, 비어 있으면 안 되며, 200 Unicode 코드 포인트를 넘기면 자르지 않고 400입니다. 활성 SUPER_ADMIN과 OPERATOR만 심사합니다. 같은 트랜잭션에서 회원 행을 잠그고 관리자 심사 잠금을 잡은 뒤, PENDING이고 비식별화가 아닌 행만 조건부 UPDATE합니다. 승인이면 자격과 APPROVED 이력 1건을 넣습니다. 반려는 신청만 REJECTED로 바꿉니다. 감사 로그는 `APPROVE_CREATOR_APPLICATION` 또는 `REJECT_CREATOR_APPLICATION`, `target_type=CREATOR_APPLICATION`, `target_id`는 내부 BIGINT입니다. `reason`과 `detail`은 null이라 반려 사유 원문을 복제하지 않습니다. 로그 기록이나 응답용 재조회가 실패하면 트랜잭션이 함께 롤백됩니다. 동시에 두 심사가 오면 한 건은 200, 다른 건은 409이고 자격·이력·감사 로그는 성공한 심사만 남습니다. 화면의 `claimSubmit`은 이 잠금과 별개로, 같은 클릭에서 두 번째 요청을 보내지 않게 합니다.
+**심사.** 요청 본문은 DTO 바인딩 대신 `CreatorRequestJson`이 원문을 읽습니다. `approve`가 JSON boolean이 아니거나 같은 키가 두 번이면 400입니다. 숫자·문자열로의 강제 변환과 중복 키를 막기 위한 선택이며, 공통 Jackson 설정은 바꾸지 않습니다. 승인은 `{ "approve": true }`입니다. `rejectReason`은 빼거나 null입니다. 빈 문자열은 거절합니다. 반려는 `{ "approve": false, "rejectReason": "..." }`입니다. 사유는 양끝 공백(Java `isWhitespace` · `isSpaceChar` · U+0085)을 빼고, 비어 있으면 안 되며, 200 Unicode 코드 포인트를 넘기면 자르지 않고 400입니다. 활성 SUPER_ADMIN과 OPERATOR만 심사합니다. 같은 트랜잭션에서 회원 행을 잠그고 관리자 심사 잠금을 잡은 뒤, PENDING이고 비식별화가 아닌 행만 조건부 UPDATE합니다. 승인이면 자격과 APPROVED 이력 1건을 넣습니다. 반려는 신청만 REJECTED로 바꿉니다. 감사 로그는 `APPROVE_CREATOR_APPLICATION` 또는 `REJECT_CREATOR_APPLICATION`, `target_type=CREATOR_APPLICATION`, `target_id`는 내부 BIGINT입니다. `reason`과 `detail`은 null이라 반려 사유 원문을 복제하지 않습니다. 로그 기록이나 응답용 재조회가 실패하면 트랜잭션이 함께 롤백됩니다. 동시에 두 심사가 오면 한 건은 200, 다른 건은 409이고 자격·이력·감사 로그는 성공한 심사만 남습니다. 승인은 계좌가 있어야 하고, 없으면 신청 행을 바꾸기 전에 409 `PAYOUT_ACCOUNT_REQUIRED`입니다. 반려는 계좌 없이 가능하며 재신청에는 신규 신청과 같은 계좌 등록 요건을 적용합니다. 승인 트랜잭션은 이름 `일반` 등급을 자격에 연결합니다. 수수료율 기본값은 0.30이며 임시 정책입니다. 그 등급이 없으면 500 `DEFAULT_CREATOR_GRADE_NOT_FOUND`로 승인·자격·감사 로그가 함께 롤백됩니다. 이미 있는 크리에이터의 `grade_id`는 덮어쓰지 않습니다. 화면의 `claimSubmit`은 이 잠금과 별개로, 같은 클릭에서 두 번째 요청을 보내지 않게 합니다.
 
-**회원 신청.** 본인 인증만 사용하고 `userId`는 본문에 없습니다. `category`는 `CAFE` · `FOOD` · `TRAVEL` · `CULTURE` · `ETC`입니다. `intro`는 같은 양끝 공백을 뺀 뒤 Java `String.length()` 10 이상입니다. `plan`은 필수입니다. `channelUrl`은 비우면 null이고, 있으면 http 또는 https 절대 주소입니다. 그 주소로 접속하거나 외부 검증 요청을 보내지 않습니다. 회원당 PENDING은 부분 UNIQUE입니다. 응답은 201과 신청 DTO입니다.
+**회원 신청.** 본인 인증만 사용하고 `userId`는 본문에 없습니다. `category`는 `CAFE` · `FOOD` · `TRAVEL` · `CULTURE` · `ETC`입니다. `intro`는 같은 양끝 공백을 뺀 뒤 Java `String.length()` 10 이상입니다. `plan`은 필수입니다. `channelUrl`은 비우면 null이고, 있으면 http 또는 https 절대 주소입니다. 그 주소로 접속하거나 외부 검증 요청을 보내지 않습니다. 회원당 PENDING은 부분 UNIQUE입니다. 비활성 회원, 기존 자격, 대기 신청 검사를 통과한 뒤에 계좌가 없으면 409 `PAYOUT_ACCOUNT_REQUIRED`입니다. 응답은 201과 신청 DTO입니다.
 
-**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 항상 null입니다. `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 등급 이름과 등급 id는 응답에 넣지 않습니다. 다른 회원을 조회하는 API는 없습니다.
+**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 등록 계좌의 `bank`, `accountNumberMasked`, `holder`, `updatedAt`이고 없으면 null입니다. 평문 계좌번호는 없습니다. `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 등급 이름과 등급 id는 응답에 넣지 않습니다. 암호화 키 오류나 복호화 실패는 500 `PAYOUT_ACCOUNT_UNAVAILABLE`이며 계좌 없음으로 바꾸지 않습니다. 다른 회원을 조회하는 API는 없습니다.
 
 **테이블 (`V51__create_creator_application_tables.sql`).** 신청 회차와 자격을 나누고 등급 seed는 없습니다.
 
 - `creator_applications`: 내부 BIGINT, 공개 UUID `public_id`, `user_id`, 분야·소개·계획·`channel_url`, 상태, `submitted_at`, `reviewer_admin_id`, `reviewed_at`, `rejection_reason`, `redacted_at`. PENDING은 심사자와 심사 시각이 없고, 그 외는 둘 다 있습니다. 반려 사유는 REJECTED이고 아직 비식별화가 아닐 때만 있습니다. 회원당 PENDING UNIQUE, 이력 인덱스 `(user_id, submitted_at DESC, id DESC)`.
 - `creators`: 회원당 1건. `approved_application_id`와 `user_id`가 그 회원의 신청을 함께 가리킵니다. FK는 신청이 APPROVED인 것까지 보장하지 않고, 승인과 자격 생성은 한 트랜잭션의 애플리케이션 검증입니다. `grade_id`는 null 허용이고 이 마이그레이션은 등급 seed가 없습니다. 상태 CHECK는 APPROVED · SUSPENDED입니다.
-- `creator_grades`: 이름 UNIQUE, `fee_rate`는 0 이상 1 이하 `NUMERIC(5,2)`. 기본 등급과 수수료 정책은 없습니다. Mock 수수료율을 서비스 정책으로 쓰지 않습니다.
+- `creator_grades`: 이름 UNIQUE, `fee_rate`는 0 이상 1 이하 `NUMERIC(5,2)`. `V202612071600__seed_default_creator_grade.sql`이 이름 `일반`, 수수료율 0.30을 없을 때만 넣습니다. 0.30은 임시 정책입니다. 구매에 저장된 수수료 스냅샷은 바꾸지 않습니다.
 - `creator_status_histories`: 자격 변경 이력. `changed_by`는 관리자, `application_id`는 신청 회차입니다. 최초 승인만 현재 만들고, 반려는 만들지 않습니다. 삭제는 RESTRICT입니다.
 - `admin_action_logs`: 기존 테이블. 행동과 대상 타입은 위와 같습니다.
 
-이 크리에이터 신청 마이그레이션은 지급 계좌를 만들지 않습니다. 정산 마감 테이블은 5.2.6의 별도 마이그레이션에서 생성합니다.
+**정산 계좌 (`V202612071500__create_payout_accounts.sql`).** 회원당 1행이고 `user_id` UNIQUE, `users` FK는 ON DELETE RESTRICT입니다. 은행명은 화면의 정식 이름입니다. 계좌번호는 AES-256-GCM 암호문과 12바이트 IV만 저장하고 평문과 주민등록번호는 없습니다. 키는 환경 변수 `PAYOUT_ACCOUNT_ENCRYPTION_KEY`(Base64 32바이트)이며 JWT 비밀과 분리합니다. 키가 없거나 잘못되면 앱 기동은 되고 계좌 처리만 500 `PAYOUT_ACCOUNT_UNAVAILABLE`입니다. 조회는 끝 4자리만 남긴 마스킹입니다. 등록과 변경은 PUT 200이고 삭제는 없습니다. 회원 계정의 인증·인가를 적용하며 크리에이터 자격 SUSPENDED 상태에서도 본인 계좌를 바꿀 수 있습니다. 계좌 변경은 크리에이터 자격에 영향을 주지 않습니다. 저장 트랜잭션에서 user 모듈의 공개 입력 포트로 회원 행을 잠급니다. 잠금은 커밋까지 유지되며 UNIQUE는 회원당 한 행을 보장합니다. 예금주 실명 확인은 하지 않습니다. 정산 마감 테이블은 5.2.6의 별도 마이그레이션에서 생성합니다.
 
 **탈퇴.** 완료 이벤트의 같은 트랜잭션(`Propagation.MANDATORY`)에서 그 회원의 아직 비식별화가 아닌 신청을 고칩니다. `category`, `intro`, `plan`, `channel_url`, `rejection_reason`을 비우고 `redacted_at`을 신청·심사 시각보다 이른 값으로 두지 않습니다. 공개 UUID, 상태, 신청·심사 시각, 심사자, 자격, 감사 로그는 남습니다. `redacted_at IS NULL` 조건이라 다시 실행해도 이미 지운 행을 다시 쓰지 않습니다. 보존 기간은 정하지 않았습니다.
 
@@ -2319,8 +2319,8 @@ class ArchitectureTest {
 | --- | --- | --- |
 | 1 | `place_business_hours`, `place_hours_exceptions`, `places.hours_source`, `hours_verified_at` | 관리자 지도는 SYSTEM 장소의 두 영업시간 테이블을 채웁니다. 외부 출처와 검증 시각, 현재 영업 상태 계산은 별도 정책입니다. |
 | 2 | `place_external_refs.last_synced_at` | 외부 장소 정보 동기화 작업 필요 여부 |
-| 3 | `creator_grades` | 등급 관리 API 없음 → Flyway 초기 데이터로 넣을지 |
-| 4 | `creator_payout_accounts.verified_at` | 계좌 인증(1원 인증) API 없음 → 없으면 모든 정산이 HELD |
+| 3 | `creator_grades` | 등급 조회·생성·수수료 수정과 승인 시 `일반`(0.30, 임시) 연결은 구현. 기존 등급 없는 크리에이터는 자동으로 채우지 않음 |
+| 4 | 정산 계좌 실명 확인 | `payout_accounts`에 인증 시각은 없음. 예금주 실명·1원 인증은 미구현 |
 | 5 | `creator_settlements` PAID · `paid_at` | 지급 완료 처리 API 없음 |
 | 6 | `user_sanctions` WARNING · 사유 | 회원이 자기 제재 내역을 보는 API 없음 |
 | 7 | `import_extraction_runs.corrected_count`, `saved_count` | 일괄 저장은 `POST /saved-places`(`source.type = LINK_IMPORT`)로 하고 `saved_places`에는 원문 URL(`source_url`)만 남음. 작업 id가 없어 어느 작업의 결과인지 알 수 없음 |
