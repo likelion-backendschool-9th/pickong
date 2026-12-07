@@ -1771,7 +1771,7 @@ POST /payments/confirm { orderId, paymentKey, amount }
 | --- | --- |
 | `V202612071200__create_refunds.sql` | `refunds`의 결제 FK·UNIQUE, 회원·관리자 FK, 사유·상태·반려·완료 CHECK, `PROCESSING`·`CANCEL_UNKNOWN` 복구 부분 인덱스 |
 | `V202612071300__create_creator_settlements.sql` | `creator_settlements`의 판매자·연·월 UNIQUE, 금액·수수료·순액 및 지급 상태 CHECK, 구매의 정산 ID·판매자 복합 FK와 미정산 부분 인덱스. `settlement_cancellation_adjustments`는 구매 PK, 구매·정산 FK, 조정 유형 CHECK 보유 |
-| `V202612072200__create_settlement_events_and_auto_runs.sql` | 추가 전용 정산 이벤트와 월별 자동 실행 완료 표식 |
+| `V202612071822__create_settlement_events_and_auto_runs.sql` | 추가 전용 정산 이벤트와 월별 자동 실행 완료 표식 |
 | `V202612072205__index_settlement_reads.sql` | 정산 상태·기간과 판매 조회 인덱스 |
 | `V202612072210__protect_settlement_events.sql` | 정산 이력 UPDATE·DELETE 차단 트리거 |
 
