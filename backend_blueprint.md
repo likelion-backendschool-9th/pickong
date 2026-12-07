@@ -950,6 +950,13 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET · POST | `/admin/creator-grades` | creator | 등급 조회 · 생성 |
 | PATCH | `/admin/creator-grades/{gradeId}` | creator | 등급 수수료율 수정 |
 | GET · PUT | `/admin/creators/{userId}/grade` | creator | 등급 조회 · 배정 |
+| GET | `/admin/sales/report` | settlement | `AdminSalesUseCase.report` (최고 관리자. `from`, `to` 포함, 최대 366일) |
+| GET | `/admin/sales/ledger` | settlement | `AdminSalesUseCase.ledger` (`type`은 빈 값, SALE, REFUND. `page` 0부터 20개) |
+| GET | `/admin/sales/ledger.csv` | settlement | `AdminSalesUseCase.ledgerCsv` (다운로드마다 감사 기록) |
+| GET | `/admin/sales/collections` | settlement | `AdminSalesUseCase.collections` (기간 합계는 `totals`) |
+| GET | `/admin/sales/sellers` | settlement | `AdminSalesUseCase.sellers` |
+| GET | `/admin/sales/monthly` | settlement | `AdminSalesUseCase.statement` (`year`) |
+| GET | `/admin/sales/monthly.csv` | settlement | `AdminSalesUseCase.statementCsv` (다운로드마다 감사 기록) |
 
 관리자 로그인과 세션 발급은 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/application/service/AdminAccountAccessService`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽습니다. 세션의 쿠키 범위와 로그인 시도 제한은 백엔드 실행 가이드를 참고합니다.
 

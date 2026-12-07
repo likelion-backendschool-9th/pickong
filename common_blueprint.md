@@ -872,6 +872,18 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 - **온보딩:** 가입 전에는 로그인 상태가 아니라 업로드 API를 부를 수 없습니다. 앨범에서 고른 사진은 미리보기만 하고, 가입(`POST /auth/signup`, `useSocialProfileImage: false`)이 끝난 직후 위 흐름으로 올립니다. 사진이 실패해도 가입은 그대로입니다.
 - **바꾸기 전 사진 · 탈퇴한 회원의 사진 파일**은 지우지 않습니다(그룹 대표 사진과 같음). 정리는 별도 이슈입니다. 탈퇴 익명화는 지금처럼 `profileImageUrl`만 지웁니다.
 
+### 5.24 관리자 매출 (#442)
+
+경로 앞에는 `/api/v1`이 붙습니다. 활성 `SUPER_ADMIN`만 호출할 수 있고, 그 외 관리자는 403 `FORBIDDEN`입니다. 응답 필드는 `frontend/src/app/(admin)/admin/sales/_api/salesApi.ts`와 같습니다.
+
+집계 기준은 `collection_purchases`입니다. `payments`가 `APPROVED`인 합은 쓰지 않습니다. 판매 시각은 구매 `created_at`, 환불 시각은 `REFUNDED` 구매의 `updated_at`입니다. 날짜는 한국 시간이고 `from`과 `to`는 둘 다 포함합니다. 기간은 1일에서 366일까지입니다. 수수료는 저장된 `fee_amount`의 합이며 수수료율로 다시 계산하지 않습니다. 삭제되거나 숨겨진 컬렉션과 탈퇴한 판매자도 포함합니다. 탈퇴한 판매자의 `sellerUsername`은 null이고 `sellerId`는 회원 공개 id입니다. 금액은 원 단위 정수입니다.
+
+`GET /admin/sales/report`는 기간 합계, 바로 앞의 같은 길이 기간, 빈 날도 0으로 채운 일별 합계, 순 거래액 상위 10개 컬렉션과 판매자, 기간과 관계없는 확인 필요 결제를 반환합니다. 확인 필요 결제는 `APPROVING`이면 `STUCK_APPROVING`, `CANCEL_NOT_FULL` 또는 `PG_RESPONSE_MISMATCH`이면 `PG_MISMATCH`, 조회 식별이 다르거나 구매 금액과 결제 금액이 다르면 `AMOUNT_MISMATCH`, 승인됐는데 구매 행이 없으면 `MISSING_PURCHASE`입니다.
+
+`GET /admin/sales/ledger`와 `GET /admin/sales/collections`, `GET /admin/sales/sellers`는 `page`가 0부터이고 한 쪽에 20개입니다. 컬렉션과 판매자 응답의 `totals`는 쪽과 관계없는 기간 합계입니다. `GET /admin/sales/monthly?year=`는 1월부터 이번 달까지이고, 지난 해는 12월까지입니다. 지난 달은 `closed`가 true입니다. CSV는 `GET /admin/sales/ledger.csv`와 `GET /admin/sales/monthly.csv`입니다. 받을 때마다 관리자, 시각, 기간을 감사 기록에 남깁니다.
+
+이 API는 정산 마감, 송금, 환불 승인을 하지 않습니다.
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -888,6 +900,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | DM | `/conversations`, `/ws`(실제 `/api/v1/ws`) | `conversations`, `conversation_members`, `messages` | `conversation` | `/messages` 라우트 |
 | 크리에이터 · 정산 | `/creators`, `/me/creator/**` | `creators`, `creator_*` | `creator`, `settlement` | |
 | 결제 · 환불 | `/payments`, `/purchases/{id}/refunds` | `payments`, `refunds` | `payment` | |
+| 회사 매출 | `/admin/sales` | `collection_purchases` | `collection`, `settlement` | `admin/sales` |
 
 **회원의 아이디와 이름**
 
