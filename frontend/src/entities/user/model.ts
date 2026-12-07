@@ -1,3 +1,5 @@
+import type { Visibility } from "@/shared/config/visibility";
+
 export interface User {
   id: string;
   /** 아이디 (영문, 중복 불가). 프로필 주소에 쓰입니다. */
@@ -28,4 +30,13 @@ export interface UserSummary {
   username: string;
   nickname: string;
   profileImageUrl: string | null;
+}
+
+/**
+ * 새 게시물 · 새 컬렉션의 기본 공개 범위 (#482). 설정 화면이 고르고, 게시물 작성 · 컬렉션 만들기 ·
+ * 장소 저장 중 바로 만드는 컬렉션이 처음 값으로 씁니다.
+ */
+export interface DefaultVisibility {
+  post: Visibility;
+  collection: Visibility;
 }
