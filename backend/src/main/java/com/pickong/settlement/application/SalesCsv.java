@@ -8,7 +8,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 엑셀에서 한글이 깨지지 않게 BOM을 붙이고, 수식으로 읽힐 수 있는 글자는 따옴표 안에 넣습니다. */
+/** 엑셀에서 한글이 깨지지 않게 BOM을 붙이고, 수식으로 읽힐 수 있는 글자는 따옴표 안에 넣음. */
 public final class SalesCsv {
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(KOREA);

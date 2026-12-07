@@ -9,7 +9,7 @@ import com.pickong.settlement.application.dto.AdminSalesReport;
 import com.pickong.settlement.application.dto.AdminSalesStatement;
 import java.time.LocalDate;
 
-/** 회사 매출 조회. 정산 마감과 지급은 다루지 않습니다. */
+/** 회사 매출 조회. 정산 마감과 지급은 다루지 않음. */
 public interface AdminSalesUseCase {
     AdminSalesReport report(long adminId, LocalDate from, LocalDate to);
 

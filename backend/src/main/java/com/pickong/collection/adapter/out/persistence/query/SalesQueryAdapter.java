@@ -19,8 +19,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * 매출 줄은 collection_purchases입니다. 주문번호와 결제 수단, 확인 필요 결제는 연결된 payments 행만 읽습니다.
- * 삭제되거나 숨겨진 컬렉션과 탈퇴한 판매자도 빼지 않습니다.
+ * 매출 줄은 collection_purchases임. 주문번호와 결제 수단, 확인 필요 결제는 연결된 payments 행만 읽음.
+ * 삭제되거나 숨겨진 컬렉션과 탈퇴한 판매자도 빼지 않음.
  */
 @Repository
 public class SalesQueryAdapter implements SalesQueryPort {
@@ -193,9 +193,9 @@ public class SalesQueryAdapter implements SalesQueryPort {
     }
 
     /**
-     * APPROVING이면서 불일치 코드가 없으면 STUCK_APPROVING입니다.
+     * APPROVING이면서 불일치 코드가 없으면 STUCK_APPROVING임.
      * CANCEL_NOT_FULL과 PG_RESPONSE_MISMATCH는 PG_MISMATCH, 조회 식별 불일치와 금액 차이는 AMOUNT_MISMATCH,
-     * 승인됐는데 구매 행이 없으면 MISSING_PURCHASE입니다.
+     * 승인됐는데 구매 행이 없으면 MISSING_PURCHASE임.
      */
     static String issueType(String status, String code, boolean hasPurchase, boolean amountDiffers) {
         if ("CANCEL_NOT_FULL".equals(code) || "PG_RESPONSE_MISMATCH".equals(code)) {

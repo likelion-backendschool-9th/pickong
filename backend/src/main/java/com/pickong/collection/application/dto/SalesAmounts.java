@@ -2,7 +2,7 @@ package com.pickong.collection.application.dto;
 
 import java.util.Collection;
 
-/** 원 단위 정수. 판매 수수료는 저장된 fee_amount의 합이고, 환불 줄은 음수로 더합니다. */
+/** 원 단위 정수. 판매 수수료는 저장된 fee_amount의 합이고, 환불 줄은 음수로 더함. */
 public record SalesAmounts(long salesCount, long gross, long refundCount, long refund, long net, long fee,
         long refundedFee, long netFee, long creatorShare) {
 

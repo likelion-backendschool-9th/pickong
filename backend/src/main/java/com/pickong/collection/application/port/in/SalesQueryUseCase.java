@@ -10,7 +10,7 @@ import com.pickong.collection.application.dto.SellerSalesRow;
 import java.time.LocalDate;
 import java.util.List;
 
-/** 구매 원장 조회. 권한과 감사 기록은 호출하는 모듈이 맡습니다. */
+/** 구매 원장 조회. 권한과 감사 기록은 호출하는 모듈이 맡음. */
 public interface SalesQueryUseCase {
     SalesAmounts amounts(LocalDate from, LocalDate to);
 
