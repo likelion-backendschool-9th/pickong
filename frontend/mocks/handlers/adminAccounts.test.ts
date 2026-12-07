@@ -45,3 +45,17 @@ it("정지된 스태프는 다음 요청부터 401이고 해제하면 다시 로
   const actions = call(superAdmin, "GET", "/:id/actions", { id: "1" });
   expect(actions.items.slice(0, 2).map((log: { actionType: string }) => log.actionType)).toEqual(["RESTORE_ADMIN_ACCOUNT", "SUSPEND_ADMIN_ACCOUNT"]);
 });
+
+it("비밀번호를 초기화하면 그 관리자의 기존 세션은 401이고 새 비밀번호로 다시 로그인한다", () => {
+  const operator = login("mock-operator");
+  const staff = login("mock-staff");
+  const target = mockAdmins.find((a) => a.username === "mock-staff")!;
+  try {
+    expect(call(operator, "PUT", "/:id/password", { id: target.id }, { password: "newpass99" })).toBeUndefined();
+    expect(code(() => auth("me").handler(staff))).toBe(401);
+    expect(auth("me").handler(operator)).toMatchObject({ role: "OPERATOR" });
+    expect(auth("me").handler(login("mock-staff", "newpass99"))).toMatchObject({ role: "STAFF" });
+  } finally {
+    target.password = "mock-admin";
+  }
+});

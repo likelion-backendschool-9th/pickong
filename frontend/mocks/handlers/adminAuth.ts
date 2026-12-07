@@ -44,6 +44,11 @@ function csrf(ctx: AdminRequest, code = "FORBIDDEN") {
   }
 }
 
+/** 그 관리자의 모든 세션을 끊음. 비밀번호 초기화 때 백엔드처럼 다음 요청부터 401 */
+export function endSessionsOf(username: string) {
+  for (const [id, session] of sessions) if (session.accountId === username) sessions.delete(id);
+}
+
 /** 지금 세션의 관리자. 정지 · 삭제되면 백엔드처럼 세션을 끊고 401 */
 export function currentAdmin(ctx: AdminRequest) {
   const now = Date.now();
