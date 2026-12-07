@@ -1041,6 +1041,15 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 - 차단 · 해제는 작업 기록에 `BLOCK_ADMIN_IP` · `UNBLOCK_ADMIN_IP`(target_type=`IP_BLOCK`, detail에 IP와 기간)로 남고, 감사 기록의 `targetName`은 IP입니다.
 - **실제 IP:** 운영은 호스트 프록시 → nginx → Next → 백엔드입니다. 백엔드는 상대가 내부 주소일 때만 `X-Forwarded-For`를 보고, 오른쪽부터 내부 주소를 건너뛴 첫 공인 주소를 씁니다(`common.web.ClientIp`). 호스트 프록시가 `X-Forwarded-For`에 실제 주소를 덧붙여야 맞게 동작합니다.
 
+### 5.29 관리자 컬렉션 관리
+
+경로 앞에는 `/api/v1`이 붙습니다. 활성 관리자는 컬렉션을 조회할 수 있으며, 순매출은 최고 관리자만 볼 수 있습니다.
+
+| 경로 | 요청 및 응답 |
+| --- | --- |
+| `GET /admin/collections` | `filter=ALL\|PAID\|FREE\|HIDDEN\|SALE_STOPPED`, 제목이나 소유자 아이디 검색 `q`, 0부터 시작하는 `page`. 삭제된 컬렉션은 제외하고 최신 등록순으로 20개씩 `{items, hasMore}` 반환 |
+| `GET /admin/collections/{collectionId}` | 공개 UUID 사용. 목록 요약과 설명, 장소 순서, 최근 신고 20건, 처리 중인 환불 수, 순매출 반환. 구매 건수는 환불 건도 포함하고 순매출은 환불 완료된 구매 금액을 제외한 합계. 최고 관리자 외 순매출은 `null` |
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
