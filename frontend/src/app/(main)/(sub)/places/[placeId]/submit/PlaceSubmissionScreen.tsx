@@ -49,7 +49,8 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
       ) : saved.isError ? (
         <ErrorState message={errorMessage(saved.error)} onRetry={() => void saved.refetch()} />
       ) : target?.canSubmitPlace === true ? (
-        <SubmissionForm place={target.place} draft={draft} onEdit={setDraft} submission={submission} />
+        <SubmissionForm place={target.place} rejectReason={target.submissionRejectReason} draft={draft} onEdit={setDraft}
+          submission={submission} />
       ) : (
         <EmptyState title={unavailableTitle(target)}
           description="내 지도에서 제보할 수 있는 장소를 다시 선택해 주세요.">
@@ -68,8 +69,10 @@ function unavailableTitle(target: SavedPlace | undefined) {
   return "제보할 수 없는 장소예요";
 }
 
-function SubmissionForm({ place, draft, onEdit, submission }: {
+function SubmissionForm({ place, rejectReason, draft, onEdit, submission }: {
   place: Place;
+  /** 지난 제보가 반려됐으면 그 사유. 고쳐서 다시 제보하도록 위에 보여 줍니다 (#519) */
+  rejectReason: string | null;
   draft: SubmissionFields | null;
   onEdit: (fields: SubmissionFields) => void;
   submission: ReturnType<typeof useSubmitPlace>;
@@ -116,6 +119,11 @@ function SubmissionForm({ place, draft, onEdit, submission }: {
           <p>직접 등록한 장소를 제보하면 관리자 검토를 거쳐 공개 지도에 등록할 수 있어요.</p>
           <p>내 지도에 저장한 장소와 기록은 그대로 유지돼요. 제보한 정보는 접수 시점을 기준으로 검토돼요.</p>
         </div>
+        {rejectReason && (
+          <Notice tone="warning" title="지난 제보가 반려됐어요">
+            <span className="whitespace-pre-line break-words">{rejectReason}</span>
+          </Notice>
+        )}
 
         <Field label="장소 이름" htmlFor="submission-name" error={errors.name}>
           <Input id="submission-name" required value={fields.name} aria-invalid={!!errors.name}

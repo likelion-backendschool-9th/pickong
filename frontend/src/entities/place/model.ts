@@ -100,6 +100,8 @@ export interface SavedPlace {
   canSubmitPlace: boolean;
   /** 이 장소를 원본으로 한 가장 최근 제보의 상태. 제보한 적이 없거나 목록이 아닌 응답이면 null (#519) */
   submissionStatus: SavedPlaceSubmissionStatus | null;
+  /** 가장 최근 제보가 반려면 관리자가 남긴 사유, 아니면 null (#519) */
+  submissionRejectReason: string | null;
   /** 남이 공유한 내 장소를 가져와 만든 내 복제본이면 원본 장소 id (#509). 원래 게시물의 장소도 "저장됨"으로 보는 데 씁니다 */
   copiedFromPlaceId: string | null;
 }

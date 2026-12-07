@@ -45,6 +45,8 @@ export const toSavedPlace = (dto: SavedPlaceDto): SavedPlace => ({
   photo: dto.photo ? toSavedPlacePhoto(dto.photo) : null,
   canSubmitPlace: dto.canSubmitPlace === true,
   submissionStatus: toSubmissionStatus(dto.submissionStatus),
+  // 반려가 아닌데 사유가 오거나 빈 문자열이면 보여 주지 않습니다
+  submissionRejectReason: toSubmissionStatus(dto.submissionStatus) === "REJECTED" ? dto.submissionRejectReason?.trim() || null : null,
   copiedFromPlaceId: dto.copiedFromPlaceId ?? null,
 });
 

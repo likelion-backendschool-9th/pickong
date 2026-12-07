@@ -46,6 +46,8 @@ export interface SavedPlaceDto {
   canSubmitPlace?: boolean | null;
   /** 가장 최근 제보의 상태. 목록에만 있고 제보한 적이 없으면 생략됩니다 (#519) */
   submissionStatus?: string | null;
+  /** 가장 최근 제보가 반려면 그 사유. 아니면 생략됩니다 (#519) */
+  submissionRejectReason?: string | null;
   /** 남이 공유한 내 장소를 가져와 만든 복제본이면 원본 장소 id (#509) */
   copiedFromPlaceId?: string | null;
 }

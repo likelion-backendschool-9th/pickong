@@ -44,7 +44,7 @@ export function useSubmitPlace() {
     const queryKey = placeKeys.saved();
     qc.setQueryData<SavedPlace[]>(queryKey, (saved) => saved?.map((row) =>
       row.place.id.toLowerCase() === sourcePlaceId.toLowerCase()
-        ? { ...row, canSubmitPlace: false, ...(accepted && { submissionStatus: "PENDING" as const }) }
+        ? { ...row, canSubmitPlace: false, ...(accepted && { submissionStatus: "PENDING" as const, submissionRejectReason: null }) }
         : row));
     void qc.invalidateQueries({ queryKey, exact: true });
   };
