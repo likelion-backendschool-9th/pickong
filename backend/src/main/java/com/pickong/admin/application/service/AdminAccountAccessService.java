@@ -44,6 +44,13 @@ public class AdminAccountAccessService implements AdminAccessVerifier, AdminPlac
     }
 
     @Override
+    public boolean isActiveSuperAdmin(long adminId) {
+        return adminId > 0 && accounts.findActiveAccount(adminId)
+                .map(account -> account.role() == AdminRole.SUPER_ADMIN)
+                .orElse(false);
+    }
+
+    @Override
     public boolean lockFinancialWriteAccess(long adminId) {
         return adminId > 0 && accounts.lockActiveAccountForShare(adminId)
                 .map(account -> isOperator(account.role())).orElse(false);

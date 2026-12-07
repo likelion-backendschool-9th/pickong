@@ -1,11 +1,17 @@
 package com.pickong.analytics;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.analytics.application.dto.ContentPerformance;
 import com.pickong.analytics.application.dto.WithdrawalStats;
 import com.pickong.analytics.application.port.in.AdminInsightQueryUseCase;
+import com.pickong.common.error.BusinessException;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -81,11 +87,89 @@ class AdminInsightIntegrationTest {
                 .extracting(ContentPerformance.TopFeed::imageUrl).containsExactly((String) null);
     }
 
-    private void feed(long user, String content, String visibility, boolean hidden, boolean deleted) {
-        // 상위 10개에 확실히 들도록 반응 수를 크게 둠
+    @Test
+    @DisplayName("전체 기간은 누적 반응 순이고, 기간을 주면 그 사이 반응과 새 글만 센다")
+    void daysFiltersReactionsAndKeepsAllTimeOrder() {
+        long user = jdbc.queryForObject("INSERT INTO users (username, display_name) VALUES (?, '기간') RETURNING id", Long.class, name);
+        long oldId = feed(user, "오래됨", "PUBLIC", false, false);
+        long recentId = feed(user, "최근", "PUBLIC", false, false);
+        jdbc.update("UPDATE feeds SET created_at = now() - interval '40 days', like_count = 1000000 WHERE id = ?", oldId);
+        jdbc.update("UPDATE feeds SET like_count = 0 WHERE id = ?", recentId);
+        jdbc.update("INSERT INTO feed_likes (feed_id, user_id, created_at) VALUES (?, ?, now() - interval '40 days')", oldId, user);
+        jdbc.update("INSERT INTO feed_likes (feed_id, user_id) VALUES (?, ?)", recentId, user);
+
+        assertThat(reports.contentPerformance().feeds()).filteredOn(f -> f.authorUsername().equals(name))
+                .extracting(ContentPerformance.TopFeed::title).containsExactly("오래됨", "최근");
+        ContentPerformance week = reports.contentPerformance(7, 10);
+        assertThat(week.applied()).isEqualTo(new ContentPerformance.Applied(7, 10));
+        assertThat(week.feeds()).filteredOn(f -> f.authorUsername().equals(name))
+                .extracting(ContentPerformance.TopFeed::title, ContentPerformance.TopFeed::likes)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("최근", 1L));
+    }
+
+    @Autowired Clock clock;
+
+    @Test
+    void cutoffIncludesKoreanMidnightAndExcludesPreviousInstant() {
+        long user = jdbc.queryForObject("INSERT INTO users (username) VALUES (?) RETURNING id", Long.class, name);
+        ZoneId seoul = ZoneId.of("Asia/Seoul");
+        LocalDate today = LocalDate.ofInstant(clock.instant(), seoul);
+        long atCutoff = feed(user, "boundary", "PUBLIC", false, false);
+        long beforeCutoff = feed(user, "previous", "PUBLIC", false, false);
+        for (int days : new int[] {7, 30, 90}) {
+            OffsetDateTime cutoff = today.minusDays(days - 1L).atStartOfDay(seoul).toOffsetDateTime();
+            jdbc.update("UPDATE feeds SET created_at = ? WHERE id = ?", cutoff, atCutoff);
+            jdbc.update("UPDATE feeds SET created_at = ? WHERE id = ?", cutoff.minusSeconds(1), beforeCutoff);
+            assertThat(reports.contentPerformance(days, 100).feeds()).filteredOn(f -> f.authorUsername().equals(name))
+                    .extracting(ContentPerformance.TopFeed::title).containsExactly("boundary");
+            assertThat(reports.contentPerformance(days, 100).authors())
+                    .contains(new ContentPerformance.Count(name, 1L));
+        }
+    }
+
+    @Test
+    void rankingHonorsBothLimitsAndKeepsTieOrder() {
+        long user = jdbc.queryForObject("INSERT INTO users (username) VALUES (?) RETURNING id", Long.class, name);
         jdbc.update("""
+                INSERT INTO feeds (user_id, content, visibility, like_count)
+                SELECT ?, 'entry-' || n, 'PUBLIC', 1000000 FROM generate_series(1, 101) n ORDER BY n
+                """, user);
+        for (int limit : new int[] {10, 100}) {
+            var feeds = reports.contentPerformance(0, limit).feeds();
+            assertThat(feeds).hasSize(limit);
+            assertThat(feeds.getFirst().title()).isEqualTo("entry-101");
+            assertThat(feeds.getLast().title()).isEqualTo("entry-" + (102 - limit));
+        }
+    }
+
+    @Test
+    @DisplayName("상위 개수보다 적으면 있는 만큼만 주고, 기본 조회는 전체 기간 상위 10개다")
+    void limitAndDefaultApplied() {
+        long user = jdbc.queryForObject("INSERT INTO users (username, display_name) VALUES (?, '개수') RETURNING id", Long.class, name);
+        feed(user, "하나", "PUBLIC", false, false);
+
+        ContentPerformance defaults = reports.contentPerformance();
+        assertThat(defaults.applied()).isEqualTo(new ContentPerformance.Applied(0, 10));
+        assertThat(defaults.feeds()).filteredOn(f -> f.authorUsername().equals(name)).hasSize(1);
+        assertThat(reports.contentPerformance(0, 100).feeds()).filteredOn(f -> f.authorUsername().equals(name)).hasSize(1);
+        assertThat(reports.contentPerformance(90, 100).applied()).isEqualTo(new ContentPerformance.Applied(90, 100));
+    }
+
+    @Test
+    @DisplayName("기간과 개수는 화면이 보내는 값만 받는다")
+    void rejectsUnknownDaysAndLimit() {
+        assertThatThrownBy(() -> reports.contentPerformance(1, 10)).isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode().name()).isEqualTo("INVALID_INPUT");
+        assertThatThrownBy(() -> reports.contentPerformance(7, 11)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> reports.contentPerformance(0, 0)).isInstanceOf(BusinessException.class);
+    }
+
+    private long feed(long user, String content, String visibility, boolean hidden, boolean deleted) {
+        // 상위 10개에 확실히 들도록 반응 수를 크게 둠
+        return jdbc.queryForObject("""
                 INSERT INTO feeds (user_id, content, visibility, like_count, hidden_at, deleted_at)
                 VALUES (?, ?, ?, 1000000, CASE WHEN ? THEN now() END, CASE WHEN ? THEN now() END)
-                """, user, content, visibility, hidden, deleted);
+                RETURNING id
+                """, Long.class, user, content, visibility, hidden, deleted);
     }
 }

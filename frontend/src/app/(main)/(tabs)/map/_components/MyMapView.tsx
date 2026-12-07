@@ -6,6 +6,7 @@ import { memo, useEffect, useMemo, useState, useSyncExternalStore, type ReactNod
 import {
   categoryLabel,
   categoryPin,
+  savedPinIcon,
   DEFAULT_PIN_COLORS,
   formatHours,
   isPublicMapPlace,
@@ -57,7 +58,7 @@ import { PinColorSheet } from "./PinColorSheet";
 import { SavedClusterSheet } from "./SavedClusterSheet";
 
 const POI = "poi:";
-/** 게시물 장소 핀 (#300): 사진 아이콘 원. 내 장소(번호 핀) · SYSTEM 장소(카테고리 색)와 구분합니다 */
+/** 게시물 장소 핀 (#300): 사진 아이콘 원. 내 장소(카테고리 아이콘 핀) · SYSTEM 장소(카테고리 색)와 구분합니다 */
 const FEED_PLACE_PIN = { colorToken: "--color-ink-sub", icon: Images } as const;
 
 /** 범례에 색 점으로 보여 줄 카테고리 (지금 데이터가 가장 많은 순) */
@@ -67,7 +68,7 @@ type FocusRequest = { key: string; position: LatLng; keepZoom?: boolean; bounds?
 
 /**
  * 내 지도 (지도 우선형). 그리는 핀은 지도 표시 범위(#300)를 따릅니다.
- * - 내 장소(찜콩한 장소): 번호 핀 (방문 상태별 색). SYSTEM 장소와 같은 격자 · 줌 기준으로 묶고(#437), 화면 밖 핀은 그리지 않음
+ * - 내 장소(찜콩한 장소): 카테고리 아이콘 핀 (색은 방문 상태별 저장 핀 색, 기타는 빈 원). 숫자는 묶음 핀에만 씀. SYSTEM 장소와 같은 격자 · 줌 기준으로 묶고(#437), 화면 밖 핀은 그리지 않음
  * - 게시물 장소(내가 볼 수 있는 게시물에 올라간 장소): MINE_AND_FEED · ALL에서 사진 아이콘 원
  * - SYSTEM 장소: ALL에서만, 줌 규칙(12 이상, 12~16 묶음)에 따라 카테고리 색 원
  * 내 장소와 겹치는 게시물 · SYSTEM 장소는 내 장소 핀으로만 그립니다.
@@ -260,8 +261,6 @@ export const MyMapView = memo(function MyMapView({
   // 찜콩한 핀도 SYSTEM 핀과 같은 기준으로 묶고, 화면 밖 핀은 그리지 않습니다(#437). 선택한 핀은 묶지 않습니다.
   const keepSavedIds = useMemo(() => new Set(selectedId && !selectedId.startsWith(POI) ? [selectedId] : []), [selectedId]);
   const savedLayout = useMemo(() => layoutSavedPins(saved, bounds, zoom, keepSavedIds), [saved, bounds, zoom, keepSavedIds]);
-  /** 저장 핀 번호는 묶음과 관계없이 저장 목록 전체의 순서입니다. */
-  const savedOrder = useMemo(() => new Map(saved.map((s, i) => [s.id, i + 1])), [saved]);
 
   // 렌더링마다 배열이 새로 생기면 지도가 매번 모든 마커를 비교하므로, 내용이 바뀔 때만 만듭니다.
   const markers = useMemo<MapMarker[]>(
@@ -277,17 +276,17 @@ export const MyMapView = memo(function MyMapView({
       ...complex.buildings.map(toBuildingMarker),
       // 저장 장소 묶음은 저장 핀(가고 싶은 곳) 색 숫자 원
       ...savedLayout.clusters.map((c) => toSavedClusterMarker(c, savedPinSwatch(pinColors.saved, "WANT_TO_GO"))),
-      // 저장 핀은 회원이 방문 상태별로 고른 색 (핀 색상 설정)
+      // 저장 핀은 회원이 방문 상태별로 고른 색 (핀 색상 설정), 안에는 장소 카테고리 아이콘(기타는 빈 원)
       ...savedLayout.singles.map((s) => ({
         id: s.id,
         position: s.place.location,
-        label: String(savedOrder.get(s.id)),
         title: s.place.name,
+        icon: savedPinIcon(s.place.category),
         tone: s.visitStatus === "VISITED" ? ("muted" as const) : ("primary" as const),
         pinColor: savedPinSwatch(pinColors.saved, s.visitStatus),
       })),
     ],
-    [nearby.clusters, nearby.systemIds, complex, savedLayout, savedOrder, pinColors],
+    [nearby.clusters, nearby.systemIds, complex, savedLayout, pinColors],
   );
 
   const selectedSaved = saved.find((s) => s.id === selectedId) ?? null;

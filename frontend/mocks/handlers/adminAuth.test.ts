@@ -18,6 +18,24 @@ function login(username: string, existing: Record<string, string> = {}) {
   const signedIn = route("login").handler(auth) as RawResponse;
   return { ...auth, cookies: { ...auth.cookies, pickong_admin_sid: cookie(signedIn) } };
 }
+it("API 사용량 Mock은 관리자 조회와 최고 관리자 한도 변경 계약을 따른다", () => {
+  const read = adminRoutes.find(({ path: p }) => p === path + "/api-usage")!;
+  const write = adminRoutes.find(({ path: p }) => p === path + "/api-usage/:id/limit")!;
+  expect(() => read.handler(ctx)).toThrow(HttpError);
+  expect(read.handler(login("mock-cs"))).toMatchObject({ alertConfigured: false });
+  const admin = login("mock-super-admin");
+  const mutation = { params: { id: "gemini" }, body: { monthlyLimit: 1, blockOnLimit: true } };
+  expect(() => write.handler({ ...login("mock-operator"), ...mutation })).toThrow(HttpError);
+  expect(() => write.handler({ ...admin, ...mutation, headers: {} })).toThrow("CSRF");
+  expect(() => write.handler({ ...admin, ...mutation, params: { id: "missing" } }))
+    .toThrow("사용량을 관리하는 API를 찾을 수 없어요.");
+  expect(write.handler({ ...admin, ...mutation })).toMatchObject({
+    id: "gemini", monthlyLimit: 1, blocked: true, daily: expect.any(Array), alerts: [],
+  });
+  expect(write.handler({ ...admin, ...mutation, body: { monthlyLimit: null, blockOnLimit: false } }))
+    .toMatchObject({ id: "gemini", monthlyLimit: null, blocked: false });
+});
+
 it("관리자 Mock은 로그인 없이 조회를 막고 CS는 조회만 허용합니다", () => {
   expect(() => handler("GET").handler(ctx)).toThrowError(HttpError);
   const admin = login("mock-cs");
@@ -37,20 +55,28 @@ it("쓰기에는 CSRF가 필요하고 로그인 재발급·로그아웃은 이�
   expect(() => route("me").handler(next)).toThrowError(HttpError);
 });
 
-it("API 사용량 Mock은 관리자 조회와 최고 관리자 한도 변경 계약을 따른다", () => {
-  const read = adminRoutes.find(({ path: p }) => p === path + "/api-usage")!;
-  const write = adminRoutes.find(({ path: p }) => p === path + "/api-usage/:id/limit")!;
-  expect(() => read.handler(ctx)).toThrow(HttpError);
-  expect(read.handler(login("mock-cs"))).toMatchObject({ alertConfigured: false });
+it("콘텐츠 통계 Mock은 실제 적용값과 허용된 조회 조건을 사용합니다", () => {
+  const contents = adminRoutes.find(({ path: routePath }) => routePath === path + "/stats/contents")!;
+  const admin = login("mock-cs");
+  expect(contents.handler(admin)).toMatchObject({ applied: { days: 0, limit: 10 } });
+  for (const days of [0, 7, 30, 90]) {
+    expect(contents.handler({ ...admin, query: new URLSearchParams({ days: String(days), limit: "100" }) }))
+      .toMatchObject({ applied: { days, limit: 100 } });
+  }
+  expect(() => contents.handler({ ...admin, query: new URLSearchParams({ days: "8" }) })).toThrow(HttpError);
+  expect(() => contents.handler({ ...admin, query: new URLSearchParams({ limit: "11" }) })).toThrow(HttpError);
+});
+
+it("감사 CSV Mock은 최고 관리자 세션과 CSRF를 확인하고 요청을 기록합니다", () => {
+  const csv = adminRoutes.find(({ path: routePath }) => routePath === path + "/audit-logs/export")!;
+  const logs = adminRoutes.find(({ path: routePath }) => routePath === path + "/audit-logs")!;
+  const body = { action: "HIDE_CONTENT", rowCount: 2, truncated: false };
   const admin = login("mock-super-admin");
-  const mutation = { params: { id: "gemini" }, body: { monthlyLimit: 1, blockOnLimit: true } };
-  expect(() => write.handler({ ...login("mock-operator"), ...mutation })).toThrow(HttpError);
-  expect(() => write.handler({ ...admin, ...mutation, headers: {} })).toThrow("CSRF");
-  expect(() => write.handler({ ...admin, ...mutation, params: { id: "missing" } }))
-    .toThrow("사용량을 관리하는 API를 찾을 수 없어요.");
-  expect(write.handler({ ...admin, ...mutation })).toMatchObject({
-    id: "gemini", monthlyLimit: 1, blocked: true, daily: expect.any(Array), alerts: [],
-  });
-  expect(write.handler({ ...admin, ...mutation, body: { monthlyLimit: null, blockOnLimit: false } }))
-    .toMatchObject({ id: "gemini", monthlyLimit: null, blocked: false });
+  expect(() => csv.handler({ ...ctx, body })).toThrowError(HttpError);
+  expect(() => csv.handler({ ...login("mock-operator"), body })).toThrowError(HttpError);
+  expect(() => csv.handler({ ...admin, headers: {}, body })).toThrowError("CSRF");
+  expect(() => csv.handler({ ...admin, body: { ...body, rowCount: -1 } })).toThrowError(HttpError);
+  expect(csv.handler({ ...admin, body })).toBeUndefined();
+  expect(logs.handler({ ...admin, query: new URLSearchParams({ action: "ADMIN_AUDIT_LOG_CSV_EXPORT" }) }))
+    .toMatchObject({ items: [{ adminUsername: "mock-super-admin", actionType: "ADMIN_AUDIT_LOG_CSV_EXPORT" }] });
 });

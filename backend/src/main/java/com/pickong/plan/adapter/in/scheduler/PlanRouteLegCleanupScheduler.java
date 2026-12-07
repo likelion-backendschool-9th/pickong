@@ -1,5 +1,6 @@
 package com.pickong.plan.adapter.in.scheduler;
 
+import com.pickong.common.scheduling.JobName;
 import com.pickong.plan.application.port.in.PlanCommandUseCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +23,7 @@ public class PlanRouteLegCleanupScheduler {
     }
 
     /** 기본 매일 04:25(한국 시간, 04:20 기기 정리와 04:30 탈퇴 익명화 사이). 실패해도 다음 날 다시 돌아 재시도하지 않습니다. */
+    @JobName("만료된 도보 구간 정리")
     @Scheduled(cron = "${pickong.plan.route.saved-leg-cleanup-cron}", zone = "Asia/Seoul")
     public void run() {
         int deleted = plans.deleteExpiredRouteLegs();

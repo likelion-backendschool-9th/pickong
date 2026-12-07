@@ -1,5 +1,6 @@
 package com.pickong.common.websocket;
 
+import com.pickong.common.scheduling.JobName;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
@@ -51,6 +52,7 @@ public class ExpiredSessionCloser {
         };
     }
 
+    @JobName("만료된 채팅 연결 정리")
     @Scheduled(fixedDelay = 30_000, initialDelay = 30_000)
     void closeExpiredSessions() {
         closeExpired(clock.instant());

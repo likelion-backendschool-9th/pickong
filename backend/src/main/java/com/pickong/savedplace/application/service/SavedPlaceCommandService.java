@@ -1,6 +1,7 @@
 package com.pickong.savedplace.application.service;
 
 import com.pickong.common.error.BusinessException;
+import com.pickong.place.application.port.in.CustomPlaceUseCase;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesCommand;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesResult;
 import com.pickong.savedplace.application.dto.SavedPlaceResult;
@@ -10,6 +11,7 @@ import com.pickong.savedplace.application.port.out.SavedPlacePersistencePort;
 import com.pickong.savedplace.application.port.out.SavedPlaceQueryPort;
 import com.pickong.savedplace.application.port.out.SavedPlaceTargetLookupPort;
 import com.pickong.savedplace.application.port.out.SavedPlaceTargetLookupPort.SourceRef;
+import com.pickong.savedplace.application.port.out.SavedPlaceTargetLookupPort.VisiblePlace;
 import com.pickong.savedplace.domain.SavedPlaceErrorCode;
 import com.pickong.savedplace.domain.event.SavedPlaceDeletingEvent;
 import com.pickong.savedplace.domain.model.SavedPlace;
@@ -41,12 +43,16 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
     /** 한 요청에서 다루는 최대 개수. 게시물(장소 10곳) · 링크 가져오기 · 목록 여러 개 선택을 넉넉히 덮습니다. */
     public static final int MAX_IDS_PER_REQUEST = 100;
 
+    /** 탈퇴 정리(deleteAllOf)에서 한 번에 지우는 개수. 컬렉션 구성 장소 정리 SQL의 IN 목록도 이 크기입니다. */
+    static final int DELETE_ALL_CHUNK = 1000;
+
     private final SavedPlacePersistencePort savedPlaces;
     private final SavedPlaceQueryPort savedPlaceQuery;
     private final SavedPlaceTargetLookupPort targets;
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final SavedPlacePhotoUrls photoUrls;
+    private final CustomPlaceUseCase customPlaces;
 
     public SavedPlaceCommandService(
             SavedPlacePersistencePort savedPlaces,
@@ -54,13 +60,15 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
             SavedPlaceTargetLookupPort targets,
             ApplicationEventPublisher events,
             Clock clock,
-            SavedPlacePhotoUrls photoUrls) {
+            SavedPlacePhotoUrls photoUrls,
+            CustomPlaceUseCase customPlaces) {
         this.savedPlaces = savedPlaces;
         this.savedPlaceQuery = savedPlaceQuery;
         this.targets = targets;
         this.events = events;
         this.clock = clock;
         this.photoUrls = photoUrls;
+        this.customPlaces = customPlaces;
     }
 
     @Override
@@ -71,7 +79,7 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
         }
         checkSize(placeIds.size());
         // 하나라도 없거나 볼 수 없으면 아무것도 저장하지 않습니다.
-        Map<UUID, Long> visible = targets.findVisiblePlaceIds(command.userId(), placeIds);
+        Map<UUID, VisiblePlace> visible = targets.findVisiblePlaces(command.userId(), placeIds);
         if (!visible.keySet().containsAll(placeIds)) {
             throw new BusinessException(SavedPlaceErrorCode.PLACE_NOT_FOUND);
         }
@@ -81,9 +89,12 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
         List<UUID> created = new ArrayList<>();
         List<UUID> linked = new ArrayList<>();
         for (UUID placeId : placeIds) {
-            long internalPlaceId = visible.get(placeId);
-            SavedPlace savedPlace = SavedPlace.create(command.userId(), internalPlaceId,
-                    origin(command, source, internalPlaceId), now);
+            VisiblePlace place = visible.get(placeId);
+            // 남의 내 장소는 내 복제본을 저장합니다(#509). 원래 게시물 · 장소가 바뀌어도 남고, 같은 원본은 같은 복제본을 씁니다.
+            long target = place.othersCustom() ? customPlaces.copyFor(command.userId(), place.id()) : place.id();
+            // 출처 게시물에 들어 있는지는 원본으로 봅니다(복제본은 게시물에 없음).
+            SavedPlace savedPlace = SavedPlace.create(command.userId(), target, origin(command, source, place.id()), now);
+            // 응답은 요청한 원본 id 기준이라 화면이 고른 장소와 그대로 맞춥니다.
             (savedPlaces.saveIfAbsent(savedPlace) ? created : linked).add(placeId);
         }
         return new SaveSavedPlacesResult(created, linked);
@@ -129,7 +140,20 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
         }
         checkSize(distinct.size());
         // 잠근 채로 정리 · 삭제해야 그 사이에 컬렉션 담기가 이 장소를 새로 담지 못합니다 (#348).
-        List<Long> mine = savedPlaces.lockMine(userId, distinct);
+        deleteLocked(userId, savedPlaces.lockMine(userId, distinct));
+    }
+
+    @Override
+    public void deleteAllOf(long userId) {
+        // 한 요청 개수 제한(MAX_IDS_PER_REQUEST)은 화면 요청용이라 두지 않고, 모두 잠근 뒤 나눠 지웁니다.
+        // 한 문장의 IN 목록이 JDBC 바인딩 값 상한(32,767개)을 넘으면 익명화가 매번 실패하기 때문입니다.
+        List<Long> mine = savedPlaces.lockAllMine(userId);
+        for (int from = 0; from < mine.size(); from += DELETE_ALL_CHUNK) {
+            deleteLocked(userId, mine.subList(from, Math.min(from + DELETE_ALL_CHUNK, mine.size())));
+        }
+    }
+
+    private void deleteLocked(long userId, List<Long> mine) {
         if (mine.isEmpty()) {
             return;
         }

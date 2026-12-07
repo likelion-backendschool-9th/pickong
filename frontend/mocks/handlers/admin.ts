@@ -5,7 +5,7 @@ import { excerpt } from "../lib/reportContentComparison.ts";
 import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
 import { collectionDto, db, findUser, pauseIneligibleSales, postDto } from "../db.ts";
 import { HttpError, RawResponse, notFound, type Route } from "../router.ts";
-import { requireAdmin, requireSuperAdminWrite } from "./adminAuth.ts";
+import { requireAdmin, requireSuperAdmin } from "./adminAuth.ts";
 import seoulDistricts from "../data/seoulDistricts.json" with { type: "json" };
 import { accountDto, creatorState, pendingCreatorCount, reviewApplication, sortedApplications, type CreatorApplication } from "./creator.ts";
 import { purchaseDto, refundDeadline } from "./payments.ts";
@@ -425,6 +425,16 @@ const mockComments = [
   { id: 1, feedId: "00000000-0000-0000-0000-000000000001", content: "분위기 좋아 보여요", authorUsername: "mock_user", authorName: "예시회원", reply: true, hidden: false, reportCount: 0, createdAt: "2026-12-03T11:20:00Z" },
 ];
 
+const mockAuditLogs: {
+  id: number; createdAt: string; adminUsername: string; adminRole: string; actionType: string;
+  targetType: string | null; targetId: number | null; targetName: string | null;
+  reason: string | null; detail: string | null; sourceReportId: number | null;
+}[] = [
+  { id: 3, createdAt: "2026-12-04T05:20:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "SANCTION_USER", targetType: "USER", targetId: 2, targetName: "@mock_user", reason: "반복적인 광고 게시", detail: null, sourceReportId: 7 },
+  { id: 2, createdAt: "2026-12-03T09:02:00Z", adminUsername: "mock-admin", adminRole: "OPERATOR", actionType: "HIDE_CONTENT", targetType: "FEED", targetId: 11, targetName: null, reason: "부적절한 사진", detail: null, sourceReportId: null },
+  { id: 1, createdAt: "2026-12-02T01:40:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "CREATE_PLACE", targetType: "PLACE", targetId: 5, targetName: "예시 장소", reason: null, detail: null, sourceReportId: null },
+];
+
 function apiUsageSnapshot() {
   const kst = Date.now() + 9 * 3_600_000;
   const date = (back: number) => new Date(kst - back * 86_400_000).toISOString().slice(0, 10);
@@ -540,16 +550,54 @@ export const adminRoutes: Route[] = [
   },
 
   {
+    method: "POST",
+    path: "/api/v1/admin/audit-logs/export",
+    handler: (ctx) => {
+      const { accountId, role } = requireSuperAdmin(ctx, true);
+      const { action, adminUsername, from, to, rowCount = 0, truncated = false } = ctx.body ?? {};
+      const validDate = (value: unknown) => value == null || typeof value === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) &&
+        new Date(value).toISOString().slice(0, 10) === value;
+      if (!ctx.body || !validDate(from) || !validDate(to) || (from && to && from > to) ||
+          !Number.isInteger(rowCount) || rowCount < 0 || rowCount > 10_000 || typeof truncated !== "boolean") {
+        throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      }
+      const detail = [`rows=${rowCount}`, `truncated=${truncated}`];
+      if (typeof action === "string" && action.trim()) {
+        detail.push(/^[A-Z][A-Z0-9_]{0,59}$/.test(action.trim()) ? `action=${action.trim()}` : "actionFilter=true");
+      }
+      if (typeof adminUsername === "string" && adminUsername.trim()) detail.push("adminFilter=true");
+      if (from) detail.push(`from=${from}`);
+      if (to) detail.push(`to=${to}`);
+      mockAuditLogs.unshift({
+        id: (mockAuditLogs[0]?.id ?? 0) + 1, createdAt: new Date().toISOString(), adminUsername: accountId, adminRole: role,
+        actionType: "ADMIN_AUDIT_LOG_CSV_EXPORT", targetType: null, targetId: null, targetName: null,
+        reason: null, detail: detail.join(";"), sourceReportId: null,
+      });
+    },
+  },
+  {
     method: "GET",
     path: "/api/v1/admin/audit-logs",
-    handler: () => ({
-      hasNext: false,
-      items: [
-        { id: 3, createdAt: "2026-12-04T05:20:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "SANCTION_USER", targetType: "USER", targetId: 2, targetName: "@mock_user", reason: "반복적인 광고 게시", detail: null, sourceReportId: 7 },
-        { id: 2, createdAt: "2026-12-03T09:02:00Z", adminUsername: "mock-admin", adminRole: "OPERATOR", actionType: "HIDE_CONTENT", targetType: "FEED", targetId: 11, targetName: null, reason: "부적절한 사진", detail: null, sourceReportId: null },
-        { id: 1, createdAt: "2026-12-02T01:40:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "CREATE_PLACE", targetType: "PLACE", targetId: 5, targetName: "예시 장소", reason: null, detail: null, sourceReportId: null },
-      ],
-    }),
+    handler: (ctx) => {
+      requireSuperAdmin(ctx);
+      const { query } = ctx;
+      const action = query.get("action")?.trim();
+      const adminUsername = query.get("adminUsername")?.trim();
+      const from = query.get("from");
+      const to = query.get("to");
+      const page = Number(query.get("page") ?? 0);
+      if (!Number.isInteger(page) || page < 0 || page > 10_000 || (from && to && from > to)) {
+        throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      }
+      const items = mockAuditLogs.filter((row) => {
+        const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date(row.createdAt));
+        return (!action || row.actionType === action) && (!adminUsername || row.adminUsername === adminUsername) &&
+          (!from || date >= from) && (!to || date <= to);
+      });
+      const start = page * 50;
+      return { items: items.slice(start, start + 50), hasNext: items.length > start + 50 };
+    },
   },
 
   {
@@ -596,7 +644,7 @@ export const adminRoutes: Route[] = [
     method: "PUT",
     path: "/api/v1/admin/api-usage/:id/limit",
     handler: (ctx) => {
-      requireSuperAdminWrite(ctx);
+      requireSuperAdmin(ctx, true);
       const { params, body } = ctx;
       const limit = body?.monthlyLimit;
       const blockOnLimit = body?.blockOnLimit;
@@ -621,8 +669,11 @@ export const adminRoutes: Route[] = [
     method: "GET",
     path: "/api/v1/admin/stats/contents",
     handler: ({ query }) => {
-      const days = Number(query.get("days") ?? 0);
-      const limit = Number(query.get("limit") ?? 10);
+      const days = Number(query.get("days")?.trim() || 0);
+      const limit = Number(query.get("limit")?.trim() || 10);
+      if (![0, 7, 30, 90].includes(days) || ![10, 100].includes(limit)) {
+        throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      }
       const photo = (name: string) => `/images/photos/${name}.jpg`;
       const feed = (n: number, title: string, user: string, likes: number, image: string | null) => ({
         id: `00000000-0000-0000-0000-00000000000${n}`, title, authorUsername: user, likes,
@@ -785,7 +836,7 @@ export const adminRoutes: Route[] = [
         reports: newest(reports.filter((r) => r.reportedUserId === params.id)).slice(0, 20).map((r) => ({
           id: r.id, targetType: r.targetType, reason: r.reason, detail: r.detail ?? null, status: r.status, createdAt: r.createdAt,
         })),
-        sanctionHistory: [...(sanctions[params.id] ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+        sanctionHistory: [...(sanctions[params.id] ?? [])].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 20),
       };
     },
   },
@@ -921,8 +972,10 @@ export const adminRoutes: Route[] = [
       }
       const rejectReason = rawReason.trim();
       const processing = processingStatusOf(p);
-      if (approve && processing === "COMPLETED") return adminRefund(p);
-      if (approve && (processing === "PROCESSING" || processing === "CANCEL_UNKNOWN")) {
+      if (approve && (processing === "PROCESSING" || processing === "COMPLETED")) {
+        throw new HttpError(409, "REFUND_BLOCKED", "현재 구매 상태에서는 이 요청을 처리할 수 없어요.");
+      }
+      if (approve && processing === "CANCEL_UNKNOWN") {
         return new RawResponse(202, { "Content-Type": "application/json" }, JSON.stringify(adminRefund(p)));
       }
       if (processing !== "REQUESTED") throw new HttpError(409, "REFUND_BLOCKED", "환불 신청 상태가 아니에요.");

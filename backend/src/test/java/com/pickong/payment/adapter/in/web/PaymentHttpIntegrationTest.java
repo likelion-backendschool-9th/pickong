@@ -819,7 +819,8 @@ class PaymentHttpIntegrationTest {
         });
         review(item, true, "").andExpect(status().isOk()).andExpect(jsonPath("$.processingStatus").value("COMPLETED"));
         assertCompleted(item);
-        review(item, true, "").andExpect(status().isOk());
+        review(item, true, "").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REFUND_BLOCKED"));
+        assertThat(auditCount(item)).isEqualTo(1);
         verify(gateway, times(1)).cancelRefund(item.paymentKey(), item.amount(), item.refundId());
         openSnapshot(item.purchaseId()).andExpect(status().isForbidden());
         listRefunds("DONE").andExpect(jsonPath("$[0].processingStatus").value("COMPLETED"));
@@ -965,7 +966,7 @@ class PaymentHttpIntegrationTest {
             var approval = threads.submit(() -> review(item, true, ""));
             try {
                 assertThat(cancelEntered.await(10, TimeUnit.SECONDS)).isTrue();
-                review(item, true, "").andExpect(status().isAccepted());
+                review(item, true, "").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REFUND_BLOCKED"));
                 review(item, false, "처리 중").andExpect(status().isConflict());
                 ageClaim(item);
                 mockRefundInquiry(item, "CANCELED", 0);

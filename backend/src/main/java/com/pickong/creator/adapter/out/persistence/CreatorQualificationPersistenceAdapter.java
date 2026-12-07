@@ -80,6 +80,11 @@ public class CreatorQualificationPersistenceAdapter implements CreatorQualificat
     }
 
     @Override
+    public Optional<CreatorGrade> findGradeByName(String name) {
+        return grades.findByName(name).map(CreatorGradeJpaEntity::toDomain);
+    }
+
+    @Override
     public List<CreatorGrade> findGrades() {
         return grades.findAllByOrderByIdAsc().stream().map(CreatorGradeJpaEntity::toDomain).toList();
     }

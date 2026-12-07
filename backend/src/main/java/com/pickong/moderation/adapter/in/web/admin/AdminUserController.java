@@ -39,6 +39,11 @@ public class AdminUserController {
         return users.list(q, filter).stream().map(AdminUserResponse::from).toList();
     }
 
+    @GetMapping("/{userId}/overview")
+    public MemberOverviewResponse overview(@CurrentAdmin AdminPrincipal admin, @PathVariable String userId) {
+        return MemberOverviewResponse.from(users.overview(identifier(userId)));
+    }
+
     @PostMapping("/{userId}/sanctions")
     @ResponseStatus(HttpStatus.CREATED)
     public AdminUserResponse.SanctionResponse sanction(@CurrentAdmin AdminPrincipal admin,

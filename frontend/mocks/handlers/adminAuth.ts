@@ -38,9 +38,9 @@ export function requireAdminWrite(ctx: AdminRequest) {
   return session;
 }
 
-export function requireSuperAdminWrite(ctx: AdminRequest) {
-  csrf(ctx, "INVALID_CSRF_TOKEN");
+export function requireSuperAdmin(ctx: AdminRequest, write = false) {
   const session = current(ctx);
+  if (write) csrf(ctx, "INVALID_CSRF_TOKEN");
   if (session.role !== "SUPER_ADMIN") throw new HttpError(403, "FORBIDDEN", "최고 관리자 권한이 필요해요.");
   return session;
 }

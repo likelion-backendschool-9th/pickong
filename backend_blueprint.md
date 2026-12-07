@@ -128,11 +128,11 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
-| `creator` | 신청·심사·자격과 관리자 등급·수수료 운영 구현. 자격 박탈 API·정산 계좌는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`. `creator_payout_accounts`는 아직 없음 | 정산 마감 (`settlement`) |
+| `creator` | 신청·심사·자격, 정산 계좌, 승인 시 기본 등급, 관리자 등급·수수료 운영 구현. 자격 박탈 API는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`, `payout_accounts` | 정산 마감 (`settlement`) |
 | `settlement` | 월 정산 마감 · 외부 취소 보류 · 조정 기록 | `creator_settlements`, `settlement_cancellation_adjustments` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
-| `monitoring` | 서버 상태 확인, 장애 알림, 유료 API 월 한도 및 호출 집계 | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts` | 서버가 멈춘 것의 감지 (외부 감시) |
+| `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록, 유료 API 월 한도 및 호출 집계 | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts` | 서버가 멈춘 것의 감지 (외부 감시) |
 | `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
@@ -280,6 +280,10 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - **정리는 익명화와 같은 트랜잭션의 동기 이벤트(`@EventListener`)로 합니다.** 한 모듈이라도 실패하면 익명화까지 되돌아가 회원이 `WITHDRAWN_PENDING`으로 남고, 다음 날 예약 작업이 그 회원을 다시 집어 처음부터 처리합니다(회원마다 트랜잭션을 나눠 한 명의 실패가 다른 회원을 막지 않음). 그래서 '익명화됐는데 데이터가 남음' 상태가 생기지 않고 모듈별 재처리 작업이 필요 없습니다. 실패한 회원은 로그에 남깁니다.
 >   - 검토한 다른 안: 커밋 후 이벤트 + 모듈별 재처리 작업(`status = WITHDRAWN`인데 남은 데이터를 찾아 다시 지움). 모듈 오류가 익명화를 막지 않지만, 모듈마다 재처리 작업이 필요하고 그동안 데이터가 남습니다.
 >   - 구독하는 모듈은 각 리스너가 여러 번 불려도 결과가 같게(이미 지운 것은 건너뛰게) 만듭니다.
+> - **저장 장소 · 컬렉션 (#357):** 저장 장소(메모 · 방문 표시 · 사진 연결 포함)는 지우고, 컬렉션은 판매한 것까지 회원이 직접 지울 때처럼 소프트 삭제(`deleted_at`) · 판매 중지합니다.
+>   - **판매한 컬렉션도 행을 남기는 이유:** `collection_purchases` · `collection_versions`가 컬렉션을 `RESTRICT`로 가리키고, 구매자가 산 버전(스냅샷)은 저장 장소가 아니라 `places`를 복사해 두어 계속 열람합니다. 구매 · 환불 · 정산 기록은 payment · settlement · creator가 지금처럼 다룹니다.
+>   - 남이 이 회원의 컬렉션에서 가져간 저장 장소는 그 회원의 것이라 남깁니다(출처는 삭제된 컬렉션이라 기존 `deleted_at` 조건으로 가려짐).
+>   - 검토한 다른 안: 판매 기록이 있는 컬렉션은 남기기(탈퇴 회원의 컬렉션이 계속 보이거나 별도 숨김 규칙이 필요), 판매 기록이 있으면 탈퇴 막기(회원이 탈퇴할 방법이 없어짐).
 > - **소셜 제공자:** 찜콩 DB에서만 연결을 지웁니다(카카오 unlink · Google revoke 호출 안 함). 카카오 · Google 계정 설정의 '연결된 앱'은 회원이 직접 끊습니다.
 > - **탈퇴 사유:** 사유와 기타 입력, 날짜만 저장하고 회원 id는 남기지 않습니다(통계용, 익명화 뒤에도 개인과 연결되지 않게). `withdrawal_reasons`(V11)는 **시각 대신 날짜(`requested_on DATE`)**만 둡니다. 정확한 시각을 남기면 `users.withdrawal_requested_at`과 맞춰 보고 누구의 사유인지 알아낼 수 있기 때문입니다.
 > - **안내 문구:** 결제 기록 보관 · 크리에이터 정산 안내는 그 기능을 만들 때 약관과 함께 넣습니다. 탈퇴 · 재가입 · 파기 조항은 약관 1.1에 넣습니다(먼저 새 버전 재동의 #99).
@@ -362,6 +366,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PATCH | `/me/agreements` | `TermsUseCase.updateAgreement` (선택 약관만 동의 · 철회) |
 | GET | `/me/agreements/pending` | `TermsUseCase.getPendingTerms` (재동의 화면: 지금 동의 받을 약관) |
 | POST | `/me/agreements` | `TermsUseCase.agreeToPendingTerms` (재동의 화면의 동의를 한 번에) |
+| GET | `/admin/terms` | `AdminTermsQueryUseCase.overview` (관리자. `validAgreed`는 유효 규칙과 같음) |
 
 > **약관 동의 결정**
 > - 가입할 때의 동의는 `POST /auth/signup` 안에서 `TermsUseCase.agreeOnSignup`으로 남깁니다(위 auth 표).
@@ -374,6 +379,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **버전마다 DB에서 정합니다(`terms.requires_reconsent`, V10).** `true`면 이 버전이 시행된 뒤 이전 버전에 한 동의를 인정하지 않고, `false`면 공지만 하고 이전 동의를 그대로 인정합니다. 예: 개인정보 수집 항목 · 목적이 바뀌면 `true`, 문구 정리는 `false`. 새 버전을 넣는 마이그레이션에서 고릅니다.
 >   - 검토한 다른 안: 항상 재동의(오타만 고쳐도 모두에게 동의 화면), 재동의 없음(개인정보 항목이 바뀔 때 다시 동의를 받을 방법이 없음).
 > - **유효 규칙(`terms.domain.model.TermsHistory`):** 그 종류에서 가장 최근에 시행된 '재동의 필요' 버전이 기준입니다. 회원이 동의한 버전이 기준과 같거나 그 뒤에 시행된 것이면 유효합니다. 예: 1.0 → 1.1(필요) → 1.2(필요 없음)이면 1.1 · 1.2 동의는 유효, 1.0 동의는 무효. 문구 정리 버전이 나올 때마다 다시 묻지 않으려고 기준을 '지금 버전'이 아니라 '마지막 재동의 필요 버전'으로 둡니다.
+> - **관리자 현황(`GET /admin/terms`, common 5.24):** `validAgreed`는 이 규칙으로 센 회원 수입니다. 철회한 동의와 탈퇴한 회원은 빼고, 아직 시행 전인 버전도 목록에 둡니다.
 > - **동의 받을 약관(`getPendingTerms`):** 필수 약관은 재동의 필요 버전이 시행됐는데 유효한 동의가 없을 때, 선택 약관은 예전 동의가 남아 있지만 더 이상 유효하지 않을 때(예전에 동의했던 회원에게만 다시 묻기). 재동의 필요 버전이 없는 종류는 동의 기록이 없어도 묻지 않습니다. 그래서 **새 필수 약관 종류를 추가할 때는 `requires_reconsent = true`로 넣어야** 기존 회원에게 동의를 받습니다.
 > - **필수 약관 차단:** 동의할 때까지 서비스를 쓸 수 없습니다. 화면뿐 아니라 서버도 막습니다. `auth`의 `TermsConsentFilter`가 인가 단계 뒤에서 로그인한 요청마다 `TermsUseCase.hasPendingRequiredTerms`를 확인하고 403 `TERMS_RECONSENT_REQUIRED`를 줍니다. 열어 둔 요청: `/terms/**` · `/me/agreements/**` · `GET /me` · `POST /me/withdrawal`(탈퇴 신청) · `/auth/**`(로그아웃 · 재발급).
 >   - 확인은 요청마다 DB로 합니다(시행된 약관 · 내 동의 조회 두 번). 토큰에 넣으면 새 버전 시행 뒤 최대 15분(Access Token 수명) 동안 막지 못하고, 동의한 뒤 토큰을 다시 발급해야 합니다. 약관 행은 몇 개뿐이라 캐시는 두지 않았습니다.
@@ -480,7 +486,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - `place_categories`: 카테고리 마스터. 카테고리 목록과 카테고리별 기본 핀 색(`default_pin_color`)은 **여기 한 곳에만** 둡니다.
     - `places.category` FK를 걸기 전에 V35가 기존 값을 마스터에 맞춥니다: 대소문자 · 앞뒤 공백만 다른 값은 그 코드로, 그래도 목록에 없는 값은 `ETC`로 바꿉니다(장소는 지우지 않음). 그래서 기존 데이터 때문에 FK 추가가 실패하지 않습니다(`PlaceCategoriesMigrationTest`). 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category`는 아직 이 표를 FK로 가리키지 않습니다. `user_map_category_settings.category`는 FK로 가리킵니다.
   - `user_category_pin_colors`: 회원 × 카테고리 → 색 (시스템 탭). `category`는 `place_categories.code` FK. 행이 없으면 기본 색
-  - `user_saved_pin_colors`: 회원 × 방문 상태 → 색 (커스텀 탭). 행이 없으면 `WANT_TO_GO` `LIME`, `VISITED` `WHITE`(코드 규칙)
+  - `user_saved_pin_colors`: 회원 × 방문 상태 → 색 (커스텀 탭). 행이 없으면 `WANT_TO_GO` `LIME`, `VISITED` `GRAY`(코드 규칙). `GRAY`는 `V202612071900`에서 `CHECK`에 추가했고, 그 전 기본값 `WHITE`로 저장된 회원 행은 바꾸지 않습니다(#490)
 - 항상 모든 방문 상태 · 카테고리에 색이 있습니다. 응답의 `system`은 `place_categories`의 모든 카테고리입니다.
 - PUT에서 보낸 쪽은 키를 모두 채워야 합니다. 둘 다 없거나, 키가 빠지거나, 모르는 키 · 색이 있으면 400 `INVALID_PIN_COLORS`입니다. 두 카테고리가 같은 색이어도 됩니다. 두 쪽을 모두 검증한 뒤 **보낸 쪽 테이블만** 저장합니다(저장 핀만 바꿔도 카테고리 기본 색이 회원 행으로 굳지 않음).
 - 저장은 항목마다 upsert하므로 같은 회원의 동시 요청도 기본 키 충돌이 없습니다. 팔레트 값은 코드(`SavedPinColor` · `SystemPinColor`)와 DB `CHECK`가 함께 막습니다. DB에 남은 모르는 색은 오류로 보지 않고 기본 색으로 읽습니다.
@@ -557,8 +563,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 | 메서드 | 경로 | 입력 포트 · 메서드 | 상태 |
 | --- | --- | --- | --- |
-| GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨. 항목별 `canSubmitPlace`를 일괄 계산. 인증 회원 소유의 활성 CUSTOM · PRIVATE 장소이고 대기 · 승인 이력이 없으면 `true`. 원본 소유자 id와 타인의 제보 상태는 반환하지 않음 |
-| GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`. 비인증 401, 잘못된 UUID 400, 미존재 · 볼 수 없는 PRIVATE · 소프트 삭제 404. 내가 만든 PRIVATE 장소, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200(#312, 8.3 #6) (`MemberPlaceDetailControllerIntegrationTest`, #149) |
+| GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨. 항목별 `canSubmitPlace`를 일괄 계산. 인증 회원 소유의 활성 CUSTOM · PRIVATE 장소이고 대기 · 승인 이력이 없으면 `true`. 원본 소유자 id와 타인의 제보 상태는 반환하지 않음. 남의 장소를 가져온 복제본이면 `copiedFromPlaceId`(원본 공개 id, 아니면 null, #509) |
+| GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`(남의 장소를 복제본으로 가져왔으면 원본 id로 열어도 그 기록, #509). 비인증 401, 잘못된 UUID 400, 미존재 · 볼 수 없는 PRIVATE · 소프트 삭제 404. 내가 만든 PRIVATE 장소, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200(#312, 8.3 #6) (`MemberPlaceDetailControllerIntegrationTest`, #149) |
 | POST | `/places` | `MyPlaceUseCase.create` | 구현됨 (#312). 내 장소 만들기: place의 `CustomPlaceUseCase`로 CUSTOM · 비공개 장소를 만들고 같은 트랜잭션에서 내 지도에 저장(`source_type` CUSTOM). 본문 `{ name, lat, lng, category, description }`(visibility · imageUrl은 받지 않음) → 201 `PlaceDto` + `savedPlaceId`. 400 `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY`(place_categories) · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`. 장소 직접 추가 · 게시물 작성의 장소 연결 · 링크 가져오기의 위치 바로잡기가 함께 씀 (`MyPlaceIntegrationTest`) |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
 | POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현됨 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
@@ -588,6 +594,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - `placeIds`의 중복은 하나로 합칩니다. 비어 있으면 400입니다.
 - 장소가 없거나 볼 수 없으면(삭제됨, 남의 비공개 장소) 404이고, 이때는 아무것도 저장하지 않습니다.
+- **남의 내 장소(CUSTOM, 내가 볼 수 있는 게시물에 올라와 있어 저장할 수 있음)는 내 복제본을 저장합니다(#509, 8.3 #6).** place의 `CustomPlaceUseCase.copyFor`가 같은 트랜잭션에서 이름 · 주소 · 지역 · 위치 · 카테고리 · 설명을 복사해 내 소유 CUSTOM · PRIVATE 장소를 만들고(`INSERT … SELECT … ON CONFLICT DO NOTHING`), 이미 같은 원본에서 만든 살아 있는 복제본이 있으면 그것을 씁니다. 출처 게시물 연결(`source_feed_id`)은 원본이 그 게시물에 들어 있는지로 판단하고, 응답의 `createdPlaceIds` · `linkedPlaceIds`는 요청한 원본 id입니다. SYSTEM 장소와 내가 만든 장소는 원래 장소를 저장합니다. 남의 CUSTOM을 볼 수 있는 길은 게시물뿐이라(`placeVisibleTo`), 컬렉션 · 링크 가져오기 · 검색에서는 복제가 일어나지 않습니다 (`SharedCustomPlaceCopyIntegrationTest`).
 - 이미 저장한 장소는 새로 만들지 않고 `linkedPlaceIds`에 넣습니다. 회원당 장소 하나는 한 번만 저장됩니다(`uk_saved_places_user_place`). 방문 상태 · 메모 · 저장 시각 · 처음 출처는 바뀌지 않습니다.
 - 새로 저장한 장소는 `WANT_TO_GO`, 메모 없음으로 시작합니다.
 - `source`를 생략하면 직접 저장(`SEARCH`)입니다. 출처는 ERD(`saved_places`)의 컬럼에 아래처럼 저장합니다. 출처는 처음 저장할 때만 남기고, 이미 저장한 장소를 다시 저장해도 바꾸지 않습니다.
@@ -652,6 +659,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - 저장 기록만 지웁니다. 공용 장소(`places`)와 일정의 장소는 지우지 않습니다.
 - 지울 내 저장 장소 행을 id 순서로 잠그고(`SavedPlacePersistencePort.lockMine`, `SELECT … ORDER BY id FOR UPDATE`) 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). 잠근 채로 정리하므로 그 사이에 컬렉션 담기가 이 장소를 새로 담지 못합니다(#348, 아래 collection 담기 참고). 컬렉션 담기는 같은 행을 `SavedPlaceCommandUseCase.lockMineForShare`(in-port, `FOR SHARE`)로 잠급니다. collection의 `adapter/in/event/SavedPlaceDeletingListener`가 `collection_places` 행을 지우고 `collections.place_count`를 줄입니다(`collection_places.saved_place_id`는 `ON DELETE RESTRICT`).
+- **탈퇴 정리 (#357):** 익명화(`UserWithdrawnEvent`)를 `adapter/in/event/SavedPlaceWithdrawalListener`가 같은 트랜잭션에서 받아 `SavedPlaceCommandUseCase.deleteAllOf`로 그 회원의 저장 장소를 모두 지웁니다. 위 삭제와 같은 순서(`lockAllMine` id 순 잠금 → `SavedPlaceDeletingEvent` → 삭제)라 컬렉션 구성 장소가 먼저 정리되고, 사진 연결은 CASCADE로 지워져 정리 스케줄러(#307)가 사진 기록 · 파일을 지웁니다. 한 요청 개수 제한(100)은 두지 않고, 모두 잠근 뒤 1,000곳씩 나눠 이벤트 발행 · 삭제를 반복합니다(IN 목록이 JDBC 바인딩 값 상한 32,767개를 넘어 익명화가 매번 실패하지 않게). 없으면 아무것도 하지 않습니다(`SavedPlaceWithdrawalIntegrationTest`).
 
 **저장 장소 사진 (#292):**
 - SYSTEM 장소를 포함해 내가 저장한 장소라면, 장소 기본 사진(`places.image_url`)이 있어도 내 사진을 둘 수 있습니다. 화면은 내 사진(`saved.photo`)을 먼저, 없으면 기본 사진을 보여 줍니다.
@@ -756,6 +764,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - `collection_versions` · `collection_version_places`는 추가만 가능합니다(UPDATE·DELETE 트리거). 장소 행은 이름·주소·좌표·카테고리와 `detail_snapshot`(phone·description·businessHours만)을 복사합니다. 사진 URL·미디어 id는 저장하지 않습니다(사진 보존 DEFERRED). fingerprint는 SHA-256 v1이고, 최신 버전과 같으면 행을 재사용합니다.
 - `CollectionVersionService.createOrReuse`는 구매 확정 트랜잭션용입니다. HTTP·스케줄러는 호출하지 않습니다. 판매 중이 아니면 내부 오류 `COLLECTION_NOT_ON_SALE`입니다. 좌표가 SQL NULL이면 `COLLECTION_SNAPSHOT_LOCATION_INVALID`로 실패하고 버전 행은 남지 않습니다. `(0, 0)`은 정상 좌표입니다. 버전 목록·상세 API(#290·#291)는 없습니다.
 - 저장 장소 출처는 컬렉션에서 장소를 빼거나 컬렉션을 지워도 `saved_places` 행을 지우지 않습니다. 삭제된 컬렉션 출처는 기존 `deleted_at` 조건으로 가립니다.
+- **탈퇴 정리 (#357):** 익명화(`UserWithdrawnEvent`)를 `adapter/in/event/CollectionWithdrawalListener`가 같은 트랜잭션에서 받아 `CollectionCommandUseCase.deleteAllOf`로 그 회원의 삭제되지 않은 컬렉션을 id 순으로 잠그고(`findAllActiveByOwnerForUpdate`) 모두 소프트 삭제 · 판매 중지합니다(`DELETE`와 같은 `Collection.delete`). 판매한 컬렉션도 같고, 구매 행은 그대로라 구매자는 스냅샷을 계속 봅니다(위 '회원 탈퇴 결정'). 이미 지운 컬렉션은 건너뜁니다. 구성 장소는 savedplace가 저장 장소를 지울 때 `SavedPlaceDeletingListener`가 정리하므로 두 리스너의 순서는 상관없습니다(`CollectionWithdrawalIntegrationTest`).
 
 ### plan
 **현재 구현 (#342, common 5.19).** 일정 편집을 단순화한 프론트 9.3의 계약을 따릅니다. 장소 목록은 항목별 API 대신 `PUT`으로 통째로 저장하고, 방문은 항목별 `PATCH` 대신 방문 기록 한 번으로 처리합니다.
@@ -936,30 +945,34 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/reports` | moderation | `ReportAdminUseCase.list` |
 | POST | `/admin/reports/{reportId}/resolve` | moderation | `ReportAdminUseCase.resolve` |
 | GET | `/admin/users` | moderation | `UserAdminQueryUseCase.list` (`q`, `filter`, 배열 응답) |
+| GET | `/admin/users/{userId}/overview` | moderation | `UserAdminQueryUseCase.overview` (회원 목록과 같은 관리자 권한, 활동별 최신 20건) |
 | POST | `/admin/users/{userId}/sanctions` | moderation | `SanctionUseCase.sanction` → `UserStatusUseCase`, 201 |
 | DELETE | `/admin/users/{userId}/sanctions/{sanctionId}` | moderation | `SanctionUseCase.revoke`, 204 |
 | POST | `/visits` | analytics | `VisitUseCase.record` (비로그인 허용, CSRF 필요, 204) |
 | GET | `/admin/stats` | analytics | `ServiceStatsQueryUseCase.getStats` |
 | GET | `/admin/audit-logs` | admin | `AdminAuditLogQueryUseCase.list` (최고 관리자만, `action`, `adminUsername`, `from`, `to`, `page`, 50개씩) |
+| POST | `/admin/audit-logs/export` | admin | `AdminAuditLogQueryUseCase.recordCsvExport` (SUPER_ADMIN, CSRF, 204) |
 | GET | `/admin/comments` | feed | `AdminCommentQueryUseCase.list` (`q`, `filter`=ALL, REPORTED, HIDDEN, `page`) |
 | PATCH | `/admin/comments/{commentId}` | feed | `FeedModerationUseCase.setCommentHidden` (204, 숨길 때 사유 필수) |
 | GET | `/admin/stats/withdrawals` | analytics | `AdminInsightQueryUseCase.withdrawals` |
-| GET | `/admin/stats/contents` | analytics | `AdminInsightQueryUseCase.contentPerformance` |
+| GET | `/admin/stats/contents` | analytics | `AdminInsightQueryUseCase.contentPerformance` (`days` 0·7·30·90, `limit` 10·100, `applied`) |
 | GET | `/admin/stats/usage` | analytics | `UsageTrendQueryUseCase.getTrend` (`days`=7, 30, 90) |
 | GET | `/admin/stats/regions`, `/admin/stats/region-shapes` | analytics | 지역별 게시물과 저장 수, 시군구 경계(GeoJSON) |
 | GET | `/admin/stats/activity` | analytics | 최근 가입, 게시물, 댓글, 신고 12건 |
 | GET | `/admin/stats/heatmap` | analytics | 요일과 시간대별 활동 (`days`=7, 30, 90) |
-| GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크) |
+| GET | `/admin/stats/inflow` | analytics | `TrafficQueryUseCase.inflow` (`days`=7, 30, 90. 기본 30) |
+| GET | `/admin/stats/retention` | analytics | `TrafficQueryUseCase.retention` (기준은 어제) |
+| GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크, 배포 정보, 최근 24시간 요청, 정기 작업) |
 | GET | `/admin/api-usage` | monitoring | `ApiUsageUseCase.list` (활성 관리자, 이번 달 및 최근 7일) |
 | PUT | `/admin/api-usage/{id}/limit` | monitoring | `ApiUsageUseCase.updateLimit` (SUPER_ADMIN, CSRF, 감사 기록) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
-| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (현재 구현. `account`는 null) |
+| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (마스킹 `account` 또는 null, 등급 `feeRate` 또는 null) |
 | GET | `/admin/creators/apply` | creator | `CreatorReviewUseCase.applications` (현재 구현. `status=PENDING\|REVIEWED`) |
 | GET | `/admin/creators/apply/count` | creator | `CreatorReviewUseCase.pendingCount` (현재 구현) |
 | PATCH | `/admin/creators/apply/{applicationId}` | creator | `CreatorReviewUseCase.reviewWithApplicant` (현재 구현. 신청 공개 UUID) |
-| GET · PUT | `/me/creator/payout-account` | creator | 미구현. 계좌 API 없음 |
+| GET · PUT | `/me/creator/payout-account` | creator | 계좌 조회·등록·변경. 평문 계좌번호는 반환하지 않음 |
 | PATCH | `/admin/creator/deprive/{userId}` | creator | 미구현. 자격 정지 API 없음 |
 | GET | `/me/creator/settlements`, `/{settlementId}` | settlement | 미구현. 정산 조회는 계획 |
 | POST | `/admin/settlements/close` | `SettlementCloseUseCase.close` | 판매자·월 집계 및 구매 연결. 조회·확정·지급 API는 후속 (5.2.6) |
@@ -970,6 +983,13 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET · POST | `/admin/creator-grades` | creator | 등급 조회 · 생성 |
 | PATCH | `/admin/creator-grades/{gradeId}` | creator | 등급 수수료율 수정 |
 | GET · PUT | `/admin/creators/{userId}/grade` | creator | 등급 조회 · 배정 |
+| GET | `/admin/sales/report` | settlement | `AdminSalesUseCase.report` (최고 관리자. `from`, `to` 포함, 최대 366일) |
+| GET | `/admin/sales/ledger` | settlement | `AdminSalesUseCase.ledger` (`type`은 빈 값, SALE, REFUND. `page` 0부터 20개) |
+| GET | `/admin/sales/ledger.csv` | settlement | `AdminSalesUseCase.ledgerCsv` (다운로드마다 감사 기록) |
+| GET | `/admin/sales/collections` | settlement | `AdminSalesUseCase.collections` (기간 합계는 `totals`) |
+| GET | `/admin/sales/sellers` | settlement | `AdminSalesUseCase.sellers` |
+| GET | `/admin/sales/monthly` | settlement | `AdminSalesUseCase.statement` (`year`) |
+| GET | `/admin/sales/monthly.csv` | settlement | `AdminSalesUseCase.statementCsv` (다운로드마다 감사 기록) |
 
 관리자 로그인과 세션 발급은 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/application/service/AdminAccountAccessService`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽습니다. 세션의 쿠키 범위와 로그인 시도 제한은 백엔드 실행 가이드를 참고합니다.
 
@@ -1009,21 +1029,21 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 
 **목록.** `status`를 생략하면 PENDING입니다. `REVIEWED`는 APPROVED와 REJECTED입니다. 정렬은 `submitted_at DESC, id DESC`입니다. 검색과 페이지는 없습니다. 항목은 공개 UUID `id`, `applicant`(`username`, `nickname`, `profileImageUrl`. 신청자 id는 없음), `category`, `channelUrl`, `intro`, `plan`, `status`, `reviewable`, `submittedAt`, `reviewedAt`, `rejectReason`입니다. `channelUrl`, `profileImageUrl`, `reviewedAt`, `rejectReason`은 없을 수 있습니다. 보이는 조건은 `redacted_at IS NULL`, `users.deleted_at IS NULL`, 회원 상태가 ACTIVE · SUSPENDED · BANNED입니다. `reviewable`은 PENDING이고 회원이 ACTIVE이며 `creators` 행이 없을 때입니다. 제재 회원의 PENDING은 목록과 count에 들어가고 `reviewable`은 false입니다. 탈퇴 유예·완료는 둘 다에서 빠집니다. count는 `{ "pendingCreatorApplications": N }`이고, 심사 가능 건수와 같지 않을 수 있습니다.
 
-**심사.** 요청 본문은 DTO 바인딩 대신 `CreatorRequestJson`이 원문을 읽습니다. `approve`가 JSON boolean이 아니거나 같은 키가 두 번이면 400입니다. 숫자·문자열로의 강제 변환과 중복 키를 막기 위한 선택이며, 공통 Jackson 설정은 바꾸지 않습니다. 승인은 `{ "approve": true }`입니다. `rejectReason`은 빼거나 null입니다. 빈 문자열은 거절합니다. 반려는 `{ "approve": false, "rejectReason": "..." }`입니다. 사유는 양끝 공백(Java `isWhitespace` · `isSpaceChar` · U+0085)을 빼고, 비어 있으면 안 되며, 200 Unicode 코드 포인트를 넘기면 자르지 않고 400입니다. 활성 SUPER_ADMIN과 OPERATOR만 심사합니다. 같은 트랜잭션에서 회원 행을 잠그고 관리자 심사 잠금을 잡은 뒤, PENDING이고 비식별화가 아닌 행만 조건부 UPDATE합니다. 승인이면 자격과 APPROVED 이력 1건을 넣습니다. 반려는 신청만 REJECTED로 바꿉니다. 감사 로그는 `APPROVE_CREATOR_APPLICATION` 또는 `REJECT_CREATOR_APPLICATION`, `target_type=CREATOR_APPLICATION`, `target_id`는 내부 BIGINT입니다. `reason`과 `detail`은 null이라 반려 사유 원문을 복제하지 않습니다. 로그 기록이나 응답용 재조회가 실패하면 트랜잭션이 함께 롤백됩니다. 동시에 두 심사가 오면 한 건은 200, 다른 건은 409이고 자격·이력·감사 로그는 성공한 심사만 남습니다. 화면의 `claimSubmit`은 이 잠금과 별개로, 같은 클릭에서 두 번째 요청을 보내지 않게 합니다.
+**심사.** 요청 본문은 DTO 바인딩 대신 `CreatorRequestJson`이 원문을 읽습니다. `approve`가 JSON boolean이 아니거나 같은 키가 두 번이면 400입니다. 숫자·문자열로의 강제 변환과 중복 키를 막기 위한 선택이며, 공통 Jackson 설정은 바꾸지 않습니다. 승인은 `{ "approve": true }`입니다. `rejectReason`은 빼거나 null입니다. 빈 문자열은 거절합니다. 반려는 `{ "approve": false, "rejectReason": "..." }`입니다. 사유는 양끝 공백(Java `isWhitespace` · `isSpaceChar` · U+0085)을 빼고, 비어 있으면 안 되며, 200 Unicode 코드 포인트를 넘기면 자르지 않고 400입니다. 활성 SUPER_ADMIN과 OPERATOR만 심사합니다. 같은 트랜잭션에서 회원 행을 잠그고 관리자 심사 잠금을 잡은 뒤, PENDING이고 비식별화가 아닌 행만 조건부 UPDATE합니다. 승인이면 자격과 APPROVED 이력 1건을 넣습니다. 반려는 신청만 REJECTED로 바꿉니다. 감사 로그는 `APPROVE_CREATOR_APPLICATION` 또는 `REJECT_CREATOR_APPLICATION`, `target_type=CREATOR_APPLICATION`, `target_id`는 내부 BIGINT입니다. `reason`과 `detail`은 null이라 반려 사유 원문을 복제하지 않습니다. 로그 기록이나 응답용 재조회가 실패하면 트랜잭션이 함께 롤백됩니다. 동시에 두 심사가 오면 한 건은 200, 다른 건은 409이고 자격·이력·감사 로그는 성공한 심사만 남습니다. 승인은 계좌가 있어야 하고, 없으면 신청 행을 바꾸기 전에 409 `PAYOUT_ACCOUNT_REQUIRED`입니다. 반려는 계좌 없이 가능하며 재신청에는 신규 신청과 같은 계좌 등록 요건을 적용합니다. 승인 트랜잭션은 이름 `일반` 등급을 자격에 연결합니다. 수수료율 기본값은 0.30이며 임시 정책입니다. 그 등급이 없으면 500 `DEFAULT_CREATOR_GRADE_NOT_FOUND`로 승인·자격·감사 로그가 함께 롤백됩니다. 이미 있는 크리에이터의 `grade_id`는 덮어쓰지 않습니다. 화면의 `claimSubmit`은 이 잠금과 별개로, 같은 클릭에서 두 번째 요청을 보내지 않게 합니다.
 
-**회원 신청.** 본인 인증만 사용하고 `userId`는 본문에 없습니다. `category`는 `CAFE` · `FOOD` · `TRAVEL` · `CULTURE` · `ETC`입니다. `intro`는 같은 양끝 공백을 뺀 뒤 Java `String.length()` 10 이상입니다. `plan`은 필수입니다. `channelUrl`은 비우면 null이고, 있으면 http 또는 https 절대 주소입니다. 그 주소로 접속하거나 외부 검증 요청을 보내지 않습니다. 회원당 PENDING은 부분 UNIQUE입니다. 응답은 201과 신청 DTO입니다.
+**회원 신청.** 본인 인증만 사용하고 `userId`는 본문에 없습니다. `category`는 `CAFE` · `FOOD` · `TRAVEL` · `CULTURE` · `ETC`입니다. `intro`는 같은 양끝 공백을 뺀 뒤 Java `String.length()` 10 이상입니다. `plan`은 필수입니다. `channelUrl`은 비우면 null이고, 있으면 http 또는 https 절대 주소입니다. 그 주소로 접속하거나 외부 검증 요청을 보내지 않습니다. 회원당 PENDING은 부분 UNIQUE입니다. 비활성 회원, 기존 자격, 대기 신청 검사를 통과한 뒤에 계좌가 없으면 409 `PAYOUT_ACCOUNT_REQUIRED`입니다. 응답은 201과 신청 DTO입니다.
 
-**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 항상 null입니다. 다른 회원을 조회하는 API는 없습니다.
+**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 등록 계좌의 `bank`, `accountNumberMasked`, `holder`, `updatedAt`이고 없으면 null입니다. 평문 계좌번호는 없습니다. `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 등급 이름과 등급 id는 응답에 넣지 않습니다. 암호화 키 오류나 복호화 실패는 500 `PAYOUT_ACCOUNT_UNAVAILABLE`이며 계좌 없음으로 바꾸지 않습니다. 다른 회원을 조회하는 API는 없습니다.
 
 **테이블 (`V51__create_creator_application_tables.sql`).** 신청 회차와 자격을 나누고 등급 seed는 없습니다.
 
 - `creator_applications`: 내부 BIGINT, 공개 UUID `public_id`, `user_id`, 분야·소개·계획·`channel_url`, 상태, `submitted_at`, `reviewer_admin_id`, `reviewed_at`, `rejection_reason`, `redacted_at`. PENDING은 심사자와 심사 시각이 없고, 그 외는 둘 다 있습니다. 반려 사유는 REJECTED이고 아직 비식별화가 아닐 때만 있습니다. 회원당 PENDING UNIQUE, 이력 인덱스 `(user_id, submitted_at DESC, id DESC)`.
 - `creators`: 회원당 1건. `approved_application_id`와 `user_id`가 그 회원의 신청을 함께 가리킵니다. FK는 신청이 APPROVED인 것까지 보장하지 않고, 승인과 자격 생성은 한 트랜잭션의 애플리케이션 검증입니다. `grade_id`는 null 허용이고 이 마이그레이션은 등급 seed가 없습니다. 상태 CHECK는 APPROVED · SUSPENDED입니다.
-- `creator_grades`: 이름 UNIQUE, `fee_rate`는 0 이상 1 이하 `NUMERIC(5,2)`. 기본 등급과 수수료 정책은 없습니다. Mock 수수료율을 서비스 정책으로 쓰지 않습니다.
+- `creator_grades`: 이름 UNIQUE, `fee_rate`는 0 이상 1 이하 `NUMERIC(5,2)`. `V202612071600__seed_default_creator_grade.sql`이 이름 `일반`, 수수료율 0.30을 없을 때만 넣습니다. 0.30은 임시 정책입니다. 구매에 저장된 수수료 스냅샷은 바꾸지 않습니다.
 - `creator_status_histories`: 자격 변경 이력. `changed_by`는 관리자, `application_id`는 신청 회차입니다. 최초 승인만 현재 만들고, 반려는 만들지 않습니다. 삭제는 RESTRICT입니다.
 - `admin_action_logs`: 기존 테이블. 행동과 대상 타입은 위와 같습니다.
 
-이 크리에이터 신청 마이그레이션은 지급 계좌를 만들지 않습니다. 정산 마감 테이블은 5.2.6의 별도 마이그레이션에서 생성합니다.
+**정산 계좌 (`V202612071500__create_payout_accounts.sql`).** 회원당 1행이고 `user_id` UNIQUE, `users` FK는 ON DELETE RESTRICT입니다. 은행명은 화면의 정식 이름입니다. 계좌번호는 AES-256-GCM 암호문과 12바이트 IV만 저장하고 평문과 주민등록번호는 없습니다. 키는 환경 변수 `PAYOUT_ACCOUNT_ENCRYPTION_KEY`(Base64 32바이트)이며 JWT 비밀과 분리합니다. 키가 없거나 잘못되면 앱 기동은 되고 계좌 처리만 500 `PAYOUT_ACCOUNT_UNAVAILABLE`입니다. 조회는 끝 4자리만 남긴 마스킹입니다. 등록과 변경은 PUT 200이고 삭제는 없습니다. 회원 계정의 인증·인가를 적용하며 크리에이터 자격 SUSPENDED 상태에서도 본인 계좌를 바꿀 수 있습니다. 계좌 변경은 크리에이터 자격에 영향을 주지 않습니다. 저장 트랜잭션에서 user 모듈의 공개 입력 포트로 회원 행을 잠급니다. 잠금은 커밋까지 유지되며 UNIQUE는 회원당 한 행을 보장합니다. 예금주 실명 확인은 하지 않습니다. 정산 마감 테이블은 5.2.6의 별도 마이그레이션에서 생성합니다.
 
 **탈퇴.** 완료 이벤트의 같은 트랜잭션(`Propagation.MANDATORY`)에서 그 회원의 아직 비식별화가 아닌 신청을 고칩니다. `category`, `intro`, `plan`, `channel_url`, `rejection_reason`을 비우고 `redacted_at`을 신청·심사 시각보다 이른 값으로 두지 않습니다. 공개 UUID, 상태, 신청·심사 시각, 심사자, 자격, 감사 로그는 남습니다. `redacted_at IS NULL` 조건이라 다시 실행해도 이미 지운 행을 다시 쓰지 않습니다. 보존 기간은 정하지 않았습니다.
 
@@ -1613,6 +1633,7 @@ collection/
     ├── in/payment/CollectionPaymentHandler.java    # PaymentPurposeHandler 구현 → PurchaseGrantUseCase 호출만
     ├── in/event/
     │   ├── SavedPlaceDeletingListener.java  # 같은 트랜잭션: 구성 장소 제거 · place_count 갱신
+    │   ├── CollectionWithdrawalListener.java  # 같은 트랜잭션: 탈퇴 회원 컬렉션 소프트 삭제 · 판매 중지 (#357)
     │   ├── SavedPlaceCollectionsChangedListener.java  # 같은 트랜잭션: 저장하면서 고른 컬렉션에 담기 · 빼기 (8.1 #13)
     │   └── CreatorSuspendedListener.java    # 정책 확정 후 구현
     └── out/persistence/
@@ -1725,7 +1746,7 @@ POST /payments/confirm { orderId, paymentKey, amount }
 
 | 전이 | 트랜잭션과 결과 |
 | --- | --- |
-| `REQUESTED → PROCESSING` | `RefundProcessingSteps`가 현재 구매 상태·열람·정산 조건을 재검증합니다. 기한은 저장된 신청 시각 기준입니다. 활성 쓰기 권한을 다시 확인하고 `APPROVE_REFUND` 감사 로그와 선점을 함께 커밋한 뒤 PG를 호출합니다. 중복 승인은 기존 상태를 반환합니다. |
+| `REQUESTED → PROCESSING` | `RefundProcessingSteps`가 현재 구매 상태·열람·정산 조건을 재검증합니다. 기한은 저장된 신청 시각 기준입니다. 활성 쓰기 권한을 다시 확인하고 `APPROVE_REFUND` 감사 로그와 선점을 함께 커밋한 뒤 PG를 호출합니다. 잠금을 잡은 뒤 `PROCESSING`·`COMPLETED` 재승인은 409 `REFUND_BLOCKED`이고 감사 로그와 PG 취소를 추가하지 않습니다. `CANCEL_UNKNOWN` 재승인은 202로 현재 상태를 돌려주고 취소를 다시 보내지 않으며, 복구 작업만 이어서 합니다. |
 | `REQUESTED → REJECTED` | 반려 사유와 `REJECT_REFUND` 감사 로그를 같은 트랜잭션에서 저장합니다. 기존 조건에 따라 열람과 정산 후보 재진입을 허용합니다. |
 | `PROCESSING → CANCEL_UNKNOWN` | 취소 확인이 불가능하면 열람·정산 제한을 유지합니다. `REQUESTED`를 포함한 세 진행 상태에서 스냅샷 GET·POST를 모두 차단합니다. |
 | 전액 취소 확인 → `COMPLETED` | PG 응답의 주문번호·결제 키·원결제 금액 일치, `CANCELED`, 잔액 0을 확인합니다. `PaymentApprovalSteps.applyInquiry`의 공통 경로에서 환불 완료·구매 회수·필요한 정산 기록을 함께 커밋합니다. 외부 취소는 진행 중 신청을 완료할 수 있으며, 신청이 없어도 구매 권한을 회수합니다. 과거 반려 기록은 유지합니다. |
@@ -2086,6 +2107,8 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 
 ### 유료 API 사용량
 
+`V202612071823__create_api_usage.sql`이 호출 정책, 월·일별 집계와 알림 이력을 생성합니다.
+
 Gemini 장소 추출과 카카오 도보 HTTP 요청만 집계합니다. 어댑터에서 재전송할 때마다 새 호출로 기록하며, 호출 경로에 진입하지 않는 캐시 적중·키 미설정·기존 카카오 일일 제한은 집계에서 제외합니다. 관리자가 보는 수치는 호출 시도 횟수입니다.
 
 서울 시간 기준 월·일 키를 사용합니다. 호출 어댑터가 실행 직전에 `PaidApiMeter`를 호출하면 독립 트랜잭션이 API 정책을 잠그고 차단 여부를 판단합니다. 허용된 호출만 같은 트랜잭션에서 월간·일간 집계를 증가시킵니다. HTTP 또는 응답 오류는 호출을 보낸 월에 실패 건으로 따로 기록합니다. 정책 변경은 같은 정책 잠금을 거치고 실제 관리자 ID와 변경 전후 값을 `ADMIN_API_USAGE_LIMIT_CHANGE`로 기록합니다.
@@ -2117,6 +2140,7 @@ Gemini 장소 추출과 카카오 도보 HTTP 요청만 집계합니다. 어댑�
 > - 하루에 브라우저와 회원 조합마다 한 줄. 날짜는 한국 시간. 저장하는 것은 브라우저의 임의 값, 회원 id, 유입 출처 이름뿐이고 **IP와 기기 정보는 저장하지 않습니다.**
 > - 방문자 수는 `visitor_id`, 활성 회원 수는 `user_id`를 중복 없이 셉니다.
 > - `GET /admin/stats`는 일별 방문, 가입, 게시물(14일)과 최근 7일 활성 회원, 오늘 회원 방문, 전체 공개 게시물, 장소 태그 게시물, 유입 출처 상위 5개도 줍니다.
+> - `GET /admin/stats/inflow`와 `GET /admin/stats/retention`의 계산 기준은 common 5.25입니다.
 > - 회원 익명화 때 `user_id`를 지우고 `visitor_id`를 새 값으로 바꿉니다. 400일이 지난 행은 매일 지웁니다.
 > - 공개 API라 호출 횟수 제한이 없습니다. 값을 부풀릴 수 있으니 통계는 참고용입니다.
 > - **배포 전 필요:** 개인정보 처리방침의 수집 항목에 서비스 이용 기록을 추가해야 합니다.
@@ -2125,6 +2149,7 @@ Gemini 장소 추출과 카카오 도보 HTTP 요청만 집계합니다. 어댑�
 > - 1분마다 DB, Redis, 사진 저장소를 확인해 2번 연속 실패하면 Discord로 알리고, 돌아오면 한 번 더 알립니다.
 > - `DISCORD_WEBHOOK_URL`이 없으면 알림을 끕니다. 배포 설정에도 이 변수를 넘겨야 합니다.
 > - 서버가 통째로 멈추면 알림을 못 보내므로 외부 감시가 따로 필요합니다.
+> - 같은 응답의 `app`, `traffic`, `jobs`는 [common 5.27](common_blueprint.md#527-관리자-운영-상태-472)입니다. 결제 모드는 `TossKeyPolicy`만 보고, 시크릿 값은 넣지 않습니다. 요청 수와 작업 실행 기록은 이 프로세스 메모리라 다시 시작하면 비웁니다.
 
 ### 6.2 모듈 의존 그래프 (허용 목록)
 
@@ -2149,6 +2174,7 @@ media        ──▶ admin           (공개 권한 UseCase)
 user         ──▶ media           (프로필 사진 연결 확인 · 공개 주소, #459)
 social       ──▶ user
 auth         ──▶ user, terms
+monitoring   ──▶ payment   (운영 상태의 결제 모드. 키 값은 TossKeyPolicy 밖으로 나가지 않음)
 terms · payment · admin   (다른 모듈에 의존하지 않음)
 common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지 않음)
 ```
@@ -2318,8 +2344,8 @@ class ArchitectureTest {
 | --- | --- | --- |
 | 1 | `place_business_hours`, `place_hours_exceptions`, `places.hours_source`, `hours_verified_at` | 관리자 지도는 SYSTEM 장소의 두 영업시간 테이블을 채웁니다. 외부 출처와 검증 시각, 현재 영업 상태 계산은 별도 정책입니다. |
 | 2 | `place_external_refs.last_synced_at` | 외부 장소 정보 동기화 작업 필요 여부 |
-| 3 | `creator_grades` | 등급 관리 API 없음 → Flyway 초기 데이터로 넣을지 |
-| 4 | `creator_payout_accounts.verified_at` | 계좌 인증(1원 인증) API 없음 → 없으면 모든 정산이 HELD |
+| 3 | `creator_grades` | 등급 조회·생성·수수료 수정과 승인 시 `일반`(0.30, 임시) 연결은 구현. 기존 등급 없는 크리에이터는 자동으로 채우지 않음 |
+| 4 | 정산 계좌 실명 확인 | `payout_accounts`에 인증 시각은 없음. 예금주 실명·1원 인증은 미구현 |
 | 5 | `creator_settlements` PAID · `paid_at` | 지급 완료 처리 API 없음 |
 | 6 | `user_sanctions` WARNING · 사유 | 회원이 자기 제재 내역을 보는 API 없음 |
 | 7 | `import_extraction_runs.corrected_count`, `saved_count` | 일괄 저장은 `POST /saved-places`(`source.type = LINK_IMPORT`)로 하고 `saved_places`에는 원문 URL(`source_url`)만 남음. 작업 id가 없어 어느 작업의 결과인지 알 수 없음 |
@@ -2338,7 +2364,7 @@ class ArchitectureTest {
 | 3 | 프로필 방문 지도(`/users/{username}/places`)의 기준 | **결정 (#360):** feed (게시물에 연결한 장소, 프론트 부록 A.1 기준). 저장 장소(`saved_places`)의 VISITED와는 별개 | — |
 | 4 | `payments.target_id` | payment 소유, 컬렉션 내부 ID | 결제 목적별 해석은 SPI가 담당 |
 | 5 | `reports.target_type/target_id`, `notifications.target_*` | 다형 참조 (FK 없음) | 대상 삭제 시 처리 (신고는 스냅샷이 있어 유지) |
-| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 별도 SYSTEM 장소 생성)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** 신규 공개 장소(관리자 등록 · 제보 승인)는 SYSTEM · PUBLIC으로 생성한다. 기존 승인 데이터는 보존하고, 컬럼은 아래 조회 조건에서 사용한다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 활성 공개 장소(`system=true`면 SYSTEM만), 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |
+| 6 | `places.visibility`, `owner_id` (직접 추가 장소) | place | **결정 (#312):** 내 장소(CUSTOM)는 항상 `PRIVATE`로 만들고 회원이 공개 범위를 고르지 않는다(만들기 · 수정 모두). 공개 지도에 올리는 길은 제보(승인되면 별도 SYSTEM 장소 생성)뿐이다. **게시물에 올리면 그 장소는 게시물의 공개 범위(PUBLIC · FOLLOWERS · PRIVATE, 차단 · 삭제 · 숨김 포함)를 따라 보인다.** **남이 그 장소를 내 지도에 저장하면 원본을 가리키지 않고, 저장한 회원 소유의 CUSTOM · PRIVATE 복제본(`places.copied_from_place_id` = 원본)을 만들어 저장한다(#509).** 그래서 원래 게시물 · 원래 장소가 지워지거나 볼 수 없게 돼도 가져온 장소는 남고, 원래 주인이 장소를 지워도(#508) 남이 저장한 장소는 따로 처리하지 않아도 유지된다. 회원 · 원본마다 살아 있는 복제본은 하나(`uk_places_owner_copied_from`)라 다시 가져오면 같은 복제본을 쓴다. 이 변경 전에 원본을 그대로 저장한 행은 `V202612072000`이 회원별 복제본으로 옮겼다(작성자 본인 · SYSTEM · 지워진 원본은 제외, 판매 버전 스냅샷은 그대로). 신규 공개 장소(관리자 등록 · 제보 승인)는 SYSTEM · PUBLIC으로 생성한다. 기존 승인 데이터는 보존하고, 컬럼은 아래 조회 조건에서 사용한다. 규칙을 지키는 조회: ① 게시물 장소 · 사진별 장소 · 피드 지도(`FeedViewQueryAdapter` · `FeedPlaceQueryAdapter`): 장소의 visibility를 보지 않고 게시물 기준만 ② 장소 상세 · 내 지도 저장 대상 · 저장 목록(`SourceVisibilitySql.placeVisibleTo`): 공개 장소 · 내가 만든 장소 · 내가 볼 수 있는 게시물에 올라간 장소 ③ 회원 지도(`PlaceMapQueryAdapter`): 활성 공개 장소(`system=true`면 SYSTEM만), 게시물 장소는 지도 표시 범위(#300)의 `GET /feeds/places/in-bounds`(게시물 기준만) ④ 게시물에 장소 연결(`PlacePersistenceAdapter.findLinkableIds`) · 채팅 장소 카드(`ConversationQueryAdapter`) · 컬렉션 표지(`CollectionQueryAdapter`): 아직 공개 · 내가 만든 장소 기준(게시물로 보이게 된 남의 장소는 포함하지 않음) |
 
 ### 8.4 트랜잭션 · 제약 조건 누락
 

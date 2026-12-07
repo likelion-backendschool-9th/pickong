@@ -7,6 +7,11 @@ describe("CSV", () => {
       .toBe('a,b\r\n"x,""y""","1\n2"\r\n\'=SUM(A1),\'@user\r\n-3,');
   });
 
+  it("공백 또는 줄바꿈 뒤의 수식 문자도 텍스트로 내보낸다", () => {
+    expect(toCsv(["a"], [["  =1+1"], ["\ntext"], ["＠user"]]))
+      .toBe("a\r\n'  =1+1\r\n\"'\ntext\"\r\n'＠user");
+  });
+
   it("끝까지 모으면서 겹친 항목은 한 번만 남긴다", async () => {
     const pages = [[{ id: 3 }, { id: 2 }], [{ id: 2 }, { id: 1 }]];
     const result = await collectPages(async (page) => ({ items: pages[page], hasNext: page < 1 }));

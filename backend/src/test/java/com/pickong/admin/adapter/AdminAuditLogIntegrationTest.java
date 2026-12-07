@@ -55,6 +55,37 @@ class AdminAuditLogIntegrationTest {
     }
 
     @Test
+    @DisplayName("CSV 다운로드는 최고 관리자 한 건으로 남고, 목록 조회는 추가하지 않는다")
+    void recordsCsvExportOnce() {
+        int before = count();
+        auditLogs.list(superAdmin, new AdminAuditLogFilter(null, null, null, null, 0));
+        assertThat(count()).isEqualTo(before);
+
+        auditLogs.recordCsvExport(superAdmin, new AdminAuditLogFilter("HIDE_CONTENT", name, LocalDate.of(2026, 12, 1),
+                LocalDate.of(2026, 12, 5), 0), 2, false);
+
+        assertThat(count()).isEqualTo(before + 1);
+        assertThat(jdbc.queryForObject(
+                "SELECT action_type FROM admin_action_logs WHERE admin_id = ? AND action_type = 'ADMIN_AUDIT_LOG_CSV_EXPORT'",
+                String.class, superAdmin)).isEqualTo("ADMIN_AUDIT_LOG_CSV_EXPORT");
+        assertThat(jdbc.queryForObject(
+                "SELECT detail FROM admin_action_logs WHERE admin_id = ? AND action_type = 'ADMIN_AUDIT_LOG_CSV_EXPORT'",
+                String.class, superAdmin)).contains("rows=2", "action=HIDE_CONTENT", "from=2026-12-01");
+        assertThat(jdbc.queryForObject(
+                "SELECT created_at FROM admin_action_logs WHERE admin_id = ? AND action_type = 'ADMIN_AUDIT_LOG_CSV_EXPORT'",
+                java.time.OffsetDateTime.class, superAdmin)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("운영자의 다운로드 기록은 거절되고 행이 늘지 않는다")
+    void operatorCannotExport() {
+        int before = count();
+        assertThatThrownBy(() -> auditLogs.recordCsvExport(operator, new AdminAuditLogFilter(null, null, null, null, 0), 1, false))
+                .isInstanceOf(BusinessException.class);
+        assertThat(count()).isEqualTo(before);
+    }
+
+    @Test
     @DisplayName("최고 관리자가 아니면 볼 수 없고, 잘못된 기간과 쪽 번호는 거절한다")
     void rejects() {
         assertThatThrownBy(() -> auditLogs.list(operator, new AdminAuditLogFilter(null, null, null, null, 0)))
@@ -74,6 +105,10 @@ class AdminAuditLogIntegrationTest {
         return jdbc.queryForObject(
                 "INSERT INTO admins (username, password_hash, role, status) VALUES (?, 'x', ?, 'ACTIVE') RETURNING id",
                 Long.class, username, role);
+    }
+
+    private int count() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM admin_action_logs", Integer.class);
     }
 
     private void log(String action, String createdAt) {

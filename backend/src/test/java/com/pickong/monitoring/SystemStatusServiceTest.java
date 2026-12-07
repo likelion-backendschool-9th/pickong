@@ -4,10 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pickong.monitoring.application.dto.ComponentStatus;
 import com.pickong.monitoring.application.dto.ComponentStatus.State;
+import com.pickong.monitoring.application.dto.SystemStatus;
+import com.pickong.monitoring.application.port.in.JobRunUseCase;
+import com.pickong.monitoring.application.port.in.TrafficRecordUseCase;
 import com.pickong.monitoring.application.port.out.AlertPort;
 import com.pickong.monitoring.application.port.out.HealthProbePort;
 import com.pickong.monitoring.application.service.SystemStatusService;
+import com.pickong.payment.application.dto.PaymentMode;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -43,7 +48,30 @@ class SystemStatusServiceTest {
             }
             return sendSucceeds;
         }
-    }, Clock.systemUTC());
+    }, Clock.systemUTC(), () -> new SystemStatus.App(SystemStatus.AppEnvironment.LOCAL, "test", "unknown", Instant.EPOCH,
+            PaymentMode.NOT_CONFIGURED), new TrafficRecordUseCase() {
+                @Override
+                public void record(Instant at, int status, long durationMs) {
+                }
+
+                @Override
+                public SystemStatus.Traffic last24h(Instant now) {
+                    return new SystemStatus.Traffic(0, 0, 0, 0);
+                }
+            }, new JobRunUseCase() {
+                @Override
+                public void plan(String name, Instant nextRunAt) {
+                }
+
+                @Override
+                public void finish(String name, Instant now, boolean success, long durationMs, Instant nextRunAt) {
+                }
+
+                @Override
+                public List<SystemStatus.Job> current(Instant now) {
+                    return List.of();
+                }
+            });
 
     @Test
     @DisplayName("두 번 연속 실패해야 한 번 알리고, 돌아오면 한 번 더 알린다")

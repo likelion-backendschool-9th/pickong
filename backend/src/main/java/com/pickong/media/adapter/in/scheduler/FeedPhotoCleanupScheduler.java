@@ -1,5 +1,6 @@
 package com.pickong.media.adapter.in.scheduler;
 
+import com.pickong.common.scheduling.JobName;
 import com.pickong.media.application.dto.CleanupResult;
 import com.pickong.media.application.port.in.FeedPhotoCleanupUseCase;
 import org.slf4j.Logger;
@@ -23,6 +24,7 @@ public class FeedPhotoCleanupScheduler {
     }
 
     /** 기본 매일 04:15(한국 시간). 04:00 작업(만료 토큰, 저장 장소 사진)과 04:30 탈퇴 익명화 사이라 로그가 섞이지 않습니다 */
+    @JobName("게시물 사진 정리")
     @Scheduled(cron = "${pickong.media.cleanup.feed.cron}", zone = "Asia/Seoul")
     public void run() {
         CleanupResult result = cleanup.cleanUp();

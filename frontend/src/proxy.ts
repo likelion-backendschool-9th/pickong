@@ -3,7 +3,7 @@ import { mockOnlyApi } from "./shared/config/mockOnlyApi.server";
 
 /**
  * Mixed·Real에서 Mock으로 넘기면 안 되는 경로.
- * 계좌·수익은 백엔드에 없고, summary는 환불·정산 건수가 Mock 전용입니다.
+ * 예전 계좌 경로와 수익·summary는 백엔드에 없습니다. 정산 계좌는 /me/creator/payout-account로 백엔드에 있습니다.
  * 응답으로 끊어서 Cookie·Authorization·CSRF가 Mock에 닿지 않고 Set-Cookie도 없습니다.
  */
 const BLOCKED_WHEN_NOT_MOCK = new Set([

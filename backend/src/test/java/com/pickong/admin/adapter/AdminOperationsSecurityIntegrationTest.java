@@ -5,6 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -69,6 +70,30 @@ class AdminOperationsSecurityIntegrationTest {
     }
 
     @Test
+    @DisplayName("감사 기록 CSV 다운로드는 최고 관리자만 204로 한 건 남긴다")
+    void exportRequiresSuperAdmin() throws Exception {
+        long cs = admin("CS");
+        long operator = admin("OPERATOR");
+        long superAdmin = admin("SUPER_ADMIN");
+        String body = "{\"action\":\"SANCTION_USER\",\"adminUsername\":\"ops\",\"from\":\"2026-12-01\",\"to\":\"2026-12-05\",\"rowCount\":4,\"truncated\":false}";
+
+        mvc.perform(post("/api/v1/admin/audit-logs/export").servletPath("/api/v1").contentType(MediaType.APPLICATION_JSON)
+                .content(body).with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(as(cs, export(body))).andExpect(status().isForbidden());
+        mvc.perform(as(operator, export(body))).andExpect(status().isForbidden());
+        mvc.perform(as(superAdmin, post("/api/v1/admin/audit-logs/export").servletPath("/api/v1")
+                .contentType(MediaType.APPLICATION_JSON).content(body))).andExpect(status().isForbidden());
+        mvc.perform(as(superAdmin, export(body))).andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM admin_action_logs WHERE admin_id = ? AND action_type = 'ADMIN_AUDIT_LOG_CSV_EXPORT'",
+                Integer.class, superAdmin)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT admin_id FROM admin_action_logs WHERE action_type = 'ADMIN_AUDIT_LOG_CSV_EXPORT' AND admin_id = ?",
+                Long.class, superAdmin)).isEqualTo(superAdmin);
+    }
+
+    @Test
     @DisplayName("댓글을 숨기면 감사 기록에 사유와 함께 남는다")
     void hidingCommentIsAudited() throws Exception {
         long author = user();
@@ -92,6 +117,11 @@ class AdminOperationsSecurityIntegrationTest {
 
     private static List<String> paths() {
         return java.util.stream.Stream.concat(ADMIN_APIS.stream(), java.util.stream.Stream.of("/admin/audit-logs")).toList();
+    }
+
+    private static MockHttpServletRequestBuilder export(String body) {
+        return post("/api/v1/admin/audit-logs/export").servletPath("/api/v1")
+                .contentType(MediaType.APPLICATION_JSON).content(body).with(csrf());
     }
 
     private static MockHttpServletRequestBuilder api(String path) {

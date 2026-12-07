@@ -6,6 +6,8 @@ import static com.pickong.creator.domain.CreatorErrorCode.ALREADY_REVIEWED;
 import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_ALLOWED;
 import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_FOUND;
 import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_REVIEWABLE;
+import static com.pickong.creator.domain.CreatorErrorCode.DEFAULT_CREATOR_GRADE_NOT_FOUND;
+import static com.pickong.creator.domain.CreatorErrorCode.PAYOUT_ACCOUNT_REQUIRED;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.APPROVED;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.PENDING;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.REJECTED;
@@ -22,11 +24,16 @@ import com.pickong.creator.application.port.in.CreatorReviewUseCase;
 import com.pickong.creator.application.port.in.CreatorUseCase;
 import com.pickong.creator.application.port.out.AdminCreatorApplicationQueryPort;
 import com.pickong.creator.application.port.out.CreatorApplicationPersistencePort;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase.PayoutAccountView;
 import com.pickong.creator.application.port.out.CreatorQualificationPersistencePort;
+import com.pickong.creator.application.port.out.PayoutAccountPersistencePort;
 import com.pickong.creator.domain.model.Creator;
 import com.pickong.creator.domain.model.CreatorApplication;
+import com.pickong.creator.domain.model.CreatorGrade;
 import com.pickong.creator.domain.model.CreatorStatusHistory;
 import com.pickong.user.application.port.in.UserStatusUseCase;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -49,6 +56,8 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
     private final UserStatusUseCase users;
     private final AdminCreatorAccessUseCase admins;
     private final AdminActionLogUseCase logs;
+    private final PayoutAccountPersistencePort payoutAccounts;
+    private final PayoutAccountUseCase payoutAccountView;
     private final Clock clock;
 
     @Override
@@ -66,6 +75,9 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
         if (applications.hasPending(userId)) {
             throw new BusinessException(ALREADY_PENDING);
         }
+        if (!payoutAccounts.existsByUserId(userId)) {
+            throw new BusinessException(PAYOUT_ACCOUNT_REQUIRED);
+        }
         CreatorApplication application = CreatorApplication.submit(userId, command.category(), command.intro(),
                 command.plan(), command.channelUrl(), now());
         return CreatorApplicationView.from(applications.insert(application));
@@ -77,9 +89,19 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
         if (userId <= 0) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
         }
-        var qualification = qualifications.findByUserId(userId).map(Creator::getStatus).orElse(null);
+        var creator = qualifications.findByUserId(userId).orElse(null);
         var history = applications.findHistory(userId).stream().map(CreatorApplicationView::from).toList();
-        return MyCreatorStatus.from(qualification, history);
+        return MyCreatorStatus.from(creator == null ? null : creator.getStatus(), history,
+                maskedAccount(userId), feeRateOf(creator));
+    }
+
+    private BigDecimal feeRateOf(Creator creator) {
+        if (creator == null || creator.getGradeId() == null) {
+            return null;
+        }
+        return qualifications.findGrade(creator.getGradeId())
+                .orElseThrow(() -> new IllegalStateException("크리에이터 등급을 조회할 수 없습니다."))
+                .getFeeRate();
     }
 
     @Override
@@ -135,6 +157,9 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
         if (!activeMember || qualifications.existsByUserId(userId)) {
             throw new BusinessException(CREATOR_APPLICATION_NOT_REVIEWABLE);
         }
+        if (command.approve() && !payoutAccounts.existsByUserId(userId)) {
+            throw new BusinessException(PAYOUT_ACCOUNT_REQUIRED);
+        }
 
         OffsetDateTime reviewedAt = now();
         CreatorApplication reviewed = command.approve() ? current.approve(adminId, reviewedAt)
@@ -147,7 +172,9 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
         }
 
         if (command.approve()) {
-            Creator creator = qualifications.insert(Creator.fromApprovedApplication(reviewed));
+            long gradeId = qualifications.findGradeByName(CreatorGrade.DEFAULT_NAME)
+                    .orElseThrow(() -> new BusinessException(DEFAULT_CREATOR_GRADE_NOT_FOUND)).getId();
+            Creator creator = qualifications.insert(Creator.fromApprovedApplication(reviewed).withInitialGrade(gradeId));
             qualifications.appendHistory(CreatorStatusHistory.initialApproval(creator, reviewed));
         }
         String action = command.approve() ? "APPROVE_CREATOR_APPLICATION" : "REJECT_CREATOR_APPLICATION";
@@ -161,6 +188,10 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
     @Transactional(propagation = Propagation.MANDATORY)
     public void redactWithdrawnMember(long userId) {
         applications.redactByUserId(userId, now());
+    }
+
+    private PayoutAccountView maskedAccount(long userId) {
+        return payoutAccountView.find(userId).orElse(null);
     }
 
     private void requireActiveAdmin(long adminId) {
