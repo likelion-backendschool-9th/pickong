@@ -55,6 +55,7 @@ const BACKEND_PATHS = [
   "/api/v1/admin/auth/me",
   "/api/v1/admin/auth/logout",
   "/api/v1/admin/audit-logs",
+  "/api/v1/admin/audit-logs/export",
   "/api/v1/admin/stats/:path*",
   "/api/v1/admin/system-status",
   // 백엔드 연결 전. 실제 서버 모드에서 예시 숫자가 진짜처럼 보이지 않게 함

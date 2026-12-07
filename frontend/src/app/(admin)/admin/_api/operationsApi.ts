@@ -94,6 +94,17 @@ export const fetchAuditLogs = (filter: AuditLogFilter, page: number) => {
   return http.get<{ items: AuditLog[]; hasNext: boolean }>(`/admin/audit-logs?${params}`);
 };
 
+/** 페이지를 모두 모은 뒤, CSV를 만들기 직전에 한 번 호출합니다. 관리자 id는 보내지 않습니다. */
+export const recordAuditLogExport = (filter: AuditLogFilter, summary: { rowCount: number; truncated: boolean }) =>
+  http.post<void>("/admin/audit-logs/export", {
+    action: filter.action.trim() || null,
+    adminUsername: filter.adminUsername.trim() || null,
+    from: filter.from.trim() || null,
+    to: filter.to.trim() || null,
+    rowCount: summary.rowCount,
+    truncated: summary.truncated,
+  }, { expectedStatus: 204 });
+
 export const useAuditLogs = (filter: AuditLogFilter, page: number) =>
   useQuery({
     queryKey: ["admin", "audit-logs", filter, page],

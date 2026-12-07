@@ -5,7 +5,7 @@ import { excerpt } from "../lib/reportContentComparison.ts";
 import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
 import { collectionDto, db, findUser, pauseIneligibleSales, postDto } from "../db.ts";
 import { HttpError, RawResponse, notFound, type Route } from "../router.ts";
-import { requireAdmin } from "./adminAuth.ts";
+import { requireAdmin, requireSuperAdmin } from "./adminAuth.ts";
 import seoulDistricts from "../data/seoulDistricts.json" with { type: "json" };
 import { accountDto, creatorState, pendingCreatorCount, reviewApplication, sortedApplications, type CreatorApplication } from "./creator.ts";
 import { purchaseDto, refundDeadline } from "./payments.ts";
@@ -425,6 +425,16 @@ const mockComments = [
   { id: 1, feedId: "00000000-0000-0000-0000-000000000001", content: "분위기 좋아 보여요", authorUsername: "mock_user", authorName: "예시회원", reply: true, hidden: false, reportCount: 0, createdAt: "2026-12-03T11:20:00Z" },
 ];
 
+const mockAuditLogs: {
+  id: number; createdAt: string; adminUsername: string; adminRole: string; actionType: string;
+  targetType: string | null; targetId: number | null; targetName: string | null;
+  reason: string | null; detail: string | null; sourceReportId: number | null;
+}[] = [
+  { id: 3, createdAt: "2026-12-04T05:20:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "SANCTION_USER", targetType: "USER", targetId: 2, targetName: "@mock_user", reason: "반복적인 광고 게시", detail: null, sourceReportId: 7 },
+  { id: 2, createdAt: "2026-12-03T09:02:00Z", adminUsername: "mock-admin", adminRole: "OPERATOR", actionType: "HIDE_CONTENT", targetType: "FEED", targetId: 11, targetName: null, reason: "부적절한 사진", detail: null, sourceReportId: null },
+  { id: 1, createdAt: "2026-12-02T01:40:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "CREATE_PLACE", targetType: "PLACE", targetId: 5, targetName: "예시 장소", reason: null, detail: null, sourceReportId: null },
+];
+
 export const adminRoutes: Route[] = [
   {
     method: "GET",
@@ -508,16 +518,54 @@ export const adminRoutes: Route[] = [
   },
 
   {
+    method: "POST",
+    path: "/api/v1/admin/audit-logs/export",
+    handler: (ctx) => {
+      const { accountId, role } = requireSuperAdmin(ctx, true);
+      const { action, adminUsername, from, to, rowCount = 0, truncated = false } = ctx.body ?? {};
+      const validDate = (value: unknown) => value == null || typeof value === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) &&
+        new Date(value).toISOString().slice(0, 10) === value;
+      if (!ctx.body || !validDate(from) || !validDate(to) || (from && to && from > to) ||
+          !Number.isInteger(rowCount) || rowCount < 0 || rowCount > 10_000 || typeof truncated !== "boolean") {
+        throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      }
+      const detail = [`rows=${rowCount}`, `truncated=${truncated}`];
+      if (typeof action === "string" && action.trim()) {
+        detail.push(/^[A-Z][A-Z0-9_]{0,59}$/.test(action.trim()) ? `action=${action.trim()}` : "actionFilter=true");
+      }
+      if (typeof adminUsername === "string" && adminUsername.trim()) detail.push("adminFilter=true");
+      if (from) detail.push(`from=${from}`);
+      if (to) detail.push(`to=${to}`);
+      mockAuditLogs.unshift({
+        id: (mockAuditLogs[0]?.id ?? 0) + 1, createdAt: new Date().toISOString(), adminUsername: accountId, adminRole: role,
+        actionType: "ADMIN_AUDIT_LOG_CSV_EXPORT", targetType: null, targetId: null, targetName: null,
+        reason: null, detail: detail.join(";"), sourceReportId: null,
+      });
+    },
+  },
+  {
     method: "GET",
     path: "/api/v1/admin/audit-logs",
-    handler: () => ({
-      hasNext: false,
-      items: [
-        { id: 3, createdAt: "2026-12-04T05:20:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "SANCTION_USER", targetType: "USER", targetId: 2, targetName: "@mock_user", reason: "반복적인 광고 게시", detail: null, sourceReportId: 7 },
-        { id: 2, createdAt: "2026-12-03T09:02:00Z", adminUsername: "mock-admin", adminRole: "OPERATOR", actionType: "HIDE_CONTENT", targetType: "FEED", targetId: 11, targetName: null, reason: "부적절한 사진", detail: null, sourceReportId: null },
-        { id: 1, createdAt: "2026-12-02T01:40:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "CREATE_PLACE", targetType: "PLACE", targetId: 5, targetName: "예시 장소", reason: null, detail: null, sourceReportId: null },
-      ],
-    }),
+    handler: (ctx) => {
+      requireSuperAdmin(ctx);
+      const { query } = ctx;
+      const action = query.get("action")?.trim();
+      const adminUsername = query.get("adminUsername")?.trim();
+      const from = query.get("from");
+      const to = query.get("to");
+      const page = Number(query.get("page") ?? 0);
+      if (!Number.isInteger(page) || page < 0 || page > 10_000 || (from && to && from > to)) {
+        throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      }
+      const items = mockAuditLogs.filter((row) => {
+        const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date(row.createdAt));
+        return (!action || row.actionType === action) && (!adminUsername || row.adminUsername === adminUsername) &&
+          (!from || date >= from) && (!to || date <= to);
+      });
+      const start = page * 50;
+      return { items: items.slice(start, start + 50), hasNext: items.length > start + 50 };
+    },
   },
 
   {

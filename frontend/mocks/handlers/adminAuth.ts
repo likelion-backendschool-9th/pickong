@@ -15,10 +15,10 @@ const sessions = new Map<string, { accountId: string; role: Role; sessionKey: st
 
 type AdminRequest = Pick<Ctx, "cookies" | "headers">;
 
-function csrf(ctx: AdminRequest) {
+function csrf(ctx: AdminRequest, code = "FORBIDDEN") {
   const token = ctx.cookies[CSRF];
   if (!token || token !== ctx.headers["x-xsrf-token"]) {
-    throw new HttpError(403, "FORBIDDEN", "CSRF 토큰을 확인해 주세요.");
+    throw new HttpError(403, code, "CSRF 토큰을 확인해 주세요.");
   }
 }
 
@@ -35,6 +35,13 @@ export function requireAdminWrite(ctx: AdminRequest) {
   const session = current(ctx);
   csrf(ctx);
   if (session.role === "CS") throw new HttpError(403, "FORBIDDEN", "조회 전용 관리자입니다.");
+  return session;
+}
+
+export function requireSuperAdmin(ctx: AdminRequest, write = false) {
+  const session = current(ctx);
+  if (write) csrf(ctx, "INVALID_CSRF_TOKEN");
+  if (session.role !== "SUPER_ADMIN") throw new HttpError(403, "FORBIDDEN", "최고 관리자 권한이 필요해요.");
   return session;
 }
 

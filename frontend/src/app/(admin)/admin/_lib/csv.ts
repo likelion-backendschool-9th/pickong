@@ -4,7 +4,7 @@ type Cell = string | number | null | undefined;
 function escape(cell: Cell) {
   if (typeof cell === "number") return String(cell);
   const text = cell ?? "";
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  const safe = /^[\t\r\n]|^\s*[=+@＝＋－＠-]/u.test(text) ? `'${text}` : text;
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
