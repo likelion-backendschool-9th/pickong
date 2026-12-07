@@ -15,11 +15,31 @@ public final class HangulQueryPolicy {
     private static final int SYLLABLE_FIRST = 0xAC00;
     private static final int SYLLABLE_LAST = 0xD7A3;
     private static final int JONGSEONG_COUNT = 28;
+    /** 호환 자모의 자음 범위 (ㄱ~ㅎ, 겹자음 포함) */
+    private static final char CONSONANT_FIRST = 'ㄱ';
+    private static final char CONSONANT_LAST = 'ㅎ';
 
     /** 받침 번호(1~27) - 1 → 호환 자모. 호환 자모는 NFKD로 초성 자모가 되어 장소 이름 · 컬렉션 제목의 초성과 같은 문자가 됩니다 */
     private static final String JONGSEONG = "ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
 
     private HangulQueryPolicy() {
+    }
+
+    /**
+     * 검색어(앞뒤 공백 제외)가 한글 자음 한 글자뿐인지({@code ㅂ}, {@code ㅆ}). 입력기가 음절을 만들기 전에 잠깐 멈추면 나가는 검색어로,
+     * 초성에 그 자음이 들어간 거의 모든 행에 걸려 쓸모가 없고 인덱스도 쓰지 못합니다(#432).
+     * 겹자음 한 글자({@code ㅄ})는 풀면 자음 두 개라 해당하지 않습니다. 쌍자음({@code ㄲ})은 풀리지 않는 한 자음이라 해당합니다.
+     */
+    public static boolean isSingleInitialConsonant(String query) {
+        if (query == null) {
+            return false;
+        }
+        String q = query.strip();
+        if (q.length() != 1) {
+            return false;
+        }
+        char c = q.charAt(0);
+        return c >= CONSONANT_FIRST && c <= CONSONANT_LAST && splitCompound(c) == null;
     }
 
     /**
