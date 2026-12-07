@@ -75,6 +75,43 @@ describe("내 장소 만들기 mock", () => {
     expect(updated.json).toMatchObject({ name: "새 이름", visibility: "PRIVATE" });
   });
 
+  it("수정(#507): 보낸 값만 바꾸고, 이름은 40자까지, 빈 설명은 지운다", async () => {
+    const created = await call("POST", "/api/v1/places", valid);
+    const path = `/api/v1/places/${created.json.id}`;
+
+    const renamed = await call("PATCH", path, { name: "가".repeat(40) });
+    expect(renamed.status).toBe(200);
+    expect(renamed.json).toMatchObject({ name: "가".repeat(40), category: "CAFE", description: "산책길 끝" });
+
+    const cleared = await call("PATCH", path, { description: "  " });
+    expect(cleared.json.description).toBe("");
+  });
+
+  it("수정(#507): 입력 오류는 등록과 같은 코드로 400이고, 아무것도 바뀌지 않는다", async () => {
+    const created = await call("POST", "/api/v1/places", valid);
+    const path = `/api/v1/places/${created.json.id}`;
+
+    for (const [body, code] of [
+      [{ name: "  " }, "SUBMISSION_NAME_REQUIRED"],
+      [{ name: "가".repeat(41) }, "NAME_TOO_LONG"],
+      [{ category: "" }, "CATEGORY_REQUIRED"],
+      [{ category: "NOPE" }, "INVALID_CATEGORY"],
+      [{ name: "바뀌면 안 되는 이름", description: "가".repeat(201) }, "DESCRIPTION_TOO_LONG"],
+    ] as const) {
+      const response = await call("PATCH", path, body);
+      expect(response.status).toBe(400);
+      expect(response.json.code).toBe(code);
+    }
+    const list = await call("GET", "/api/v1/me/places");
+    expect((list.json as { id: string; name: string }[]).find((p) => p.id === created.json.id)?.name).toBe(valid.name);
+  });
+
+  it("수정(#507): 남의 장소 · SYSTEM 장소 · 없는 id는 404", async () => {
+    const system = db.places.find((p) => !p.isCustom)!;
+    expect((await call("PATCH", `/api/v1/places/${system.id}`, { name: "바꾼 이름" })).status).toBe(404);
+    expect((await call("PATCH", "/api/v1/places/no-such-place", { name: "바꾼 이름" })).status).toBe(404);
+  });
+
   it("만든 사람은 비공개 장소 상세를 연다", async () => {
     const created = await call("POST", "/api/v1/places", valid);
 
