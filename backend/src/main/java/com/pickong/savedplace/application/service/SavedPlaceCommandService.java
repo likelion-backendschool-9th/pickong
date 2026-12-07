@@ -129,7 +129,16 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
         }
         checkSize(distinct.size());
         // 잠근 채로 정리 · 삭제해야 그 사이에 컬렉션 담기가 이 장소를 새로 담지 못합니다 (#348).
-        List<Long> mine = savedPlaces.lockMine(userId, distinct);
+        deleteLocked(userId, savedPlaces.lockMine(userId, distinct));
+    }
+
+    @Override
+    public void deleteAllOf(long userId) {
+        // 한 요청 개수 제한(MAX_IDS_PER_REQUEST)은 화면 요청용이라 여기에는 두지 않습니다.
+        deleteLocked(userId, savedPlaces.lockAllMine(userId));
+    }
+
+    private void deleteLocked(long userId, List<Long> mine) {
         if (mine.isEmpty()) {
             return;
         }

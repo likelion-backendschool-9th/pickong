@@ -25,6 +25,9 @@ public interface SavedPlacePersistencePort {
      */
     List<Long> lockMine(long userId, Collection<Long> ids);
 
+    /** 탈퇴 정리용: 회원의 저장 장소를 모두 {@link #lockMine}과 같은 id 순서로 잠그고 그 id를 돌려줍니다. */
+    List<Long> lockAllMine(long userId);
+
     /** 컬렉션 담기용: 회원의 저장 장소 중 ids를 id 순서로 공유 잠금({@code FOR SHARE})하고 그 id를 돌려줍니다. 다른 회원 것은 빠집니다. */
     List<Long> lockMineForShare(long userId, Collection<Long> ids);
 
