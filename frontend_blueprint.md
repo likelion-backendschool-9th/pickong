@@ -938,6 +938,9 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 혼합 모드의 공개 지도가 Mock이면 실제 백엔드에서 승인한 장소는 그 지도에 나타나지 않습니다.
 
+**남의 내 장소 가져오기 (#509, common '남의 내 장소 가져오기'):**
+- 게시물에 올라온 남의 내 장소를 저장하면 서버가 내 복제본을 저장하므로, 저장 목록의 `place.id`는 원래 게시물의 장소 id와 다릅니다. "저장됨" 판단은 장소 id를 직접 비교하지 않고 `entities/place`의 `findSavedPlace` · `savedPlacesByPlaceId`(순수 함수, `savedLookup.ts`)로 `place.id` 또는 `copiedFromPlaceId`가 같은 저장 기록을 찾습니다(`SavePlaceButton` · `PlaceSaveToggle` · `SavePlaceSheet`). 지도 · 검색처럼 공개 장소나 내 장소만 다루는 곳은 장소 id 비교 그대로입니다.
+
 **저장 장소 사진 (#301, 백엔드 #292 · #293, common '저장 장소 사진'):**
 - 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
 - 데이터: 저장 장소 응답의 `photo: { id, url, createdAt } | null`(`SavedPlace.photo`). 별도 목록 API는 없고, `url`은 서명 주소라 저장 장소 목록을 다시 받을 때마다 새로 씁니다.
