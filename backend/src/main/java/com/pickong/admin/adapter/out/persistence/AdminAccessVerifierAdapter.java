@@ -21,7 +21,7 @@ public class AdminAccessVerifierAdapter implements AdminAccountPort {
     public Optional<Credentials> findCredentials(String username) {
         return admins.findByUsername(username).map(admin -> new Credentials(
                 new AdminAccount(admin.getId(), admin.getUsername(), AdminRole.valueOf(admin.getRole())),
-                AdminStatus.ACTIVE.name().equals(admin.getStatus()), admin.getPasswordHash()));
+                AdminStatus.ACTIVE.name().equals(admin.getStatus()), admin.getPasswordHash(), admin.getSessionVersion()));
     }
 
     @Override
@@ -29,6 +29,12 @@ public class AdminAccessVerifierAdapter implements AdminAccountPort {
     public Optional<AdminAccount> findActiveAccount(long id) {
         return admins.findById(id).filter(admin -> AdminStatus.ACTIVE.name().equals(admin.getStatus()))
                 .map(admin -> new AdminAccount(admin.getId(), admin.getUsername(), AdminRole.valueOf(admin.getRole())));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<AdminRole> findActiveRole(long id, int sessionVersion) {
+        return admins.findActiveRole(id, sessionVersion).map(AdminRole::valueOf);
     }
 
     @Override

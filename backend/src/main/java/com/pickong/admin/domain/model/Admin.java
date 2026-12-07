@@ -36,6 +36,8 @@ public class Admin {
     /** 이 계정을 만든 관리자 id. SQL로 직접 넣은 계정은 null */
     private Long createdBy;
     private OffsetDateTime lastLoginAt;
+    /** 세션 버전. 비밀번호를 초기화하면 올라가고, 로그인 때 받은 값과 다른 세션은 끊깁니다 */
+    private int sessionVersion;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 
@@ -132,10 +134,13 @@ public class Admin {
         return toBuilder().role(newRole).updatedAt(now).build();
     }
 
-    /** 비밀번호 초기화: 삭제된 계정은 불가. 형식은 {@link #checkPassword}로 먼저 확인합니다 */
+    /**
+     * 비밀번호 초기화: 삭제된 계정은 불가. 형식은 {@link #checkPassword}로 먼저 확인합니다.
+     * 세션 버전을 올려 이미 로그인한 세션은 다음 요청부터 끊깁니다.
+     */
     public Admin changePassword(String passwordHash, OffsetDateTime now) {
         requireNotDeleted();
-        return toBuilder().passwordHash(passwordHash).updatedAt(now).build();
+        return toBuilder().passwordHash(passwordHash).sessionVersion(sessionVersion + 1).updatedAt(now).build();
     }
 
     private void requireStatus(AdminStatus expected) {

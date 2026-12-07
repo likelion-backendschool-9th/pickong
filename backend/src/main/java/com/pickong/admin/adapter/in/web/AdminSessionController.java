@@ -46,12 +46,13 @@ public class AdminSessionController {
 
     @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     public SessionView login(@RequestBody LoginRequest credentials, HttpServletRequest request) {
-        var account = admins.authenticate(credentials.username(), credentials.password(), ClientIp.of(request),
+        var login = admins.authenticate(credentials.username(), credentials.password(), ClientIp.of(request),
                 request.getHeader(HttpHeaders.USER_AGENT));
+        var account = login.account();
         invalidate(request.getSession(false));
         HttpSession session = request.getSession(true);
         String cacheKey = UUID.randomUUID().toString();
-        session.setAttribute(AdminSessionAuthenticationFilter.ADMIN_SESSION, new AdminPrincipal(account.id()));
+        session.setAttribute(AdminSessionAuthenticationFilter.ADMIN_SESSION, new AdminPrincipal(account.id(), login.sessionVersion()));
         session.setAttribute(CACHE_KEY, cacheKey);
         return SessionView.of(account, cacheKey);
     }

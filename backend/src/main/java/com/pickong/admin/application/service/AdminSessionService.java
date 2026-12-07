@@ -1,6 +1,7 @@
 package com.pickong.admin.application.service;
 
 import com.pickong.admin.application.dto.AdminAccount;
+import com.pickong.admin.application.dto.AdminLogin;
 import com.pickong.admin.application.port.in.AdminSessionUseCase;
 import com.pickong.admin.application.dto.AdminAccessLogEntry;
 import com.pickong.admin.application.port.out.AdminAccessLogPort;
@@ -36,7 +37,7 @@ public class AdminSessionService implements AdminSessionUseCase {
     }
 
     @Override
-    public AdminAccount authenticate(String username, String password, String clientAddress, String userAgent) {
+    public AdminLogin authenticate(String username, String password, String clientAddress, String userAgent) {
         if (username == null || username.isBlank() || username.length() > 50 || password == null
                 || password.isEmpty() || password.length() > 72 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
@@ -66,7 +67,7 @@ public class AdminSessionService implements AdminSessionUseCase {
         admins.recordLogin(account.id(), now);
         accessLogs.append(new AdminAccessLogEntry(account.id(), account.username(), AdminAccessEvent.LOGIN_SUCCESS, null,
                 clientAddress, userAgent, now));
-        return account;
+        return new AdminLogin(account, credentials.get().sessionVersion());
     }
 
     @Override
