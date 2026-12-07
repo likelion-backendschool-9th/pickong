@@ -911,8 +911,10 @@ export const adminRoutes: Route[] = [
       }
       const rejectReason = rawReason.trim();
       const processing = processingStatusOf(p);
-      if (approve && processing === "COMPLETED") return adminRefund(p);
-      if (approve && (processing === "PROCESSING" || processing === "CANCEL_UNKNOWN")) {
+      if (approve && (processing === "PROCESSING" || processing === "COMPLETED")) {
+        throw new HttpError(409, "REFUND_BLOCKED", "현재 구매 상태에서는 이 요청을 처리할 수 없어요.");
+      }
+      if (approve && processing === "CANCEL_UNKNOWN") {
         return new RawResponse(202, { "Content-Type": "application/json" }, JSON.stringify(adminRefund(p)));
       }
       if (processing !== "REQUESTED") throw new HttpError(409, "REFUND_BLOCKED", "환불 신청 상태가 아니에요.");

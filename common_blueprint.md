@@ -829,7 +829,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 - `PurchaseRefundResponse`는 문자열 구매 `id`, `amount`, `purchasedAt`, `firstViewedAt`, `refundDeadline`, `refundable`, `settled`, `status`, `processingStatus`, nullable `refund`입니다.
 - `AdminRefundResponse`는 문자열 구매 `id`, `collection`(`id`, `title`, `coverImageUrl`, `ownerNickname`), `buyer`(`username`, `nickname`), 원결제 `amount`, `method`, nullable `card`, `purchasedAt`, `status`, `processingStatus`, `refundDeadline`, `viewedAt`, nullable `settlementId`·`blockedReason`·`processedBy`, `refund`입니다. 승인 차단 사유는 `VIEWED`·`EXPIRED`·`SETTLED`입니다. 두 응답의 `refund`는 `reason`, `detail`, `requestedAt`, `processedAt`, `rejectReason`이며 결제 키는 포함하지 않습니다.
-- 표시용 `status`는 `PAID`·`REFUND_REQUESTED`·`REFUND_REJECTED`·`REFUNDED`입니다. `processingStatus`는 환불의 실제 상태입니다. 반려되면 기존 구매 조건에 따라 열람과 정산 후보 재진입을 허용합니다. 전액 취소가 확인돼야 환불을 완료하고 권한을 회수합니다. 관리자 승인 재요청에서 `PROCESSING`·`CANCEL_UNKNOWN`은 202를 반환하며 `COMPLETED`는 기존 결과를 반환합니다. 상세 전이와 감사 로그는 [backend 5.2.5](backend_blueprint.md#525-버전-스냅샷--첫-열람--환불)를 따릅니다.
+- 표시용 `status`는 `PAID`·`REFUND_REQUESTED`·`REFUND_REJECTED`·`REFUNDED`입니다. `processingStatus`는 환불의 실제 상태입니다. 반려되면 기존 구매 조건에 따라 열람과 정산 후보 재진입을 허용합니다. 전액 취소가 확인돼야 환불을 완료하고 권한을 회수합니다. 관리자 승인 재요청에서 `PROCESSING`·`COMPLETED`는 409 `REFUND_BLOCKED`입니다. `CANCEL_UNKNOWN`은 202로 현재 상태를 반환하고 취소는 복구 작업만 다시 시도합니다. 상세 전이와 감사 로그는 [backend 5.2.5](backend_blueprint.md#525-버전-스냅샷--첫-열람--환불)를 따릅니다.
 
 **정산 마감 API**
 
