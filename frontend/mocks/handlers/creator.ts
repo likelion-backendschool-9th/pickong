@@ -99,7 +99,6 @@ function qualificationOf(userId: string) {
 function memberOverview(userId: string) {
   const qualification = qualificationOf(userId);
   const history = creatorState.applications.filter((app) => app.userId === userId).sort(byNewest).map((app) => applicationDto(app)!);
-  const qualification = qualificationOf(userId);
   return {
     status: qualification ?? history[0]?.status ?? "NONE",
     application: history[0] ?? null,
