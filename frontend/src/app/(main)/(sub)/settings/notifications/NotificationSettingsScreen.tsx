@@ -19,20 +19,19 @@ import {
   useUpdateAgreement,
   type NotificationItem,
   type NotificationSettings,
+  type PlanReminderTime,
 } from "../_api/accountApi";
+import { hourLabel, PLAN_REMINDER_DAYS, PLAN_REMINDER_HOURS, planReminderDescription } from "./_lib/planReminderTime";
 
-const GROUPS: { title: string; items: { key: NotificationItem; label: string; desc: string }[] }[] = [
-  {
-    title: "소셜",
-    items: [
-      { key: "like", label: "좋아요", desc: "내 게시물에 좋아요가 달리면" },
-      { key: "comment", label: "댓글", desc: "내 게시물에 댓글 · 답글이 달리면" },
-      { key: "follow", label: "새 팔로워", desc: "누군가 나를 팔로우하면" },
-      { key: "message", label: "메시지", desc: "새 메시지 · 그룹 채팅" },
-    ],
-  },
-  { title: "일정", items: [{ key: "planReminder", label: "일정 알림", desc: "방문 전날 저녁, 계획한 일정을 알려 드려요" }] },
+const SOCIAL_ITEMS: { key: NotificationItem; label: string; desc: string }[] = [
+  { key: "like", label: "좋아요", desc: "내 게시물에 좋아요가 달리면" },
+  { key: "comment", label: "댓글", desc: "내 게시물에 댓글 · 답글이 달리면" },
+  { key: "follow", label: "새 팔로워", desc: "누군가 나를 팔로우하면" },
+  { key: "message", label: "메시지", desc: "새 메시지 · 그룹 채팅" },
 ];
+
+const SELECT =
+  "h-10 rounded-control border border-transparent bg-soft px-3 text-[14px] text-ink outline-none focus:border-primary-deep/50";
 
 export function NotificationSettingsScreen() {
   const { data, isPending, isError, error, refetch } = useNotificationSettings();
@@ -48,6 +47,7 @@ export function NotificationSettingsScreen() {
   if (isError) return <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />;
 
   const set = (next: Partial<NotificationSettings>) => save.mutate({ ...data, ...next });
+  const setTime = (next: Partial<PlanReminderTime>) => set({ planReminderTime: { ...data.planReminderTime, ...next } });
   const off = !data.pushEnabled;
 
   return (
@@ -66,27 +66,74 @@ export function NotificationSettingsScreen() {
           <ThisDevicePushCard onRegistered={() => qc.invalidateQueries({ queryKey: accountKeys.devices })} />
         </div>
 
-        {GROUPS.map((g) => (
-          <section key={g.title} className="mt-6">
-            <SectionTitle className="mb-1">{g.title}</SectionTitle>
-            <ul className={cn("divide-y divide-line", off && "opacity-50")}>
-              {g.items.map((item) => (
-                <li key={item.key} className="flex min-h-14 items-center gap-3 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-bold">{item.label}</p>
-                    <p className="text-[12px] text-ink-sub">{item.desc}</p>
-                  </div>
-                  <Switch
-                    label={item.label}
-                    hideLabel
-                    checked={data.items[item.key]}
-                    onChange={(v) => set({ items: { ...data.items, [item.key]: v } })}
-                  />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        <section className="mt-6">
+          <SectionTitle className="mb-1">소셜</SectionTitle>
+          <ul className={cn("divide-y divide-line", off && "opacity-50")}>
+            {SOCIAL_ITEMS.map((item) => (
+              <li key={item.key} className="flex min-h-14 items-center gap-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] font-bold">{item.label}</p>
+                  <p className="text-[12px] text-ink-sub">{item.desc}</p>
+                </div>
+                <Switch
+                  label={item.label}
+                  hideLabel
+                  checked={data.items[item.key]}
+                  onChange={(v) => set({ items: { ...data.items, [item.key]: v } })}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="mt-6">
+          <SectionTitle className="mb-1">일정</SectionTitle>
+          <ul className="divide-y divide-line">
+            <li className={cn("flex min-h-14 items-center gap-3 py-2.5", off && "opacity-50")}>
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-bold">일정 알림</p>
+                <p className="text-[12px] text-ink-sub">{planReminderDescription(data.planReminderTime)}</p>
+              </div>
+              <Switch
+                label="일정 알림"
+                hideLabel
+                checked={data.items.planReminder}
+                onChange={(planReminder) => set({ items: { ...data.items, planReminder } })}
+              />
+            </li>
+            {/* 시각은 알림 목록에 남는 때이기도 해서, 푸시를 꺼도 흐리게 하지 않음 */}
+            <li className="flex min-h-14 items-center gap-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-bold">알림 시각</p>
+                <p className="text-[12px] text-ink-sub">알림 목록에도 이 시각에 남아요</p>
+              </div>
+              <select
+                aria-label="일정 알림 받을 날"
+                className={SELECT}
+                value={data.planReminderTime.day}
+                onChange={(e) => setTime({ day: e.target.value as PlanReminderTime["day"] })}
+              >
+                {PLAN_REMINDER_DAYS.map((d) => (
+                  <option key={d.value} value={d.value}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="일정 알림 받을 시각"
+                className={SELECT}
+                value={data.planReminderTime.hour}
+                onChange={(e) => setTime({ hour: Number(e.target.value) })}
+              >
+                {PLAN_REMINDER_HOURS.map((h) => (
+                  <option key={h} value={h}>
+                    {hourLabel(h)}
+                  </option>
+                ))}
+              </select>
+            </li>
+          </ul>
+        </section>
 
         <section className="mt-6">
           <SectionTitle className="mb-1">혜택</SectionTitle>

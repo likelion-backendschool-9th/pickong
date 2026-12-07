@@ -42,6 +42,14 @@ public class UserSettingsJpaEntity {
     @Column(name = "notification_plan_reminder", nullable = false)
     private boolean notificationPlanReminder;
 
+    /** 일정 알림 날 DAY_BEFORE | SAME_DAY (#479, CHECK 제약) */
+    @Column(name = "plan_reminder_day", nullable = false, length = 10)
+    private String planReminderDay;
+
+    /** 일정 알림 정각 6~23 (한국 시간, #479, CHECK 제약) */
+    @Column(name = "plan_reminder_hour", nullable = false)
+    private short planReminderHour;
+
     /** 지도 표시 범위 MINE_AND_FEED | ALL | MINE_ONLY (V50, CHECK 제약, #300) */
     @Column(name = "map_scope", nullable = false, length = 20)
     private String mapScope;
