@@ -98,7 +98,7 @@ class AdminTermsIntegrationTest {
         assertThat(agreed(service, "1.1") - agreed(type(before, TermsType.SERVICE), "1.1")).isEqualTo(1);
         assertThat(agreed(service, "9.0")).isEqualTo(2);
         assertThat(agreed(service, "9.1")).isEqualTo(1);
-        assertThat(service.validAgreed() - type(before, TermsType.SERVICE).validAgreed()).isEqualTo(3);
+        assertThat(service.validAgreed()).isEqualTo(3 + carriedServiceAgreements(oldOnly, previous, current, upcomingUser, both, revoked, withdrawn));
         assertThat(service.validAgreed()).isGreaterThanOrEqualTo(agreed(service, "9.0"));
         assertThat(type(after, TermsType.PRIVACY).validAgreed()).isEqualTo(type(before, TermsType.PRIVACY).validAgreed());
         assertThat(reconsent).isPositive();
@@ -107,6 +107,20 @@ class AdminTermsIntegrationTest {
         mvc.perform(get("/api/v1/admin/terms").servletPath("/api/v1").with(authentication(admin())))
                 .andExpect(status().isOk());
         mvc.perform(asUser(oldOnly, get("/api/v1/admin/terms").servletPath("/api/v1"))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("재동의 필요 버전이 없으면 철회와 탈퇴만 빼고 모두 유효하다")
+    void validAgreedWithoutReconsentCountsEveryAgreement() {
+        long before = type(terms.overview(), TermsType.MARKETING).validAgreed();
+        long member = user("ACTIVE");
+        long revoked = user("ACTIVE");
+        long withdrawn = user("WITHDRAWN");
+        agree(member, "MARKETING", "1.0", false);
+        agree(revoked, "MARKETING", "1.0", true);
+        agree(withdrawn, "MARKETING", "1.0", false);
+
+        assertThat(type(terms.overview(), TermsType.MARKETING).validAgreed()).isEqualTo(before + 1);
     }
 
     private long insertTerms(String version, String effectiveAt, boolean reconsent) {
@@ -118,11 +132,38 @@ class AdminTermsIntegrationTest {
     }
 
     private void agree(long userId, String version, boolean revoked) {
+        agree(userId, "SERVICE", version, revoked);
+    }
+
+    private void agree(long userId, String type, String version, boolean revoked) {
         jdbc.update("""
                 INSERT INTO user_terms_agreements (user_id, terms_id, agreed_at, revoked_at)
                 SELECT ?, id, TIMESTAMPTZ '2026-12-02 00:00:00+09', CASE WHEN ? THEN TIMESTAMPTZ '2026-12-03 00:00:00+09' END
-                  FROM terms WHERE type = 'SERVICE' AND version = ?
-                """, userId, revoked, version);
+                  FROM terms WHERE type = ? AND version = ?
+                """, userId, revoked, type, version);
+    }
+
+    /** 이 테스트가 만든 회원을 빼고, 새 기준(2026-12-01) 이후 버전에 남은 동의 */
+    private long carriedServiceAgreements(long... excluded) {
+        StringBuilder holders = new StringBuilder();
+        Object[] args = new Object[excluded.length];
+        for (int i = 0; i < excluded.length; i++) {
+            if (i > 0) {
+                holders.append(',');
+            }
+            holders.append('?');
+            args[i] = excluded[i];
+        }
+        Long count = jdbc.queryForObject("""
+                SELECT count(DISTINCT a.user_id)
+                  FROM user_terms_agreements a
+                  JOIN terms t ON t.id = a.terms_id AND t.type = 'SERVICE'
+                  JOIN users u ON u.id = a.user_id AND u.status <> 'WITHDRAWN'
+                 WHERE a.revoked_at IS NULL
+                   AND t.effective_at >= TIMESTAMPTZ '2026-12-01 00:00:00+09'
+                   AND a.user_id NOT IN (%s)
+                """.formatted(holders), Long.class, args);
+        return count == null ? 0 : count;
     }
 
     private static TermsOverview.Type type(TermsOverview overview, TermsType type) {
