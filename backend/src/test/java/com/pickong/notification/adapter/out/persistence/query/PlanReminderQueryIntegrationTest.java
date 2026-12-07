@@ -109,6 +109,21 @@ class PlanReminderQueryIntegrationTest {
     }
 
     @Test
+    @DisplayName("경계값: 알릴 시각이 지금(20:00)과 같으면 알리고, 따라잡는 범위의 시작(17:00)과 같으면 이미 지난 실행 몫이라 알리지 않음")
+    void boundaries() {
+        long atNow = insertUser("ACTIVE");
+        setTime(atNow, "DAY_BEFORE", 20);
+        long atSince = insertUser("ACTIVE");
+        setTime(atSince, "DAY_BEFORE", 17);
+
+        long dueAtNow = insertPlan(atNow, "2026-12-08", "PLANNING", LONG_AGO, place);
+        long dueAtSince = insertPlan(atSince, "2026-12-08", "PLANNING", LONG_AGO, place);
+
+        assertThat(due()).contains(target(atNow, dueAtNow))
+                .doesNotContain(target(atSince, dueAtSince));
+    }
+
+    @Test
     @DisplayName("정상 회원이 아니면(정지 · 탈퇴 중) 알리지 않음")
     void activeOnly() {
         long suspended = insertUser("SUSPENDED");
