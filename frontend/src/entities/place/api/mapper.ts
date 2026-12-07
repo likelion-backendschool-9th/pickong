@@ -44,6 +44,7 @@ export const toSavedPlace = (dto: SavedPlaceDto): SavedPlace => ({
   source: dto.source,
   photo: dto.photo ? toSavedPlacePhoto(dto.photo) : null,
   canSubmitPlace: dto.canSubmitPlace === true,
+  copiedFromPlaceId: dto.copiedFromPlaceId ?? null,
 });
 
 export const toSavedPlacePhoto = ({ id, url, createdAt }: SavedPlacePhotoDto): SavedPlacePhoto => ({ id, url, createdAt });

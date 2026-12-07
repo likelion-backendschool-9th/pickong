@@ -186,6 +186,7 @@ export function savedPlaceDto(s: SavedPlaceRow) {
       : s.source,
     // 백엔드는 서명된 주소, mock은 mock 저장소 주소
     photo: s.photo ? { id: s.photo.id, url: s.photo.url, createdAt: s.photo.createdAt } : null,
+    copiedFromPlaceId: findPlace(s.placeId)?.copiedFromPlaceId ?? null,
   };
 }
 
