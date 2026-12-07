@@ -132,7 +132,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `settlement` | 월 정산 마감 · 외부 취소 보류 · 조정 기록 | `creator_settlements`, `settlement_cancellation_adjustments` | 정산 대상 구매 판정 (`collection`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
-| `monitoring` | 서버 상태 확인, 장애 알림 | 없음 | 서버가 멈춘 것의 감지 (외부 감시) |
+| `monitoring` | 서버 상태 확인, 장애 알림, 유료 API 월 한도 및 호출 집계 | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts` | 서버가 멈춘 것의 감지 (외부 감시) |
 | `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
@@ -950,6 +950,8 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/activity` | analytics | 최근 가입, 게시물, 댓글, 신고 12건 |
 | GET | `/admin/stats/heatmap` | analytics | 요일과 시간대별 활동 (`days`=7, 30, 90) |
 | GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크) |
+| GET | `/admin/api-usage` | monitoring | `ApiUsageUseCase.list` (활성 관리자, 이번 달 및 최근 7일) |
+| PUT | `/admin/api-usage/{id}/limit` | monitoring | `ApiUsageUseCase.updateLimit` (SUPER_ADMIN, CSRF, 감사 기록) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
@@ -2082,6 +2084,16 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 
 ## 6. 모듈 간 의존 · 이벤트 · 트랜잭션
 
+### 유료 API 사용량
+
+Gemini 장소 추출과 카카오 도보 HTTP 요청만 집계합니다. 어댑터에서 재전송할 때마다 새 호출로 기록하며, 호출 경로에 진입하지 않는 캐시 적중·키 미설정·기존 카카오 일일 제한은 집계에서 제외합니다. 관리자가 보는 수치는 호출 시도 횟수입니다.
+
+서울 시간 기준 월·일 키를 사용합니다. 호출 어댑터가 실행 직전에 `PaidApiMeter`를 호출하면 독립 트랜잭션이 API 정책을 잠그고 차단 여부를 판단합니다. 허용된 호출만 같은 트랜잭션에서 월간·일간 집계를 증가시킵니다. HTTP 또는 응답 오류는 호출을 보낸 월에 실패 건으로 따로 기록합니다. 정책 변경은 같은 정책 잠금을 거치고 실제 관리자 ID와 변경 전후 값을 `ADMIN_API_USAGE_LIMIT_CHANGE`로 기록합니다.
+
+호출 집계·한도 변경 트랜잭션이 80%·100% 알림 발송 대기 행을 API·월·임계값별 한 건씩 저장합니다. 별도 작업이 `FOR UPDATE SKIP LOCKED`로 대기 행을 가져와 기존 `DiscordAlertAdapter`에 전달하며, 실패한 행은 1분이 지난 뒤 다시 시도합니다. `DISCORD_WEBHOOK_URL`이 없으면 발송을 건너뜁니다. Discord가 요청을 수락한 뒤 DB 커밋 전에 장애가 나면 재시도에서 알림이 중복될 수 있습니다. 성공이 기록된 행은 다시 발송하지 않습니다.
+
+`placeimport`와 `route`는 `monitoring`의 호출 예약 입력 포트를 사용합니다. `monitoring`은 `admin`의 권한·감사 입력 포트를 사용하며, 관리자의 잠금은 admin 모듈에서 담당합니다.
+
 ### 6.1 다른 모듈 참조 기준
 
 | 대상 | 허용 | 위치 |
@@ -2126,11 +2138,12 @@ settlement   ──▶ creator, collection, admin
 collection   ──▶ user, social, place, savedplace, media, creator, payment
 creator      ──▶ user, admin
 plan         ──▶ user, social, place, savedplace, route
-placeimport  ──▶ place, savedplace
+placeimport  ──▶ place, savedplace, monitoring
 conversation ──▶ user, social, media, place, feed
 feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place, media   (저장 장소 사진 연결 확인 · 서명 주소, #292)
-route        ──▶ place
+route        ──▶ place, monitoring
+monitoring   ──▶ admin
 place        ──▶ media, admin, user   (공개 권한·감사 UseCase, 탈퇴 이벤트 구독: 핀 색 설정 정리)
 media        ──▶ admin           (공개 권한 UseCase)
 user         ──▶ media           (프로필 사진 연결 확인 · 공개 주소, #459)

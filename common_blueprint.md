@@ -203,6 +203,17 @@ pickong/
 - 직접 제재·숨김은 신고를 자동 종료하지 않습니다. 신고 처리에서는 선택한 신고만 종료하며 스냅샷을 보존합니다. 게시물·댓글 숨김과 사용자 제재를 지원하고, 컬렉션의 제재·숨김은 501 `REPORT_ACTION_NOT_SUPPORTED`로 대기 상태를 유지합니다. 컬렉션 기각은 가능합니다.
 - 계정 상태는 `ACTIVE · SUSPENDED · BANNED · WITHDRAWN_PENDING · WITHDRAWN`입니다. WARNING은 정상 이용, SUSPENDED/BANNED는 로그인·재발급·회원 기능 불가이고 공개 콘텐츠는 비회원으로 조회할 수 있습니다. 인증 시 만료 정지를 확인하며 다른 유효한 이용 제한이 없을 때만 ACTIVE로 복구합니다. 제재 시 Refresh Token 전체 폐기는 커밋 후 처리하며 Access Token도 요청 시 계정 상태로 제한합니다. 탈퇴 중인 계정의 옛 Access Token을 사용한 재탈퇴 요청은 401이고, 복구 쿠키를 통한 탈퇴 취소는 유지합니다.
 
+**관리자 유료 API 사용량**
+
+| 기능 | 요청 | 권한과 응답 |
+| --- | --- | --- |
+| 사용량 조회 | `GET /api/v1/admin/api-usage` | 인증된 관리자, 200 `{generatedAt, alertConfigured, apis}` |
+| 한도 변경 | `PUT /api/v1/admin/api-usage/{id}/limit` | SUPER_ADMIN과 CSRF, `{monthlyLimit, blockOnLimit}` → 200 해당 API의 사용량 |
+
+API ID는 `gemini`와 `kakao-walk`입니다. `monthlyLimit`은 null 또는 1~10,000,000 정수이고, null이면 차단을 켤 수 없습니다. 기본값은 한도 없음과 차단 OFF입니다. 잘못된 입력은 400 `INVALID_INPUT`, 미등록 ID는 404 `API_USAGE_NOT_FOUND`입니다.
+
+`today`, `month`, `failedMonth`는 서울 기준 호출 횟수입니다. `daily`는 오늘 포함 7일간의 호출 수를 반환하며, `alerts`는 이번 달 성공적으로 전송한 임계값과 시각을 반환합니다. 차단된 요청은 집계에서 제외되며, 차단 OFF 상태에서는 한도를 넘은 호출도 집계합니다. 한도 변경에는 인증된 관리자 ID와 변경 전후 값이 감사 로그에 저장됩니다.
+
 ### 5.9 WebSocket (STOMP) 계약
 
 DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정 이유는 [backend_blueprint.md](backend_blueprint.md) 5.4에 있습니다.
