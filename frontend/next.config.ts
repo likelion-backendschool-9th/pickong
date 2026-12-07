@@ -22,6 +22,10 @@ const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 const BACKEND_PATHS = [
   "/api/v1/auth/:path*",
   "/api/v1/me",
+  // 구매 내역 · 상세 · 스냅샷과 회원 환불.
+  "/api/v1/me/purchases",
+  "/api/v1/me/purchases/:path*",
+  "/api/v1/purchases/:purchaseId/refunds",
   // 프로필 사진 바꾸기 · 기본 이미지로 (#459). 사진 업로드(/api/v1/media/…)는 아래에서 백엔드로 감
   "/api/v1/me/profile-image",
   "/api/v1/me/social-accounts/:path*",
@@ -75,7 +79,10 @@ const BACKEND_PATHS = [
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
   // 컬렉션: 내 목록 · 만들기, 상세 · 수정 · 삭제, 장소 담기 · 순서 바꾸기 (#283 · #286 · #287 · #289, #146).
-  // 컬렉션 구매 및 결제 준비·승인 요청은 proxy.ts에서 차단합니다.
+  // 옛 구매 경로(/collections/{id}/purchase, /payments/orders)는 proxy.ts에서 막습니다.
+  "/api/v1/payments/prepare",
+  "/api/v1/payments/confirm",
+  "/api/v1/me/payments",
   "/api/v1/collections",
   "/api/v1/collections/:id",
   "/api/v1/collections/:id/items",

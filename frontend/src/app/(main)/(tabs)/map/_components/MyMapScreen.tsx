@@ -143,9 +143,11 @@ export function MyMapScreen() {
         일반 검색 결과는 지도 · 목록을 없애지 않고 그 위에 덮습니다(#436).
         지도를 없애면 네이버 지도 마커를 하나씩 떼는 정리가 입력 이벤트 안에서 돌아 첫 글자가 1초 넘게 늦게 보이고,
         검색어를 지우면 지도를 다시 만듭니다. display:none으로 숨기지 않는 것은 지도 크기가 0이 되어 범위가 바뀌고 재조회가 나가지 않게 하려는 것입니다.
+        덮개는 absolute가 아니라 grid의 같은 칸에 겹쳐 둡니다(#488). absolute면 결과 길이가 이 화면 높이에 들어가지 않아,
+        지도 높이만큼 내리면 sticky 헤더가 화면이 끝난 줄 알고 함께 밀려 올라갑니다.
       */}
-      <div className="relative">
-        <div className="relative z-0" inert={searchingAll} aria-hidden={searchingAll || undefined}>
+      <div className="grid grid-cols-1">
+        <div className="relative z-0 col-start-1 row-start-1 self-start" inert={searchingAll} aria-hidden={searchingAll || undefined}>
           {isPending ? (
             <Skeleton className="h-[calc(100dvh-250px)] rounded-none" />
           ) : isError ? (
@@ -157,7 +159,7 @@ export function MyMapScreen() {
           )}
         </div>
         {searchingAll && (
-          <div className="absolute inset-x-0 top-0 z-10 min-h-full bg-bg">
+          <div className="relative z-10 col-start-1 row-start-1 bg-bg">
             <PlaceSearchResults
               query={query}
               savedPlaceIds={savedPlaceIds}

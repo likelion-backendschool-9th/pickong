@@ -18,9 +18,20 @@ describe("paid collection API", () => {
   it("keeps the server preview and nullable cover without promoting legacy purchase flags", () => {
     expect(toCollectionDetail(dto)).toMatchObject({
       saleStatus: "PAUSED", coverImageUrl: null, lockedPlaceCount: 5, places: [], canPurchase: false,
+      isPurchased: false, purchaseId: null,
     });
-    expect(toCollectionDetail({ ...dto, canPurchase: undefined, isPurchased: true }).canPurchase).toBe(false);
+    expect(toCollectionDetail({ ...dto, canPurchase: true, isPurchased: true }).canPurchase).toBe(true);
     expect(toCollectionDetail({ ...dto, isPurchased: true }).isPurchased).toBe(false);
+    expect(toCollectionDetail({ ...dto, isPurchased: true, purchaseId: 15 })).toMatchObject({
+      isPurchased: true, purchaseId: "15", canPurchase: false,
+    });
+    vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "test_ck_unit");
+    expect(toCollectionDetail({ ...dto, saleStatus: "ON_SALE", canPurchase: true }).canPurchase).toBe(true);
+    expect(toCollectionDetail({ ...dto, saleStatus: "ON_SALE", canPurchase: false, isMine: true }).canPurchase).toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "live_ck_unit");
+    expect(toCollectionDetail({ ...dto, saleStatus: "ON_SALE", canPurchase: true }).canPurchase).toBe(true);
+    vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "");
+    expect(toCollectionDetail({ ...dto, saleStatus: "ON_SALE", canPurchase: true }).canPurchase).toBe(true);
   });
 
   it("forwards omitted, null and numeric prices distinctly in PUT", async () => {

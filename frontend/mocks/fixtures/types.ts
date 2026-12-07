@@ -134,8 +134,6 @@ export interface CollectionRow {
 
 /** 유료 컬렉션 구매 기록 (단건 구매 · 한 번 사면 계속 열람) */
 export interface PurchaseRow {
-  /** 잠긴 장소를 처음 연 시각. 열람한 구매는 환불할 수 없음 */
-  firstViewedAt?: string | null;
   id: string;
   userId: string;
   collectionId: string;
@@ -147,8 +145,10 @@ export interface PurchaseRow {
   /** 카드 결제일 때 카드사 · 할부 개월 (0 = 일시불) */
   card?: { company: string; installment: number } | null;
   purchasedAt: string;
+  /** 구매 콘텐츠를 처음 연 시각. 없으면 아직 열람하지 않음 */
+  firstViewedAt?: string | null;
   status?: "PAID" | "REFUND_REQUESTED" | "REFUNDED" | "REFUND_REJECTED";
-  refund?: { reason: string; detail: string; requestedAt: string; processedAt: string | null; processedBy?: string | null; rejectReason: string | null } | null;
+  refund?: { processingStatus?: "REQUESTED" | "PROCESSING" | "CANCEL_UNKNOWN" | "REJECTED" | "COMPLETED"; reason: string; detail: string; requestedAt: string; processedAt: string | null; processedBy?: string | null; rejectReason: string | null } | null;
 }
 
 export interface ReservationDto {
