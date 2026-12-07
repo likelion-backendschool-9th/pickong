@@ -1,4 +1,5 @@
 import type { MarkerAppearance } from "@/shared/map";
+import type { LucideIcon } from "lucide-react";
 import { ALL_CATEGORIES, CATEGORY_PIN_ICON } from "./categories";
 import type { PlaceCategory, VisitStatus } from "./model";
 
@@ -134,6 +135,19 @@ export const sameSystemPinColors = (a: SystemPinColors, b: SystemPinColors) =>
 export const systemPinSwatch = (colors: SystemPinColors, category: PlaceCategory | string | null): SystemPinSwatch =>
   SYSTEM_PIN_PALETTE[(category && colors[category as PlaceCategory]) || colors.ETC] ?? SYSTEM_PIN_PALETTE[DEFAULT_SYSTEM_PIN_COLORS.ETC];
 
+/** 카테고리 핀 아이콘. 모르는 카테고리나 카테고리가 없는 장소(null)는 기타. SYSTEM 핀과 찜콩 핀이 같이 씁니다 */
+export const categoryPinIcon = (category: PlaceCategory | string | null): LucideIcon =>
+  (category && Object.hasOwn(CATEGORY_PIN_ICON, category) ? CATEGORY_PIN_ICON[category as PlaceCategory] : null) ?? CATEGORY_PIN_ICON.ETC;
+
+/**
+ * 찜콩 핀 안의 아이콘. 기타 · 모르는 카테고리 · 카테고리가 없는 장소는 아이콘 없이 빈 원입니다
+ * (기타 아이콘이 핀 모양이라 핀 안에 핀이 겹쳐 보임)
+ */
+export const savedPinIcon = (category: PlaceCategory | string | null): LucideIcon | undefined => {
+  const icon = categoryPinIcon(category);
+  return icon === CATEGORY_PIN_ICON.ETC ? undefined : icon;
+};
+
 /** 지도 카테고리 핀 모습: 회원이 고른 색(없으면 기본 색)과 카테고리 아이콘. 모르는 카테고리는 기타 */
 export function categoryPin(
   category: PlaceCategory | string | null,
@@ -141,7 +155,7 @@ export function categoryPin(
 ): MarkerAppearance {
   return {
     colorToken: systemPinSwatch(colors, category).colorToken,
-    icon: (category && CATEGORY_PIN_ICON[category as PlaceCategory]) || CATEGORY_PIN_ICON.ETC,
+    icon: categoryPinIcon(category),
   };
 }
 

@@ -4,6 +4,8 @@ import { CATEGORY_PIN_ICON } from "./categories";
 import type { PlaceCategory } from "./model";
 import {
   categoryPin,
+  categoryPinIcon,
+  savedPinIcon,
   DEFAULT_SAVED_PIN_COLORS,
   DEFAULT_SYSTEM_PIN_COLORS,
   normalizeSystemPinColors,
@@ -93,6 +95,24 @@ describe("normalizeSystemPinColors", () => {
 
   it("두 카테고리가 같은 색이어도 그대로 둔다 (회원이 고른 값)", () => {
     expect(normalizeSystemPinColors({ CAFE: "ORANGE" }).CAFE).toBe("ORANGE");
+  });
+});
+
+describe("categoryPinIcon", () => {
+  it("카테고리 아이콘을 주고, 모르는 카테고리와 null은 기타 아이콘", () => {
+    expect(categoryPinIcon("RESTAURANT")).toBe(CATEGORY_PIN_ICON.RESTAURANT);
+    expect(categoryPinIcon("UNKNOWN")).toBe(CATEGORY_PIN_ICON.ETC);
+    expect(categoryPinIcon("toString")).toBe(CATEGORY_PIN_ICON.ETC);
+    expect(categoryPinIcon(null)).toBe(CATEGORY_PIN_ICON.ETC);
+  });
+});
+
+describe("savedPinIcon", () => {
+  it("찜콩 핀은 카테고리 아이콘을 쓰고, 기타 · 모르는 카테고리 · null은 아이콘이 없다", () => {
+    expect(savedPinIcon("CAFE")).toBe(CATEGORY_PIN_ICON.CAFE);
+    expect(savedPinIcon("ETC")).toBeUndefined();
+    expect(savedPinIcon("UNKNOWN")).toBeUndefined();
+    expect(savedPinIcon(null)).toBeUndefined();
   });
 });
 

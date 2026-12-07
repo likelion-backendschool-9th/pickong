@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import type { MapMarker } from "../types";
 
 /** 강조 핀이 이 개수 이하면 선택하지 않아도 이름표를 보여 줍니다. */
@@ -17,8 +18,11 @@ export interface MarkerPlan {
 /** 강조 핀인지 (일반 장소 점 · 종류별 원 · 묶음은 핀 개수에 세지 않습니다) */
 const isPin = (m: MapMarker) => m.tone !== "poi" && m.tone !== "cluster" && m.tone !== "place";
 
+/** 마커 안에 그릴 아이콘: place 원은 appearance, 일반 핀은 icon */
+export const markerIcon = (m: MapMarker): LucideIcon | null => m.appearance?.icon ?? m.icon ?? null;
+
 /** 아이콘 식별자. 모습 비교와 아이콘 원본 찾기에 씁니다. */
-export const markerIconKey = (m: MapMarker): string | null => m.appearance?.icon.displayName ?? null;
+export const markerIconKey = (m: MapMarker): string | null => markerIcon(m)?.displayName ?? null;
 
 /** 마커 목록과 선택 상태로 각 마커의 최종 모습을 계산합니다. */
 export function planMarkers(markers: readonly MapMarker[], selectedId: string | null | undefined): MarkerPlan[] {
