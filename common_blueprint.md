@@ -535,7 +535,7 @@ NONE → PENDING → APPROVED
 NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는 REJECTED
 ```
 
-반려된 회차를 `PENDING`으로 되돌리지 않습니다. 재신청은 새 공개 UUID와 새 회차입니다. 이전 반려 사유는 남습니다. 신청과 승인 모두 정산 계좌가 없으면 409 `PAYOUT_ACCOUNT_REQUIRED`입니다. 반려는 계좌가 없어도 됩니다. 승인은 자격 1건, 기본 등급, 자격 이력 1건을 만들고, 기본 등급이 없으면 그 트랜잭션이 롤백됩니다. 반려는 자격과 자격 이력을 만들지 않습니다. `SUSPENDED` 자격이 있으면 신청과 재신청을 하지 않습니다. `GET /me/creator`의 `account`는 마스킹 계좌와 `updatedAt` 또는 null이고, `feeRate`는 연결된 등급 또는 null입니다. 복호화 실패를 계좌 없음으로 보여 주지 않습니다.
+반려된 회차를 `PENDING`으로 되돌리지 않습니다. 재신청은 새 공개 UUID와 새 회차입니다. 이전 반려 사유는 남습니다. 신청과 승인 모두 정산 계좌가 없으면 409 `PAYOUT_ACCOUNT_REQUIRED`입니다. 반려는 계좌가 없어도 됩니다. 승인은 자격 1건, 기본 등급, 자격 이력 1건을 만들고, 기본 등급이 없으면 그 트랜잭션이 롤백됩니다. 반려는 자격과 자격 이력을 만들지 않습니다. `SUSPENDED` 자격이 있으면 신청과 재신청을 하지 않습니다. `GET /me/creator`의 `account`는 마스킹 계좌와 `updatedAt` 또는 null이고, `feeRate`는 연결된 등급 또는 null입니다. 복호화 실패는 500입니다. 회원 계정 인증을 통과한 경우 크리에이터 자격 SUSPENDED 상태에서도 계좌 등록·변경을 할 수 있고 자격 상태는 그대로입니다.
 
 | 회원·자격 | 신청 | 관리자 목록·count |
 | --- | --- | --- |

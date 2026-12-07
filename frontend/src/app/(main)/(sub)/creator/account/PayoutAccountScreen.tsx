@@ -31,16 +31,6 @@ export function PayoutAccountScreen() {
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
-  // 신청 전에 계좌를 등록해야 해서 정지된 자격만 막음
-  if (data.status === "SUSPENDED") {
-    return (
-      <Screen>
-        <TopBar title="정산 계좌" backHref={routes.creator()} />
-        <ErrorState message="정지된 동안에는 정산 계좌를 바꿀 수 없어요." />
-      </Screen>
-    );
-  }
-
   const numberError = submitted ? accountNumberError(accountNumber) : null;
   const submit = () => {
     setSubmitted(true);

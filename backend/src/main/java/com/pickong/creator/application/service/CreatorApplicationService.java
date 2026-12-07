@@ -147,11 +147,11 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
         CreatorApplication current = applications.findByPublicId(publicId)
                 .orElseThrow(() -> new BusinessException(CREATOR_APPLICATION_NOT_FOUND));
         requirePendingReview(current);
-        if (command.approve() && !payoutAccounts.existsByUserId(userId)) {
-            throw new BusinessException(PAYOUT_ACCOUNT_REQUIRED);
-        }
         if (!activeMember || qualifications.existsByUserId(userId)) {
             throw new BusinessException(CREATOR_APPLICATION_NOT_REVIEWABLE);
+        }
+        if (command.approve() && !payoutAccounts.existsByUserId(userId)) {
+            throw new BusinessException(PAYOUT_ACCOUNT_REQUIRED);
         }
 
         OffsetDateTime reviewedAt = now();

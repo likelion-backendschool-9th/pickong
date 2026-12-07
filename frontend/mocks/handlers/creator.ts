@@ -78,12 +78,12 @@ export function reviewApplication(id: string, approve: boolean, rejectReason: st
   const app = creatorState.applications.find((item) => item.id === id);
   if (!app) throw new HttpError(404, "CREATOR_APPLICATION_NOT_FOUND", "크리에이터 신청을 찾을 수 없어요.");
   if (app.status !== "PENDING") throw new HttpError(409, "ALREADY_REVIEWED", "이미 심사한 신청이에요.");
-  app.status = approve ? "APPROVED" : "REJECTED";
-  app.reviewedAt = new Date().toISOString();
-  app.rejectReason = approve ? null : rejectReason;
   if (approve && !creatorState.accounts[app.userId]) {
     throw new HttpError(409, "PAYOUT_ACCOUNT_REQUIRED", "정산 계좌를 먼저 등록해 주세요.");
   }
+  app.status = approve ? "APPROVED" : "REJECTED";
+  app.reviewedAt = new Date().toISOString();
+  app.rejectReason = approve ? null : rejectReason;
   if (approve) {
     const user = findUser(app.userId);
     if (user) user.isCreator = true;
@@ -200,8 +200,6 @@ export const creatorRoutes: Route[] = [
     path: "/api/v1/me/creator/payout-account",
     delay: 500,
     handler: ({ body }) => {
-      // 신청 전에 등록해야 해서 크리에이터가 아니어도 받음. 정지된 자격은 바꿀 수 없음
-      if (qualificationOf(ME_ID) === "SUSPENDED") throw new HttpError(403, "NOT_CREATOR", "정지된 동안에는 계좌를 바꿀 수 없어요.");
       const bank = String(body?.bank ?? "").trim();
       const accountNumber = String(body?.accountNumber ?? "").replace(/\D/g, "");
       const holder = String(body?.holder ?? "").trim();

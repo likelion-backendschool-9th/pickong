@@ -32,6 +32,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -123,6 +124,29 @@ class PayoutAccountIntegrationTest {
         mvc.perform(get("/api/v1/me/creator/payout-account").servletPath("/api/v1").cookie(otherAccess))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("PAYOUT_ACCOUNT_NOT_FOUND"));
+    }
+
+    @Test
+    @Transactional
+    void suspendedCreatorCanChangeAccountWithoutRestoringQualification() throws Exception {
+        long admin = jdbc.queryForObject("INSERT INTO admins(username,password_hash,role,status) VALUES (?,'fixture','OPERATOR','ACTIVE') RETURNING id",
+                Long.class, "pa-" + UUID.randomUUID());
+        long grade = jdbc.queryForObject("INSERT INTO creator_grades(name,fee_rate) VALUES (?,0.10) RETURNING id",
+                Long.class, "fixture-" + UUID.randomUUID().toString().substring(0, 8));
+        long application = jdbc.queryForObject("INSERT INTO creator_applications(user_id,category,intro,plan,status,reviewed_at,reviewer_admin_id) "
+                + "VALUES (?,'CAFE','intro','plan','APPROVED',now(),?) RETURNING id", Long.class, me, admin);
+        jdbc.update("INSERT INTO creators(user_id,approved_application_id,grade_id,status,approved_at) VALUES (?,?,?,'SUSPENDED',now())",
+                me, application, grade);
+
+        putAccount(access, body("국민은행", NUMBER, "이름")).andExpect(status().isOk());
+        putAccount(access, body("신한은행", CHANGED, "이름")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/me/creator").servletPath("/api/v1").cookie(access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUSPENDED"))
+                .andExpect(jsonPath("$.account.accountNumberMasked").value("********4321"));
+
+        jdbc.update("DELETE FROM creators WHERE user_id = ?", me);
+        jdbc.update("DELETE FROM creator_applications WHERE id = ?", application);
     }
 
     @Test

@@ -79,7 +79,7 @@ describe("크리에이터 Mock 계약", () => {
     const started = await listen([
       ...adminAuthRoutes,
       ...adminRoutes.filter((route) => reviewPaths.has(route.path)),
-      ...creatorRoutes.filter((route) => route.path === "/api/v1/me/creator" || route.path === "/api/v1/creators/apply"),
+      ...creatorRoutes.filter((route) => route.path.startsWith("/api/v1/me/creator") || route.path === "/api/v1/creators/apply"),
     ]);
     server = started.server;
     base = started.base;
@@ -151,11 +151,24 @@ describe("크리에이터 Mock 계약", () => {
     const session = operator();
     const listed = await call(base, "GET", "/api/v1/admin/creators/apply", session);
     expect(listed.json.some((row: { id: string }) => row.id === created.json.id)).toBe(true);
+    const stored = structuredClone(creatorState.applications.find((row) => row.id === created.json.id));
+    const qualification = creatorState.qualifications[ME_ID];
+    const isCreator = db.users.find((user) => user.id === ME_ID)?.isCreator;
+    delete creatorState.accounts[ME_ID];
+    const failed = await call(base, "PATCH", "/api/v1/admin/creators/apply/" + created.json.id, session, { approve: true });
+    expect(failed).toMatchObject({ status: 409, json: { code: "PAYOUT_ACCOUNT_REQUIRED" } });
+    expect(creatorState.applications.find((row) => row.id === created.json.id)).toEqual(stored);
+    expect(creatorState.qualifications[ME_ID]).toBe(qualification);
+    expect(db.users.find((user) => user.id === ME_ID)?.isCreator).toBe(isCreator);
+    expect((await call(base, "GET", "/api/v1/me/creator")).json.application.status).toBe("PENDING");
     const rejected = await call(base, "PATCH", `/api/v1/admin/creators/apply/${created.json.id}`, session, { approve: false, rejectReason: "계획을 보완해 주세요." });
     expect(rejected.status).toBe(200);
     const overview = await call(base, "GET", "/api/v1/me/creator");
     expect(overview.json.status).toBe("REJECTED");
     expect(overview.json.application.rejectReason).toBe("계획을 보완해 주세요.");
+    const saved = await call(base, "PUT", "/api/v1/me/creator/payout-account", undefined,
+      { bank: "국민은행", accountNumber: "123456789012", holder: "예시" });
+    expect(saved.status).toBe(200);
     const reapplied = await call(base, "POST", "/api/v1/creators/apply", undefined, {
       category: "FOOD", intro: "망원 맛집을 다시 정리해서 소개합니다.", plan: "점심 코스", channelUrl: null,
     });
@@ -163,7 +176,12 @@ describe("크리에이터 Mock 계약", () => {
     expect(reapplied.json.id).not.toBe(created.json.id);
     const after = await call(base, "GET", "/api/v1/me/creator");
     expect(after.json.history.map((row: { id: string }) => row.id)).toContain(created.json.id);
+    expect((await call(base, "PATCH", "/api/v1/admin/creators/apply/" + reapplied.json.id, session, { approve: true })).status).toBe(200);
     creatorState.qualifications[ME_ID] = "SUSPENDED";
+    const changed = await call(base, "PUT", "/api/v1/me/creator/payout-account", undefined,
+      { bank: "우리은행", accountNumber: "123456789011", holder: "예시" });
+    expect(changed).toMatchObject({ status: 200, json: { bank: "우리은행" } });
+    expect((await call(base, "GET", "/api/v1/me/creator")).json.status).toBe("SUSPENDED");
     expect((await call(base, "POST", "/api/v1/creators/apply", undefined, { category: "ETC", intro: "정지 뒤에도 신청을 시도합니다.", plan: "안 됨", channelUrl: null })).json.code).toBe("ALREADY_CREATOR");
   });
 
