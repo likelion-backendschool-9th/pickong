@@ -5,6 +5,8 @@ import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { Badge, ErrorState, Skeleton } from "@/shared/ui/display";
+import { BackendPending } from "../_components/BackendPending";
+import { isBackendMissing } from "../_lib/backendMissing";
 import { ReportCard, ReportPage } from "../_components/Report";
 import { useTermsOverview, type TermsVersion } from "./_api/termsApi";
 import { TERMS_SLUG, TYPE_LABEL, daysUntil, formatRate, typeSummary, verifyTerms, type VersionState } from "./_lib/terms";
@@ -74,7 +76,7 @@ export function NoticesScreen() {
       {isPending ? (
         <Skeleton className="h-96" />
       ) : isError ? (
-        <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
+        isBackendMissing(error) ? <BackendPending /> : <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : (
         <>
           {failures.length > 0 && (

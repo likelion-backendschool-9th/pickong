@@ -15,6 +15,8 @@ import { transferFileUrl, useAccruals, useMarkPaid, useSettlementAction, useSett
 import { ConfirmSheet } from "../_components/ConfirmSheet";
 import { visibleSelection } from "../_lib/bulk";
 import { downloadCsv } from "../_lib/csv";
+import { monthParam, oneOf } from "../_lib/urlParams";
+import { useAdminSearch } from "../_lib/useAdminSearch";
 import { CreatorButton, type CreatorRef } from "./_components/CreatorButton";
 import { CreatorSalesSheet } from "./_components/CreatorSalesSheet";
 import { HoldSheet } from "./_components/HoldSheet";
@@ -25,6 +27,7 @@ import { payoutMatches } from "./_lib/checkPayout";
 import { monthOf, totalsOf } from "./_lib/totals";
 
 type Tab = "SCHEDULED" | "WAITING" | "TRANSFERRING" | "DONE";
+const TABS: readonly Tab[] = ["SCHEDULED", "WAITING", "TRANSFERRING", "DONE"];
 
 const STATUS = {
   SCHEDULED: "지급 대상",
@@ -45,7 +48,9 @@ function download(url: string) {
 }
 
 export function SettlementsScreen() {
-  const [tab, setTab] = useState<Tab>("SCHEDULED");
+  const { params, setParam } = useAdminSearch();
+  const tab = oneOf(params.get("tab"), TABS, "SCHEDULED");
+  const setTab = (value: Tab) => setParam("tab", value, "SCHEDULED");
   // 상단 총액에 모든 상태가 필요해 한 번에 불러옴
   const scheduled = useSettlements("SCHEDULED");
   const transferring = useSettlements("TRANSFERRING");
@@ -57,7 +62,8 @@ export function SettlementsScreen() {
   const transfer = useStartTransfer();
   const paid = useMarkPaid();
   const toast = useToast();
-  const [query, setQuery] = useState("");
+  const query = params.get("q") ?? "";
+  const setQuery = (value: string) => setParam("q", value);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   // 확인 창을 연 순간의 대상. 처리 중 목록이 갱신돼도 바뀌지 않음
   const [confirming, setConfirming] = useState<Settlement[] | null>(null);
@@ -65,7 +71,8 @@ export function SettlementsScreen() {
   const [detail, setDetail] = useState<string | null>(null);
   const [holding, setHolding] = useState<Settlement | null>(null);
   // 지급 완료는 지급한 달로 고름. 원천징수 신고가 지급 월 기준
-  const [month, setMonth] = useState("");
+  const month = monthParam(params.get("month"));
+  const setMonth = (value: string) => setParam("month", value);
   const busy = action.isPending || transfer.isPending || paid.isPending;
   const keyword = query.trim().toLowerCase();
   const found = (s: { creator: Settlement["creator"] }) => !keyword || `${s.creator?.nickname ?? ""} ${s.creator?.username ?? ""}`.toLowerCase().includes(keyword);
