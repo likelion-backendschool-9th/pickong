@@ -204,6 +204,59 @@ class MemberPlaceDetailControllerIntegrationTest {
                 """, Long.class, ownerId == null ? "SYSTEM" : "CUSTOM", name, visibility, ownerId);
     }
 
+    @Test
+    @DisplayName("저장한 장소면 saved에 저장 목록과 같은 제보 정보를 담는다 (#524)")
+    void savedPlaceCarriesSubmissionInfo() throws Exception {
+        long me = insertUser();
+        long mine = insertPlace("내 장소", "PRIVATE", me);
+        long system = insertPlace("공개 장소", "PUBLIC", null);
+        save(me, mine, "WANT_TO_GO", null);
+        save(me, system, "WANT_TO_GO", null);
+
+        mvc.perform(detail(me, publicId(mine).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saved.canSubmitPlace").value(true))
+                .andExpect(jsonPath("$.saved.submissionStatus").doesNotExist())
+                .andExpect(jsonPath("$.saved.submissionRejectReason").doesNotExist());
+        mvc.perform(detail(me, publicId(system).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saved.canSubmitPlace").value(false))
+                .andExpect(jsonPath("$.saved.submissionStatus").doesNotExist());
+
+        insertSubmission(me, publicId(mine), "REJECTED", "주소가 달라요", "2026-12-01T00:00:00Z");
+        mvc.perform(detail(me, publicId(mine).toString()))
+                .andExpect(jsonPath("$.saved.canSubmitPlace").value(true))
+                .andExpect(jsonPath("$.saved.submissionStatus").value("REJECTED"))
+                .andExpect(jsonPath("$.saved.submissionRejectReason").value("주소가 달라요"));
+
+        insertSubmission(me, publicId(mine), "PENDING", null, "2026-12-02T00:00:00Z");
+        mvc.perform(detail(me, publicId(mine).toString()))
+                .andExpect(jsonPath("$.saved.canSubmitPlace").value(false))
+                .andExpect(jsonPath("$.saved.submissionStatus").value("PENDING"))
+                .andExpect(jsonPath("$.saved.submissionRejectReason").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("저장하지 않은 내 장소는 saved=null이라 제보 정보도 없다 (#524)")
+    void unsavedPlaceHasNoSubmissionInfo() throws Exception {
+        long me = insertUser();
+        long mine = insertPlace("저장 안 한 내 장소", "PRIVATE", me);
+
+        mvc.perform(detail(me, publicId(mine).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saved").isEmpty());
+    }
+
+    private void insertSubmission(long userId, UUID source, String status, String rejectReason, String submittedAt) {
+        boolean reviewed = !"PENDING".equals(status);
+        jdbc.update("""
+                INSERT INTO place_submissions (submitter_user_id, source_place_public_id, name, category, location,
+                                               status, submitted_at, reviewer_admin_id, reviewed_at, reject_reason)
+                VALUES (?, ?, '제보', 'CAFE', ST_SetSRID(ST_MakePoint(127.0, 37.5), 4326)::geography,
+                        ?, ?::timestamptz, ?, ?::timestamptz, ?)
+                """, userId, source, status, submittedAt, reviewed ? 1L : null, reviewed ? submittedAt : null, rejectReason);
+    }
+
     private UUID publicId(long placeId) {
         return jdbc.queryForObject("SELECT public_id FROM places WHERE id = ?", UUID.class, placeId);
     }

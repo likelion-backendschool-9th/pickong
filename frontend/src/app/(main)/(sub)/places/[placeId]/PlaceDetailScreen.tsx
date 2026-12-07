@@ -14,6 +14,7 @@ import { ButtonLink } from "@/shared/ui/Button";
 import { Chip } from "@/shared/ui/controls";
 import { Badge, ErrorState, Photo, SectionTitle, Skeleton, Thumb } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
+import { SubmitPlaceHint } from "../../../_components/SubmitPlaceHint";
 import { usePlaceTags } from "./_api/myRecordApi";
 
 function displayedTime(minutes: number) {
@@ -74,6 +75,8 @@ export function PlaceDetailScreen({ id }: { id: string }) {
             {inCollections.length ? `컬렉션: ${inCollections.join(", ")}` : "컬렉션 없이 내 지도에 저장됨"}
           </p>
         )}
+        {/* 직접 만든 장소의 공개 지도 제보 · 심사 상태 (#524). 해당 없으면 아무것도 그리지 않음 */}
+        {saved && <SubmitPlaceHint saved={saved} from="place" className="mt-3" />}
 
         {saved && data.hasPersonalRecords && <MyRecord placeId={place.id} />}
 
