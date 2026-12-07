@@ -7,7 +7,7 @@ import type { LatLng, LatLngBounds, MapMarker } from "../types";
 import { naverMapGlOptions, shouldUseNaverGl } from "./config";
 import { clampNaverZoom, fromNaverBounds, metersPerPixelToZoom, toNaverBounds, toNaverLatLng } from "./convert";
 import { loadNaverSdk } from "./loadNaverSdk";
-import { diffMarkers, markerIconKey, planMarkers, type MarkerPlan } from "./markerDiff";
+import { diffMarkers, markerIcon, markerIconKey, planMarkers, type MarkerPlan } from "./markerDiff";
 
 const DEFAULT_CENTER: LatLng = { lat: 37.5446, lng: 127.0525 };
 const USE_GL = shouldUseNaverGl();
@@ -390,12 +390,13 @@ export function NaverMapView({
     // 지도를 다시 만들면(mapVersion) 새 지도에 다시 그립니다.
   }, [path, pathStyle, status, mapVersion]);
 
-  // place 마커가 쓰는 아이콘 종류만 한 번씩 그려 둡니다.
+  // place 원과 핀이 쓰는 아이콘 종류만 한 번씩 그려 둡니다.
   const markerIcons = useMemo(() => {
     const icons = new Map<string, LucideIcon>();
     for (const m of markers ?? []) {
       const key = markerIconKey(m);
-      if (key && m.appearance && !icons.has(key)) icons.set(key, m.appearance.icon);
+      const icon = markerIcon(m);
+      if (key && icon && !icons.has(key)) icons.set(key, icon);
     }
     return [...icons];
   }, [markers]);
@@ -528,6 +529,9 @@ const PLACE_DIAMETER = 24;
 const PLACE_SELECTED_DIAMETER = 32;
 const PLACE_ICON_SIZE = 14;
 const PLACE_SELECTED_ICON_SIZE = 18;
+/** 일반 핀(28px, 선택 36px) 안의 아이콘 크기 */
+const PIN_ICON_SIZE = 14;
+const PIN_SELECTED_ICON_SIZE = 18;
 
 const placeDiameter = (selected: boolean) => (selected ? PLACE_SELECTED_DIAMETER : PLACE_DIAMETER);
 
@@ -670,11 +674,19 @@ function createMarkerElement(
     selected ? `outline:3px solid color-mix(in srgb, ${primaryDeep} 60%, transparent);` : "",
   ].join("");
 
-  if (m.tone === "fixed" && !m.label) {
+  const pinIconKey = m.label ? null : markerIconKey(m);
+  const pinIcon = pinIconKey ? iconFor(pinIconKey) : null;
+  if (m.label) {
+    pin.textContent = m.label;
+  } else if (pinIcon) {
+    // 핀 크기 · 색은 그대로 두고 아이콘만 넣습니다. 선은 currentColor라 핀 글자 색을 따릅니다.
+    const iconSize = String(selected ? PIN_SELECTED_ICON_SIZE : PIN_ICON_SIZE);
+    pinIcon.setAttribute("width", iconSize);
+    pinIcon.setAttribute("height", iconSize);
+    pin.appendChild(pinIcon);
+  } else if (m.tone === "fixed") {
     pin.innerHTML =
       '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
-  } else if (m.label) {
-    pin.textContent = m.label;
   }
   wrap.appendChild(pin);
 

@@ -20,6 +20,8 @@ export { toPlace } from "./api/mapper";
 export { ALL_CATEGORIES, CATEGORY_LABEL, CATEGORY_PIN_ICON, FILTER_CATEGORIES, categoryLabel } from "./categories";
 export {
   categoryPin,
+  categoryPinIcon,
+  savedPinIcon,
   DEFAULT_PIN_COLORS,
   DEFAULT_SAVED_PIN_COLORS,
   DEFAULT_SYSTEM_PIN_COLORS,
