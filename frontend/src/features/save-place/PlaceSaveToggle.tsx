@@ -1,7 +1,7 @@
 "use client";
 
 import { MapPinCheck, MapPinPlus } from "lucide-react";
-import { useDeleteSavedPlaces, useSavedPlaces, useSavePlaces } from "@/entities/place";
+import { findSavedPlace, useDeleteSavedPlaces, useSavedPlaces, useSavePlaces } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { Chip } from "@/shared/ui/controls";
 import { useToast } from "@/shared/ui/Toast";
@@ -14,7 +14,7 @@ export function PlaceSaveToggle({ place, savedId }: {
   const savedPlaces = useSavedPlaces(savedId === undefined);
   const save = useSavePlaces();
   const remove = useDeleteSavedPlaces();
-  const id = savedId === undefined ? savedPlaces.data?.find((row) => row.place.id === place.id)?.id : savedId;
+  const id = savedId === undefined ? findSavedPlace(savedPlaces.data, place.id)?.id : savedId;
   const pending = save.isPending || remove.isPending || (savedId === undefined && savedPlaces.isPending);
   const showError = (error: Error) => toast({ message: errorMessage(error) });
 

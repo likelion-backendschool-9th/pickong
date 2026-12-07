@@ -57,6 +57,8 @@ export interface PlaceRow {
   description: string;
   imageUrl: string | null;
   businessHours: BusinessHoursDto | null;
+  /** 남이 공유한 내 장소를 가져와 만든 복제본이면 원본 장소 id (#509) */
+  copiedFromPlaceId?: string | null;
 }
 
 /** 게시물 항목 (#308 · #324). 없으면(예전 예시 데이터) photos를 사진 항목으로 씀 */

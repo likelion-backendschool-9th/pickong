@@ -95,6 +95,8 @@ export interface SavedPlace {
   /** 내가 올린 사진. 없으면 null. 지금은 장소당 1장입니다 (여러 장으로 늘리면 목록으로 바꿈) */
   photo: SavedPlacePhoto | null;
   canSubmitPlace: boolean;
+  /** 남이 공유한 내 장소를 가져와 만든 내 복제본이면 원본 장소 id (#509). 원래 게시물의 장소도 "저장됨"으로 보는 데 씁니다 */
+  copiedFromPlaceId: string | null;
 }
 
 export interface PlaceDetail {
