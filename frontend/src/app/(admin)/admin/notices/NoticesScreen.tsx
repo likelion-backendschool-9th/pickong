@@ -87,7 +87,7 @@ export function NoticesScreen() {
               const { type } = entry;
               const s = typeSummary(entry, data.members, data.generatedAt);
               const required = s.current?.required ?? false;
-              const warn = required && s.notAgreed > 0;
+              const warn = required && s.notAgreed != null && s.notAgreed > 0;
               return (
                 <section key={type} className="min-w-0 rounded-lg border border-line bg-bg px-5 py-4">
                   <div className="flex items-center justify-between gap-2">
@@ -98,16 +98,20 @@ export function NoticesScreen() {
                     <span className="text-[28px] leading-9 font-bold tracking-[-0.8px] tabular-nums">{s.current ? `v${s.current.version}` : "-"}</span>
                     <span className="text-[12px] text-ink-faint">{s.current ? `${date(s.current.effectiveAt)}부터` : "시행 중인 버전 없음"}</span>
                   </p>
-                  <div className="mt-4 space-y-1.5">
-                    <p className="flex justify-between text-[13px]">
-                      <span className="text-ink-sub">유효한 동의</span>
-                      <span className="tabular-nums"><b>{formatRate(s.agreeRate)}</b> <span className="text-ink-faint">{s.agreed.toLocaleString()}명</span></span>
-                    </p>
-                    <Bar value={s.agreeRate} />
-                    <p className={cn("text-[12px]", warn ? "font-medium text-danger" : "text-ink-faint")}>
-                      {required ? `동의하지 않은 회원 ${s.notAgreed.toLocaleString()}명${warn ? ", 필수 약관이에요" : ""}` : `수신하지 않는 회원 ${s.notAgreed.toLocaleString()}명, 선택 약관이라 동의하지 않아도 이용해요`}
-                    </p>
-                  </div>
+                  {s.agreed == null ? (
+                    <p className="mt-4 text-[13px] text-ink-sub">유효한 동의 수를 받지 못해 집계할 수 없어요.</p>
+                  ) : (
+                    <div className="mt-4 space-y-1.5">
+                      <p className="flex justify-between text-[13px]">
+                        <span className="text-ink-sub">유효한 동의</span>
+                        <span className="tabular-nums"><b>{formatRate(s.agreeRate)}</b> <span className="text-ink-faint">{s.agreed.toLocaleString()}명</span></span>
+                      </p>
+                      <Bar value={s.agreeRate} />
+                      <p className={cn("text-[12px]", warn ? "font-medium text-danger" : "text-ink-faint")}>
+                        {required ? `동의하지 않은 회원 ${s.notAgreed?.toLocaleString()}명${warn ? ", 필수 약관이에요" : ""}` : `수신하지 않는 회원 ${s.notAgreed?.toLocaleString()}명, 선택 약관이라 동의하지 않아도 이용해요`}
+                      </p>
+                    </div>
+                  )}
                   {s.upcoming && (
                     <p className="mt-3 rounded-md bg-fill px-3 py-2 text-[12px] text-ink-sub">
                       v{s.upcoming.version}이 {date(s.upcoming.effectiveAt)}에 시행돼요 ({daysUntil(s.upcoming.effectiveAt, data.generatedAt)}일 뒤){s.upcoming.requiresReconsent ? ". 기존 회원에게 다시 동의를 받아요." : ""}
