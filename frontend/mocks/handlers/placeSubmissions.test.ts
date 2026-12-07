@@ -60,10 +60,11 @@ const submit = (sourcePlaceId: string, data = {}, session = member) =>
 const detail = (id: string) => request(adminPath + "/" + id, { session: admin });
 const review = (id: string, action: string, data?: unknown) => post(adminPath + "/" + id + "/" + action, data, admin);
 const saved = async () => (await request("/saved-places", { session: member })).data as {
-  id: string; place: { id: string }; canSubmitPlace: boolean; submissionStatus?: string;
+  id: string; place: { id: string }; canSubmitPlace: boolean; submissionStatus?: string; submissionRejectReason?: string;
 }[];
 const eligible = async (id: string) => (await saved()).find((row) => row.place.id === id)?.canSubmitPlace;
 const statusOf = async (id: string) => (await saved()).find((row) => row.place.id === id)?.submissionStatus;
+const rejectReasonOf = async (id: string) => (await saved()).find((row) => row.place.id === id)?.submissionRejectReason;
 const expectError = (response: Awaited<ReturnType<typeof request>>, status: number, code: string) =>
   expect(response).toMatchObject({ status, data: { status, code, message: expect.any(String) } });
 
@@ -166,9 +167,11 @@ describe("회원 장소 제보 Mock 계약", () => {
     expectError(await review(entry.id, "approve"), 409, "ALREADY_REVIEWED");
     expect(await eligible(id)).toBe(true);
     expect(await statusOf(id)).toBe("REJECTED");
+    expect(await rejectReasonOf(id)).toBe("정보 부족");
     expect((await submit(id)).status).toBe(201);
-    // 반려 이력이 있어도 가장 최근 제보의 상태를 보여 줍니다 (#519)
+    // 반려 이력이 있어도 가장 최근 제보의 상태를 보여 주고, 지난 반려 사유는 빼 줍니다 (#519)
     expect(await statusOf(id)).toBe("PENDING");
+    expect(await rejectReasonOf(id)).toBeUndefined();
     expect((await detail(entry.id)).data.status).toBe("REJECTED");
   });
 
