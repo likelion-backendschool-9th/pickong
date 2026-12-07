@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { http } from "@/shared/api/http";
 
-/** 관리자 접속 기록과 IP 차단 (#502, common_blueprint 5.27). 접속 기록 · IP 차단 · 관리자 계정 상세가 같이 씀 */
+/** 관리자 접속 기록과 IP 차단 (#502, common_blueprint 5.28). 접속 기록 · IP 차단 · 관리자 계정 상세가 같이 씀 */
 export type AccessEvent = "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "LOGOUT";
 export type LoginFailure = "BAD_CREDENTIALS" | "INACTIVE_ACCOUNT" | "BLOCKED_IP" | "TOO_MANY_ATTEMPTS";
 export type BlockDuration = "1H" | "1D" | "7D" | "30D" | "PERMANENT";

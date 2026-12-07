@@ -1,6 +1,6 @@
 import type { AdminAccount, AdminAccountStatus } from "../_api/accountsApi";
 
-/** 서버 규칙(common_blueprint 5.27)과 같음. 최종 검사는 서버가 함 */
+/** 서버 규칙(common_blueprint 5.28)과 같음. 최종 검사는 서버가 함 */
 const USERNAME = /^[a-z][a-z0-9._-]{3,29}$/;
 
 export function usernameError(value: string): string | null {

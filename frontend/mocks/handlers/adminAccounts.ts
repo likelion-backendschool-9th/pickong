@@ -2,7 +2,7 @@ import { canManage, type AdminRole } from "../lib/adminRoles.ts";
 import { HttpError, type Ctx, type Route } from "../router.ts";
 import { currentAdmin, mockAdmins, requireAdmin, type MockAdmin } from "./adminAuth.ts";
 
-/** 관리자 · 스태프 계정 관리 mock (#502, common_blueprint 5.27). 백엔드와 같은 규칙으로 403 · 404 · 409를 냄 */
+/** 관리자 · 스태프 계정 관리 mock (#502, common_blueprint 5.28). 백엔드와 같은 규칙으로 403 · 404 · 409를 냄 */
 const PATH = "/api/v1/admin/accounts";
 const USERNAME = /^[a-z][a-z0-9._-]{3,29}$/;
 

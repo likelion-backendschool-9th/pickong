@@ -1,5 +1,5 @@
 /**
- * 관리자 역할별 접근 규칙 (#502). 백엔드 SecurityConfig · AdminPermission과 같은 표이며 common_blueprint 5.27이 기준입니다.
+ * 관리자 역할별 접근 규칙 (#502). 백엔드 SecurityConfig · AdminPermission과 같은 표이며 common_blueprint 5.28이 기준입니다.
  * mock은 프론트 코드(src)를 불러오지 않으므로 표를 여기에 따로 둡니다.
  */
 export type AdminRole = "SUPER_ADMIN" | "OPERATOR" | "STAFF";

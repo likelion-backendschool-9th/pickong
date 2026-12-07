@@ -1,7 +1,7 @@
 import { routes } from "@/shared/config/routes";
 
 /**
- * 관리자 역할과 기능별 권한 (#502). 백엔드 `AdminPermission`과 같은 표이고 common_blueprint 5.27이 기준입니다.
+ * 관리자 역할과 기능별 권한 (#502). 백엔드 `AdminPermission`과 같은 표이고 common_blueprint 5.28이 기준입니다.
  * 화면은 이 표로 메뉴 · 버튼을 숨기고, 실제 인가는 서버가 다시 합니다.
  */
 export type AdminRole = "SUPER_ADMIN" | "OPERATOR" | "STAFF";

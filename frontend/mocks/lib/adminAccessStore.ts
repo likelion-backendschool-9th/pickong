@@ -1,5 +1,5 @@
 /**
- * 관리자 접속 기록 · IP 차단 mock 저장소 (#502, common_blueprint 5.27).
+ * 관리자 접속 기록 · IP 차단 mock 저장소 (#502, common_blueprint 5.28).
  * 로그인(adminAuth.ts)이 기록하고 확인하며, 화면용 API(adminAccess.ts)가 읽고 바꿉니다.
  */
 export type AccessEvent = "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "LOGOUT";

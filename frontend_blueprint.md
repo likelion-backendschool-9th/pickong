@@ -611,7 +611,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 
 관리자 사용자 제재·게시물 관리의 현재 API 계약은 `common_blueprint.md` 5.8을 기준으로 합니다. `/admin` 공통 모델은 `_lib/models.ts`, DTO·변환·호출·캐시는 `_api`에 두며 형제 라우트의 `_` 폴더를 서로 import하지 않습니다. 사용자 검색·필터와 콘텐츠 검색·탭은 URL에 보존하고, 유효한 모든 제재에 `sanctionId`별 해제를 제공합니다. `isCreator: null`은 확인 불가, 탈퇴 상태는 원본으로 표시합니다. 콘텐츠 `link: null`은 링크를 만들지 않으며 컬렉션 탭은 연동 준비 안내만 표시하고 조회·변경 API를 호출하지 않습니다. 사유는 Unicode 공백과 코드 포인트 기준으로 검증하고, mutation 진행 중 중복 입력·시트 닫기를 제한합니다. 이 구현 방향의 팀 전체 합의·외부 API 명세 공유는 아직 미완료입니다.
 
-**관리자 역할 (#502).** 역할은 `SUPER_ADMIN`(최고 관리자) · `OPERATOR`(관리자) · `STAFF`(스태프)이고, 권한표는 `common_blueprint.md` 5.27과 `admin/_lib/permissions.ts`(`can` · `canManage` · `canOpen`)가 같습니다. 백엔드 `AdminPermission`을 바꾸면 이 파일과 `mocks/lib/adminRoles.ts`도 같이 고칩니다.
+**관리자 역할 (#502).** 역할은 `SUPER_ADMIN`(최고 관리자) · `OPERATOR`(관리자) · `STAFF`(스태프)이고, 권한표는 `common_blueprint.md` 5.28과 `admin/_lib/permissions.ts`(`can` · `canManage` · `canOpen`)가 같습니다. 백엔드 `AdminPermission`을 바꾸면 이 파일과 `mocks/lib/adminRoles.ts`도 같이 고칩니다.
 - `AdminShell`은 역할이 열 수 없는 메뉴와 빈 묶음을 숨기고, 주소로 직접 들어와도 본문 대신 `이 메뉴를 볼 권한이 없어요`를 보여 줍니다. 배지(`useAdminBadges(role)`)도 열 수 없는 메뉴의 API는 부르지 않습니다.
 - 홈(`AdminHome`)은 통계 권한이 없는 스태프에게 대시보드 대신 처리할 일(신고 · 제보 · 회원 · 콘텐츠) 목록을 보여 줍니다.
 - 스태프에게는 영구 정지 선택지(`sanctionTypesFor(role)`)와 제재 해제 버튼을 숨깁니다.

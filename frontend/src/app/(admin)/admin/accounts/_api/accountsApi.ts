@@ -3,7 +3,7 @@ import { http } from "@/shared/api/http";
 import type { AuditLog } from "../../_api/operationsApi";
 import type { AdminRole } from "../../_lib/permissions";
 
-/** 관리자 · 스태프 계정 (#502, common_blueprint 5.27) */
+/** 관리자 · 스태프 계정 (#502, common_blueprint 5.28) */
 export interface AdminAccount {
   id: string;
   username: string;
