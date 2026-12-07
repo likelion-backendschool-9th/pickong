@@ -426,6 +426,7 @@ pickong/
     │       ├── api/
     │       │   ├── http.ts                 # fetch 래퍼 (서버/브라우저 공용)
     │       │   ├── errors.ts               # ApiError
+    │       │   ├── sessionHint.ts          # 로그인 상태 표시 쿠키로 요청 전 재발급 판단 (#332)
     │       │   ├── pagination.ts           # Paginated<T>, CursorPage<T>
     │       │   └── queryClient.ts
     │       ├── auth/
@@ -802,6 +803,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 백엔드 오류 응답은 `ApiError(status, code, message)`로 바꿔서 던집니다.
   - 페이지(Server): 404 → `notFound()`, 401 → `redirect('/login')`, 그 외 → `error.tsx`
   - Client: `http.ts`가 401을 받으면 `/auth/refresh`를 한 번 보내고(동시에 받은 401은 재발급 하나를 함께 기다리고, 여러 탭 사이는 Web Locks로 한 번에 한 탭만 재발급) 다시 요청합니다. 재발급도 실패하면 `SESSION_EXPIRED`를 던지고, QueryClient 전역 설정이 `/login?error=SESSION_EXPIRED`로 보냅니다. `/auth/*` 경로의 401은 재발급 없이 그대로 돌려줍니다. 나머지 오류는 컴포넌트·토스트에서 처리
+  - 요청 전 재발급(#332): Access 쿠키는 만료되면 브라우저가 지워서 공개 경로(게시물 · 프로필 등)는 401 대신 404를 줍니다. 그래서 `http.ts`는 회원 경로(`/auth/*` · `/admin/*` 제외) 요청 전에 로그인 상태 표시 쿠키 `pickong_session`(Access 만료 시각)을 읽어, 만료 30초 전부터는 `/auth/refresh`를 먼저 보냅니다(판단은 `shared/api/sessionHint.ts`). 재발급에 실패해도 요청은 그대로 보내고(백엔드가 표시 쿠키를 지워 비로그인으로 이어짐), 기기 시계가 빨라도 요청마다 재발급하지 않도록 같은 탭에서는 60초에 한 번만 시도합니다
 
 ### 8.6 Mock → 실제 API 전환
 

@@ -129,6 +129,7 @@ pickong/
 | --- | --- |
 | 방식 | Access Token(JWT, 짧은 만료) + Refresh Token(임의 문자열, DB에는 SHA-256 해시만 저장) |
 | 전달 | 둘 다 **httpOnly · Secure · SameSite=Lax 쿠키**. 프론트 JS는 토큰을 읽지 않습니다 |
+| 로그인 상태 표시 | 토큰 쿠키를 쓰거나 지울 때 `pickong_session` 쿠키도 함께 쓰고 지웁니다. 값은 Access Token 만료 시각(epoch 초), 수명은 Refresh와 같고, 프론트가 읽도록 **HttpOnly가 아닙니다**(토큰 값은 없음). 만료된 Access 쿠키는 브라우저가 지워서 서버는 만료된 세션과 비로그인을 구분할 수 없으므로, 프론트가 이 값으로 만료를 알아내 요청 전에 미리 재발급합니다 (#332) |
 | 재발급 | Refresh Token은 쓸 때마다 새로 발급(로테이션). 이미 교체된 토큰이 다시 오면 같은 family 전체를 폐기 |
 | WebSocket | `/api/v1/ws` 핸드셰이크에 실린 같은 쿠키로 인증하고 Origin을 확인합니다(CONNECT 헤더에 토큰 없음). Access Token이 만료되면 서버가 연결을 닫고, 프론트는 `/auth/refresh` 후 다시 연결합니다 (5.9) |
 | 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.28) |
@@ -138,7 +139,7 @@ pickong/
 | 계정 연결 | 로그인한 상태에서 `POST /me/social-accounts/{provider}`로 1회용 연결 주소를 받아 제공자 인증을 한 번 더 거칩니다. 다른 찜콩 계정에 연결된 소셜 계정은 거절하고, 가입할 때 사용한 로그인 수단(가장 먼저 연결된 것)은 해제할 수 없습니다 |
 | 동시 재발급 | 프론트는 한 탭 안에서 재발급 요청을 하나로 묶습니다. 여러 탭이 동시에 재발급할 때의 유예 시간은 백엔드 구현 시 정합니다 |
 
-쿠키 이름, 만료 시간, CSRF 대책(SameSite + Origin 검사 등)은 백엔드 구현 시 확정해서 이 표에 추가합니다. (mock 쿠키 이름: `pickong_at` · `pickong_rt` · `pickong_signup` · `pickong_oauth_state`)
+쿠키 이름, 만료 시간, CSRF 대책(SameSite + Origin 검사 등)은 백엔드 구현 시 확정해서 이 표에 추가합니다. (mock 쿠키 이름: `pickong_at` · `pickong_rt` · `pickong_session` · `pickong_signup` · `pickong_oauth_state`)
 
 ### 5.4 식별자
 
