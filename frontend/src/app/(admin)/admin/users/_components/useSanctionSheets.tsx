@@ -5,12 +5,15 @@ import { RadioMark } from "@/shared/ui/controls";
 import { useToast } from "@/shared/ui/Toast";
 import { useLiftSanction, useSanctionUser } from "../../_api/adminApi";
 import { ReasonSheet } from "../../_components/ReasonSheet";
-import { SANCTION_TYPES, sanctionSummary } from "../../_lib/labels";
+import { useAdminSession } from "../../_lib/adminSession";
+import { sanctionSummary, sanctionTypesFor } from "../../_lib/labels";
+import { can } from "../../_lib/permissions";
 import type { AdminUser, Sanction, SanctionType } from "../../_lib/models";
 import { canSanction } from "../_lib/sanctionPolicy";
 
-/** 회원 목록과 상세가 같이 쓰는 제재, 해제 창 */
+/** 회원 목록과 상세가 같이 쓰는 제재, 해제 창. 스태프는 영구 정지와 해제를 할 수 없음 (#502) */
 export function useSanctionSheets() {
+  const role = useAdminSession()?.role;
   const sanction = useSanctionUser();
   const lift = useLiftSanction();
   const toast = useToast();
@@ -20,6 +23,8 @@ export function useSanctionSheets() {
 
   return {
     pending: sanction.isPending || lift.isPending,
+    /** 제재 해제 버튼을 보여 줄지 */
+    canRevoke: can(role, "SEVERE_SANCTION"),
     openSanction: (user: AdminUser) => { sanction.reset(); setType("WARNING"); setTarget(user); },
     openRevoke: (user: AdminUser, active: Sanction) => { lift.reset(); setRevokeTarget({ user, sanction: active }); },
     sheets: (
@@ -51,7 +56,7 @@ export function useSanctionSheets() {
         }
       >
         <div className="mb-3 space-y-1" role="radiogroup" aria-label="제재 종류">
-          {SANCTION_TYPES.map((t) => (
+          {sanctionTypesFor(role).map((t) => (
             <button key={t.value} type="button" role="radio" disabled={!target || !canSanction(target.status, t.value, target.sanctions.find((s) => s.type !== "WARNING")?.type ?? null)} aria-checked={type === t.value} onClick={() => setType(t.value)} className="flex w-full items-center gap-3 py-2 text-left disabled:opacity-40">
               <RadioMark checked={type === t.value} />
               <span>

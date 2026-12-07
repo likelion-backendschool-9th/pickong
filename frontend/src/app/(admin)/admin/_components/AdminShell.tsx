@@ -6,7 +6,9 @@ import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
+import { EmptyState } from "@/shared/ui/display";
 import { useAdminLogout, useAdminSession } from "../_lib/adminSession";
+import { canOpen, ROLE_LABEL, type AdminRole } from "../_lib/permissions";
 import { useAdminBadges } from "../_lib/useAdminBadges";
 
 const GROUPS = [
@@ -63,12 +65,11 @@ const GROUPS = [
   },
 ];
 
-const ROLE = { SUPER_ADMIN: "최고 관리자", OPERATOR: "운영자", CS: "CS (조회 전용)" } as const;
-
 /** 관리자 공통 틀: 왼쪽 메뉴 + 본문. 좁은 화면에서는 메뉴가 위에서 가로로 스크롤 */
 export function AdminShell({ children }: { children: ReactNode }) {
   const signOut = useAdminLogout();
-  const role = useAdminSession()?.role;
+  const session = useAdminSession();
+  const role = session?.role;
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
       <aside className="flex print:hidden shrink-0 items-center border-b border-line bg-admin-side lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:flex-col lg:items-stretch lg:border-r lg:border-b-0">
@@ -77,11 +78,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
           찜콩 관리자
         </p>
         {/* 상세 경로에서는 usePathname이 Suspense를 요구함 (cacheComponents) */}
-        <Suspense fallback={<AdminNav pathname="" />}>
-          <ActiveAdminNav />
+        <Suspense fallback={<AdminNav pathname="" role={role} />}>
+          <ActiveAdminNav role={role} />
         </Suspense>
         <div className="flex shrink-0 items-center gap-2 px-3 py-2 lg:border-t lg:border-line lg:px-5 lg:py-3">
-          {role && <span className="hidden min-w-0 flex-1 truncate text-[12px] text-ink-sub lg:block">{ROLE[role]}</span>}
+          {session && (
+            <span className="hidden min-w-0 flex-1 truncate text-[12px] text-ink-sub lg:block">
+              <span className="font-bold text-ink">{session.username}</span> · {ROLE_LABEL[session.role] ?? session.role}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => signOut.mutate()}
@@ -94,7 +99,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </aside>
       <main className="min-w-0 flex-1 bg-bg">
         <Suspense fallback={<div className="w-full">{children}</div>}>
-          <AdminContent>{children}</AdminContent>
+          <AdminContent role={role}>{children}</AdminContent>
         </Suspense>
       </main>
     </div>
@@ -109,23 +114,33 @@ function isActive(href: string, pathname: string) {
   return matches(href, pathname) && !GROUPS.some((g) => g.items.some((item) => item.href.length > href.length && matches(item.href, pathname)));
 }
 
-/** 목록은 넓게, 상세와 입력 화면은 읽기 좋은 폭으로 */
-function AdminContent({ children }: { children: ReactNode }) {
+/** 목록은 넓게, 상세와 입력 화면은 읽기 좋은 폭으로. 역할로 열 수 없는 메뉴는 주소로 들어와도 본문 대신 안내 (#502) */
+function AdminContent({ role, children }: { role?: AdminRole; children: ReactNode }) {
   const pathname = usePathname() ?? "";
+  if (role && !canOpen(role, pathname)) {
+    return <EmptyState title="이 메뉴를 볼 권한이 없어요" description="필요하면 상위 관리자에게 요청해 주세요." />;
+  }
   // 대시보드는 회색 바탕을 화면 끝까지 칠하므로 바깥 여백과 최대 폭을 두지 않음
   if (pathname === routes.admin()) return <div className="w-full">{children}</div>;
   const detail = /^\/admin\/(places|place-submissions)\/./.test(pathname);
   return <div className={cn("w-full py-2", detail ? "mx-auto my-4 max-w-3xl rounded-card border border-line bg-bg" : "max-w-[1440px]")}>{children}</div>;
 }
 
-function ActiveAdminNav() {
-  return <AdminNav pathname={usePathname() ?? ""} badges={useAdminBadges()} />;
+function ActiveAdminNav({ role }: { role?: AdminRole }) {
+  return <AdminNav pathname={usePathname() ?? ""} badges={useAdminBadges(role)} role={role} />;
 }
 
-export function AdminNav({ pathname, badges = {} }: { pathname: string; badges?: Record<string, number | undefined> }) {
+/** role을 주면 그 역할이 열 수 있는 메뉴만, 빈 묶음은 빼고 보여 줌 */
+export function visibleGroups(role?: AdminRole) {
+  if (!role) return GROUPS;
+  return GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => canOpen(role, item.href)) }))
+    .filter((group) => group.items.length > 0);
+}
+
+export function AdminNav({ pathname, badges = {}, role }: { pathname: string; badges?: Record<string, number | undefined>; role?: AdminRole }) {
   return (
     <nav aria-label="관리자 메뉴" className="scrollbar-none flex min-w-0 flex-1 gap-1 overflow-x-auto px-3 py-2 lg:block lg:overflow-y-auto">
-      {GROUPS.map((group) => (
+      {visibleGroups(role).map((group) => (
         <div key={group.title ?? "home"} className="flex shrink-0 gap-1 lg:mb-4 lg:block lg:space-y-0.5">
           {group.title && <p className="hidden px-2.5 pb-1 text-[11px] font-medium text-ink-faint lg:block">{group.title}</p>}
           {group.items.map(({ href, label, icon: Icon }) => {

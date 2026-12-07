@@ -37,10 +37,11 @@ export interface ApiUsage {
   }[];
 }
 
-export const useApiUsage = () =>
+export const useApiUsage = (enabled = true) =>
   useQuery({
     queryKey: ["admin", "api-usage"],
     queryFn: () => http.get<ApiUsage>("/admin/api-usage"),
+    enabled,
     refetchInterval: 60_000,
     retry: false,
   });

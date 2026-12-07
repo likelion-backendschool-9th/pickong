@@ -2,6 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import { useAdminSession } from "../../_lib/adminSession";
+import { can } from "../../_lib/permissions";
 
 type AdminPlaceAccess = { role: string; sessionKey: string } | null;
 const Access = createContext<AdminPlaceAccess>(null);
@@ -15,7 +16,7 @@ export function AdminPlaceSessionAccess({ children }: { children: ReactNode }) {
 }
 
 export function adminPlaceWriteSubject(access: AdminPlaceAccess): string | null {
-  if (access?.sessionKey && ["SUPER_ADMIN", "OPERATOR"].includes(access.role)) {
+  if (access?.sessionKey && can(access.role, "WRITE_PLACES")) {
     return `admin:${access.sessionKey}`;
   }
   return null;

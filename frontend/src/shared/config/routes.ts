@@ -96,6 +96,7 @@ export const routes = {
   adminSales: () => "/admin/sales",
   adminAuditLogs: () => "/admin/audit-logs",
   adminAccounts: () => "/admin/accounts",
+  adminAccount: (id: string) => `/admin/accounts/${encodeURIComponent(id)}`,
   adminNotices: () => "/admin/notices",
   adminStatus: () => "/admin/status",
 } as const;
