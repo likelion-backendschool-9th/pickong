@@ -18,12 +18,12 @@ function login(username: string, existing: Record<string, string> = {}) {
   const signedIn = route("login").handler(auth) as RawResponse;
   return { ...auth, cookies: { ...auth.cookies, pickong_admin_sid: cookie(signedIn) } };
 }
-it("관리자 Mock은 로그인 없이 조회를 막고 CS는 조회만 허용합니다", () => {
+it("관리자 Mock은 로그인 없이 조회를 막고, 스태프는 장소 쓰기를 못 한다 (#502)", () => {
   expect(() => handler("GET").handler(ctx)).toThrowError(HttpError);
-  const admin = login("mock-cs");
-  expect(route("me").handler(admin)).toMatchObject({ role: "CS" });
-  expect(handler("GET").handler(admin)).toBe("allowed");
-  expect(() => handler("POST").handler(admin)).toThrowError("조회 전용 관리자");
+  const staff = login("mock-staff");
+  expect(route("me").handler(staff)).toMatchObject({ id: "3", username: "mock-staff", role: "STAFF" });
+  expect(handler("GET").handler(staff)).toBe("allowed");
+  expect(() => handler("POST").handler(staff)).toThrowError("권한");
 });
 it("쓰기에는 CSRF가 필요하고 로그인 재발급·로그아웃은 이전 세션을 무효화합니다", () => {
   const first = login("mock-operator");
