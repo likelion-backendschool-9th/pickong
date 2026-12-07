@@ -72,6 +72,7 @@ const BACKEND_PATHS = [
   "/api/v1/admin/creators/apply/:applicationId",
   "/api/v1/creators/apply",
   "/api/v1/me/creator",
+  "/api/v1/me/creator/payout-account",
   "/api/v1/admin/places",
   "/api/v1/admin/media/presigned",
   "/api/v1/admin/media/:mediaId/confirm",

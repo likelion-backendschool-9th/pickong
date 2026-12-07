@@ -14,6 +14,11 @@ import { useToast } from "@/shared/ui/Toast";
 import { useCreator, useSavePayoutAccount } from "../_api/creatorApi";
 import { BANKS, accountDigits, accountNumberError } from "../_lib/creator";
 
+function changedWithinDays(updatedAt: string, days: number) {
+  const changed = new Date(updatedAt).getTime();
+  return Number.isFinite(changed) && Date.now() - changed < days * 86_400_000;
+}
+
 export function PayoutAccountScreen() {
   const { data, isPending, isError, error } = useCreator();
   const router = useRouter();
@@ -56,6 +61,9 @@ export function PayoutAccountScreen() {
     <Screen>
       <TopBar title="정산 계좌" backHref={routes.creator()} />
       <div className="space-y-6 px-5 pt-2 pb-6">
+        {data.account && changedWithinDays(data.account.updatedAt, 7) && (
+          <Notice>계좌를 바꾼 지 7일이 지나지 않았어요. 안내만 보여 드리며 지급을 막지는 않아요.</Notice>
+        )}
         {data.account && (
           <div className="flex items-center gap-3 rounded-card bg-soft px-4 py-4">
             <Landmark size={20} className="shrink-0 text-primary-deep" aria-hidden />

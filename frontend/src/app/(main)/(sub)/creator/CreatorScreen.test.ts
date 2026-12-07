@@ -83,15 +83,20 @@ describe("회원 크리에이터 화면", () => {
 
   it("APPROVED는 account null을 오류로 보지 않고 Mixed에서는 수익을 호출하지 않는다", () => {
     state.query.data = { status: "APPROVED", application, history: [application], account: null };
+    state.query.data = { ...state.query.data, feeRate: null };
     const mixed = render(false);
     expect(mixed).toContain("크리에이터로 활동 중이에요");
-    expect(mixed).toContain("아직 연결되지 않았어요");
-    expect(mixed).not.toContain('href="/creator/account"');
+    expect(mixed).toContain("수수료율은 등급이 정해지면 보여 드려요");
+    expect(mixed).not.toContain("30%");
+    expect(mixed).toContain('href="/creator/account"');
+    expect(mixed).toContain("수익·정산 내역은 아직 연결되지 않았어요");
     expect(mixed).not.toContain('href="/creator/earnings"');
     expect(state.earningsEnabled).toBe(false);
+    state.query.data = { ...state.query.data, feeRate: 0.3, account: { bank: "국민은행", accountNumberMasked: "********9012", holder: "김지민", updatedAt: "2026-11-01T00:00:00Z" } };
     const mockOnly = render(true);
     expect(mockOnly).toContain('href="/creator/earnings"');
-    expect(mockOnly).toContain("계좌를 등록해야 정산받을 수 있어요");
+    expect(mockOnly).toContain("판매 수수료 30%");
+    expect(mockOnly).toContain("국민은행 ********9012");
     expect(state.earningsEnabled).toBe(true);
   });
 

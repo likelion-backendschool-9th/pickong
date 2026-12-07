@@ -35,18 +35,20 @@ export const creatorState = {
   qualifications: db.creatorQualifications,
   /** 정산 계좌 (userId → 계좌). 계좌번호는 응답에서 가려서 보냅니다. */
   accounts: {
-    "u-jimin": { bank: "국민은행", accountNumber: "123456789012", holder: "김지민" },
-    "u-walker": { bank: "신한은행", accountNumber: "110987654321", holder: "박성수", updatedAt: new Date(Date.now() - 2 * 86_400_000).toISOString() },
-  } as Record<string, { bank: string; accountNumber: string; holder: string; updatedAt?: string }>,
+    "u-jimin": { bank: "국민은행", accountNumber: "123456789012", holder: "김지민", updatedAt: ago(30) },
+    "u-walker": { bank: "신한은행", accountNumber: "110987654321", holder: "박성수", updatedAt: ago(2) },
+    "u-minsu": { bank: "우리은행", accountNumber: "100212345678", holder: "이민수", updatedAt: ago(20) },
+    "u-haeun": { bank: "하나은행", accountNumber: "210987654321", holder: "최하은", updatedAt: ago(15) },
+  } as Record<string, { bank: string; accountNumber: string; holder: string; updatedAt: string }>,
 
 };
 
 
-export const maskAccount = (n: string) => `${n.slice(0, 3)}${"*".repeat(Math.max(0, n.length - 6))}${n.slice(-3)}`;
+export const maskAccount = (n: string) => (n.length <= 4 ? "*".repeat(n.length) : `${"*".repeat(n.length - 4)}${n.slice(-4)}`);
 
 export function accountDto(userId: string) {
   const a = creatorState.accounts[userId];
-  return a ? { bank: a.bank, accountNumberMasked: maskAccount(a.accountNumber), holder: a.holder } : null;
+  return a ? { bank: a.bank, accountNumberMasked: maskAccount(a.accountNumber), holder: a.holder, updatedAt: a.updatedAt } : null;
 }
 
 const byNewest = (left: CreatorApplication, right: CreatorApplication) =>
@@ -79,6 +81,9 @@ export function reviewApplication(id: string, approve: boolean, rejectReason: st
   app.status = approve ? "APPROVED" : "REJECTED";
   app.reviewedAt = new Date().toISOString();
   app.rejectReason = approve ? null : rejectReason;
+  if (approve && !creatorState.accounts[app.userId]) {
+    throw new HttpError(409, "PAYOUT_ACCOUNT_REQUIRED", "정산 계좌를 먼저 등록해 주세요.");
+  }
   if (approve) {
     const user = findUser(app.userId);
     if (user) user.isCreator = true;
@@ -92,12 +97,14 @@ function qualificationOf(userId: string) {
 }
 
 function memberOverview(userId: string) {
+  const qualification = qualificationOf(userId);
   const history = creatorState.applications.filter((app) => app.userId === userId).sort(byNewest).map((app) => applicationDto(app)!);
   return {
-    status: qualificationOf(userId) ?? history[0]?.status ?? "NONE",
+    status: qualification ?? history[0]?.status ?? "NONE",
     application: history[0] ?? null,
     history,
     account: accountDto(userId),
+    feeRate: qualification === "APPROVED" || qualification === "SUSPENDED" ? CREATOR_FEE_RATE : null,
   };
 }
 
@@ -163,6 +170,17 @@ function earnings(userId: string) {
 export const creatorRoutes: Route[] = [
   {
     method: "GET",
+    path: "/api/v1/me/creator/payout-account",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = currentUserId(ctx) ?? ME_ID;
+      const account = accountDto(userId);
+      if (!account) throw new HttpError(404, "PAYOUT_ACCOUNT_NOT_FOUND", "등록된 정산 계좌가 없어요.");
+      return account;
+    },
+  },
+  {
+    method: "GET",
     path: "/api/v1/me/creator",
     includeErrorStatus: true,
     handler: (ctx) => memberOverview(currentUserId(ctx) ?? ME_ID),
@@ -179,7 +197,7 @@ export const creatorRoutes: Route[] = [
   {
     /** 정산 계좌 등록 · 변경. mock은 예금주 확인 없이 저장합니다. */
     method: "PUT",
-    path: "/api/v1/me/creator/account",
+    path: "/api/v1/me/creator/payout-account",
     delay: 500,
     handler: ({ body }) => {
       // 신청 전에 등록해야 해서 크리에이터가 아니어도 받음. 정지된 자격은 바꿀 수 없음

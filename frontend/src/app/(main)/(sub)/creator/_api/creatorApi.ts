@@ -25,6 +25,7 @@ export interface PayoutAccount {
   bank: string;
   accountNumberMasked: string;
   holder: string;
+  updatedAt: string;
 }
 
 export interface CreatorOverview extends CreatorQualification {
@@ -32,6 +33,8 @@ export interface CreatorOverview extends CreatorQualification {
   application: CreatorApplication | null;
   history: CreatorApplication[];
   account: PayoutAccount | null;
+  /** 연결된 등급의 수수료율. 등급이 없으면 null이며 화면이 30%로 채우지 않습니다. */
+  feeRate: number | null;
 }
 
 /**
@@ -91,7 +94,7 @@ export const creatorOverviewQuery = () => overviewQuery<CreatorOverview>();
 
 /**
  * 계좌 필수 계약 (#445, 백엔드 연결 전)
- * - PUT /me/creator/account는 크리에이터가 아니어도 받음 (정지된 자격은 403)
+ * - PUT /me/creator/payout-account는 크리에이터가 아니어도 받음 (정지된 자격은 403)
  * - POST /creators/apply는 계좌가 없으면 409 PAYOUT_ACCOUNT_REQUIRED. 화면에서 막는 것만으로는 부족해 서버가 꼭 검사
  * - 관리자 승인 때도 계좌가 있는지 다시 확인
  */
@@ -124,7 +127,7 @@ export function useApplyCreator() {
 export function useSavePayoutAccount() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { bank: string; accountNumber: string; holder: string }) => http.put<PayoutAccount>("/me/creator/account", input),
+    mutationFn: (input: { bank: string; accountNumber: string; holder: string }) => http.put<PayoutAccount>("/me/creator/payout-account", input),
     onSuccess: () => qc.invalidateQueries({ queryKey: creatorKey }),
   });
 }
