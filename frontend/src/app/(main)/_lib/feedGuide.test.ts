@@ -5,7 +5,9 @@ import {
   feedGuideSeen,
   getFeedGuideClient,
   markFeedGuideSeen,
+  requestFeedMenu,
   resetFeedGuideMemory,
+  subscribeFeedMenu,
 } from "./feedGuide";
 
 const store = new Map<string, string>();
@@ -42,6 +44,17 @@ describe("피드 사용 안내", () => {
     });
     expect(feedGuideSeen()).toBe(true);
     expect(() => markFeedGuideSeen()).not.toThrow();
+  });
+
+  it("안내를 닫으면 추가 메뉴도 닫는다", () => {
+    const opens: boolean[] = [];
+    const stop = subscribeFeedMenu((open) => {
+      opens.push(open);
+    });
+    requestFeedMenu();
+    markFeedGuideSeen();
+    expect(opens).toEqual([true, false]);
+    stop();
   });
 
   it("지도와 추가 메뉴를 짧은 문구로 안내한다", () => {

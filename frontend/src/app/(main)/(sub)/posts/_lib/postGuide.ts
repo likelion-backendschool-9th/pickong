@@ -82,6 +82,20 @@ export function getServerPostGuide(): GuideState {
   return SERVER_GUIDE;
 }
 
+const SCREEN_ORDER: Record<PostGuideScreen, number> = { select: 0, items: 1, write: 2 };
+
+/** 안내를 닫지 않고 다음 화면으로 오면 그 화면으로 맞춤. 이전 화면으로는 되돌리지 않음 */
+export function catchUpPostGuide(screen: PostGuideScreen): void {
+  const raw = readScreen();
+  if (raw === "seen" || raw === screen || SCREEN_ORDER[screen] < SCREEN_ORDER[raw]) return;
+  try {
+    localStorage.setItem(KEY, screen);
+  } catch {
+    closedWithoutStorage = true;
+  }
+  publish();
+}
+
 /** 지금 화면의 안내를 닫고 다음 화면으로 넘김. 마지막 화면이면 다시 보지 않음 */
 export function dismissPostGuide(screen: PostGuideScreen): void {
   if (readScreen() !== screen) return;

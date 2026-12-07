@@ -36,6 +36,7 @@ function useTargets(selectors: string[]) {
     let alive = true;
     let frame = 0;
     let scrolled = false;
+    let frames = 0;
     const measure = () => {
       if (!alive) return;
       const next = current.map(measureSelector);
@@ -52,25 +53,38 @@ function useTargets(selectors: string[]) {
         }
       }
       setBoxes((prev) => (prev.length === next.length && prev.every((box, i) => sameBox(box, next[i])) ? prev : next));
-      frame = requestAnimationFrame(measure);
     };
-    frame = requestAnimationFrame(measure);
+    const followOpen = () => {
+      measure();
+      const missing = current.some((selector) => measureSelector(selector) === null);
+      frames += 1;
+      if (!alive || frames >= 30 || (!missing && frames >= 12)) return;
+      frame = requestAnimationFrame(followOpen);
+    };
+    followOpen();
+    const onChange = () => measure();
+    window.addEventListener("resize", onChange);
+    window.addEventListener("scroll", onChange, true);
+    const view = window.visualViewport;
+    view?.addEventListener("resize", onChange);
+    view?.addEventListener("scroll", onChange);
     return () => {
       alive = false;
       cancelAnimationFrame(frame);
+      window.removeEventListener("resize", onChange);
+      window.removeEventListener("scroll", onChange, true);
+      view?.removeEventListener("resize", onChange);
+      view?.removeEventListener("scroll", onChange);
     };
   }, [key]);
 
   return boxes;
 }
 
-/** 첫 줄은 이름, "다음:" 줄은 예전 단계 안내라 화면에 넣지 않음 */
-function splitCopy(copy: string) {
-  const lines = copy.split("\n").map((line) => line.trim()).filter(Boolean);
-  const title = (lines[0] ?? "").replace(/^\d+\.\s*/, "");
-  const nextLine = lines.find((line) => line.startsWith("다음:"));
-  const body = lines.filter((line) => line !== lines[0] && line !== nextLine).join(" ");
-  return { title, body };
+/** 화면에 넣는 첫 줄. 번호와 다음 줄은 빼 둠 */
+function calloutTitle(copy: string): string {
+  const first = copy.split("\n").map((line) => line.trim()).find(Boolean) ?? "";
+  return first.replace(/^\d+\.\s*/, "");
 }
 
 export type CoachCallout = {
@@ -158,7 +172,7 @@ export function CoachMark({
         style={{ pointerEvents: "visiblePainted" }}
         aria-label="안내 닫기"
       >
-        <path d={scrim} fill="rgb(0 0 0 / 0.55)" fillRule="evenodd" />
+        <path d={scrim} fill="var(--color-scrim)" fillRule="evenodd" />
       </svg>
       <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
         {layouts.map((layout, index) => {
@@ -176,7 +190,7 @@ export function CoachMark({
         })}
       </svg>
       {layouts.map((layout, index) => {
-        const parts = splitCopy(measured[index].copy);
+        const title = calloutTitle(measured[index].copy);
         return (
           <div
             key={measured[index].copy}
@@ -184,7 +198,7 @@ export function CoachMark({
             className="pointer-events-none absolute whitespace-nowrap text-[16px] font-bold leading-none text-primary"
             style={{ left: layout.label.left, top: layout.label.top }}
           >
-            {parts.title}
+            {title}
           </div>
         );
       })}

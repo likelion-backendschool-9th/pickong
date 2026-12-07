@@ -91,13 +91,14 @@ export function getServerFeedGuide(): GuideState {
   return SERVER_GUIDE;
 }
 
+/** 안내를 닫고 안내가 열어 둔 추가 메뉴도 닫음 */
 export function markFeedGuideSeen(): void {
-  menuRequested = false;
   try {
     localStorage.setItem(KEY, "1");
   } catch {
     closedWithoutStorage = true;
   }
+  releaseFeedMenu();
   publish();
 }
 

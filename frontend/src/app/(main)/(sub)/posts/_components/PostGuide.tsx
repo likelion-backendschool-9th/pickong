@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { CoachMark, type CoachCallout } from "@/shared/ui/CoachMark";
 import {
+  catchUpPostGuide,
   dismissPostGuide,
   getPostGuideClient,
   getServerPostGuide,
@@ -40,6 +41,9 @@ export function PostGuide({
   hasItems: boolean;
 }) {
   const guide = useSyncExternalStore(subscribePostGuide, getPostGuideClient, getServerPostGuide);
+  useEffect(() => {
+    if (screen === "select" || screen === "items" || screen === "write") catchUpPostGuide(screen);
+  }, [screen]);
   const dismiss = useCallback(() => {
     if (screen === "select" || screen === "items" || screen === "write") dismissPostGuide(screen);
   }, [screen]);

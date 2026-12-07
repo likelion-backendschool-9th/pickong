@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  catchUpPostGuide,
   dismissPostGuide,
   getPostGuideClient,
   markPostGuideSeen,
@@ -43,6 +44,19 @@ describe("게시물 작성 안내", () => {
   it("건너뛰면 남은 화면을 보여 주지 않는다", () => {
     markPostGuideSeen();
     dismissPostGuide("select");
+    expect(getPostGuideClient().seen).toBe(true);
+  });
+
+  it("다음 화면으로 가면 그 화면 안내로 맞추고 이전 화면으로는 되돌리지 않는다", () => {
+    catchUpPostGuide("write");
+    expect(getPostGuideClient()).toEqual({ seen: false, screen: "write" });
+    catchUpPostGuide("select");
+    expect(getPostGuideClient()).toEqual({ seen: false, screen: "write" });
+  });
+
+  it("이미 본 안내는 화면이 바뀌어도 다시 열지 않는다", () => {
+    markPostGuideSeen();
+    catchUpPostGuide("items");
     expect(getPostGuideClient().seen).toBe(true);
   });
 
