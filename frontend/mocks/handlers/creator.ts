@@ -93,11 +93,13 @@ function qualificationOf(userId: string) {
 
 function memberOverview(userId: string) {
   const history = creatorState.applications.filter((app) => app.userId === userId).sort(byNewest).map((app) => applicationDto(app)!);
+  const qualification = qualificationOf(userId);
   return {
-    status: qualificationOf(userId) ?? history[0]?.status ?? "NONE",
+    status: qualification ?? history[0]?.status ?? "NONE",
     application: history[0] ?? null,
     history,
     account: accountDto(userId),
+    feeRate: qualification === "APPROVED" || qualification === "SUSPENDED" ? CREATOR_FEE_RATE : null,
   };
 }
 

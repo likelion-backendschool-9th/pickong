@@ -957,7 +957,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
-| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (현재 구현. `account`는 null) |
+| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (현재 구현. `account`는 null, `feeRate`는 등급 수수료율 또는 null) |
 | GET | `/admin/creators/apply` | creator | `CreatorReviewUseCase.applications` (현재 구현. `status=PENDING\|REVIEWED`) |
 | GET | `/admin/creators/apply/count` | creator | `CreatorReviewUseCase.pendingCount` (현재 구현) |
 | PATCH | `/admin/creators/apply/{applicationId}` | creator | `CreatorReviewUseCase.reviewWithApplicant` (현재 구현. 신청 공개 UUID) |
@@ -972,6 +972,13 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET · POST | `/admin/creator-grades` | creator | 등급 조회 · 생성 |
 | PATCH | `/admin/creator-grades/{gradeId}` | creator | 등급 수수료율 수정 |
 | GET · PUT | `/admin/creators/{userId}/grade` | creator | 등급 조회 · 배정 |
+| GET | `/admin/sales/report` | settlement | `AdminSalesUseCase.report` (최고 관리자. `from`, `to` 포함, 최대 366일) |
+| GET | `/admin/sales/ledger` | settlement | `AdminSalesUseCase.ledger` (`type`은 빈 값, SALE, REFUND. `page` 0부터 20개) |
+| GET | `/admin/sales/ledger.csv` | settlement | `AdminSalesUseCase.ledgerCsv` (다운로드마다 감사 기록) |
+| GET | `/admin/sales/collections` | settlement | `AdminSalesUseCase.collections` (기간 합계는 `totals`) |
+| GET | `/admin/sales/sellers` | settlement | `AdminSalesUseCase.sellers` |
+| GET | `/admin/sales/monthly` | settlement | `AdminSalesUseCase.statement` (`year`) |
+| GET | `/admin/sales/monthly.csv` | settlement | `AdminSalesUseCase.statementCsv` (다운로드마다 감사 기록) |
 
 관리자 로그인과 세션 발급은 [공통 API 계약](common_blueprint.md#511-관리자-지도-장소와-사진)을 따릅니다. 현재 관리자 API는 `auth/adapter/in/security/SecurityConfig`의 공통 체인에서 `ROLE_ADMIN`을 검사합니다. `common/security/AdminAccountStatusFilter`는 `AdminAccessVerifier` SPI를 통해 `admin/application/service/AdminAccountAccessService`가 확인한 ACTIVE 관리자만 허용합니다. 회원 JWT는 `ROLE_USER`만 부여하며 관리자 계정으로 전환하지 않습니다. 실제 관리자 ID는 `@CurrentAdmin AdminPrincipal`에서 읽습니다. 세션의 쿠키 범위와 로그인 시도 제한은 백엔드 실행 가이드를 참고합니다.
 
@@ -1015,7 +1022,7 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 
 **회원 신청.** 본인 인증만 사용하고 `userId`는 본문에 없습니다. `category`는 `CAFE` · `FOOD` · `TRAVEL` · `CULTURE` · `ETC`입니다. `intro`는 같은 양끝 공백을 뺀 뒤 Java `String.length()` 10 이상입니다. `plan`은 필수입니다. `channelUrl`은 비우면 null이고, 있으면 http 또는 https 절대 주소입니다. 그 주소로 접속하거나 외부 검증 요청을 보내지 않습니다. 회원당 PENDING은 부분 UNIQUE입니다. 응답은 201과 신청 DTO입니다.
 
-**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 항상 null입니다. 다른 회원을 조회하는 API는 없습니다.
+**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 항상 null입니다. `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 등급 이름과 등급 id는 응답에 넣지 않습니다. 다른 회원을 조회하는 API는 없습니다.
 
 **테이블 (`V51__create_creator_application_tables.sql`).** 신청 회차와 자격을 나누고 등급 seed는 없습니다.
 

@@ -533,7 +533,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 **연결 범위:** 관리자 등급과 구매 수수료, 유료 판매는 5.22를 따릅니다. 관리자의 자격 정지·해제·회수, 프로필 배지, 수익, 지급 계좌, 실제 정산 지급, 심사 결과 알림은 후속입니다. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
 
-신청 회차 상태는 `PENDING` · `APPROVED` · `REJECTED`입니다. 자격 상태는 `APPROVED` · `SUSPENDED`입니다. 본인 조회 상태는 `NONE` · `PENDING` · `APPROVED` · `REJECTED` · `SUSPENDED`입니다. 관리자 목록 필터는 `PENDING` · `REVIEWED`입니다. `NONE`과 `REVIEWED`는 DB에 저장하는 신청 상태가 아닙니다. `REVIEWED`는 `APPROVED`와 `REJECTED` 회차를 함께 봅니다.
+신청 회차 상태는 `PENDING` · `APPROVED` · `REJECTED`입니다. 자격 상태는 `APPROVED` · `SUSPENDED`입니다. 본인 조회 상태는 `NONE` · `PENDING` · `APPROVED` · `REJECTED` · `SUSPENDED`입니다. 본인 조회 응답의 `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 관리자 목록 필터는 `PENDING` · `REVIEWED`입니다. `NONE`과 `REVIEWED`는 DB에 저장하는 신청 상태가 아닙니다. `REVIEWED`는 `APPROVED`와 `REJECTED` 회차를 함께 봅니다.
 
 상태 전이:
 
@@ -898,6 +898,18 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 `GET /admin/stats/retention`의 `asOf`는 어제입니다. `dau`는 그날, `wau`는 그날까지 7일, `mau`는 그날까지 30일에 방문한 `user_id` 수입니다. `daily`는 `asOf`까지 30일이고 빈 날은 0입니다. `members`는 그날 로그인한 서로 다른 `visitor_id`이고 `guests`는 로그인하지 않은 `visitor_id`입니다. 같은 날 둘 다 있으면 회원으로만 셉니다. `cohorts`는 이번 주 월요일까지 8주이고 오래된 순입니다. `size`는 그 주 월요일부터 일요일까지 가입한 회원 수입니다. `retained[k]`는 가입 다음 주부터 k+1주째에 한 번이라도 방문한 회원 수입니다. 일요일이 `asOf` 이전인 주만 넣고, 방문이 없어도 0을 넣습니다. 아직 끝나지 않은 주는 배열에 없습니다.
 
+### 5.26 관리자 매출 (#442)
+
+경로 앞에는 `/api/v1`이 붙습니다. 활성 `SUPER_ADMIN`만 호출할 수 있고, 그 외 관리자는 403 `FORBIDDEN`입니다. 응답 필드는 `frontend/src/app/(admin)/admin/sales/_api/salesApi.ts`와 같습니다.
+
+집계 기준은 `collection_purchases`입니다. `payments`가 `APPROVED`인 합은 쓰지 않습니다. 판매 시각은 구매 `created_at`, 환불 시각은 완료된 환불의 `refunds.completed_at`입니다. 구매 행 `updated_at`은 쓰지 않습니다. 정산 연결로 그 시각이 바뀌어도 환불 날짜는 그대로입니다. 기간은 한국 시간 날짜의 시작 시각 이상, 다음 날 시작 시각 미만으로 `created_at`과 `completed_at`에 직접 겁니다. `from`과 `to`는 둘 다 포함합니다. 기간은 1일에서 366일까지입니다. 수수료는 저장된 `fee_amount`의 합이며 수수료율로 다시 계산하지 않습니다. 삭제되거나 숨겨진 컬렉션과 탈퇴한 판매자도 포함합니다. 탈퇴한 판매자의 `sellerUsername`은 null이고 `sellerId`는 회원 공개 id입니다. 금액은 원 단위 정수입니다.
+
+`GET /admin/sales/report`는 기간 합계, 바로 앞의 같은 길이 기간, 빈 날도 0으로 채운 일별 합계, 순 거래액 상위 10개 컬렉션과 판매자, 기간과 관계없는 확인 필요 결제를 반환합니다. 확인 필요 결제는 `APPROVING`이면 `STUCK_APPROVING`, `CANCEL_NOT_FULL` 또는 `PG_RESPONSE_MISMATCH`이면 `PG_MISMATCH`, 조회 식별이 다르거나 구매 금액과 결제 금액이 다르면 `AMOUNT_MISMATCH`, 승인됐는데 구매 행이 없으면 `MISSING_PURCHASE`입니다.
+
+`GET /admin/sales/ledger`와 `GET /admin/sales/collections`, `GET /admin/sales/sellers`는 `page`가 0부터이고 한 쪽에 20개입니다. 컬렉션과 판매자 응답의 `totals`는 쪽과 관계없는 기간 합계입니다. `GET /admin/sales/monthly?year=`는 1월부터 이번 달까지이고, 지난 해는 12월까지입니다. 지난 달은 `closed`가 true입니다. CSV는 `GET /admin/sales/ledger.csv`와 `GET /admin/sales/monthly.csv`입니다. 받을 때마다 관리자, 시각, 기간을 감사 기록에 남깁니다.
+
+이 API는 정산 마감, 송금, 환불 승인을 하지 않습니다.
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -916,6 +928,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | 결제 · 환불 | `/payments`, `/purchases/{id}/refunds` | `payments`, `refunds` | `payment` | |
 | 약관 현황 | `/admin/terms` | `terms`, `user_terms_agreements` | `terms` | `admin/notices` |
 | 유입, 재방문 | `/admin/stats/inflow`, `/admin/stats/retention` | `daily_visits` | `analytics` | `admin/analytics` |
+| 회사 매출 | `/admin/sales` | `collection_purchases` | `collection`, `settlement` | `admin/sales` |
 
 **회원의 아이디와 이름**
 
