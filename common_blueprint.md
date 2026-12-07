@@ -403,18 +403,19 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
 
-#### 회원 장소 제보 (#311)
+#### 회원 장소 제보 (#311 · #519)
 
 | 요청 | 본문 | 응답 |
 | --- | --- | --- |
 | `POST /place-submissions` | `{ sourcePlaceId, name, category, description? }` | 201 `PlaceSubmissionResponse`, 상태 `PENDING` |
-| `GET /saved-places` | 없음 | 기존 저장 목록 항목에 `canSubmitPlace: boolean` 추가 |
+| `GET /saved-places` | 없음 | 기존 저장 목록 항목에 `canSubmitPlace: boolean`, `submissionStatus?: "PENDING" \| "APPROVED" \| "REJECTED"`(#519) 추가 |
 | `GET /admin/place-submissions` · `GET /admin/place-submissions/{id}` | 없음 | 200 제보 배열(페이지 없음) · 제보 상세 |
 | `POST /admin/place-submissions/{id}/approve` · `POST /admin/place-submissions/{id}/reject` | 승인 없음 · 반려 `{ reason }` | 200 갱신한 제보 |
 
 - `sourcePlaceId`는 본인 소유의 활성 CUSTOM · PRIVATE 원본 장소 공개 UUID입니다. `name`은 필수(최대 40 Unicode 코드 포인트), `category`는 등록된 카테고리 코드, `description`은 선택(최대 200 코드 포인트)입니다. 서버는 인증된 회원과 원본 주소 · 좌표를 사용합니다. 개인 메모 · 사진은 포함하지 않으며 신규 제보의 `imageUrl`은 `null`입니다.
 - `PlaceSubmissionResponse`는 `id`(제보 id 문자열), `name`, `category`, `address`, `lat`, `lng`, `description`, `imageUrl`, `submitter`(`{ id, username, nickname }` 또는 `null`), `submittedAt`, `status`, `reviewedAt`, `rejectReason`, `placeId`를 반환합니다. 접수 시 `reviewedAt` · `rejectReason` · `placeId`는 `null`입니다. 승인 결과의 `placeId`는 새 SYSTEM · PUBLIC 장소의 공개 UUID입니다. 반려는 사유와 심사 시각을 남기고 같은 원본의 재제보를 허용합니다.
 - `canSubmitPlace`는 원본 소유권 · 활성 상태 · 장소 유형/공개 범위와 대기 · 승인 제보를 기준으로 일괄 계산합니다. 이 필드는 저장 목록 항목에 포함되고 상세 · 수정 응답에는 생략될 수 있습니다. 서버는 접수 시 자격을 다시 검사합니다.
+- `submissionStatus`(#519)는 본인 소유 원본 장소를 대상으로 한 **가장 최근 제보**(접수 시각 → id 역순)의 상태입니다. 제보한 적이 없거나 남의 장소면 필드를 생략합니다. 반려 뒤 다시 제보하면 새 제보의 상태가 됩니다. `canSubmitPlace`와 같이 저장 목록에만 있고 상세 · 수정 응답에는 없습니다. 프론트는 모르는 값을 생략과 같이 다룹니다.
 - 기존 인증 쿠키와 CSRF 계약(5.3)을 사용합니다. 제보자와 심사자는 요청 본문에서 받지 않습니다. 오류 형식은 `{ status, code, message }`입니다. 누락 · 잘못된 원본 UUID 및 원본 UUID 없는 기존 좌표 기반 요청은 400 `INVALID_INPUT`, 접근 불가 원본은 404 `PLACE_NOT_FOUND`, 중복 제보는 409 `PLACE_SUBMISSION_ALREADY_EXISTS`, 재심사는 409 `ALREADY_REVIEWED`입니다. 반려 사유는 필수이고 최대 200 Unicode 코드 포인트입니다. 이름 · 카테고리 · 설명 · 좌표 검증은 위 직접 추가와 같은 코드로 응답합니다.
 
 **저장 장소 사진 (#292)**
