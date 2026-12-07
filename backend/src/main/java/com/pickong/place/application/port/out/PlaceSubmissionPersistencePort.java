@@ -1,8 +1,10 @@
 package com.pickong.place.application.port.out;
 
 import com.pickong.place.domain.model.PlaceSubmission;
+import com.pickong.place.domain.vo.PlaceSubmissionStatus;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -17,6 +19,9 @@ public interface PlaceSubmissionPersistencePort {
     Optional<PlaceSubmission> save(PlaceSubmission submission);
 
     Set<UUID> findEligibleSourceIds(long ownerId, Collection<UUID> publicIds);
+
+    /** 본인 원본 장소별 가장 최근 제보의 상태. 제보한 적이 없는 장소는 결과에 없습니다 (#519). */
+    Map<UUID, PlaceSubmissionStatus> findLatestStatuses(long ownerId, Collection<UUID> publicIds);
 
     Optional<PlaceSubmission> findById(long id);
 

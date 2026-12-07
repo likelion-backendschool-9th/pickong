@@ -151,6 +151,11 @@ class PublicPlaceVisibilityTest {
         }
 
         @Override
+        public Map<UUID, PlaceSubmissionStatus> findLatestStatuses(long ownerId, Collection<UUID> publicIds) {
+            throw new UnsupportedOperationException("이 테스트는 저장 목록을 조회하지 않음");
+        }
+
+        @Override
         public Optional<PlaceSubmission> findById(long id) {
             return Optional.ofNullable(rows.get(id));
         }

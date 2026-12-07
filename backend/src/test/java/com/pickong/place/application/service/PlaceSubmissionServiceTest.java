@@ -62,6 +62,19 @@ class PlaceSubmissionServiceTest {
     }
 
     @Test
+    @DisplayName("최근 제보 상태는 이름으로 돌려주고, 조회할 장소가 없으면 저장소를 부르지 않는다")
+    void latestSubmissionStatusesAreReturnedByName() {
+        UUID other = UUID.randomUUID();
+        given(submissions.findLatestStatuses(1L, List.of(SOURCE_ID, other)))
+                .willReturn(Map.of(SOURCE_ID, PlaceSubmissionStatus.REJECTED));
+
+        assertThat(service.findLatestSubmissionStatuses(1L, List.of(SOURCE_ID, other)))
+                .isEqualTo(Map.of(SOURCE_ID, "REJECTED"));
+        assertThat(service.findLatestSubmissionStatuses(1L, List.of())).isEmpty();
+        verify(submissions, never()).findLatestStatuses(1L, List.of());
+    }
+
+    @Test
     @DisplayName("제보 접수는 대기 상태로 저장하고 공개 장소는 만들지 않는다")
     void submitDoesNotCreatePlace() {
         given(places.findSubmissionSourceForShare(1L, SOURCE_ID))

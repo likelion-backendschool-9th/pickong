@@ -5,6 +5,7 @@ import com.pickong.savedplace.application.dto.SavedPlaceResult;
 import com.pickong.savedplace.application.port.in.SavedPlaceQueryUseCase;
 import com.pickong.savedplace.application.port.out.SavedPlaceQueryPort;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,7 +27,11 @@ public class SavedPlaceQueryService implements SavedPlaceQueryUseCase {
     @Override
     public List<ListItem> myList(long userId) {
         List<SavedPlaceResult> saved = photoUrls.sign(savedPlaces.findByUserId(userId));
-        var eligible = submissions.findEligibleSourceIds(userId, saved.stream().map(row -> row.place().publicId()).toList());
-        return saved.stream().map(row -> new ListItem(row, eligible.contains(row.place().publicId()))).toList();
+        List<UUID> placeIds = saved.stream().map(row -> row.place().publicId()).toList();
+        var eligible = submissions.findEligibleSourceIds(userId, placeIds);
+        var statuses = submissions.findLatestSubmissionStatuses(userId, placeIds);
+        return saved.stream()
+                .map(row -> new ListItem(row, eligible.contains(row.place().publicId()), statuses.get(row.place().publicId())))
+                .toList();
     }
 }

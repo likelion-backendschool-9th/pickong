@@ -13,6 +13,7 @@ import com.pickong.savedplace.application.port.in.SavedPlaceQueryUseCase.ListIte
 import com.pickong.savedplace.application.port.out.SavedPlaceQueryPort;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -34,9 +35,12 @@ class SavedPlaceQueryServiceTest {
         given(savedPlaces.findByUserId(4L)).willReturn(rows);
         given(photos.sign(rows)).willReturn(rows);
         given(submissions.findEligibleSourceIds(4L, placeIds)).willReturn(Set.of(eligible));
+        given(submissions.findLatestSubmissionStatuses(4L, placeIds)).willReturn(Map.of(ineligible, "PENDING"));
 
-        assertThat(service.myList(4L)).containsExactly(new ListItem(first, false), new ListItem(second, true));
+        assertThat(service.myList(4L))
+                .containsExactly(new ListItem(first, false, "PENDING"), new ListItem(second, true, null));
         verify(submissions).findEligibleSourceIds(4L, placeIds);
+        verify(submissions).findLatestSubmissionStatuses(4L, placeIds);
         verifyNoMoreInteractions(submissions);
     }
 

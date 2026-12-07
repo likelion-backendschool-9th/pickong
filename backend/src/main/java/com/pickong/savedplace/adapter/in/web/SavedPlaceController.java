@@ -58,7 +58,7 @@ public class SavedPlaceController {
     @GetMapping
     public List<SavedPlaceResponse> myList(@CurrentUser LoginUser user) {
         return savedPlaces.myList(user.userId()).stream()
-                .map(item -> SavedPlaceResponse.from(item.savedPlace(), item.canSubmitPlace()))
+                .map(item -> SavedPlaceResponse.from(item.savedPlace(), item.canSubmitPlace(), item.submissionStatus()))
                 .toList();
     }
 

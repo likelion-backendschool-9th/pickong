@@ -365,18 +365,19 @@ class PlaceSubmissionIntegrationTest {
         for (UUID saved : List.of(source, otherSource, system)) {
             savePlace(owner, saved);
         }
-        assertEligibility(member, source, true);
-        assertEligibility(member, otherSource, false);
-        assertEligibility(member, system, false);
+        assertEligibility(member, source, true, null);
+        // 남의 장소는 제보가 승인됐어도 상태를 보여 주지 않습니다 (#519)
+        assertEligibility(member, otherSource, false, null);
+        assertEligibility(member, system, false, null);
         String rejected = submit(member, source, uniqueName("반려"));
-        assertEligibility(member, source, false);
+        assertEligibility(member, source, false, "PENDING");
         expectError(submitRequest(source, Map.of()).cookie(member).with(csrf()), 409, "PLACE_SUBMISSION_ALREADY_EXISTS");
         submissions.reject(Long.parseLong(rejected), adminId, "사유");
-        assertEligibility(member, source, true);
+        assertEligibility(member, source, true, "REJECTED");
         String approved = submit(member, source, uniqueName("재제보"));
         submissions.approve(Long.parseLong(approved), adminId);
         expectError(submitRequest(source, Map.of()).cookie(member).with(csrf()), 409, "PLACE_SUBMISSION_ALREADY_EXISTS");
-        assertEligibility(member, source, false);
+        assertEligibility(member, source, false, "APPROVED");
         assertThat(jdbc.queryForList("SELECT status FROM place_submissions WHERE source_place_public_id = ? ORDER BY id",
                 String.class, source)).containsExactly("REJECTED", "APPROVED");
     }
@@ -522,13 +523,16 @@ class PlaceSubmissionIntegrationTest {
                 .andExpect(jsonPath("$.status").value(httpStatus)).andExpect(jsonPath("$.code").value(code));
     }
 
-    private void assertEligibility(Cookie member, UUID place, boolean eligible) throws Exception {
+    /** submissionStatus: 가장 최근 제보의 상태. null이면 응답에 필드가 없어야 합니다 */
+    private void assertEligibility(Cookie member, UUID place, boolean eligible, String submissionStatus) throws Exception {
         ResultActions result = mvc.perform(api(get("/api/v1/saved-places")).cookie(member)).andExpect(status().isOk());
         String row = "$[?(@.place.id == '" + place + "')]";
         result.andExpect(jsonPath(row + ".canSubmitPlace").value(org.hamcrest.Matchers.contains(eligible)))
                 .andExpect(jsonPath(row + ".memo").value(org.hamcrest.Matchers.contains("개인 메모")))
                 .andExpect(jsonPath(row + ".place.ownerId").doesNotHaveJsonPath())
-                .andExpect(jsonPath(row + ".submissionStatus").doesNotHaveJsonPath());
+                .andExpect(submissionStatus == null
+                        ? jsonPath(row + ".submissionStatus").doesNotHaveJsonPath()
+                        : jsonPath(row + ".submissionStatus").value(org.hamcrest.Matchers.contains(submissionStatus)));
     }
 
     private long savePlace(long userId, UUID place) {

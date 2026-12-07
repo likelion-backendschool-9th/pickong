@@ -67,6 +67,15 @@ public class PlaceSubmissionService implements PlaceSubmissionUseCase {
     }
 
     @Override
+    public Map<UUID, String> findLatestSubmissionStatuses(long ownerId, Collection<UUID> publicIds) {
+        if (publicIds.isEmpty()) {
+            return Map.of();
+        }
+        return submissions.findLatestStatuses(ownerId, publicIds).entrySet().stream()
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> entry.getValue().name()));
+    }
+
+    @Override
     public List<PlaceSubmissionView> list() {
         return toViews(submissions.findAll());
     }
