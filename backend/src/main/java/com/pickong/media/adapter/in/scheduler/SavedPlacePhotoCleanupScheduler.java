@@ -1,5 +1,6 @@
 package com.pickong.media.adapter.in.scheduler;
 
+import com.pickong.common.scheduling.JobName;
 import com.pickong.media.application.dto.CleanupResult;
 import com.pickong.media.application.port.in.SavedPlacePhotoCleanupUseCase;
 import org.slf4j.Logger;
@@ -23,6 +24,7 @@ public class SavedPlacePhotoCleanupScheduler {
     }
 
     /** 기본 매일 04:00(한국 시간). 같은 시각의 만료 토큰 정리와는 예약 작업 스레드에서 차례로 돕니다 */
+    @JobName("저장 장소 사진 정리")
     @Scheduled(cron = "${pickong.media.cleanup.saved-place.cron}", zone = "Asia/Seoul")
     public void run() {
         CleanupResult result = cleanup.cleanUp();
