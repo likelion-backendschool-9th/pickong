@@ -175,6 +175,19 @@ describe("회원 장소 제보 Mock 계약", () => {
     expect((await detail(entry.id)).data.status).toBe("REJECTED");
   });
 
+  it("장소 상세의 저장 기록에도 목록과 같은 제보 정보를 붙인다 (#524)", async () => {
+    const id = await createPlace();
+    const savedOf = async () => (await request("/places/" + id, { session: member })).data.saved;
+    expect(await savedOf()).toMatchObject({ canSubmitPlace: true });
+    expect((await savedOf()).submissionStatus).toBeUndefined();
+    const { data: entry } = await submit(id);
+    expect(await savedOf()).toMatchObject({ canSubmitPlace: false, submissionStatus: "PENDING" });
+    await review(entry.id, "reject", { reason: "위치가 달라요" });
+    expect(await savedOf()).toMatchObject({
+      canSubmitPlace: true, submissionStatus: "REJECTED", submissionRejectReason: "위치가 달라요",
+    });
+  });
+
   it("별도 SYSTEM/PUBLIC 장소를 승인하고 두 지도 조회에 표시하며 개인 데이터는 보존한다", async () => {
     const id = await createPlace();
     const savedRow = db.savedPlaces.find((row) => row.placeId === id)!;
