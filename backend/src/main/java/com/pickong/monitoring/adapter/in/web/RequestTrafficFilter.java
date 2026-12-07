@@ -9,14 +9,10 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.concurrent.TimeUnit;
 import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** 요청이 끝난 뒤 상태 코드와 걸린 시간을 남김. 액추에이터 경로는 세지 않음 */
-@Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
-public class RequestTrafficFilter extends OncePerRequestFilter {
+public class RequestTrafficFilter extends OncePerRequestFilter implements Ordered {
 
     private final TrafficRecordUseCase traffic;
     private final Clock clock;
@@ -24,6 +20,11 @@ public class RequestTrafficFilter extends OncePerRequestFilter {
     public RequestTrafficFilter(TrafficRecordUseCase traffic, Clock clock) {
         this.traffic = traffic;
         this.clock = clock;
+    }
+
+    @Override
+    public int getOrder() {
+        return Ordered.HIGHEST_PRECEDENCE;
     }
 
     @Override
