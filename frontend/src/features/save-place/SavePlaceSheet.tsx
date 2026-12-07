@@ -2,7 +2,7 @@
 
 import { ChevronRight, MapPin, MapPinOff } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useSavedPlaces, useSavePlaces, type Place, type SavePlacesInput, type SaveResult } from "@/entities/place";
+import { savedPlacesByPlaceId, useSavedPlaces, useSavePlaces, type Place, type SavePlacesInput, type SaveResult } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
@@ -55,7 +55,8 @@ function SaveFlow(props: SavePlaceSheetProps) {
   const { places, currentPlace, onClose, source, onSaved } = props;
   const [step, setStep] = useState<Step>(() => initialStep(props));
   const { data: saved = [] } = useSavedPlaces();
-  const savedByPlace = useMemo(() => new Map(saved.map((s) => [s.place.id, s])), [saved]);
+  // 남의 장소를 가져와 복제본으로 저장했어도 원래 장소를 "이미 저장"으로 봅니다 (#509)
+  const savedByPlace = useMemo(() => savedPlacesByPlaceId(saved), [saved]);
   const alreadyCount = places.filter((p) => savedByPlace.has(p.id)).length;
 
   if (step.name === "choose") {

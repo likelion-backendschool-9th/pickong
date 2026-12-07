@@ -14,5 +14,6 @@ public record SavedPlaceInfo(
         String sourceType,
         String visibility,
         String description,
-        String imageUrl) {
+        String imageUrl,
+        UUID copiedFromPublicId) {
 }

@@ -63,6 +63,14 @@ public class CustomPlaceService implements CustomPlaceUseCase {
         return new CustomPlaceCreated(saved.getId(), saved.getPublicId());
     }
 
+    /** 원본에서 이미 복제한 내 장소가 있으면 그대로, 없으면 새로 복제 (동시 요청은 DB 유니크 인덱스가 하나로 맞춤) */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long copyFor(long ownerId, long sourcePlaceId) {
+        return places.copyCustomPlace(ownerId, sourcePlaceId, OffsetDateTime.now(clock))
+                .orElseThrow(() -> new IllegalArgumentException("복제할 수 없는 장소입니다: " + sourcePlaceId));
+    }
+
     private static String name(String value) {
         if (value == null || value.isBlank()) {
             throw new BusinessException(PlaceErrorCode.SUBMISSION_NAME_REQUIRED);
