@@ -457,7 +457,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/me/pin-colors` | `PinColorUseCase.get` | 구현됨. 로그인한 회원의 핀 색 설정 전체 `{ saved, system }`. 저장하지 않은 항목은 기본 색. 아래 '핀 색 설정' 참고 |
 | PUT | `/me/pin-colors` | `PinColorUseCase.update` | 구현됨. 보낸 쪽(`saved` · `system`)만 바꾸고 전체 설정을 돌려줌. 잘못된 값은 400 `INVALID_PIN_COLORS` |
 | GET | `/me/map-categories` | `MapCategoryUseCase.get` | 구현됨(#295). 보이는 카테고리를 칩 순서대로 `{ categories: [...] }`. 저장 전에는 기본값. 아래 '지도 카테고리 칩 설정' 참고 |
-| PUT | `/me/map-categories` | (#296) | 보이는 카테고리 전체를 순서대로 받아 바꿈 |
+| PUT | `/me/map-categories` | `MapCategoryUseCase.replace` | 구현됨(#296). 본문 `{ categories: [...] }`(보일 카테고리를 칩 순서대로, 빈 목록이면 모두 숨김)로 설정 전체를 바꾸고 GET과 같은 응답. 잘못된 값은 400 `INVALID_MAP_CATEGORIES` |
 | GET | `/places?bbox=&category=&cluster=` | `PlaceQueryUseCase.findMap` / `findInBounds` | 구현됨. `places` 행만. bbox(서경,남위,동경,북위)는 필수이고, 없으면 400. 대기 · 반려 제보는 없음. 응답은 `{ places, clusters }`. 아래 '지도 장소 묶기' 참고 |
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
@@ -489,14 +489,18 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 방문 상태는 savedplace의 개념이지만, place 도메인이 다른 모듈의 domain을 쓰지 않도록 핀 색 설정의 키(`SavedPinTarget`)로 따로 둡니다(6.1).
 - 회원이 탈퇴해 익명화되면 `PinColorWithdrawalListener`가 `UserWithdrawnEvent`(user)를 같은 트랜잭션에서 받아 그 회원의 핀 색 설정 두 테이블을 지웁니다(#260). 실패하면 익명화도 되돌아가고, 이미 지웠으면 아무것도 하지 않습니다.
 
-**지도 카테고리 칩 설정 (#294 · #295):** 내 지도 필터의 카테고리 칩을 회원마다 보이기/숨기기 · 순서 바꾸기 합니다. 카테고리 이름 변경 · 추가는 없습니다. 규칙은 도메인 모델 `MapCategoryChips`에 있습니다.
+**지도 카테고리 칩 설정 (#294 · #295 · #296):** 내 지도 필터의 카테고리 칩을 회원마다 보이기/숨기기 · 순서 바꾸기 합니다. 카테고리 이름 변경 · 추가는 없습니다. 규칙은 도메인 모델 `MapCategoryChips`에 있습니다.
 - 처음 설계는 `user` 모듈이었지만 카테고리 목록이 필요해 `place`로 옮겼습니다(2.2).
 - 테이블(V202612071700, ERD "지도 카테고리 칩 설정"):
   - `place_categories.default_chip_position`: 저장한 설정이 없을 때 보일 칩과 순서(`SMALLINT`, UNIQUE, NULL이면 기본으로 숨김). 기본 핀 색처럼 기본값도 코드가 아니라 이 표에 둡니다. 지금은 `CAFE · RESTAURANT · SHOP · PARK · PHOTO_SPOT · EXHIBITION · STREET`(프론트 `FILTER_CATEGORIES`와 같음).
-  - `user_map_category_settings`: PK `(user_id, category)`, `is_visible`, `position`(0부터, `UNIQUE(user_id, position) DEFERRABLE INITIALLY DEFERRED`로 순서를 한꺼번에 바꾸는 중간 위반을 막음 · 8.4 #4). `category`는 `place_categories.code` FK. `users`는 CASCADE 없이 탈퇴 이벤트로 지웁니다(#296).
+  - `user_map_category_settings`: PK `(user_id, category)`, `is_visible`, `position`(0부터, `UNIQUE(user_id, position) DEFERRABLE INITIALLY DEFERRED`로 순서를 한꺼번에 바꾸는 중간 위반을 막음 · 8.4 #4). `category`는 `place_categories.code` FK. `users`는 CASCADE 없이 탈퇴 이벤트로 지웁니다.
 - 숨긴 칩도 `is_visible = false` 행으로 남깁니다. 그래서 행이 하나도 없으면 '저장 안 함'(기본값), 행이 있고 모두 숨김이면 빈 목록으로 구분됩니다.
 - GET은 저장한 적이 없으면 기본값을 주고 행을 만들지 않습니다. 저장한 뒤에 생긴 카테고리(행 없음)는 숨김으로 보고, 카테고리 목록에 없는 행은 건너뜁니다.
-- 테스트: `MapCategoryChipsTest`(규칙), `MapCategoryIntegrationTest`(SQL · 보안 필터 · 지연 UNIQUE).
+- PUT(#296)은 보일 카테고리를 칩 순서대로 받아 **모든 카테고리** 행을 저장합니다. 보낸 것은 `is_visible = true`로 0부터 보낸 순서, 나머지는 `false`로 그 뒤에 코드 순서입니다. 그래서 빈 목록으로 저장해도 '모두 숨김'으로 남고 기본값으로 돌아가지 않습니다.
+- 검증: 본문 · `categories`가 없거나, 배열이 아니거나, 문자열이 아닌 원소 · 모르는 코드(대소문자까지 같아야 함) · 중복이 있으면 400 `INVALID_MAP_CATEGORIES`이고 아무것도 저장하지 않습니다. 요청은 `JsonNode`로 받아 원소가 문자열인지 직접 봅니다(#300과 같은 이유).
+- 저장은 행마다 `INSERT … ON CONFLICT (user_id, category) DO UPDATE`이고 항상 카테고리 코드 순서로 씁니다. 같은 회원의 요청이 동시에 와도 기본 키 충돌 · 교착 없이 줄을 서고, 마지막에 커밋한 요청의 설정이 그대로 남습니다. 순서를 바꾸는 중간에 position이 겹치는 것은 지연 UNIQUE가 커밋 때만 확인합니다.
+- 회원이 탈퇴해 익명화되면 `MapCategoryWithdrawalListener`가 `UserWithdrawnEvent`를 같은 트랜잭션에서 받아 그 회원의 행을 지웁니다(핀 색 설정과 같음). 실패하면 익명화도 되돌아갑니다.
+- 테스트: `MapCategoryChipsTest`(규칙), `MapCategoryIntegrationTest`(SQL · 보안 필터 · 검증 · 지연 UNIQUE), `MapCategoryConcurrentSaveIntegrationTest`(동시 저장), `MapCategoryWithdrawalIntegrationTest`(탈퇴 정리).
 
 **회원 장소 제보와 관리자 심사 (#311)**
 - `PlaceSubmissionService.submit`은 인증 회원 소유의 활성 CUSTOM · PRIVATE 원본을 공개 UUID로 조회하고, 같은 트랜잭션에서 `FOR SHARE` 잠금을 잡아 주소 · 좌표를 복사합니다. 이름 · 카테고리 · 설명은 검증한 요청값을 쓰고 제보자 id는 인증 주체에서 읽습니다. 새 제보의 `imageUrl`은 `null`입니다.
@@ -947,6 +951,8 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/regions`, `/admin/stats/region-shapes` | analytics | 지역별 게시물과 저장 수, 시군구 경계(GeoJSON) |
 | GET | `/admin/stats/activity` | analytics | 최근 가입, 게시물, 댓글, 신고 12건 |
 | GET | `/admin/stats/heatmap` | analytics | 요일과 시간대별 활동 (`days`=7, 30, 90) |
+| GET | `/admin/stats/inflow` | analytics | `TrafficQueryUseCase.inflow` (`days`=7, 30, 90. 기본 30) |
+| GET | `/admin/stats/retention` | analytics | `TrafficQueryUseCase.retention` (기준은 어제) |
 | GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
@@ -2103,6 +2109,7 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 > - 하루에 브라우저와 회원 조합마다 한 줄. 날짜는 한국 시간. 저장하는 것은 브라우저의 임의 값, 회원 id, 유입 출처 이름뿐이고 **IP와 기기 정보는 저장하지 않습니다.**
 > - 방문자 수는 `visitor_id`, 활성 회원 수는 `user_id`를 중복 없이 셉니다.
 > - `GET /admin/stats`는 일별 방문, 가입, 게시물(14일)과 최근 7일 활성 회원, 오늘 회원 방문, 전체 공개 게시물, 장소 태그 게시물, 유입 출처 상위 5개도 줍니다.
+> - `GET /admin/stats/inflow`와 `GET /admin/stats/retention`의 계산 기준은 common 5.25입니다.
 > - 회원 익명화 때 `user_id`를 지우고 `visitor_id`를 새 값으로 바꿉니다. 400일이 지난 행은 매일 지웁니다.
 > - 공개 API라 호출 횟수 제한이 없습니다. 값을 부풀릴 수 있으니 통계는 참고용입니다.
 > - **배포 전 필요:** 개인정보 처리방침의 수집 항목에 서비스 이용 기록을 추가해야 합니다.

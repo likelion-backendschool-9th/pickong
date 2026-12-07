@@ -1,21 +1,29 @@
 package com.pickong.place.domain.model;
 
+import com.pickong.common.error.BusinessException;
+import com.pickong.place.domain.PlaceErrorCode;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 회원 한 명의 내 지도 카테고리 칩 설정: 보이는 카테고리를 순서대로.
+ * 회원 한 명의 내 지도 카테고리 칩 설정: 보이는 카테고리를 순서대로, 나머지는 숨김.
  * <p>카테고리 목록과 기본값(기본으로 보일 칩과 순서)은 DB(place_categories)가 정하고, 이 모델은 받은 목록을 그대로 씁니다.
- * Spring · JPA · HTTP에 의존하지 않습니다.
+ * 값을 바꾸지 않고 새 객체를 만듭니다. Spring · JPA · HTTP에 의존하지 않습니다.
  */
 public final class MapCategoryChips {
 
+    /** 보이는 카테고리, 칩 순서대로 */
     private final List<String> visible;
+    /** 숨긴 카테고리, 코드 순서대로 */
+    private final List<String> hidden;
 
-    private MapCategoryChips(List<String> visible) {
-        this.visible = visible;
+    private MapCategoryChips(List<String> visible, List<String> hidden) {
+        this.visible = List.copyOf(visible);
+        this.hidden = List.copyOf(hidden);
     }
 
     /**
@@ -43,22 +51,72 @@ public final class MapCategoryChips {
      */
     public static MapCategoryChips restore(List<CategoryDefault> categories, List<SavedChip> saved) {
         if (saved.isEmpty()) {
-            return new MapCategoryChips(categories.stream()
+            return of(categories, categories.stream()
                     .filter(c -> c.defaultPosition() != null)
                     .sorted(Comparator.comparingInt(CategoryDefault::defaultPosition))
                     .map(CategoryDefault::category)
                     .toList());
         }
-        Set<String> known = categories.stream().map(CategoryDefault::category).collect(Collectors.toSet());
-        return new MapCategoryChips(saved.stream()
+        Set<String> known = codes(categories);
+        return of(categories, saved.stream()
                 .filter(c -> c.visible() && known.contains(c.category()))
                 .sorted(Comparator.comparingInt(SavedChip::position))
                 .map(SavedChip::category)
                 .toList());
     }
 
+    /**
+     * 보일 카테고리를 순서대로 받아 새 설정을 만듭니다. 보내지 않은 카테고리는 숨김이고, 빈 목록이면 모두 숨김입니다.
+     *
+     * @param categories 모든 카테고리
+     * @param requested  보일 카테고리 코드, 칩 순서대로
+     * @throws BusinessException INVALID_MAP_CATEGORIES: 목록이 없음, null · 모르는 코드(대소문자까지 같아야 함) · 중복이 있음
+     */
+    public static MapCategoryChips replace(List<CategoryDefault> categories, List<String> requested) {
+        if (requested == null) {
+            throw new BusinessException(PlaceErrorCode.INVALID_MAP_CATEGORIES);
+        }
+        Set<String> known = codes(categories);
+        Set<String> seen = new HashSet<>();
+        for (String category : requested) {
+            if (category == null || !known.contains(category) || !seen.add(category)) {
+                throw new BusinessException(PlaceErrorCode.INVALID_MAP_CATEGORIES);
+            }
+        }
+        return of(categories, requested);
+    }
+
+    private static MapCategoryChips of(List<CategoryDefault> categories, List<String> visible) {
+        Set<String> shown = Set.copyOf(visible);
+        List<String> hidden = categories.stream()
+                .map(CategoryDefault::category)
+                .filter(c -> !shown.contains(c))
+                .sorted()
+                .toList();
+        return new MapCategoryChips(visible, hidden);
+    }
+
+    private static Set<String> codes(List<CategoryDefault> categories) {
+        return categories.stream().map(CategoryDefault::category).collect(Collectors.toSet());
+    }
+
     /** 보이는 카테고리 코드, 칩 순서대로 */
     public List<String> visible() {
         return visible;
+    }
+
+    /**
+     * 저장할 행: 모든 카테고리. 보이는 칩이 0부터 칩 순서대로, 숨긴 칩은 그 뒤에 코드 순서대로 이어집니다.
+     * 숨긴 칩도 행으로 남겨야 ‘모두 숨김’이 ‘저장 안 함’(기본값)과 구분됩니다.
+     */
+    public List<SavedChip> toSavedChips() {
+        List<SavedChip> rows = new ArrayList<>(visible.size() + hidden.size());
+        for (String category : visible) {
+            rows.add(new SavedChip(category, true, rows.size()));
+        }
+        for (String category : hidden) {
+            rows.add(new SavedChip(category, false, rows.size()));
+        }
+        return rows;
     }
 }
