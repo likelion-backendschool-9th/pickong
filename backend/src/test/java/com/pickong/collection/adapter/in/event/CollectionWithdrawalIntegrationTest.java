@@ -68,6 +68,8 @@ class CollectionWithdrawalIntegrationTest {
         free = jdbc.queryForObject("""
                 INSERT INTO collections (owner_id, title, visibility) VALUES (?, '무료 컬렉션', 'PUBLIC') RETURNING id
                 """, Long.class, seller);
+        // 실제로는 탈퇴 신청 때 트리거가 판매를 이미 멈춥니다(V202612040933). 여기서는 판매 중으로 넣어
+        // 트리거를 거치지 않은 데이터도 이 정리가 판매를 멈추는지 봅니다.
         sold = jdbc.queryForObject("""
                 INSERT INTO collections (owner_id, title, visibility, price, sale_enabled)
                 VALUES (?, '판매 중 컬렉션', 'PUBLIC', 1900, TRUE) RETURNING id
