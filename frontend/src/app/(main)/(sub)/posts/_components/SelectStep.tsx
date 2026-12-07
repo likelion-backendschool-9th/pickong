@@ -28,12 +28,15 @@ export function SelectStep({
   onBack,
   onChange,
   onNext,
+  onGuide,
 }: {
   initial: DraftPhoto[];
   onBack: () => void;
   /** 고른 사진이 바뀔 때마다 (나갈 때 "그만둘까요?" 판단용, #335) */
   onChange?: (photos: DraftPhoto[]) => void;
   onNext: (photos: DraftPhoto[]) => void;
+  /** 처음 작성 안내가 이 버튼을 비출 때, 누르면 안내를 넘김 */
+  onGuide?: () => void;
 }) {
   const [photos, setPhotosState] = useState<DraftPhoto[]>(initial);
   const setPhotos = (next: DraftPhoto[]) => {
@@ -105,7 +108,11 @@ export function SelectStep({
       <div className="grid grid-cols-3 gap-0.5">
         <button
           type="button"
-          onClick={() => fileRef.current?.click()}
+          data-guide="pick-photo"
+          onClick={() => {
+            onGuide?.();
+            fileRef.current?.click();
+          }}
           disabled={full}
           className="flex aspect-square flex-col items-center justify-center gap-1 bg-soft text-[12px] font-bold text-primary-deep disabled:opacity-50"
         >
