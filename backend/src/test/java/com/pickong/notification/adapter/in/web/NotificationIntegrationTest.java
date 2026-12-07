@@ -1,6 +1,7 @@
 package com.pickong.notification.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
@@ -25,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -88,6 +90,48 @@ class NotificationIntegrationTest {
                 .andExpect(jsonPath("$.items[2].type").value("FOLLOW"))
                 .andExpect(jsonPath("$.items[2].postId").value(nullValue()))
                 .andExpect(jsonPath("$.items[2].actor.nickname").value(usernameOf(minsu)));
+    }
+
+    @Test
+    @DisplayName("일정 알림: 한 사람 없이 일정(공개 id · 제목 · 날짜)을 실어 주고, 일정을 지우면 목록 · 안 읽은 수에서 빠짐 (#479)")
+    void planReminder() throws Exception {
+        long plan = jdbc.queryForObject(
+                "INSERT INTO plans (user_id, title, plan_date) VALUES (?, '성수 나들이', DATE '2026-12-08') RETURNING id",
+                Long.class, me);
+        String planPublicId = jdbc.queryForObject("SELECT public_id::text FROM plans WHERE id = ?", String.class, plan);
+        long reminder = insertNotification(me, "PLAN_REMINDER", null, "PLAN", plan);
+
+        list(me, "")
+                .andExpect(jsonPath("$.items[*].id").value(contains(id(reminder))))
+                .andExpect(jsonPath("$.items[0].type").value("PLAN_REMINDER"))
+                .andExpect(jsonPath("$.items[0].actor").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].postId").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].plan.id").value(planPublicId))
+                .andExpect(jsonPath("$.items[0].plan.title").value("성수 나들이"))
+                .andExpect(jsonPath("$.items[0].plan.date").value("2026-12-08"));
+        unreadCount(me).andExpect(jsonPath("$.count").value(1));
+
+        jdbc.update("DELETE FROM plans WHERE id = ?", plan);
+
+        list(me, "").andExpect(jsonPath("$.items", hasSize(0)));
+        unreadCount(me).andExpect(jsonPath("$.count").value(0));
+    }
+
+    // 제약 위반은 트랜잭션을 중단시키므로 테스트 하나에 한 번만 확인합니다 (ck_notifications_actor)
+    @Test
+    @DisplayName("일정 알림에는 한 사람을 넣을 수 없음")
+    void planReminderHasNoActor() {
+        long plan = jdbc.queryForObject(
+                "INSERT INTO plans (user_id, title, plan_date) VALUES (?, '일정', DATE '2026-12-08') RETURNING id", Long.class, me);
+        assertThatThrownBy(() -> insertNotification(me, "PLAN_REMINDER", jimin, "PLAN", plan))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("일정 알림이 아니면 한 사람이 있어야 함")
+    void otherTypesNeedActor() {
+        assertThatThrownBy(() -> insertNotification(me, "FOLLOW", null, null, null))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
@@ -256,7 +300,7 @@ class NotificationIntegrationTest {
                 Long.class, feedId, authorId, content, parentId);
     }
 
-    private long insertNotification(long userId, String type, long actorId, String targetType, Long targetId) {
+    private long insertNotification(long userId, String type, Long actorId, String targetType, Long targetId) {
         return jdbc.queryForObject("""
                 INSERT INTO notifications (user_id, type, actor_id, target_type, target_id)
                 VALUES (?, ?, ?, ?, ?) RETURNING id

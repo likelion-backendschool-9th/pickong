@@ -114,11 +114,11 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 모듈 | 책임 | 소유 테이블 | 하지 않는 것 |
 | --- | --- | --- | --- |
 | `auth` | 회원 인증, 토큰 발급·로테이션, 소셜 계정 연결, 비밀번호 재설정, Spring Security 설정, WebSocket 인증 | `refresh_tokens`, `user_social_accounts` | 회원 정보 저장 (`users`는 `user` 소유) |
-| `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 지도 카테고리 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings`, `user_map_category_settings` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
+| `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
 | `social` | 팔로우 · 차단, 관계 판정(팔로워인가, 차단했는가) | `follows`, `user_blocks` | 팔로워 수 저장 (`users.follower_count`는 `user`가 갱신) |
 | `terms` | 약관 버전 · 현재 약관 판정 · 약관 본문 · 동의 · 철회 | `terms`, `terms_sections`, `user_terms_agreements` | |
 | `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files`, `media_upload_issues` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
-| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 본인 장소 기반 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
+| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 본인 장소 기반 제보, 회원별 지도 핀 색 · 카테고리 칩 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors`, `user_map_category_settings` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
 | `route` | 외부 길찾기 호출, 이동 시간 · 거리 · 행렬, 캐시 | 없음 | 방문 순서 최적화 (`plan`) |
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
 | `feed` | 게시물 · 사진 · 장소 태그, 댓글, 좋아요, 북마크, 피드 | `feeds`, `feed_photos`, `feed_places`, `feed_likes`, `feed_bookmarks`, `comments`, `comment_likes` | |
@@ -143,7 +143,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | Purchase · CollectionVersion을 `collection` 안에 둘까 | **`collection` 안에 둡니다** | 잠금·미리보기 판정에는 구매 여부가 필요하고, 구매에는 가격·버전이 필요합니다. 나누면 서로 의존하는 순환이 생깁니다. "구매한 사람만 전체를 본다"는 규칙 하나가 한 모듈에 있어야 고치기 쉽습니다 |
 | Refund를 `payment`에서 관리할까 | **기록과 PG 취소는 `payment`, 환불 가능 여부 판정은 `collection`** | `refunds`는 결제(`payment_id`)의 취소 기록이고 PG 호출과 함께 움직입니다. 반면 "첫 열람 전 · 기한 내 · 정산 전"은 컬렉션 구매 규칙입니다. 다른 결제 목적이 생기면 환불 조건도 목적마다 다릅니다 |
 | 팔로우 · 차단을 `social`에 둘까 | **`social`에 둡니다** | 차단하면 팔로우를 함께 끊어야 하므로 한 트랜잭션·한 모듈이 맞습니다. 게시물·DM·검색이 모두 "관계 판정"을 쓰므로 하위 모듈로 둡니다 |
-| 지도 카테고리 설정 · 사용자 설정을 `user`에 둘까 | **`user`에 둡니다** | 둘 다 회원 1명에게 속한 개인 설정이고, 다른 데이터와 규칙을 공유하지 않습니다. 별도 모듈로 만들 만큼 규칙이 없습니다 |
+| 사용자 설정을 `user`에 둘까 | **`user`에 둡니다** | 회원 1명에게 속한 개인 설정이고, 다른 데이터와 규칙을 공유하지 않습니다. 별도 모듈로 만들 만큼 규칙이 없습니다 |
+| 지도 카테고리 칩 설정을 어디에 둘까 | **`place`에 둡니다** (#294, 처음엔 `user`) | 숨긴 카테고리까지 행으로 남기고 모르는 코드를 막으려면 카테고리 목록(`place_categories`)이 필요한데, `user`는 `place`에 의존할 수 없습니다(6.2). 회원 × 카테고리 설정인 핀 색과 같은 자리이고, 탈퇴 정리도 같은 방식(`UserWithdrawnEvent`)입니다 |
 | Tag를 별도 도메인으로 둘까 | **지금은 만들지 않고, 보류를 풀면 별도 `tag` 모듈** | 태그는 게시물 · 장소 · 사용자 통계 세 곳에 걸쳐 있어 어느 한 모듈에 넣으면 그 모듈이 다른 모듈 데이터를 집계하게 됩니다 |
 | 관리자 API | **업무 규칙과 컨트롤러는 담당 모듈, `admin`은 인증 · 역할 · 작업 기록** | 1.3 #1 |
 | `/me/**` API | 경로가 아니라 **반환 데이터의 소유자**로 배정 | `/me/purchases` → `collection`, `/me/payments` → `payment`, `/me/creator/settlements` → `settlement`, `/me/bookmarked-feeds` → `feed` |
@@ -306,14 +307,15 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PUT · DELETE | `/me/profile-image` | `UserCommandUseCase.changeProfileImage` | 프로필 사진 바꾸기 `{ mediaId }` · 기본 이미지로(#459, common 5.23). 200 `GET /me`와 같은 모양. 사진은 media의 `ensureAttachableToProfileImage`(내가 올리고 확인이 끝난 `PROFILE_IMAGE`, 사진 행을 이 트랜잭션 끝까지 잠금)로 확인하고 받은 공개 주소를 `users.profile_image_url`에 저장(`updateProfileImage`, 집계 컬럼은 건드리지 않음). 바꾸기 전 사진 파일은 지우지 않음(그룹 대표 사진과 같음) |
 | GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
 | GET | `/search?type=user` | `UserSearchUseCase.search` | 통합 검색 중 사용자(#367, common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
-| GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
+| GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정 + 일정 알림 시각(#479). 마케팅 수신은 없음(terms가 기준) |
+| GET · PUT | `/me/default-visibility` | `UserSettingsUseCase.getDefaultVisibility / updateDefaultVisibility` | 새 게시물 · 컬렉션의 기본 공개 범위(#482) `{ post, collection }`. `user_settings.default_feed_visibility`(기본 `PUBLIC`) · `default_collection_visibility`(기본 `PRIVATE`), CHECK 세 값. 지도 설정과 같이 저장한 적이 없으면 GET은 기본값을 주고 행을 만들지 않으며, PUT은 두 컬럼 · `updated_at`만 바꾸는 `INSERT … ON CONFLICT` 한 문장. 요청은 `JsonNode`로 받아 정확히 세 값인지 봄. 서버는 값만 저장하고 만들기 API는 바꾸지 않음 |
 | GET · PATCH | `/me/map-settings` | `UserSettingsUseCase.getMapSettings / updateMapSettings` | 지도 표시 범위(#300) `{ mapScope }`: `MINE_AND_FEED`(기본) · `ALL` · `MINE_ONLY`. 정확한 값이 아니면 400 `INVALID_INPUT` |
-| GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
 
 > **푸시 알림 설정 구현 (#100):**
 > - **경로:** 예전 `/me/settings`(사용자 설정 전체)를 프론트 · mock이 쓰던 `/me/notification-settings`로 바꿨습니다. 지도 설정은 `/me/map-settings`로 경로가 따로 있어 `/me/settings`에는 알림만 남기 때문입니다.
 > - **저장:** `user_settings`(V37, 회원마다 한 줄, PK = FK `users(id)` ON DELETE CASCADE). 2단계 테이블이라 domain 모델 없이 `NotificationSettings` dto로 주고받습니다. 저장한 적이 없으면 GET은 기본값(모두 켬)을 주고 행을 만들지 않습니다. PUT은 `INSERT … ON CONFLICT (user_id) DO UPDATE` 한 문장이라 처음 저장하는 요청이 동시에 와도 PK 오류 없이 행은 하나입니다.
 > - **검증:** PUT은 설정 전체를 받습니다. 켜고 끄는 값은 JSON true · false만(빠짐 · 숫자 · 문자열이면 400 `INVALID_INPUT`, 약관 PATCH와 같은 방식).
+> - **일정 알림 시각 (#479):** 같은 행의 `plan_reminder_day`(`DAY_BEFORE` · `SAME_DAY`) · `plan_reminder_hour`(6~23, CHECK, 기본 전날 20시)를 `NotificationSettings.planReminderTime`(`PlanReminderTime`)으로 주고받습니다. 요청은 `JsonNode`로 받아 `day`가 두 값 중 하나이고 `hour`가 범위 안의 정수인지 직접 봅니다. PUT에서 빠지면 `UserSettingsService`가 저장된 값(없으면 기본값)을 채워 저장합니다(이전 화면 호환). 이 시각으로 notification의 일정 알림 스케줄러가 대상을 찾습니다.
 > - **지도 표시 범위 (#300):** 같은 `user_settings` 행의 `map_scope`(V50, `VARCHAR(20) NOT NULL DEFAULT 'MINE_AND_FEED'`, CHECK 세 값). 알림 설정과 같이 저장한 적이 없으면 GET은 기본값을 주고 행을 만들지 않으며, PATCH는 `map_scope` · `updated_at`만 바꾸는 `INSERT … ON CONFLICT` 한 문장이라 알림 설정을 덮어쓰지 않습니다. 서버는 값만 저장하고, 어떤 층을 그릴지는 프론트가 정합니다(내 장소 `/saved-places`, 게시물 장소 `/feeds/places/in-bounds`, SYSTEM 장소 `/places?system=true`). 요청은 `JsonNode`로 받아 문자열이 정확히 세 값 중 하나인지 봅니다(enum으로 받으면 숫자 · 대소문자 처리가 Jackson 설정에 따라 달라짐).
 > - **방해 금지 시간은 두지 않았습니다.** 껍데기 화면에만 있던 항목이고 요구사항에 없습니다. 푸시 발송(#383)에서도 넣지 않았습니다.
 > - **마케팅 수신은 terms가 기준입니다.** 화면의 '이벤트 · 혜택'은 마케팅 정보 수신 동의 그 자체라, 동의 · 철회 일시를 남기는 `user_terms_agreements`가 하나뿐인 기준입니다. 알림 설정에 따로 두면 두 값을 맞추는 작업이 필요하고, 설정 API가 terms를 부르면 user → terms 의존이 생깁니다(user는 프로필 사진 확인용 media 외에는 다른 모듈에 의존하지 않음, 6.2). 그래서 화면이 약관 API(`PATCH /me/agreements`)를 직접 부릅니다. 나중에 마케팅 푸시를 보내는 쪽이 terms의 동의 상태를 확인합니다.
@@ -452,6 +454,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/admin/place-submissions/{id}/reject` | `PlaceSubmissionUseCase.reject` | 구현됨. 본문 `{ "reason" }`. 공백만 있으면 거절 |
 | GET | `/me/pin-colors` | `PinColorUseCase.get` | 구현됨. 로그인한 회원의 핀 색 설정 전체 `{ saved, system }`. 저장하지 않은 항목은 기본 색. 아래 '핀 색 설정' 참고 |
 | PUT | `/me/pin-colors` | `PinColorUseCase.update` | 구현됨. 보낸 쪽(`saved` · `system`)만 바꾸고 전체 설정을 돌려줌. 잘못된 값은 400 `INVALID_PIN_COLORS` |
+| GET | `/me/map-categories` | `MapCategoryUseCase.get` | 구현됨(#295). 보이는 카테고리를 칩 순서대로 `{ categories: [...] }`. 저장 전에는 기본값. 아래 '지도 카테고리 칩 설정' 참고 |
+| PUT | `/me/map-categories` | (#296) | 보이는 카테고리 전체를 순서대로 받아 바꿈 |
 | GET | `/places?bbox=&category=&cluster=` | `PlaceQueryUseCase.findMap` / `findInBounds` | 구현됨. `places` 행만. bbox(서경,남위,동경,북위)는 필수이고, 없으면 400. 대기 · 반려 제보는 없음. 응답은 `{ places, clusters }`. 아래 '지도 장소 묶기' 참고 |
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
@@ -474,7 +478,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
   - `place_categories`: 카테고리 마스터. 카테고리 목록과 카테고리별 기본 핀 색(`default_pin_color`)은 **여기 한 곳에만** 둡니다.
-    - `places.category` FK를 걸기 전에 V35가 기존 값을 마스터에 맞춥니다: 대소문자 · 앞뒤 공백만 다른 값은 그 코드로, 그래도 목록에 없는 값은 `ETC`로 바꿉니다(장소는 지우지 않음). 그래서 기존 데이터 때문에 FK 추가가 실패하지 않습니다(`PlaceCategoriesMigrationTest`). 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category` · `user_map_category_settings.category`는 아직 이 표를 FK로 가리키지 않습니다.
+    - `places.category` FK를 걸기 전에 V35가 기존 값을 마스터에 맞춥니다: 대소문자 · 앞뒤 공백만 다른 값은 그 코드로, 그래도 목록에 없는 값은 `ETC`로 바꿉니다(장소는 지우지 않음). 그래서 기존 데이터 때문에 FK 추가가 실패하지 않습니다(`PlaceCategoriesMigrationTest`). 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category`는 아직 이 표를 FK로 가리키지 않습니다. `user_map_category_settings.category`는 FK로 가리킵니다.
   - `user_category_pin_colors`: 회원 × 카테고리 → 색 (시스템 탭). `category`는 `place_categories.code` FK. 행이 없으면 기본 색
   - `user_saved_pin_colors`: 회원 × 방문 상태 → 색 (커스텀 탭). 행이 없으면 `WANT_TO_GO` `LIME`, `VISITED` `WHITE`(코드 규칙)
 - 항상 모든 방문 상태 · 카테고리에 색이 있습니다. 응답의 `system`은 `place_categories`의 모든 카테고리입니다.
@@ -482,6 +486,15 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 저장은 항목마다 upsert하므로 같은 회원의 동시 요청도 기본 키 충돌이 없습니다. 팔레트 값은 코드(`SavedPinColor` · `SystemPinColor`)와 DB `CHECK`가 함께 막습니다. DB에 남은 모르는 색은 오류로 보지 않고 기본 색으로 읽습니다.
 - 방문 상태는 savedplace의 개념이지만, place 도메인이 다른 모듈의 domain을 쓰지 않도록 핀 색 설정의 키(`SavedPinTarget`)로 따로 둡니다(6.1).
 - 회원이 탈퇴해 익명화되면 `PinColorWithdrawalListener`가 `UserWithdrawnEvent`(user)를 같은 트랜잭션에서 받아 그 회원의 핀 색 설정 두 테이블을 지웁니다(#260). 실패하면 익명화도 되돌아가고, 이미 지웠으면 아무것도 하지 않습니다.
+
+**지도 카테고리 칩 설정 (#294 · #295):** 내 지도 필터의 카테고리 칩을 회원마다 보이기/숨기기 · 순서 바꾸기 합니다. 카테고리 이름 변경 · 추가는 없습니다. 규칙은 도메인 모델 `MapCategoryChips`에 있습니다.
+- 처음 설계는 `user` 모듈이었지만 카테고리 목록이 필요해 `place`로 옮겼습니다(2.2).
+- 테이블(V202612071700, ERD "지도 카테고리 칩 설정"):
+  - `place_categories.default_chip_position`: 저장한 설정이 없을 때 보일 칩과 순서(`SMALLINT`, UNIQUE, NULL이면 기본으로 숨김). 기본 핀 색처럼 기본값도 코드가 아니라 이 표에 둡니다. 지금은 `CAFE · RESTAURANT · SHOP · PARK · PHOTO_SPOT · EXHIBITION · STREET`(프론트 `FILTER_CATEGORIES`와 같음).
+  - `user_map_category_settings`: PK `(user_id, category)`, `is_visible`, `position`(0부터, `UNIQUE(user_id, position) DEFERRABLE INITIALLY DEFERRED`로 순서를 한꺼번에 바꾸는 중간 위반을 막음 · 8.4 #4). `category`는 `place_categories.code` FK. `users`는 CASCADE 없이 탈퇴 이벤트로 지웁니다(#296).
+- 숨긴 칩도 `is_visible = false` 행으로 남깁니다. 그래서 행이 하나도 없으면 '저장 안 함'(기본값), 행이 있고 모두 숨김이면 빈 목록으로 구분됩니다.
+- GET은 저장한 적이 없으면 기본값을 주고 행을 만들지 않습니다. 저장한 뒤에 생긴 카테고리(행 없음)는 숨김으로 보고, 카테고리 목록에 없는 행은 건너뜁니다.
+- 테스트: `MapCategoryChipsTest`(규칙), `MapCategoryIntegrationTest`(SQL · 보안 필터 · 지연 UNIQUE).
 
 **회원 장소 제보와 관리자 심사 (#311)**
 - `PlaceSubmissionService.submit`은 인증 회원 소유의 활성 CUSTOM · PRIVATE 원본을 공개 UUID로 조회하고, 같은 트랜잭션에서 `FOR SHARE` 잠금을 잡아 주소 · 좌표를 복사합니다. 이름 · 카테고리 · 설명은 검증한 요청값을 쓰고 제보자 id는 인증 주체에서 읽습니다. 새 제보의 `imageUrl`은 `null`입니다.
@@ -892,14 +905,15 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | DELETE | `/me/devices/{deviceId}` | `DeviceUseCase.remove` (204, 남의 기기 404) |
 
 > **앱 안 알림 구현 (#319, API 계약은 common 5.16):**
-> - **저장:** `notifications`(V47). 받는 사람 · 종류 · 한 사람 · 대상(`target_type` FEED | COMMENT, `target_id`, FK 없음) · 읽음만 두고 **문구 · 링크는 저장하지 않습니다**(8.2 #12). 조회할 때 대상을 읽어 `postId` · `commentId` · `commentText`를 싣고 문구는 프론트가 만듭니다. 팔로우 · 좋아요는 부분 UNIQUE(`ux_notifications_once`, 팔로우는 대상이 NULL이라 `NULLS NOT DISTINCT`) + `INSERT … ON CONFLICT DO NOTHING` 한 문장이라, 취소 후 다시 하거나 동시에 와도 하나만 남습니다.
+> - **저장:** `notifications`(V47). 받는 사람 · 종류 · 한 사람 · 대상(`target_type` FEED | COMMENT | PLAN, `target_id`, FK 없음) · 읽음만 두고 **문구 · 링크는 저장하지 않습니다**(8.2 #12). 조회할 때 대상을 읽어 `postId` · `commentId` · `commentText`를 싣고 문구는 프론트가 만듭니다. 팔로우 · 좋아요 · 일정 알림은 부분 UNIQUE(`ux_notifications_once`, 팔로우는 대상이, 일정 알림은 한 사람이 NULL이라 `NULLS NOT DISTINCT`) + `INSERT … ON CONFLICT DO NOTHING` 한 문장이라, 취소 후 다시 하거나 동시에 와도 하나만 남습니다. 한 사람(`actor_id`)은 일정 알림만 NULL입니다(`ck_notifications_actor`).
 > - **만들기:** feed · social이 저장 직후 이벤트를 발행하고(6.4), notification의 `SocialNotificationListener` · `FeedNotificationListener`가 커밋 후(`AFTER_COMMIT`) 받아 `AfterCommitNotifier`로 **새 트랜잭션(REQUIRES_NEW)**에서 저장합니다. 실패하면 로그만 남겨 원래 요청(팔로우 · 좋아요 · 댓글)은 성공으로 끝납니다. 누구에게 무엇을 알릴지(답글이면 원래 댓글 작성자에게 `COMMENT_REPLY` + 게시물 작성자에게 `COMMENT`, 같은 사람이면 하나만)는 리스너가, 나에게 한 일 거르기는 `NotificationService.notify`가 합니다. 서버가 커밋 직후 중단되면 그 알림은 빠질 수 있습니다(알림은 유실을 허용, 6.4).
-> - **보이는 알림:** 목록 · 안 읽은 수가 같은 SQL 조건(`NotificationQueryAdapter.FROM_VISIBLE`)을 씁니다. 한 사람 ACTIVE, 받는 사람과 차단 사이가 아님, 대상 댓글 · 게시물이 지워지거나 숨겨지지 않음, 받는 사람이 게시물을 볼 수 있음(게시물 공개 규칙과 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**). 저장할 때가 아니라 볼 때 판단해서, 차단을 풀거나 팔로우하면 다시 보입니다.
+> - **보이는 알림:** 목록 · 안 읽은 수가 같은 SQL 조건(`NotificationQueryAdapter.FROM_VISIBLE`)을 씁니다. 한 사람이 있으면 ACTIVE, 받는 사람과 차단 사이가 아님, 대상 댓글 · 게시물이 지워지거나 숨겨지지 않음, 받는 사람이 게시물을 볼 수 있음(게시물 공개 규칙과 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**), 대상 일정이 지워지지 않음. 저장할 때가 아니라 볼 때 판단해서, 차단을 풀거나 팔로우하면 다시 보입니다.
 > - **실시간:** 저장한 트랜잭션이 커밋되면 `StompNotificationPushAdapter`가 `UserPushRelay`로 `/user/queue/notifications`에 `NOTIFICATION_CREATED`만 보냅니다. 보일지는 조회 때 정해져서 내용은 싣지 않습니다.
 > - **수신 설정:** `user_settings`(#100)는 푸시용 값이라 앱 안 알림 저장에는 쓰지 않습니다. 푸시 발송(아래)이 `UserSettingsUseCase`로 읽습니다.
 > - **탈퇴:** `NotificationWithdrawalListener`가 `UserWithdrawnEvent`(동기 · 같은 트랜잭션)를 받아 그 회원이 받은 알림 · 한 일의 알림을 지웁니다.
-> - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 일정 · 구매 · 크리에이터 알림, 오래된 알림 정리는 남았습니다.
-> - **테스트:** `NotificationServiceTest`, HTTP(`NotificationIntegrationTest`: 모양 · 커서 · 보이는 조건 · 읽음 · 중복), 이벤트 흐름(`NotificationEventIntegrationTest`: 실제 커밋 후 생성 · 탈퇴 정리).
+> - **일정 알림 (#479):** 이벤트가 아니라 시각으로 생기는 알림이라 notification의 `PlanReminderScheduler`(`adapter/in/scheduler`, 매시 정각, `pickong.notification.plan-reminder.cron`)가 `PlanReminderUseCase.sendDue`를 부릅니다. `PlanReminderQueryAdapter`가 plans · plan_items · places · user_settings · users를 읽기만 해(6.1 조회 예외) 알릴 시각(방문할 날 − 전날이면 1일 + 정각, 한국 시간)이 `(지금 − catch-up 3시간, 지금]`에 든 일정을 찾습니다: 주인 ACTIVE, `DONE` 아님, 보이는 장소(일정 화면 `PlanQueryAdapter.SELECT_ITEMS`와 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**) 있음, 알릴 시각 전에 만듦, 아직 알리지 않음. `PlanReminderService`는 트랜잭션 없이 일정마다 `NotificationUseCase.notify`(자기 트랜잭션)를 불러, 한 건이 실패해도 나머지는 저장되고 각 알림은 커밋 뒤 다른 알림과 같은 길로 실시간 소식 · 푸시가 갑니다. catch-up 덕분에 배포 · 재시작으로 정각 실행을 놓쳐도 다음 실행이 보내고, 중복은 `ux_notifications_once`가 막습니다(서버 여러 대여도 하나). 오늘 · 내일 일정만 보도록 `ix_plans_date_not_done`(DONE이 아닌 일정의 `plan_date`)을 둡니다.
+> - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 구매 · 크리에이터 알림, 오래된 알림 정리는 남았습니다.
+> - **테스트:** `NotificationServiceTest`, HTTP(`NotificationIntegrationTest`: 모양 · 커서 · 보이는 조건 · 읽음 · 중복 · 일정 알림), 이벤트 흐름(`NotificationEventIntegrationTest`: 실제 커밋 후 생성 · 탈퇴 정리), 일정 알림(`PlanReminderServiceTest`, `PlanReminderQueryIntegrationTest`: 기본 시각 · 고른 시각 · 상태 · 보이는 장소 · 만든 시각 · 회원 상태 · 한 번만).
 
 > **푸시 구현 (#383, API 계약은 common 5.21):**
 > - **발송:** FCM HTTP v1(`firebase-admin`, Firestore · Cloud Storage 클라이언트는 빼서 의존성을 줄임). `PushSenderPort`의 구현은 `adapter/out/external/fcm/`의 `FcmPushSender`이고, `FcmConfig`가 `pickong.push.fcm.credentials`(`FIREBASE_CREDENTIALS`, 서비스 계정 키 JSON 원문 또는 base64)가 있으면 FCM, 없으면 로그만 남기는 `LoggingPushSender`를 고릅니다(로컬 · 테스트). 값이 있는데 읽을 수 없으면 앱이 시작하지 않습니다. 모든 플랫폼에 같은 `notification { title, body }` + `data { type, link }`를 보내고, 웹만 같은 대화방 겹치기(tag)와 누르면 열 주소(`fcm_options.link`, https일 때만)를 더합니다. 앱이 생기면 apns · android 설정만 더합니다.
@@ -1108,8 +1122,8 @@ API 계약은 common_blueprint 5.20입니다.
 
 | 단계 | 기준 | 구조 | 해당 테이블 |
 | --- | --- | --- | --- |
-| **1. 분리** | 상태 전이 · 금액 계산 · 권한 규칙이 있음 | `domain/model` + `persistence/entity` + 변환 | users, feeds, comments, places, saved_places, collections(+places·versions), collection_purchases, plans(+items·reservations), payments, refunds, creator_settlements, creators, creator_payout_accounts, import_jobs, conversations(+members), messages, media_files, reports, user_sanctions, refresh_tokens, terms |
-| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_map_category_settings, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs |
+| **1. 분리** | 상태 전이 · 금액 계산 · 권한 규칙이 있음 | `domain/model` + `persistence/entity` + 변환 | users, feeds, comments, places, saved_places, collections(+places·versions), collection_purchases, plans(+items·reservations), payments, refunds, creator_settlements, creators, creator_payout_accounts, import_jobs, conversations(+members), messages, media_files, reports, user_sanctions, refresh_tokens, terms, user_map_category_settings(도메인 모델 `MapCategoryChips`, 영속은 JdbcTemplate) |
+| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs |
 | **3. 금지** | — | JPA 엔티티를 application이나 domain에서 쓰는 것 | 전부 |
 
 - 2단계 테이블에도 규칙이 생기면(예: 알림 묶음 처리) 그때 1단계로 올립니다.

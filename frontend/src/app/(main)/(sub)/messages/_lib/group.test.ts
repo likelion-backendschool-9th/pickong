@@ -1,16 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createButton, normalizeUsername, pickError, remainingSeats } from "./group";
-
-describe("normalizeUsername", () => {
-  it("앞뒤 공백 · 맨 앞 @를 지우고 소문자로", () => {
-    expect(normalizeUsername("  @JiMin ")).toBe("jimin");
-    expect(normalizeUsername("minsu")).toBe("minsu");
-  });
-});
+import { createButton, pickError, remainingSeats } from "./group";
 
 describe("pickError", () => {
   it("나 · 이미 참여 중 · 이미 고른 사람을 구분해서 알려 준다 (대소문자 무시)", () => {
-    expect(pickError("", { picked: [] }, 5)).toBe("아이디를 입력해 주세요.");
     expect(pickError("tmdwh", { me: "TmDwh", picked: [] }, 5)).toBe("나 자신은 추가할 수 없어요.");
     expect(pickError("jimin", { members: ["jimin"], picked: [] }, 5)).toBe("이미 참여 중인 사람이에요.");
     expect(pickError("jimin", { picked: ["jimin"] }, 5)).toBe("이미 추가한 사람이에요.");

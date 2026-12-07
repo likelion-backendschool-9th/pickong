@@ -48,8 +48,8 @@ const sections: { title: string; rows: Row[] }[] = [
   {
     title: "기타",
     rows: [
-      { label: "기본 공개 범위", desc: "새 게시물 · 컬렉션의 기본값 · 전체 공개", href: null },
-      { label: "위치 권한", desc: "직접 기능을 쓸 때만 사용해요 · 실시간 위치를 공개하지 않아요", href: null },
+      { label: "기본 공개 범위", desc: "새 게시물 · 컬렉션을 만들 때 처음 선택되는 값", href: routes.defaultVisibility() },
+      { label: "위치 권한", desc: "권한 상태 · 지도를 열 때 내 위치로 이동", href: routes.locationSettings() },
     ],
   },
 ];

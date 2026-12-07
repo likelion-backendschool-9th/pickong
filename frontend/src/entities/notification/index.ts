@@ -1,4 +1,4 @@
-export type { AppNotification, NotificationPage, NotificationType } from "./model";
+export type { AppNotification, NotificationPage, NotificationPlan, NotificationType } from "./model";
 export { notificationApi } from "./api/notificationApi";
 export {
   notificationKeys,
