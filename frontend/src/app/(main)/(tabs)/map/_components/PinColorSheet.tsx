@@ -119,7 +119,7 @@ function CustomPinColors({ current, onClose }: { current: SavedPinColors; onClos
   );
 }
 
-/** 지도에 그려질 저장 핀 모습 미리 보기 (번호가 있는 원) */
+/** 지도에 그려질 저장 핀 모습 미리 보기 (숫자 없는 원. 숫자는 묶음 핀에만 씀) */
 function SavedPinPreview({ colors, status }: { colors: SavedPinColors; status: VisitStatus }) {
   const swatch = savedPinSwatch(colors, status);
   return (
@@ -127,9 +127,7 @@ function SavedPinPreview({ colors, status }: { colors: SavedPinColors; status: V
       aria-hidden
       className="inline-flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-white text-[12px] font-bold shadow-[0_1px_4px_rgba(0,0,0,0.25)]"
       style={{ backgroundColor: tokenColor(swatch.colorToken), color: tokenColor(swatch.textColorToken) }}
-    >
-      1
-    </span>
+    />
   );
 }
 
