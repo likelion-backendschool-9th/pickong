@@ -428,6 +428,12 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 | `PUT /saved-places/{savedPlaceId}/photos/{photoId}` | `{ mediaId }` (새 사진, 올리는 방법은 등록과 같음) | 200 `{ id, url, createdAt }`. 사진 id는 그대로이고 `url` · `createdAt`이 바뀜. 실패하면 기존 사진이 그대로 남고, 성공하면 기존 사진 파일을 지움 |
 | 저장 장소 응답(`GET` · `PATCH /saved-places`, `GET /places/{placeId}`의 `saved`) | — | `photo: { id, url, createdAt } \| null` |
 
+**남의 내 장소 가져오기 (#509)**
+
+- 게시물에 올라온 남의 내 장소(CUSTOM · PRIVATE)를 `POST /saved-places`로 저장하면, 원본이 아니라 **내 소유의 비공개 복제본**(같은 이름 · 주소 · 위치 · 카테고리 · 설명)을 만들어 저장합니다. 응답의 `createdPlaceIds` · `linkedPlaceIds`는 요청한 원본 id이고, 같은 장소를 다시 저장하면 같은 복제본에 연결(`linkedPlaceIds`)합니다. SYSTEM 장소와 내가 만든 장소는 그대로 저장합니다.
+- 복제본은 내 장소라 원래 게시물 · 원래 장소가 지워지거나 볼 수 없게 돼도 남고, '직접 등록한 장소'(`/me/places`)에도 나와 수정 · 삭제할 수 있습니다. 저장 출처(게시물)는 그대로 남습니다.
+- 저장 장소 응답에 `copiedFromPlaceId: string | null`(복제본이면 원본 장소 공개 id)을 추가합니다. 화면은 원래 게시물의 장소(원본 id)도 이 값으로 "저장됨"을 판단하고, `GET /places/{원본 id}`의 `saved`에도 내 복제본 저장 기록이 옵니다.
+
 `url`은 서명된 주소라 응답마다 새로 받습니다. 오류는 404 `SAVED_PLACE_NOT_FOUND`(없거나 남의 저장 장소), 사진 확인 오류(404 `MEDIA_NOT_FOUND` · 400 `MEDIA_NOT_UPLOADED` · 400 `MEDIA_PURPOSE_MISMATCH` · 409 `MEDIA_UPLOAD_FAILED`), 409 `SAVED_PLACE_PHOTO_LIMIT`(이미 사진이 있음), 409 `PHOTO_ALREADY_ATTACHED`, 삭제 · 바꿀 사진이 없거나 그 저장 장소의 사진이 아니면 404 `SAVED_PLACE_PHOTO_NOT_FOUND`입니다(#293). 바꾸기에서 지금 사진과 같은 사진을 보내도 409 `PHOTO_ALREADY_ATTACHED`입니다.
 
 화면(#301): 내 지도 > 선택 관리에서 한 곳을 골라 사진 올리기 · 바꾸기 · 삭제, 장소 직접 추가에서 검색한 장소를 저장한 뒤 사진 추가(건너뛰기 가능). 화면은 내 사진을 먼저, 없으면 장소 기본 사진을 보여 줍니다. 사진 바꾸기는 업로드 → `PUT`(바꾸기) 한 번입니다. 삭제 → 등록으로 나누면 등록이 실패할 때 기존 사진이 이미 지워져 있어서, 서버가 한 트랜잭션에서 바꿉니다(#310 리뷰).
@@ -1088,10 +1094,10 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - 카테고리별 핀 색상 · 아이콘 구분
 - [껍데기] 핀 색상 설정: 내 지도 오른쪽 위 설정 버튼 → 아래에서 올라오는 시트(커스텀 · 시스템 탭). 계정에 저장 (`GET/PUT /api/me/pin-colors`)
   - 커스텀: 내가 저장한 장소의 핀 색을 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트에서 고름 (`saved`)
-    - 팔레트 키: `LIME` · `WHITE` · `AMBER` · `FOREST` · `ROSE` · `VIOLET` · `NAVY` · `INK`. 기본값은 `WANT_TO_GO: LIME`, `VISITED: WHITE`
+    - 팔레트 키: `LIME` · `WHITE` · `GRAY` · `AMBER` · `FOREST` · `ROSE` · `VIOLET` · `NAVY` · `INK`. 기본값은 `WANT_TO_GO: LIME`, `VISITED: GRAY`(#490, 이전 기본값은 `WHITE`. 이미 저장한 회원 값은 그대로)
   - 시스템: 기본 제공 장소(`source_type = SYSTEM`)의 카테고리 핀 색을 카테고리별로 카테고리 핀 팔레트에서 고름 (`system`)
     - 팔레트 키: `ORANGE` · `BROWN` · `PINK` · `PURPLE` · `MAGENTA` · `TEAL` · `GREEN` · `INDIGO` · `SLATE` · `GRAY`. 기본값은 `place_category_mapping.md` 10.6
-  - GET 응답: `{ "saved": { "WANT_TO_GO": "LIME", "VISITED": "WHITE" }, "system": { "RESTAURANT": "ORANGE", "CAFE": "BROWN", …(모든 카테고리) } }`. 저장 전에는 기본값을 돌려줌
+  - GET 응답: `{ "saved": { "WANT_TO_GO": "LIME", "VISITED": "GRAY" }, "system": { "RESTAURANT": "ORANGE", "CAFE": "BROWN", …(모든 카테고리) } }`. 저장 전에는 기본값을 돌려줌
   - PUT 요청: 바꿀 쪽만 보냄(`{ "saved": {…} }` 또는 `{ "system": {…} }`, 둘 다도 가능). 보낸 쪽은 키를 모두 채워야 함(`saved`는 두 상태, `system`은 모든 카테고리). 응답은 GET과 같은 전체 설정
     - 400: 둘 다 없음, 키가 빠지거나 모르는 키 · 색이 있음
   - 프론트는 모르는 색이나 빠진 값을 받으면 그 항목의 기본 색으로 보여 줌

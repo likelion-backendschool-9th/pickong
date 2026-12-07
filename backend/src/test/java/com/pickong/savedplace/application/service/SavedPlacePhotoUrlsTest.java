@@ -62,7 +62,7 @@ class SavedPlacePhotoUrlsTest {
 
     private static SavedPlaceResult result(long id, SavedPlacePhotoResult photo) {
         SavedPlaceInfo place = new SavedPlaceInfo(UUID.randomUUID(), "장소", null, null, 37.5, 127.0, "CAFE", "SYSTEM", "PUBLIC",
-                null, null);
+                null, null, null);
         return new SavedPlaceResult(id, place, "WANT_TO_GO", null, "SEARCH", null, null, OffsetDateTime.now(), photo);
     }
 }

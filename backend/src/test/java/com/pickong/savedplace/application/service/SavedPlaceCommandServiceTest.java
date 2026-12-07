@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.ErrorCode;
 import com.pickong.media.application.port.in.MediaDownloadUseCase;
+import com.pickong.place.application.port.in.CustomPlaceUseCase;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesCommand;
 import com.pickong.savedplace.application.dto.SaveSavedPlacesResult;
 import com.pickong.savedplace.application.dto.UpdateSavedPlacesCommand;
@@ -21,6 +22,7 @@ import com.pickong.savedplace.application.port.out.SavedPlacePersistencePort;
 import com.pickong.savedplace.application.port.out.SavedPlaceQueryPort;
 import com.pickong.savedplace.application.port.out.SavedPlaceTargetLookupPort;
 import com.pickong.savedplace.application.port.out.SavedPlaceTargetLookupPort.SourceRef;
+import com.pickong.savedplace.application.port.out.SavedPlaceTargetLookupPort.VisiblePlace;
 import com.pickong.savedplace.domain.SavedPlaceErrorCode;
 import com.pickong.savedplace.domain.event.SavedPlaceDeletingEvent;
 import com.pickong.savedplace.domain.model.SavedPlace;
@@ -65,19 +67,22 @@ class SavedPlaceCommandServiceTest {
     @Mock
     ApplicationEventPublisher events;
 
+    @Mock
+    CustomPlaceUseCase customPlaces;
+
     SavedPlaceCommandService service;
 
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-11-26T00:00:00Z"), ZoneOffset.UTC);
         service = new SavedPlaceCommandService(savedPlaces, query, targets, events, clock,
-                new SavedPlacePhotoUrls(mock(MediaDownloadUseCase.class)));
+                new SavedPlacePhotoUrls(mock(MediaDownloadUseCase.class)), customPlaces);
     }
 
     @Test
     @DisplayName("중복 id는 하나로 합치고, 새로 넣었는지에 따라 created · linked로 나눈다")
     void saveSplitsCreatedAndLinked() {
-        given(targets.findVisiblePlaceIds(eq(ME), any())).willReturn(Map.of(A, 10L, B, 20L));
+        given(targets.findVisiblePlaces(eq(ME), any())).willReturn(Map.of(A, visible(10L), B, visible(20L)));
         given(savedPlaces.saveIfAbsent(any())).willReturn(true, false);
 
         SaveSavedPlacesResult result = service.save(new SaveSavedPlacesCommand(ME, List.of(A, B, A), null, null, null));
@@ -91,9 +96,31 @@ class SavedPlaceCommandServiceTest {
     }
 
     @Test
+    @DisplayName("남의 내 장소는 내 복제본을 저장하고, 출처 게시물 연결 · 응답은 원본 기준이다. 공개 · 내 장소는 복제하지 않는다 (#509)")
+    void copiesOthersCustomPlace() {
+        UUID feed = UUID.randomUUID();
+        given(targets.findVisiblePlaces(eq(ME), any()))
+                .willReturn(Map.of(A, new VisiblePlace(10L, true), B, visible(20L)));
+        given(customPlaces.copyFor(ME, 10L)).willReturn(99L);
+        given(targets.findLinkableFeed(ME, feed)).willReturn(Optional.of(new SourceRef(77L, Set.of(10L, 20L))));
+        given(savedPlaces.saveIfAbsent(any())).willReturn(true);
+
+        SaveSavedPlacesResult result = service.save(
+                new SaveSavedPlacesCommand(ME, List.of(A, B), SavedPlaceSource.FEED, feed.toString(), "게시물"));
+
+        assertThat(result.createdPlaceIds()).containsExactly(A, B);
+        ArgumentCaptor<SavedPlace> saved = ArgumentCaptor.forClass(SavedPlace.class);
+        verify(savedPlaces, org.mockito.Mockito.times(2)).saveIfAbsent(saved.capture());
+        assertThat(saved.getAllValues()).extracting(SavedPlace::getPlaceId).containsExactly(99L, 20L);
+        assertThat(saved.getAllValues()).extracting(SavedPlace::getSourceFeedId).containsExactly(77L, 77L);
+        verify(customPlaces).copyFor(ME, 10L);
+        verify(customPlaces, never()).copyFor(anyLong(), eq(20L));
+    }
+
+    @Test
     @DisplayName("볼 수 없는 장소가 하나라도 있으면 404이고 아무것도 저장하지 않는다")
     void saveRejectsInvisiblePlace() {
-        given(targets.findVisiblePlaceIds(eq(ME), any())).willReturn(Map.of(A, 10L));
+        given(targets.findVisiblePlaces(eq(ME), any())).willReturn(Map.of(A, visible(10L)));
 
         assertRejected(() -> service.save(new SaveSavedPlacesCommand(ME, List.of(A, B), null, null, null)),
                 SavedPlaceErrorCode.PLACE_NOT_FOUND);
@@ -116,7 +143,7 @@ class SavedPlaceCommandServiceTest {
     @DisplayName("게시물 출처는 연결할 수 있는 게시물을 찾아 연결하고, 공개 id가 UUID가 아니면 조회 없이 연결하지 않는다")
     void feedOrigin() {
         UUID feed = UUID.randomUUID();
-        given(targets.findVisiblePlaceIds(eq(ME), any())).willReturn(Map.of(A, 10L));
+        given(targets.findVisiblePlaces(eq(ME), any())).willReturn(Map.of(A, visible(10L)));
         given(targets.findLinkableFeed(ME, feed)).willReturn(Optional.of(new SourceRef(77L, Set.of(10L))));
         given(savedPlaces.saveIfAbsent(any())).willReturn(true);
         ArgumentCaptor<SavedPlace> saved = ArgumentCaptor.forClass(SavedPlace.class);
@@ -135,7 +162,7 @@ class SavedPlaceCommandServiceTest {
     void sourceOnlyForContainedPlaces() {
         UUID feed = UUID.randomUUID();
         UUID hidden = UUID.randomUUID();
-        given(targets.findVisiblePlaceIds(eq(ME), any())).willReturn(Map.of(A, 10L, B, 20L));
+        given(targets.findVisiblePlaces(eq(ME), any())).willReturn(Map.of(A, visible(10L), B, visible(20L)));
         given(targets.findLinkableFeed(ME, feed)).willReturn(Optional.of(new SourceRef(77L, Set.of(10L))));
         given(targets.findLinkableFeed(ME, hidden)).willReturn(Optional.empty());
         given(savedPlaces.saveIfAbsent(any())).willReturn(true);
@@ -154,7 +181,7 @@ class SavedPlaceCommandServiceTest {
     @DisplayName("컬렉션 출처는 공개 id로 컬렉션 내부 id를 찾아 연결한다")
     void collectionOrigin() {
         UUID collection = UUID.randomUUID();
-        given(targets.findVisiblePlaceIds(eq(ME), any())).willReturn(Map.of(A, 10L));
+        given(targets.findVisiblePlaces(eq(ME), any())).willReturn(Map.of(A, visible(10L)));
         given(targets.findLinkableCollection(ME, collection)).willReturn(Optional.of(new SourceRef(55L, Set.of(10L))));
         given(savedPlaces.saveIfAbsent(any())).willReturn(true);
         ArgumentCaptor<SavedPlace> saved = ArgumentCaptor.forClass(SavedPlace.class);
@@ -221,6 +248,10 @@ class SavedPlaceCommandServiceTest {
 
         verify(savedPlaces, never()).lockMine(anyLong(), any());
         verifyNoInteractions(events);
+    }
+
+    private static VisiblePlace visible(long id) {
+        return new VisiblePlace(id, false);
     }
 
     private static SavedPlace savedPlace(long id) {

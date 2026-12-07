@@ -1,9 +1,10 @@
 import type { MarkerAppearance } from "@/shared/map";
+import type { LucideIcon } from "lucide-react";
 import { ALL_CATEGORIES, CATEGORY_PIN_ICON } from "./categories";
 import type { PlaceCategory, VisitStatus } from "./model";
 
 /** 저장 핀 팔레트 색 (place_category_mapping.md 10.5). 서버에는 이 키로 저장합니다. */
-export type SavedPinColor = "LIME" | "WHITE" | "AMBER" | "FOREST" | "ROSE" | "VIOLET" | "NAVY" | "INK";
+export type SavedPinColor = "LIME" | "WHITE" | "GRAY" | "AMBER" | "FOREST" | "ROSE" | "VIOLET" | "NAVY" | "INK";
 
 /** 방문 상태별 저장 핀 색 */
 export type SavedPinColors = Record<VisitStatus, SavedPinColor>;
@@ -22,6 +23,7 @@ const LIGHT_TEXT = "--color-saved-pin-text-light";
 export const SAVED_PIN_PALETTE: Record<SavedPinColor, SavedPinSwatch> = {
   LIME: { label: "연두", colorToken: "--color-saved-pin-lime", textColorToken: DARK_TEXT },
   WHITE: { label: "흰색", colorToken: "--color-saved-pin-white", textColorToken: DARK_TEXT },
+  GRAY: { label: "회색", colorToken: "--color-saved-pin-gray", textColorToken: DARK_TEXT },
   AMBER: { label: "황색", colorToken: "--color-saved-pin-amber", textColorToken: DARK_TEXT },
   FOREST: { label: "진초록", colorToken: "--color-saved-pin-forest", textColorToken: LIGHT_TEXT },
   ROSE: { label: "장미", colorToken: "--color-saved-pin-rose", textColorToken: LIGHT_TEXT },
@@ -32,8 +34,8 @@ export const SAVED_PIN_PALETTE: Record<SavedPinColor, SavedPinSwatch> = {
 
 export const SAVED_PIN_COLORS = Object.keys(SAVED_PIN_PALETTE) as SavedPinColor[];
 
-/** 지금까지의 저장 핀 모습: 가고 싶은 곳은 연두, 방문 완료는 흰색 */
-export const DEFAULT_SAVED_PIN_COLORS: SavedPinColors = { WANT_TO_GO: "LIME", VISITED: "WHITE" };
+/** 저장 핀 기본 색: 가고 싶은 곳은 연두, 방문 완료는 회색(다녀온 곳을 흐리게, #490) */
+export const DEFAULT_SAVED_PIN_COLORS: SavedPinColors = { WANT_TO_GO: "LIME", VISITED: "GRAY" };
 
 /** 설정 화면에서 방문 상태를 부르는 이름 */
 export const VISIT_STATUS_PIN_LABEL: Record<VisitStatus, string> = {
@@ -134,6 +136,19 @@ export const sameSystemPinColors = (a: SystemPinColors, b: SystemPinColors) =>
 export const systemPinSwatch = (colors: SystemPinColors, category: PlaceCategory | string | null): SystemPinSwatch =>
   SYSTEM_PIN_PALETTE[(category && colors[category as PlaceCategory]) || colors.ETC] ?? SYSTEM_PIN_PALETTE[DEFAULT_SYSTEM_PIN_COLORS.ETC];
 
+/** 카테고리 핀 아이콘. 모르는 카테고리나 카테고리가 없는 장소(null)는 기타. SYSTEM 핀과 찜콩 핀이 같이 씁니다 */
+export const categoryPinIcon = (category: PlaceCategory | string | null): LucideIcon =>
+  (category && Object.hasOwn(CATEGORY_PIN_ICON, category) ? CATEGORY_PIN_ICON[category as PlaceCategory] : null) ?? CATEGORY_PIN_ICON.ETC;
+
+/**
+ * 찜콩 핀 안의 아이콘. 기타 · 모르는 카테고리 · 카테고리가 없는 장소는 아이콘 없이 빈 원입니다
+ * (기타 아이콘이 핀 모양이라 핀 안에 핀이 겹쳐 보임)
+ */
+export const savedPinIcon = (category: PlaceCategory | string | null): LucideIcon | undefined => {
+  const icon = categoryPinIcon(category);
+  return icon === CATEGORY_PIN_ICON.ETC ? undefined : icon;
+};
+
 /** 지도 카테고리 핀 모습: 회원이 고른 색(없으면 기본 색)과 카테고리 아이콘. 모르는 카테고리는 기타 */
 export function categoryPin(
   category: PlaceCategory | string | null,
@@ -141,7 +156,7 @@ export function categoryPin(
 ): MarkerAppearance {
   return {
     colorToken: systemPinSwatch(colors, category).colorToken,
-    icon: (category && CATEGORY_PIN_ICON[category as PlaceCategory]) || CATEGORY_PIN_ICON.ETC,
+    icon: categoryPinIcon(category),
   };
 }
 

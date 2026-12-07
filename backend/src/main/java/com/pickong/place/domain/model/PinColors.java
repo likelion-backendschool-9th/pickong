@@ -19,10 +19,10 @@ import java.util.Map;
  */
 public final class PinColors {
 
-    /** 저장 핀 기본 색: 지금까지의 모습 (가고 싶은 곳은 연두, 방문 완료는 흰색) */
+    /** 저장 핀 기본 색: 가고 싶은 곳은 연두, 방문 완료는 회색(다녀온 곳을 흐리게, #490) */
     private static final Map<SavedPinTarget, SavedPinColor> DEFAULT_SAVED = Collections.unmodifiableMap(new EnumMap<>(Map.of(
             SavedPinTarget.WANT_TO_GO, SavedPinColor.LIME,
-            SavedPinTarget.VISITED, SavedPinColor.WHITE)));
+            SavedPinTarget.VISITED, SavedPinColor.GRAY)));
 
     private final Map<SavedPinTarget, SavedPinColor> saved;
     /** 카테고리 코드 → 색. 키는 place_categories의 모든 카테고리입니다. */

@@ -938,6 +938,9 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 혼합 모드의 공개 지도가 Mock이면 실제 백엔드에서 승인한 장소는 그 지도에 나타나지 않습니다.
 
+**남의 내 장소 가져오기 (#509, common '남의 내 장소 가져오기'):**
+- 게시물에 올라온 남의 내 장소를 저장하면 서버가 내 복제본을 저장하므로, 저장 목록의 `place.id`는 원래 게시물의 장소 id와 다릅니다. "저장됨" 판단은 장소 id를 직접 비교하지 않고 `entities/place`의 `findSavedPlace` · `savedPlacesByPlaceId`(순수 함수, `savedLookup.ts`)로 `place.id` 또는 `copiedFromPlaceId`가 같은 저장 기록을 찾습니다(`SavePlaceButton` · `PlaceSaveToggle` · `SavePlaceSheet`). 지도 · 검색처럼 공개 장소나 내 장소만 다루는 곳은 장소 id 비교 그대로입니다.
+
 **저장 장소 사진 (#301, 백엔드 #292 · #293, common '저장 장소 사진'):**
 - 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
 - 데이터: 저장 장소 응답의 `photo: { id, url, createdAt } | null`(`SavedPlace.photo`). 별도 목록 API는 없고, `url`은 서명 주소라 저장 장소 목록을 다시 받을 때마다 새로 씁니다.
@@ -1063,6 +1066,7 @@ shared/map/
 - 격자: 백엔드 `MapGridPolicy.cellSize`와 같은 식(긴 변 최대 10칸, 칸 크기는 2의 거듭제곱, 위도는 메르카토르)으로 `floor(lng / 칸)` · `floor(메르카토르 위도 / 칸)`마다 묶습니다. 한 칸에 1곳이면 낱개 핀입니다.
 - 줌: 17 이상은 모두 낱개 핀, 16 이하는 격자 묶음입니다. SYSTEM 핀은 11 이하에서 숨기지만 저장 핀은 사라지면 안 되므로 같은 격자로 계속 묶습니다.
 - 묶음은 저장 핀(가고 싶은 곳) 색 숫자 원(`saved-cluster:` id)으로 SYSTEM 묶음(진한 회색)과 구분합니다. 누르면 SYSTEM 묶음처럼 그 범위로 확대하고, 확대해도 나뉘지 않으면(`isStackedCluster`) `SavedClusterSheet` 목록을 엽니다. 선택한 핀은 묶지 않습니다.
+- 낱개 저장 핀은 크기 · 색(방문 상태별 저장 핀 색)을 그대로 두고, 원 안에 장소 카테고리 아이콘(`savedPinIcon`, SYSTEM 핀과 같은 아이콘)을 그립니다. 기타 · 모르는 카테고리는 기타 아이콘이 핀 모양이라 아이콘 없이 빈 원입니다. 숫자는 묶음 핀에만 쓰고, 저장 순서 번호는 보여 주지 않습니다(#490). 지도에는 `MapMarker.icon`으로 넘기고, 핀 색 설정의 미리 보기도 같은 모습입니다.
 - 이유: 네이버 지도는 마커가 많을수록 마커를 떼고 붙이는 비용이 커져, 저장 장소가 많으면(시드 회원 1,523곳) '내 장소만' 검색 · 축소가 1초 넘게 멈췄습니다(#436).
 
 | 수정 상황 | 바뀌는 파일 |

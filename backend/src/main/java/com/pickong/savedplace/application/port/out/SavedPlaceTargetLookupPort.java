@@ -13,10 +13,20 @@ import java.util.UUID;
 public interface SavedPlaceTargetLookupPort {
 
     /**
-     * 회원이 지금 볼 수 있는 장소의 공개 id → 내부 id.
-     * 삭제된 장소와 다른 회원의 비공개 장소는 빠집니다.
+     * 회원이 지금 볼 수 있는 장소의 공개 id → 장소.
+     * 삭제된 장소와 볼 수 없는 다른 회원의 비공개 장소는 빠집니다. 다른 회원의 내 장소(CUSTOM)는 내가 볼 수 있는 게시물에
+     * 올라가 있을 때만 들어 있습니다(#312).
      */
-    Map<UUID, Long> findVisiblePlaceIds(long userId, Collection<UUID> placePublicIds);
+    Map<UUID, VisiblePlace> findVisiblePlaces(long userId, Collection<UUID> placePublicIds);
+
+    /**
+     * 볼 수 있는 장소.
+     *
+     * @param id            내부 id
+     * @param othersCustom  다른 회원의 내 장소(CUSTOM)인지. 저장하면 내 복제본을 만들어 저장합니다 (#509)
+     */
+    record VisiblePlace(long id, boolean othersCustom) {
+    }
 
     /**
      * 회원이 출처로 연결할 수 있는 게시물. 삭제 · 숨김이 아니고 공개 범위상 열람할 수 있어야 합니다
