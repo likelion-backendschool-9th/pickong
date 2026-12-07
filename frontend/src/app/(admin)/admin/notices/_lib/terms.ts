@@ -37,8 +37,8 @@ export const daysUntil = (at: string, now: string) => Math.max(0, Math.ceil((Dat
 
 /**
  * 종류 하나의 현재 상태. 시행 중인 버전이 없으면 current 가 null.
- * 동의 수는 서버가 센 유효한 동의(validAgreed) 기준이다.
- * 시행 중인데 그 수가 없으면 agreed 는 null 이고, 동의 0명으로 세지 않는다.
+ * 동의 수는 서버가 센 유효한 동의(validAgreed) 기준임.
+ * 시행 중인데 그 수가 없으면 agreed 는 null. 동의 0명으로 세지 않음.
  */
 export function typeSummary({ versions, validAgreed }: Pick<TermsTypeOverview, "versions" | "validAgreed">, members: number, now: string) {
   const states = versionStates(versions, now);

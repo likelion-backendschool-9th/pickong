@@ -24,7 +24,7 @@ export interface TermsTypeOverview {
    * 지금 서비스를 이용할 수 있는 유효한 동의가 있는 회원 수. 백엔드의 동의 유효 규칙(TermsHistory.accepts)과 같은 기준으로 셈
    * 가장 최근에 시행된 재동의 필요 버전과 그 이후 버전 중 하나에 동의했으면 유효하고, 재동의 필요 버전이 없으면 모든 동의가 유효함
    * 철회한 동의와 탈퇴한 회원은 뺌. 현재 버전의 agreed 이상이고 members 이하
-   * 백엔드가 아직 이 필드를 주지 않으면 빠질 수 있다. 빠진 값은 동의 0명과 다르다
+   * 백엔드가 아직 이 필드를 주지 않으면 빠질 수 있음. 빠진 값은 동의 0명과 다름
    */
   validAgreed?: number;
 }
@@ -37,7 +37,7 @@ export interface TermsTypeOverview {
  * - 한 회원이 이전 버전과 새 버전에 모두 동의해 둘 수 있어 versions 의 agreed 를 더하지 않음.
  *   미동의 회원은 members - validAgreed 로 화면이 계산. 재동의가 필요 없는 새 버전(문구 정리)이 나와도
  *   이전 버전에 동의한 회원이 미동의로 잡히지 않도록 현재 버전의 agreed 가 아니라 validAgreed 를 씀
- * - validAgreed 가 없으면 동의 0명으로 보이지 않고, 집계할 수 없다고 보여 준다
+ * - validAgreed 가 없으면 동의 0명으로 보이지 않음. 집계할 수 없음으로 보여 줌
  * - 약관 문구는 관리자 화면에서 바꾸지 않음. 동의 이력을 보존하려고 새 버전을 DB에 넣어서 바꿈
  */
 export interface TermsOverview {

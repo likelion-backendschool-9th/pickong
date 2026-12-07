@@ -39,7 +39,7 @@ describe("약관 현황 계산", () => {
     expect(typeSummary({ versions, validAgreed: 30 }, 100, NOW)).toMatchObject({ agreed: 30, notAgreed: 70 });
   });
 
-  it("validAgreed가 없으면 동의 0명으로 보지 않는다", () => {
+  it("validAgreed가 없으면 동의 0명으로 보지 않음", () => {
     const versions = [version("1.0", "2026-11-01T00:00:00+09:00", 90)];
     expect(typeSummary({ versions }, 100, NOW)).toMatchObject({ agreed: null, notAgreed: null, agreeRate: null });
     expect(typeSummary({ versions, validAgreed: 0 }, 100, NOW)).toMatchObject({ agreed: 0, notAgreed: 100, agreeRate: 0 });
