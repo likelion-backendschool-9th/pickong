@@ -96,10 +96,12 @@ class ApiUsageIntegrationTest {
     }
 
     @Test
-    void requiresAnActiveAdminAndListsBothApisWithNoDefaultBlock() throws Exception {
-        long cs = admin("CS");
+    void requiresAnActiveOperatorAndListsBothApisWithNoDefaultBlock() throws Exception {
+        long operator = admin("OPERATOR");
         mvc.perform(get("/api/v1/admin/api-usage").servletPath("/api/v1")).andExpect(status().isUnauthorized());
-        mvc.perform(as(cs, get("/api/v1/admin/api-usage"))).andExpect(status().isOk())
+        // 운영 상태와 같이 스태프는 볼 수 없습니다 (#502)
+        mvc.perform(as(admin("STAFF"), get("/api/v1/admin/api-usage"))).andExpect(status().isForbidden());
+        mvc.perform(as(operator, get("/api/v1/admin/api-usage"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.alertConfigured").value(false))
                 .andExpect(jsonPath("$.apis.length()").value(2))
                 .andExpect(jsonPath("$.apis[0].id").value("gemini"))
@@ -108,8 +110,8 @@ class ApiUsageIntegrationTest {
                 .andExpect(jsonPath("$.apis[0].blockOnLimit").value(false))
                 .andExpect(jsonPath("$.apis[0].daily.length()").value(7))
                 .andExpect(jsonPath("$.apis[1].id").value("kakao-walk"));
-        jdbc.update("UPDATE admins SET status = 'DISABLED' WHERE id = ?", cs);
-        mvc.perform(as(cs, get("/api/v1/admin/api-usage"))).andExpect(status().isUnauthorized());
+        jdbc.update("UPDATE admins SET status = 'DISABLED' WHERE id = ?", operator);
+        mvc.perform(as(operator, get("/api/v1/admin/api-usage"))).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -117,7 +119,7 @@ class ApiUsageIntegrationTest {
         long superAdmin = admin("SUPER_ADMIN");
         String body = "{\"monthlyLimit\":2,\"blockOnLimit\":true}";
         mvc.perform(as(admin("OPERATOR"), change("gemini", body)).with(csrf())).andExpect(status().isForbidden());
-        mvc.perform(as(admin("CS"), change("gemini", body)).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(as(admin("STAFF"), change("gemini", body)).with(csrf())).andExpect(status().isForbidden());
         mvc.perform(as(superAdmin, change("gemini", body))).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
         mvc.perform(as(superAdmin, change("missing", body)).with(csrf())).andExpect(status().isNotFound())

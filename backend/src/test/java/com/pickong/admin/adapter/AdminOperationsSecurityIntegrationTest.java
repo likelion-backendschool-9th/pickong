@@ -34,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class AdminOperationsSecurityIntegrationTest {
 
-    /** 모든 활성 관리자가 보는 조회 API (감사 기록은 최고 관리자만) */
+    /** 관리자 이상이 보는 조회 API (댓글 관리는 스태프도, 감사 기록은 최고 관리자만) */
     private static final List<String> ADMIN_APIS = List.of("/admin/stats", "/admin/stats/withdrawals",
             "/admin/stats/contents", "/admin/stats/usage", "/admin/stats/regions", "/admin/stats/activity",
             "/admin/stats/heatmap", "/admin/system-status", "/admin/comments");
@@ -56,15 +56,16 @@ class AdminOperationsSecurityIntegrationTest {
     }
 
     @Test
-    @DisplayName("CS와 운영자는 감사 기록만 403이고, 최고 관리자는 모두 본다")
+    @DisplayName("스태프는 분석 · 운영 상태가 403이고 댓글 관리만 본다. 관리자는 감사 기록만 403, 최고 관리자는 모두 본다 (#502)")
     void separatesRoles() throws Exception {
-        long cs = admin("CS");
+        long staff = admin("STAFF");
         long operator = admin("OPERATOR");
         long superAdmin = admin("SUPER_ADMIN");
         for (String path : ADMIN_APIS) {
-            mvc.perform(as(cs, api(path))).andExpect(status().isOk());
+            mvc.perform(as(staff, api(path))).andExpect(path.equals("/admin/comments") ? status().isOk() : status().isForbidden());
+            mvc.perform(as(operator, api(path))).andExpect(status().isOk());
         }
-        mvc.perform(as(cs, api("/admin/audit-logs"))).andExpect(status().isForbidden());
+        mvc.perform(as(staff, api("/admin/audit-logs"))).andExpect(status().isForbidden());
         mvc.perform(as(operator, api("/admin/audit-logs"))).andExpect(status().isForbidden());
         mvc.perform(as(superAdmin, api("/admin/audit-logs"))).andExpect(status().isOk());
     }
@@ -72,7 +73,7 @@ class AdminOperationsSecurityIntegrationTest {
     @Test
     @DisplayName("감사 기록 CSV 다운로드는 최고 관리자만 204로 한 건 남긴다")
     void exportRequiresSuperAdmin() throws Exception {
-        long cs = admin("CS");
+        long cs = admin("STAFF");
         long operator = admin("OPERATOR");
         long superAdmin = admin("SUPER_ADMIN");
         String body = "{\"action\":\"SANCTION_USER\",\"adminUsername\":\"ops\",\"from\":\"2026-12-01\",\"to\":\"2026-12-05\",\"rowCount\":4,\"truncated\":false}";

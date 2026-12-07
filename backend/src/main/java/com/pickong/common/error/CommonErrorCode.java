@@ -13,6 +13,8 @@ public enum CommonErrorCode implements ErrorCode {
     FORBIDDEN(403, "권한이 없어요."),
     /** 상태를 바꾸는 요청에 CSRF 토큰이 없거나 맞지 않음. 프론트는 XSRF-TOKEN 쿠키를 다시 읽어 한 번 재시도합니다. */
     INVALID_CSRF_TOKEN(403, "요청을 확인할 수 없어요. 페이지를 새로고침한 뒤 다시 시도해 주세요."),
+    /** 차단된 IP에서 관리자 화면 · 로그인 요청 (#502). 회원 API에는 쓰지 않습니다 */
+    ADMIN_IP_BLOCKED(403, "이 IP에서는 관리자 화면을 쓸 수 없어요."),
     TOO_MANY_REQUESTS(429, "잠시 후 다시 시도해 주세요.");
 
     private final int status;

@@ -59,7 +59,7 @@ public class CreatorGradeAdminService implements CreatorGradeAdminUseCase {
     @Transactional
     public CreatorGradeView createGrade(long adminId, String name, BigDecimal feeRate) {
         requireReviewer(adminId);
-        if (!admins.lockCreatorReviewAccess(adminId)) {
+        if (!admins.lockCreatorGradeDefinitionAccess(adminId)) {
             throw new BusinessException(CommonErrorCode.FORBIDDEN);
         }
         OffsetDateTime createdAt = now();
@@ -81,7 +81,7 @@ public class CreatorGradeAdminService implements CreatorGradeAdminUseCase {
         if (gradeId <= 0) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
         }
-        if (!admins.lockCreatorReviewAccess(adminId)) {
+        if (!admins.lockCreatorGradeDefinitionAccess(adminId)) {
             throw new BusinessException(CommonErrorCode.FORBIDDEN);
         }
         CreatorGrade current = qualifications.findGrade(gradeId)

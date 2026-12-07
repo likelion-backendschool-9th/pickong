@@ -337,7 +337,7 @@ class CreatorApplicationIntegrationTest {
         jdbc.update("UPDATE creator_applications SET submitted_at = ? WHERE public_id IN (?, ?)",
                 now().minusHours(1), active.publicId(), suspended.publicId());
 
-        long cs = insertAdmin("CS", "ACTIVE");
+        long cs = insertAdmin("STAFF", "ACTIVE");
         List<AdminCreatorApplicationView> pending = admin.applications(cs, PENDING);
         assertThat(pending).extracting(item -> item.application().publicId())
                 .containsExactly(suspended.publicId(), active.publicId())
@@ -374,7 +374,7 @@ class CreatorApplicationIntegrationTest {
     void preventsCsAndDisabledAdminsFromReviewingAndDisabledAdminsFromReading() {
         var pending = member.apply(userId, FORM);
         var command = decision(pending.publicId(), true);
-        long cs = insertAdmin("CS", "ACTIVE");
+        long cs = insertAdmin("STAFF", "ACTIVE");
         long disabled = insertAdmin("SUPER_ADMIN", "DISABLED");
         assertError(CommonErrorCode.FORBIDDEN, () -> admin.review(cs, command));
         assertError(CommonErrorCode.FORBIDDEN, () -> admin.review(disabled, command));
@@ -533,7 +533,7 @@ class CreatorApplicationIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"status = 'DISABLED'", "role = 'CS'"})
+    @ValueSource(strings = {"status = 'DISABLED'", "role = 'STAFF'"})
     void adminStateChangeWinningTheShareLockPreventsReview(String assignment) throws Exception {
         var pending = member.apply(userId, FORM);
         var outcome = race(() -> jdbc.update("UPDATE admins SET " + assignment + " WHERE id = ?", adminId),

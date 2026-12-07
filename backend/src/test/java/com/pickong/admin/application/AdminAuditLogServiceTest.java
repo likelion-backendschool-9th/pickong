@@ -53,7 +53,7 @@ class AdminAuditLogServiceTest {
     @Test
     @DisplayName("최고 관리자의 다운로드는 인증된 관리자와 조회 조건만 남긴다")
     void recordsExport() {
-        when(accounts.findActiveAccount(7L)).thenReturn(Optional.of(new AdminAccount(7, AdminRole.SUPER_ADMIN)));
+        when(accounts.findActiveAccount(7L)).thenReturn(Optional.of(new AdminAccount(7, "admin7", AdminRole.SUPER_ADMIN)));
         var filter = new AdminAuditLogFilter("SANCTION_USER", "ops", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 5), 0);
 
         service.recordCsvExport(7, filter, 3, false);
@@ -72,7 +72,7 @@ class AdminAuditLogServiceTest {
     @Test
     @DisplayName("최고 관리자가 아니면 저장하지 않는다")
     void rejectsOtherRoles() {
-        when(accounts.findActiveAccount(8L)).thenReturn(Optional.of(new AdminAccount(8, AdminRole.OPERATOR)));
+        when(accounts.findActiveAccount(8L)).thenReturn(Optional.of(new AdminAccount(8, "admin8", AdminRole.OPERATOR)));
 
         assertThatThrownBy(() -> service.recordCsvExport(8, filter(), 1, false))
                 .isInstanceOf(BusinessException.class)
@@ -84,7 +84,7 @@ class AdminAuditLogServiceTest {
     @Test
     @DisplayName("저장이 실패하면 예외를 그대로 올린다")
     void saveFailurePropagates() {
-        when(accounts.findActiveAccount(7L)).thenReturn(Optional.of(new AdminAccount(7, AdminRole.SUPER_ADMIN)));
+        when(accounts.findActiveAccount(7L)).thenReturn(Optional.of(new AdminAccount(7, "admin7", AdminRole.SUPER_ADMIN)));
         when(actions.record(any())).thenThrow(new IllegalStateException("db down"));
 
         assertThatThrownBy(() -> service.recordCsvExport(7, filter(), 1, false)).isInstanceOf(IllegalStateException.class);
@@ -93,7 +93,7 @@ class AdminAuditLogServiceTest {
     @Test
     @DisplayName("목록 조회는 다운로드 기록을 만들지 않는다")
     void listDoesNotRecord() {
-        when(accounts.findActiveAccount(7L)).thenReturn(Optional.of(new AdminAccount(7, AdminRole.SUPER_ADMIN)));
+        when(accounts.findActiveAccount(7L)).thenReturn(Optional.of(new AdminAccount(7, "admin7", AdminRole.SUPER_ADMIN)));
         when(query.find(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyLong())).thenReturn(List.of());
 
         service.list(7, filter());

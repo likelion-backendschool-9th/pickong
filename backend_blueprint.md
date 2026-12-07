@@ -133,7 +133,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
 | `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록, 유료 API 월 한도 및 호출 집계 | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts` | 서버가 멈춘 것의 감지 (외부 감시) |
-| `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
+| `admin` | 관리자 계정 · 로그인 · 역할(최고 관리자 · 관리자 · 스태프)과 계정 관리, 접속 기록 · IP 차단, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs`, `admin_access_logs`, `admin_ip_blocks` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
 
@@ -520,7 +520,16 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 `AdminPlaceCommandService`는 `AdminPlaceMutationPort`와 `AdminPlaceMutationPersistenceAdapter`, `PlaceHoursPersistencePort`와 `PlaceHoursPersistenceAdapter`를 통해 씁니다. 관리자 등록은 공개 UUID와 SYSTEM·PUBLIC을 서버에서 정하고 회원 저장 행을 만들지 않습니다. 수정·삭제는 장소 행을 잠그며 활성 PUBLIC SYSTEM만 변경합니다. 장소, 두 시간 테이블과 `AdminActionLogUseCase` 기록은 같은 트랜잭션입니다. 값이 같아 변경이 없는 PATCH는 감사 기록을 추가하지 않습니다. 삭제는 `deleted_at`만 설정하고 참조를 보존합니다.
 
-인증 주체는 `@CurrentAdmin` 및 `AdminPrincipal`에서 받고 `AdminAccountStatusFilter`와 ROLE_ADMIN을 적용합니다. 쓰기는 `AdminPlaceWriteAccessUseCase`로 SUPER_ADMIN·OPERATOR만 허용하고 CS는 조회만 가능합니다. 기존 CSRF를 그대로 사용합니다. `AdminSessionController`와 `AdminSessionService`가 아이디·BCrypt 비밀번호, 세션 생성·로그아웃, 내 역할 조회를 처리합니다. 관리자 전용 쿠키는 15분 유휴 만료를 사용합니다. `AdminSessionAuthenticationFilter`는 관리자 경로에서만 세션을 읽고, 회원 JWT는 기존 경로를 유지합니다.
+인증 주체는 `@CurrentAdmin` 및 `AdminPrincipal`에서 받고 `AdminAccountStatusFilter`와 ROLE_ADMIN을 적용합니다. 쓰기는 `AdminPlaceWriteAccessUseCase`로 SUPER_ADMIN·OPERATOR만 허용하고 STAFF는 조회만 가능합니다. 기존 CSRF를 그대로 사용합니다. `AdminSessionController`와 `AdminSessionService`가 아이디·BCrypt 비밀번호, 세션 생성·로그아웃, 내 역할 조회를 처리합니다. 관리자 전용 쿠키는 15분 유휴 만료를 사용합니다. `AdminSessionAuthenticationFilter`는 관리자 경로에서만 세션을 읽고, 회원 JWT는 기존 경로를 유지합니다.
+
+**관리자 역할과 계정 관리 (#502)**
+- 역할은 `SUPER_ADMIN`(최고 관리자) · `OPERATOR`(관리자) · `STAFF`(스태프, 옛 `CS`)입니다. 기능별 최소 역할은 `admin.domain.vo.AdminPermission` 한 곳에 두고, 다른 모듈은 `AdminPlaceWriteAccessUseCase` · `AdminCreatorAccessUseCase` · `AdminFinancialAccessUseCase` · `AdminModerationAccessUseCase`로만 묻습니다. `lock…` 메서드는 호출자 트랜잭션에서 관리자 행을 `FOR SHARE`로 잠가, 처리 중에 정지 · 역할 변경이 끼어들지 않게 합니다.
+- 경로 단위 인가: `AdminAccountStatusFilter`가 매 요청 `AdminAccessVerifier.activeRole`로 DB 역할을 읽어 `ADMIN_ROLE_<역할>` 권한을 붙이고, `SecurityConfig` 관리자 체인이 `SUPER_ADMIN_PATHS` · `OPERATOR_PATHS`로 막습니다. 기능 단위(영구 정지 · 제재 해제, 등급 정의, 정산 마감)는 각 서비스가 다시 확인합니다. 표는 common_blueprint 5.28입니다.
+- 계정 관리(`AdminAccountManagementService`): 요청자 `FOR SHARE` → 대상 `FOR UPDATE` 순서로 잠그고, `AdminRole.canManage`(계정 관리 권한 + 더 높은 등급, 최고 관리자는 대상 불가)로 판단합니다. 상태 전이는 `Admin` 애그리거트(정지 = DISABLED + 사유, 해제, 삭제 = DELETED)가 하고, 같은 트랜잭션에서 `admin_action_logs`(target_type=ADMIN)에 남깁니다. 삭제는 작업 기록 FK(RESTRICT) 때문에 행을 남깁니다.
+- 마이그레이션 `V202612072100`: `CS`→`STAFF`, 상태에 `DELETED`, `status_reason` · `status_changed_at` · `created_by` · `last_login_at` 추가.
+- 비밀번호 초기화 후 세션 끊기: `admins.session_version`(마이그레이션 `V202612072300`)을 `Admin.changePassword`가 1 올립니다. 로그인 때 그 값을 `AdminPrincipal.sessionVersion`으로 세션에 담고, `AdminAccessVerifier.activeRole(id, sessionVersion)`이 DB 값과 다르면 empty를 돌려줘 필터가 정지 · 삭제 때와 같이 세션을 무효로 만듭니다.
+- 접속 기록 · IP 차단: `AdminSessionService`가 로그인 성공 · 실패 · 로그아웃을 `admin_access_logs`에 남깁니다(트랜잭션 밖이라 실패 예외 전에 커밋). 차단 확인은 `AdminIpBlockFilter`(auth, 관리자 체인, CSRF 앞)가 `AdminIpBlockVerifier`(common SPI, 구현 `AdminIpBlockService`)로 하고, 로그인 요청만 서비스가 확인해 `BLOCKED_IP`로 기록합니다. 실제 IP는 `common.web.ClientIp`입니다. 마이그레이션 `V202612072200`. 테스트 `ClientIpTest` · `AdminIpBlockTest` · `AdminAccessHttpIntegrationTest`.
+- 테스트: `AdminRoleTest` · `AdminTest`(규칙), `AdminAccountHttpIntegrationTest`(계층 · 정지 후 401 · 작업 기록 · 스태프 경로), `AdminOperationsSecurityIntegrationTest`(역할별 조회 경로).
 
 사진은 `media.adapter.in.web.AdminMediaController`와 `AdminMediaUploadService`가 담당합니다. `S3StorageAdapter`가 조건부 PUT을 서명하고 확인 시 HEAD와 ETag 조건부 범위 GET으로 서버가 파일을 검사합니다. `AdminPlaceMediaAccessUseCase`로 연결 시 미디어 행을 잠급니다. 같은 사진의 다른 장소 연결을 거절하고, 삭제된 장소의 사진 참조도 보존합니다. 교체·제거 전에 외부 객체를 지우지 않습니다. 실제 저장소와 자동 미참조 객체 정리는 [실행 가이드](backend/README.md#관리자-지도-검증과-배포-점검)를 참고합니다.
 
@@ -1015,7 +1024,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | --- | --- | --- |
 | 400 | `INVALID_INPUT` | 목록 status 생략이 아닌 빈 값·중복·허용 외 값, JSON boolean이 아닌 `approve`, 승인인데 `rejectReason`이 null이 아님, 도메인 입력 오류 |
 | 401 | `UNAUTHORIZED` | 회원 또는 관리자 인증 없음 |
-| 403 | `FORBIDDEN` | 비활성 관리자, CS의 심사, 심사 권한이 없는 관리자 |
+| 403 | `FORBIDDEN` | 비활성 관리자, STAFF의 접근(경로 단위), 심사 권한이 없는 관리자 |
 | 403 | `INVALID_CSRF_TOKEN` | 쓰기에서 CSRF 누락 또는 불일치 |
 | 403 | `TERMS_RECONSENT_REQUIRED` | 회원 필수 약관 재동의 필요 |
 | 404 | `CREATOR_APPLICATION_NOT_FOUND` | 없는 공개 UUID |
@@ -1354,7 +1363,7 @@ backend/src/main/java/com/pickong/
 ├── payment/                                  # → 5.2
 │
 └── admin/
-    ├── domain/model/Admin.java               # SUPER_ADMIN · OPERATOR · CS, ACTIVE · DISABLED
+    ├── domain/model/Admin.java               # SUPER_ADMIN · OPERATOR · STAFF, ACTIVE · DISABLED · DELETED
     ├── application/
     │   ├── dto/AdminAccount.java
     │   ├── port/in/                          # AdminActionLogUseCase · AdminSessionUseCase · AdminPlaceWriteAccessUseCase
@@ -2359,7 +2368,7 @@ class ArchitectureTest {
 | 8 | `import_extraction_runs.job_id` NULL 허용 | **결정 (#333):** `import_job_id`는 NULL 허용 + `ON DELETE SET NULL`. 끝난 작업을 30일 뒤 지워도 비용 · 프롬프트 비교용 실행 기록은 남깁니다 |
 | 9 | `users.name`, `phone_number` | 어느 API에서 받는지, 필요한 개인정보인지 |
 | 10 | `refresh_tokens.user_agent`, `ip_address` | 로그인 기기 목록 API를 만들지 (없으면 감사용) |
-| 11 | `admins.last_login_at` | 관리자 세션 발급과 분리. 운영 로그인 감사 정책 협의 |
+| 11 | ~~`admins.last_login_at`~~ | #502에서 추가. 로그인 성공 때 기록하고 관리자 계정 목록에 보여 줍니다 |
 | 12 | ~~`notifications.detail`, `link`~~ | 해결(#319): 컬럼을 만들지 않고 프론트가 `type` · 대상으로 문구 · 링크를 만듦 (common 5.16) |
 
 ### 8.3 도메인 책임이 불분명한 데이터

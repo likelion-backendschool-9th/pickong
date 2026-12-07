@@ -7,7 +7,9 @@ import static org.mockito.Mockito.*;
 
 import com.pickong.admin.application.dto.AdminActionLogEntry;
 import com.pickong.admin.application.port.in.AdminActionLogUseCase;
+import com.pickong.admin.application.port.in.AdminModerationAccessUseCase;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.moderation.application.dto.SanctionCommand;
 import com.pickong.moderation.application.port.out.SanctionPersistencePort;
 import com.pickong.moderation.domain.ModerationErrorCode;
@@ -30,11 +32,34 @@ class SanctionServiceTest {
     private final SanctionPersistencePort sanctions = mock(SanctionPersistencePort.class);
     private final UserStatusUseCase users = mock(UserStatusUseCase.class);
     private final AdminActionLogUseCase logs = mock(AdminActionLogUseCase.class);
-    private final SanctionService service = new SanctionService(sanctions, users, logs, Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+    private final AdminModerationAccessUseCase admins = mock(AdminModerationAccessUseCase.class);
+    private final SanctionService service = new SanctionService(sanctions, users, logs, admins,
+            Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
 
     @BeforeEach
     void defaultReads() {
         when(sanctions.findOpenByUserId(1L)).thenReturn(List.of());
+        when(admins.lockSevereSanctionAccess(2L)).thenReturn(true);
+    }
+
+    /** 스태프(영구 정지 권한 없음)는 경고 · 기간 정지까지만 하고, 영구 정지와 해제는 403 (#502) */
+    @Test
+    void staffCannotBanOrRevoke() {
+        when(admins.lockSevereSanctionAccess(2L)).thenReturn(false);
+        when(sanctions.save(any())).thenAnswer(call -> ((Sanction) call.getArgument(0)).toBuilder().id(41L).build());
+
+        service.sanction(command(SanctionType.WARNING, null));
+        service.sanction(command(SanctionType.SUSPEND, null));
+        verify(admins, never()).lockSevereSanctionAccess(anyLong());
+
+        assertThatThrownBy(() -> service.sanction(command(SanctionType.BAN, null)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.FORBIDDEN));
+        assertThatThrownBy(() -> service.revoke(1, 41, 2, null))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.FORBIDDEN));
+        verify(users, never()).ban(anyLong(), any());
+        verify(sanctions, never()).findById(anyLong());
     }
 
     @Test

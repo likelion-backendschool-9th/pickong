@@ -293,7 +293,7 @@ class AdminPlaceMutationIntegrationTest {
         UUID id = place();
         long operator = admin("OPERATOR", "ACTIVE");
         long inactive = admin("OPERATOR", "DISABLED");
-        long cs = admin("CS", "ACTIVE");
+        long cs = admin("STAFF", "ACTIVE");
         Cookie member = memberCookie(member());
         error(mvc.perform(request(method, id).with(authentication(principal(operator)))), 403, "INVALID_CSRF_TOKEN");
         error(mvc.perform(request(method, id).with(authentication(principal(operator))).with(csrf().useInvalidToken())),
