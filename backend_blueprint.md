@@ -489,7 +489,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 **지도 카테고리 칩 설정 (#294 · #295):** 내 지도 필터의 카테고리 칩을 회원마다 보이기/숨기기 · 순서 바꾸기 합니다. 카테고리 이름 변경 · 추가는 없습니다. 규칙은 도메인 모델 `MapCategoryChips`에 있습니다.
 - 처음 설계는 `user` 모듈이었지만 카테고리 목록이 필요해 `place`로 옮겼습니다(2.2).
-- 테이블(V202612071400, ERD "지도 카테고리 칩 설정"):
+- 테이블(V202612071700, ERD "지도 카테고리 칩 설정"):
   - `place_categories.default_chip_position`: 저장한 설정이 없을 때 보일 칩과 순서(`SMALLINT`, UNIQUE, NULL이면 기본으로 숨김). 기본 핀 색처럼 기본값도 코드가 아니라 이 표에 둡니다. 지금은 `CAFE · RESTAURANT · SHOP · PARK · PHOTO_SPOT · EXHIBITION · STREET`(프론트 `FILTER_CATEGORIES`와 같음).
   - `user_map_category_settings`: PK `(user_id, category)`, `is_visible`, `position`(0부터, `UNIQUE(user_id, position) DEFERRABLE INITIALLY DEFERRED`로 순서를 한꺼번에 바꾸는 중간 위반을 막음 · 8.4 #4). `category`는 `place_categories.code` FK. `users`는 CASCADE 없이 탈퇴 이벤트로 지웁니다(#296).
 - 숨긴 칩도 `is_visible = false` 행으로 남깁니다. 그래서 행이 하나도 없으면 '저장 안 함'(기본값), 행이 있고 모두 숨김이면 빈 목록으로 구분됩니다.
