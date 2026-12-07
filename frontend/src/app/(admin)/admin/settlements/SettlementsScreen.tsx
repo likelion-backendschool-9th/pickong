@@ -68,7 +68,7 @@ export function SettlementsScreen() {
           <Tabs items={[{ value: "SCHEDULED", label: "마감된 정산" }, { value: "WAITING", label: "미정산 누적" }, { value: "DONE", label: "지급 완료" }]}
             value={tab} onChange={(value) => {
               setParams([{ name: "tab", value, defaultValue: "SCHEDULED" }, { name: "page", value: "" }]);
-              action.reset();
+              if (!pending.current) action.reset();
             }} />
         </div>
         {!waiting && (
@@ -89,7 +89,7 @@ export function SettlementsScreen() {
           waiting ? <WaitingTable rows={accruals.data?.items ?? []} onOpen={setViewing} /> : (
             <div className="admin-scroll">
               <table className="admin-table">
-                <thead><tr><th>크리에이터</th><th>마감일</th><th>판매 기간</th><th className="text-right">판매액</th><th className="text-right">수수료</th><th className="text-right">세전 정산액</th><th>상태</th><th>처리</th></tr></thead>
+                <thead><tr><th>크리에이터</th><th>마감일</th><th>정산 대상 기간</th><th className="text-right">판매액</th><th className="text-right">수수료</th><th className="text-right">세전 정산액</th><th>상태</th><th>처리</th></tr></thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.id}>
