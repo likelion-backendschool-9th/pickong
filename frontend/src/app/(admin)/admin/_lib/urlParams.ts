@@ -20,6 +20,18 @@ export function pageOf(value: string | null): number {
 /** 화면의 쪽 번호(0부터)를 주소의 값(1부터)으로 */
 export const pageParam = (page: number) => String(page + 1);
 
+export type SearchChange = { name: string; value: string; defaultValue?: string };
+
+/** 여러 칸을 한 주소에 반영. 기본값이면 그 칸을 뺌. 먼저 넣은 값은 뒤에 넣은 값이 덮지 않는 한 남음 */
+export function applySearchChanges(search: string, changes: readonly SearchChange[]): string {
+  const params = new URLSearchParams(search);
+  for (const { name, value, defaultValue = "" } of changes) {
+    if (value === defaultValue) params.delete(name);
+    else params.set(name, value);
+  }
+  return params.toString();
+}
+
 /** 2026-02-28 처럼 실제 있는 날짜만. 아니면 빈 문자열 */
 export function dateOf(value: string | null): string {
   if (value === null || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";

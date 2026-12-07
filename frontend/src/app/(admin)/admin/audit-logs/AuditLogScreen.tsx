@@ -47,15 +47,15 @@ export function targetLabel(log: Pick<AuditLog, "targetType" | "targetId" | "tar
 }
 
 export function AuditLogScreen() {
-  const { params, setParam } = useAdminSearch();
+  const { params, setParam, setParams } = useAdminSearch();
   const filter = { action: params.get("action") ?? "", adminUsername: params.get("admin") ?? "", from: dateOf(params.get("from")), to: dateOf(params.get("to")) };
   const page = pageOf(params.get("page"));
   const setPage = (next: number) => setParam("page", pageParam(next), "1");
   const { data, isPending, isError, error, refetch } = useAuditLogs(filter, page);
-  const change = (key: keyof typeof filter, value: string) => {
-    setParam(key === "adminUsername" ? "admin" : key, value);
-    setParam("page", "1", "1");
-  };
+  const change = (key: keyof typeof filter, value: string) => setParams([
+    { name: key === "adminUsername" ? "admin" : key, value },
+    { name: "page", value: "1", defaultValue: "1" },
+  ]);
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
   // 보고 있는 쪽이 아니라 조건에 맞는 기록 전체를 담음

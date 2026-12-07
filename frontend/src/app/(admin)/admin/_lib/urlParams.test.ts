@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateOf, monthParam, numberOf, oneOf, pageOf, pageParam } from "./urlParams";
+import { applySearchChanges, dateOf, monthParam, numberOf, oneOf, pageOf, pageParam } from "./urlParams";
 
 describe("주소의 화면 상태 읽기", () => {
   it("허용한 값만 쓰고 아니면 기본값", () => {
@@ -19,6 +19,16 @@ describe("주소의 화면 상태 읽기", () => {
     for (const bad of ["0", "-1", "abc", "1.5", "", "9999999"]) expect(pageOf(bad)).toBe(0);
     expect(pageParam(0)).toBe("1");
     expect(pageOf(pageParam(4))).toBe(4);
+  });
+
+  it("검색어와 쪽 번호를 한 번에 바꿔도 기존 필터는 남음", () => {
+    const next = new URLSearchParams(applySearchChanges("page=3&filter=REPORTED", [
+      { name: "q", value: "안녕" },
+      { name: "page", value: "1", defaultValue: "1" },
+    ]));
+    expect(next.get("q")).toBe("안녕");
+    expect(next.get("filter")).toBe("REPORTED");
+    expect(next.has("page")).toBe(false);
   });
 
   it("날짜와 달은 실제 있는 값만", () => {

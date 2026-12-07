@@ -24,13 +24,13 @@ const FILTERS = [
 ] as const;
 
 export function CommentsScreen() {
-  const { params, setParam } = useAdminSearch();
+  const { params, setParam, setParams } = useAdminSearch();
   const query = params.get("q") ?? "";
   const filter = oneOf(params.get("filter"), FILTERS.map((f) => f.value), "ALL");
   const page = pageOf(params.get("page"));
-  // 검색어나 필터가 바뀌면 첫 쪽으로
-  const setQuery = (value: string) => { setParam("q", value); setParam("page", "1", "1"); };
-  const setFilter = (value: (typeof FILTERS)[number]["value"]) => { setParam("filter", value, "ALL"); setParam("page", "1", "1"); };
+  const resetPage = { name: "page", value: "1", defaultValue: "1" } as const;
+  const setQuery = (value: string) => setParams([{ name: "q", value }, resetPage]);
+  const setFilter = (value: (typeof FILTERS)[number]["value"]) => setParams([{ name: "filter", value, defaultValue: "ALL" }, resetPage]);
   const setPage = (next: number) => setParam("page", pageParam(next), "1");
   const [target, setTarget] = useState<AdminComment | null>(null);
   const toast = useToast();
@@ -49,10 +49,10 @@ export function CommentsScreen() {
 
       <div className="mt-6 overflow-hidden rounded-lg border border-line bg-bg">
         <div className="admin-toolbar">
-          <SearchInput value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} placeholder="내용 · 작성자 검색" aria-label="댓글 검색" />
+          <SearchInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="내용 · 작성자 검색" aria-label="댓글 검색" />
           <div className="flex gap-1.5">
             {FILTERS.map(({ value, label }) => (
-              <Chip key={value} selected={filter === value} onClick={() => { setFilter(value); setPage(0); }}>{label}</Chip>
+              <Chip key={value} selected={filter === value} onClick={() => setFilter(value)}>{label}</Chip>
             ))}
           </div>
           <div className="ml-auto">{bulk.button}</div>
