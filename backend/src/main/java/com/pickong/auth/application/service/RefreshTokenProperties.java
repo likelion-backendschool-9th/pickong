@@ -9,9 +9,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param ttl              수명. 재발급할 때마다 '지금 + ttl'로 연장됩니다(기본 14일)
  * @param cleanupRetention 만료된 뒤 이만큼 지난 토큰 행을 정리 작업이 지웁니다(기본 7일).
  *                         만료 전에는 지우지 않으므로, 폐기된 토큰의 재사용 감지는 만료될 때까지 그대로 동작합니다
+ * @param reuseGrace       폐기된 지 이 시간이 안 지난 토큰이 다시 오면 탈취가 아니라 재발급 응답을 못 받은 재시도로 봅니다(기본 30초).
+ *                         모바일에서 응답이 반영되기 전에 연결이 끊겨 옛 토큰이 다시 오는 경우를 위해서입니다(#515)
  */
 @ConfigurationProperties("pickong.auth.refresh-token")
-public record RefreshTokenProperties(Duration ttl, Duration cleanupRetention) {
+public record RefreshTokenProperties(Duration ttl, Duration cleanupRetention, Duration reuseGrace) {
 
     public RefreshTokenProperties {
         if (ttl == null) {
@@ -19,6 +21,9 @@ public record RefreshTokenProperties(Duration ttl, Duration cleanupRetention) {
         }
         if (cleanupRetention == null) {
             cleanupRetention = Duration.ofDays(7);
+        }
+        if (reuseGrace == null) {
+            reuseGrace = Duration.ofSeconds(30);
         }
     }
 }
