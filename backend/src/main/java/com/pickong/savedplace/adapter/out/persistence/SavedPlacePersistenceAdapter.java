@@ -70,6 +70,11 @@ public class SavedPlacePersistenceAdapter implements SavedPlacePersistencePort {
     }
 
     @Override
+    public List<Long> lockAllMine(long userId) {
+        return repository.lockAllMine(userId);
+    }
+
+    @Override
     public List<Long> lockMineForShare(long userId, Collection<Long> ids) {
         if (ids.isEmpty()) {
             return List.of();
