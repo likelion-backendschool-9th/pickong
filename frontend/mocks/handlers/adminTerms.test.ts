@@ -15,6 +15,15 @@ describe("약관 현황 mock", () => {
     }
   });
 
+  it("유효한 동의는 가입 회원보다 많지 않고 현재 버전의 동의 이상이다", () => {
+    const { members, types } = overview(now);
+    for (const { versions, validAgreed } of types) {
+      const current = versions.filter((v) => Date.parse(v.effectiveAt) <= now).at(-1)!;
+      expect(validAgreed).toBeLessThanOrEqual(members);
+      expect(validAgreed).toBeGreaterThanOrEqual(current.agreed);
+    }
+  });
+
   it("종류마다 지금 시행 중인 버전이 있고, 서비스 약관에는 시행 예정이 있다", () => {
     const { types } = overview(now);
     for (const { versions } of types) expect(versions.some((v) => Date.parse(v.effectiveAt) <= now)).toBe(true);

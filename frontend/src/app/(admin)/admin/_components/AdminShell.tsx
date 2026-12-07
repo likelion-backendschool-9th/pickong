@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BadgeCheck, ChartColumn, Flag, Images, Landmark, LayoutDashboard, LogIn, LogOut, Map, MapPinPlus, Megaphone, MessageSquare, ReceiptText, ScrollText, Server, ShieldCheck, UserLock, UserMinus, Users, Wallet } from "lucide-react";
+import { Activity, BadgeCheck, ChartColumn, Flag, Images, Landmark, LayoutDashboard, LibraryBig, LogIn, LogOut, Map, MapPinPlus, Megaphone, MessageSquare, ReceiptText, ScrollText, Server, ShieldCheck, UserLock, UserMinus, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
@@ -22,7 +22,8 @@ const GROUPS = [
   {
     title: "콘텐츠",
     items: [
-      { href: routes.adminContents(), label: "게시물 · 컬렉션", icon: Images },
+      { href: routes.adminContents(), label: "게시물", icon: Images },
+      { href: routes.adminCollections(), label: "컬렉션", icon: LibraryBig },
       { href: routes.adminComments(), label: "댓글 관리", icon: MessageSquare },
       { href: routes.adminReports(), label: "신고 처리", icon: Flag },
     ],
