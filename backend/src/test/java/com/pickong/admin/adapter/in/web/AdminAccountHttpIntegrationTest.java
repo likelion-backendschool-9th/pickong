@@ -164,15 +164,21 @@ class AdminAccountHttpIntegrationTest {
     }
 
     @Test
-    @DisplayName("비밀번호 초기화는 해시만 바꾸고 기록에 비밀번호를 남기지 않는다")
+    @DisplayName("비밀번호 초기화는 해시를 바꾸고 그 관리자의 기존 세션을 끊으며, 기록에 비밀번호를 남기지 않는다")
     void resetsPassword() throws Exception {
         long operator = admin("OPERATOR");
         long staff = admin("STAFF");
+        mvc.perform(as(staff, get("/api/v1/admin/users"))).andExpect(status().isOk());
 
         mvc.perform(as(operator, json(put("/api/v1/admin/accounts/{id}/password", staff), "{\"password\":\"newpass99\"}")))
                 .andExpect(status().isNoContent());
         String hash = jdbc.queryForObject("SELECT password_hash FROM admins WHERE id = ?", String.class, staff);
         assertThat(new BCryptPasswordEncoder().matches("newpass99", hash)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT session_version FROM admins WHERE id = ?", Integer.class, staff)).isEqualTo(1);
+        // 초기화 전에 로그인한 세션(버전 0)은 끊기고, 새 비밀번호로 다시 로그인한 세션(버전 1)은 통과합니다.
+        mvc.perform(as(staff, get("/api/v1/admin/users"))).andExpect(status().isUnauthorized());
+        mvc.perform(as(new AdminPrincipal(staff, 1), get("/api/v1/admin/users"))).andExpect(status().isOk());
+        mvc.perform(as(operator, get("/api/v1/admin/users"))).andExpect(status().isOk());
         String detail = jdbc.queryForObject("SELECT COALESCE(detail, '') || COALESCE(reason, '') FROM admin_action_logs "
                 + "WHERE admin_id = ? AND action_type = 'RESET_ADMIN_PASSWORD'", String.class, operator);
         assertThat(detail).doesNotContain("newpass99");
@@ -226,8 +232,12 @@ class AdminAccountHttpIntegrationTest {
     }
 
     private static MockHttpServletRequestBuilder as(long adminId, MockHttpServletRequestBuilder request) {
+        return as(new AdminPrincipal(adminId), request);
+    }
+
+    private static MockHttpServletRequestBuilder as(AdminPrincipal admin, MockHttpServletRequestBuilder request) {
         return request.servletPath("/api/v1").with(authentication(new UsernamePasswordAuthenticationToken(
-                new AdminPrincipal(adminId), null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN")))));
+                admin, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN")))));
     }
 
     private long admin(String role) {

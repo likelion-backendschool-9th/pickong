@@ -7,12 +7,14 @@ import com.pickong.place.application.dto.SubmitPlaceCommand;
 import com.pickong.place.application.port.out.PlaceMapQueryPort;
 import com.pickong.place.application.port.out.PlacePersistencePort;
 import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort;
+import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort.LatestSubmission;
 import com.pickong.place.application.port.out.SubmitterLookupPort;
 import com.pickong.place.domain.model.Place;
 import com.pickong.place.domain.model.PlaceSubmission;
 import com.pickong.place.domain.vo.PlaceSubmissionStatus;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -80,6 +82,11 @@ class PublicPlaceVisibilityTest {
         private long nextId = 1;
 
         @Override
+        public Optional<Long> copyCustomPlace(long ownerId, long sourcePlaceId, OffsetDateTime now) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Place save(Place place) {
             Place saved = Place.builder()
                     .id(nextId++)
@@ -141,6 +148,11 @@ class PublicPlaceVisibilityTest {
 
         @Override
         public Set<UUID> findEligibleSourceIds(long ownerId, Collection<UUID> publicIds) {
+            throw new UnsupportedOperationException("이 테스트는 저장 목록을 조회하지 않음");
+        }
+
+        @Override
+        public Map<UUID, LatestSubmission> findLatestSubmissions(long ownerId, Collection<UUID> publicIds) {
             throw new UnsupportedOperationException("이 테스트는 저장 목록을 조회하지 않음");
         }
 

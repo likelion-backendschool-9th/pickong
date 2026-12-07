@@ -10,6 +10,8 @@ public interface PurchasePersistencePort {
 
     List<CollectionPurchase> lockUnsettledSales(long sellerId, OffsetDateTime purchasedBefore);
 
+    List<Long> candidateSellers(OffsetDateTime cutoff, long after, int limit);
+
     int linkSettlement(long settlementId, List<Long> purchaseIds);
 
     Optional<CollectionPurchase> findByPaymentId(long paymentId);

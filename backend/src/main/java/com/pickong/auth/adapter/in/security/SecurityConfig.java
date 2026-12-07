@@ -89,8 +89,8 @@ public class SecurityConfig {
     /** 최고 관리자만 여는 관리자 경로: 감사 기록 전체, 매출 */
     private static final String[] SUPER_ADMIN_PATHS = {"/admin/audit-logs/**", "/admin/sales/**"};
 
-    /** 관리자 이상(스태프 제외)이 여는 경로: 분석 · 운영 상태 · 약관, 크리에이터 · 환불 · 정산, 관리자 계정 · 접속 기록 · IP 차단, 장소 사진 업로드 */
-    private static final String[] OPERATOR_PATHS = {"/admin/stats/**", "/admin/system-status/**", "/admin/terms/**",
+    /** 관리자 이상(스태프 제외)이 여는 경로: 분석 · 운영 상태 · 유료 API 사용량 · 약관, 크리에이터 · 환불 · 정산, 관리자 계정 · 접속 기록 · IP 차단, 장소 사진 업로드 */
+    private static final String[] OPERATOR_PATHS = {"/admin/stats/**", "/admin/system-status/**", "/admin/api-usage/**", "/admin/terms/**",
             "/admin/creators/**", "/admin/creator-grades/**", "/admin/refunds/**", "/admin/settlements/**",
             "/admin/accounts/**", "/admin/access-logs/**", "/admin/ip-blocks/**", "/admin/media/**"};
 

@@ -2,7 +2,7 @@
 
 import { MapPinPlus, MapPinCheck } from "lucide-react";
 import { useState } from "react";
-import { useSavedPlaces, type Place, type SavePlacesInput } from "@/entities/place";
+import { findSavedPlace, useSavedPlaces, type Place, type SavePlacesInput } from "@/entities/place";
 import { cn } from "@/shared/lib/cn";
 import { SavePlaceSheet } from "./SavePlaceSheet";
 
@@ -20,7 +20,8 @@ export function SavePlaceButton({
 }) {
   const [open, setOpen] = useState(false);
   const { data: saved } = useSavedPlaces();
-  const isSaved = !!saved?.some((s) => s.place.id === place.id);
+  // 남의 장소를 가져와 복제본으로 저장했어도 원래 장소에서 "찜콩됨" (#509)
+  const isSaved = !!findSavedPlace(saved, place.id);
   const Icon = isSaved ? MapPinCheck : MapPinPlus;
 
   return (

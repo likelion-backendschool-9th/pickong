@@ -19,6 +19,10 @@ public interface AdminJpaRepository extends JpaRepository<AdminJpaEntity, Long> 
     @Query(value = "SELECT role FROM admins WHERE id = :id AND status = 'ACTIVE' FOR SHARE", nativeQuery = true)
     Optional<String> lockActiveRoleForShare(@Param("id") long id);
 
+    @Query(value = "SELECT role FROM admins WHERE id = :id AND status = 'ACTIVE' AND session_version = :sessionVersion",
+            nativeQuery = true)
+    Optional<String> findActiveRole(@Param("id") long id, @Param("sessionVersion") int sessionVersion);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from AdminJpaEntity a where a.id = :id")
     Optional<AdminJpaEntity> findByIdForUpdate(@Param("id") long id);

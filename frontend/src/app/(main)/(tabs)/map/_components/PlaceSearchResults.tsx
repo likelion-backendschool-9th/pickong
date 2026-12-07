@@ -2,7 +2,7 @@
 
 import { ChevronRight } from "lucide-react";
 import { useMemo, useSyncExternalStore } from "react";
-import { categoryLabel, usePlaceSearch, type Place } from "@/entities/place";
+import { categoryLabel, isSingleInitialConsonant, PLACE_SEARCH_TOO_SHORT_MESSAGE, usePlaceSearch, type Place } from "@/entities/place";
 import { SavePlaceButton } from "@/features/save-place";
 import { useDebounced } from "@/shared/lib/useDebounced";
 import { Badge, EmptyState, Spinner, Thumb } from "@/shared/ui/display";
@@ -34,6 +34,10 @@ export function PlaceSearchResults({
         <Spinner className="size-6" label="장소 찾는 중" />
       </div>
     );
+  }
+  // 자음 한 글자(ㅂ)는 요청하지 않습니다 (#432)
+  if (isSingleInitialConsonant(debounced)) {
+    return <EmptyState title={PLACE_SEARCH_TOO_SHORT_MESSAGE} description="장소 이름을 한 글자 이상 입력하면 찾아 드려요." />;
   }
   if (!results?.length) {
     return <EmptyState title={`‘${debounced}’ 검색 결과가 없어요`} description="다른 이름이나 지역으로 찾아보세요." />;

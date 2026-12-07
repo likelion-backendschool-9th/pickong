@@ -4,8 +4,10 @@ import com.pickong.admin.application.port.in.AdminCreatorAccessUseCase;
 import com.pickong.admin.application.port.in.AdminFinancialAccessUseCase;
 import com.pickong.admin.application.port.in.AdminModerationAccessUseCase;
 import com.pickong.admin.application.port.in.AdminPlaceWriteAccessUseCase;
+import com.pickong.admin.application.port.in.AdminUsageAccessUseCase;
 import com.pickong.admin.application.port.out.AdminAccountPort;
 import com.pickong.admin.domain.vo.AdminPermission;
+import com.pickong.admin.domain.vo.AdminRole;
 import com.pickong.common.security.AdminAccessVerifier;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
@@ -16,7 +18,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class AdminAccountAccessService implements AdminAccessVerifier, AdminPlaceWriteAccessUseCase,
-        AdminCreatorAccessUseCase, AdminFinancialAccessUseCase, AdminModerationAccessUseCase {
+        AdminCreatorAccessUseCase, AdminFinancialAccessUseCase, AdminModerationAccessUseCase, AdminUsageAccessUseCase {
 
     private final AdminAccountPort accounts;
 
@@ -25,8 +27,8 @@ public class AdminAccountAccessService implements AdminAccessVerifier, AdminPlac
     }
 
     @Override
-    public Optional<String> activeRole(long adminId) {
-        return adminId > 0 ? accounts.findActiveAccount(adminId).map(account -> account.role().name()) : Optional.empty();
+    public Optional<String> activeRole(long adminId, int sessionVersion) {
+        return adminId > 0 ? accounts.findActiveRole(adminId, sessionVersion).map(AdminRole::name) : Optional.empty();
     }
 
     @Override
@@ -67,6 +69,11 @@ public class AdminAccountAccessService implements AdminAccessVerifier, AdminPlac
     @Override
     public boolean lockSettlementCloseAccess(long adminId) {
         return lockHas(adminId, AdminPermission.CLOSE_SETTLEMENTS);
+    }
+
+    @Override
+    public boolean lockSuperAdminAccess(long adminId) {
+        return lockHas(adminId, AdminPermission.MANAGE_API_LIMITS);
     }
 
     @Override

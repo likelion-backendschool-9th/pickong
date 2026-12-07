@@ -38,7 +38,7 @@ public class SettlementCloseService implements SettlementCloseUseCase {
 
     public SettlementCloseService(SettlementPersistencePort settlements, PurchaseSettlementUseCase purchases,
             UserQueryUseCase users, AdminFinancialAccessUseCase admins, AdminActionLogUseCase audit, Clock clock,
-            @Value("${pickong.settlement.zone:}") String zone) {
+            @Value("${pickong.settlement.zone:Asia/Seoul}") String zone) {
         this.settlements = settlements;
         this.purchases = purchases;
         this.users = users;
@@ -53,16 +53,25 @@ public class SettlementCloseService implements SettlementCloseUseCase {
     public Optional<Settlement> close(long adminId, String sellerUsername, YearMonth period) {
         if (!admins.lockSettlementCloseAccess(adminId)) throw new BusinessException(FORBIDDEN);
         if (zone == null) throw new BusinessException(SETTLEMENT_ZONE_REQUIRED);
-        long sellerId = users.findIdByUsername(sellerUsername);
+        return closeSeller(adminId, users.findIdByUsername(sellerUsername), period);
+    }
+
+    @Override
+    @Transactional
+    public void closeAutomatically(long sellerId, YearMonth period) {
+        closeSeller(null, sellerId, period);
+    }
+
+    private Optional<Settlement> closeSeller(Long adminId, long sellerId, YearMonth period) {
+        if (zone == null) throw new BusinessException(SETTLEMENT_ZONE_REQUIRED);
         OffsetDateTime now = OffsetDateTime.now(clock);
         OffsetDateTime cutoff = period.plusMonths(1).atDay(1).atStartOfDay(zone).toOffsetDateTime();
         if (now.isBefore(cutoff)) throw new BusinessException(SETTLEMENT_PERIOD_OPEN);
+        settlements.lockSellerClose(sellerId);
         var existing = settlements.find(sellerId, period);
         if (existing.isPresent()) return existing;
 
         var sales = purchases.lockEligibleSales(sellerId, cutoff);
-        existing = settlements.find(sellerId, period);
-        if (existing.isPresent()) return existing;
         if (settlements.latest(sellerId).filter(s -> YearMonth.of(s.getPeriodYear(), s.getPeriodMonth()).isAfter(period)).isPresent()) {
             throw new BusinessException(SETTLEMENT_PERIOD_OUT_OF_ORDER);
         }
@@ -75,8 +84,11 @@ public class SettlementCloseService implements SettlementCloseUseCase {
         Settlement result = settlements.find(sellerId, period).orElseThrow();
         if (created) {
             purchases.linkSettlement(result.getId(), sales);
-            audit.record(new AdminActionLogEntry(adminId, "CLOSE_SETTLEMENT", "SETTLEMENT", result.getId(),
-                    period.toString(), null, null, now));
+            settlements.appendEvent(result.getId(), adminId, "CLOSE", null, result.getStatus().name(), period.toString(), now);
+            if (adminId != null) {
+                audit.record(new AdminActionLogEntry(adminId, "CLOSE_SETTLEMENT", "SETTLEMENT", result.getId(),
+                        period.toString(), null, null, now));
+            }
         }
         return Optional.of(result);
     }

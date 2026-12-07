@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -23,6 +24,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -44,6 +46,26 @@ class AdminAccessHttpIntegrationTest {
     private MockMvc mvc;
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Test
+    @DisplayName("비밀번호를 초기화하면 실제 로그인 세션이 끊기고, 새 비밀번호로 다시 로그인한 세션은 통과한다")
+    void passwordResetEndsRealSession() throws Exception {
+        String ip = randomIp();
+        long operator = admin("OPERATOR", "ACTIVE");
+        long staff = admin("STAFF", "ACTIVE");
+        String name = username(staff);
+
+        MockHttpSession before = session(login(name, PASSWORD, ip).andExpect(status().isOk()));
+        mvc.perform(withSession(before, get("/api/v1/admin/users"), ip)).andExpect(status().isOk());
+
+        mvc.perform(as(operator, json(put("/api/v1/admin/accounts/{id}/password", staff), "{\"password\":\"newpass99\"}")))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(withSession(before, get("/api/v1/admin/users"), ip)).andExpect(status().isUnauthorized());
+        login(name, PASSWORD, ip).andExpect(status().isUnauthorized());
+        MockHttpSession after = session(login(name, "newpass99", ip).andExpect(status().isOk()));
+        mvc.perform(withSession(after, get("/api/v1/admin/users"), ip)).andExpect(status().isOk());
+    }
 
     @Test
     @DisplayName("로그인 성공 · 실패 · 로그아웃이 실제 IP와 브라우저 정보로 남고, 실패는 사유를 구분한다")
@@ -197,6 +219,14 @@ class AdminAccessHttpIntegrationTest {
         return mvc.perform(post("/api/v1/admin/auth/login").servletPath("/api/v1").with(csrf()).with(from(ip))
                 .header("User-Agent", "TestBrowser/1.0").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"" + name + "\",\"password\":\"" + password + "\"}"));
+    }
+
+    private static MockHttpSession session(org.springframework.test.web.servlet.ResultActions login) {
+        return (MockHttpSession) login.andReturn().getRequest().getSession();
+    }
+
+    private static MockHttpServletRequestBuilder withSession(MockHttpSession session, MockHttpServletRequestBuilder request, String ip) {
+        return request.servletPath("/api/v1").session(session).with(from(ip));
     }
 
     /** 내부 프록시(Next)를 거쳐 그 IP에서 온 요청 */

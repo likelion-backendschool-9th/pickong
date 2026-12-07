@@ -52,6 +52,9 @@ public class AdminJpaEntity {
     @Column(name = "last_login_at")
     private OffsetDateTime lastLoginAt;
 
+    @Column(name = "session_version", nullable = false)
+    private int sessionVersion;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -70,6 +73,7 @@ public class AdminJpaEntity {
         entity.statusChangedAt = admin.getStatusChangedAt();
         entity.createdBy = admin.getCreatedBy();
         entity.lastLoginAt = admin.getLastLoginAt();
+        entity.sessionVersion = admin.getSessionVersion();
         entity.createdAt = admin.getCreatedAt();
         entity.updatedAt = admin.getUpdatedAt();
         return entity;
@@ -86,6 +90,7 @@ public class AdminJpaEntity {
                 .statusChangedAt(statusChangedAt)
                 .createdBy(createdBy)
                 .lastLoginAt(lastLoginAt)
+                .sessionVersion(sessionVersion)
                 .createdAt(createdAt)
                 .updatedAt(updatedAt)
                 .build();

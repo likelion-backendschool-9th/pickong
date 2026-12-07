@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, CheckCircle2, Flag, FolderInput, Trash2, Undo2 } from "lucide-react";
+import { Camera, CheckCircle2, FolderInput, Trash2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useMyCollections } from "@/entities/collection";
@@ -8,9 +8,8 @@ import { PlaceListItem, placeWithDisplayPhoto, useDeleteSavedPlaces, useUpdateSa
 import { CollectionPicker } from "@/features/save-place";
 import { SavedPlacePhotoEditor } from "@/features/saved-place-photo";
 import { routes } from "@/shared/config/routes";
-import { isUuid } from "@/shared/lib/uuid";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { Button, ButtonLink } from "@/shared/ui/Button";
+import { Button } from "@/shared/ui/Button";
 import { CheckMark, Chip, Tabs } from "@/shared/ui/controls";
 import { Badge, EmptyState, Notice } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
@@ -23,7 +22,7 @@ const managementButtonClass =
   "h-12! w-full min-w-0 flex-col gap-1! px-0.5! text-[11px]! leading-none whitespace-nowrap " +
   "disabled:bg-fill disabled:text-ink-faint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-deep sm:text-xs!";
 
-/** 저장 장소 목록: 지도와 같은 데이터. 선택 관리로 컬렉션 변경 · 방문 상태 변경 · 사진(한 곳만, #301) · 삭제 */
+/** 저장 장소 목록: 지도와 같은 데이터. 선택 관리로 컬렉션 변경 · 방문 상태 변경 · 사진(한 곳만, #301) · 삭제. 장소 제보는 지도 카드에서 시작합니다(#517) */
 export function SavedListView({
   saved,
   total,
@@ -50,7 +49,6 @@ export function SavedListView({
   };
   /** 사진은 한 곳씩만 다룹니다 (장소당 1장, 여러 곳 한꺼번에 올리기는 보류) */
   const photoTarget = selected.length === 1 ? saved.find((s) => s.id === selected[0]) ?? null : null;
-  const submitPlaceId = photoTarget?.canSubmitPlace === true && isUuid(photoTarget.place.id) ? photoTarget.place.id : null;
   const collectionNames = (ids: string[]) =>
     ids.map((id) => collections.find((c) => c.id === id)?.title).filter(Boolean).join(", ");
 
@@ -136,7 +134,7 @@ export function SavedListView({
             <span>선택한 장소 {selected.length}곳</span>
             {selected.length > 1 && <span className="text-[11px] font-normal text-ink-sub">사진은 한 곳만 선택해 주세요</span>}
           </p>
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             <Button size="sm" variant="secondary" className={managementButtonClass} disabled={!selected.length}
               onClick={() => setAction("collection")} icon={<FolderInput size={16} aria-hidden />}>
               컬렉션
@@ -150,17 +148,6 @@ export function SavedListView({
               aria-label={photoTarget ? "사진" : "사진 (한 곳만 골라 주세요)"}>
               사진
             </Button>
-            {submitPlaceId ? (
-              <ButtonLink href={routes.submitPlace(submitPlaceId)} size="sm" variant="secondary"
-                className={managementButtonClass} icon={<Flag size={16} aria-hidden />}>
-                장소 제보
-              </ButtonLink>
-            ) : (
-              <Button size="sm" variant="secondary" className={managementButtonClass} icon={<Flag size={16} aria-hidden />}
-                disabled title="제보 가능한 장소 한 곳을 선택해 주세요.">
-                장소 제보
-              </Button>
-            )}
             <Button size="sm" variant="danger" className={managementButtonClass} disabled={!selected.length}
               onClick={() => setAction("delete")} icon={<Trash2 size={16} aria-hidden />}>
               삭제

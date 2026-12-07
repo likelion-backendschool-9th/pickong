@@ -74,6 +74,19 @@ class AdminTest {
     }
 
     @Test
+    @DisplayName("비밀번호를 초기화하면 세션 버전이 올라 기존 세션이 끊긴다. 정지 · 역할 변경은 버전을 바꾸지 않는다")
+    void changePasswordBumpsSessionVersion() {
+        Admin staff = staff();
+        assertThat(staff.getSessionVersion()).isZero();
+        Admin changed = staff.changePassword("hash2", NOW);
+        assertThat(changed.getPasswordHash()).isEqualTo("hash2");
+        assertThat(changed.getSessionVersion()).isEqualTo(1);
+        assertThat(changed.changePassword("hash3", NOW).getSessionVersion()).isEqualTo(2);
+        assertThat(changed.suspend("정지", NOW).getSessionVersion()).isEqualTo(1);
+        assertThat(changed.changeRole(AdminRole.OPERATOR, NOW).getSessionVersion()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("역할은 관리자 ↔ 스태프 사이에서만 바꾸고, 같은 역할이면 그대로 둔다")
     void changeRole() {
         Admin staff = staff();

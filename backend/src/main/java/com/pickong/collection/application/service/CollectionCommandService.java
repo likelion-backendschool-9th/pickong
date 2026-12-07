@@ -174,6 +174,15 @@ public class CollectionCommandService implements CollectionCommandUseCase {
         collectionPersistencePort.update(collection);
     }
 
+    @Override
+    public void deleteAllOf(long userId) {
+        OffsetDateTime now = OffsetDateTime.now();
+        for (Collection collection : collectionPersistencePort.findAllActiveByOwnerForUpdate(userId)) {
+            collection.delete(now);
+            collectionPersistencePort.update(collection);
+        }
+    }
+
     /**
      * 삭제되지 않은 컬렉션을 잠그고 읽은 뒤 소유자인지 확인합니다.
      * 남의 것이면 상세 조회와 같은 기준으로 볼 수 있을 때만 403, 볼 수 없으면 있다는 사실을 숨기려 404입니다.

@@ -2,7 +2,7 @@
 
 import { ChevronRight, MapPin, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { categoryLabel, usePlaceSearch, type Place } from "@/entities/place";
+import { categoryLabel, isSingleInitialConsonant, PLACE_SEARCH_TOO_SHORT_MESSAGE, usePlaceSearch, type Place } from "@/entities/place";
 import { cn } from "@/shared/lib/cn";
 import { Spinner } from "@/shared/ui/display";
 import { Input } from "@/shared/ui/form";
@@ -62,6 +62,10 @@ export function PlaceSearchPanel({
               <ResultRow key={place.id} place={place} meta={note} onClick={() => onSelect(place)} />
             ))}
           </>
+        )}
+
+        {isSingleInitialConsonant(debounced) && (
+          <p className="py-6 text-center text-[13px] text-ink-sub">{PLACE_SEARCH_TOO_SHORT_MESSAGE}</p>
         )}
 
         {debounced && results && results.length === 0 && !isFetching && (

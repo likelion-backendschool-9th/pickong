@@ -5,6 +5,21 @@
 
 const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
 
+/** 한 번에 돌려주는 최대 장소 수 (백엔드 MapPlaceSearchUseCase.MAX_RESULTS와 같음, #432) */
+export const PLACE_SEARCH_LIMIT = 8;
+
+/** 풀면 자음 두 개가 되는 겹자음 (백엔드 HangulQueryPolicy와 같은 목록) */
+const COMPOUND_CONSONANTS = "ㄳㄵㄶㄺㄻㄼㄽㄾㄿㅀㅄ";
+
+/**
+ * 검색어가 한글 자음 한 글자뿐인지(쌍자음 포함, 겹자음 제외). 백엔드는 이때 검색하지 않고 빈 목록을 돌려줍니다 (#432).
+ * mock은 프론트 코드를 import하지 않으므로 같은 규칙을 여기에 따로 둡니다.
+ */
+export function isSingleInitialConsonant(query: string): boolean {
+  const q = query.trim();
+  return q.length === 1 && q >= "ㄱ" && q <= "ㅎ" && !COMPOUND_CONSONANTS.includes(q);
+}
+
 export interface SearchablePlace {
   name: string;
   region: string;

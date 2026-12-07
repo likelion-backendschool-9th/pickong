@@ -14,6 +14,12 @@ import java.util.List;
  * @param collectionIds 컬렉션 테이블이 아직 없어 항상 빈 목록입니다.
  * @param photo 내가 올린 사진 (#292). 없으면 null. 장소 기본 사진(place.imageUrl)과 별개이고, 화면은 내 사진을 먼저 보여 줍니다.
  *              지금은 장소당 1장입니다 (여러 장으로 늘리면 photos 목록으로 바꿈)
+ * @param copiedFromPlaceId 남의 내 장소를 가져와 만든 복제본이면 원본 장소의 공개 id, 아니면 null (#509).
+ *              화면은 원래 게시물의 장소(원본 id)도 "저장됨"으로 보여 줄 때 씁니다
+ * @param canSubmitPlace 공개 지도에 제보할 수 있는지. 목록과 장소 상세(#524)에만 있고 수정 응답에서는 생략합니다
+ * @param submissionStatus 이 장소를 원본으로 한 가장 최근 제보의 상태(PENDING · APPROVED · REJECTED).
+ *              목록과 장소 상세(#524)에만 있고, 제보한 적이 없거나 수정 응답이면 생략합니다 (#519)
+ * @param submissionRejectReason 가장 최근 제보가 반려면 관리자가 남긴 사유. 아니면 생략합니다 (#519)
  */
 public record SavedPlaceResponse(
         String id,
@@ -24,13 +30,17 @@ public record SavedPlaceResponse(
         OffsetDateTime savedAt,
         SourceResponse source,
         SavedPlacePhotoResponse photo,
-        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean canSubmitPlace) {
+        String copiedFromPlaceId,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean canSubmitPlace,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String submissionStatus,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String submissionRejectReason) {
 
     public static SavedPlaceResponse from(SavedPlaceResult result) {
-        return from(result, null);
+        return from(result, null, null, null);
     }
 
-    public static SavedPlaceResponse from(SavedPlaceResult result, Boolean canSubmitPlace) {
+    public static SavedPlaceResponse from(SavedPlaceResult result, Boolean canSubmitPlace, String submissionStatus,
+                                          String submissionRejectReason) {
         return new SavedPlaceResponse(
                 String.valueOf(result.id()),
                 PlaceResponse.from(result.place()),
@@ -40,7 +50,10 @@ public record SavedPlaceResponse(
                 result.savedAt(),
                 SourceResponse.from(result.source(), result.sourceRefId(), result.sourceLabel()),
                 result.photo() == null ? null : SavedPlacePhotoResponse.from(result.photo()),
-                canSubmitPlace);
+                result.place().copiedFromPublicId() == null ? null : result.place().copiedFromPublicId().toString(),
+                canSubmitPlace,
+                submissionStatus,
+                submissionRejectReason);
     }
 
     /**

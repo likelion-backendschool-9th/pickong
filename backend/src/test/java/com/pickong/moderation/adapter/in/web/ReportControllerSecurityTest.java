@@ -85,7 +85,8 @@ class ReportControllerSecurityTest {
     @BeforeEach
     void activeTestPrincipals() {
         org.mockito.BDDMockito.given(accounts.canLogin(org.mockito.ArgumentMatchers.anyLong())).willReturn(true);
-        org.mockito.BDDMockito.given(admins.isActive(org.mockito.ArgumentMatchers.anyLong())).willReturn(true);
+        org.mockito.BDDMockito.given(admins.activeRole(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt()))
+                .willReturn(java.util.Optional.of("STAFF"));
         org.mockito.BDDMockito.given(feedAccess.findIdOf(org.mockito.ArgumentMatchers.anyString()))
                 .willAnswer(invocation -> new TestFeedAccess().findIdOf(invocation.getArgument(0)));
     }

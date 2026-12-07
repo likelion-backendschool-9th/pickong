@@ -21,8 +21,10 @@ public enum AdminPermission {
     VIEW_SALES(AdminRole.SUPER_ADMIN),
     /** 정산 마감 */
     CLOSE_SETTLEMENTS(AdminRole.SUPER_ADMIN),
-    /** 운영 상태 조회 */
+    /** 운영 상태 · 유료 API 사용량 조회 */
     VIEW_SYSTEM_STATUS(AdminRole.OPERATOR),
+    /** 유료 API 월 한도 · 차단 설정 변경 */
+    MANAGE_API_LIMITS(AdminRole.SUPER_ADMIN),
     /** 약관 · 공지 조회 */
     VIEW_TERMS(AdminRole.OPERATOR),
     /** 전체 감사 기록 조회 */
