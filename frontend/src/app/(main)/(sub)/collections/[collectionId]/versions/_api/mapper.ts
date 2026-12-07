@@ -28,6 +28,8 @@ export interface CollectionVersionPlace {
   category: string;
   phone: string | null;
   description: string | null;
+  /** 구매 당시 장소 사진 (#352) */
+  imageUrl: string | null;
   businessHours: VersionBusinessHours[];
 }
 
@@ -63,6 +65,7 @@ export function toVersionDetail(raw: CollectionVersionDetailDto): CollectionVers
         category: p.category,
         phone: p.phone || null,
         description: p.description || null,
+        imageUrl: p.imageUrl || null,
         businessHours: [...(p.businessHours ?? [])].sort((a, b) => a.dayOfWeek - b.dayOfWeek),
       }))
       .sort((a, b) => a.position - b.position),

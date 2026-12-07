@@ -4,7 +4,7 @@ import { CATEGORY_LABEL, categoryLabel, type PlaceCategory } from "@/entities/pl
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatDotDate } from "@/shared/lib/date";
-import { ErrorState, Notice, Skeleton } from "@/shared/ui/display";
+import { ErrorState, Notice, Skeleton, Thumb } from "@/shared/ui/display";
 import { Screen, TopBar } from "@/shared/ui/layout";
 import { isNotVersionOwner, isVersionMissing, useCollectionVersion } from "../_api/versionApi";
 import { formatVersionHours } from "../_lib/businessHours";
@@ -40,13 +40,18 @@ export function VersionDetailScreen({ collectionId, versionNo }: { collectionId:
         <ol className="mt-6 space-y-3">
           {v.places.map((place) => (
             <li key={place.position} className="rounded-card border border-line px-4 py-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-[12px] text-ink-faint">{place.position + 1}</span>
-                <p className="text-[15px] font-bold">{place.name}</p>
-                <span className="text-[12px] text-ink-faint">{placeCategory(place.category)}</span>
+              <div className="flex gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[12px] text-ink-faint">{place.position + 1}</span>
+                    <p className="text-[15px] font-bold">{place.name}</p>
+                    <span className="text-[12px] text-ink-faint">{placeCategory(place.category)}</span>
+                  </div>
+                  {place.address && <p className="mt-1 text-[13px] text-ink-sub">{place.address}</p>}
+                  {place.phone && <p className="mt-1 text-[13px] text-ink-sub">{place.phone}</p>}
+                </div>
+                {place.imageUrl && <Thumb src={place.imageUrl} alt={place.name} className="size-16" />}
               </div>
-              {place.address && <p className="mt-1 text-[13px] text-ink-sub">{place.address}</p>}
-              {place.phone && <p className="mt-1 text-[13px] text-ink-sub">{place.phone}</p>}
               {place.description && <p className="mt-2 text-[13px] leading-relaxed">{place.description}</p>}
               {place.businessHours.length > 0 && (
                 <ul className="mt-2 space-y-0.5 text-[12px] text-ink-sub" aria-label="영업시간">

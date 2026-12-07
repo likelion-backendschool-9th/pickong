@@ -11,6 +11,7 @@ const forest: CollectionVersionPlaceRow = {
   category: "PARK",
   phone: null,
   description: "넓은 잔디밭과 사슴 우리",
+  imageUrl: "/images/photos/park.jpg",
   businessHours: [],
 };
 
@@ -23,6 +24,7 @@ const onyu: CollectionVersionPlaceRow = {
   category: "CAFE",
   phone: "02-000-0000",
   description: null,
+  imageUrl: "/images/photos/cafe.jpg",
   businessHours: [
     { dayOfWeek: 0, openTime: 0, closeTime: 0, closed: true },
     { dayOfWeek: 1, openTime: 600, closeTime: 1320, closed: false },
@@ -39,6 +41,8 @@ const momo: CollectionVersionPlaceRow = {
   category: "SHOP",
   phone: null,
   description: null,
+  // 사진은 판매 뒤에 올라와 구매 당시 버전에는 없음
+  imageUrl: null,
   businessHours: [],
 };
 
@@ -51,6 +55,7 @@ const hanok: CollectionVersionPlaceRow = {
   category: "STREET",
   phone: null,
   description: null,
+  imageUrl: "/images/photos/street.jpg",
   businessHours: [],
 };
 

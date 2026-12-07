@@ -298,6 +298,8 @@ export interface CollectionVersionPlaceRow {
   category: string;
   phone: string | null;
   description: string | null;
+  /** 구매 당시 장소 사진. 원본 사진이 바뀌어도 그대로 (#352) */
+  imageUrl: string | null;
   /** 요일(0~6) 순. 시각은 자정부터의 분 */
   businessHours: { dayOfWeek: number; openTime: number; closeTime: number; closed: boolean }[];
 }
