@@ -223,3 +223,74 @@ describe("http: CSRF 헤더", () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe("http: 로그인 상태 표시로 미리 재발급 (#332)", () => {
+  // 같은 탭의 재시도 간격(60초)을 넘기도록 테스트마다 시각을 크게 옮깁니다.
+  let now = 2_000_000_000_000;
+  beforeEach(() => {
+    now += 10 * 60_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const expiredHint = () => `pickong_session=${Math.floor(now / 1000) - 60}`;
+
+  it("Access가 끝났으면 공개 경로 요청 전에 먼저 재발급한다 (만료 세션이 404로 보이지 않게)", async () => {
+    stubCookies(expiredHint());
+    const calls = stubFetch({
+      "/api/v1/auth/refresh": [() => new Response(null, { status: 204 })],
+      "/api/v1/posts/p1": [() => json(200, { id: "p1" })],
+    });
+
+    await expect(http.get("/posts/p1")).resolves.toEqual({ id: "p1" });
+    expect(urls(calls)).toEqual(["/api/v1/auth/refresh", "/api/v1/posts/p1"]);
+  });
+
+  it("미리 재발급에 실패해도 요청은 그대로 보낸다 (비로그인으로 이어짐)", async () => {
+    stubCookies(expiredHint());
+    const calls = stubFetch({
+      "/api/v1/auth/refresh": [() => json(401, { code: "UNAUTHORIZED" })],
+      "/api/v1/posts/p1": [() => json(404, { code: "POST_NOT_FOUND", message: "없음" })],
+    });
+
+    await expect(http.get("/posts/p1")).rejects.toMatchObject({ status: 404, code: "POST_NOT_FOUND" });
+    expect(urls(calls)).toEqual(["/api/v1/auth/refresh", "/api/v1/posts/p1"]);
+  });
+
+  it("표시 쿠키가 없거나 만료 전이면 재발급하지 않는다", async () => {
+    for (const cookie of ["", `pickong_session=${Math.floor(now / 1000) + 600}`]) {
+      stubCookies(cookie);
+      const calls = stubFetch({ "/api/v1/posts/p1": [() => json(200, {})] });
+      await http.get("/posts/p1");
+      expect(urls(calls)).toEqual(["/api/v1/posts/p1"]);
+    }
+  });
+
+  it("인증 · 관리자 경로는 미리 재발급하지 않는다", async () => {
+    stubCookies(expiredHint());
+    const calls = stubFetch({
+      "/api/v1/auth/logout": [() => new Response(null, { status: 204 })],
+      "/api/v1/admin/users": [() => json(200, [])],
+    });
+
+    await http.post("/auth/logout");
+    await http.get("/admin/users");
+    expect(urls(calls)).toEqual(["/api/v1/auth/logout", "/api/v1/admin/users"]);
+  });
+
+  it("동시에 보낸 요청들은 재발급 하나를 함께 기다리고, 60초 안에는 다시 미리 재발급하지 않는다", async () => {
+    stubCookies(expiredHint());
+    const calls = stubFetch({
+      "/api/v1/auth/refresh": [() => new Response(null, { status: 204 })],
+      "/api/v1/a": [() => json(200, {})],
+      "/api/v1/b": [() => json(200, {})],
+      "/api/v1/c": [() => json(200, {})],
+    });
+
+    await Promise.all([http.get("/a"), http.get("/b")]);
+    // 기기 시계가 빨라 새 만료 시각도 지난 것으로 보여도, 바로 다음 요청에서 또 재발급하지 않는다
+    await http.get("/c");
+    expect(urls(calls).filter((u) => u.endsWith("/auth/refresh"))).toHaveLength(1);
+  });
+});
