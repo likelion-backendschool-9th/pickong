@@ -127,9 +127,7 @@ export function CoachMark({
       {hole ? <Blockers hole={hole} coverHole={!passThrough} /> : null}
       <div className="pointer-events-auto absolute" style={tipStyle}>
         <div className="relative">
-          <div className="overflow-hidden rounded-[20px] border border-line bg-bg shadow-lg">
-            <div className="h-1.5 bg-primary" />
-            <div className="px-4 pt-3 pb-3.5">
+          <div className="rounded-[20px] border border-line bg-bg px-4 pt-3 pb-3.5 shadow-lg">
             <p className="text-[16px] leading-snug font-bold text-ink">{parts.title}</p>
             {parts.body ? <p className="mt-1.5 text-[13px] leading-relaxed text-ink-sub">{parts.body}</p> : null}
             {parts.next ? (
@@ -157,11 +155,10 @@ export function CoachMark({
               )}
             </div>
           </div>
-          </div>
           <span
             aria-hidden
             className={tipBelow
-              ? "absolute left-1/2 -top-1.5 size-3 -translate-x-1/2 rotate-45 border-t border-l border-line bg-primary"
+              ? "absolute left-1/2 -top-1.5 size-3 -translate-x-1/2 rotate-45 border-t border-l border-line bg-bg"
               : "absolute left-1/2 -bottom-1.5 size-3 -translate-x-1/2 rotate-45 border-r border-b border-line bg-bg"}
           />
         </div>
