@@ -1,7 +1,6 @@
 package com.pickong.monitoring.adapter.in.scheduler;
 
 import com.pickong.monitoring.application.port.in.JobRunUseCase;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ScheduledFuture;
@@ -14,18 +13,17 @@ import org.springframework.scheduling.support.SimpleTriggerContext;
 import org.springframework.stereotype.Component;
 
 /**
- * 예약 작업의 실행 시각은 기본 시계 그대로 두고, 결과와 다음 시각만 운영 상태에 남김.
+ * 예약 작업의 실행 시각은 스케줄러 시계 그대로 두고, 결과와 다음 시각만 운영 상태에 남김.
+ * 앱 Clock 빈은 테스트가 목으로 바꾸면 instant()가 비어 등록 시점에 깨짐.
  * 다음 시각은 한 번 끝난 뒤에만 뒤로 미룸. 예정 시각이 지났는데 안 돌았으면 그 시각이 남음
  */
 @Component("taskScheduler")
 public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
 
     private final JobRunUseCase jobs;
-    private final Clock clock;
 
-    public RecordingTaskScheduler(JobRunUseCase jobs, Clock clock, TaskSchedulingProperties scheduling) {
+    public RecordingTaskScheduler(JobRunUseCase jobs, TaskSchedulingProperties scheduling) {
         this.jobs = jobs;
-        this.clock = clock;
         setPoolSize(scheduling.getPool().getSize());
         setThreadNamePrefix(scheduling.getThreadNamePrefix());
         TaskSchedulingProperties.Shutdown shutdown = scheduling.getShutdown();
@@ -41,10 +39,10 @@ public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
         if (name == null) {
             return super.schedule(task, trigger);
         }
-        SimpleTriggerContext context = new SimpleTriggerContext(clock);
+        SimpleTriggerContext context = new SimpleTriggerContext(getClock());
         jobs.plan(name, trigger.nextExecution(context));
         return super.schedule(() -> run(name, task, () -> {
-            Instant ended = clock.instant();
+            Instant ended = getClock().instant();
             context.update(ended, ended, ended);
             return trigger.nextExecution(context);
         }), trigger);
@@ -67,7 +65,7 @@ public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
             return super.scheduleWithFixedDelay(task, startTime, delay);
         }
         jobs.plan(name, startTime);
-        return super.scheduleWithFixedDelay(() -> run(name, task, () -> clock.instant().plus(delay)), startTime, delay);
+        return super.scheduleWithFixedDelay(() -> run(name, task, () -> getClock().instant().plus(delay)), startTime, delay);
     }
 
     @Override
@@ -76,8 +74,8 @@ public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
         if (name == null) {
             return super.scheduleWithFixedDelay(task, delay);
         }
-        jobs.plan(name, clock.instant());
-        return super.scheduleWithFixedDelay(() -> run(name, task, () -> clock.instant().plus(delay)), delay);
+        jobs.plan(name, getClock().instant());
+        return super.scheduleWithFixedDelay(() -> run(name, task, () -> getClock().instant().plus(delay)), delay);
     }
 
     @Override
@@ -87,7 +85,7 @@ public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
             return super.scheduleAtFixedRate(task, startTime, period);
         }
         jobs.plan(name, startTime);
-        return super.scheduleAtFixedRate(() -> run(name, task, () -> clock.instant().plus(period)), startTime, period);
+        return super.scheduleAtFixedRate(() -> run(name, task, () -> getClock().instant().plus(period)), startTime, period);
     }
 
     @Override
@@ -96,8 +94,8 @@ public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
         if (name == null) {
             return super.scheduleAtFixedRate(task, period);
         }
-        jobs.plan(name, clock.instant().plus(period));
-        return super.scheduleAtFixedRate(() -> run(name, task, () -> clock.instant().plus(period)), period);
+        jobs.plan(name, getClock().instant().plus(period));
+        return super.scheduleAtFixedRate(() -> run(name, task, () -> getClock().instant().plus(period)), period);
     }
 
     private void run(String name, Runnable task, Supplier<Instant> next) {
@@ -113,7 +111,7 @@ public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
             } catch (RuntimeException ignored) {
                 // 다음 시각을 못 구해도 이번 결과는 남김
             }
-            jobs.finish(name, clock.instant(), ok, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start), following);
+            jobs.finish(name, getClock().instant(), ok, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start), following);
         }
     }
 }
