@@ -48,8 +48,8 @@ export function EarningsScreen() {
               <>
                 {data.sales.items.length === 0 && <EmptyState title="판매 내역이 없어요." />}
                 <ul className="divide-y divide-line px-5">
-                  {data.sales.items.map((sale) => (
-                    <li key={sale.id} className="flex items-start gap-3 py-3.5">
+                  {data.sales.items.map((sale, index) => (
+                    <li key={`${sale.collectionId}-${sale.soldAt}-${index}`} className="flex items-start gap-3 py-3.5">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-bold">{sale.collectionTitle}</p>
                         <p className="text-xs text-ink-sub">{formatDotDate(sale.soldAt)}</p>
@@ -71,8 +71,8 @@ export function EarningsScreen() {
               <>
                 {data.settlements.items.length === 0 && <EmptyState title="정산 내역이 없어요." />}
                 <ul className="divide-y divide-line px-5">
-                  {data.settlements.items.map((row) => (
-                    <li key={row.id} className="flex items-center gap-3 py-3.5">
+                  {data.settlements.items.map((row, index) => (
+                    <li key={`${row.requestedAt}-${row.periodFrom}-${index}`} className="flex items-center gap-3 py-3.5">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-bold">{formatDotDate(row.requestedAt)} 마감</p>
                         <p className="text-xs text-ink-sub">{formatDotDate(row.periodFrom)} ~ {formatDotDate(row.periodTo)}</p>

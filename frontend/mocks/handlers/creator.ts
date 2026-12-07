@@ -145,6 +145,36 @@ function submitApplication(userId: string, body: { category?: unknown; intro?: u
   return app;
 }
 
+function memberSale(sale: Parameters<typeof saleDto>[0]) {
+  const dto = saleDto(sale);
+  return {
+    collectionId: dto.collectionId,
+    collectionTitle: dto.collectionTitle,
+    soldAt: dto.soldAt,
+    amount: dto.amount,
+    fee: dto.fee,
+    net: dto.net,
+    refunded: dto.refunded,
+    refundStatus: dto.refundStatus,
+    settlementStatus: dto.settlementStatus,
+  };
+}
+
+function memberSettlement(row: Parameters<typeof publicRow>[0]) {
+  const dto = publicRow(row);
+  return {
+    requestedAt: dto.requestedAt,
+    periodFrom: dto.periodFrom,
+    periodTo: dto.periodTo,
+    salesCount: dto.salesCount,
+    salesAmount: dto.salesAmount,
+    fee: dto.fee,
+    preTaxAmount: dto.preTaxAmount,
+    status: dto.status,
+    paidAt: dto.paidAt,
+  };
+}
+
 function earnings(userId: string, query: URLSearchParams) {
   const sales = salesOf(userId, CREATOR_FEE_RATE);
   const mine = settlementRows.filter((r) => r.userId === userId).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt) || b.id.localeCompare(a.id));
@@ -159,8 +189,8 @@ function earnings(userId: string, query: URLSearchParams) {
       feeRate: CREATOR_FEE_RATE,
     },
     payout,
-    sales: settlementPage(sales.map(saleDto), query.get("page")),
-    settlements: settlementPage(mine.map(publicRow), query.get("settlementPage")),
+    sales: settlementPage(sales.map(memberSale), query.get("page")),
+    settlements: settlementPage(mine.map(memberSettlement), query.get("settlementPage")),
   };
 }
 
