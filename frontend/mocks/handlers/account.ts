@@ -86,11 +86,18 @@ const agreementList = () =>
 const notificationSettings = {
   pushEnabled: true,
   items: { like: true, comment: true, follow: true, message: true, planReminder: true },
+  // 일정 알림 시각 (#479): 전날 · 당일과 한국 시간 정각 6~23시. 기본 전날 20시
+  planReminderTime: { day: "DAY_BEFORE", hour: 20 },
 };
+const PLAN_REMINDER_DAYS: unknown[] = ["DAY_BEFORE", "SAME_DAY"];
 
 /** 지도 표시 범위 (#300, 백엔드 V50 기본값과 같음): 내 장소 + 게시물 장소 / 전체(+ SYSTEM) / 내 장소만 */
 const MAP_SCOPES: unknown[] = ["MINE_AND_FEED", "ALL", "MINE_ONLY"];
 const mapSettings = { mapScope: "MINE_AND_FEED" };
+
+/** 새 게시물 · 컬렉션의 기본 공개 범위 (#482, 백엔드 컬럼 기본값과 같음) */
+const VISIBILITIES: unknown[] = ["PUBLIC", "FOLLOWERS", "PRIVATE"];
+const defaultVisibility = { post: "PUBLIC", collection: "PRIVATE" };
 
 /** 푸시를 받는 기기 (common 5.21). 토큰은 응답에 넣지 않습니다. mock에는 다른 회원이 없어 '다른 계정의 토큰 옮기기'는 없습니다 */
 interface MockDevice {
@@ -195,6 +202,13 @@ export const accountRoutes: Route[] = [
     method: "PUT",
     path: "/api/v1/me/notification-settings",
     handler: ({ body }) => {
+      // 일정 알림 시각은 빠져도 되고(그대로 둠), 있으면 백엔드처럼 정확한 값만 받음
+      const time = body?.planReminderTime;
+      if (time !== undefined && time !== null) {
+        if (!PLAN_REMINDER_DAYS.includes(time?.day) || !Number.isInteger(time?.hour) || time.hour < 6 || time.hour > 23)
+          throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+        notificationSettings.planReminderTime = { day: time.day, hour: time.hour };
+      }
       if (typeof body?.pushEnabled === "boolean") notificationSettings.pushEnabled = body.pushEnabled;
       if (body?.items && typeof body.items === "object") {
         for (const key of Object.keys(notificationSettings.items) as (keyof typeof notificationSettings.items)[]) {
@@ -202,6 +216,21 @@ export const accountRoutes: Route[] = [
         }
       }
       return notificationSettings;
+    },
+  },
+
+  // ── 기본 공개 범위 (#482) ───────────────────────────
+  { method: "GET", path: "/api/v1/me/default-visibility", handler: () => defaultVisibility },
+  {
+    method: "PUT",
+    path: "/api/v1/me/default-visibility",
+    handler: ({ body }) => {
+      // 백엔드처럼 두 값 모두 정확한 값만 받음 (빠짐 · 소문자 · 숫자는 400)
+      if (!VISIBILITIES.includes(body?.post) || !VISIBILITIES.includes(body?.collection))
+        throw new HttpError(400, "INVALID_INPUT", "입력값을 확인해 주세요.");
+      defaultVisibility.post = body.post;
+      defaultVisibility.collection = body.collection;
+      return defaultVisibility;
     },
   },
 

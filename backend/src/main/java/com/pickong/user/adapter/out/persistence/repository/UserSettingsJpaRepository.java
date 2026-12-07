@@ -17,8 +17,10 @@ public interface UserSettingsJpaRepository extends JpaRepository<UserSettingsJpa
     @Modifying(clearAutomatically = true)
     @Query(value = """
             INSERT INTO user_settings (user_id, push_enabled, notification_feed_like, notification_comment, notification_follow,
-                                       notification_message, notification_plan_reminder, updated_at)
-            VALUES (:userId, :pushEnabled, :like, :comment, :follow, :message, :planReminder, :updatedAt)
+                                       notification_message, notification_plan_reminder, plan_reminder_day, plan_reminder_hour,
+                                       updated_at)
+            VALUES (:userId, :pushEnabled, :like, :comment, :follow, :message, :planReminder, :planReminderDay,
+                    :planReminderHour, :updatedAt)
             ON CONFLICT (user_id) DO UPDATE SET
                 push_enabled = EXCLUDED.push_enabled,
                 notification_feed_like = EXCLUDED.notification_feed_like,
@@ -26,6 +28,8 @@ public interface UserSettingsJpaRepository extends JpaRepository<UserSettingsJpa
                 notification_follow = EXCLUDED.notification_follow,
                 notification_message = EXCLUDED.notification_message,
                 notification_plan_reminder = EXCLUDED.notification_plan_reminder,
+                plan_reminder_day = EXCLUDED.plan_reminder_day,
+                plan_reminder_hour = EXCLUDED.plan_reminder_hour,
                 updated_at = EXCLUDED.updated_at
             """, nativeQuery = true)
     void upsertNotificationSettings(@Param("userId") Long userId,
@@ -35,6 +39,8 @@ public interface UserSettingsJpaRepository extends JpaRepository<UserSettingsJpa
                                     @Param("follow") boolean follow,
                                     @Param("message") boolean message,
                                     @Param("planReminder") boolean planReminder,
+                                    @Param("planReminderDay") String planReminderDay,
+                                    @Param("planReminderHour") int planReminderHour,
                                     @Param("updatedAt") OffsetDateTime updatedAt);
 
     /**
@@ -52,4 +58,22 @@ public interface UserSettingsJpaRepository extends JpaRepository<UserSettingsJpa
     void upsertMapSettings(@Param("userId") Long userId,
                            @Param("mapScope") String mapScope,
                            @Param("updatedAt") OffsetDateTime updatedAt);
+
+    /**
+     * 기본 공개 범위를 저장합니다 (#482). 행이 없으면 만들고(다른 컬럼은 기본값), 있으면 기본 공개 범위 두 컬럼만 바꿉니다.
+     * 알림 설정과 같은 이유로 한 문장(ON CONFLICT)으로 처리합니다.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query(value = """
+            INSERT INTO user_settings (user_id, default_feed_visibility, default_collection_visibility, updated_at)
+            VALUES (:userId, :post, :collection, :updatedAt)
+            ON CONFLICT (user_id) DO UPDATE SET
+                default_feed_visibility = EXCLUDED.default_feed_visibility,
+                default_collection_visibility = EXCLUDED.default_collection_visibility,
+                updated_at = EXCLUDED.updated_at
+            """, nativeQuery = true)
+    void upsertDefaultVisibility(@Param("userId") Long userId,
+                                 @Param("post") String post,
+                                 @Param("collection") String collection,
+                                 @Param("updatedAt") OffsetDateTime updatedAt);
 }

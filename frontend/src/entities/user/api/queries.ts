@@ -7,6 +7,8 @@ import { userApi } from "./userApi";
 export const userKeys = {
   all: ["users"] as const,
   me: () => [...userKeys.all, "me"] as const,
+  /** 새 게시물 · 컬렉션의 기본 공개 범위 (#482) */
+  defaultVisibility: () => [...userKeys.all, "default-visibility"] as const,
   detail: (username: string) => [...userKeys.all, "detail", username] as const,
   followers: (username: string) => [...userKeys.all, "followers", username] as const,
   following: (username: string) => [...userKeys.all, "following", username] as const,
@@ -49,8 +51,9 @@ export const useUser = (username: string) =>
 export const useFollowers = (username: string) =>
   useQuery({ queryKey: userKeys.followers(username), queryFn: () => userApi.followers(username) });
 
+/** 아이디를 아직 모르면(내 정보를 불러오는 중) 요청하지 않습니다 */
 export const useFollowing = (username: string) =>
-  useQuery({ queryKey: userKeys.following(username), queryFn: () => userApi.following(username) });
+  useQuery({ queryKey: userKeys.following(username), queryFn: () => userApi.following(username), enabled: !!username });
 
 export function useUpdateMe() {
   const qc = useQueryClient();

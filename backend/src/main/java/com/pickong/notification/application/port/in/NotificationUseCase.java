@@ -25,9 +25,11 @@ public interface NotificationUseCase {
 
     /**
      * 알림을 만들고 받는 사람에게 실시간으로 알립니다. 나에게 한 일이면 만들지 않고, 팔로우 · 좋아요는 같은 사람이 다시 해도
-     * 하나만 남깁니다. 다른 모듈의 커밋 후 이벤트 리스너에서 부릅니다.
+     * 하나만 남깁니다(일정 알림은 일정 하나에 하나). 다른 모듈의 커밋 후 이벤트 리스너와 일정 알림 스케줄러에서 부릅니다.
+     *
+     * @return 새로 저장했으면 true. 나에게 한 일이거나 이미 있어 넣지 않았으면 false
      */
-    void notify(NewNotification notification);
+    boolean notify(NewNotification notification);
 
     /** 탈퇴 익명화: 이 회원이 받은 알림과 이 회원이 한 일의 알림을 지웁니다. 여러 번 불려도 결과가 같습니다 */
     void deleteAllOf(long userId);
