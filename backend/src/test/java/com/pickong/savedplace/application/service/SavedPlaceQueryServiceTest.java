@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
+import com.pickong.place.application.dto.LatestSubmissionView;
 import com.pickong.place.application.port.in.PlaceSubmissionUseCase;
 import com.pickong.savedplace.application.dto.SavedPlaceInfo;
 import com.pickong.savedplace.application.dto.SavedPlaceResult;
@@ -35,12 +36,13 @@ class SavedPlaceQueryServiceTest {
         given(savedPlaces.findByUserId(4L)).willReturn(rows);
         given(photos.sign(rows)).willReturn(rows);
         given(submissions.findEligibleSourceIds(4L, placeIds)).willReturn(Set.of(eligible));
-        given(submissions.findLatestSubmissionStatuses(4L, placeIds)).willReturn(Map.of(ineligible, "PENDING"));
+        given(submissions.findLatestSubmissions(4L, placeIds))
+                .willReturn(Map.of(eligible, new LatestSubmissionView("REJECTED", "주소가 달라요")));
 
-        assertThat(service.myList(4L))
-                .containsExactly(new ListItem(first, false, "PENDING"), new ListItem(second, true, null));
+        assertThat(service.myList(4L)).containsExactly(
+                new ListItem(first, false, null, null), new ListItem(second, true, "REJECTED", "주소가 달라요"));
         verify(submissions).findEligibleSourceIds(4L, placeIds);
-        verify(submissions).findLatestSubmissionStatuses(4L, placeIds);
+        verify(submissions).findLatestSubmissions(4L, placeIds);
         verifyNoMoreInteractions(submissions);
     }
 

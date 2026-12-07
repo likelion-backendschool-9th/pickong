@@ -19,6 +19,7 @@ import java.util.List;
  * @param canSubmitPlace 공개 지도에 제보할 수 있는지. 목록에만 있고 상세 · 수정 응답에서는 생략합니다
  * @param submissionStatus 이 장소를 원본으로 한 가장 최근 제보의 상태(PENDING · APPROVED · REJECTED).
  *              목록에만 있고, 제보한 적이 없거나 상세 · 수정 응답이면 생략합니다 (#519)
+ * @param submissionRejectReason 가장 최근 제보가 반려면 관리자가 남긴 사유. 아니면 생략합니다 (#519)
  */
 public record SavedPlaceResponse(
         String id,
@@ -31,13 +32,15 @@ public record SavedPlaceResponse(
         SavedPlacePhotoResponse photo,
         String copiedFromPlaceId,
         @JsonInclude(JsonInclude.Include.NON_NULL) Boolean canSubmitPlace,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String submissionStatus) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) String submissionStatus,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String submissionRejectReason) {
 
     public static SavedPlaceResponse from(SavedPlaceResult result) {
-        return from(result, null, null);
+        return from(result, null, null, null);
     }
 
-    public static SavedPlaceResponse from(SavedPlaceResult result, Boolean canSubmitPlace, String submissionStatus) {
+    public static SavedPlaceResponse from(SavedPlaceResult result, Boolean canSubmitPlace, String submissionStatus,
+                                          String submissionRejectReason) {
         return new SavedPlaceResponse(
                 String.valueOf(result.id()),
                 PlaceResponse.from(result.place()),
@@ -49,7 +52,8 @@ public record SavedPlaceResponse(
                 result.photo() == null ? null : SavedPlacePhotoResponse.from(result.photo()),
                 result.place().copiedFromPublicId() == null ? null : result.place().copiedFromPublicId().toString(),
                 canSubmitPlace,
-                submissionStatus);
+                submissionStatus,
+                submissionRejectReason);
     }
 
     /**

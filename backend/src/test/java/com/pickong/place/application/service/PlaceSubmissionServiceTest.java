@@ -9,12 +9,14 @@ import static org.mockito.Mockito.verify;
 
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.common.error.BusinessException;
+import com.pickong.place.application.dto.LatestSubmissionView;
 import com.pickong.place.application.dto.PlaceSubmissionView;
 import com.pickong.place.application.dto.SubmitPlaceCommand;
 import com.pickong.place.application.dto.SubmitterView;
 import com.pickong.place.application.port.out.PlacePersistencePort;
 import com.pickong.place.application.port.out.PlacePersistencePort.SubmissionSource;
 import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort;
+import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort.LatestSubmission;
 import com.pickong.place.application.port.out.SubmitterLookupPort;
 import com.pickong.place.domain.PlaceErrorCode;
 import com.pickong.place.domain.model.Place;
@@ -62,16 +64,16 @@ class PlaceSubmissionServiceTest {
     }
 
     @Test
-    @DisplayName("최근 제보 상태는 이름으로 돌려주고, 조회할 장소가 없으면 저장소를 부르지 않는다")
-    void latestSubmissionStatusesAreReturnedByName() {
+    @DisplayName("최근 제보는 상태 이름과 반려 사유로 돌려주고, 조회할 장소가 없으면 저장소를 부르지 않는다")
+    void latestSubmissionsAreReturnedByStatusName() {
         UUID other = UUID.randomUUID();
-        given(submissions.findLatestStatuses(1L, List.of(SOURCE_ID, other)))
-                .willReturn(Map.of(SOURCE_ID, PlaceSubmissionStatus.REJECTED));
+        given(submissions.findLatestSubmissions(1L, List.of(SOURCE_ID, other)))
+                .willReturn(Map.of(SOURCE_ID, new LatestSubmission(PlaceSubmissionStatus.REJECTED, "사진과 위치가 달라요")));
 
-        assertThat(service.findLatestSubmissionStatuses(1L, List.of(SOURCE_ID, other)))
-                .isEqualTo(Map.of(SOURCE_ID, "REJECTED"));
-        assertThat(service.findLatestSubmissionStatuses(1L, List.of())).isEmpty();
-        verify(submissions, never()).findLatestStatuses(1L, List.of());
+        assertThat(service.findLatestSubmissions(1L, List.of(SOURCE_ID, other)))
+                .isEqualTo(Map.of(SOURCE_ID, new LatestSubmissionView("REJECTED", "사진과 위치가 달라요")));
+        assertThat(service.findLatestSubmissions(1L, List.of())).isEmpty();
+        verify(submissions, never()).findLatestSubmissions(1L, List.of());
     }
 
     @Test

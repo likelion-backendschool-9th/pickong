@@ -7,6 +7,7 @@ import com.pickong.place.application.dto.SubmitPlaceCommand;
 import com.pickong.place.application.port.out.PlaceMapQueryPort;
 import com.pickong.place.application.port.out.PlacePersistencePort;
 import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort;
+import com.pickong.place.application.port.out.PlaceSubmissionPersistencePort.LatestSubmission;
 import com.pickong.place.application.port.out.SubmitterLookupPort;
 import com.pickong.place.domain.model.Place;
 import com.pickong.place.domain.model.PlaceSubmission;
@@ -151,7 +152,7 @@ class PublicPlaceVisibilityTest {
         }
 
         @Override
-        public Map<UUID, PlaceSubmissionStatus> findLatestStatuses(long ownerId, Collection<UUID> publicIds) {
+        public Map<UUID, LatestSubmission> findLatestSubmissions(long ownerId, Collection<UUID> publicIds) {
             throw new UnsupportedOperationException("이 테스트는 저장 목록을 조회하지 않음");
         }
 

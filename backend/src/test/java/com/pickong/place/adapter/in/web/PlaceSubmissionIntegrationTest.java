@@ -371,13 +371,17 @@ class PlaceSubmissionIntegrationTest {
         assertEligibility(member, system, false, null);
         String rejected = submit(member, source, uniqueName("반려"));
         assertEligibility(member, source, false, "PENDING");
+        assertRejectReason(member, source, null);
         expectError(submitRequest(source, Map.of()).cookie(member).with(csrf()), 409, "PLACE_SUBMISSION_ALREADY_EXISTS");
         submissions.reject(Long.parseLong(rejected), adminId, "사유");
         assertEligibility(member, source, true, "REJECTED");
+        assertRejectReason(member, source, "사유");
         String approved = submit(member, source, uniqueName("재제보"));
         submissions.approve(Long.parseLong(approved), adminId);
         expectError(submitRequest(source, Map.of()).cookie(member).with(csrf()), 409, "PLACE_SUBMISSION_ALREADY_EXISTS");
         assertEligibility(member, source, false, "APPROVED");
+        // 다시 제보해 승인되면 지난 반려 사유는 보이지 않습니다
+        assertRejectReason(member, source, null);
         assertThat(jdbc.queryForList("SELECT status FROM place_submissions WHERE source_place_public_id = ? ORDER BY id",
                 String.class, source)).containsExactly("REJECTED", "APPROVED");
     }
@@ -533,6 +537,15 @@ class PlaceSubmissionIntegrationTest {
                 .andExpect(submissionStatus == null
                         ? jsonPath(row + ".submissionStatus").doesNotHaveJsonPath()
                         : jsonPath(row + ".submissionStatus").value(org.hamcrest.Matchers.contains(submissionStatus)));
+    }
+
+    /** reason이 null이면 응답에 submissionRejectReason이 없어야 합니다 */
+    private void assertRejectReason(Cookie member, UUID place, String reason) throws Exception {
+        String path = "$[?(@.place.id == '" + place + "')].submissionRejectReason";
+        mvc.perform(api(get("/api/v1/saved-places")).cookie(member)).andExpect(status().isOk())
+                .andExpect(reason == null
+                        ? jsonPath(path).doesNotHaveJsonPath()
+                        : jsonPath(path).value(org.hamcrest.Matchers.contains(reason)));
     }
 
     private long savePlace(long userId, UUID place) {

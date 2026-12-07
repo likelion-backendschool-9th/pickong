@@ -20,8 +20,12 @@ public interface PlaceSubmissionPersistencePort {
 
     Set<UUID> findEligibleSourceIds(long ownerId, Collection<UUID> publicIds);
 
-    /** 본인 원본 장소별 가장 최근 제보의 상태. 제보한 적이 없는 장소는 결과에 없습니다 (#519). */
-    Map<UUID, PlaceSubmissionStatus> findLatestStatuses(long ownerId, Collection<UUID> publicIds);
+    /** 본인 원본 장소별 가장 최근 제보의 상태와 반려 사유. 제보한 적이 없는 장소는 결과에 없습니다 (#519). */
+    Map<UUID, LatestSubmission> findLatestSubmissions(long ownerId, Collection<UUID> publicIds);
+
+    /** @param rejectReason 반려가 아니면 null */
+    record LatestSubmission(PlaceSubmissionStatus status, String rejectReason) {
+    }
 
     Optional<PlaceSubmission> findById(long id);
 
