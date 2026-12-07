@@ -87,6 +87,8 @@ class AdminCreatorApplicationHttpIntegrationTest {
         }
         for (long id : adminIds) {
             jdbc.update("DELETE FROM admin_action_logs WHERE admin_id = ?", id);
+            // 실제 로그인이 남긴 접속 기록 (#502)
+            jdbc.update("DELETE FROM admin_access_logs WHERE admin_id = ?", id);
             jdbc.update("DELETE FROM admins WHERE id = ?", id);
         }
         for (long id : gradeIds) {
