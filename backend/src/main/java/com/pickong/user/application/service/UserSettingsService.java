@@ -30,8 +30,11 @@ public class UserSettingsService implements UserSettingsUseCase {
     @Override
     @Transactional
     public NotificationSettings updateNotificationSettings(Long userId, NotificationSettings settings) {
-        settingsPersistencePort.saveNotificationSettings(userId, settings, OffsetDateTime.now(clock));
-        return settings;
+        // 일정 알림 시각을 보내지 않은 요청(이전 화면)은 저장된 시각을 그대로 둡니다 (#479)
+        NotificationSettings toSave = settings.planReminderTime() != null ? settings
+                : settings.withPlanReminderTime(getNotificationSettings(userId).planReminderTime());
+        settingsPersistencePort.saveNotificationSettings(userId, toSave, OffsetDateTime.now(clock));
+        return toSave;
     }
 
     @Override

@@ -6,6 +6,7 @@ import com.pickong.notification.application.dto.NewMessagePush;
 import com.pickong.notification.application.dto.NotificationResult;
 import com.pickong.notification.application.dto.NotificationType;
 import com.pickong.notification.application.dto.PushMessage;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -79,9 +80,35 @@ class PushTextsTest {
         assertThat(PushTexts.firstLine(null)).isEmpty();
     }
 
+    @Test
+    @DisplayName("일정 알림: 알림을 만든 날(한국 시간) 기준 '내일' · '오늘', 누르면 그 일정 (#479)")
+    void planReminder() {
+        UUID plan = UUID.fromString("00000000-0000-0000-0000-000000000088");
+        // 한국 시간 12월 7일 20:00 = UTC 11:00
+        OffsetDateTime evening = OffsetDateTime.parse("2026-12-07T11:00:00Z");
+        assertThat(PushTexts.of(planN(plan, LocalDate.of(2026, 12, 8), evening))).isEqualTo(new PushMessage(
+                "찜콩", "내일 “성수 나들이” 일정이 있어요.", "PLAN_REMINDER", "/plans/" + plan, null));
+        // 한국 시간 12월 8일 08:00 = UTC 12월 7일 23:00 — UTC 날짜로 세면 '내일'이 되므로 한국 날짜로 셈
+        OffsetDateTime morning = OffsetDateTime.parse("2026-12-07T23:00:00Z");
+        assertThat(PushTexts.of(planN(plan, LocalDate.of(2026, 12, 8), morning)).body())
+                .isEqualTo("오늘 “성수 나들이” 일정이 있어요.");
+    }
+
+    @Test
+    @DisplayName("일정 알림: 오늘 · 내일이 아니면 날짜로")
+    void planReminderOtherDay() {
+        assertThat(PushTexts.dayWord(LocalDate.of(2026, 12, 25), OffsetDateTime.parse("2026-12-07T11:00:00Z")))
+                .isEqualTo("12월 25일");
+    }
+
+    private static NotificationResult planN(UUID planId, LocalDate date, OffsetDateTime createdAt) {
+        return new NotificationResult(1L, NotificationType.PLAN_REMINDER, null, null, null, null, false,
+                new NotificationResult.Plan(planId, "성수 나들이", date), false, createdAt);
+    }
+
     private static NotificationResult n(NotificationType type, UUID postId, Long commentId, String commentText) {
         return new NotificationResult(1L, type, new NotificationResult.Actor(UUID.randomUUID(), "jimin", "지민", null),
-                postId, commentId, commentText, false, false, OffsetDateTime.now());
+                postId, commentId, commentText, false, null, false, OffsetDateTime.now());
     }
 
     private static NewMessagePush message(String groupTitle, String text, String attachment) {
