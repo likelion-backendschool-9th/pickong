@@ -36,6 +36,9 @@ public interface PlacePersistencePort {
      */
     Optional<Long> copyCustomPlace(long ownerId, long sourcePlaceId, OffsetDateTime now);
 
+    /** ownerId 소유의 삭제되지 않은 CUSTOM 장소, 최신순(created_at DESC, id DESC) (#506) */
+    List<Place> findCustomPlacesByOwner(long ownerId);
+
     /** 공개 장소 전체. 비공개 · 삭제된 장소는 제외합니다. 대기 · 반려 제보는 이 테이블에 없습니다. */
     List<Place> findAll();
 }
