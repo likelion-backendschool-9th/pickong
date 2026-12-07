@@ -3,6 +3,7 @@ import type { LatLng, LatLngBounds } from "@/shared/lib/geo";
 import { isPlaceBoundsQueryAllowed, placeBoundsCacheKey, quantizePlaceBounds } from "../boundsQuery";
 import { FILTER_CATEGORIES } from "../categories";
 import { DEFAULT_PIN_COLORS } from "../pinColors";
+import { isSearchablePlaceQuery } from "../placeSearchQuery";
 import { roundSearchCenter } from "../searchCenter";
 import type { PlaceCategory, PlaceCluster, PlacesInBounds } from "../model";
 import { mapCategoryApi, pinColorApi, placeApi, savedPlaceApi, type SavePlacesInput, type UpdateSavedPlacesInput } from "./placeApi";
@@ -127,7 +128,8 @@ export const usePlaceSearch = (q: string, center: LatLng | null = null) => {
   return useQuery({
     queryKey: placeKeys.search(q, rounded),
     queryFn: ({ signal }) => placeApi.search(q, rounded, signal),
-    enabled: q.trim().length > 0,
+    // 비었거나 자음 한 글자(ㅂ)면 보내지 않습니다 (#432). 화면은 isSingleInitialConsonant로 안내를 보여 줍니다
+    enabled: isSearchablePlaceQuery(q),
     staleTime: 60_000,
   });
 };

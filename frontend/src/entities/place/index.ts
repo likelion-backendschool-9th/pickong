@@ -15,6 +15,7 @@ export type {
 } from "./model";
 export { isPublicMapPlace } from "./model";
 export { displayPhoto, placeWithDisplayPhoto, type DisplayPhoto } from "./savedPhoto";
+export { isSearchablePlaceQuery, isSingleInitialConsonant, PLACE_SEARCH_TOO_SHORT_MESSAGE } from "./placeSearchQuery";
 export type { PlaceDto } from "./api/dto";
 export { toPlace } from "./api/mapper";
 export { ALL_CATEGORIES, CATEGORY_LABEL, CATEGORY_PIN_ICON, FILTER_CATEGORIES, categoryLabel } from "./categories";
