@@ -258,6 +258,17 @@ describe("http: 로그인 상태 표시로 미리 재발급 (#332)", () => {
     expect(urls(calls)).toEqual(["/api/v1/auth/refresh", "/api/v1/posts/p1"]);
   });
 
+  it("미리 재발급에 실패한 뒤 보호 API가 401이면 다시 재발급하지 않고 SESSION_EXPIRED를 던진다", async () => {
+    stubCookies(expiredHint());
+    const calls = stubFetch({
+      "/api/v1/auth/refresh": [() => json(401, { code: "UNAUTHORIZED" })],
+      "/api/v1/me": [() => json(401, { code: "UNAUTHORIZED" })],
+    });
+
+    await expect(http.get("/me")).rejects.toMatchObject({ status: 401, code: SESSION_EXPIRED });
+    expect(urls(calls)).toEqual(["/api/v1/auth/refresh", "/api/v1/me"]);
+  });
+
   it("표시 쿠키가 없거나 만료 전이면 재발급하지 않는다", async () => {
     for (const cookie of ["", `pickong_session=${Math.floor(now / 1000) + 600}`]) {
       stubCookies(cookie);
@@ -291,6 +302,7 @@ describe("http: 로그인 상태 표시로 미리 재발급 (#332)", () => {
     await Promise.all([http.get("/a"), http.get("/b")]);
     // 기기 시계가 빨라 새 만료 시각도 지난 것으로 보여도, 바로 다음 요청에서 또 재발급하지 않는다
     await http.get("/c");
-    expect(urls(calls).filter((u) => u.endsWith("/auth/refresh"))).toHaveLength(1);
+    // 두 요청 모두 재발급이 끝난 뒤에 나간다 (60초 제한에 걸린 요청도 새 Access로 보내도록)
+    expect(urls(calls)).toEqual(["/api/v1/auth/refresh", "/api/v1/a", "/api/v1/b", "/api/v1/c"]);
   });
 });
