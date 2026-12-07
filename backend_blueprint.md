@@ -219,6 +219,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **발급·재발급 시 회원 상태 확인:** `UserAccountUseCase.canLoginForUpdate`로 사용자 행을 먼저 잠그고 만료 정지를 정리합니다. ACTIVE가 아니면 발급을 거절하며 재발급 시 남은 모든 기기의 토큰을 폐기하고 401을 반환합니다.
 > - **로그아웃:** 이 기기(family)만 폐기. 모든 기기 로그아웃은 필요해지면 추가.
 > - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 14일), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
+> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같은 14일, SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
 > - **만료 토큰 정리:** `auth/adapter/in/scheduler/ExpiredTokenCleanupScheduler`가 매일 04:00(한국 시간)에 `TokenUseCase.deleteExpiredTokens`를 호출해, 만료된 지 7일(`cleanup-retention`)이 지난 행을 폐기 여부와 관계없이 지웁니다. 만료 전의 폐기된 토큰은 남기므로 재사용 감지는 만료까지 동작합니다. 같은 결과가 나오는 작업이라 분산 잠금은 쓰지 않습니다. `@EnableScheduling`은 `common/config/SchedulingConfig`.
 
 > **소셜 로그인 결정 (4단계)**
