@@ -173,7 +173,44 @@ class MapPlaceSearchIntegrationTest {
     }
 
     @Test
-    @DisplayName("최대 8곳 (#432)")
+    @DisplayName("지도 중심이 있으면 1km 안의 포함 일치가 멀리 있는 앞부분 · 완전 일치보다 먼저 (#521)")
+    void nearBeforeBetterMatchFarAway() {
+        // 위도 0.01도 ≈ 1.1km. 홍대에서 '국밥'을 찾을 때 대전 지점(141km)이 홍대점(0km)보다 앞에 오던 문제
+        insert("근처온유국밥", "RESTAURANT", "PUBLIC", null, 131.0, 10.0, false);
+        insert("온유국밥", "RESTAURANT", "PUBLIC", null, 131.0, 11.0, false);
+        insert("온유국밥대전점", "RESTAURANT", "PUBLIC", null, 131.0, 10.5, false);
+        insert("온유국밥옆동네점", "RESTAURANT", "PUBLIC", null, 131.0, 10.02, false);
+
+        assertThat(nearNames("온유국밥", new GeoPoint(10.0, 131.0), "온유국밥"))
+                .containsExactly("근처온유국밥", "온유국밥옆동네점", "온유국밥대전점", "온유국밥");
+        // 지도 중심이 없으면(장소 고르기) 지금처럼 이름이 잘 맞는 순
+        assertThat(names(null, "온유국밥").stream().filter(name -> name.contains("온유국밥")))
+                .containsExactly("온유국밥", "온유국밥대전점", "온유국밥옆동네점", "근처온유국밥");
+    }
+
+    @Test
+    @DisplayName("같은 1km 묶음 안에서는 완전 일치 › 앞부분 › 포함 순 (#521)")
+    void matchRankWithinSameBucket() {
+        insert("동네온유카페", "CAFE", "PUBLIC", null, 131.0, 10.001, false);
+        insert("온유카페2호점", "CAFE", "PUBLIC", null, 131.0, 10.003, false);
+        insert("온유카페", "CAFE", "PUBLIC", null, 131.0, 10.005, false);
+
+        assertThat(nearNames("온유카페", new GeoPoint(10.0, 131.0), "온유카페"))
+                .containsExactly("온유카페", "온유카페2호점", "동네온유카페");
+    }
+
+    @Test
+    @DisplayName("지도 중심이 있어도 오타로만 걸린 곳은 가까워도 이름으로 찾은 곳 뒤 (#521)")
+    void typoAfterNameMatchEvenIfNear() {
+        insert("스타벗스온유", "CAFE", "PUBLIC", null, 131.0, 10.0, false);
+        insert("스타벅스온유", "CAFE", "PUBLIC", null, 131.0, 10.5, false);
+
+        assertThat(nearNames("스타벅스온유", new GeoPoint(10.0, 131.0), "온유"))
+                .containsExactly("스타벅스온유", "스타벗스온유");
+    }
+
+    @Test
+    @DisplayName("최대 20곳 (#432 · #521)")
     void limit() {
         for (int i = 1; i <= 25; i++) {
             insert("개수제한장소" + i, "CAFE", "PUBLIC", null, 128.0 + i * 0.01, 36.0, false);
@@ -181,7 +218,7 @@ class MapPlaceSearchIntegrationTest {
 
         List<String> found = names(null, "개수제한장소");
 
-        assertThat(found).hasSize(8).hasSize(MapPlaceSearchUseCase.MAX_RESULTS);
+        assertThat(found).hasSize(20).hasSize(MapPlaceSearchUseCase.MAX_RESULTS);
         assertThat(found).allMatch(name -> name.startsWith("개수제한장소"));
     }
 
@@ -286,6 +323,14 @@ class MapPlaceSearchIntegrationTest {
                 .containsExactly("스타벅스", "스타벅스픽콩점");
         assertThat(search.search(null, "스타벗스", null, building)).extracting(MapPlaceSearchItem::address)
                 .containsOnly("픽콩로 400");
+    }
+
+    /** 지도 중심으로 찾은 결과 중 이 테스트가 넣은 장소(이름에 marker가 있는 곳)만 */
+    private List<String> nearNames(String query, GeoPoint center, String marker) {
+        return search.search(null, query, center, null).stream()
+                .map(MapPlaceSearchItem::name)
+                .filter(name -> name.contains(marker))
+                .toList();
     }
 
     private List<String> names(Long viewerId, String query) {

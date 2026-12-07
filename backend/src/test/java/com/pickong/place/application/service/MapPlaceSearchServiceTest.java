@@ -34,7 +34,7 @@ class MapPlaceSearchServiceTest {
     }
 
     @Test
-    @DisplayName("앞뒤 공백을 빼고 최대 8곳으로 조회함 (#432)")
+    @DisplayName("앞뒤 공백을 빼고 최대 20곳으로 조회함 (#432 · #521)")
     void stripsAndLimits() {
         MapPlaceSearchPort port = mock(MapPlaceSearchPort.class);
         MapPlaceSearchService service = new MapPlaceSearchService(port);
@@ -44,7 +44,7 @@ class MapPlaceSearchServiceTest {
         verify(port).search(eq(7L), eq("스타벅스"), eq(center), isNull(), isNull(),
                 eq(MapPlaceSearchUseCase.MAX_RESULTS));
 
-        assertThat(MapPlaceSearchUseCase.MAX_RESULTS).isEqualTo(8);
+        assertThat(MapPlaceSearchUseCase.MAX_RESULTS).isEqualTo(20);
         service.search(null, "스타벅스", null, null);
         verify(port).search(isNull(), eq("스타벅스"), isNull(), isNull(), isNull(),
                 eq(MapPlaceSearchUseCase.MAX_RESULTS));
