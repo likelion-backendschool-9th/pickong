@@ -9,7 +9,7 @@ import { useMe } from "@/entities/user";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { emitHomeReselect } from "@/shared/lib/events";
-import { advanceFeedGuide, feedGuideSeen, getFeedGuideClient, rewindFeedGuide, subscribeFeedGuide } from "../_lib/feedGuide";
+import { subscribeFeedMenu } from "../_lib/feedGuide";
 import { ComposeMenu } from "./ComposeMenu";
 import { useKeyboardOpen } from "./useKeyboardOpen";
 
@@ -21,11 +21,9 @@ export function BottomTabBar() {
   /** 이미 피드 목록을 보고 있을 때 홈을 누르면: 이동 대신 맨 위로 + 새로고침 */
   const onFeedList = pathname === routes.feed() && params.get("view") !== "map";
   const [composeOpen, setComposeOpen] = useState(false);
-  const onFeed = pathname === routes.feed();
-  useEffect(() => subscribeFeedGuide(() => {
-    if (feedGuideSeen()) return;
-    setComposeOpen(getFeedGuideClient().step !== "compose");
-  }), []);
+  useEffect(() => subscribeFeedMenu((open) => {
+    if (pathname === routes.feed()) setComposeOpen(open);
+  }), [pathname]);
   // 입력 중(키보드가 열림)에는 하단바가 키보드 위로 따라 올라오지 않도록 숨깁니다.
   const keyboardOpen = useKeyboardOpen();
   // 탭 화면에 있는 동안 실시간 연결을 유지해 새 메시지 배지 · 대화 목록이 바로 바뀌게 합니다.
@@ -68,10 +66,7 @@ export function BottomTabBar() {
                 <button
                   type="button"
                   data-guide="compose"
-                  onClick={() => {
-                    setComposeOpen(true);
-                    if (onFeed && !feedGuideSeen()) advanceFeedGuide();
-                  }}
+                  onClick={() => setComposeOpen(true)}
                   aria-label="추가"
                   aria-haspopup="dialog"
                   className="flex flex-col items-center gap-0.5 text-ink-sub"
@@ -114,7 +109,7 @@ export function BottomTabBar() {
           )}
         </ul>
       </nav>
-      <ComposeMenu open={composeOpen} onClose={() => { setComposeOpen(false); rewindFeedGuide(); }} />
+      <ComposeMenu open={composeOpen} onClose={() => setComposeOpen(false)} />
     </>
   );
 }

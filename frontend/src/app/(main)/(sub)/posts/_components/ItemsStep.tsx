@@ -47,7 +47,6 @@ export function ItemsStep({
   onAddPhotos,
   onBack,
   onNext,
-  onGuide,
 }: {
   items: DraftItem[];
   /** 본문 나누기: 켜면 사진마다 한마디를 씀 */
@@ -64,8 +63,6 @@ export function ItemsStep({
   onAddPhotos: () => void;
   onBack: () => void;
   onNext: () => void;
-  /** 처음 작성 안내가 장소나 텍스트 추가를 비출 때, 누르면 안내를 넘김 */
-  onGuide?: () => void;
 }) {
   // 장소를 고르는 항목 key (시트가 열린 동안)
   const [picking, setPicking] = useState<string | null>(null);
@@ -204,10 +201,7 @@ export function ItemsStep({
                         <button
                           type="button"
                           data-guide="pick-place"
-                          onClick={() => {
-                            onGuide?.();
-                            setPicking(item.key);
-                          }}
+                          onClick={() => setPicking(item.key)}
                           className="flex h-8 items-center gap-1 rounded-full border border-line px-3 text-[12px] font-bold text-primary-deep"
                         >
                           <MapPin size={13} /> 장소 고르기
@@ -302,10 +296,7 @@ export function ItemsStep({
           icon={<StickyNote size={16} />}
           disabled={noteCount >= MAX_NOTES}
           data-guide="add-text"
-          onClick={() => {
-            onGuide?.();
-            onAddNote();
-          }}
+          onClick={onAddNote}
         >
           텍스트 추가
         </Button>

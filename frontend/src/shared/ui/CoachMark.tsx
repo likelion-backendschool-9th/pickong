@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { layoutCallouts, type Rect } from "./coachMarkLayout";
 
-type Box = { top: number; left: number; width: number; height: number };
+type Box = Rect;
 
 function sameBox(a: Box | null, b: Box | null) {
   if (a === b) return true;
@@ -14,26 +15,43 @@ function sameBox(a: Box | null, b: Box | null) {
     && Math.abs(a.height - b.height) < 1;
 }
 
-function useTargetBox(selector: string | null) {
-  const [box, setBox] = useState<Box | null>(null);
+function measureSelector(selector: string): Box | null {
+  const el = document.querySelector(selector);
+  const rect = el?.getBoundingClientRect();
+  if (!rect || rect.width <= 0) return null;
+  return {
+    top: Math.round(rect.top),
+    left: Math.round(rect.left),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height),
+  };
+}
+
+function useTargets(selectors: string[]) {
+  const key = selectors.join("|");
+  const [boxes, setBoxes] = useState<(Box | null)[]>([]);
 
   useEffect(() => {
-    if (!selector) return;
+    const current = key.split("|").filter(Boolean);
     let alive = true;
     let frame = 0;
+    let scrolled = false;
     const measure = () => {
       if (!alive) return;
-      const el = document.querySelector(selector);
-      const rect = el?.getBoundingClientRect();
-      const next = rect && rect.width > 0
-        ? {
-            top: Math.round(rect.top),
-            left: Math.round(rect.left),
-            width: Math.round(rect.width),
-            height: Math.round(rect.height),
-          }
-        : null;
-      setBox((prev) => (sameBox(prev, next) ? prev : next));
+      const next = current.map(measureSelector);
+      if (!scrolled) {
+        const el = current
+          .map((selector) => document.querySelector(selector))
+          .find((node) => {
+            const rect = node?.getBoundingClientRect();
+            return rect && (rect.top < 8 || rect.bottom > window.innerHeight - 8);
+          });
+        if (el) {
+          el.scrollIntoView({ block: "nearest" });
+          scrolled = true;
+        }
+      }
+      setBoxes((prev) => (prev.length === next.length && prev.every((box, i) => sameBox(box, next[i])) ? prev : next));
       frame = requestAnimationFrame(measure);
     };
     frame = requestAnimationFrame(measure);
@@ -41,148 +59,149 @@ function useTargetBox(selector: string | null) {
       alive = false;
       cancelAnimationFrame(frame);
     };
-  }, [selector]);
+  }, [key]);
 
-  return box;
+  return boxes;
 }
 
-/** 첫 줄은 단계 이름, "다음:" 줄은 이어질 일, 나머지는 설명 */
+/** 첫 줄은 이름, "다음:" 줄은 예전 단계 안내라 화면에 넣지 않음 */
 function splitCopy(copy: string) {
   const lines = copy.split("\n").map((line) => line.trim()).filter(Boolean);
-  const title = lines[0] ?? "";
+  const title = (lines[0] ?? "").replace(/^\d+\.\s*/, "");
   const nextLine = lines.find((line) => line.startsWith("다음:"));
-  const body = lines.filter((line) => line !== title && line !== nextLine).join(" ");
-  return { title: title.replace(/^\d+\.\s*/, ""), body, next: nextLine?.replace(/^다음:\s*/, "") };
+  const body = lines.filter((line) => line !== lines[0] && line !== nextLine).join(" ");
+  return { title, body };
 }
 
-/** 화면을 어둡게 하고 한 자리만 눌러 지나갈 수 있게 비춤 */
+export type CoachCallout = {
+  selector: string;
+  copy: string;
+  /** 문구를 가로로 더 옮김. 음수면 왼쪽 */
+  nudgeX?: number;
+  /** 문구를 세로로 더 옮김. 음수면 위 */
+  nudgeY?: number;
+  /** 점을 가로로 더 옮김. 음수면 왼쪽 */
+  dotNudgeX?: number;
+};
+
+/** 화면을 어둡게 하고, 대상의 점과 설명을 선으로 한꺼번에 잇는다. 어두운 곳을 누르면 닫힘 */
 export function CoachMark({
   label,
-  copy,
-  selector,
-  round = false,
-  passThrough = true,
-  actions,
+  callouts,
+  onDismiss,
 }: {
   label: string;
-  copy: string;
-  selector: string;
-  round?: boolean;
-  /** 비춘 자리를 누를 수 있음. 끄면 안내의 다음으로만 넘어감 */
-  passThrough?: boolean;
-  actions: { label: string; onClick: () => void }[];
+  callouts: CoachCallout[];
+  onDismiss: () => void;
 }) {
-  const box = useTargetBox(selector);
-  const parts = splitCopy(copy);
-
-  useEffect(() => {
-    const el = document.querySelector(selector);
-    const rect = el?.getBoundingClientRect();
-    if (!rect) return;
-    const inView = rect.top >= 8 && rect.bottom <= window.innerHeight - 8;
-    if (!inView) el?.scrollIntoView({ block: "nearest" });
-  }, [selector]);
+  const boxes = useTargets(callouts.map((callout) => callout.selector));
+  const labelRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [sizes, setSizes] = useState<{ width: number; height: number }[]>([]);
 
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onDismiss();
+    };
+    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [onDismiss]);
+
+  const measured = callouts.flatMap((callout, index) => {
+    const box = boxes[index];
+    if (!box) return [];
+    return [{
+      copy: callout.copy,
+      target: box,
+      nudgeX: callout.nudgeX ?? 0,
+      nudgeY: callout.nudgeY ?? 0,
+      dotNudgeX: callout.dotNudgeX ?? 0,
+    }];
+  });
+
+  const measureKey = measured.map((item) => `${item.target.top}:${item.target.left}:${item.copy}`).join("|");
+  useLayoutEffect(() => {
+    const count = measureKey ? measureKey.split("|").length : 0;
+    const next = Array.from({ length: count }, (_, index) => ({
+      width: labelRefs.current[index]?.offsetWidth ?? 0,
+      height: labelRefs.current[index]?.offsetHeight ?? 0,
+    }));
+    if (next.some((size) => size.width > 0)) {
+      setSizes((prev) => (
+        prev.length === next.length && prev.every((size, index) => size.width === next[index].width && size.height === next[index].height)
+          ? prev
+          : next
+      ));
+    }
+  }, [measureKey]);
 
   if (typeof document === "undefined") return null;
 
-  const pad = round ? 10 : 8;
-  const hole = box
-    ? { top: box.top - pad, left: box.left - pad, width: box.width + pad * 2, height: box.height + pad * 2 }
-    : null;
-  const tipWidth = Math.min(320, window.innerWidth - 32);
-  const tipLeft = hole
-    ? Math.min(Math.max(16, hole.left + hole.width / 2 - tipWidth / 2), window.innerWidth - tipWidth - 16)
-    : 16;
-  const tipBelow = hole !== null && hole.top + hole.height / 2 < window.innerHeight / 2;
-  const tipStyle = hole && tipBelow
-    ? { left: tipLeft, top: hole.top + hole.height + 14, width: tipWidth }
-    : { left: tipLeft, bottom: hole ? window.innerHeight - hole.top + 14 : 96, width: tipWidth };
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const layouts = layoutCallouts(
+    measured.map((item) => item.target),
+    measured.map((_, index) => sizes[index] ?? { width: 168, height: 18 }),
+    viewport,
+    measured.map((item) => ({ x: item.nudgeX, y: item.nudgeY, dotX: item.dotNudgeX })),
+  );
+  const scrim = `M0 0H${viewport.width}V${viewport.height}H0Z`;
 
   return createPortal(
     <div className="pointer-events-none fixed inset-0 z-[100]" role="dialog" aria-modal="true" aria-label={label}>
-      {hole ? (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute"
-          style={{
-            top: hole.top,
-            left: hole.left,
-            width: hole.width,
-            height: hole.height,
-            borderRadius: round ? 9999 : 18,
-            boxShadow: "0 0 0 2px var(--color-primary), 0 0 0 7px color-mix(in srgb, var(--color-primary) 45%, transparent), 0 0 0 9999px rgb(0 0 0 / 0.55)",
-          }}
-        />
-      ) : (
-        <div className="pointer-events-auto absolute inset-0 bg-black/55" />
-      )}
-      {hole ? <Blockers hole={hole} coverHole={!passThrough} /> : null}
-      <div className="pointer-events-auto absolute" style={tipStyle}>
-        <div className="relative">
-          <div className="rounded-[20px] border border-line bg-bg px-4 pt-3 pb-3.5 shadow-lg">
-            <p className="text-[16px] leading-snug font-bold text-ink">{parts.title}</p>
-            {parts.body ? <p className="mt-1.5 text-[13px] leading-relaxed text-ink-sub">{parts.body}</p> : null}
-            {parts.next ? (
-              <p className="mt-3 rounded-xl bg-soft px-3 py-2 text-[12px] leading-relaxed text-ink">
-                <span className="font-bold text-primary-deep">다음 </span>
-                {parts.next}
-              </p>
-            ) : null}
-            <div className="mt-3 flex items-center justify-between gap-3">
-              {actions.map((action) =>
-                action.label === "건너뛰기" ? (
-                  <button key={action.label} type="button" onClick={action.onClick} className="h-9 px-1 text-[13px] font-bold text-ink-faint">
-                    {action.label}
-                  </button>
-                ) : (
-                  <button
-                    key={action.label}
-                    type="button"
-                    onClick={action.onClick}
-                    className="ml-auto h-9 rounded-full bg-primary px-4 text-[13px] font-bold text-on-primary"
-                  >
-                    {action.label}
-                  </button>
-                ),
-              )}
-            </div>
+      <svg
+        className="absolute inset-0 h-full w-full cursor-pointer"
+        onClick={onDismiss}
+        style={{ pointerEvents: "visiblePainted" }}
+        aria-label="안내 닫기"
+      >
+        <path d={scrim} fill="rgb(0 0 0 / 0.55)" fillRule="evenodd" />
+      </svg>
+      <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+        {layouts.map((layout, index) => {
+          const [from, control, to] = layout.line;
+          return (
+            <path
+              key={measured[index].copy}
+              d={`M ${from.x} ${from.y} Q ${control.x} ${control.y} ${to.x} ${to.y}`}
+              fill="none"
+              stroke="var(--color-primary)"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          );
+        })}
+      </svg>
+      {layouts.map((layout, index) => {
+        const parts = splitCopy(measured[index].copy);
+        return (
+          <div
+            key={measured[index].copy}
+            ref={(node) => { labelRefs.current[index] = node; }}
+            className="pointer-events-none absolute whitespace-nowrap text-[16px] font-bold leading-none text-primary"
+            style={{ left: layout.label.left, top: layout.label.top }}
+          >
+            {parts.title}
           </div>
-          <span
-            aria-hidden
-            className={tipBelow
-              ? "absolute left-1/2 -top-1.5 size-3 -translate-x-1/2 rotate-45 border-t border-l border-line bg-bg"
-              : "absolute left-1/2 -bottom-1.5 size-3 -translate-x-1/2 rotate-45 border-r border-b border-line bg-bg"}
+        );
+      })}
+      <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+        {layouts.map((layout, index) => (
+          <circle
+            key={measured[index].copy}
+            cx={layout.dot.x}
+            cy={layout.dot.y}
+            r="4.5"
+            fill="var(--color-primary)"
+            stroke="var(--color-bg)"
+            strokeWidth="2"
           />
-        </div>
-      </div>
+        ))}
+      </svg>
     </div>,
     document.body,
-  );
-}
-
-function Blockers({ hole, coverHole }: { hole: Box; coverHole: boolean }) {
-  const bottom = hole.top + hole.height;
-  const right = hole.left + hole.width;
-  return (
-    <>
-      {coverHole ? (
-        <div
-          className="pointer-events-auto absolute"
-          style={{ top: hole.top, left: hole.left, width: hole.width, height: hole.height }}
-        />
-      ) : null}
-      <div className="pointer-events-auto absolute inset-x-0 top-0" style={{ height: Math.max(0, hole.top) }} />
-      <div className="pointer-events-auto absolute inset-x-0" style={{ top: bottom, bottom: 0 }} />
-      <div className="pointer-events-auto absolute" style={{ top: hole.top, left: 0, width: Math.max(0, hole.left), height: hole.height }} />
-      <div className="pointer-events-auto absolute" style={{ top: hole.top, left: right, right: 0, height: hole.height }} />
-    </>
   );
 }

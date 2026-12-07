@@ -1,9 +1,8 @@
-/** 게시물 작성을 사진부터 게시하기까지 차례로 비춤. 이 기기에만 남김 */
-const KEY = "pickong:post-guide-2";
+/** 게시물 작성의 각 화면을 한꺼번에 비춤. 이 기기에만 남김 */
+const KEY = "pickong:post-guide-3";
 
 export type PostGuideStep = "photos" | "caption" | "place" | "body" | "visibility" | "preview" | "submit";
-
-const ORDER: PostGuideStep[] = ["photos", "caption", "place", "body", "visibility", "preview", "submit"];
+export type PostGuideScreen = "select" | "items" | "write";
 
 export const POST_GUIDE_COPY: Record<PostGuideStep, string> = {
   photos:
@@ -29,35 +28,34 @@ export const POST_GUIDE_EMPTY_COPY =
 const listeners = new Set<() => void>();
 let closedWithoutStorage = false;
 
-type GuideState = { seen: boolean; step: PostGuideStep };
+type GuideState = { seen: boolean; screen: PostGuideScreen };
 
-const SERVER_GUIDE: GuideState = { seen: true, step: "photos" };
+const SERVER_GUIDE: GuideState = { seen: true, screen: "select" };
 let client: GuideState = SERVER_GUIDE;
 
-function readStep(): PostGuideStep | "seen" {
+function readScreen(): PostGuideScreen | "seen" {
   if (closedWithoutStorage) return "seen";
   try {
     const raw = localStorage.getItem(KEY);
     if (raw === "1") return "seen";
-    // 작성 화면을 한 칸으로 안내하던 값. 본문부터 다시 보여 줌
-    if (raw === "publish") return "body";
     if (
-      raw === "photos" || raw === "caption" || raw === "place" || raw === "body"
-      || raw === "visibility" || raw === "preview" || raw === "submit"
+      raw === "write" || raw === "body" || raw === "visibility" || raw === "preview"
+      || raw === "submit" || raw === "publish"
     ) {
-      return raw;
+      return "write";
     }
-    return "photos";
+    if (raw === "items" || raw === "caption" || raw === "place") return "items";
+    return "select";
   } catch {
     return "seen";
   }
 }
 
 function sync(): GuideState {
-  const raw = readStep();
+  const raw = readScreen();
   const seen = raw === "seen";
-  const step: PostGuideStep = seen ? "photos" : raw;
-  if (client.seen !== seen || client.step !== step) client = { seen, step };
+  const screen: PostGuideScreen = seen ? "select" : raw;
+  if (client.seen !== seen || client.screen !== screen) client = { seen, screen };
   return client;
 }
 
@@ -84,12 +82,12 @@ export function getServerPostGuide(): GuideState {
   return SERVER_GUIDE;
 }
 
-/** 지금 비추는 단계를 지나 다음 단계로. 마지막이면 다시 보지 않음 */
-export function acknowledgePostGuide(current: PostGuideStep): void {
-  if (readStep() !== current) return;
-  const next = ORDER[ORDER.indexOf(current) + 1];
+/** 지금 화면의 안내를 닫고 다음 화면으로 넘김. 마지막 화면이면 다시 보지 않음 */
+export function dismissPostGuide(screen: PostGuideScreen): void {
+  if (readScreen() !== screen) return;
+  const next = screen === "select" ? "items" : screen === "items" ? "write" : "1";
   try {
-    localStorage.setItem(KEY, next ?? "1");
+    localStorage.setItem(KEY, next);
   } catch {
     closedWithoutStorage = true;
   }

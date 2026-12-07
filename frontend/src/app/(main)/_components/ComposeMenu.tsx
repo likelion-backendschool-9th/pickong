@@ -4,7 +4,7 @@ import { ChevronRight, ImagePlus, Link2, MapPinPlus } from "lucide-react";
 import Link from "next/link";
 import { routes } from "@/shared/config/routes";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { guidePointsAtNewPost, markFeedGuideSeen, type FeedGuideStep } from "../_lib/feedGuide";
+import { markFeedGuideSeen, type FeedGuideStep } from "../_lib/feedGuide";
 
 /** 추가(+) 메뉴: 목적이 다른 세 가지 작업으로 분기합니다. */
 const items: { href: string; icon: typeof ImagePlus; title: string; description: string; guide: FeedGuideStep }[] = [
@@ -23,7 +23,7 @@ export function ComposeMenu({ open, onClose }: { open: boolean; onClose: () => v
               href={item.href}
               data-guide={item.guide}
               onClick={() => {
-                if (item.guide === "new-post" && guidePointsAtNewPost()) markFeedGuideSeen();
+                markFeedGuideSeen();
                 onClose();
               }}
               className="flex min-h-16 items-center gap-3.5 rounded-card px-2 py-3 active:bg-fill"

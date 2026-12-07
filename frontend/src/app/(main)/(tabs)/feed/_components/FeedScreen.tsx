@@ -78,6 +78,7 @@ export function FeedScreen() {
           <div className="ml-auto">
             <button
               type="button"
+              data-guide="feed-map"
               onClick={() => setMode(mode === "map" ? "list" : "map")}
               aria-pressed={mode === "map"}
               className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-[12px] font-bold text-primary-deep active:brightness-95"

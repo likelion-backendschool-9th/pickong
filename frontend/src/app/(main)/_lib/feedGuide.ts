@@ -1,9 +1,7 @@
-/** 피드의 추가 버튼과 세 갈래를 한 번씩 비춤. 이 기기에만 남김 */
-const KEY = "pickong:feed-guide-2";
+/** 피드의 추가 메뉴 세 갈래를 한꺼번에 비춤. 이 기기에만 남김 */
+const KEY = "pickong:feed-guide-4";
 
 export type FeedGuideStep = "compose" | "new-post" | "new-place" | "import";
-
-const ORDER: FeedGuideStep[] = ["compose", "new-post", "new-place", "import"];
 
 export const FEED_GUIDE_TARGET: Record<FeedGuideStep, string> = {
   compose: "[data-guide='compose']",
@@ -12,20 +10,23 @@ export const FEED_GUIDE_TARGET: Record<FeedGuideStep, string> = {
   import: "[data-guide='import']",
 };
 
+export const FEED_MAP_GUIDE_COPY = "찍힌 곳은 여기서 모아봐요";
+
 export const FEED_GUIDE_COPY: Record<FeedGuideStep, string> = {
-  compose: "1. 추가하기\n아래 + 를 누르면 올릴 수 있는 것이 세 가지 나와요.\n다음: 게시물, 장소, 링크 중에서 고르는 법을 봐요.",
-  "new-post": "2. 게시물 올리기\n다녀온 이야기를 사진과 글로 남길 때 써요. 장소를 붙이고 공개 범위를 정해 피드에 올려요.",
-  "new-place": "3. 장소 직접 추가\n글 없이 가고 싶은 곳만 저장할 때 써요. 검색하거나 지도에서 위치를 찍으면 내 지도에 담겨요.",
-  import: "4. AI 링크로 가져오기\n블로그나 영상 링크 속 장소를 한꺼번에 모을 때 써요. AI가 찾은 곳 중 위치를 확인한 곳만 저장해요.",
+  compose: "아래 + 로 세 가지를 올려요",
+  "new-post": "사진과 함께 장소를 남겨요",
+  "new-place": "검색하거나 지도에서 위치를 찍어요",
+  import: "링크만 넣어도 장소를 찾아와요",
 };
 
 const listeners = new Set<() => void>();
+const menuListeners = new Set<(open: boolean) => void>();
+let menuRequested = false;
 let closedWithoutStorage = false;
-let step: FeedGuideStep = "compose";
 
-type GuideState = { seen: boolean; step: FeedGuideStep };
+type GuideState = { seen: boolean };
 
-const SERVER_GUIDE: GuideState = { seen: true, step: "compose" };
+const SERVER_GUIDE: GuideState = { seen: true };
 let client: GuideState = SERVER_GUIDE;
 
 function readSeen(): boolean {
@@ -39,7 +40,7 @@ function readSeen(): boolean {
 
 function sync(): GuideState {
   const seen = readSeen();
-  if (client.seen !== seen || client.step !== step) client = { seen, step };
+  if (client.seen !== seen) client = { seen };
   return client;
 }
 
@@ -63,6 +64,25 @@ export function feedGuideSeen(): boolean {
   return readSeen();
 }
 
+/** 안내가 보이는 동안 추가 메뉴를 열라고 알림 */
+export function requestFeedMenu(): void {
+  if (readSeen()) return;
+  menuRequested = true;
+  menuListeners.forEach((listener) => listener(true));
+}
+
+/** 피드를 떠나면 안내 때문에 연 메뉴를 닫음 */
+export function releaseFeedMenu(): void {
+  menuRequested = false;
+  menuListeners.forEach((listener) => listener(false));
+}
+
+export function subscribeFeedMenu(listener: (open: boolean) => void): () => void {
+  menuListeners.add(listener);
+  if (menuRequested) queueMicrotask(() => listener(true));
+  return () => menuListeners.delete(listener);
+}
+
 export function getFeedGuideClient(): GuideState {
   return sync();
 }
@@ -71,27 +91,8 @@ export function getServerFeedGuide(): GuideState {
   return SERVER_GUIDE;
 }
 
-/** 지금 단계를 지나 다음 갈래로 옮김 */
-export function advanceFeedGuide(): void {
-  if (readSeen()) return;
-  const next = ORDER[ORDER.indexOf(step) + 1];
-  if (!next) return;
-  step = next;
-  publish();
-}
-
-/** 추가 메뉴를 닫으면 다시 + 를 비춤 */
-export function rewindFeedGuide(): void {
-  if (readSeen() || step === "compose") return;
-  step = "compose";
-  publish();
-}
-
-export function guidePointsAtNewPost(): boolean {
-  return !readSeen() && step === "new-post";
-}
-
 export function markFeedGuideSeen(): void {
+  menuRequested = false;
   try {
     localStorage.setItem(KEY, "1");
   } catch {
@@ -103,6 +104,6 @@ export function markFeedGuideSeen(): void {
 /** 테스트가 모듈 상태를 비움 */
 export function resetFeedGuideMemory(): void {
   closedWithoutStorage = false;
-  step = "compose";
+  menuRequested = false;
   client = SERVER_GUIDE;
 }

@@ -30,7 +30,6 @@ import {
 } from "../_lib/draft";
 import { publishError, shouldReuploadAfter } from "../_lib/publishError";
 import { uploadPhotosInOrder } from "../_lib/uploadPhotos";
-import { acknowledgePostGuide, type PostGuideStep } from "../_lib/postGuide";
 import { DoneStep } from "./DoneStep";
 import { ItemsStep } from "./ItemsStep";
 import { PostGuide } from "./PostGuide";
@@ -175,7 +174,6 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
   };
 
   const showGuide = !editing;
-  const guide = (current: PostGuideStep) => (showGuide ? () => acknowledgePostGuide(current) : undefined);
 
   const renderStep = () => {
     switch (step) {
@@ -193,7 +191,6 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
                 : requestExit
             }
             onChange={setPicking}
-            onGuide={guide("photos")}
             onNext={(photos) => {
               setPicking(null);
               setItems(syncPhotos(items, photos));
@@ -216,7 +213,6 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
               setSelectReturnsToItems(true);
               setStep("select");
             }}
-            onGuide={guide("place")}
             onBack={() => {
               // 수정은 항목 정리부터 시작하므로 뒤로가기 = 게시물로 돌아감
               if (editing) {

@@ -1,39 +1,37 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { CoachMark } from "@/shared/ui/CoachMark";
+import { useCallback, useSyncExternalStore } from "react";
+import { CoachMark, type CoachCallout } from "@/shared/ui/CoachMark";
 import {
-  acknowledgePostGuide,
+  dismissPostGuide,
   getPostGuideClient,
   getServerPostGuide,
-  markPostGuideSeen,
   POST_GUIDE_COPY,
   POST_GUIDE_EMPTY_COPY,
   subscribePostGuide,
-  type PostGuideStep,
 } from "../_lib/postGuide";
 
-const SCREEN: Record<PostGuideStep, "select" | "items" | "write"> = {
-  photos: "select",
-  caption: "items",
-  place: "items",
-  body: "write",
-  visibility: "write",
-  preview: "write",
-  submit: "write",
-};
+function calloutsFor(screen: "select" | "items" | "write", hasItems: boolean): CoachCallout[] {
+  if (screen === "select") {
+    return [{ selector: "[data-guide='pick-photo']", copy: POST_GUIDE_COPY.photos }];
+  }
+  if (screen === "items") {
+    return [
+      { selector: "[data-guide='item-caption']", copy: POST_GUIDE_COPY.caption },
+      hasItems
+        ? { selector: "[data-guide='pick-place']", copy: POST_GUIDE_COPY.place }
+        : { selector: "[data-guide='add-text']", copy: POST_GUIDE_EMPTY_COPY },
+    ];
+  }
+  return [
+    { selector: "[data-guide='post-body']", copy: POST_GUIDE_COPY.body },
+    { selector: "[data-guide='post-visibility']", copy: POST_GUIDE_COPY.visibility },
+    { selector: "[data-guide='post-preview']", copy: POST_GUIDE_COPY.preview },
+    { selector: "[data-guide='post-submit']", copy: POST_GUIDE_COPY.submit },
+  ];
+}
 
-const TARGET: Record<PostGuideStep, string> = {
-  photos: "[data-guide='pick-photo']",
-  caption: "[data-guide='item-caption']",
-  place: "[data-guide='pick-place'], [data-guide='add-text']",
-  body: "[data-guide='post-body']",
-  visibility: "[data-guide='post-visibility']",
-  preview: "[data-guide='post-preview']",
-  submit: "[data-guide='post-submit']",
-};
-
-/** 새 게시물 작성에서만, 지금 단계의 자리를 한 번 비춤 */
+/** 새 게시물 작성에서만, 지금 화면의 자리를 한꺼번에 비춤 */
 export function PostGuide({
   screen,
   hasItems,
@@ -42,18 +40,16 @@ export function PostGuide({
   hasItems: boolean;
 }) {
   const guide = useSyncExternalStore(subscribePostGuide, getPostGuideClient, getServerPostGuide);
-  if (guide.seen || screen === "done" || SCREEN[guide.step] !== screen) return null;
+  const dismiss = useCallback(() => {
+    if (screen === "select" || screen === "items" || screen === "write") dismissPostGuide(screen);
+  }, [screen]);
+  if (guide.seen || screen === "done" || guide.screen !== screen) return null;
 
   return (
     <CoachMark
       label="게시물 작성 안내"
-      copy={guide.step === "place" && !hasItems ? POST_GUIDE_EMPTY_COPY : POST_GUIDE_COPY[guide.step]}
-      selector={TARGET[guide.step]}
-      passThrough={guide.step === "photos" || guide.step === "place"}
-      actions={[
-        { label: "다음", onClick: () => acknowledgePostGuide(guide.step) },
-        { label: "건너뛰기", onClick: markPostGuideSeen },
-      ]}
+      callouts={calloutsFor(screen, hasItems)}
+      onDismiss={dismiss}
     />
   );
 }
