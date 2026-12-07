@@ -482,7 +482,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - `place_categories`: 카테고리 마스터. 카테고리 목록과 카테고리별 기본 핀 색(`default_pin_color`)은 **여기 한 곳에만** 둡니다.
     - `places.category` FK를 걸기 전에 V35가 기존 값을 마스터에 맞춥니다: 대소문자 · 앞뒤 공백만 다른 값은 그 코드로, 그래도 목록에 없는 값은 `ETC`로 바꿉니다(장소는 지우지 않음). 그래서 기존 데이터 때문에 FK 추가가 실패하지 않습니다(`PlaceCategoriesMigrationTest`). 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category`는 아직 이 표를 FK로 가리키지 않습니다. `user_map_category_settings.category`는 FK로 가리킵니다.
   - `user_category_pin_colors`: 회원 × 카테고리 → 색 (시스템 탭). `category`는 `place_categories.code` FK. 행이 없으면 기본 색
-  - `user_saved_pin_colors`: 회원 × 방문 상태 → 색 (커스텀 탭). 행이 없으면 `WANT_TO_GO` `LIME`, `VISITED` `WHITE`(코드 규칙)
+  - `user_saved_pin_colors`: 회원 × 방문 상태 → 색 (커스텀 탭). 행이 없으면 `WANT_TO_GO` `LIME`, `VISITED` `GRAY`(코드 규칙). `GRAY`는 `V202612071900`에서 `CHECK`에 추가했고, 그 전 기본값 `WHITE`로 저장된 회원 행은 바꾸지 않습니다(#490)
 - 항상 모든 방문 상태 · 카테고리에 색이 있습니다. 응답의 `system`은 `place_categories`의 모든 카테고리입니다.
 - PUT에서 보낸 쪽은 키를 모두 채워야 합니다. 둘 다 없거나, 키가 빠지거나, 모르는 키 · 색이 있으면 400 `INVALID_PIN_COLORS`입니다. 두 카테고리가 같은 색이어도 됩니다. 두 쪽을 모두 검증한 뒤 **보낸 쪽 테이블만** 저장합니다(저장 핀만 바꿔도 카테고리 기본 색이 회원 행으로 굳지 않음).
 - 저장은 항목마다 upsert하므로 같은 회원의 동시 요청도 기본 키 충돌이 없습니다. 팔레트 값은 코드(`SavedPinColor` · `SystemPinColor`)와 DB `CHECK`가 함께 막습니다. DB에 남은 모르는 색은 오류로 보지 않고 기본 색으로 읽습니다.

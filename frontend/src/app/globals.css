@@ -31,6 +31,7 @@
   /* 저장 핀 팔레트: 회원이 방문 상태별로 고르는 색 (place_category_mapping.md 10.5) */
   --color-saved-pin-lime: #86cb16;
   --color-saved-pin-white: #ffffff;
+  --color-saved-pin-gray: #adb5bd;
   --color-saved-pin-amber: #f59f00;
   --color-saved-pin-forest: #517c26;
   --color-saved-pin-rose: #c2255c;

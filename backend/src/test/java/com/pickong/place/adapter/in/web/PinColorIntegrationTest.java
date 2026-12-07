@@ -60,15 +60,27 @@ class PinColorIntegrationTest {
     }
 
     @Test
-    @DisplayName("저장 전에는 기본 색: 저장 핀 LIME · WHITE, 카테고리 핀은 place_categories의 기본 색 10개")
+    @DisplayName("저장 전에는 기본 색: 저장 핀 LIME · GRAY, 카테고리 핀은 place_categories의 기본 색 10개")
     void defaults() throws Exception {
         mvc.perform(get(PATH).servletPath("/api/v1").with(authentication(member())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.saved.WANT_TO_GO").value("LIME"))
-                .andExpect(jsonPath("$.saved.VISITED").value("WHITE"))
+                .andExpect(jsonPath("$.saved.VISITED").value("GRAY"))
                 .andExpect(jsonPath("$.system", aMapWithSize(10)))
                 .andExpect(jsonPath("$.system.RESTAURANT").value("ORANGE"))
                 .andExpect(jsonPath("$.system.CAFE").value("BROWN"));
+    }
+
+    @Test
+    @DisplayName("회색(GRAY)과 기존 흰색(WHITE)을 저장 핀 색으로 저장할 수 있다 (DB CHECK 포함)")
+    void savesGrayAndWhite() throws Exception {
+        mvc.perform(put(PATH).servletPath("/api/v1").with(authentication(member())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"saved\":{\"WANT_TO_GO\":\"GRAY\",\"VISITED\":\"WHITE\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saved.WANT_TO_GO").value("GRAY"))
+                .andExpect(jsonPath("$.saved.VISITED").value("WHITE"));
+        assertThat(count("user_saved_pin_colors")).isEqualTo(2);
     }
 
     @Test

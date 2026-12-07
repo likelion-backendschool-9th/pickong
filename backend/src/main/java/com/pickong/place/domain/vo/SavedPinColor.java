@@ -4,6 +4,7 @@ package com.pickong.place.domain.vo;
 public enum SavedPinColor {
     LIME,
     WHITE,
+    GRAY,
     AMBER,
     FOREST,
     ROSE,

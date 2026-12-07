@@ -21,7 +21,7 @@ import {
 
 describe("저장 핀 팔레트", () => {
   it("기본값은 지금까지의 모습(가고 싶은 곳 연두, 방문 완료 흰색)이다", () => {
-    expect(DEFAULT_SAVED_PIN_COLORS).toEqual({ WANT_TO_GO: "LIME", VISITED: "WHITE" });
+    expect(DEFAULT_SAVED_PIN_COLORS).toEqual({ WANT_TO_GO: "LIME", VISITED: "GRAY" });
   });
 
   it("색마다 서로 다른 토큰이 있고, 모든 토큰이 globals.css에 있다", () => {
@@ -65,7 +65,7 @@ describe("savedPinSwatch", () => {
 });
 
 it("sameSavedPinColors는 두 상태가 모두 같을 때만 같다", () => {
-  expect(sameSavedPinColors(DEFAULT_SAVED_PIN_COLORS, { WANT_TO_GO: "LIME", VISITED: "WHITE" })).toBe(true);
+  expect(sameSavedPinColors(DEFAULT_SAVED_PIN_COLORS, { WANT_TO_GO: "LIME", VISITED: "GRAY" })).toBe(true);
   expect(sameSavedPinColors(DEFAULT_SAVED_PIN_COLORS, { WANT_TO_GO: "LIME", VISITED: "INK" })).toBe(false);
 });
 
