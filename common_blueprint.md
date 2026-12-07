@@ -543,7 +543,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 **구현된 범위:** 관리자 목록·대기 건수·승인·반려, 회원 신청·결과·이력·재신청, 자격 1건 생성, 승인 시 기본 등급 `일반`(수수료율 0.30, 임시), 정산 계좌 등록·조회, 계좌 없는 신청·승인 거절, 역할별 심사, 제재 회원의 심사 제한, 탈퇴 회원의 목록 제외와 신청 본문 비식별화, 감사 로그, 조건부 갱신에 의한 동시 심사 방지, 화면의 동기 중복 클릭 방지.
 
-**연결 범위:** 관리자 등급과 구매 수수료, 유료 판매는 5.22를 따릅니다. 구매 시점 수수료 스냅샷은 그대로입니다. 관리자의 자격 정지·해제·회수, 프로필 배지, 수익, 실제 정산 지급, 심사 결과 알림, 예금주 실명 확인은 후속입니다. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
+**연결 범위:** 관리자 등급과 구매 수수료, 유료 판매는 5.22를 따릅니다. 구매 시점 수수료 스냅샷은 그대로입니다. 관리자의 자격 정지·해제·회수, 프로필 배지, 실제 정산 지급, 심사 결과 알림, 예금주 실명 확인은 후속입니다. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
 
 신청 회차 상태는 `PENDING` · `APPROVED` · `REJECTED`입니다. 자격 상태는 `APPROVED` · `SUSPENDED`입니다. 본인 조회 상태는 `NONE` · `PENDING` · `APPROVED` · `REJECTED` · `SUSPENDED`입니다. 본인 조회 응답의 `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 관리자 목록 필터는 `PENDING` · `REVIEWED`입니다. `NONE`과 `REVIEWED`는 DB에 저장하는 신청 상태가 아닙니다. `REVIEWED`는 `APPROVED`와 `REJECTED` 회차를 함께 봅니다.
 
@@ -845,10 +845,26 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 **정산 마감 API**
 
-활성 `SUPER_ADMIN` 또는 `OPERATOR`의 세션과 CSRF가 필요합니다. `POST /api/v1/admin/settlements/close`는 `{sellerUsername, period}`를 받으며 `period`는 `YYYY-MM`입니다. 마감 생성 또는 동일 판매자·월 재요청은 200 `{id, status, year, month, sales, fees, netAmount}`을 반환합니다. 새 마감의 상태는 `PENDING`입니다. 적격 순액이 최소액 미만이면 204, 아직 마감할 수 없으면 409 `SETTLEMENT_PERIOD_OPEN`, 해당 월의 이력이 없고 더 최근 월을 이미 마감했으면 409 `SETTLEMENT_PERIOD_OUT_OF_ORDER`입니다. 시간대 설정 누락은 503 `SETTLEMENT_ZONE_REQUIRED`입니다.
+활성 `SUPER_ADMIN` 또는 `OPERATOR`의 세션과 CSRF가 필요합니다. `POST /api/v1/admin/settlements/close`는 `{sellerUsername, period}`를 받으며 `period`는 `YYYY-MM`입니다. 마감 생성 또는 동일 판매자·월 재요청은 200 `{id, status, year, month, sales, fees, netAmount}`을 반환합니다. 새 마감의 상태는 `PENDING`입니다. 적격 순액이 최소액 미만이면 204, 아직 마감할 수 없으면 409 `SETTLEMENT_PERIOD_OPEN`, 해당 월의 이력이 없고 더 최근 월을 이미 마감했으면 409 `SETTLEMENT_PERIOD_OUT_OF_ORDER`입니다. 기본 시간대는 `Asia/Seoul`이며 시간대를 명시적으로 비우면 503 `SETTLEMENT_ZONE_REQUIRED`입니다.
 
 이번 기준은 `Asia/Seoul`의 다음 달 1일 00:00과 최소 정산액 100,000원입니다. 최소액은 판매 시점 금액에서 저장 수수료를 뺀 적격 판매 순액의 합계로 계산합니다. 미달·뒤늦게 적격이 된 미연결 구매는 이후 마감 후보에 남습니다. 마감 집계는 계좌·세금 계산이나 지급을 수행하지 않습니다. 세부 후보·잠금·외부 취소 정책은 [backend 5.2.6](backend_blueprint.md#526-settlement-상세-트리)를 따릅니다.
 
+
+**정산 조회와 상태 전이 (#446)**
+
+| 메서드 | 경로 | 계약 |
+| --- | --- | --- |
+| GET | `/admin/settlements` | 활성 관리자. `status`는 실제 상태 또는 `SCHEDULED`(PENDING·CONFIRMED·HELD), `DONE`(PAID). `q`는 크리에이터 이름 검색이며 `page`로 마감 월 최신순 조회 |
+| GET | `/admin/settlements/{id}` | 활성 관리자. 판매·이력은 `salePage`, `eventPage`로 조회. 현재 계좌는 마스킹·`updatedAt`만으로 표시하고 최근 7일 변경은 경고로 제공. 계좌 조회 불가 시 `accountUnavailable` |
+| GET | `/admin/settlements/accruals` | 활성 관리자. `page`별 적격 세전 누적과 환불 가능 기간·환불 처리 대기 금액 |
+| GET | `/admin/settlements/creators/{id}/sales` | 활성 관리자. 회원 공개 UUID, `unit=DAY\|WEEK\|MONTH`, `page`별 집계와 전체 합계, `salePage`별 건별 판매 |
+| GET | `/me/creator/earnings` | 로그인한 활성 승인 크리에이터 본인. `summary`, `payout` 누적 요약, `page`별 판매, `settlementPage`별 정산. 구매자, 관리자 보류 사유, 계좌 정보는 응답에서 제외 |
+| POST | `/admin/settlements/{id}` | 활성 SUPER_ADMIN·OPERATOR와 CSRF. `{action: HOLD\|RELEASE, reason?}` 및 200 `{id,status}`. HOLD 사유 2~200자 필수. 중복·불가 전이 409 |
+| POST | `/admin/settlements/transfers` · `/admin/settlements/paid` | 지급 정책과 증빙 미확정으로 409 `SETTLEMENT_PAYOUT_UNAVAILABLE`. 송금 파일은 제공하지 않음 |
+
+페이지 인덱스는 0부터 시작하며 최대 25개씩 `{items,hasNext}`를 반환합니다. 기간 집계는 `rows,total,hasNext,sales`이며 판매는 구매 ID와 컬렉션 공개 UUID, 저장 수수료, 환불과 정산 연결 상태를 제공합니다. 동일 시각에도 ID 순서로 안정적으로 정렬합니다. 정산·크리에이터를 찾을 수 없으면 404입니다. 자동 마감과 외부 취소는 시스템 이력을 남기며 관리자의 보류·해제는 전후 상태, 관리자, 사유, 시각을 기록합니다.
+
+`preTaxAmount`는 판매 시점 수수료를 뺀 세전 금액입니다. 기지급 건도 표시 금액은 세전 기록이며 실지급액과 원천징수액은 제공하지 않습니다. [백엔드 정산 설계](backend_blueprint.md#526-settlement-상세-트리)
 
 **크리에이터 등급 API (#440)**
 
@@ -1151,7 +1167,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 ### A.8 확장 기능 (3차~4차)
 - 위치 기반 스토리 · 체크인 (사진 1장 + 짧은 글, 시간 제한 노출, 위치 표시 지연)
-- 크리에이터 신청·심사와 정산 계좌는 [5.17](#517-크리에이터-신청과-심사-현재-구현), 유료 판매와 관리자 등급 API는 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다. 회원·관리자 환불과 정산 마감도 5.22를 따릅니다. 수익 화면과 실제 지급은 후속입니다.
+- 크리에이터 신청·심사와 정산 계좌는 [5.17](#517-크리에이터-신청과-심사-현재-구현), 유료 판매와 관리자 등급 API는 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다. 회원·관리자 환불과 정산 마감도 5.22를 따릅니다. 수익 조회도 5.22를 따르며 실제 지급은 후속입니다.
 - 유료 컬렉션 판매·결제·구매와 구매자 스냅샷은 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다.
   - 승인된 활동 크리에이터만 전체 공개 컬렉션에 가격을 정할 수 있음 (500~50,000원, 100원 단위)
   - 사지 않은 사람에게는 공개 적격 장소 최대 2곳만 미리보기하고, 나머지는 개수만 보여 줌. 구매 버튼과 checkout은 서버의 `canPurchase` 판정을 따름

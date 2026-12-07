@@ -812,7 +812,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 구매 목록에서 구매 상세로 이동합니다. 구매 상세의 첫 열람 버튼 근처에 열람과 환불 기한의 관계를 안내합니다. 사용자가 직접 버튼을 눌렀을 때만 `POST …/snapshot/open`을 호출합니다. 중복 클릭을 막고, 성공 시 목록·상세·스냅샷 캐시를 갱신한 뒤 이동합니다. 실패하면 상세에서 오류를 표시합니다. 스냅샷 진입·새로고침·뒤로가기는 GET만 사용합니다. 미열람 응답은 `places` 없이 장소 수와 상세 링크를 보여 줍니다. 장소 카테고리는 `@/entities/place` Public API를 사용합니다.
 - 구매·환불 캐시 키는 서버에서 확인한 회원 ID로 구분합니다. 회원 재확인과 스냅샷 권한 재조회 전에는 기존 콘텐츠를 표시하지 않습니다. 환불 대기·처리·취소 결과 확인 중에는 상세와 직접 스냅샷 URL에서 콘텐츠 접근을 막고, 반려 뒤에는 구매 권한에 따라 열람을 허용합니다. 접근 오류 발생 시 관련 캐시를 갱신합니다.
 - 회원 환불 화면은 실제 GET과 POST `/purchases/{purchaseId}/refunds`를 사용합니다. 구매 목록·상세에서는 `refundInfo`로 신청 여부와 상태를 표시하고, 신청 화면에서는 서버 `refundable`·`refundDeadline`을 사용합니다. `refund: null`은 신청 이력이 없는 경우입니다. 중복 신청 방지, 409 `REFUND_BLOCKED`, 결과 상태와 반려 사유 표시, 신청 후 구매·환불 캐시 갱신을 지원합니다.
-- `/admin/refunds`는 관리자 세션으로 목록·승인·반려 API를 실제 호출합니다. `processingStatus`로 처리 중과 결과 확인 중을 구분하고 그 상태에서는 승인·반려를 막습니다. 202의 토스트는 현재 진행 상태를 알립니다. 반려 사유를 검증하고, 처리 성공과 409 시 관리자 목록을 다시 확인합니다. 관리자 정산 화면 전체의 실제 API 연결은 후속입니다.
+- `/admin/refunds`는 관리자 세션으로 목록·승인·반려 API를 실제 호출합니다. `processingStatus`로 처리 중과 결과 확인 중을 구분하고 그 상태에서는 승인·반려를 막습니다. 202의 토스트는 현재 진행 상태를 알립니다. 반려 사유를 검증하고, 처리 성공과 409 시 관리자 목록을 다시 확인합니다. 관리자 정산 조회와 보류·해제는 아래 정산 계약을 따릅니다.
 - Mock은 서버 가격으로 `READY` 주문을 만들고 본인 목록만 반환합니다. confirm은 소유권·금액 확인 후 409 `PAYMENT_FAILED`로 끝나며 구매 권한을 만들지 않습니다. Mock 상세의 `canPurchase`는 false입니다. 회원·관리자 환불은 서버와 같은 168시간 경계, 신청 시각 기준 승인, 상태와 오류 계약을 사용합니다. 환불 진행 중인 구매는 열람·Mock 정산에서 제외하고 반려 후 기존 조건에 따라 복귀시킵니다. 저장 수수료를 유지하며 `mocks`와 `src`는 서로 import하지 않습니다(`mocks/independence.test.ts`).
 - `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
@@ -968,11 +968,15 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 **중복 클릭.** `isPending`이 그려지기 전에 같은 클릭이 PATCH를 두 번 보내 200 다음 409가 났고, DB 자격은 1건이었습니다. `claimSubmit`이 진행 중 ref를 동기적으로 잡아 두 번째 호출을 거절합니다. 관리자는 `admin/creators/creatorReview.ts`, 회원은 `creator/_lib/creator.ts`에 각각 있고 `onSettled`에서 풉니다. 실제 회원 E2E에서 신청·재신청·승인 모두 클릭 2회에 요청 1회, 불필요한 409는 없었습니다.
 
-**실행 모드.** Mock-only는 `BACKEND_URL`이 없고 `API_BASE_URL` 포트가 4000일 때입니다. 4000이 아닌 Mock은 Mock-only로 보지 않습니다. Mixed는 `BACKEND_URL`이 있고 `API_BASE_URL`이 Mock일 때, `next.config.ts`의 `BACKEND_PATHS`만 Boot로 갑니다. 크리에이터 경로는 count, 목록, `apply/:applicationId`, `POST /api/v1/creators/apply`, 정확한 `GET /api/v1/me/creator`, `GET`·`PUT /api/v1/me/creator/payout-account`입니다. count가 `:applicationId`보다 앞입니다. `/api/v1/admin/:path*`, `/api/v1/me/creator/:path*`, `/api/v1/creators/:path*` 같은 와일드카드는 쓰지 않습니다. 클라이언트 `http`가 `/api/v1`을 붙입니다. 실제 오류를 Mock 성공으로 바꾸지 않습니다. `src/proxy.ts`는 Mixed·Real에서 `/api/v1/admin/summary`, 예전 `/api/v1/me/creator/account`, `/api/v1/me/creator/earnings`를 메서드와 상관없이 404 `{ status, code: "NOT_FOUND", message: "아직 연결되지 않은 기능이에요." }`로 끊습니다. `/api/v1/me/creator/payout-account`는 끊지 않고 백엔드로 보냅니다. `Set-Cookie`는 없고 Mock으로 넘기지 않습니다.
+**실행 모드.** Mock-only는 `BACKEND_URL`이 없고 `API_BASE_URL` 포트가 4000일 때입니다. 4000이 아닌 Mock은 Mock-only로 보지 않습니다. Mixed는 `BACKEND_URL`이 있고 `API_BASE_URL`이 Mock일 때, `next.config.ts`의 `BACKEND_PATHS`만 Boot로 갑니다. 크리에이터 경로는 count, 목록, `apply/:applicationId`, `POST /api/v1/creators/apply`, 정확한 `GET /api/v1/me/creator`, `GET`·`PUT /api/v1/me/creator/payout-account`, `GET /api/v1/me/creator/earnings`입니다. count가 `:applicationId`보다 앞입니다. `/api/v1/admin/:path*`, `/api/v1/me/creator/:path*`, `/api/v1/creators/:path*` 같은 와일드카드는 쓰지 않습니다. 클라이언트 `http`가 `/api/v1`을 붙입니다. 실제 오류를 Mock 성공으로 바꾸지 않습니다. `src/proxy.ts`는 Mixed·Real에서 `/api/v1/admin/summary`, 예전 `/api/v1/me/creator/account`를 메서드와 상관없이 404 `{ status, code: "NOT_FOUND", message: "아직 연결되지 않은 기능이에요." }`로 끊습니다. `/api/v1/me/creator/payout-account`는 끊지 않고 백엔드로 보냅니다. `Set-Cookie`는 없고 Mock으로 넘기지 않습니다.
 
-**Mock 한계.** 경로는 위 5개와 맞춥니다. 다만 회원 주체는 고정 `ME_ID`이고 OAuth가 아닙니다. 탈퇴 fixture는 없습니다. Mock 통과를 운영 인증이나 실제 DB 검증으로 적지 않습니다.
+**Mock 한계.** 정산과 수익 경로는 실제 응답 형식에 맞춥니다. 다만 회원 주체는 고정 `ME_ID`이고 OAuth가 아닙니다. 탈퇴 fixture는 없습니다. Mock 통과를 운영 인증이나 실제 DB 검증으로 적지 않습니다.
 
-`/admin`, `/creator`, `/creator/account`, `/creator/earnings`는 요청마다 `connection()`으로 서버 환경 변수를 읽습니다. Next rewrite의 `BACKEND_PATHS`는 서버 기동 설정이고, 페이지의 Mock 전용 화면 여부와는 별개입니다. Mixed에서 `BACKEND_PATHS` 밖 경로로 Cookie와 CSRF가 Mock에 갈 수 있는 공통 문제는 이 기능의 다섯 API와 summary·account·earnings 차단으로 해결되지 않습니다.
+`/admin`, `/creator`, `/creator/account`, `/creator/earnings`는 요청마다 `connection()`으로 서버 환경 변수를 읽습니다. Next rewrite의 `BACKEND_PATHS`는 서버 기동 설정이고, 페이지의 Mock 전용 화면 여부와는 별개입니다. Mixed에서 `BACKEND_PATHS` 밖 경로로 Cookie와 CSRF가 Mock에 갈 수 있는 공통 문제는 이 기능의 개별 rewrite와 summary·account 차단으로 해결되지 않습니다.
+
+**관리자 정산과 회원 수익 (#446).** Mixed에서 `/api/v1/admin/settlements`와 하위 경로, `/api/v1/me/creator/earnings`는 `BACKEND_PATHS`로 Spring에 전달합니다. 승인된 회원은 `/creator`에서 수익 요약, `/creator/earnings`에서 본인 판매·정산 상세를 조회합니다. 관리자 정산 화면은 상태 필터, 미정산 누적, 판매 기간 집계, 연결 판매·감사 이력 페이지를 표시합니다. 목록 검색과 페이지는 URL에 반영됩니다. 상세만 마스킹된 계좌와 변경 경고를 표시합니다. 금융 쓰기 역할만 보류·해제를 사용할 수 있고, 처리 중 중복 클릭을 차단하며 409도 목록과 상세를 다시 조회합니다.
+
+화면과 현재 페이지 CSV의 정산 금액은 세전입니다. 지급 절차가 확정되기 전에는 이체 파일, 이체 완료, 지급 처리 컨트롤이 표시되지 않으며 Mock 서버도 지급 요청을 거절합니다. [정산 API 계약](common_blueprint.md#522-유료-컬렉션-판매와-결제-및-구매)
 
 ### 8.11 웹 푸시 (FCM, #383)
 
@@ -1370,7 +1374,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/places/[placeId]/submit` | 내 지도에서 본인 장소 제보 | 로그인 | Server + 폼(Client) | Mock · 백엔드 연동 (#311) |
 | `/places/[placeId]/tags` | 저장한 장소의 개인 태그 편집 (개인 사진은 아래 '저장 장소 사진'. 예전 `/places/[placeId]/photos`는 #301에서 삭제) | 로그인 | Client | 껍데기 |
 | `/places/mine`, `/places/[placeId]/edit` | 직접 등록한 장소 목록 · 수정 · 삭제 | 로그인 | 폼(Client) | 껍데기 |
-| `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청·결과·정산 계좌는 실제 API. 수익만 Mock-only이고 Mixed·Real은 미연결 안내 | 로그인 | Client | 신청·심사·계좌 연동 (8.10) |
+| `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청·결과·정산 계좌와 본인 수익은 실제 API | 로그인 | Client | 신청·심사·계좌·수익 연동 (8.10) |
 | `/checkout/[collectionId]` | 컬렉션 결제 준비 · Toss 카드 결제창 | 로그인 | Server + Client | 테스트 클라이언트 키로 연동 (8.6) |
 | `/checkout/success`, `/checkout/fail` | 승인 요청·결제 결과 확인 | 로그인 | Server + Client | 결제 API 연동 (8.6) |
 | `/purchases`, `/purchases/[purchaseId]`, `/purchases/[purchaseId]/snapshot` | 본인 구매 내역 · 상세 · 스냅샷 열람 | 로그인 | Server + Client | 구매 API 연동 (8.6) |
@@ -1382,7 +1386,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/admin/places` | 지도 관리 목록. 이름·주소 검색과 카테고리·출처 필터(`q` · `category` · `source`)는 화면에서 거르고 URL에 둡니다 | 관리자 세션 | Client | 껍데기 |
 | `/admin/places/new` | SYSTEM 장소 등록. 성공·취소는 검색 조건 없는 목록으로 | 관리자 세션 | 폼 + 지도(Client) | 껍데기 |
 | `/admin/places/[placeId]` | 장소 상세. `placeId`는 공개 UUID. 수정은 같은 주소의 `?mode=edit`이고 별도 `/edit`는 없습니다. 상세·수정에서 목록으로 돌아올 때 `q` · `category` · `source`를 유지합니다 | 관리자 세션 | Client | 껍데기 |
-| `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 · 환불 API 연결. 정산 화면 전체의 실제 API 연동은 후속. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 세션 연결, 컬렉션은 후속 |
+| `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 · 환불 API 연결. 정산 조회와 보류·해제 API 연결. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 세션 연결, 컬렉션은 후속 |
 | `/dev/splash` | 개발 전용 스플래시 미리보기: 다시 재생 · 느리게(0.5x · 0.25x) · 시점 고정(`?t=ms`) · 마지막 화면 유지. 운영 빌드에서는 `notFound()`. 실제 진입 흐름은 개발 환경에서 아무 주소에 `?splash` | 개발 환경 | Client | 개발 도구 |
 
 **하단 탭 (모바일 우선):** 홈(`/feed`) · 내 지도(`/map`, `/collections`) · ➕ · DM(`/messages`) · 프로필(`/users/[username]`, 일정 탭 포함).
