@@ -40,7 +40,7 @@ public class CreatorEarningsService implements CreatorEarningsUseCase {
                 .orElseGet(() -> new Accrual(null, 100_000, 0, 0, 0, 0, 0, false));
         var summary = queries.memberTotals(userId, payout.share() + payout.pendingShare(), seller.feeRate());
         return new MemberEarnings(summary, payout,
-                Page.of(queries.sales(userId, null, SettlementRead.offset(page))),
+                Page.of(queries.sales(userId, null, SettlementRead.offset(page)).stream().map(MemberSale::from).toList()),
                 Page.of(queries.memberSettlements(userId, SettlementRead.offset(settlementPage)).stream()
                         .map(MemberEntry::from).toList()));
     }

@@ -875,11 +875,11 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | GET | `/admin/settlements/{id}` | 활성 관리자. 판매·이력은 `salePage`, `eventPage`로 조회. 현재 계좌는 마스킹·`updatedAt`만으로 표시하고 최근 7일 변경은 경고로 제공. 계좌 조회 불가 시 `accountUnavailable` |
 | GET | `/admin/settlements/accruals` | 활성 관리자. `page`별 적격 세전 누적과 환불 가능 기간·환불 처리 대기 금액 |
 | GET | `/admin/settlements/creators/{id}/sales` | 활성 관리자. 회원 공개 UUID, `unit=DAY\|WEEK\|MONTH`, `page`별 집계와 전체 합계, `salePage`별 건별 판매 |
-| GET | `/me/creator/earnings` | 로그인한 활성 승인 크리에이터 본인. `summary`, `payout` 누적 요약, `page`별 판매, `settlementPage`별 정산. 구매자, 관리자 보류 사유, 계좌 정보는 응답에서 제외 |
+| GET | `/me/creator/earnings` | 로그인한 활성 승인 크리에이터 본인. `summary`, `payout` 누적 요약, `page`별 판매, `settlementPage`별 정산. 구매 ID, 정산 ID, 구매자, 관리자 보류 사유, 계좌 정보는 응답에서 제외 |
 | POST | `/admin/settlements/{id}` | 활성 SUPER_ADMIN·OPERATOR와 CSRF. `{action: HOLD\|RELEASE, reason?}` 및 200 `{id,status}`. HOLD 사유 2~200자 필수. 중복·불가 전이 409 |
 | POST | `/admin/settlements/transfers` · `/admin/settlements/paid` | 지급 정책과 증빙 미확정으로 409 `SETTLEMENT_PAYOUT_UNAVAILABLE`. 송금 파일은 제공하지 않음 |
 
-페이지 인덱스는 0부터 시작하며 최대 25개씩 `{items,hasNext}`를 반환합니다. 기간 집계는 `rows,total,hasNext,sales`이며 판매는 구매 ID와 컬렉션 공개 UUID, 저장 수수료, 환불과 정산 연결 상태를 제공합니다. 동일 시각에도 ID 순서로 안정적으로 정렬합니다. 정산·크리에이터를 찾을 수 없으면 404입니다. 자동 마감과 외부 취소는 시스템 이력을 남기며 관리자의 보류·해제는 전후 상태, 관리자, 사유, 시각을 기록합니다.
+페이지 인덱스는 0부터 시작하며 최대 25개씩 `{items,hasNext}`를 반환합니다. 기간 집계는 `rows,total,hasNext,sales`이며 관리자 판매는 구매 ID와 컬렉션 공개 UUID, 저장 수수료, 환불과 정산 연결 상태를 제공합니다. 회원 수익의 판매·정산에는 구매 ID와 정산 ID를 넣지 않습니다. 동일 시각에도 ID 순서로 안정적으로 정렬합니다. 정산·크리에이터를 찾을 수 없으면 404입니다. 자동 마감과 외부 취소는 시스템 이력을 남기며 관리자의 보류·해제는 전후 상태, 관리자, 사유, 시각을 기록합니다.
 
 `preTaxAmount`는 판매 시점 수수료를 뺀 세전 금액입니다. 기지급 건도 표시 금액은 세전 기록이며 실지급액과 원천징수액은 제공하지 않습니다. [백엔드 정산 설계](backend_blueprint.md#526-settlement-상세-트리)
 

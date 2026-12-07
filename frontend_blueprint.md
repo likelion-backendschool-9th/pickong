@@ -977,7 +977,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 `/admin`, `/creator`, `/creator/account`, `/creator/earnings`는 요청마다 `connection()`으로 서버 환경 변수를 읽습니다. Next rewrite의 `BACKEND_PATHS`는 서버 기동 설정이고, 페이지의 Mock 전용 화면 여부와는 별개입니다. Mixed에서 `BACKEND_PATHS` 밖 경로로 Cookie와 CSRF가 Mock에 갈 수 있는 공통 문제는 이 기능의 개별 rewrite와 summary·account 차단으로 해결되지 않습니다.
 
-**관리자 정산과 회원 수익 (#446).** Mixed에서 `/api/v1/admin/settlements`와 하위 경로, `/api/v1/me/creator/earnings`는 `BACKEND_PATHS`로 Spring에 전달합니다. 승인된 회원은 `/creator`에서 수익 요약, `/creator/earnings`에서 본인 판매·정산 상세를 조회합니다. 관리자 정산 화면은 상태 필터, 미정산 누적, 판매 기간 집계, 연결 판매·감사 이력 페이지를 표시합니다. 목록 검색과 페이지는 URL에 반영됩니다. 상세만 마스킹된 계좌와 변경 경고를 표시합니다. 금융 쓰기 역할만 보류·해제를 사용할 수 있고, 처리 중 중복 클릭을 차단하며 409도 목록과 상세를 다시 조회합니다.
+**관리자 정산과 회원 수익 (#446).** Mixed에서 `/api/v1/admin/settlements`와 하위 경로, `/api/v1/me/creator/earnings`는 `BACKEND_PATHS`로 Spring에 전달합니다. 승인된 회원은 `/creator`에서 수익 요약, `/creator/earnings`에서 본인 판매·정산 상세를 조회합니다. 이 응답에는 구매 ID와 정산 ID를 넣지 않습니다. 관리자 정산 화면은 상태 필터, 미정산 누적, 판매 기간 집계, 연결 판매·감사 이력 페이지를 표시합니다. 목록 검색과 페이지는 URL에 반영됩니다. 상세만 마스킹된 계좌와 변경 경고를 표시합니다. 금융 쓰기 역할만 보류·해제를 사용할 수 있고, 처리 중 중복 클릭을 차단하며 409도 목록과 상세를 다시 조회합니다.
 
 화면과 현재 페이지 CSV의 정산 금액은 세전입니다. 지급 절차가 확정되기 전에는 이체 파일, 이체 완료, 지급 처리 컨트롤이 표시되지 않으며 Mock 서버도 지급 요청을 거절합니다. [정산 API 계약](common_blueprint.md#522-유료-컬렉션-판매와-결제-및-구매)
 

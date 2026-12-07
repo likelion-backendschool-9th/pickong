@@ -1284,8 +1284,14 @@ class PaymentHttpIntegrationTest {
                 .andExpect(jsonPath("$.sales.hasNext").value(true))
                 .andExpect(jsonPath("$.summary.totalSales").value(1170000))
                 .andExpect(jsonPath("$.payout.share").value(1105000));
+        String firstCollection = jdbc.queryForObject("""
+                SELECT c.public_id::text FROM collection_purchases p
+                JOIN collections c ON c.id = p.collection_id WHERE p.id = ?
+                """, String.class, first.purchaseId());
         mvc.perform(get(path).servletPath("/api/v1").with(authentication(member(seller))).param("page", "1").param("userId", Long.toString(buyer)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.sales.items[0].id").value(Long.toString(first.purchaseId())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sales.items[0].collectionId").value(firstCollection))
+                .andExpect(jsonPath("$.sales.items[0].id").doesNotExist())
+                .andExpect(jsonPath("$.sales.items[0].settlementId").doesNotExist())
                 .andExpect(jsonPath("$.sales.items[0].buyerUsername").doesNotExist())
                 .andExpect(jsonPath("$.sales.hasNext").value(false));
         mvc.perform(get(path).servletPath("/api/v1").with(authentication(member(buyer))).param("userId", Long.toString(seller)))
