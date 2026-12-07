@@ -329,7 +329,9 @@ pickong/
     │   │       │   └── _lib/notificationText.ts    # type → 문구 · 이동 경로 (순수 함수, 테스트 옆에)
     │   │       │
     │   │       └── settings/
-    │   │           ├── page.tsx                    # 계정 · 기본 공개 범위
+    │   │           ├── page.tsx                    # 설정 메뉴
+    │   │           ├── visibility/                 # 새 게시물 · 컬렉션의 기본 공개 범위 (#482, entities/user의 useDefaultVisibility)
+    │   │           ├── location/                   # 위치 권한 상태 · 지도를 열 때 내 위치로 이동 (#482, (main)/_lib/locationPreference)
     │   │           └── profile/
     │   │               ├── page.tsx
     │   │               └── _components/ProfileEditForm.tsx
@@ -1356,6 +1358,8 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조, 일정 알림 → 일정. 일정 알림은 한 사람이 없어 프로필 사진 대신 달력 아이콘이고 "내일 “제목” 일정이 있어요." 한 문장, #479), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (프로필 사진 · 아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
+| `/settings/visibility` | 기본 공개 범위(#482): 새 게시물 · 새 컬렉션의 처음 공개 범위를 따로 고르면 바로 저장(`GET · PUT /me/default-visibility`). 게시물 작성 · 컬렉션 만들기 · 장소 저장 중 바로 만드는 컬렉션이 이 값으로 시작하고, 불러오는 동안은 게시 · 만들기를 막음(실패하면 둘 다 비공개로 시작하고, 게시물은 공개 범위 아래에 안내). 장소 저장 중 컬렉션을 만들 때는 무엇으로 만들어지는지 입력칸 아래에 보여 줌 | 로그인 | Client | 1차 |
+| `/settings/location` | 위치 권한(#482): 브라우저 권한 상태(Permissions API, 바뀌면 따라감) · 요청 버튼(아직 묻지 않았을 때) · 거부했을 때 브라우저별 바꾸는 방법 · '지도를 열 때 내 위치로 이동'(이 기기 localStorage, 끄면 지도 첫 진입에 위치를 읽지 않고 '내 위치' 버튼으로만 읽음). 위치는 서버에 저장하지 않음 | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |
 | `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정(이 기기에서 받기, 8.11, 일정 알림 시각 전날 · 당일 + 정각 6~23시 #479) · 푸시를 받는 기기 관리(`/me/devices`, #383) · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
 | `/terms/[type]` | 약관 전문 (`service` · `privacy` · `marketing`) | 공개 | Client | 껍데기 |
@@ -1409,6 +1413,12 @@ interface User {
   followingCount: number;
   isFollowing?: boolean;
   isBlocked?: boolean;            // 내가 이 회원을 차단했는지 (#179). 상대만 나를 차단했으면 프로필이 404
+}
+
+// 새 게시물 · 새 컬렉션의 기본 공개 범위 (#482, GET · PUT /me/default-visibility 응답 그대로)
+interface DefaultVisibility {
+  post: Visibility;
+  collection: Visibility;
 }
 
 // entities/place/model.ts

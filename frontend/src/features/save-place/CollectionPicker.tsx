@@ -3,6 +3,7 @@
 import { Lock, Map as MapIcon, Plus } from "lucide-react";
 import { useState } from "react";
 import { useCreateCollection, useMyCollections } from "@/entities/collection";
+import { FALLBACK_DEFAULT_VISIBILITY, useDefaultVisibility } from "@/entities/user";
 import { errorMessage } from "@/shared/api/errors";
 import { visibilityLabel } from "@/shared/config/visibility";
 import { Button } from "@/shared/ui/Button";
@@ -21,6 +22,7 @@ interface CollectionPickerProps {
 export function CollectionPicker({ selected, onChange, lockedIds = [] }: CollectionPickerProps) {
   const { data: collections, isPending } = useMyCollections();
   const create = useCreateCollection();
+  const defaults = useDefaultVisibility();
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
 
@@ -28,9 +30,10 @@ export function CollectionPicker({ selected, onChange, lockedIds = [] }: Collect
     onChange(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
 
   const submitNew = () => {
-    if (!title.trim()) return;
+    if (!title.trim() || defaults.isPending) return;
     create.mutate(
-      { title: title.trim(), description: "", visibility: "PRIVATE", pinColor: "LIME" },
+      // 공개 범위를 고르는 칸이 없어 설정의 기본 공개 범위(#482)를 씀. 불러오지 못했으면 비공개
+      { title: title.trim(), description: "", visibility: defaults.data?.collection ?? FALLBACK_DEFAULT_VISIBILITY.collection, pinColor: "LIME" },
       {
         onSuccess: (c) => {
           onChange([...selected, c.id]);
@@ -69,19 +72,27 @@ export function CollectionPicker({ selected, onChange, lockedIds = [] }: Collect
       })}
 
       {creating ? (
-        <div className="mt-2 flex gap-2 px-3">
-          <Input
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submitNew()}
-            placeholder="새 컬렉션 이름"
-            aria-label="새 컬렉션 이름"
-            maxLength={30}
-          />
-          <Button size="lg" variant="secondary" onClick={submitNew} loading={create.isPending} disabled={!title.trim()}>
-            만들기
-          </Button>
+        <div className="mt-2 px-3">
+          <div className="flex gap-2">
+            <Input
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submitNew()}
+              placeholder="새 컬렉션 이름"
+              aria-label="새 컬렉션 이름"
+              maxLength={30}
+            />
+            <Button size="lg" variant="secondary" onClick={submitNew} loading={create.isPending} disabled={!title.trim() || defaults.isPending}>
+              만들기
+            </Button>
+          </div>
+          {/* 공개 범위를 고르는 칸이 없어 무엇으로 만들어지는지 알려 줌 (설정 > 기본 공개 범위에서 바꿈) */}
+          {!defaults.isPending && (
+            <p className="mt-1.5 text-[12px] text-ink-faint">
+              {visibilityLabel(defaults.data?.collection ?? FALLBACK_DEFAULT_VISIBILITY.collection)}로 만들어져요
+            </p>
+          )}
         </div>
       ) : (
         <button
