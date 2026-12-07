@@ -1,5 +1,6 @@
 package com.pickong.admin.adapter.in.web;
 
+import com.pickong.admin.application.dto.AdminAccount;
 import com.pickong.admin.application.port.in.AdminSessionUseCase;
 import com.pickong.admin.domain.vo.AdminRole;
 import com.pickong.common.error.BusinessException;
@@ -50,7 +51,7 @@ public class AdminSessionController {
         String cacheKey = UUID.randomUUID().toString();
         session.setAttribute(AdminSessionAuthenticationFilter.ADMIN_SESSION, new AdminPrincipal(account.id()));
         session.setAttribute(CACHE_KEY, cacheKey);
-        return new SessionView(account.role(), cacheKey);
+        return SessionView.of(account, cacheKey);
     }
 
     @GetMapping("/me")
@@ -59,7 +60,7 @@ public class AdminSessionController {
         if (session == null || !(session.getAttribute(CACHE_KEY) instanceof String cacheKey)) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
-        return new SessionView(admins.activeAccount(admin.adminId()).role(), cacheKey);
+        return SessionView.of(admins.activeAccount(admin.adminId()), cacheKey);
     }
 
     @PostMapping("/logout")
@@ -87,5 +88,10 @@ public class AdminSessionController {
         }
     }
 
-    public record SessionView(AdminRole role, String sessionKey) { }
+    /** id · username은 관리자 계정 화면에서 본인 행을 구분하는 데 씁니다 (#502) */
+    public record SessionView(String id, String username, AdminRole role, String sessionKey) {
+        static SessionView of(AdminAccount account, String sessionKey) {
+            return new SessionView(String.valueOf(account.id()), account.username(), account.role(), sessionKey);
+        }
+    }
 }

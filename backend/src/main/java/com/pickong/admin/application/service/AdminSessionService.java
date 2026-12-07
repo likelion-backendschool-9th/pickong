@@ -6,6 +6,8 @@ import com.pickong.admin.application.port.out.AdminAccountPort;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -16,9 +18,11 @@ public class AdminSessionService implements AdminSessionUseCase {
     private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
     private final String unknownAccountHash = passwords.encode(UUID.randomUUID().toString());
     private final AdminLoginAttempts attempts = new AdminLoginAttempts(System::nanoTime);
+    private final Clock clock;
 
-    public AdminSessionService(AdminAccountPort admins) {
+    public AdminSessionService(AdminAccountPort admins, Clock clock) {
         this.admins = admins;
+        this.clock = clock;
     }
 
     @Override
@@ -35,6 +39,7 @@ public class AdminSessionService implements AdminSessionUseCase {
         if (!matches || credentials.isEmpty() || !credentials.get().active()) {
             throw new BusinessException(CommonErrorCode.UNAUTHORIZED);
         }
+        admins.recordLogin(credentials.get().account().id(), OffsetDateTime.now(clock));
         return credentials.get().account();
     }
 

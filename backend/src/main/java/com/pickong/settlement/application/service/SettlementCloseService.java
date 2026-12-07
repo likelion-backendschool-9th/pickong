@@ -51,7 +51,7 @@ public class SettlementCloseService implements SettlementCloseUseCase {
     @Override
     @Transactional
     public Optional<Settlement> close(long adminId, String sellerUsername, YearMonth period) {
-        if (!admins.lockFinancialWriteAccess(adminId)) throw new BusinessException(FORBIDDEN);
+        if (!admins.lockSettlementCloseAccess(adminId)) throw new BusinessException(FORBIDDEN);
         if (zone == null) throw new BusinessException(SETTLEMENT_ZONE_REQUIRED);
         long sellerId = users.findIdByUsername(sellerUsername);
         OffsetDateTime now = OffsetDateTime.now(clock);

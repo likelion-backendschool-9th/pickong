@@ -5,6 +5,7 @@ import com.pickong.admin.application.dto.AdminAccount;
 import com.pickong.admin.application.port.out.AdminAccountPort;
 import com.pickong.admin.domain.vo.AdminRole;
 import com.pickong.admin.domain.vo.AdminStatus;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -19,7 +20,7 @@ public class AdminAccessVerifierAdapter implements AdminAccountPort {
     @Transactional(readOnly = true)
     public Optional<Credentials> findCredentials(String username) {
         return admins.findByUsername(username).map(admin -> new Credentials(
-                new AdminAccount(admin.getId(), AdminRole.valueOf(admin.getRole())),
+                new AdminAccount(admin.getId(), admin.getUsername(), AdminRole.valueOf(admin.getRole())),
                 AdminStatus.ACTIVE.name().equals(admin.getStatus()), admin.getPasswordHash()));
     }
 
@@ -27,12 +28,18 @@ public class AdminAccessVerifierAdapter implements AdminAccountPort {
     @Transactional(readOnly = true)
     public Optional<AdminAccount> findActiveAccount(long id) {
         return admins.findById(id).filter(admin -> AdminStatus.ACTIVE.name().equals(admin.getStatus()))
-                .map(admin -> new AdminAccount(admin.getId(), AdminRole.valueOf(admin.getRole())));
+                .map(admin -> new AdminAccount(admin.getId(), admin.getUsername(), AdminRole.valueOf(admin.getRole())));
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<AdminAccount> lockActiveAccountForShare(long id) {
-        return admins.lockActiveRoleForShare(id).map(role -> new AdminAccount(id, AdminRole.valueOf(role)));
+        return admins.lockActiveRoleForShare(id).map(role -> new AdminAccount(id, null, AdminRole.valueOf(role)));
+    }
+
+    @Override
+    @Transactional
+    public void recordLogin(long id, OffsetDateTime at) {
+        admins.updateLastLoginAt(id, at);
     }
 }

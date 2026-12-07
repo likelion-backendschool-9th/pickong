@@ -4,6 +4,7 @@ import com.pickong.auth.adapter.out.external.jwt.JwtProperties;
 import com.pickong.common.security.AccessTokenVerifier;
 import com.pickong.common.security.AdminAccessVerifier;
 import com.pickong.common.security.AdminAccountStatusFilter;
+import com.pickong.common.security.AdminAuthorities;
 import com.pickong.common.security.AdminSessionAuthenticationFilter;
 import com.pickong.user.application.port.in.UserAccountUseCase;
 import com.pickong.terms.application.port.in.TermsUseCase;
@@ -83,6 +84,14 @@ public class SecurityConfig {
      */
     static final String OAUTH2_CALLBACK_URI = "/api/v1/auth/oauth2/callback/*";
 
+    /** 최고 관리자만 여는 관리자 경로: 감사 기록 전체, 매출 */
+    private static final String[] SUPER_ADMIN_PATHS = {"/admin/audit-logs/**", "/admin/sales/**"};
+
+    /** 관리자 이상(스태프 제외)이 여는 경로: 분석 · 운영 상태 · 약관, 크리에이터 · 환불 · 정산, 관리자 계정, 장소 사진 업로드 */
+    private static final String[] OPERATOR_PATHS = {"/admin/stats/**", "/admin/system-status/**", "/admin/terms/**",
+            "/admin/creators/**", "/admin/creator-grades/**", "/admin/refunds/**", "/admin/settlements/**",
+            "/admin/accounts/**", "/admin/media/**"};
+
     @Bean
     @Order(1)
     SecurityFilterChain adminSecurityFilterChain(HttpSecurity http, AccessTokenVerifier verifier, UserAccountUseCase accounts,
@@ -107,6 +116,11 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/admin/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/admin/auth/login").permitAll()
+                        // 역할별 메뉴 (#502). 역할 권한은 AdminAccountStatusFilter가 매 요청 DB 역할로 붙입니다.
+                        // 기능 단위의 세부 권한(영구 정지 · 정산 마감 · 등급 정의 등)은 각 서비스가 다시 확인합니다.
+                        .requestMatchers(SUPER_ADMIN_PATHS).hasAuthority(AdminAuthorities.SUPER_ADMIN)
+                        .requestMatchers(OPERATOR_PATHS).hasAnyAuthority(AdminAuthorities.SUPER_ADMIN, AdminAuthorities.OPERATOR)
+                        // 나머지(회원 · 콘텐츠 · 신고 · 장소 제보 · 지도 조회)는 스태프를 포함한 모든 활성 관리자
                         .anyRequest().hasRole("ADMIN"))
                 .build();
     }
