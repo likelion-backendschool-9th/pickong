@@ -79,7 +79,7 @@ export function ItemsStep({
     <Screen>
       <TopBar title="사진 · 장소 정리" onBack={onBack} />
       <div className="px-5 pt-1">
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-card bg-soft px-4 py-3">
+        <label data-guide="item-caption" className="flex cursor-pointer items-start gap-2.5 rounded-card bg-soft px-4 py-3">
           <input
             type="checkbox"
             checked={split}
@@ -200,6 +200,7 @@ export function ItemsStep({
                       <div className="mt-1 flex flex-wrap gap-1.5">
                         <button
                           type="button"
+                          data-guide="pick-place"
                           onClick={() => setPicking(item.key)}
                           className="flex h-8 items-center gap-1 rounded-full border border-line px-3 text-[12px] font-bold text-primary-deep"
                         >
@@ -294,6 +295,7 @@ export function ItemsStep({
           size="md"
           icon={<StickyNote size={16} />}
           disabled={noteCount >= MAX_NOTES}
+          data-guide="add-text"
           onClick={onAddNote}
         >
           텍스트 추가
