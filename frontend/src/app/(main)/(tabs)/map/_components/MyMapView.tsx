@@ -33,6 +33,7 @@ import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Badge, Skeleton, Thumb } from "@/shared/ui/display";
 import { useToast } from "@/shared/ui/Toast";
 import { PlaceClusterSheet } from "../../../_components/PlaceClusterSheet";
+import { SubmitPlaceHint } from "../../../_components/SubmitPlaceHint";
 import { VisitToggleButton } from "./VisitToggleButton";
 import { findCluster, toClusterMarker } from "../../../_lib/clusterMarker";
 import {
@@ -56,7 +57,6 @@ import { findSavedCluster, layoutSavedPins, toSavedClusterMarker, type SavedPinC
 import { ComplexBuildingSheet } from "./ComplexBuildingSheet";
 import { PinColorSheet } from "./PinColorSheet";
 import { SavedClusterSheet } from "./SavedClusterSheet";
-import { SubmitPlaceHint } from "./SubmitPlaceHint";
 
 const POI = "poi:";
 /** 게시물 장소 핀 (#300): 사진 아이콘 원. 내 장소(카테고리 아이콘 핀) · SYSTEM 장소(카테고리 색)와 구분합니다 */
@@ -508,7 +508,7 @@ export const MyMapView = memo(function MyMapView({
           action={<PlaceSaveToggle place={selectedSaved.place} savedId={selectedSaved.id} />}
           badge={selectedSaved.visitStatus === "VISITED" ? <Badge tone="neutral">방문 완료</Badge> : null}
           // 제보 진입점은 카드를 펼치지 않아도 보이게 둡니다 (#517)
-          footer={<SubmitPlaceHint saved={selectedSaved} />}
+          footer={<SubmitPlaceHint saved={selectedSaved} className="mt-2" />}
         >
           <p className="truncate text-[12px] text-ink-faint">{selectedSaved.source.label}</p>
           <div className="mt-3">
