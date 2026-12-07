@@ -25,7 +25,7 @@ public class PaidApiUsageMeter implements PaidApiMeter {
 
     public PaidApiUsageMeter(ApiUsageStore store, Clock clock, PlatformTransactionManager manager) {
         this.store = store;
-        this.clock = clock.withZone(ApiUsageService.KOREA);
+        this.clock = clock;
         transactions = new TransactionTemplate(manager);
         transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -34,7 +34,7 @@ public class PaidApiUsageMeter implements PaidApiMeter {
     public Optional<Attempt> acquire(String apiId) {
         return transactions.execute(status -> {
             var policy = store.lockPolicy(apiId).orElseThrow(() -> new BusinessException(MonitoringErrorCode.API_USAGE_NOT_FOUND));
-            var now = OffsetDateTime.now(clock);
+            var now = OffsetDateTime.now(clock.withZone(ApiUsageService.KOREA));
             String month = YearMonth.from(now).toString();
             if (policy.blockOnLimit() && store.monthlyCounts(apiId, month).calls() >= policy.monthlyLimit()) {
                 return Optional.empty();

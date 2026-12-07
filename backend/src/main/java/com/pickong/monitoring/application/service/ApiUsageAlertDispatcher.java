@@ -1,5 +1,6 @@
 package com.pickong.monitoring.application.service;
 
+import com.pickong.monitoring.application.port.in.ApiUsageAlertUseCase;
 import com.pickong.monitoring.application.port.out.AlertPort;
 import com.pickong.monitoring.application.port.out.ApiUsageStore;
 import com.pickong.monitoring.application.port.out.ApiUsageStore.PendingAlert;
@@ -7,13 +8,12 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-@Component
-public class ApiUsageAlertDispatcher {
+@Service
+public class ApiUsageAlertDispatcher implements ApiUsageAlertUseCase {
     private static final Logger log = LoggerFactory.getLogger(ApiUsageAlertDispatcher.class);
 
     private final ApiUsageStore store;
@@ -24,12 +24,11 @@ public class ApiUsageAlertDispatcher {
     public ApiUsageAlertDispatcher(ApiUsageStore store, AlertPort alerts, Clock clock, PlatformTransactionManager manager) {
         this.store = store;
         this.alerts = alerts;
-        this.clock = clock.withZone(ApiUsageService.KOREA);
+        this.clock = clock;
         transactions = new TransactionTemplate(manager);
     }
 
-    @Scheduled(initialDelayString = "${pickong.monitoring.api-usage-alert-delay-ms:60000}",
-            fixedDelayString = "${pickong.monitoring.api-usage-alert-delay-ms:60000}")
+    @Override
     public void dispatchPending() {
         if (!alerts.isConfigured()) {
             return;
