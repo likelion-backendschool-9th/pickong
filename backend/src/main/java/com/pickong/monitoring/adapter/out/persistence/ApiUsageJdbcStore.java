@@ -78,4 +78,56 @@ public class ApiUsageJdbcStore implements ApiUsageStore {
                 ON CONFLICT (api_id, year_month, threshold) DO NOTHING
                 """, policy.apiId(), month, calls, policy.monthlyLimit(), now, calls, policy.monthlyLimit());
     }
+
+    @Override
+    public int addAttempt(String apiId, String month, LocalDate date, OffsetDateTime now) {
+        int calls = jdbc.queryForObject("""
+                INSERT INTO api_usage_months (api_id, year_month, call_count, updated_at)
+                VALUES (?, ?, 1, ?)
+                ON CONFLICT (api_id, year_month) DO UPDATE
+                    SET call_count = api_usage_months.call_count + 1, updated_at = EXCLUDED.updated_at
+                RETURNING call_count
+                """, Integer.class, apiId, month, now);
+        jdbc.update("""
+                INSERT INTO api_usage_days (api_id, usage_date, call_count) VALUES (?, ?, 1)
+                ON CONFLICT (api_id, usage_date) DO UPDATE SET call_count = api_usage_days.call_count + 1
+                """, apiId, date);
+        return calls;
+    }
+
+    @Override
+    public void addFailure(String apiId, String month, OffsetDateTime now) {
+        jdbc.update("""
+                UPDATE api_usage_months
+                   SET failed_count = failed_count + 1, updated_at = ?
+                 WHERE api_id = ? AND year_month = ? AND failed_count < call_count
+                """, now, apiId, month);
+    }
+
+    @Override
+    public Optional<PendingAlert> lockNextAlert(OffsetDateTime now) {
+        return jdbc.query("""
+                SELECT a.api_id, a.year_month, a.threshold, a.call_count, a.monthly_limit, p.display_name
+                  FROM api_usage_alerts a
+                  JOIN api_usage_policies p ON p.api_id = a.api_id
+                 WHERE a.sent_at IS NULL AND a.next_attempt_at <= ?
+                 ORDER BY a.next_attempt_at, a.api_id, a.year_month, a.threshold
+                 LIMIT 1 FOR UPDATE OF a SKIP LOCKED
+                """, (rs, row) -> new PendingAlert(rs.getString(1), rs.getString(2), rs.getInt(3),
+                rs.getInt(4), rs.getInt(5), rs.getString(6)), now).stream().findFirst();
+    }
+
+    @Override
+    public void markSent(PendingAlert alert, OffsetDateTime sentAt) {
+        jdbc.update("""
+                UPDATE api_usage_alerts SET sent_at = ? WHERE api_id = ? AND year_month = ? AND threshold = ?
+                """, sentAt, alert.apiId(), alert.month(), alert.threshold());
+    }
+
+    @Override
+    public void defer(PendingAlert alert, OffsetDateTime nextAttemptAt) {
+        jdbc.update("""
+                UPDATE api_usage_alerts SET next_attempt_at = ? WHERE api_id = ? AND year_month = ? AND threshold = ?
+                """, nextAttemptAt, alert.apiId(), alert.month(), alert.threshold());
+    }
 }

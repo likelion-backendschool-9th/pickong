@@ -1,6 +1,7 @@
 package com.pickong.route.adapter.out.external.directions;
 
 import com.pickong.common.domain.GeoPoint;
+import com.pickong.monitoring.application.port.in.PaidApiMeter;
 import com.pickong.route.application.port.out.WalkingRoutePort;
 import com.pickong.route.application.port.out.WalkingRouteResult;
 import com.pickong.route.domain.vo.TravelLeg;
@@ -45,14 +46,16 @@ public class KakaoWalkingRouteAdapter implements WalkingRoutePort {
     private final KakaoWalkingProperties properties;
     private final JsonMapper json;
     private final Clock clock;
+    private final PaidApiMeter meter;
     private volatile RestClient client;
     /** 쿼터를 다 써서 부르지 않는 마지막 시각. 없으면 null */
     private volatile Instant pausedUntil;
 
-    public KakaoWalkingRouteAdapter(KakaoWalkingProperties properties, JsonMapper json, Clock clock) {
+    public KakaoWalkingRouteAdapter(KakaoWalkingProperties properties, JsonMapper json, Clock clock, PaidApiMeter meter) {
         this.properties = properties;
         this.json = json;
         this.clock = clock;
+        this.meter = meter;
     }
 
     @Override
@@ -66,28 +69,37 @@ public class KakaoWalkingRouteAdapter implements WalkingRoutePort {
         if (!enabled()) {
             return WalkingRouteResult.failed();
         }
-        try {
-            String body = client().get()
+        var request = client().get()
                     .uri(b -> b.path("/v2/routing/walk")
                             .queryParam("start_x", from.longitude())
                             .queryParam("start_y", from.latitude())
                             .queryParam("end_x", to.longitude())
                             .queryParam("end_y", to.latitude())
                             .build())
-                    .header("Authorization", "KakaoAK " + properties.restApiKey())
-                    .retrieve()
-                    .body(String.class);
-            return parse(body, from, to);
+                    .header("Authorization", "KakaoAK " + properties.restApiKey());
+        var attempt = meter.acquire(PaidApiMeter.KAKAO_WALK);
+        if (attempt.isEmpty()) {
+            return WalkingRouteResult.failed();
+        }
+        try {
+            String body = request.retrieve().body(String.class);
+            var result = body == null ? WalkingRouteResult.failed() : parse(body, from, to);
+            if (result.status() == WalkingRouteResult.Status.FAILED) {
+                meter.recordFailure(attempt.get());
+            }
+            return result;
         } catch (RestClientResponseException e) {
+            meter.recordFailure(attempt.get());
             if (quotaExceeded(e.getResponseBodyAsString())) {
                 pausedUntil = LocalDate.now(clock.withZone(KOREA)).plusDays(1).atStartOfDay(KOREA).toInstant();
                 log.warn("카카오맵 도보 경로 무료 쿼터를 다 써서 {}까지 직선거리 어림값만 씁니다", pausedUntil);
             } else {
-                log.warn("카카오맵 도보 경로 호출 실패 ({}): {}", e.getStatusCode(), e.getResponseBodyAsString());
+                log.warn("카카오맵 도보 경로 호출 실패: HTTP {}", e.getStatusCode());
             }
             return WalkingRouteResult.failed();
         } catch (RestClientException | JacksonException e) {
-            log.warn("카카오맵 도보 경로 호출 실패", e);
+            meter.recordFailure(attempt.get());
+            log.warn("카카오맵 도보 경로 호출 실패 ({})", e.getClass().getSimpleName());
             return WalkingRouteResult.failed();
         }
     }
