@@ -1,6 +1,7 @@
 package com.pickong.collection.application.port.out;
 
 import com.pickong.collection.domain.model.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,6 +17,9 @@ public interface CollectionPersistencePort {
      * (예: 삭제된 컬렉션을 수정이 되살리는 일).
      */
     Optional<Collection> findActiveForUpdate(UUID publicId);
+
+    /** 탈퇴 정리용: 회원의 삭제되지 않은 컬렉션을 모두 id 순서로 행 잠금과 함께 읽습니다. 없으면 빈 목록입니다. */
+    List<Collection> findAllActiveByOwnerForUpdate(long ownerId);
 
     /** 결제 target_id(내부 id)로 삭제되지 않은 컬렉션을 읽습니다. 잠그지 않습니다. */
     Optional<Collection> findActiveById(long id);
