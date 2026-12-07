@@ -4,6 +4,7 @@ import com.pickong.monitoring.application.port.in.JobRunUseCase;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.springframework.boot.autoconfigure.task.TaskSchedulingProperties;
@@ -15,7 +16,8 @@ import org.springframework.stereotype.Component;
 /**
  * 예약 작업의 실행 시각은 스케줄러 시계 그대로 두고, 결과와 다음 시각만 운영 상태에 남김.
  * 앱 Clock 빈은 테스트가 목으로 바꾸면 instant()가 비어 등록 시점에 깨짐.
- * 다음 시각은 한 번 끝난 뒤에만 뒤로 미룸. 예정 시각이 지났는데 안 돌았으면 그 시각이 남음
+ * 다음 시각은 한 번 끝난 뒤에만 뒤로 미룸. 예정 시각이 지났는데 안 돌았으면 그 시각이 남음.
+ * fixedDelay는 끝난 시각에 지연을 더하고, fixedRate는 끝난 시각이 아니라 이전 예정 시각에 주기를 더함
  */
 @Component("taskScheduler")
 public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
@@ -85,7 +87,7 @@ public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
             return super.scheduleAtFixedRate(task, startTime, period);
         }
         jobs.plan(name, startTime);
-        return super.scheduleAtFixedRate(() -> run(name, task, () -> getClock().instant().plus(period)), startTime, period);
+        return super.scheduleAtFixedRate(() -> run(name, task, fixedRateNext(startTime, period)), startTime, period);
     }
 
     @Override
@@ -94,8 +96,21 @@ public class RecordingTaskScheduler extends ThreadPoolTaskScheduler {
         if (name == null) {
             return super.scheduleAtFixedRate(task, period);
         }
-        jobs.plan(name, getClock().instant().plus(period));
-        return super.scheduleAtFixedRate(() -> run(name, task, () -> getClock().instant().plus(period)), period);
+        // 시작 시각을 주지 않으면 스프링은 바로 첫 실행을 예약함
+        Instant first = getClock().instant();
+        jobs.plan(name, first);
+        return super.scheduleAtFixedRate(() -> run(name, task, fixedRateNext(first, period)), period);
+    }
+
+    /** 실행이 끝날 때마다 이전 예정 시각에 주기를 더한 다음 시각을 돌려줌. 같은 작업은 겹쳐 돌지 않아 순서대로 부름 */
+    private Supplier<Instant> fixedRateNext(Instant firstStart, Duration period) {
+        AtomicReference<Instant> planned = new AtomicReference<>(firstStart);
+        return () -> nextFixedRate(planned.updateAndGet(previous -> previous.plus(period)), getClock().instant());
+    }
+
+    /** 다음 예정 시각이 이미 지났으면(작업이 주기보다 오래 걸림) 스프링이 바로 다시 돌리므로 지금으로 봄 */
+    static Instant nextFixedRate(Instant planned, Instant now) {
+        return planned.isBefore(now) ? now : planned;
     }
 
     private void run(String name, Runnable task, Supplier<Instant> next) {
