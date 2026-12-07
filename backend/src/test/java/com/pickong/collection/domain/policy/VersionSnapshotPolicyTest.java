@@ -46,11 +46,27 @@ class VersionSnapshotPolicyTest {
     }
 
     @Test
+    void photoIsPartOfTheContentAndMediaIdIsDroppedWithoutAPhoto() {
+        var withPhoto = withImage("https://cdn.example/a.jpg", 40L);
+        byte[] base = hash("T", null, List.of(withPhoto));
+        assertThat(hash("T", null, List.of(withImage("https://cdn.example/b.jpg", 40L)))).isNotEqualTo(base);
+        assertThat(hash("T", null, List.of(place(FIRST, "Name", null, 1, "CAFE", null)))).isNotEqualTo(base);
+        assertThat(withImage("  ", 40L).imageUrl()).isNull();
+        assertThat(withImage("  ", 40L).imageMediaId()).isNull();
+    }
+
+    private static CollectionVersionPlace withImage(String imageUrl, Long mediaId) {
+        return new CollectionVersionPlace(7, FIRST, 0, "Name", null, new GeoPoint(1, 127), "CAFE", null,
+                imageUrl, mediaId);
+    }
+
+    @Test
     void fingerprintVersionAndDefensiveCopiesProtectReuse() {
         var place = place(FIRST, "Name", null, 1, "CAFE", null);
         byte[] value = hash("T", null, List.of(place));
+        // 사진을 담기 전(v1)에 만든 버전은 같은 내용이어도 다시 쓰지 않음 (사진이 들어간 새 버전을 만듦)
         var unsupported = new CollectionVersion(1L, 2, 1, "T", null, PinColor.GREEN, null,
-                (short) 2, value, OffsetDateTime.now(), List.of(place));
+                (short) 1, value, OffsetDateTime.now(), List.of(place));
         assertThat(VersionSnapshotPolicy.matches(unsupported, value)).isFalse();
         byte[] unchanged = value.clone();
         value[0] ^= 1;
@@ -65,6 +81,7 @@ class VersionSnapshotPolicyTest {
 
     private static CollectionVersionPlace place(UUID uuid, String name, String address, double lat,
             String category, Details details) {
-        return new CollectionVersionPlace(7, uuid, 0, name, address, new GeoPoint(lat, 127), category, details);
+        return new CollectionVersionPlace(7, uuid, 0, name, address, new GeoPoint(lat, 127), category, details,
+                null, null);
     }
 }
