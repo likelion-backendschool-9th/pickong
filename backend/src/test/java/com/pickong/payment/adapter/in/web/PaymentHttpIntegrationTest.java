@@ -47,7 +47,10 @@ import com.pickong.payment.application.service.PaymentApprovalSteps;
 import com.pickong.payment.domain.PaymentErrorCode;
 import com.pickong.payment.domain.model.Refund;
 import com.pickong.payment.domain.vo.RefundStatus;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase;
 import com.pickong.settlement.application.port.in.SettlementAutoCloseUseCase;
+import com.pickong.settlement.application.port.in.SettlementTransitionUseCase;
+import com.pickong.settlement.domain.SettlementErrorCode;
 import com.pickong.settlement.application.port.in.SettlementCloseUseCase;
 import com.pickong.settlement.application.port.out.SettlementPersistencePort;
 import java.nio.charset.StandardCharsets;
@@ -128,6 +131,8 @@ class PaymentHttpIntegrationTest {
     @Autowired
     SettlementCloseUseCase settlementClose;
     @Autowired SettlementAutoCloseUseCase settlementAutoClose;
+    @Autowired SettlementTransitionUseCase transitions;
+    @Autowired PayoutAccountUseCase payoutAccounts;
     @MockitoSpyBean
     SettlementPersistencePort settlementRows;
     @MockitoSpyBean
@@ -167,7 +172,13 @@ class PaymentHttpIntegrationTest {
                     (SELECT id FROM collection_purchases WHERE seller_id = ?)
                 """, seller);
         jdbc.update("DELETE FROM collection_purchases WHERE user_id IN (?, ?) OR seller_id IN (?, ?)", seller, buyer, seller, buyer);
-        jdbc.update("DELETE FROM settlement_events WHERE settlement_id IN (SELECT id FROM creator_settlements WHERE creator_id = ?)", seller);
+        jdbc.execute("ALTER TABLE settlement_events DISABLE TRIGGER settlement_events_append_only");
+        try {
+            jdbc.update("DELETE FROM settlement_events WHERE settlement_id IN (SELECT id FROM creator_settlements WHERE creator_id = ?)", seller);
+        } finally {
+            jdbc.execute("ALTER TABLE settlement_events ENABLE TRIGGER settlement_events_append_only");
+        }
+        jdbc.update("DELETE FROM payout_accounts WHERE user_id IN (?, ?)", seller, buyer);
         jdbc.update("DELETE FROM creator_settlements WHERE creator_id = ?", seller);
         jdbc.update("DELETE FROM refunds WHERE requested_by IN (?, ?)", seller, buyer);
         jdbc.update("DELETE FROM payments WHERE user_id IN (?, ?)", seller, buyer);
@@ -1220,6 +1231,131 @@ class PaymentHttpIntegrationTest {
     }
 
     @Test
+    void adminsCanReadSettlementOperationsWithoutExposingAccountSecrets() throws Exception {
+        approveCreator(seller, true);
+        var first = settlementSale(null);
+        settlementSale(null);
+        settlementSale(null);
+        var pending = settlementSale("REQUESTED");
+        long id = settlementClose.close(admins.getFirst(), sellerUsername(), period()).orElseThrow().getId();
+        payoutAccounts.save(seller, new PayoutAccountUseCase.SaveCommand("\uad6d\ubbfc\uc740\ud589", "123456789012", "\ud14c\uc2a4\ud2b8"));
+
+        final String base = "/api/v1/admin/settlements";
+        mvc.perform(get(base).servletPath("/api/v1")).andExpect(status().isUnauthorized());
+        mvc.perform(get(base).servletPath("/api/v1").with(authentication(member(seller)))).andExpect(status().isForbidden());
+        mvc.perform(get(base).servletPath("/api/v1").session(adminSession()).param("status", "PAID"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get(base).servletPath("/api/v1").session(adminSession()).param("q", sellerUsername()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].preTaxAmount").value(127500))
+                .andExpect(jsonPath("$.items[0].status").value("PENDING"));
+        mvc.perform(get(base + "/" + id).servletPath("/api/v1").session(adminSession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(Long.toString(id)))
+                .andExpect(jsonPath("$.sales.items.length()").value(3))
+                .andExpect(jsonPath("$.account.accountNumberMasked").value("********9012"))
+                .andExpect(jsonPath("$.account.updatedAt").exists())
+                .andExpect(jsonPath("$.account.accountNumber").doesNotExist())
+                .andExpect(jsonPath("$.warnings.accountChangedAt").exists())
+                .andExpect(jsonPath("$.warnings.pendingRefunds").value(1))
+                .andExpect(jsonPath("$.events.items[0].action").value("CLOSE"));
+        mvc.perform(get(base + "/999999999").servletPath("/api/v1").session(adminSession()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("SETTLEMENT_NOT_FOUND"));
+        mvc.perform(get(base + "/accruals").servletPath("/api/v1").session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].pendingShare").value(42500))
+                .andExpect(jsonPath("$.items[0].eligible").value(false));
+        String sellerPublicId = jdbc.queryForObject("SELECT public_id::text FROM users WHERE id = ?", String.class, seller);
+        mvc.perform(get(base + "/creators/" + sellerPublicId + "/sales").servletPath("/api/v1").session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].gross").value(180000))
+                .andExpect(jsonPath("$.total.fee").value(10000));
+        assertThat(linkedTo(first)).isEqualTo(id);
+        assertThat(linkedTo(pending)).isNull();
+    }
+
+    @Test
+    void creatorEarningsAreScopedAndPaginatedWithStableTies() throws Exception {
+        approveCreator(seller, true);
+        approveCreator(buyer, true);
+        var first = settlementSale(null);
+        for (int i = 0; i < 25; i++) settlementSale(null);
+        String path = "/api/v1/me/creator/earnings";
+        mvc.perform(get(path).servletPath("/api/v1")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).servletPath("/api/v1").with(authentication(member(seller))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sales.items.length()").value(25))
+                .andExpect(jsonPath("$.sales.hasNext").value(true))
+                .andExpect(jsonPath("$.summary.totalSales").value(1170000))
+                .andExpect(jsonPath("$.payout.share").value(1105000));
+        mvc.perform(get(path).servletPath("/api/v1").with(authentication(member(seller))).param("page", "1").param("userId", Long.toString(buyer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sales.items[0].id").value(Long.toString(first.purchaseId())))
+                .andExpect(jsonPath("$.sales.items[0].buyerUsername").doesNotExist())
+                .andExpect(jsonPath("$.sales.hasNext").value(false));
+        mvc.perform(get(path).servletPath("/api/v1").with(authentication(member(buyer))).param("userId", Long.toString(seller)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sales.items").isEmpty())
+                .andExpect(jsonPath("$.summary.totalSales").value(0));
+        jdbc.update("UPDATE creators SET status = 'SUSPENDED' WHERE user_id = ?", seller);
+        mvc.perform(get(path).servletPath("/api/v1").with(authentication(member(seller)))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void holdAndReleaseAreAtomicAndPayoutRemainsUnavailable() throws Exception {
+        approveCreator(seller, true);
+        var sale = settlementSale(null);
+        settlementSale(null);
+        settlementSale(null);
+        long admin = admins.getFirst();
+        long id = settlementClose.close(admin, sellerUsername(), period()).orElseThrow().getId();
+        jdbc.update("UPDATE creator_settlements SET status='CONFIRMED', confirmed_at=now() WHERE id=?", id);
+        String path = "/api/v1/admin/settlements/" + id;
+        String hold = "{\"action\":\"HOLD\",\"reason\":\"\uac80\uc99d \uc911\"}";
+        mvc.perform(post(path).servletPath("/api/v1").session(adminSession()).contentType(MediaType.APPLICATION_JSON)
+                .content(hold)).andExpect(status().isForbidden());
+        mvc.perform(post(path).servletPath("/api/v1").session(adminSession()).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"HOLD\",\"reason\":\"  \"}"))
+                .andExpect(status().isBadRequest());
+
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            var contender = new TransactionTemplate(transactionManager).execute(transaction -> {
+                transitions.change(admin, id, SettlementTransitionUseCase.Action.HOLD, "\uac80\uc99d \uc911");
+                int closingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var attempt = worker.submit(() -> mvc.perform(post(path).servletPath("/api/v1").session(adminSession()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(hold)));
+                awaitPurchaseLockWait(closingPid);
+                return attempt;
+            });
+            contender.get(10, TimeUnit.SECONDS).andExpect(status().isConflict());
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_events WHERE settlement_id = ? AND action='HOLD'",
+                Integer.class, id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT admin_id FROM settlement_events WHERE settlement_id = ? AND action='HOLD'",
+                Long.class, id)).isEqualTo(admin);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE target_type='SETTLEMENT' AND target_id=? AND action_type='HOLD_SETTLEMENT'",
+                Integer.class, id)).isEqualTo(1);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            transitions.change(admin, id, SettlementTransitionUseCase.Action.RELEASE, null);
+            transaction.setRollbackOnly();
+        });
+        assertThat(jdbc.queryForObject("SELECT status FROM creator_settlements WHERE id=?", String.class, id)).isEqualTo("HELD");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_events WHERE settlement_id=? AND action='RELEASE'",
+                Integer.class, id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE target_type='SETTLEMENT' AND target_id=? AND action_type='RELEASE_SETTLEMENT'",
+                Integer.class, id)).isZero();
+        mvc.perform(post(path).servletPath("/api/v1").session(adminSession()).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"RELEASE\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        assertThat(jdbc.queryForObject("SELECT from_status || '->' || to_status FROM settlement_events WHERE settlement_id=? AND action='RELEASE'",
+                String.class, id)).isEqualTo("HELD->CONFIRMED");
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM settlement_events WHERE settlement_id=?", id))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThat(linkedTo(sale)).isEqualTo(id);
+        assertThat(jdbc.queryForObject("SELECT net_amount FROM creator_settlements WHERE id=?", Long.class, id)).isEqualTo(127500L);
+        for (String action : List.of("transfers", "paid")) {
+            mvc.perform(post("/api/v1/admin/settlements/" + action).servletPath("/api/v1").session(adminSession()).with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"ids\":[\"" + id + "\"]}"))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SETTLEMENT_PAYOUT_UNAVAILABLE"));
+        }
+    }
+
+    @Test
     void externalCancellationWaitsForCloseThenHoldsTheSettlement() throws Exception {
         approveCreator(seller, true);
         var canceled = settlementSale(null);
@@ -1241,6 +1377,9 @@ class PaymentHttpIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT total_sales FROM creator_settlements WHERE id = ?", Long.class, linkedTo(canceled)))
                 .isEqualTo(135000L);
         assertAdjustment(canceled, "PAYOUT_HELD");
+        assertThatThrownBy(() -> transitions.change(admins.getFirst(), linkedTo(canceled), SettlementTransitionUseCase.Action.RELEASE, null))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getErrorCode())
+                        .isEqualTo(SettlementErrorCode.SETTLEMENT_STATE_CONFLICT));
     }
 
     @Test
@@ -1256,6 +1395,9 @@ class PaymentHttpIntegrationTest {
         assertThat(linkedTo(canceled)).isEqualTo(settlement);
         assertThat(jdbc.queryForObject("SELECT status FROM creator_settlements WHERE id = ?", String.class, settlement)).isEqualTo("PAID");
         assertThat(jdbc.queryForObject("SELECT paid_at FROM creator_settlements WHERE id = ?", OffsetDateTime.class, settlement)).isEqualTo(paidAt);
+        assertThatThrownBy(() -> transitions.change(admins.getFirst(), settlement, SettlementTransitionUseCase.Action.HOLD, "review"))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getErrorCode())
+                        .isEqualTo(SettlementErrorCode.SETTLEMENT_STATE_CONFLICT));
     }
 
     @Test

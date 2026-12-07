@@ -171,7 +171,7 @@ public class SettlementReadAdapter implements SettlementReadPort {
         return jdbc.queryForObject("""
                 SELECT coalesce(sum(s.net_amount) FILTER (WHERE s.status <> 'PAID'), 0),
                        coalesce(sum(s.net_amount) FILTER (WHERE s.status = 'PAID'), 0),
-                       (SELECT coalesce(sum(p.amount),0) FROM collection_purchases p WHERE p.seller_id = ?)
+                       (SELECT coalesce(sum(p.amount),0) FROM collection_purchases p WHERE p.seller_id = ? AND p.status = 'ACTIVE')
                   FROM creator_settlements s WHERE s.creator_id = ?
                 """, (rs, row) -> new MemberSummary(rs.getLong(3), unsettled, rs.getLong(1), rs.getLong(2), feeRate),
                 sellerId, sellerId);

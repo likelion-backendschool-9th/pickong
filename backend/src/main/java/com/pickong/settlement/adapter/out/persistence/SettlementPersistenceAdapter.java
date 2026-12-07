@@ -70,15 +70,49 @@ public class SettlementPersistenceAdapter implements SettlementPersistencePort {
     }
 
     @Override
+    public Optional<SettlementStatus> lockStatus(long id) {
+        var state = jdbc.query("SELECT status FROM creator_settlements WHERE id = ? FOR UPDATE",
+                (rs, row) -> SettlementStatus.valueOf(rs.getString(1)), id);
+        return state.stream().findFirst();
+    }
+
+    @Override
+    public Optional<SettlementStatus> priorManualHoldStatus(long id) {
+        return jdbc.query("""
+                SELECT from_status FROM settlement_events WHERE settlement_id = ? AND action = 'HOLD'
+                 ORDER BY id DESC LIMIT 1
+                """, (rs, row) -> SettlementStatus.valueOf(rs.getString(1)), id).stream().findFirst();
+    }
+
+    @Override
+    public boolean hasCancellationHold(long id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM settlement_cancellation_adjustments
+                                WHERE settlement_id = ? AND disposition = 'PAYOUT_HELD')
+                """, Boolean.class, id));
+    }
+
+    @Override
+    public void updateStatus(long id, SettlementStatus expected, SettlementStatus next, OffsetDateTime now) {
+        int count = jdbc.update("""
+                UPDATE creator_settlements SET status = ?, updated_at = ? WHERE id = ? AND status = ?
+                """, next.name(), now, id, expected.name());
+        if (count != 1) throw new IllegalStateException("정산 상태 변경에 실패했습니다.");
+    }
+
+    @Override
     public void recordExternalCancellation(long settlementId, long purchaseId, OffsetDateTime now) {
         CreatorSettlementJpaEntity settlement = rows.lock(settlementId).orElseThrow();
         entities.refresh(settlement);
-        boolean paid = SettlementStatus.PAID.name().equals(settlement.getStatus());
+        SettlementStatus previous = SettlementStatus.valueOf(settlement.getStatus());
+        boolean paid = previous == SettlementStatus.PAID;
         String disposition = paid ? "PAID_REVIEW_REQUIRED" : "PAYOUT_HELD";
-        if (rows.recordCancellation(purchaseId, settlementId, disposition, now) == 1
-                && !paid && !SettlementStatus.HELD.name().equals(settlement.getStatus())) {
+        if (rows.recordCancellation(purchaseId, settlementId, disposition, now) != 1) return;
+        if (!paid && previous != SettlementStatus.HELD) {
             settlement.hold(now);
             rows.flush();
         }
+        appendEvent(settlementId, null, "EXTERNAL_CANCELLATION", previous.name(), settlement.getStatus(),
+                disposition + " #" + purchaseId, now);
     }
 }
