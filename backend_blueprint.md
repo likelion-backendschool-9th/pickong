@@ -523,6 +523,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 경로 단위 인가: `AdminAccountStatusFilter`가 매 요청 `AdminAccessVerifier.activeRole`로 DB 역할을 읽어 `ADMIN_ROLE_<역할>` 권한을 붙이고, `SecurityConfig` 관리자 체인이 `SUPER_ADMIN_PATHS` · `OPERATOR_PATHS`로 막습니다. 기능 단위(영구 정지 · 제재 해제, 등급 정의, 정산 마감)는 각 서비스가 다시 확인합니다. 표는 common_blueprint 5.28입니다.
 - 계정 관리(`AdminAccountManagementService`): 요청자 `FOR SHARE` → 대상 `FOR UPDATE` 순서로 잠그고, `AdminRole.canManage`(계정 관리 권한 + 더 높은 등급, 최고 관리자는 대상 불가)로 판단합니다. 상태 전이는 `Admin` 애그리거트(정지 = DISABLED + 사유, 해제, 삭제 = DELETED)가 하고, 같은 트랜잭션에서 `admin_action_logs`(target_type=ADMIN)에 남깁니다. 삭제는 작업 기록 FK(RESTRICT) 때문에 행을 남깁니다.
 - 마이그레이션 `V202612072100`: `CS`→`STAFF`, 상태에 `DELETED`, `status_reason` · `status_changed_at` · `created_by` · `last_login_at` 추가.
+- 비밀번호 초기화 후 세션 끊기: `admins.session_version`(마이그레이션 `V202612072300`)을 `Admin.changePassword`가 1 올립니다. 로그인 때 그 값을 `AdminPrincipal.sessionVersion`으로 세션에 담고, `AdminAccessVerifier.activeRole(id, sessionVersion)`이 DB 값과 다르면 empty를 돌려줘 필터가 정지 · 삭제 때와 같이 세션을 무효로 만듭니다.
 - 접속 기록 · IP 차단: `AdminSessionService`가 로그인 성공 · 실패 · 로그아웃을 `admin_access_logs`에 남깁니다(트랜잭션 밖이라 실패 예외 전에 커밋). 차단 확인은 `AdminIpBlockFilter`(auth, 관리자 체인, CSRF 앞)가 `AdminIpBlockVerifier`(common SPI, 구현 `AdminIpBlockService`)로 하고, 로그인 요청만 서비스가 확인해 `BLOCKED_IP`로 기록합니다. 실제 IP는 `common.web.ClientIp`입니다. 마이그레이션 `V202612072200`. 테스트 `ClientIpTest` · `AdminIpBlockTest` · `AdminAccessHttpIntegrationTest`.
 - 테스트: `AdminRoleTest` · `AdminTest`(규칙), `AdminAccountHttpIntegrationTest`(계층 · 정지 후 401 · 작업 기록 · 스태프 경로), `AdminOperationsSecurityIntegrationTest`(역할별 조회 경로).
 

@@ -979,9 +979,9 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | `POST /admin/accounts/{id}/restore` | | 200 `AdminAccount`. 409 `ADMIN_STATUS_CONFLICT`(정지 상태가 아님) |
 | `DELETE /admin/accounts/{id}` | `{reason}` 필수 | 200 `AdminAccount`(`status: DELETED`). 되돌릴 수 없습니다. 409 `ADMIN_STATUS_CONFLICT`(이미 삭제) |
 | `PATCH /admin/accounts/{id}/role` | `{role}` (`OPERATOR` · `STAFF`) | 200 `AdminAccount`. 최고 관리자만 |
-| `PUT /admin/accounts/{id}/password` | `{password}` | 204. 비밀번호 초기화. 이미 로그인한 그 관리자의 세션은 끊지 않습니다 |
+| `PUT /admin/accounts/{id}/password` | `{password}` | 204. 비밀번호 초기화. 이미 로그인한 그 관리자의 세션은 다음 요청부터 끊기며(401), 새 비밀번호로 다시 로그인해야 합니다 |
 
-- `AdminAccount`는 `{id, username, role, status, statusReason, statusChangedAt, createdBy, lastLoginAt, createdAt, actionCount, lastActionAt, manageable, roleChangeable, self}`입니다. `status`는 `ACTIVE` · `DISABLED`(정지) · `DELETED`(삭제), `statusReason`은 정지 · 삭제 사유입니다. `createdBy`는 만든 관리자의 아이디이고 SQL로 넣은 계정이면 null입니다. `manageable`은 정지 · 해제 · 삭제 · 비밀번호 초기화를, `roleChangeable`은 역할 변경을 할 수 있는지, `self`는 요청한 본인인지입니다.
+- `AdminAccount`는 `{id, username, role, status, statusReason, statusChangedAt, createdBy, lastLoginAt, createdAt, actionCount, lastActionAt, manageable, roleChangeable, self}`입니다. `status`는 `ACTIVE` · `DISABLED`(정지) · `DELETED`(삭제), `statusReason`은 정지 · 삭제 사유입니다. `createdBy`는 만든 관리자의 아이디(`username` 문자열, 숫자 id 아님)이고 SQL로 넣은 계정이면 null입니다. `manageable`은 정지 · 해제 · 삭제 · 비밀번호 초기화를, `roleChangeable`은 역할 변경을 할 수 있는지, `self`는 요청한 본인인지입니다.
 - 아이디는 영문 소문자로 시작하는 4~30자(영문 소문자 · 숫자 · `_` `.` `-`)이고, 삭제된 계정의 아이디도 다시 쓰지 않습니다. 비밀번호는 8자 이상 72바이트 이하이며 영문과 숫자를 함께 씁니다. 사유는 최대 200 Unicode 코드 포인트이고 공백만은 안 됩니다.
 - 삭제는 행을 지우지 않습니다. 작업 기록(`admin_action_logs`)이 관리자를 참조하기 때문입니다.
 - 모든 변경은 작업 기록에 `target_type=ADMIN`으로 남습니다. 행동은 `CREATE_ADMIN_ACCOUNT`(detail `{"role"}`), `SUSPEND_ADMIN_ACCOUNT` · `DELETE_ADMIN_ACCOUNT`(reason = 사유), `RESTORE_ADMIN_ACCOUNT`, `CHANGE_ADMIN_ROLE`(detail `{"from","to"}`), `RESET_ADMIN_PASSWORD`(비밀번호는 남기지 않음)입니다. 감사 기록의 `targetName`은 대상 관리자 아이디입니다.
