@@ -526,7 +526,7 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 **연결 범위:** 관리자 등급과 구매 수수료, 유료 판매는 5.22를 따릅니다. 관리자의 자격 정지·해제·회수, 프로필 배지, 수익, 지급 계좌, 실제 정산 지급, 심사 결과 알림은 후속입니다. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
 
-신청 회차 상태는 `PENDING` · `APPROVED` · `REJECTED`입니다. 자격 상태는 `APPROVED` · `SUSPENDED`입니다. 본인 조회 상태는 `NONE` · `PENDING` · `APPROVED` · `REJECTED` · `SUSPENDED`입니다. 관리자 목록 필터는 `PENDING` · `REVIEWED`입니다. `NONE`과 `REVIEWED`는 DB에 저장하는 신청 상태가 아닙니다. `REVIEWED`는 `APPROVED`와 `REJECTED` 회차를 함께 봅니다.
+신청 회차 상태는 `PENDING` · `APPROVED` · `REJECTED`입니다. 자격 상태는 `APPROVED` · `SUSPENDED`입니다. 본인 조회 상태는 `NONE` · `PENDING` · `APPROVED` · `REJECTED` · `SUSPENDED`입니다. 본인 조회 응답의 `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 관리자 목록 필터는 `PENDING` · `REVIEWED`입니다. `NONE`과 `REVIEWED`는 DB에 저장하는 신청 상태가 아닙니다. `REVIEWED`는 `APPROVED`와 `REJECTED` 회차를 함께 봅니다.
 
 상태 전이:
 

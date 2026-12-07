@@ -935,7 +935,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
-| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (현재 구현. `account`는 null) |
+| GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (현재 구현. `account`는 null, `feeRate`는 등급 수수료율 또는 null) |
 | GET | `/admin/creators/apply` | creator | `CreatorReviewUseCase.applications` (현재 구현. `status=PENDING\|REVIEWED`) |
 | GET | `/admin/creators/apply/count` | creator | `CreatorReviewUseCase.pendingCount` (현재 구현) |
 | PATCH | `/admin/creators/apply/{applicationId}` | creator | `CreatorReviewUseCase.reviewWithApplicant` (현재 구현. 신청 공개 UUID) |
@@ -993,7 +993,7 @@ DB 예외와 트랜잭션 예외는 500 `INTERNAL_SERVER_ERROR`와 고정 문구
 
 **회원 신청.** 본인 인증만 사용하고 `userId`는 본문에 없습니다. `category`는 `CAFE` · `FOOD` · `TRAVEL` · `CULTURE` · `ETC`입니다. `intro`는 같은 양끝 공백을 뺀 뒤 Java `String.length()` 10 이상입니다. `plan`은 필수입니다. `channelUrl`은 비우면 null이고, 있으면 http 또는 https 절대 주소입니다. 그 주소로 접속하거나 외부 검증 요청을 보내지 않습니다. 회원당 PENDING은 부분 UNIQUE입니다. 응답은 201과 신청 DTO입니다.
 
-**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 항상 null입니다. 다른 회원을 조회하는 API는 없습니다.
+**본인 조회.** `status`는 자격이 있으면 자격 이름(APPROVED 또는 SUSPENDED), 없으면 최신 신청 상태, 신청도 없으면 NONE입니다. `application`은 최신 회차 또는 null입니다. `history`는 `submitted_at DESC, id DESC`이고 최신 회차를 포함합니다. `account`는 항상 null입니다. `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 등급 이름과 등급 id는 응답에 넣지 않습니다. 다른 회원을 조회하는 API는 없습니다.
 
 **테이블 (`V51__create_creator_application_tables.sql`).** 신청 회차와 자격을 나누고 등급 seed는 없습니다.
 

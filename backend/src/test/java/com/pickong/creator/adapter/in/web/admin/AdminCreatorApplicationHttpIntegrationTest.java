@@ -9,6 +9,7 @@ import com.pickong.auth.adapter.out.external.jwt.JwtCodec;
 import com.pickong.auth.adapter.out.external.jwt.JwtProperties;
 import com.pickong.auth.application.port.in.TokenUseCase;
 import com.pickong.creator.application.port.out.AdminCreatorApplicationQueryPort;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -67,6 +68,7 @@ class AdminCreatorApplicationHttpIntegrationTest {
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private final List<Long> memberIds = new ArrayList<>();
     private final List<Long> adminIds = new ArrayList<>();
+    private final List<Long> gradeIds = new ArrayList<>();
 
     @AfterEach
     void cleanFixtures() {
@@ -82,6 +84,9 @@ class AdminCreatorApplicationHttpIntegrationTest {
         for (long id : adminIds) {
             jdbc.update("DELETE FROM admin_action_logs WHERE admin_id = ?", id);
             jdbc.update("DELETE FROM admins WHERE id = ?", id);
+        }
+        for (long id : gradeIds) {
+            jdbc.update("DELETE FROM creator_grades WHERE id = ?", id);
         }
     }
 
@@ -217,7 +222,7 @@ class AdminCreatorApplicationHttpIntegrationTest {
         String login = memberCookie(user, true);
         String other = memberCookie(member("ACTIVE"), true);
         assertThat(okJson(get(MY_CREATOR, login)))
-                .isEqualTo(JSON.readTree("{\"status\":\"NONE\",\"application\":null,\"history\":[],\"account\":null}"));
+                .isEqualTo(JSON.readTree("{\"status\":\"NONE\",\"application\":null,\"history\":[],\"account\":null,\"feeRate\":null}"));
         var submitted = write("POST", APPLY, FORM, login + "; " + admin.csrf(), cookieValue(admin.csrf()));
         assertThat(submitted.statusCode()).isEqualTo(201);
         assertThat(submitted.headers().firstValue("Location")).isEmpty();
@@ -242,16 +247,23 @@ class AdminCreatorApplicationHttpIntegrationTest {
         assertThat(writeTableCounts()).containsExactly(before.get(0) + 1, before.get(1) + 1, before.get(2) + 1);
         var memberResult = get(MY_CREATOR, login);
         assertThat(memberResult.headers().firstValue("Cache-Control")).hasValueSatisfying(value -> assertThat(value).contains("no-store"));
-        assertThat(okJson(memberResult).get("status").asString()).isEqualTo("APPROVED");
+        var approvedOverview = okJson(memberResult);
+        assertThat(approvedOverview.get("status").asString()).isEqualTo("APPROVED");
+        assertThat(approvedOverview.get("feeRate").isNull()).isTrue();
         assertThat(memberResult.body()).doesNotContain("userId", "reviewerAdminId", "gradeId", "creatorId",
-                "email", "sessionKey", "feeRate", "accountNumber");
+                "email", "sessionKey", "accountNumber");
         assertError(review(admin, id.toString(), "{\"approve\":true}"), 409, "ALREADY_REVIEWED");
         assertError(write("POST", APPLY, FORM, login + "; " + admin.csrf(), cookieValue(admin.csrf())), 409, "ALREADY_CREATOR");
-        jdbc.update("UPDATE creators SET status='SUSPENDED', suspended_at=now() WHERE user_id=?", user);
+        long grade = jdbc.queryForObject(
+                "INSERT INTO creator_grades (name, fee_rate) VALUES (?, 0.10) RETURNING id", Long.class, "http-fee-" + user);
+        gradeIds.add(grade);
+        jdbc.update("UPDATE creators SET status='SUSPENDED', suspended_at=now(), grade_id=? WHERE user_id=?", grade, user);
         var suspended = okJson(get(MY_CREATOR, login));
         assertThat(suspended.get("status").asString()).isEqualTo("SUSPENDED");
         assertThat(suspended.get("application").get("status").asString()).isEqualTo("APPROVED");
         assertThat(suspended.get("account").isNull()).isTrue();
+        assertThat(new BigDecimal(suspended.get("feeRate").asString())).isEqualByComparingTo("0.10");
+        assertThat(suspended.has("gradeId")).isFalse();
         assertError(write("POST", APPLY, FORM, login + "; " + admin.csrf(), cookieValue(admin.csrf())), 409, "ALREADY_CREATOR");
     }
 
