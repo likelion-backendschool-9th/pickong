@@ -7,7 +7,6 @@ import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NO
 import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_FOUND;
 import static com.pickong.creator.domain.CreatorErrorCode.CREATOR_APPLICATION_NOT_REVIEWABLE;
 import static com.pickong.creator.domain.CreatorErrorCode.DEFAULT_CREATOR_GRADE_NOT_FOUND;
-import static com.pickong.creator.domain.CreatorErrorCode.PAYOUT_ACCOUNT_NOT_FOUND;
 import static com.pickong.creator.domain.CreatorErrorCode.PAYOUT_ACCOUNT_REQUIRED;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.APPROVED;
 import static com.pickong.creator.domain.vo.CreatorApplicationStatus.PENDING;
@@ -185,14 +184,7 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
     }
 
     private PayoutAccountView maskedAccount(long userId) {
-        try {
-            return payoutAccountView.get(userId);
-        } catch (BusinessException exception) {
-            if (exception.getErrorCode() == PAYOUT_ACCOUNT_NOT_FOUND) {
-                return null;
-            }
-            throw exception;
-        }
+        return payoutAccountView.find(userId).orElse(null);
     }
 
     private void requireActiveAdmin(long adminId) {

@@ -1,6 +1,7 @@
 package com.pickong.creator.application.port.in;
 
 import java.time.OffsetDateTime;
+import java.util.Optional;
 
 /** 로그인한 회원 본인의 정산 계좌. 계좌번호 원문은 응답에 넣지 않습니다. */
 public interface PayoutAccountUseCase {
@@ -12,6 +13,8 @@ public interface PayoutAccountUseCase {
     }
 
     PayoutAccountView get(long userId);
+
+    Optional<PayoutAccountView> find(long userId);
 
     PayoutAccountView save(long userId, SaveCommand command);
 }

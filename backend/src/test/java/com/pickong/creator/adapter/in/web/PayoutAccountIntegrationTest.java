@@ -1,6 +1,7 @@
 package com.pickong.creator.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -63,6 +64,19 @@ class PayoutAccountIntegrationTest {
         jdbc.update("DELETE FROM payout_accounts WHERE user_id IN (?, ?)", me, other);
         jdbc.update("DELETE FROM refresh_tokens WHERE user_id IN (?, ?)", me, other);
         jdbc.update("DELETE FROM users WHERE id IN (?, ?)", me, other);
+    }
+
+    @Test
+    void overviewReturnsNullForAnUnregisteredAccountAndMasksARegisteredAccount() throws Exception {
+        mvc.perform(get("/api/v1/me/creator").servletPath("/api/v1").cookie(access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.account").value(nullValue()));
+
+        accounts.save(me, new SaveCommand("국민은행", NUMBER, "홍길동"));
+        mvc.perform(get("/api/v1/me/creator").servletPath("/api/v1").cookie(access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.account.accountNumberMasked").value("********6789"))
+                .andExpect(jsonPath("$.account.accountNumber").doesNotExist());
     }
 
     @Test
@@ -159,6 +173,9 @@ class PayoutAccountIntegrationTest {
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("PAYOUT_ACCOUNT_UNAVAILABLE"))
                 .andExpect(jsonPath("$.message").value("정산 계좌를 처리할 수 없어요."));
+        mvc.perform(get("/api/v1/me/creator").servletPath("/api/v1").cookie(access))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("PAYOUT_ACCOUNT_UNAVAILABLE"));
     }
 
     private org.springframework.test.web.servlet.ResultActions putAccount(Cookie cookie, String json) throws Exception {

@@ -11,6 +11,7 @@ import com.pickong.creator.domain.model.PayoutAccount;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,10 +35,14 @@ public class PayoutAccountService implements PayoutAccountUseCase {
     @Override
     @Transactional(readOnly = true)
     public PayoutAccountView get(long userId) {
-        PayoutAccount account = accounts.findByUserId(userId)
-                .orElseThrow(() -> new BusinessException(CreatorErrorCode.PAYOUT_ACCOUNT_NOT_FOUND));
-        String number = encryption.decrypt(account.getAccountNumberCiphertext(), account.getAccountNumberIv());
-        return view(account, number);
+        return find(userId).orElseThrow(() -> new BusinessException(CreatorErrorCode.PAYOUT_ACCOUNT_NOT_FOUND));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PayoutAccountView> find(long userId) {
+        return accounts.findByUserId(userId).map(account ->
+                view(account, encryption.decrypt(account.getAccountNumberCiphertext(), account.getAccountNumberIv())));
     }
 
     @Override
