@@ -89,12 +89,10 @@ describe("실제 응답을 표시하는 관리자 화면", () => {
     expect(html).not.toContain("/posts/");
   });
 
-  it("컬렉션 탭을 유지하고 기존 게시물 데이터 대신 준비 안내를 보여 준다", () => {
-    state.search = "type=COLLECTION";
+  it("게시물 화면에는 컬렉션 탭이 없다", () => {
     const html = render(ContentsScreen);
-    expect(html).toContain("컬렉션 관리 연동 준비 중");
-    expect(html).toContain('role="tab" aria-selected="true"');
-    expect(html).not.toContain('role="switch"');
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain("컬렉션");
   });
 
   it("URL의 사용자 검색·필터를 복원한다", () => {

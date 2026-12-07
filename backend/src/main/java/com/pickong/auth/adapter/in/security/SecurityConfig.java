@@ -54,6 +54,7 @@ public class SecurityConfig {
             "/auth/**",                              // 로그인 · 가입 · 재발급 · 로그아웃 (각자 쿠키로 따로 검증)
             "/actuator/health", "/actuator/health/**",
             "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**",
+            "/payments/toss/webhook",
     };
 
     /**
@@ -120,7 +121,9 @@ public class SecurityConfig {
             UserAccountUseCase accounts, AdminAccessVerifier admins) {
         http
                 // ① CSRF: SPA용 설정(spa) + SameSite=Lax 쿠키 저장소. POST · PUT · PATCH · DELETE에 X-XSRF-TOKEN 헤더가 필요해집니다.
-                .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfTokenRepository()))
+                // 토스 웹훅은 브라우저 쿠키가 없으므로 서명 검증으로만 받고 CSRF는 적용하지 않습니다.
+                .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfTokenRepository())
+                        .ignoringRequestMatchers(matchers.matcher(HttpMethod.POST, "/payments/toss/webhook")))
                 // ② 세션을 만들지 않습니다. 로그인 여부는 매 요청 쿠키의 Access Token으로 다시 확인합니다.
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // 폼 로그인 · Basic 인증 · 기본 로그아웃 페이지는 쓰지 않습니다. (로그인은 소셜 로그인, 로그아웃은 /auth/logout API)

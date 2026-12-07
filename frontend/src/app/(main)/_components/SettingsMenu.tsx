@@ -41,7 +41,7 @@ const sections: { title: string; rows: Row[] }[] = [
   {
     title: "결제 · 크리에이터",
     rows: [
-      { label: "구매 내역", desc: "유료 컬렉션 결제 · 환불 신청", href: routes.purchases() },
+      { label: "구매 내역", desc: "구매한 컬렉션과 구매 당시 내용", href: routes.purchases() },
       { label: "크리에이터", desc: "신청 · 심사 결과 · 정산 계좌 · 수익", href: routes.creator() },
     ],
   },

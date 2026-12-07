@@ -4,6 +4,8 @@ import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { cn } from "@/shared/lib/cn";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
+import { BackendPending } from "../../_components/BackendPending";
+import { isBackendMissing } from "../../_lib/backendMissing";
 import { Donut, StackedArea, SWATCH } from "../../_components/charts";
 import { ReportCard, ReportPage } from "../../_components/Report";
 import { StatRow, StatTile } from "../../_components/StatTile";
@@ -37,7 +39,7 @@ export function InflowScreen() {
       {isPending ? (
         <Skeleton className="h-96" />
       ) : isError ? (
-        <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
+        isBackendMissing(error) ? <BackendPending /> : <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : data.visitors === 0 ? (
         <EmptyState title="이 기간에 방문 기록이 없어요" description="방문 기록은 사이트에 들어올 때부터 쌓여요. 더 긴 기간을 골라 보세요." />
       ) : (

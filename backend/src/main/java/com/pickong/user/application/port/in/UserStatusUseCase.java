@@ -2,9 +2,12 @@ package com.pickong.user.application.port.in;
 
 import java.time.OffsetDateTime;
 
-/** 회원 상태와 행 잠금 기능. 모든 메서드는 호출자의 쓰기 트랜잭션에 참여합니다. */
+/** 회원 상태와 행 잠금 기능. 잠금 메서드는 호출자의 쓰기 트랜잭션에 참여합니다. */
 public interface UserStatusUseCase {
     void lock(long userId);
+
+    /** 행을 잠그지 않고 ACTIVE 여부를 봅니다. 없는 회원은 false입니다. */
+    boolean isActive(long userId);
 
     /** 회원을 잠근 후 ACTIVE 여부를 반환합니다. */
     boolean isActiveForUpdate(long userId);

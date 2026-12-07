@@ -42,4 +42,8 @@ public class CreatorGradeJpaEntity {
     public CreatorGrade toDomain() {
         return CreatorGrade.restore(id, name, feeRate, createdAt);
     }
+
+    public void changeFeeRate(BigDecimal feeRate) {
+        this.feeRate = feeRate;
+    }
 }
