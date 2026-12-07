@@ -14,6 +14,14 @@ public final class AuthCookies {
     public static final String REFRESH_TOKEN = "pickong_rt";
     public static final String REFRESH_TOKEN_PATH = "/api/v1/auth";
 
+    /**
+     * 로그인 상태 표시(#332). 값은 Access Token 만료 시각(epoch 초)이고, 프론트 JS가 읽도록 이 쿠키만 HttpOnly가 아닙니다.
+     * Access 쿠키는 15분 뒤 브라우저가 지워 서버가 비로그인과 구분할 수 없으므로, 프론트가 이 값을 보고 요청 전에 미리 재발급합니다.
+     * 인증에는 쓰지 않아 노출돼도 할 수 있는 일이 없습니다. 수명은 Refresh와 같습니다.
+     */
+    public static final String SESSION_HINT = "pickong_session";
+    public static final String SESSION_HINT_PATH = "/";
+
     /** 신규 회원의 임시 가입 토큰. 온보딩 API(/api/v1/auth/signup)에만 필요 */
     public static final String SIGNUP_TOKEN = "pickong_signup";
     public static final String SIGNUP_TOKEN_PATH = "/api/v1/auth";
