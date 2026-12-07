@@ -10,6 +10,8 @@ import com.pickong.auth.application.dto.IssuedTokens;
 import com.pickong.auth.application.port.in.TokenUseCase;
 import com.pickong.common.security.AccessTokenVerifier;
 import jakarta.servlet.http.Cookie;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,14 +47,20 @@ class SessionHintCookieIntegrationTest {
 
     private long userId;
 
+    /**
+     * 요청 처리 트랜잭션을 실제처럼 커밋해야 해서 롤백 방식을 쓰지 않습니다.
+     * 같은 DB를 쓰는 다른 테스트의 데이터를 건드리지 않도록, 이름이 겹치지 않는 회원을 만들고 그 회원의 데이터만 지웁니다.
+     */
     @BeforeEach
     void setUp() {
-        // 요청 처리 트랜잭션을 실제처럼 커밋해야 해서 롤백 방식을 쓰지 않고, 외래 키 순서대로 지웁니다.
-        jdbc.update("DELETE FROM user_terms_agreements");
-        jdbc.update("DELETE FROM user_social_accounts");
-        jdbc.update("DELETE FROM refresh_tokens");
-        jdbc.update("DELETE FROM users");
-        userId = jdbc.queryForObject("INSERT INTO users (username) VALUES ('hint_user') RETURNING id", Long.class);
+        String username = "hint_" + UUID.randomUUID().toString().substring(0, 8);
+        userId = jdbc.queryForObject("INSERT INTO users (username) VALUES (?) RETURNING id", Long.class, username);
+    }
+
+    @AfterEach
+    void tearDown() {
+        jdbc.update("DELETE FROM refresh_tokens WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM users WHERE id = ?", userId);
     }
 
     private MvcResult send(String path, String refreshToken) throws Exception {
