@@ -280,6 +280,10 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 >   - **정리는 익명화와 같은 트랜잭션의 동기 이벤트(`@EventListener`)로 합니다.** 한 모듈이라도 실패하면 익명화까지 되돌아가 회원이 `WITHDRAWN_PENDING`으로 남고, 다음 날 예약 작업이 그 회원을 다시 집어 처음부터 처리합니다(회원마다 트랜잭션을 나눠 한 명의 실패가 다른 회원을 막지 않음). 그래서 '익명화됐는데 데이터가 남음' 상태가 생기지 않고 모듈별 재처리 작업이 필요 없습니다. 실패한 회원은 로그에 남깁니다.
 >   - 검토한 다른 안: 커밋 후 이벤트 + 모듈별 재처리 작업(`status = WITHDRAWN`인데 남은 데이터를 찾아 다시 지움). 모듈 오류가 익명화를 막지 않지만, 모듈마다 재처리 작업이 필요하고 그동안 데이터가 남습니다.
 >   - 구독하는 모듈은 각 리스너가 여러 번 불려도 결과가 같게(이미 지운 것은 건너뛰게) 만듭니다.
+> - **저장 장소 · 컬렉션 (#357):** 저장 장소(메모 · 방문 표시 · 사진 연결 포함)는 지우고, 컬렉션은 판매한 것까지 회원이 직접 지울 때처럼 소프트 삭제(`deleted_at`) · 판매 중지합니다.
+>   - **판매한 컬렉션도 행을 남기는 이유:** `collection_purchases` · `collection_versions`가 컬렉션을 `RESTRICT`로 가리키고, 구매자가 산 버전(스냅샷)은 저장 장소가 아니라 `places`를 복사해 두어 계속 열람합니다. 구매 · 환불 · 정산 기록은 payment · settlement · creator가 지금처럼 다룹니다.
+>   - 남이 이 회원의 컬렉션에서 가져간 저장 장소는 그 회원의 것이라 남깁니다(출처는 삭제된 컬렉션이라 기존 `deleted_at` 조건으로 가려짐).
+>   - 검토한 다른 안: 판매 기록이 있는 컬렉션은 남기기(탈퇴 회원의 컬렉션이 계속 보이거나 별도 숨김 규칙이 필요), 판매 기록이 있으면 탈퇴 막기(회원이 탈퇴할 방법이 없어짐).
 > - **소셜 제공자:** 찜콩 DB에서만 연결을 지웁니다(카카오 unlink · Google revoke 호출 안 함). 카카오 · Google 계정 설정의 '연결된 앱'은 회원이 직접 끊습니다.
 > - **탈퇴 사유:** 사유와 기타 입력, 날짜만 저장하고 회원 id는 남기지 않습니다(통계용, 익명화 뒤에도 개인과 연결되지 않게). `withdrawal_reasons`(V11)는 **시각 대신 날짜(`requested_on DATE`)**만 둡니다. 정확한 시각을 남기면 `users.withdrawal_requested_at`과 맞춰 보고 누구의 사유인지 알아낼 수 있기 때문입니다.
 > - **안내 문구:** 결제 기록 보관 · 크리에이터 정산 안내는 그 기능을 만들 때 약관과 함께 넣습니다. 탈퇴 · 재가입 · 파기 조항은 약관 1.1에 넣습니다(먼저 새 버전 재동의 #99).
@@ -654,6 +658,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - 저장 기록만 지웁니다. 공용 장소(`places`)와 일정의 장소는 지우지 않습니다.
 - 지울 내 저장 장소 행을 id 순서로 잠그고(`SavedPlacePersistencePort.lockMine`, `SELECT … ORDER BY id FOR UPDATE`) 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). 잠근 채로 정리하므로 그 사이에 컬렉션 담기가 이 장소를 새로 담지 못합니다(#348, 아래 collection 담기 참고). 컬렉션 담기는 같은 행을 `SavedPlaceCommandUseCase.lockMineForShare`(in-port, `FOR SHARE`)로 잠급니다. collection의 `adapter/in/event/SavedPlaceDeletingListener`가 `collection_places` 행을 지우고 `collections.place_count`를 줄입니다(`collection_places.saved_place_id`는 `ON DELETE RESTRICT`).
+- **탈퇴 정리 (#357):** 익명화(`UserWithdrawnEvent`)를 `adapter/in/event/SavedPlaceWithdrawalListener`가 같은 트랜잭션에서 받아 `SavedPlaceCommandUseCase.deleteAllOf`로 그 회원의 저장 장소를 모두 지웁니다. 위 삭제와 같은 순서(`lockAllMine` id 순 잠금 → `SavedPlaceDeletingEvent` → 삭제)라 컬렉션 구성 장소가 먼저 정리되고, 사진 연결은 CASCADE로 지워져 정리 스케줄러(#307)가 사진 기록 · 파일을 지웁니다. 한 요청 개수 제한(100)은 두지 않고, 없으면 아무것도 하지 않습니다(`SavedPlaceWithdrawalIntegrationTest`).
 
 **저장 장소 사진 (#292):**
 - SYSTEM 장소를 포함해 내가 저장한 장소라면, 장소 기본 사진(`places.image_url`)이 있어도 내 사진을 둘 수 있습니다. 화면은 내 사진(`saved.photo`)을 먼저, 없으면 기본 사진을 보여 줍니다.
@@ -758,6 +763,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - `collection_versions` · `collection_version_places`는 추가만 가능합니다(UPDATE·DELETE 트리거). 장소 행은 이름·주소·좌표·카테고리와 `detail_snapshot`(phone·description·businessHours만)을 복사합니다. 사진 URL·미디어 id는 저장하지 않습니다(사진 보존 DEFERRED). fingerprint는 SHA-256 v1이고, 최신 버전과 같으면 행을 재사용합니다.
 - `CollectionVersionService.createOrReuse`는 구매 확정 트랜잭션용입니다. HTTP·스케줄러는 호출하지 않습니다. 판매 중이 아니면 내부 오류 `COLLECTION_NOT_ON_SALE`입니다. 좌표가 SQL NULL이면 `COLLECTION_SNAPSHOT_LOCATION_INVALID`로 실패하고 버전 행은 남지 않습니다. `(0, 0)`은 정상 좌표입니다. 버전 목록·상세 API(#290·#291)는 없습니다.
 - 저장 장소 출처는 컬렉션에서 장소를 빼거나 컬렉션을 지워도 `saved_places` 행을 지우지 않습니다. 삭제된 컬렉션 출처는 기존 `deleted_at` 조건으로 가립니다.
+- **탈퇴 정리 (#357):** 익명화(`UserWithdrawnEvent`)를 `adapter/in/event/CollectionWithdrawalListener`가 같은 트랜잭션에서 받아 `CollectionCommandUseCase.deleteAllOf`로 그 회원의 삭제되지 않은 컬렉션을 id 순으로 잠그고(`findAllActiveByOwnerForUpdate`) 모두 소프트 삭제 · 판매 중지합니다(`DELETE`와 같은 `Collection.delete`). 판매한 컬렉션도 같고, 구매 행은 그대로라 구매자는 스냅샷을 계속 봅니다(위 '회원 탈퇴 결정'). 이미 지운 컬렉션은 건너뜁니다. 구성 장소는 savedplace가 저장 장소를 지울 때 `SavedPlaceDeletingListener`가 정리하므로 두 리스너의 순서는 상관없습니다(`CollectionWithdrawalIntegrationTest`).
 
 ### plan
 **현재 구현 (#342, common 5.19).** 일정 편집을 단순화한 프론트 9.3의 계약을 따릅니다. 장소 목록은 항목별 API 대신 `PUT`으로 통째로 저장하고, 방문은 항목별 `PATCH` 대신 방문 기록 한 번으로 처리합니다.
@@ -1624,6 +1630,7 @@ collection/
     ├── in/payment/CollectionPaymentHandler.java    # PaymentPurposeHandler 구현 → PurchaseGrantUseCase 호출만
     ├── in/event/
     │   ├── SavedPlaceDeletingListener.java  # 같은 트랜잭션: 구성 장소 제거 · place_count 갱신
+    │   ├── CollectionWithdrawalListener.java  # 같은 트랜잭션: 탈퇴 회원 컬렉션 소프트 삭제 · 판매 중지 (#357)
     │   ├── SavedPlaceCollectionsChangedListener.java  # 같은 트랜잭션: 저장하면서 고른 컬렉션에 담기 · 빼기 (8.1 #13)
     │   └── CreatorSuspendedListener.java    # 정책 확정 후 구현
     └── out/persistence/
