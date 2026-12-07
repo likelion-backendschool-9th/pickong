@@ -41,6 +41,9 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
     /** 한 요청에서 다루는 최대 개수. 게시물(장소 10곳) · 링크 가져오기 · 목록 여러 개 선택을 넉넉히 덮습니다. */
     public static final int MAX_IDS_PER_REQUEST = 100;
 
+    /** 탈퇴 정리(deleteAllOf)에서 한 번에 지우는 개수. 컬렉션 구성 장소 정리 SQL의 IN 목록도 이 크기입니다. */
+    static final int DELETE_ALL_CHUNK = 1000;
+
     private final SavedPlacePersistencePort savedPlaces;
     private final SavedPlaceQueryPort savedPlaceQuery;
     private final SavedPlaceTargetLookupPort targets;
@@ -134,8 +137,12 @@ public class SavedPlaceCommandService implements SavedPlaceCommandUseCase {
 
     @Override
     public void deleteAllOf(long userId) {
-        // 한 요청 개수 제한(MAX_IDS_PER_REQUEST)은 화면 요청용이라 여기에는 두지 않습니다.
-        deleteLocked(userId, savedPlaces.lockAllMine(userId));
+        // 한 요청 개수 제한(MAX_IDS_PER_REQUEST)은 화면 요청용이라 두지 않고, 모두 잠근 뒤 나눠 지웁니다.
+        // 한 문장의 IN 목록이 JDBC 바인딩 값 상한(32,767개)을 넘으면 익명화가 매번 실패하기 때문입니다.
+        List<Long> mine = savedPlaces.lockAllMine(userId);
+        for (int from = 0; from < mine.size(); from += DELETE_ALL_CHUNK) {
+            deleteLocked(userId, mine.subList(from, Math.min(from + DELETE_ALL_CHUNK, mine.size())));
+        }
     }
 
     private void deleteLocked(long userId, List<Long> mine) {

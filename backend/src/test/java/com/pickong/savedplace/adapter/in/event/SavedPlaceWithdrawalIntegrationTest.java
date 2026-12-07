@@ -36,6 +36,9 @@ class SavedPlaceWithdrawalIntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    /** 나눠 지우기 테스트에서 넣은 장소 이름 (뒤에 회원 id를 붙여 이 테스트 것만 지움) */
+    private static final String BULK_PLACE = "탈퇴 정리 대량 장소 ";
+
     private long me;
     private long other;
     private long cafe;
@@ -85,6 +88,7 @@ class SavedPlaceWithdrawalIntegrationTest {
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         }
         jdbc.update("DELETE FROM places WHERE id IN (?, ?)", cafe, park);
+        jdbc.update("DELETE FROM places WHERE name = ?", BULK_PLACE + me);
     }
 
     @Test
@@ -124,6 +128,30 @@ class SavedPlaceWithdrawalIntegrationTest {
 
         assertThat(withdrawals.anonymize(me)).isTrue();
         assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, me)).isEqualTo("WITHDRAWN");
+    }
+
+    @Test
+    @DisplayName("저장 장소가 1,000곳을 넘어도 나눠서 모두 지운다 (컬렉션 구성 장소 포함)")
+    void deletesInChunks() {
+        jdbc.update("""
+                INSERT INTO places (source_type, name, location, category, visibility)
+                SELECT 'SYSTEM', ?, ST_SetSRID(ST_MakePoint(127.0, 37.5), 4326)::geography, 'CAFE', 'PUBLIC'
+                  FROM generate_series(1, 1500)
+                """, BULK_PLACE + me);
+        jdbc.update("""
+                INSERT INTO saved_places (user_id, place_id, source_type)
+                SELECT ?, id, 'SEARCH' FROM places WHERE name = ?
+                """, me, BULK_PLACE + me);
+        // 마지막 묶음에 들어가는 저장 장소도 컬렉션에 담아 둠
+        long last = jdbc.queryForObject("SELECT max(id) FROM saved_places WHERE user_id = ?", Long.class, me);
+        long lastPlace = jdbc.queryForObject("SELECT place_id FROM saved_places WHERE id = ?", Long.class, last);
+        jdbc.update("INSERT INTO collection_places (collection_id, saved_place_id, place_id, sort_order) VALUES (?, ?, ?, 1)",
+                myCollection, last, lastPlace);
+
+        assertThat(withdrawals.anonymize(me)).isTrue();
+
+        assertThat(count("SELECT count(*) FROM saved_places WHERE user_id = ?", me)).isZero();
+        assertThat(count("SELECT count(*) FROM collection_places WHERE collection_id = ?", myCollection)).isZero();
     }
 
     private int count(String sql, long id) {
