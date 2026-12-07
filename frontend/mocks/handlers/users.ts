@@ -155,7 +155,7 @@ export const userRoutes: Route[] = [
     handler: ({ body }) => {
       const list: unknown = body?.categories;
       if (!Array.isArray(list) || list.some((c) => !ALL_CATEGORIES.includes(c)) || new Set(list).size !== list.length) {
-        throw new HttpError(400, "BAD_CATEGORIES", "카테고리 설정을 확인해 주세요.");
+        throw new HttpError(400, "INVALID_MAP_CATEGORIES", "카테고리 설정을 확인해 주세요.");
       }
       db.mapCategories[ME_ID] = list;
       return { categories: list };

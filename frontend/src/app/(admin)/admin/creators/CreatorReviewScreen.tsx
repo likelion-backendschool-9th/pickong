@@ -15,6 +15,8 @@ import { useToast } from "@/shared/ui/Toast";
 import { useCreatorApplications, useReviewCreator, type CreatorApplicationReview } from "../_api/adminApi";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { useAdminSession } from "../_lib/adminSession";
+import { oneOf } from "../_lib/urlParams";
+import { useAdminSearch } from "../_lib/useAdminSearch";
 import { claimSubmit } from "@/shared/lib/claimSubmit";
 import { canShowCreatorReviewActions, canSubmitCreatorReview } from "./creatorReview";
 
@@ -23,13 +25,17 @@ const CATEGORY: Record<string, string> = { CAFE: "카페", FOOD: "맛집", TRAVE
 export function CreatorReviewScreen() {
   const session = useAdminSession();
   const role = session?.role;
-  const [status, setStatus] = useState<"PENDING" | "REVIEWED">("PENDING");
+  const { params, setParam } = useAdminSearch();
+  const status = oneOf(params.get("status"), ["PENDING", "REVIEWED"] as const, "PENDING");
+  const setStatus = (value: "PENDING" | "REVIEWED") => setParam("status", value, "PENDING");
   const { data, isPending, isError, error, refetch } = useCreatorApplications(status);
   const review = useReviewCreator();
   const toast = useToast();
   const [rejecting, setRejecting] = useState<CreatorApplicationReview | null>(null);
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
+  const query = params.get("q") ?? "";
+  const setQuery = (value: string) => setParam("q", value);
+  const category = params.get("category") ?? "";
+  const setCategory = (value: string) => setParam("category", value);
   const keyword = query.trim().toLowerCase();
   const rows = (data ?? []).filter((a) => (!category || a.category === category)
     && (!keyword || `${a.applicant?.nickname ?? ""} ${a.applicant?.username ?? ""}`.toLowerCase().includes(keyword)));

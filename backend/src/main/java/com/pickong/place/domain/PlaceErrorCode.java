@@ -29,7 +29,9 @@ public enum PlaceErrorCode implements ErrorCode {
     /** 내 장소 만들기(#312): place_categories에 없는 카테고리 */
     INVALID_CATEGORY(400, "카테고리를 다시 선택해 주세요."),
     /** 핀 색 설정의 키가 빠졌거나, 모르는 방문 상태 · 카테고리 · 색이 있음 */
-    INVALID_PIN_COLORS(400, "핀 색 설정을 확인해 주세요.");
+    INVALID_PIN_COLORS(400, "핀 색 설정을 확인해 주세요."),
+    /** 지도 카테고리 칩 설정(#296): 목록이 없거나, 문자열이 아니거나, 모르는 카테고리 · 중복이 있음 */
+    INVALID_MAP_CATEGORIES(400, "카테고리 설정을 확인해 주세요.");
 
     private final int status;
     private final String message;
