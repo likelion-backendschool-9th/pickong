@@ -910,6 +910,19 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 이 API는 정산 마감, 송금, 환불 승인을 하지 않습니다.
 
+### 5.27 관리자 운영 상태 (#472)
+
+경로 앞에는 `/api/v1`이 붙습니다. 관리자면 호출할 수 있습니다. 응답 필드는 `frontend/src/app/(admin)/admin/_api/operationsApi.ts`의 `SystemStatus`와 같습니다.
+
+`GET /admin/system-status`는 기존 항목(확인 시각, 구성 요소, 가동 시간, 메모리, 디스크, 최근 24시간 가져오기 실행과 실패, 알림 설정)에 `app`, `traffic`, `jobs`를 항상 붙입니다.
+
+- `app.environment`는 활성 프로필이 `prod`이면 `PROD`, `dev`이면 `DEV`, 그 외에는 `LOCAL`입니다. `prod`가 있으면 `DEV`보다 우선합니다.
+- `app.version`과 `app.commit`은 `APP_VERSION`, `APP_COMMIT`입니다. 없으면 버전은 `0.0.1-SNAPSHOT`, 커밋은 `unknown`입니다.
+- `app.builtAt`은 `APP_BUILT_AT`(ISO-8601)입니다. 없거나 형식이 아니면 이 프로세스의 시작 시각입니다.
+- `app.paymentMode`는 `TossKeyPolicy`로만 판단합니다. 시크릿이 없으면 `NOT_CONFIGURED`, `test_sk`로 시작하면 `TEST`, `live_sk`로 시작하면 `LIVE`, 그 외에는 `NOT_CONFIGURED`입니다. 키 값은 응답에 넣지 않습니다. 운영인데 `LIVE`가 아니면 화면이 경고합니다.
+- `traffic`은 이 프로세스가 받은 최근 24시간 HTTP 요청입니다. 다시 시작하면 0부터입니다. `serverErrors24h`는 상태 코드 500 이상, `slowRequests24h`는 걸린 시간이 1초 이상입니다. `p95Ms`는 그 요청의 95%가 끝난 구간 상한(밀리초)이고, 10초를 넘는 구간에 들어가면 그중 가장 긴 시간입니다. 요청이 없으면 0입니다. `/actuator` 경로는 세지 않습니다.
+- `jobs`는 `@Scheduled` 작업입니다. 한 번도 실행되지 않았으면 `lastRunAt`, `lastResult`, `lastDurationMs`가 null이고 `nextRunAt`은 다음 예정 시각입니다. 예정 시각이 지난 뒤에야 다음 시각으로 바꿉니다. `fixedDelay`는 끝난 시각에 지연을, `fixedRate`는 이전 예정 시각에 주기를 더한 값이고, 작업이 주기보다 오래 걸려 그 값이 이미 지났으면 지금으로 기록합니다. 예약 작업 스레드 수는 `SCHEDULING_POOL_SIZE`(기본 4)입니다. `failures24h`는 이 프로세스에서 최근 24시간 동안 예외로 끝난 횟수입니다. 다시 시작하면 실행 기록은 비웁니다.
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -929,6 +942,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | 약관 현황 | `/admin/terms` | `terms`, `user_terms_agreements` | `terms` | `admin/notices` |
 | 유입, 재방문 | `/admin/stats/inflow`, `/admin/stats/retention` | `daily_visits` | `analytics` | `admin/analytics` |
 | 회사 매출 | `/admin/sales` | `collection_purchases` | `collection`, `settlement` | `admin/sales` |
+| 운영 상태 | `/admin/system-status` | (없음) | `monitoring` | `admin/status` |
 
 **회원의 아이디와 이름**
 

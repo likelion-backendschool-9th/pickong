@@ -1,5 +1,6 @@
 package com.pickong.user.adapter.in.scheduler;
 
+import com.pickong.common.scheduling.JobName;
 import com.pickong.user.application.port.in.UserWithdrawalUseCase;
 import java.util.List;
 import org.slf4j.Logger;
@@ -35,6 +36,7 @@ public class WithdrawalAnonymizationScheduler {
     }
 
     /** 기본 매일 04:30(한국 시간). 만료 토큰 정리(04:00)와 겹치지 않게 30분 뒤입니다. */
+    @JobName("탈퇴 회원 익명화")
     @Scheduled(cron = "${pickong.user.withdrawal.anonymize-cron}", zone = "Asia/Seoul")
     public void run() {
         int anonymized = 0;

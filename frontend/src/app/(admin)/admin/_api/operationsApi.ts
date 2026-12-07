@@ -14,7 +14,7 @@ export interface SystemStatus {
   importFailures24h: number;
   alertConfigured: boolean;
   /**
-   * 아래 세 가지는 서버가 지원할 때만 옴 (#469, 백엔드 연결 전). 없으면 화면이 해당 칸을 그리지 않음
+   * 아래 세 가지는 서버가 보낼 때만 그림. 없으면 화면이 해당 칸을 그리지 않음
    * app: 환경, 버전, 배포 시각, 결제 모드. 운영(PROD)인데 paymentMode 가 LIVE 가 아니면 화면이 경고함.
    *   TEST 키로 결제하면 테스트 결제가 매출처럼 쌓일 수 있음
    * traffic: 최근 24시간 요청 수, 서버 오류(5xx) 수, 1초를 넘은 요청 수, 응답 시간 p95(밀리초)

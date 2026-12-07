@@ -1,5 +1,6 @@
 package com.pickong.payment.adapter.in.scheduler;
 
+import com.pickong.common.scheduling.JobName;
 import com.pickong.payment.application.port.in.PaymentRecoveryUseCase;
 import com.pickong.payment.application.port.in.RefundRecoveryUseCase;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -16,12 +17,14 @@ public class PaymentRecoveryScheduler {
         this.refunds = refunds;
     }
 
+    @JobName("결제 승인 복구")
     @Scheduled(fixedDelayString = "${pickong.payment.recovery.interval-ms:60000}",
             initialDelayString = "${pickong.payment.recovery.initial-delay-ms:60000}")
     public void recoverApproving() {
         recovery.recoverApproving();
     }
 
+    @JobName("환불 복구")
     @Scheduled(fixedDelayString = "${pickong.payment.recovery.interval-ms:60000}",
             initialDelayString = "${pickong.payment.recovery.initial-delay-ms:60000}")
     public void recoverRefunds() {
