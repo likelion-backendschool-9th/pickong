@@ -11,19 +11,28 @@ import com.pickong.collection.application.port.out.SalesQueryPort;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
  * 매출 줄은 collection_purchases임. 주문번호와 결제 수단, 확인 필요 결제는 연결된 payments 행만 읽음.
+ * 환불 시각은 refunds.completed_at임. 구매 행 updated_at은 정산 연결로 바뀔 수 있어 쓰지 않음.
+ * 기간은 시각 컬럼에 바로 걸어 created_at, completed_at 인덱스를 탐.
  * 삭제되거나 숨겨진 컬렉션과 탈퇴한 판매자도 빼지 않음.
  */
 @Repository
 public class SalesQueryAdapter implements SalesQueryPort {
+    private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
+
+    /** 판매는 created_at, 환불은 completed_at. 각 자리의 인자는 시작(포함), 끝(제외) */
     private static final String LINES = """
             SELECT line_type, occurred_at, sale_date, purchase_id, order_id, collection_public_id, title,
                    seller_public_id, seller_username, method, amount, fee_rate, fee, share
@@ -39,17 +48,20 @@ public class SalesQueryAdapter implements SalesQueryPort {
                   JOIN payments pay ON pay.id = cp.payment_id
                   JOIN collections c ON c.id = cp.collection_id
                   JOIN users u ON u.id = cp.seller_id
+                 WHERE cp.created_at >= ? AND cp.created_at < ?
                 UNION ALL
-                SELECT 'REFUND', cp.updated_at,
-                       (cp.updated_at AT TIME ZONE 'Asia/Seoul')::date,
+                SELECT 'REFUND', rf.completed_at,
+                       (rf.completed_at AT TIME ZONE 'Asia/Seoul')::date,
                        cp.id, pay.order_id, c.public_id::text, c.title, u.public_id::text,
                        CASE WHEN u.status = 'WITHDRAWN' OR u.deleted_at IS NOT NULL THEN NULL ELSE u.username END,
                        pay.method, -cp.amount, cp.fee_rate, -cp.fee_amount, -(cp.amount - cp.fee_amount)
                   FROM collection_purchases cp
+                  JOIN refunds rf ON rf.payment_id = cp.payment_id AND rf.status = 'COMPLETED'
                   JOIN payments pay ON pay.id = cp.payment_id
                   JOIN collections c ON c.id = cp.collection_id
                   JOIN users u ON u.id = cp.seller_id
                  WHERE cp.status = 'REFUNDED'
+                   AND rf.completed_at >= ? AND rf.completed_at < ?
               ) sales_lines
             """;
 
@@ -72,14 +84,16 @@ public class SalesQueryAdapter implements SalesQueryPort {
     }
 
     @Override
-    public SalesAmounts amounts(LocalDate from, LocalDate to) {
+    public SalesAmounts amounts(Instant from, Instant to) {
         return jdbc.queryForObject("""
-                SELECT %s FROM (%s) lines WHERE sale_date BETWEEN ? AND ?
-                """.formatted(AMOUNT_COLUMNS, LINES), (rs, row) -> amounts(rs), date(from), date(to));
+                SELECT %s FROM (%s) lines
+                """.formatted(AMOUNT_COLUMNS, LINES), (rs, row) -> amounts(rs), bounds(from, to));
     }
 
     @Override
-    public List<DailySales> daily(LocalDate from, LocalDate to) {
+    public List<DailySales> daily(Instant from, Instant to) {
+        LocalDate first = LocalDate.ofInstant(from, KOREA);
+        LocalDate last = LocalDate.ofInstant(to, KOREA).minusDays(1);
         return jdbc.query("""
                 SELECT d.day::date AS sale_date, %s
                   FROM generate_series(CAST(? AS date), CAST(? AS date), INTERVAL '1 day') AS d(day)
@@ -87,70 +101,66 @@ public class SalesQueryAdapter implements SalesQueryPort {
                  GROUP BY d.day
                  ORDER BY d.day
                 """.formatted(AMOUNT_COLUMNS, LINES), (rs, row) -> new DailySales(rs.getDate("sale_date").toLocalDate(), amounts(rs)),
-                date(from), date(to));
+                args(new Object[] {date(first), date(last)}, bounds(from, to)));
     }
 
     @Override
-    public SalesSlice<CollectionSalesRow> collections(LocalDate from, LocalDate to, int limit, int offset) {
+    public SalesSlice<CollectionSalesRow> collections(Instant from, Instant to, int limit, int offset) {
         Long total = jdbc.queryForObject("""
                 SELECT count(*) FROM (
                     SELECT collection_public_id, seller_public_id FROM (%s) lines
-                     WHERE sale_date BETWEEN ? AND ?
                      GROUP BY collection_public_id, seller_public_id
                 ) groups
-                """.formatted(LINES), Long.class, date(from), date(to));
+                """.formatted(LINES), Long.class, bounds(from, to));
         List<CollectionSalesRow> items = jdbc.query("""
                 SELECT collection_public_id, max(title) AS title, max(seller_username) AS seller_username, %s
                   FROM (%s) lines
-                 WHERE sale_date BETWEEN ? AND ?
                  GROUP BY collection_public_id, seller_public_id
                  ORDER BY net DESC, collection_public_id
                  LIMIT ? OFFSET ?
                 """.formatted(AMOUNT_COLUMNS, LINES), (rs, row) -> new CollectionSalesRow(
                 rs.getString("collection_public_id"), rs.getString("title"), rs.getString("seller_username"), amounts(rs)),
-                date(from), date(to), limit, offset);
+                args(bounds(from, to), limit, offset));
         return new SalesSlice<>(items, total == null ? 0 : total);
     }
 
     @Override
-    public SalesSlice<SellerSalesRow> sellers(LocalDate from, LocalDate to, int limit, int offset) {
+    public SalesSlice<SellerSalesRow> sellers(Instant from, Instant to, int limit, int offset) {
         Long total = jdbc.queryForObject("""
                 SELECT count(*) FROM (
                     SELECT seller_public_id FROM (%s) lines
-                     WHERE sale_date BETWEEN ? AND ?
                      GROUP BY seller_public_id
                 ) groups
-                """.formatted(LINES), Long.class, date(from), date(to));
+                """.formatted(LINES), Long.class, bounds(from, to));
         List<SellerSalesRow> items = jdbc.query("""
                 SELECT seller_public_id, max(seller_username) AS seller_username, %s
                   FROM (%s) lines
-                 WHERE sale_date BETWEEN ? AND ?
                  GROUP BY seller_public_id
                  ORDER BY net DESC, seller_public_id
                  LIMIT ? OFFSET ?
                 """.formatted(AMOUNT_COLUMNS, LINES), (rs, row) -> new SellerSalesRow(
                 rs.getString("seller_public_id"), rs.getString("seller_username"), amounts(rs)),
-                date(from), date(to), limit, offset);
+                args(bounds(from, to), limit, offset));
         return new SalesSlice<>(items, total == null ? 0 : total);
     }
 
     @Override
-    public SalesSlice<SalesLedgerLine> ledger(LocalDate from, LocalDate to, String type, int limit, int offset) {
+    public SalesSlice<SalesLedgerLine> ledger(Instant from, Instant to, String type, int limit, int offset) {
         Long total = jdbc.queryForObject("""
                 SELECT count(*) FROM (%s) lines
-                 WHERE sale_date BETWEEN ? AND ? AND (? = '' OR line_type = ?)
-                """.formatted(LINES), Long.class, date(from), date(to), type, type);
+                 WHERE (? = '' OR line_type = ?)
+                """.formatted(LINES), Long.class, args(bounds(from, to), type, type));
         List<SalesLedgerLine> items = jdbc.query("""
                 SELECT * FROM (%s) lines
-                 WHERE sale_date BETWEEN ? AND ? AND (? = '' OR line_type = ?)
+                 WHERE (? = '' OR line_type = ?)
                  ORDER BY occurred_at DESC, purchase_id DESC, line_type DESC
                  LIMIT ? OFFSET ?
-                """.formatted(LINES), (rs, row) -> line(rs), date(from), date(to), type, type, limit, offset);
+                """.formatted(LINES), (rs, row) -> line(rs), args(bounds(from, to), type, type, limit, offset));
         return new SalesSlice<>(items, total == null ? 0 : total);
     }
 
     @Override
-    public List<SalesAmounts> months(int year, int lastMonth) {
+    public List<SalesAmounts> months(Instant from, Instant to, int lastMonth) {
         List<SalesAmounts> months = new ArrayList<>();
         for (int month = 1; month <= 12; month++) {
             months.add(SalesAmounts.zero());
@@ -158,11 +168,9 @@ public class SalesQueryAdapter implements SalesQueryPort {
         jdbc.query("""
                 SELECT EXTRACT(MONTH FROM sale_date)::int AS month, %s
                   FROM (%s) lines
-                 WHERE sale_date >= make_date(?, 1, 1)
-                   AND sale_date < (make_date(?, ?, 1) + INTERVAL '1 month')::date
                  GROUP BY EXTRACT(MONTH FROM sale_date)
                 """.formatted(AMOUNT_COLUMNS, LINES), (org.springframework.jdbc.core.RowCallbackHandler) rs ->
-                months.set(rs.getInt("month") - 1, amounts(rs)), year, year, lastMonth);
+                months.set(rs.getInt("month") - 1, amounts(rs)), bounds(from, to));
         return List.copyOf(months.subList(0, lastMonth));
     }
 
@@ -227,5 +235,18 @@ public class SalesQueryAdapter implements SalesQueryPort {
 
     private static Date date(LocalDate day) {
         return Date.valueOf(day);
+    }
+
+    /** 판매 구간과 환불 구간에 같은 시작, 끝을 넣음 */
+    private static Object[] bounds(Instant from, Instant to) {
+        OffsetDateTime start = OffsetDateTime.ofInstant(from, ZoneOffset.UTC);
+        OffsetDateTime end = OffsetDateTime.ofInstant(to, ZoneOffset.UTC);
+        return new Object[] {start, end, start, end};
+    }
+
+    private static Object[] args(Object[] head, Object... tail) {
+        Object[] all = Arrays.copyOf(head, head.length + tail.length);
+        System.arraycopy(tail, 0, all, head.length, tail.length);
+        return all;
     }
 }

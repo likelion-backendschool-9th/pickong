@@ -71,7 +71,11 @@ class AdminSalesIntegrationTest {
         long hiddenVersion = version(hiddenCollection);
         purchase(visibleCollection, buyer, visibleSeller, visibleVersion, 1000, 100, "ACTIVE",
                 "2026-11-30T15:30:00Z", "2026-12-03T01:00:00Z", "order-sale-a");
-        jdbc.update("UPDATE collection_purchases SET status = 'REFUNDED' WHERE payment_id = (SELECT id FROM payments WHERE order_id = 'order-sale-a')");
+        jdbc.update("""
+                UPDATE collection_purchases SET status = 'REFUNDED', updated_at = '2026-12-20T00:00:00Z'
+                 WHERE payment_id = (SELECT id FROM payments WHERE order_id = 'order-sale-a')
+                """);
+        refund("order-sale-a", buyer, "2026-12-03T01:00:00Z");
         purchase(hiddenCollection, buyer, hiddenSeller, hiddenVersion, 2000, 500, "ACTIVE",
                 "2026-12-01T15:30:00Z", "2026-12-01T15:30:00Z", "order-sale-b");
         purchase(visibleCollection, buyer, visibleSeller, visibleVersion, 500, 50, "ACTIVE",
@@ -187,6 +191,16 @@ class AdminSalesIntegrationTest {
                     status, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, 0.30, ?, ?, ?::timestamptz, ?::timestamptz)
                 """, collectionId, buyer, seller, paymentId, versionId, amount, fee, status, createdAt, updatedAt);
+    }
+
+    private void refund(String orderId, long buyer, String completedAt) {
+        jdbc.update("""
+                INSERT INTO refunds (
+                    payment_id, requested_by, reason, detail, status, processed_at, completed_at, created_at, updated_at
+                )
+                SELECT id, ?, 'ETC', '환불', 'COMPLETED', ?::timestamptz, ?::timestamptz, ?::timestamptz, ?::timestamptz
+                  FROM payments WHERE order_id = ?
+                """, buyer, completedAt, completedAt, completedAt, completedAt, orderId);
     }
 
     private void paymentOnly(String orderId, String status, String code, int amount, long collectionId) {
