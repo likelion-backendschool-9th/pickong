@@ -58,8 +58,12 @@ public class RefundProcessingSteps {
                 .orElseThrow(() -> new BusinessException(PURCHASE_NOT_FOUND)).getPaymentId();
         Locked locked = lock(paymentId).orElseThrow(() -> new BusinessException(PURCHASE_NOT_FOUND));
         Refund refund = locked.refund();
-        if (approve && (refund.getStatus().inProgress() || refund.getStatus() == RefundStatus.COMPLETED)) {
+        // 결과 불명은 복구 작업만 이어서 하고, 관리자 재승인으로 취소를 다시 보내지 않습니다.
+        if (approve && refund.getStatus() == RefundStatus.CANCEL_UNKNOWN) {
             return Optional.empty();
+        }
+        if (approve && (refund.getStatus() == RefundStatus.PROCESSING || refund.getStatus() == RefundStatus.COMPLETED)) {
+            throw new BusinessException(REFUND_BLOCKED);
         }
         if (refund.getStatus() != RefundStatus.REQUESTED) {
             throw new BusinessException(REFUND_BLOCKED);
