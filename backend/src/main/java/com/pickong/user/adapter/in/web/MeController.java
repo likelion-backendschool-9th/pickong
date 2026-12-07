@@ -3,8 +3,10 @@ package com.pickong.user.adapter.in.web;
 import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
 import com.pickong.user.adapter.in.web.request.ChangeProfileImageRequest;
+import com.pickong.user.adapter.in.web.request.DefaultVisibilityRequest;
 import com.pickong.user.adapter.in.web.request.MapSettingsRequest;
 import com.pickong.user.adapter.in.web.request.UpdateMeRequest;
+import com.pickong.user.adapter.in.web.response.DefaultVisibilityResponse;
 import com.pickong.user.adapter.in.web.response.MapSettingsResponse;
 import com.pickong.user.adapter.in.web.response.MeResponse;
 import com.pickong.user.application.port.in.UserCommandUseCase;
@@ -92,5 +94,25 @@ public class MeController {
     @PatchMapping("/map-settings")
     public MapSettingsResponse updateMapSettings(@CurrentUser LoginUser user, @RequestBody MapSettingsRequest request) {
         return MapSettingsResponse.from(userSettingsUseCase.updateMapSettings(user.userId(), request.toSettings()));
+    }
+
+    /**
+     * GET /api/v1/me/default-visibility — 새 게시물 · 컬렉션의 기본 공개 범위 {@code {"post":"PUBLIC","collection":"PRIVATE"}} (#482).
+     * 저장한 적이 없으면 게시물 = PUBLIC, 컬렉션 = PRIVATE
+     */
+    @GetMapping("/default-visibility")
+    public DefaultVisibilityResponse defaultVisibility(@CurrentUser LoginUser user) {
+        return DefaultVisibilityResponse.from(userSettingsUseCase.getDefaultVisibility(user.userId()));
+    }
+
+    /**
+     * PUT /api/v1/me/default-visibility — 두 값을 모두 받아 바꾸고 저장한 값을 돌려줍니다.
+     * 값이 빠졌거나 PUBLIC · FOLLOWERS · PRIVATE가 아니면 400 INVALID_INPUT
+     */
+    @PutMapping("/default-visibility")
+    public DefaultVisibilityResponse updateDefaultVisibility(@CurrentUser LoginUser user,
+                                                             @RequestBody DefaultVisibilityRequest request) {
+        return DefaultVisibilityResponse.from(
+                userSettingsUseCase.updateDefaultVisibility(user.userId(), request.toDefaultVisibility()));
     }
 }
