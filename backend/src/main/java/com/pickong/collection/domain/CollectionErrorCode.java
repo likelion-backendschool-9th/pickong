@@ -37,6 +37,10 @@ public enum CollectionErrorCode implements ErrorCode {
     COLLECTION_NOT_FOUND(404, "컬렉션을 찾을 수 없어요."),
     /** 볼 수는 있지만 내 컬렉션이 아님 (수정 · 삭제) */
     COLLECTION_NOT_OWNER(403, "내 컬렉션만 수정 · 삭제할 수 있어요."),
+    /** 판매 버전 목록 · 상세는 소유자만 (볼 수 있는 남의 컬렉션. 볼 수 없으면 COLLECTION_NOT_FOUND) */
+    COLLECTION_VERSIONS_OWNER_ONLY(403, "판매 버전은 내 컬렉션에서만 볼 수 있어요."),
+    /** 그 번호의 판매 버전이 없음 (형식이 틀린 번호 포함) */
+    COLLECTION_VERSION_NOT_FOUND(404, "판매 버전을 찾을 수 없어요."),
     /** 관리자가 숨긴 컬렉션은 소유자도 수정 · 장소 추가를 할 수 없음 (삭제는 가능) */
     COLLECTION_HIDDEN(400, "숨김 처리된 컬렉션은 수정할 수 없어요."),
     COLLECTION_PURCHASE_PREPARE_UNAVAILABLE(409, "결제 준비를 아직 사용할 수 없어요."),
