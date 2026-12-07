@@ -18,6 +18,24 @@ function login(username: string, existing: Record<string, string> = {}) {
   const signedIn = route("login").handler(auth) as RawResponse;
   return { ...auth, cookies: { ...auth.cookies, pickong_admin_sid: cookie(signedIn) } };
 }
+it("API 사용량 Mock은 관리자 조회와 최고 관리자 한도 변경 계약을 따른다", () => {
+  const read = adminRoutes.find(({ path: p }) => p === path + "/api-usage")!;
+  const write = adminRoutes.find(({ path: p }) => p === path + "/api-usage/:id/limit")!;
+  expect(() => read.handler(ctx)).toThrow(HttpError);
+  expect(read.handler(login("mock-cs"))).toMatchObject({ alertConfigured: false });
+  const admin = login("mock-super-admin");
+  const mutation = { params: { id: "gemini" }, body: { monthlyLimit: 1, blockOnLimit: true } };
+  expect(() => write.handler({ ...login("mock-operator"), ...mutation })).toThrow(HttpError);
+  expect(() => write.handler({ ...admin, ...mutation, headers: {} })).toThrow("CSRF");
+  expect(() => write.handler({ ...admin, ...mutation, params: { id: "missing" } }))
+    .toThrow("사용량을 관리하는 API를 찾을 수 없어요.");
+  expect(write.handler({ ...admin, ...mutation })).toMatchObject({
+    id: "gemini", monthlyLimit: 1, blocked: true, daily: expect.any(Array), alerts: [],
+  });
+  expect(write.handler({ ...admin, ...mutation, body: { monthlyLimit: null, blockOnLimit: false } }))
+    .toMatchObject({ id: "gemini", monthlyLimit: null, blocked: false });
+});
+
 it("관리자 Mock은 로그인 없이 조회를 막고 CS는 조회만 허용합니다", () => {
   expect(() => handler("GET").handler(ctx)).toThrowError(HttpError);
   const admin = login("mock-cs");

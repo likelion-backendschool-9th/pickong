@@ -435,6 +435,38 @@ const mockAuditLogs: {
   { id: 1, createdAt: "2026-12-02T01:40:00Z", adminUsername: "mock-super-admin", adminRole: "SUPER_ADMIN", actionType: "CREATE_PLACE", targetType: "PLACE", targetId: 5, targetName: "예시 장소", reason: null, detail: null, sourceReportId: null },
 ];
 
+function apiUsageSnapshot() {
+  const kst = Date.now() + 9 * 3_600_000;
+  const date = (back: number) => new Date(kst - back * 86_400_000).toISOString().slice(0, 10);
+  const dayOfMonth = Number(date(0).slice(8));
+  // 이번 달 합계는 일별 값과 맞춤. 7일보다 앞의 날은 평균값으로 채움
+  const api = (id: string, name: string, purpose: string, counts: number[], failedMonth: number) => {
+    const daily = counts.map((count, i) => ({ date: date(6 - i), count }));
+    const average = Math.round(counts.reduce((n, c) => n + c, 0) / counts.length);
+    const month = daily.filter((d) => d.date.slice(0, 7) === date(0).slice(0, 7)).reduce((n, d) => n + d.count, 0)
+      + Math.max(0, dayOfMonth - 7) * average;
+    const saved = apiLimits.get(id);
+    const monthlyLimit = saved?.monthlyLimit ?? null;
+    const blockOnLimit = saved?.blockOnLimit ?? false;
+    const blocked = blockOnLimit && monthlyLimit !== null && month >= monthlyLimit;
+    // mock은 Discord 알림 주소가 없어 보낸 알림도 없음
+    const alerts: { percent: 80 | 100; sentAt: string }[] = [];
+    const usagePercent = monthlyLimit === null ? null : Math.floor(month * 100 / monthlyLimit);
+    return {
+      id, name, purpose, today: counts[6], month, failedMonth, monthlyLimit, blockOnLimit, blocked, daily, alerts,
+      yearMonth: date(0).slice(0, 7), usagePercent, warning80: (usagePercent ?? 0) >= 80, reached100: (usagePercent ?? 0) >= 100,
+    };
+  };
+  return {
+    generatedAt: new Date().toISOString(),
+    alertConfigured: false,
+    apis: [
+      api("gemini", "Gemini", "AI 장소 추출", [31, 44, 28, 52, 61, 39, 17], 2),
+      api("kakao-walk", "카카오 도보 경로", "일정 이동 경로", [112, 98, 134, 150, 121, 87, 40], 3),
+    ],
+  };
+}
+
 export const adminRoutes: Route[] = [
   {
     method: "GET",
@@ -611,50 +643,28 @@ export const adminRoutes: Route[] = [
   {
     method: "PUT",
     path: "/api/v1/admin/api-usage/:id/limit",
-    handler: ({ params, body }) => {
+    handler: (ctx) => {
+      requireSuperAdmin(ctx, true);
+      const { params, body } = ctx;
       const limit = body?.monthlyLimit;
-      if (limit !== null && !(Number.isInteger(limit) && Number(limit) >= 1 && Number(limit) <= 10_000_000)) {
+      const blockOnLimit = body?.blockOnLimit;
+      if (typeof blockOnLimit !== "boolean" ||
+          (limit !== null && !(Number.isInteger(limit) && limit >= 1 && limit <= 10_000_000)) ||
+          (blockOnLimit && limit === null)) {
         throw new HttpError(400, "INVALID_INPUT", "한도를 확인해 주세요.");
       }
-      if (params.id !== "gemini" && params.id !== "kakao-walk") notFound("API");
-      const blockOnLimit = body?.blockOnLimit === true;
-      if (blockOnLimit && limit === null) throw new HttpError(400, "INVALID_INPUT", "차단하려면 한도를 정해 주세요.");
-      apiLimits.set(params.id, { monthlyLimit: limit === null ? null : Number(limit), blockOnLimit });
-      return { id: params.id, ...apiLimits.get(params.id)! };
+      if (params.id !== "gemini" && params.id !== "kakao-walk") {
+        throw new HttpError(404, "API_USAGE_NOT_FOUND", "사용량을 관리하는 API를 찾을 수 없어요.");
+      }
+      apiLimits.set(params.id, { monthlyLimit: limit, blockOnLimit });
+      return apiUsageSnapshot().apis.find(({ id }) => id === params.id);
     },
   },
-  {
+  requireAdmin({
     method: "GET",
     path: "/api/v1/admin/api-usage",
-    handler: () => {
-      const kst = Date.now() + 9 * 3_600_000;
-      const date = (back: number) => new Date(kst - back * 86_400_000).toISOString().slice(0, 10);
-      const dayOfMonth = Number(date(0).slice(8));
-      // 이번 달 합계는 일별 값과 맞춤. 7일보다 앞의 날은 평균값으로 채움
-      const api = (id: string, name: string, purpose: string, counts: number[], failedMonth: number, limitPercent: number | null) => {
-        const daily = counts.map((count, i) => ({ date: date(6 - i), count }));
-        const average = Math.round(counts.reduce((n, c) => n + c, 0) / counts.length);
-        const month = daily.filter((d) => d.date.slice(0, 7) === date(0).slice(0, 7)).reduce((n, d) => n + d.count, 0)
-          + Math.max(0, dayOfMonth - 7) * average;
-        // 관리자가 바꾼 값이 있으면 그 값, 없으면 예시 사용률에 맞춘 값
-        const saved = apiLimits.get(id);
-        const monthlyLimit = saved ? saved.monthlyLimit : limitPercent && Math.ceil((month * 100) / limitPercent);
-        const blockOnLimit = saved?.blockOnLimit ?? false;
-        const blocked = blockOnLimit && monthlyLimit !== null && month >= monthlyLimit;
-        // mock은 Discord 알림 주소가 없어 보낸 알림도 없음
-        const alerts: { percent: 80 | 100; sentAt: string }[] = [];
-        return { id, name, purpose, today: counts[6], month, failedMonth, monthlyLimit, blockOnLimit, blocked, daily, alerts };
-      };
-      return {
-        generatedAt: new Date().toISOString(),
-        alertConfigured: false,
-        apis: [
-          api("gemini", "Gemini", "AI 장소 추출", [31, 44, 28, 52, 61, 39, 17], 2, 84),
-          api("kakao-walk", "카카오 도보 경로", "일정 이동 경로", [112, 98, 134, 150, 121, 87, 40], 3, null),
-        ],
-      };
-    },
-  },
+    handler: apiUsageSnapshot,
+  }),
   {
     method: "GET",
     path: "/api/v1/admin/stats/contents",

@@ -215,6 +215,17 @@ pickong/
 - 콘텐츠 통계 기본값은 전체 기간(`0`)과 상위 `10`건입니다. 기간을 지정하면 서울 기준 오늘을 포함한 첫날 자정부터 반응·장소 저장·게시물 생성 시각을 집계합니다. 잘못된 값은 400 `INVALID_INPUT`입니다.
 - 감사 CSV 기록은 활성 `SUPER_ADMIN`과 CSRF가 필요합니다. 인증된 관리자 ID, 서버 시각, 필터 요약과 클라이언트가 보고한 행 수·잘림 여부를 기존 `ADMIN_AUDIT_LOG_CSV_EXPORT` 감사 행으로 저장합니다. 일치하는 관리자 필터는 내부 ID로 기록합니다. 감사 행의 의미는 내보내기 요청이며 브라우저 파일 저장 성공은 별도로 확인할 수 없습니다.
 
+**관리자 유료 API 사용량**
+
+| 기능 | 요청 | 권한과 응답 |
+| --- | --- | --- |
+| 사용량 조회 | `GET /api/v1/admin/api-usage` | 인증된 관리자, 200 `{generatedAt, alertConfigured, apis}` |
+| 한도 변경 | `PUT /api/v1/admin/api-usage/{id}/limit` | SUPER_ADMIN과 CSRF, `{monthlyLimit, blockOnLimit}` → 200 해당 API의 사용량 |
+
+API ID는 `gemini`와 `kakao-walk`입니다. `monthlyLimit`은 null 또는 1~10,000,000 정수이고, null이면 차단을 켤 수 없습니다. 기본값은 한도 없음과 차단 OFF입니다. 잘못된 입력은 400 `INVALID_INPUT`, 미등록 ID는 404 `API_USAGE_NOT_FOUND`입니다.
+
+`today`, `month`, `failedMonth`는 서울 기준 호출 횟수입니다. `daily`는 오늘 포함 7일간의 호출 수를 반환하며, `alerts`는 이번 달 성공적으로 전송한 임계값과 시각을 반환합니다. 차단된 요청은 집계에서 제외되며, 차단 OFF 상태에서는 한도를 넘은 호출도 집계합니다. 한도 변경에는 인증된 관리자 ID와 변경 전후 값이 감사 로그에 저장됩니다.
+
 ### 5.9 WebSocket (STOMP) 계약
 
 DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정 이유는 [backend_blueprint.md](backend_blueprint.md) 5.4에 있습니다.
