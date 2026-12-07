@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.analytics.application.dto.InflowReport;
+import com.pickong.analytics.application.dto.RetentionReport;
 import com.pickong.analytics.application.port.in.TrafficQueryUseCase;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.security.AdminPrincipal;
@@ -37,7 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 유입 (#472). 시계는 2026-12-07 12:00 한국 시간 */
+/** 유입과 재방문 (#472). 시계는 2026-12-07 12:00 한국 시간 */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, AdminTrafficIntegrationTest.FixedClock.class})
@@ -45,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 class AdminTrafficIntegrationTest {
 
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 7);
+    private static final LocalDate ASOF = LocalDate.of(2026, 12, 6);
 
     @TestConfiguration(proxyBeanMethods = false)
     static class FixedClock {
@@ -135,6 +137,44 @@ class AdminTrafficIntegrationTest {
     }
 
     @Test
+    @DisplayName("활성 회원은 어제까지 포함하고, 끝나지 않은 주는 재방문에 없다")
+    void retentionWeeksAreClosed() {
+        RetentionReport report = traffic.retention();
+
+        assertThat(report.asOf()).isEqualTo(ASOF);
+        assertThat(report.dau()).isEqualTo(1);
+        assertThat(report.wau()).isEqualTo(5);
+        assertThat(report.mau()).isEqualTo(6);
+        assertThat(report.dau()).isLessThanOrEqualTo(report.wau());
+        assertThat(report.wau()).isLessThanOrEqualTo(report.mau());
+        assertThat(report.daily()).hasSize(30);
+        assertThat(report.daily().getFirst().date()).isEqualTo(LocalDate.of(2026, 11, 7));
+        assertThat(report.daily().getLast().date()).isEqualTo(ASOF);
+        assertThat(day(report, LocalDate.of(2026, 12, 2))).containsExactly(3L, 1L);
+        assertThat(day(report, LocalDate.of(2026, 12, 6))).containsExactly(1L, 1L);
+        assertThat(day(report, LocalDate.of(2026, 12, 5))).containsExactly(1L, 0L);
+        assertThat(day(report, LocalDate.of(2026, 12, 3))).containsExactly(0L, 0L);
+
+        assertThat(report.cohorts()).hasSize(8);
+        assertThat(report.cohorts().getFirst().weekStart()).isEqualTo(LocalDate.of(2026, 10, 19));
+        assertThat(report.cohorts().getLast().weekStart()).isEqualTo(TODAY);
+        assertThat(report.cohorts()).allSatisfy(cohort -> {
+            assertThat(cohort.weekStart().getDayOfWeek()).isEqualTo(java.time.DayOfWeek.MONDAY);
+            assertThat(cohort.retained()).allSatisfy(kept -> assertThat(kept).isBetween(0L, cohort.size()));
+        });
+        assertThat(cohort(report, LocalDate.of(2026, 11, 16)).retained()).containsExactly(0L, 0L);
+        assertThat(cohort(report, LocalDate.of(2026, 11, 23))).satisfies(cohort -> {
+            assertThat(cohort.size()).isEqualTo(2);
+            assertThat(cohort.retained()).containsExactly(1L);
+        });
+        assertThat(cohort(report, LocalDate.of(2026, 11, 30))).satisfies(cohort -> {
+            assertThat(cohort.size()).isEqualTo(3);
+            assertThat(cohort.retained()).isEmpty();
+        });
+        assertThat(cohort(report, TODAY).size()).isZero();
+    }
+
+    @Test
     @DisplayName("기본 기간은 30일이고 7, 30, 90 밖은 거절한다")
     void rejectsOtherPeriods() throws Exception {
         InflowReport month = traffic.inflow(30);
@@ -149,18 +189,32 @@ class AdminTrafficIntegrationTest {
     }
 
     @Test
-    @DisplayName("관리자는 유입을 본다")
+    @DisplayName("관리자는 유입과 재방문을 본다")
     void adminCanRead() throws Exception {
         String inflow = mvc.perform(get("/api/v1/admin/stats/inflow?days=7").servletPath("/api/v1").with(authentication(admin())))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(((Number) JsonPath.read(inflow, "$.visitors")).intValue()).isEqualTo(9);
         assertThat((String) JsonPath.read(inflow, "$.from")).isEqualTo("2026-12-01");
+
+        String retention = mvc.perform(get("/api/v1/admin/stats/retention").servletPath("/api/v1").with(authentication(admin())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(retention, "$.asOf")).isEqualTo("2026-12-06");
+        assertThat((List<?>) JsonPath.read(retention, "$.cohorts")).hasSize(8);
     }
 
     private static long[] source(InflowReport report, String name) {
         InflowReport.Source source = report.sources().stream().filter(row -> java.util.Objects.equals(row.source(), name))
                 .findFirst().orElseThrow();
         return new long[] {source.visitors(), source.signups(), source.previousVisitors()};
+    }
+
+    private static long[] day(RetentionReport report, LocalDate date) {
+        RetentionReport.Day day = report.daily().stream().filter(row -> row.date().equals(date)).findFirst().orElseThrow();
+        return new long[] {day.members(), day.guests()};
+    }
+
+    private static RetentionReport.Cohort cohort(RetentionReport report, LocalDate weekStart) {
+        return report.cohorts().stream().filter(row -> row.weekStart().equals(weekStart)).findFirst().orElseThrow();
     }
 
     private void visit(LocalDate date, UUID visitor, Long userId, String source, String seen) {

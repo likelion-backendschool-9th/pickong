@@ -932,6 +932,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/activity` | analytics | 최근 가입, 게시물, 댓글, 신고 12건 |
 | GET | `/admin/stats/heatmap` | analytics | 요일과 시간대별 활동 (`days`=7, 30, 90) |
 | GET | `/admin/stats/inflow` | analytics | `TrafficQueryUseCase.inflow` (`days`=7, 30, 90. 기본 30) |
+| GET | `/admin/stats/retention` | analytics | `TrafficQueryUseCase.retention` (기준은 어제) |
 | GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
@@ -2088,7 +2089,7 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 > - 하루에 브라우저와 회원 조합마다 한 줄. 날짜는 한국 시간. 저장하는 것은 브라우저의 임의 값, 회원 id, 유입 출처 이름뿐이고 **IP와 기기 정보는 저장하지 않습니다.**
 > - 방문자 수는 `visitor_id`, 활성 회원 수는 `user_id`를 중복 없이 셉니다.
 > - `GET /admin/stats`는 일별 방문, 가입, 게시물(14일)과 최근 7일 활성 회원, 오늘 회원 방문, 전체 공개 게시물, 장소 태그 게시물, 유입 출처 상위 5개도 줍니다.
-> - `GET /admin/stats/inflow`의 계산 기준은 common 5.25입니다.
+> - `GET /admin/stats/inflow`와 `GET /admin/stats/retention`의 계산 기준은 common 5.25입니다.
 > - 회원 익명화 때 `user_id`를 지우고 `visitor_id`를 새 값으로 바꿉니다. 400일이 지난 행은 매일 지웁니다.
 > - 공개 API라 호출 횟수 제한이 없습니다. 값을 부풀릴 수 있으니 통계는 참고용입니다.
 > - **배포 전 필요:** 개인정보 처리방침의 수집 항목에 서비스 이용 기록을 추가해야 합니다.

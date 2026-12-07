@@ -872,13 +872,15 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 - **온보딩:** 가입 전에는 로그인 상태가 아니라 업로드 API를 부를 수 없습니다. 앨범에서 고른 사진은 미리보기만 하고, 가입(`POST /auth/signup`, `useSocialProfileImage: false`)이 끝난 직후 위 흐름으로 올립니다. 사진이 실패해도 가입은 그대로입니다.
 - **바꾸기 전 사진 · 탈퇴한 회원의 사진 파일**은 지우지 않습니다(그룹 대표 사진과 같음). 정리는 별도 이슈입니다. 탈퇴 익명화는 지금처럼 `profileImageUrl`만 지웁니다.
 
-### 5.25 관리자 유입 (#472)
+### 5.25 관리자 유입과 재방문 (#472)
 
-경로 앞에는 `/api/v1`이 붙습니다. 관리자면 호출할 수 있습니다. 응답 필드는 `frontend/src/app/(admin)/admin/analytics/_api/trafficApi.ts`의 유입 응답과 같습니다. 날짜는 한국 시간이고 원본은 `daily_visits`입니다. IP와 기기 정보는 없습니다.
+경로 앞에는 `/api/v1`이 붙습니다. 관리자면 호출할 수 있습니다. 응답 필드는 `frontend/src/app/(admin)/admin/analytics/_api/trafficApi.ts`와 같습니다. 날짜는 한국 시간이고 원본은 `daily_visits`입니다. IP와 기기 정보는 없습니다.
 
 `GET /admin/stats/inflow?days=`의 `days`는 7, 30, 90입니다. 빠지면 30이고 그 밖이면 400 `INVALID_INPUT`입니다. `to`는 오늘이고 `from`은 오늘을 포함한 시작일입니다. `previousVisitors`와 `previousSignups`는 바로 앞의 같은 길이 기간입니다.
 
 `visitors`는 기간 안의 서로 다른 `visitor_id`이고, 한 사람은 그 기간에 처음 남은 출처 하나에만 셉니다. 같은 시각이면 비로그인 행을 먼저 봅니다. `sources`의 `visitors` 합과 같습니다. `signups`는 그 기간에 가입한 회원 수이고 `sources`의 `signups` 합과 같습니다. 가입 출처는 기간 밖을 포함한 첫 방문이며, 같은 `visitor_id`의 비로그인 행도 봅니다. 방문이 없으면 출처는 null입니다. 일별 `bySource`는 그날 처음 남은 출처이고 값의 합은 그날 `visitors`와 같습니다. 직접 방문은 `source`가 null이고 `bySource`의 키는 빈 문자열입니다. 기록이 없는 날도 0으로 채웁니다.
+
+`GET /admin/stats/retention`의 `asOf`는 어제입니다. `dau`는 그날, `wau`는 그날까지 7일, `mau`는 그날까지 30일에 방문한 `user_id` 수입니다. `daily`는 `asOf`까지 30일이고 빈 날은 0입니다. `members`는 그날 로그인한 서로 다른 `visitor_id`이고 `guests`는 로그인하지 않은 `visitor_id`입니다. 같은 날 둘 다 있으면 회원으로만 셉니다. `cohorts`는 이번 주 월요일까지 8주이고 오래된 순입니다. `size`는 그 주 월요일부터 일요일까지 가입한 회원 수입니다. `retained[k]`는 가입 다음 주부터 k+1주째에 한 번이라도 방문한 회원 수입니다. 일요일이 `asOf` 이전인 주만 넣고, 방문이 없어도 0을 넣습니다. 아직 끝나지 않은 주는 배열에 없습니다.
 
 ## 6. 용어 대응표
 
@@ -896,7 +898,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | DM | `/conversations`, `/ws`(실제 `/api/v1/ws`) | `conversations`, `conversation_members`, `messages` | `conversation` | `/messages` 라우트 |
 | 크리에이터 · 정산 | `/creators`, `/me/creator/**` | `creators`, `creator_*` | `creator`, `settlement` | |
 | 결제 · 환불 | `/payments`, `/purchases/{id}/refunds` | `payments`, `refunds` | `payment` | |
-| 유입 | `/admin/stats/inflow` | `daily_visits` | `analytics` | `admin/analytics` |
+| 유입, 재방문 | `/admin/stats/inflow`, `/admin/stats/retention` | `daily_visits` | `analytics` | `admin/analytics` |
 
 **회원의 아이디와 이름**
 
