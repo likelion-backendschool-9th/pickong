@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { creatorKey, creatorOverviewQuery as overviewQuery, userKeys, type CreatorQualification } from "@/entities/user";
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
-import type { SettlementAmount, SettlementPage, SettlementSale } from "@/shared/api/settlement";
+import type { SettlementPage, SettlementStatus } from "@/shared/api/settlement";
 
 /* 크리에이터: 신청 · 심사 결과 · 정산 계좌 · 수익 */
 
@@ -38,6 +38,30 @@ export interface CreatorOverview extends CreatorQualification {
   feeRate: number | null;
 }
 
+export interface EarningsSale {
+  collectionId: string;
+  collectionTitle: string;
+  soldAt: string;
+  amount: number;
+  fee: number;
+  net: number;
+  refunded: boolean;
+  refundStatus: string | null;
+  settlementStatus: SettlementStatus | null;
+}
+
+export interface EarningsSettlement {
+  requestedAt: string;
+  periodFrom: string;
+  periodTo: string;
+  salesCount: number;
+  salesAmount: number;
+  fee: number;
+  preTaxAmount: number;
+  status: SettlementStatus;
+  paidAt: string | null;
+}
+
 export interface Earnings {
   summary: { totalSales: number; unsettled: number; scheduled: number; paidTotal: number; feeRate: number | null };
   payout: {
@@ -49,8 +73,8 @@ export interface Earnings {
     pendingShare: number;
     eligible: boolean;
   };
-  sales: SettlementPage<SettlementSale>;
-  settlements: SettlementPage<SettlementAmount>;
+  sales: SettlementPage<EarningsSale>;
+  settlements: SettlementPage<EarningsSettlement>;
 }
 
 export interface ApplyInput {

@@ -71,10 +71,10 @@ class MapPlaceSearchControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("HTTP로도 자음 한 글자는 200 빈 배열, 결과는 최대 8곳 (#432)")
+    @DisplayName("HTTP로도 자음 한 글자는 200 빈 배열, 결과는 최대 20곳 (#432 · #521)")
     void singleConsonantAndLimit() throws Exception {
         long me = user();
-        for (int i = 1; i <= 10; i++) {
+        for (int i = 1; i <= 25; i++) {
             place("누리개수" + i, "PUBLIC", null);
         }
 
@@ -85,7 +85,7 @@ class MapPlaceSearchControllerIntegrationTest {
         mvc.perform(get("/api/v1/places/search").servletPath("/api/v1").param("q", "누리개수")
                         .with(authentication(member(me))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(8));
+                .andExpect(jsonPath("$.length()").value(20));
     }
 
     @Test

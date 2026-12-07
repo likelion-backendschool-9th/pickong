@@ -105,6 +105,7 @@ export function SelectStep({
       <div className="grid grid-cols-3 gap-0.5">
         <button
           type="button"
+          data-guide="pick-photo"
           onClick={() => fileRef.current?.click()}
           disabled={full}
           className="flex aspect-square flex-col items-center justify-center gap-1 bg-soft text-[12px] font-bold text-primary-deep disabled:opacity-50"

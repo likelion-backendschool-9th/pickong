@@ -40,13 +40,20 @@ public final class SettlementRead {
             long pendingShare, boolean eligible) {}
     public record SalesPeriod(LocalDate from, LocalDate to, @JsonUnwrapped SalesAmounts amounts) {}
     public record MemberSummary(long totalSales, long unsettled, long scheduled, long paidTotal, java.math.BigDecimal feeRate) {}
-    public record MemberEntry(String id, OffsetDateTime requestedAt, LocalDate periodFrom, LocalDate periodTo,
+    public record MemberSale(String collectionId, String collectionTitle, OffsetDateTime soldAt,
+            int amount, int fee, int net, boolean refunded, String refundStatus, String settlementStatus) {
+        public static MemberSale from(Sale sale) {
+            return new MemberSale(sale.collectionId(), sale.collectionTitle(), sale.soldAt(), sale.amount(), sale.fee(),
+                    sale.net(), sale.refunded(), sale.refundStatus(), sale.settlementStatus());
+        }
+    }
+    public record MemberEntry(OffsetDateTime requestedAt, LocalDate periodFrom, LocalDate periodTo,
             long salesCount, long salesAmount, long fee, long preTaxAmount, SettlementStatus status, OffsetDateTime paidAt) {
         public static MemberEntry from(Entry entry) {
-            return new MemberEntry(entry.id(), entry.requestedAt(), entry.periodFrom(), entry.periodTo(), entry.salesCount(),
+            return new MemberEntry(entry.requestedAt(), entry.periodFrom(), entry.periodTo(), entry.salesCount(),
                     entry.salesAmount(), entry.fee(), entry.preTaxAmount(), entry.status(), entry.paidAt());
         }
     }
-    public record MemberEarnings(MemberSummary summary, Accrual payout, Page<Sale> sales, Page<MemberEntry> settlements) {}
+    public record MemberEarnings(MemberSummary summary, Accrual payout, Page<MemberSale> sales, Page<MemberEntry> settlements) {}
     public record SellerSales(List<SalesPeriod> rows, SalesAmounts total, boolean hasNext, Page<Sale> sales) {}
 }

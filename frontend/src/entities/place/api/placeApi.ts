@@ -48,7 +48,7 @@ const boundsQuery = (b: LatLngBounds, { category, system }: PlaceBoundsFilter) =
 
 export const placeApi = {
   /**
-   * 장소 이름 검색 (common 5.20, #430). center(지도 중심)를 주면 같은 순위 단계 안에서 가까운 순입니다.
+   * 장소 이름 검색 (common 5.20, #430). center(지도 중심)를 주면 가까운 곳이 먼저입니다(1km 묶음 안에서 이름이 잘 맞는 순, #521).
    * 백엔드는 BACKEND_URL + MEMBER_MAP_BACKEND=1일 때만 쓰고(장소 상세와 같은 그룹, src/proxy.ts), 그 밖에는 mock입니다.
    */
   search: async (q: string, center: LatLng | null = null, signal?: AbortSignal) =>

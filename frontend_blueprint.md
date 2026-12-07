@@ -988,7 +988,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 `/admin`, `/creator`, `/creator/account`, `/creator/earnings`는 요청마다 `connection()`으로 서버 환경 변수를 읽습니다. Next rewrite의 `BACKEND_PATHS`는 서버 기동 설정이고, 페이지의 Mock 전용 화면 여부와는 별개입니다. Mixed에서 `BACKEND_PATHS` 밖 경로로 Cookie와 CSRF가 Mock에 갈 수 있는 공통 문제는 이 기능의 개별 rewrite와 summary·account 차단으로 해결되지 않습니다.
 
-**관리자 정산과 회원 수익 (#446).** Mixed에서 `/api/v1/admin/settlements`와 하위 경로, `/api/v1/me/creator/earnings`는 `BACKEND_PATHS`로 Spring에 전달합니다. 승인된 회원은 `/creator`에서 수익 요약, `/creator/earnings`에서 본인 판매·정산 상세를 조회합니다. 관리자 정산 화면은 상태 필터, 미정산 누적, 판매 기간 집계, 연결 판매·감사 이력 페이지를 표시합니다. 목록 검색과 페이지는 URL에 반영됩니다. 상세만 마스킹된 계좌와 변경 경고를 표시합니다. 금융 쓰기 역할만 보류·해제를 사용할 수 있고, 처리 중 중복 클릭을 차단하며 409도 목록과 상세를 다시 조회합니다.
+**관리자 정산과 회원 수익 (#446).** Mixed에서 `/api/v1/admin/settlements`와 하위 경로, `/api/v1/me/creator/earnings`는 `BACKEND_PATHS`로 Spring에 전달합니다. 승인된 회원은 `/creator`에서 수익 요약, `/creator/earnings`에서 본인 판매·정산 상세를 조회합니다. 이 응답에는 구매 ID와 정산 ID를 넣지 않습니다. 관리자 정산 화면은 상태 필터, 미정산 누적, 판매 기간 집계, 연결 판매·감사 이력 페이지를 표시합니다. 목록 검색과 페이지는 URL에 반영됩니다. 상세만 마스킹된 계좌와 변경 경고를 표시합니다. 금융 쓰기 역할만 보류·해제를 사용할 수 있고, 처리 중 중복 클릭을 차단하며 409도 목록과 상세를 다시 조회합니다.
 
 화면과 현재 페이지 CSV의 정산 금액은 세전입니다. 지급 절차가 확정되기 전에는 이체 파일, 이체 완료, 지급 처리 컨트롤이 표시되지 않으며 Mock 서버도 지급 요청을 거절합니다. [정산 API 계약](common_blueprint.md#522-유료-컬렉션-판매와-결제-및-구매)
 
@@ -1353,11 +1353,11 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | --- | --- | --- | --- | --- |
 | `/` | 시작 화면 (로그인 시 `/feed`로) | 공개 | Server | 껍데기 |
 | `/login`, `/signup` | 로그인 · 회원가입 통합(카카오 · Google) · 최초 가입 온보딩(아이디 → 프로필 사진 · 이름(선택) → 약관). 온보딩은 서버의 임시 가입 세션이 기준이라 새로고침 · 재접속에도 상태가 유지되고, 세션이 없으면 `/login`, 이미 가입했으면 `/feed`로 | 공개 | Server + 폼(Client) | 껍데기 |
-| `/feed` | 팔로잉 피드 | 로그인 | Server prefetch + 무한 스크롤(Client) | 껍데기 |
+| `/feed` | 팔로잉 · 추천 피드. 이 기기에서 처음 열면 추가 메뉴를 열고 화면을 어둡게 한 뒤, 지도 버튼과 게시물 올리기 · 장소 직접 추가 · AI 링크로 가져오기에 점을 찍고 짧은 문구를 곡선으로 함께 이음. 어두운 곳을 누르면 추가 메뉴도 닫고 `pickong:feed-guide-4`에 남기고 다시 보지 않음 | 로그인 | Server prefetch + 무한 스크롤(Client) | 껍데기 |
 | `/explore` | 탐색 | 공개 | Server + 버튼(Client) | 껍데기 |
 | `/search` | 통합 검색: 게시물 · 사용자 · 컬렉션 탭(장소 탭 없음. 장소는 지도에서 검색). 주소는 `?tab=&q=`(규칙 15, `tab`은 `post` · `user` · `collection`). `tab`은 원래 탭, `q`는 입력 그대로(`@` 포함)이고, 보이는 탭은 `q`로 정함: 맨 앞이 `@`면 사용자 탭, `@`를 지우면 원래 탭으로. 서버에는 `@`를 떼고 보내고 `@`만 있으면 검색하지 않음. `@`로 찾는 중에 게시물 · 컬렉션 탭을 누르면 `@`를 떼고 그 탭으로. 규칙은 `search/_lib/searchQuery.ts`(#371). 계약은 common 5.20 | 로그인 | Client | 백엔드 연동(#371 · #372). 호출은 엔티티의 `search`(`userApi` · `postApi` · `collectionApi`), mock은 오타 · 초성 없이 포함 검색만(common 5.20) |
 | `/map` | 나만의 지도 | 로그인 | Server prefetch + 지도(Client) | 껍데기 |
-| `/posts/new` | 게시물 작성 | 로그인 | 폼(Client) | 껍데기 |
+| `/posts/new` | 게시물 작성. 이 기기에서 처음이면 화면마다 그 자리들을 점과 선으로 함께 비춤. 사진 고르기, 이어서 한마디와 장소, 이어서 본문 · 공개 범위 · 미리보기 · 게시하기. 어두운 곳을 누르면 그 화면은 지나고, 안내를 닫지 않은 채 다음 화면으로 가면 그 화면 안내를 보여 줌. 이전 화면으로 돌아가도 지난 안내는 다시 열지 않음. 마지막까지 보면 `pickong:post-guide-3`에 남김. 수정 화면에는 나오지 않음 | 로그인 | 폼(Client) | 껍데기 |
 | `/posts/[postId]/edit` | 게시물 수정 (내 글만, #327) | 로그인 · 작성자 | 폼(Client, 작성 화면 재사용) | 연동 |
 | `/posts/[postId]` | 게시물 상세. 댓글 시트의 댓글마다 오른쪽 위 ⋯ 메뉴: 내 댓글은 수정 · 삭제(이름 옆에서 한 번 더 확인), 남의 댓글은 신고(`ReportSheet`), 삭제된 댓글은 메뉴 없음. `?comment=댓글id`(알림, #319)면 댓글 시트를 열고 그 댓글(답글이면 원래 댓글과 함께)을 맨 위에 강조 (`useCommentThread`) | 공개 | Server + 좋아요·댓글(Client) | 껍데기 |
 | `/places/[placeId]` | 장소 상세 | 공개 | Server + 찜·지도(Client) | 껍데기 |
