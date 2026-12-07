@@ -11,7 +11,7 @@ const PREFIX = "/api/v1/admin";
 const SUPER_PATHS = ["/audit-logs", "/sales"];
 /** 관리자 이상 (스태프 제외) */
 const OPERATOR_PATHS = ["/stats", "/summary", "/system-status", "/api-usage", "/terms", "/creators", "/creator-grades",
-  "/refunds", "/settlements", "/accounts", "/media"];
+  "/refunds", "/settlements", "/accounts", "/access-logs", "/ip-blocks", "/media"];
 
 const under = (path: string, prefixes: string[]) =>
   prefixes.some((prefix) => path === PREFIX + prefix || path.startsWith(PREFIX + prefix + "/"));

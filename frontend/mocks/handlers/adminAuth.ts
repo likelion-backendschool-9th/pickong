@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { clientIp, isBlocked, recordAccess, type LoginFailure } from "../lib/adminAccessStore.ts";
 import { atLeast, minimumRole, type AdminRole } from "../lib/adminRoles.ts";
 import { HttpError, withCookies, type Ctx, type Route } from "../router.ts";
 
@@ -78,9 +79,10 @@ export function requireSuperAdmin(ctx: AdminRequest, write = false) {
   return session;
 }
 
-/** 관리자 라우트 공통: 로그인, 쓰기는 CSRF, 역할별 경로 규칙(lib/adminRoles.ts) */
+/** 관리자 라우트 공통: 차단 IP, 로그인, 쓰기는 CSRF, 역할별 경로 규칙(lib/adminRoles.ts) */
 export function requireAdmin(route: Route): Route {
   return { ...route, handler: (ctx) => {
+    if (isBlocked(clientIp(ctx.headers))) throw new HttpError(403, "ADMIN_IP_BLOCKED", "이 IP에서는 관리자 화면을 쓸 수 없어요.");
     const session = currentAdmin(ctx);
     if (route.method !== "GET") csrf(ctx);
     requireRole(session.role, minimumRole(route.method, route.path, ctx.body));
@@ -95,10 +97,21 @@ export const adminAuthRoutes: Route[] = [
     withCookies(undefined, [CSRF + "=" + (ctx.cookies[CSRF] ?? randomUUID()) + "; Path=/; SameSite=Lax"]) },
   { method: "POST", path: PATH + "/auth/login", handler: (ctx) => {
     csrf(ctx);
-    const admin = mockAdmins.find((a) => a.username === ctx.body?.username);
+    const username = String(ctx.body?.username ?? "").trim().slice(0, 50);
+    const admin = mockAdmins.find((a) => a.username === username);
+    const ip = clientIp(ctx.headers);
+    const userAgent = typeof ctx.headers["user-agent"] === "string" ? ctx.headers["user-agent"] : null;
+    const fail = (failureReason: LoginFailure) => recordAccess({ event: "LOGIN_FAILURE", failureReason,
+      adminId: admin ? Number(admin.id) : null, username, ip, userAgent });
+    if (isBlocked(ip)) {
+      fail("BLOCKED_IP");
+      throw new HttpError(403, "ADMIN_IP_BLOCKED", "이 IP에서는 관리자 화면을 쓸 수 없어요.");
+    }
     if (!admin || admin.status !== "ACTIVE" || ctx.body?.password !== admin.password) {
+      fail(admin && ctx.body?.password === admin.password ? "INACTIVE_ACCOUNT" : "BAD_CREDENTIALS");
       throw new HttpError(401, "UNAUTHORIZED", "관리자 아이디 또는 비밀번호를 확인해 주세요.");
     }
+    recordAccess({ event: "LOGIN_SUCCESS", failureReason: null, adminId: Number(admin.id), username, ip, userAgent });
     sessions.delete(ctx.cookies[SESSION]);
     const id = randomUUID();
     const sessionKey = randomUUID();
@@ -111,8 +124,10 @@ export const adminAuthRoutes: Route[] = [
     return view(admin, sessionKey);
   } },
   { method: "POST", path: PATH + "/auth/logout", handler: (ctx) => {
-    currentAdmin(ctx);
+    const { admin } = currentAdmin(ctx);
     csrf(ctx);
+    recordAccess({ event: "LOGOUT", failureReason: null, adminId: Number(admin.id), username: admin.username,
+      ip: clientIp(ctx.headers), userAgent: typeof ctx.headers["user-agent"] === "string" ? ctx.headers["user-agent"] : null });
     sessions.delete(ctx.cookies[SESSION]);
     return withCookies(undefined, [SESSION + "=; Path=" + PATH + "; Max-Age=0; HttpOnly; SameSite=Lax"]);
   } },
