@@ -206,12 +206,16 @@ export const placeRoutes: Route[] = [
     delay: 250,
     handler: ({ query }) => {
       const q = (query.get("q") ?? "").trim().replace(/\s+/g, "");
+      // 지도 중심(lat · lng)이 있으면 가까운 곳 먼저 (백엔드와 같음, #521)
+      const lat = Number(query.get("lat") ?? NaN);
+      const lng = Number(query.get("lng") ?? NaN);
+      const center = query.has("lat") && query.has("lng") && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
       // 비었거나 자음 한 글자(ㅂ)면 검색하지 않음 (백엔드와 같음, #432)
       if (!q || isSingleInitialConsonant(q)) return [];
       const candidates = db.places
         .filter((p) => p.category !== "STATION" || q.includes("역"))
         .filter((p) => canView(p.ownerId ?? "", p.visibility));
-      return searchPlaces(candidates, q, PLACE_SEARCH_LIMIT).map(placeDto);
+      return searchPlaces(candidates, q, PLACE_SEARCH_LIMIT, center ? (p) => distanceMeters(p, center) : undefined).map(placeDto);
     },
   },
   {

@@ -120,7 +120,7 @@ export const usePlaceDetail = (id: string) =>
   useQuery({ queryKey: placeKeys.detail(id), queryFn: ({ signal }) => placeApi.detail(id, signal) });
 
 /**
- * 장소 이름 검색. center(지도 중심)를 주면 가까운 순을 섞어 정렬합니다(#430).
+ * 장소 이름 검색. center(지도 중심)를 주면 가까운 곳이 먼저입니다(#430 · #521).
  * 중심은 약 100m 단위로 반올림해 캐시 키와 요청에 씁니다(searchCenter.ts).
  */
 export const usePlaceSearch = (q: string, center: LatLng | null = null) => {
