@@ -131,7 +131,7 @@ pickong/
 | 전달 | 둘 다 **httpOnly · Secure · SameSite=Lax 쿠키**. 프론트 JS는 토큰을 읽지 않습니다 |
 | 재발급 | Refresh Token은 쓸 때마다 새로 발급(로테이션). 이미 교체된 토큰이 다시 오면 같은 family 전체를 폐기 |
 | WebSocket | `/api/v1/ws` 핸드셰이크에 실린 같은 쿠키로 인증하고 Origin을 확인합니다(CONNECT 헤더에 토큰 없음). Access Token이 만료되면 서버가 연결을 닫고, 프론트는 `/auth/refresh` 후 다시 연결합니다 (5.9) |
-| 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다 |
+| 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.27) |
 | 로그인 수단 | 카카오 · Google만. 회원(`users`)과 로그인 수단(`user_social_accounts`)을 분리하고 `(provider, provider_id)`는 UNIQUE. 이메일이 같다는 이유로 계정을 자동 연결하지 않습니다 |
 | 최초 가입 | 처음 온 소셜 계정은 정식 토큰 대신 **임시 가입 세션 쿠키**만 받고 온보딩(`/signup`)으로 갑니다. 이 세션으로는 `/api/v1/auth/signup`, `/auth/username-availability`만 쓸 수 있고, 온보딩을 마쳐야 Access · Refresh Token이 발급됩니다 |
 | 로그인 CSRF | OAuth2 `state`를 서버와 브라우저 쿠키에 함께 두고 콜백에서 비교합니다 |
@@ -199,7 +199,7 @@ pickong/
 - 내부 사용자·제재·신고 ID는 JSON 문자열이고 경로에서는 양의 BIGINT입니다. **게시물 ID는 회원용 · 관리자 모두 `feeds.public_id`의 UUID 문자열입니다(#200).** 게시물 경로(`/feeds/{id}` 및 하위 좋아요 · 북마크 · 댓글), 게시물 응답 `id`, 피드 지도 `postIds`, 댓글 응답 `postId`, DM 게시물 첨부 `postId` · 카드 `id`, 신고 `targetId`(게시물)가 모두 이 값입니다. 형식이 틀리거나 없는 게시물은 404 `FEED_NOT_FOUND`(DM은 `POST_NOT_FOUND`, 신고는 `REPORT_TARGET_NOT_FOUND`)입니다. 게시물 목록(추천 · 팔로잉 · 프로필)의 `nextCursor`는 알아보기 어려운 문자열(작성 시각 + 공개 id)이라 다음 요청의 `cursor`로 그대로 보내고, 형식이 틀리면 400 `INVALID_CURSOR`입니다. 댓글 ID는 숫자 문자열로 둡니다. 댓글 경로는 항상 게시물 공개 id 아래(`/feeds/{id}/comments/{commentId}`)이고 소속 · 열람 권한을 확인해서, 번호를 바꿔 넣어도 다른 댓글을 볼 수 없기 때문입니다(#303에서 결정).
 - 제재·숨김 사유는 공백 불가, 해제·복구 사유는 선택입니다. 모두 최대 200 Unicode 코드 포인트이며 원래 제재 사유는 해제 시 변경하지 않습니다. 추가 기간 정지·이미 끝난 제재 재해제·이미 처리한 신고 재처리는 409입니다. 삭제된 콘텐츠의 숨김·복구는 404입니다. 이미 같은 숨김 상태이면 멱등 처리하고 실제 상태 변경만 로그에 남깁니다.
 - 주요 오류는 기존 `{status, code, message}`를 유지합니다. `ACTIVE_SANCTION_EXISTS`, `SANCTION_ALREADY_ENDED`, `SANCTION_ALREADY_EXPIRED`, `DUPLICATE_SANCTION_SOURCE`, `ALREADY_RESOLVED`는 409, `SANCTION_NOT_FOUND`, `FEED_NOT_FOUND`, `REPORT_NOT_FOUND`는 404입니다. 상세 코드는 각 모듈의 `ErrorCode`를 기준으로 합니다.
-- `/admin/**`는 ACTIVE 관리자와 `ROLE_ADMIN`이 필요합니다. 인증 없는 조회는 401, 일반 회원은 403입니다. 쓰기는 기존 CSRF가 먼저 검사되므로 CSRF가 없거나 틀리면 403 `INVALID_CSRF_TOKEN`입니다. 관리자 ID·원인 신고 ID는 클라이언트가 지정하지 않습니다.
+- `/admin/**`는 ACTIVE 관리자와 `ROLE_ADMIN`이 필요합니다. 영구 정지(`BAN`)와 제재 해제는 `SUPER_ADMIN` · `OPERATOR`만 하고, `STAFF`는 403 `FORBIDDEN`입니다(신고 처리의 `sanctionType: BAN`도 같음, 5.27). 인증 없는 조회는 401, 일반 회원은 403입니다. 쓰기는 기존 CSRF가 먼저 검사되므로 CSRF가 없거나 틀리면 403 `INVALID_CSRF_TOKEN`입니다. 관리자 ID·원인 신고 ID는 클라이언트가 지정하지 않습니다.
 - 직접 제재·숨김은 신고를 자동 종료하지 않습니다. 신고 처리에서는 선택한 신고만 종료하며 스냅샷을 보존합니다. 게시물·댓글 숨김과 사용자 제재를 지원하고, 컬렉션의 제재·숨김은 501 `REPORT_ACTION_NOT_SUPPORTED`로 대기 상태를 유지합니다. 컬렉션 기각은 가능합니다.
 - 계정 상태는 `ACTIVE · SUSPENDED · BANNED · WITHDRAWN_PENDING · WITHDRAWN`입니다. WARNING은 정상 이용, SUSPENDED/BANNED는 로그인·재발급·회원 기능 불가이고 공개 콘텐츠는 비회원으로 조회할 수 있습니다. 인증 시 만료 정지를 확인하며 다른 유효한 이용 제한이 없을 때만 ACTIVE로 복구합니다. 제재 시 Refresh Token 전체 폐기는 커밋 후 처리하며 Access Token도 요청 시 계정 상태로 제한합니다. 탈퇴 중인 계정의 옛 Access Token을 사용한 재탈퇴 요청은 401이고, 복구 쿠키를 통한 탈퇴 취소는 유지합니다.
 
@@ -293,7 +293,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 ### 5.11 관리자 지도 장소와 사진
 
-`/admin`으로 시작하는 아래 API 경로에는 `/api/v1`이 붙습니다. JSON 성공 응답은 래퍼 없이 반환합니다. JSON 조회는 활성 관리자 세션이 필요합니다. 장소 쓰기와 미디어 발급·확인은 `SUPER_ADMIN` 또는 `OPERATOR`의 세션과 CSRF 토큰이 필요합니다. `CS` 관리자는 조회만 가능합니다.
+`/admin`으로 시작하는 아래 API 경로에는 `/api/v1`이 붙습니다. JSON 성공 응답은 래퍼 없이 반환합니다. JSON 조회는 활성 관리자 세션이 필요합니다. 장소 쓰기와 미디어 발급·확인은 `SUPER_ADMIN` 또는 `OPERATOR`의 세션과 CSRF 토큰이 필요합니다. `STAFF`는 장소 조회만 가능합니다 (5.27).
 
 | Method · 경로 | 요청 | 성공 |
 | --- | --- | --- |
@@ -557,7 +557,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 역할 | 목록 | count | 승인·반려 |
 | --- | --- | --- | --- |
 | 활성 SUPER_ADMIN · OPERATOR | 가능 | 가능 | 가능. 대상이 PENDING이고 `reviewable=true`일 때만 |
-| 활성 CS | 가능 | 가능 | 불가 (403 `FORBIDDEN`) |
+| 활성 STAFF | 불가 (403 `FORBIDDEN`, 5.27) | 불가 | 불가 |
 | 비활성 관리자 · 비인증 | 불가 | 불가 | 불가 |
 
 화면의 버튼 숨김은 UX입니다. 인가는 백엔드가 합니다.
@@ -833,14 +833,14 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 **정산 마감 API**
 
-활성 `SUPER_ADMIN` 또는 `OPERATOR`의 세션과 CSRF가 필요합니다. `POST /api/v1/admin/settlements/close`는 `{sellerUsername, period}`를 받으며 `period`는 `YYYY-MM`입니다. 마감 생성 또는 동일 판매자·월 재요청은 200 `{id, status, year, month, sales, fees, netAmount}`을 반환합니다. 새 마감의 상태는 `PENDING`입니다. 적격 순액이 최소액 미만이면 204, 아직 마감할 수 없으면 409 `SETTLEMENT_PERIOD_OPEN`, 해당 월의 이력이 없고 더 최근 월을 이미 마감했으면 409 `SETTLEMENT_PERIOD_OUT_OF_ORDER`입니다. 시간대 설정 누락은 503 `SETTLEMENT_ZONE_REQUIRED`입니다.
+활성 `SUPER_ADMIN`의 세션과 CSRF가 필요합니다(#502, `OPERATOR`도 403). `POST /api/v1/admin/settlements/close`는 `{sellerUsername, period}`를 받으며 `period`는 `YYYY-MM`입니다. 마감 생성 또는 동일 판매자·월 재요청은 200 `{id, status, year, month, sales, fees, netAmount}`을 반환합니다. 새 마감의 상태는 `PENDING`입니다. 적격 순액이 최소액 미만이면 204, 아직 마감할 수 없으면 409 `SETTLEMENT_PERIOD_OPEN`, 해당 월의 이력이 없고 더 최근 월을 이미 마감했으면 409 `SETTLEMENT_PERIOD_OUT_OF_ORDER`입니다. 시간대 설정 누락은 503 `SETTLEMENT_ZONE_REQUIRED`입니다.
 
 이번 기준은 `Asia/Seoul`의 다음 달 1일 00:00과 최소 정산액 100,000원입니다. 최소액은 판매 시점 금액에서 저장 수수료를 뺀 적격 판매 순액의 합계로 계산합니다. 미달·뒤늦게 적격이 된 미연결 구매는 이후 마감 후보에 남습니다. 마감 집계는 계좌·세금 계산이나 지급을 수행하지 않습니다. 세부 후보·잠금·외부 취소 정책은 [backend 5.2.6](backend_blueprint.md#526-settlement-상세-트리)를 따릅니다.
 
 
 **크리에이터 등급 API (#440)**
 
-활성 `SUPER_ADMIN` 또는 `OPERATOR`가 대상이며, 쓰기 요청은 관리자 CSRF를 검증합니다. 경로 ID는 양의 내부 ID 문자열입니다. 400 `INVALID_INPUT`(형식·필수 입력 오류), 401 `UNAUTHORIZED`, 403 `FORBIDDEN` · `INVALID_CSRF_TOKEN`은 공통입니다.
+활성 `SUPER_ADMIN` 또는 `OPERATOR`가 대상이며, 쓰기 요청은 관리자 CSRF를 검증합니다. 등급 정의 생성 · 수수료 변경(`POST` · `PATCH /admin/creator-grades`)은 `SUPER_ADMIN`만 합니다(#502). 경로 ID는 양의 내부 ID 문자열입니다. 400 `INVALID_INPUT`(형식·필수 입력 오류), 401 `UNAUTHORIZED`, 403 `FORBIDDEN` · `INVALID_CSRF_TOKEN`은 공통입니다.
 
 | 메서드 | 경로 | 요청 및 응답 | 주요 오류와 부작용 |
 | --- | --- | --- | --- |
@@ -882,7 +882,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 ### 5.24 관리자 약관 현황 (#472)
 
-경로 앞에는 `/api/v1`이 붙습니다. 관리자면 호출할 수 있습니다. 응답 필드는 `frontend/src/app/(admin)/admin/notices/_api/termsApi.ts`와 같습니다.
+경로 앞에는 `/api/v1`이 붙습니다. `SUPER_ADMIN` · `OPERATOR`가 호출할 수 있고 `STAFF`는 403입니다(5.27). 응답 필드는 `frontend/src/app/(admin)/admin/notices/_api/termsApi.ts`와 같습니다.
 
 `GET /admin/terms`의 `members`는 탈퇴하지 않은 회원 수입니다. `versions`는 종류마다 시행일이 오래된 순이고, 아직 시행 전인 버전도 포함합니다. 지금 시행 중인 버전은 시행일이 `generatedAt` 이전인 것 중 가장 늦은 것입니다. `agreed`는 그 버전에 철회하지 않은 동의를 한 탈퇴하지 않은 회원 수이고, 버전 이력에만 씁니다. 한 회원이 여러 버전에 동의한 경우 더하지 않습니다.
 
@@ -890,7 +890,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 ### 5.25 관리자 유입과 재방문 (#472)
 
-경로 앞에는 `/api/v1`이 붙습니다. 관리자면 호출할 수 있습니다. 응답 필드는 `frontend/src/app/(admin)/admin/analytics/_api/trafficApi.ts`와 같습니다. 날짜는 한국 시간이고 원본은 `daily_visits`입니다. IP와 기기 정보는 없습니다.
+경로 앞에는 `/api/v1`이 붙습니다. `SUPER_ADMIN` · `OPERATOR`가 호출할 수 있고 `STAFF`는 403입니다(5.27). 응답 필드는 `frontend/src/app/(admin)/admin/analytics/_api/trafficApi.ts`와 같습니다. 날짜는 한국 시간이고 원본은 `daily_visits`입니다. IP와 기기 정보는 없습니다.
 
 `GET /admin/stats/inflow?days=`의 `days`는 7, 30, 90입니다. 빠지면 30이고 그 밖이면 400 `INVALID_INPUT`입니다. `to`는 오늘이고 `from`은 오늘을 포함한 시작일입니다. `previousVisitors`와 `previousSignups`는 바로 앞의 같은 길이 기간입니다.
 
@@ -909,6 +909,56 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 `GET /admin/sales/ledger`와 `GET /admin/sales/collections`, `GET /admin/sales/sellers`는 `page`가 0부터이고 한 쪽에 20개입니다. 컬렉션과 판매자 응답의 `totals`는 쪽과 관계없는 기간 합계입니다. `GET /admin/sales/monthly?year=`는 1월부터 이번 달까지이고, 지난 해는 12월까지입니다. 지난 달은 `closed`가 true입니다. CSV는 `GET /admin/sales/ledger.csv`와 `GET /admin/sales/monthly.csv`입니다. 받을 때마다 관리자, 시각, 기간을 감사 기록에 남깁니다.
 
 이 API는 정산 마감, 송금, 환불 승인을 하지 않습니다.
+
+### 5.27 관리자 역할과 계정 관리 (#502)
+
+관리자는 3단계입니다. 위 등급만 아래 등급을 관리하고, 자기 자신과 같은 등급 이상은 관리할 수 없습니다.
+
+| 역할 | 코드 | 관리 대상 |
+| --- | --- | --- |
+| 최고 관리자 (1명) | `SUPER_ADMIN` | 관리자 · 스태프 · 회원. 화면 · API로 만들거나 정지 · 삭제할 수 없습니다 |
+| 관리자 | `OPERATOR` | 스태프 · 회원 |
+| 스태프 | `STAFF` (옛 `CS`) | 회원 |
+
+**메뉴별 권한.** 서버가 같은 기준으로 403 `FORBIDDEN`을 돌려주고, 화면은 메뉴와 버튼을 숨깁니다. 기준 표는 백엔드 `AdminPermission`과 프론트 `admin/_lib/permissions.ts`입니다.
+
+| 영역 | 기능 (API) | 최고 | 관리자 | 스태프 |
+| --- | --- | --- | --- | --- |
+| 회원 | 조회, 경고 · 기간 정지 (`/admin/users`) | ○ | ○ | ○ |
+| | 영구 정지, 제재 해제 | ○ | ○ | ✕ |
+| 콘텐츠 | 게시물 · 댓글 숨김, 신고 처리 (`/admin/feeds` · `/admin/comments` · `/admin/reports`) | ○ | ○ | ○ (영구 정지 처리는 ✕) |
+| 장소 | 제보 심사, 지도 조회 (`/admin/place-submissions` · `GET /admin/places`) | ○ | ○ | ○ |
+| | 지도 장소 쓰기, 사진 업로드 (`/admin/places` 쓰기 · `/admin/media`) | ○ | ○ | ✕ |
+| 분석 | 대시보드 통계 · 유입 · 활성 · 성과 · 탈퇴 (`/admin/stats/**`) | ○ | ○ | ✕ |
+| 크리에이터 | 심사, 등급 부여 (`/admin/creators/**`) | ○ | ○ | ✕ |
+| | 등급 정의 생성 · 수수료 변경 (`/admin/creator-grades` 쓰기) | ○ | ✕ | ✕ |
+| 매출 | 환불 처리 (`/admin/refunds`) | ○ | ○ | ✕ |
+| | 매출 조회 (`/admin/sales/**`), 정산 마감 (`/admin/settlements/close`) | ○ | ✕ | ✕ |
+| 시스템 | 감사 기록 전체 (`/admin/audit-logs`) | ○ | ✕ | ✕ |
+| | 관리자 계정 (`/admin/accounts/**`) | ○ | ○ (스태프만) | ✕ |
+| | 약관 현황 (`/admin/terms`), 운영 상태 (`/admin/system-status`) 조회 | ○ | ○ | ✕ |
+
+역할과 활성 상태는 매 요청 DB에서 다시 읽습니다. 그래서 정지 · 삭제 · 역할 변경은 그 관리자의 다음 요청부터 바로 적용되고, 정지 · 삭제된 관리자의 세션은 401로 끊깁니다.
+
+**계정 관리 API.** 경로 앞에는 `/api/v1`이 붙고, 쓰기는 관리자 CSRF가 필요합니다. 경로 ID는 양의 내부 ID 문자열입니다. 볼 수 없는 계정은 404 `ADMIN_NOT_FOUND`, 볼 수 있지만 관리할 수 없으면(본인 · 같은 등급 이상) 403 `FORBIDDEN`입니다.
+
+| Method · 경로 | 요청 | 성공 · 주요 오류 |
+| --- | --- | --- |
+| `GET /admin/accounts` | | 200 `AdminAccount[]`. 최고 관리자는 모두, 관리자는 본인과 스태프. 등급 높은 순 → 아이디 순 |
+| `GET /admin/accounts/{id}` | | 200 `AdminAccount` |
+| `GET /admin/accounts/{id}/actions?page=` | `page`는 0부터, 50건씩 | 200 `{items, hasNext}`. 그 관리자가 한 작업만 최신순이며 항목 형식은 `GET /admin/audit-logs`와 같습니다 |
+| `POST /admin/accounts` | `{username, password, role}`. `role`은 `OPERATOR` · `STAFF` | 201 `AdminAccount`. 400 `INVALID_ADMIN_USERNAME` · `INVALID_ADMIN_PASSWORD`, 409 `ADMIN_USERNAME_TAKEN` |
+| `POST /admin/accounts/{id}/suspend` | `{reason}` 필수 | 200 `AdminAccount`. 무기한 정지. 400 `INVALID_ADMIN_REASON`, 409 `ADMIN_STATUS_CONFLICT`(ACTIVE가 아님) |
+| `POST /admin/accounts/{id}/restore` | | 200 `AdminAccount`. 409 `ADMIN_STATUS_CONFLICT`(정지 상태가 아님) |
+| `DELETE /admin/accounts/{id}` | `{reason}` 필수 | 200 `AdminAccount`(`status: DELETED`). 되돌릴 수 없습니다. 409 `ADMIN_STATUS_CONFLICT`(이미 삭제) |
+| `PATCH /admin/accounts/{id}/role` | `{role}` (`OPERATOR` · `STAFF`) | 200 `AdminAccount`. 최고 관리자만 |
+| `PUT /admin/accounts/{id}/password` | `{password}` | 204. 비밀번호 초기화. 이미 로그인한 그 관리자의 세션은 끊지 않습니다 |
+
+- `AdminAccount`는 `{id, username, role, status, statusReason, statusChangedAt, createdBy, lastLoginAt, createdAt, actionCount, lastActionAt, manageable, roleChangeable, self}`입니다. `status`는 `ACTIVE` · `DISABLED`(정지) · `DELETED`(삭제), `statusReason`은 정지 · 삭제 사유입니다. `createdBy`는 만든 관리자의 아이디이고 SQL로 넣은 계정이면 null입니다. `manageable`은 정지 · 해제 · 삭제 · 비밀번호 초기화를, `roleChangeable`은 역할 변경을 할 수 있는지, `self`는 요청한 본인인지입니다.
+- 아이디는 영문 소문자로 시작하는 4~30자(영문 소문자 · 숫자 · `_` `.` `-`)이고, 삭제된 계정의 아이디도 다시 쓰지 않습니다. 비밀번호는 8자 이상 72바이트 이하이며 영문과 숫자를 함께 씁니다. 사유는 최대 200 Unicode 코드 포인트이고 공백만은 안 됩니다.
+- 삭제는 행을 지우지 않습니다. 작업 기록(`admin_action_logs`)이 관리자를 참조하기 때문입니다.
+- 모든 변경은 작업 기록에 `target_type=ADMIN`으로 남습니다. 행동은 `CREATE_ADMIN_ACCOUNT`(detail `{"role"}`), `SUSPEND_ADMIN_ACCOUNT` · `DELETE_ADMIN_ACCOUNT`(reason = 사유), `RESTORE_ADMIN_ACCOUNT`, `CHANGE_ADMIN_ROLE`(detail `{"from","to"}`), `RESET_ADMIN_PASSWORD`(비밀번호는 남기지 않음)입니다. 감사 기록의 `targetName`은 대상 관리자 아이디입니다.
+- `GET /admin/auth/me`와 로그인 응답은 `{id, username, role, sessionKey}`입니다. 로그인에 성공하면 `lastLoginAt`을 남깁니다.
 
 ## 6. 용어 대응표
 
