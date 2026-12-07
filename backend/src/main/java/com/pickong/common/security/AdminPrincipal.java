@@ -10,7 +10,10 @@ package com.pickong.common.security;
  *                       이 주체는 다음 요청부터 무효가 됩니다 (#502)
  */
 public record AdminPrincipal(Long adminId, int sessionVersion) {
-    /** 비밀번호를 한 번도 초기화하지 않은 계정(세션 버전 0)의 주체 */
+    /**
+     * 테스트 전용: 세션 버전 0인 주체. 운영 코드는 로그인 때 받은 버전을 넣는 두 인자 생성자만 씁니다.
+     * 이 생성자로 만든 주체는 비밀번호를 한 번이라도 초기화한 계정이면 바로 끊깁니다.
+     */
     public AdminPrincipal(Long adminId) {
         this(adminId, 0);
     }
