@@ -936,6 +936,8 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | | 매출 조회 (`/admin/sales/**`), 정산 마감 (`/admin/settlements/close`) | ○ | ✕ | ✕ |
 | 시스템 | 감사 기록 전체 (`/admin/audit-logs`) | ○ | ✕ | ✕ |
 | | 관리자 계정 (`/admin/accounts/**`) | ○ | ○ (스태프만) | ✕ |
+| | 관리자 접속 기록 (`/admin/access-logs`) | ○ | ○ (본인 · 스태프 · 없는 아이디) | ✕ |
+| | 관리자 화면 IP 차단 · 해제 (`/admin/ip-blocks`) | ○ | ○ (해제는 관리자가 막은 것만) | ✕ |
 | | 약관 현황 (`/admin/terms`), 운영 상태 (`/admin/system-status`) 조회 | ○ | ○ | ✕ |
 
 역할과 활성 상태는 매 요청 DB에서 다시 읽습니다. 그래서 정지 · 삭제 · 역할 변경은 그 관리자의 다음 요청부터 바로 적용되고, 정지 · 삭제된 관리자의 세션은 401로 끊깁니다.
@@ -959,6 +961,22 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 - 삭제는 행을 지우지 않습니다. 작업 기록(`admin_action_logs`)이 관리자를 참조하기 때문입니다.
 - 모든 변경은 작업 기록에 `target_type=ADMIN`으로 남습니다. 행동은 `CREATE_ADMIN_ACCOUNT`(detail `{"role"}`), `SUSPEND_ADMIN_ACCOUNT` · `DELETE_ADMIN_ACCOUNT`(reason = 사유), `RESTORE_ADMIN_ACCOUNT`, `CHANGE_ADMIN_ROLE`(detail `{"from","to"}`), `RESET_ADMIN_PASSWORD`(비밀번호는 남기지 않음)입니다. 감사 기록의 `targetName`은 대상 관리자 아이디입니다.
 - `GET /admin/auth/me`와 로그인 응답은 `{id, username, role, sessionKey}`입니다. 로그인에 성공하면 `lastLoginAt`을 남깁니다.
+
+**관리자 접속 기록과 IP 차단.** 경로 앞에는 `/api/v1`이 붙고, 쓰기는 관리자 CSRF가 필요합니다.
+
+| Method · 경로 | 요청 | 성공 · 주요 오류 |
+| --- | --- | --- |
+| `GET /admin/access-logs` | `event?`(`LOGIN_SUCCESS` · `LOGIN_FAILURE` · `LOGOUT`), `ip?`, `username?`, `adminId?`, `from?` · `to?`(한국 날짜, 양 끝 포함), `page`(0부터, 50건씩) | 200 `{items, hasNext}`. 최신순 |
+| `GET /admin/ip-blocks` | `status?`(`ACTIVE` 기본 · `ENDED`), `page` | 200 `AdminIpBlock[]`, 50건씩 최신순 |
+| `POST /admin/ip-blocks` | `{ip, duration, reason}`. `duration`은 `1H` · `1D` · `7D` · `30D` · `PERMANENT` | 201 `AdminIpBlock`. 400 `INVALID_IP` · `CANNOT_BLOCK_OWN_IP` · `INVALID_ADMIN_REASON`, 409 `ADMIN_IP_ALREADY_BLOCKED` |
+| `DELETE /admin/ip-blocks/{id}` | 선택 본문 `{reason}` | 200 `AdminIpBlock`. 403 `FORBIDDEN`(관리자가 최고 관리자의 차단을 풀 때), 409 `ADMIN_IP_BLOCK_ENDED` |
+
+- 접속 기록 항목은 `{id, createdAt, event, failureReason, adminId, username, adminRole, ip, userAgent, ipBlocked}`입니다. `failureReason`은 실패일 때만 `BAD_CREDENTIALS`(없는 아이디 · 틀린 비밀번호) · `INACTIVE_ACCOUNT`(비밀번호는 맞지만 정지 · 삭제 계정) · `BLOCKED_IP` · `TOO_MANY_ATTEMPTS`이고, 로그인 응답은 사유와 상관없이 401입니다(차단 IP만 403). 없는 아이디로 실패하면 `adminId` · `adminRole`이 null이고 `username`은 입력한 값입니다. `ipBlocked`는 그 IP가 지금 차단 중인지입니다. 비밀번호는 남기지 않습니다.
+- 관리자(OPERATOR)는 본인 · 스태프 · 없는 아이디의 기록만 봅니다. 최고 관리자 · 다른 관리자의 기록은 보이지 않습니다.
+- `AdminIpBlock`은 `{id, ip, reason, blockedBy, blockedByRole, createdAt, expiresAt, releasedAt, releasedBy, releaseReason, active, releasable}`입니다. `expiresAt`이 null이면 무기한이고, 지나면 저절로 풀린 것(`ENDED`)으로 봅니다. `releasable`은 요청한 관리자가 지금 풀 수 있는지입니다.
+- 차단된 IP는 관리자 로그인과 `/admin/**` 전체가 403 `ADMIN_IP_BLOCKED`입니다. 회원 API는 막지 않습니다. IP는 IPv4 · IPv6 주소 하나만 받습니다(대역 차단 없음).
+- 차단 · 해제는 작업 기록에 `BLOCK_ADMIN_IP` · `UNBLOCK_ADMIN_IP`(target_type=`IP_BLOCK`, detail에 IP와 기간)로 남고, 감사 기록의 `targetName`은 IP입니다.
+- **실제 IP:** 운영은 호스트 프록시 → nginx → Next → 백엔드입니다. 백엔드는 상대가 내부 주소일 때만 `X-Forwarded-For`를 보고, 오른쪽부터 내부 주소를 건너뛴 첫 공인 주소를 씁니다(`common.web.ClientIp`). 호스트 프록시가 `X-Forwarded-For`에 실제 주소를 덧붙여야 맞게 동작합니다.
 
 ## 6. 용어 대응표
 
