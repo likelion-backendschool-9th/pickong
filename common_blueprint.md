@@ -946,6 +946,10 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 `GET /admin/stats/retention`의 `asOf`는 어제입니다. `dau`는 그날, `wau`는 그날까지 7일, `mau`는 그날까지 30일에 방문한 `user_id` 수입니다. `daily`는 `asOf`까지 30일이고 빈 날은 0입니다. `members`는 그날 로그인한 서로 다른 `visitor_id`이고 `guests`는 로그인하지 않은 `visitor_id`입니다. 같은 날 둘 다 있으면 회원으로만 셉니다. `cohorts`는 이번 주 월요일까지 8주이고 오래된 순입니다. `size`는 그 주 월요일부터 일요일까지 가입한 회원 수입니다. `retained[k]`는 가입 다음 주부터 k+1주째에 한 번이라도 방문한 회원 수입니다. 일요일이 `asOf` 이전인 주만 넣고, 방문이 없어도 0을 넣습니다. 아직 끝나지 않은 주는 배열에 없습니다.
 
+`GET /admin/stats/returning-engagement`는 같은 관리자 권한으로 GA4의 페이지별 재방문 참여 시간을 조회합니다. 기간은 한국 시간 기준 어제까지 30일입니다. 운영 프론트 호스트와 공개 식별자 또는 고정 경로로 표시할 수 있는 주요 페이지를 대상으로, GA4의 `newVsReturning=returning`과 페이지별 활성 사용자 집계를 사용합니다. Pickong 회원 ID나 가입 주차와 대조하지 않습니다.
+
+응답은 `{from, to, status, limited, pages}`입니다. `pages`는 `{path, activeUsers, averageEngagementSeconds, engagementSeconds}` 형식으로, 평균 참여 시간(화면이 활성 상태였던 시간의 합 ÷ 재방문 활성 사용자 수) 상위 10개입니다. 화면의 참여 시간 비중은 각 페이지의 총 참여 시간(`engagementSeconds`)을 표시된 페이지들의 총 참여 시간 합계로 나눕니다. 도넛은 최대 5개 페이지를 개별 표시하고 나머지는 기타로 묶습니다. GA4 제한 또는 샘플링 정보가 있으면 `limited`에 표시합니다. 데이터 없음은 `AVAILABLE`과 빈 목록, 설정 없음은 `NOT_CONFIGURED`, 설정 오류나 외부 조회 실패는 `UNAVAILABLE`로 구분합니다. 개발용 Mock은 `NOT_CONFIGURED`와 빈 목록을 반환합니다.
+
 ### 5.26 관리자 매출 (#442)
 
 경로 앞에는 `/api/v1`이 붙습니다. 활성 `SUPER_ADMIN`만 호출할 수 있고, 그 외 관리자는 403 `FORBIDDEN`입니다. 응답 필드는 `frontend/src/app/(admin)/admin/sales/_api/salesApi.ts`와 같습니다.

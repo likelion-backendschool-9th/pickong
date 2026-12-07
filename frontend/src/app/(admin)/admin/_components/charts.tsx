@@ -28,7 +28,9 @@ function useWidth(initial = 700) {
 }
 
 /** 전체에서 각 항목이 차지하는 비율. 가운데에 합계, 올리면 그 항목의 값, 오른쪽에 이름과 비율 */
-export function Donut({ slices, unit, totalLabel = "전체", stacked }: { slices: Slice[]; unit: string; totalLabel?: string; stacked?: boolean }) {
+export function Donut({
+  slices, unit, totalLabel = "전체", stacked, large, formatValue,
+}: { slices: Slice[]; unit: string; totalLabel?: string; stacked?: boolean; large?: boolean; formatValue?: (value: number) => string }) {
   const [active, setActive] = useState<number | null>(null);
   const total = slices.reduce((sum, s) => sum + s.value, 0);
   if (total === 0) return <p className="px-5 py-10 text-center text-[13px] text-ink-faint">아직 데이터가 없어요</p>;
@@ -36,11 +38,12 @@ export function Donut({ slices, unit, totalLabel = "전체", stacked }: { slices
   const R = 56;
   const C = 2 * Math.PI * R;
   const current = active === null ? null : slices[active];
+  const displayValue = (value: number) => formatValue?.(value) ?? `${value.toLocaleString()}${unit}`;
 
   return (
     <div className={cn("flex gap-x-8 gap-y-4 px-5 py-5", stacked ? "flex-col items-center" : "flex-wrap items-center")}>
-      <div className="relative size-[150px] shrink-0">
-        <svg viewBox="0 0 150 150" className="size-full -rotate-90" role="img" aria-label={`${totalLabel} ${total.toLocaleString()}${unit}의 비율`} onMouseLeave={() => setActive(null)}>
+      <div className={cn("relative shrink-0", large ? "size-[192px]" : "size-[150px]")}>
+        <svg viewBox="0 0 150 150" className="size-full -rotate-90" role="img" aria-label={`${totalLabel} ${displayValue(total)}의 비율`} onMouseLeave={() => setActive(null)}>
           <circle cx={75} cy={75} r={R} fill="none" className="stroke-fill" strokeWidth={22} />
           {slices.map((s, i) => {
             const length = (s.value / total) * C;
@@ -52,15 +55,15 @@ export function Donut({ slices, unit, totalLabel = "전체", stacked }: { slices
               <circle key={s.label} cx={75} cy={75} r={R} fill="none" strokeWidth={active === i ? 26 : 22}
                 className={s.other ? "stroke-chart-other" : STROKE[i % STROKE.length]}
                 strokeDasharray={`${dash} ${C - dash}`} strokeDashoffset={-start} onMouseEnter={() => setActive(i)}>
-                <title>{`${s.label} ${s.value.toLocaleString()}${unit}`}</title>
+                <title>{`${s.label} ${displayValue(s.value)}`}</title>
               </circle>
             );
           })}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
           <span className="max-w-[88px] truncate text-[12px] text-ink-faint">{current ? current.label : totalLabel}</span>
-          <span className="text-[22px] leading-7 font-bold tabular-nums">{(current ? current.value : total).toLocaleString()}</span>
-          <span className="text-[12px] text-ink-faint">{current ? `${percentOf(current.value, total)}%` : unit}</span>
+          <span className="text-[22px] leading-7 font-bold tabular-nums">{formatValue ? displayValue(current?.value ?? total) : (current?.value ?? total).toLocaleString()}</span>
+          <span className="text-[12px] text-ink-faint">{current ? `${percentOf(current.value, total)}%` : formatValue ? "" : unit}</span>
         </div>
       </div>
       <ul className={cn("space-y-1.5", stacked ? "w-full" : "min-w-[200px] flex-1")}>
@@ -68,9 +71,9 @@ export function Donut({ slices, unit, totalLabel = "전체", stacked }: { slices
           <li key={s.label} onMouseEnter={() => setActive(i)} onMouseLeave={() => setActive(null)}
             className={cn("flex items-center gap-2.5 rounded-md px-2 py-1 text-[13px]", active === i && "bg-fill")}>
             <span className={cn("size-2.5 shrink-0 rounded-sm", swatch(i, s.other))} aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{s.label}</span>
-            <span className="tabular-nums text-ink-faint">{s.value.toLocaleString()}{unit}</span>
-            <b className="w-12 text-right tabular-nums">{percentOf(s.value, total)}%</b>
+            <span className="min-w-0 flex-1 truncate" title={s.label}>{s.label}</span>
+            <span className="shrink-0 tabular-nums text-ink-faint">{displayValue(s.value)}</span>
+            <b className="w-12 shrink-0 text-right tabular-nums">{percentOf(s.value, total)}%</b>
           </li>
         ))}
       </ul>
