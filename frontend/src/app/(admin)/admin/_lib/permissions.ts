@@ -28,6 +28,10 @@ const MINIMUM = {
   VIEW_TERMS: "OPERATOR",
   VIEW_AUDIT_LOGS: "SUPER_ADMIN",
   MANAGE_ADMIN_ACCOUNTS: "OPERATOR",
+  /** 관리자 접속 기록(IP). 관리자는 본인 · 스태프 · 없는 아이디 기록만 */
+  VIEW_ACCESS_LOGS: "OPERATOR",
+  /** 관리자 화면 IP 차단 · 해제. 관리자는 관리자가 막은 것만 풂 */
+  MANAGE_IP_BLOCKS: "OPERATOR",
   CHANGE_ADMIN_ROLES: "SUPER_ADMIN",
 } as const satisfies Record<string, AdminRole>;
 
@@ -69,6 +73,8 @@ const MENU: [string, AdminPermission][] = [
   [routes.adminSettlements(), "MANAGE_REFUNDS"],
   [routes.adminAuditLogs(), "VIEW_AUDIT_LOGS"],
   [routes.adminAccounts(), "MANAGE_ADMIN_ACCOUNTS"],
+  [routes.adminAccessLogs(), "VIEW_ACCESS_LOGS"],
+  [routes.adminIpBlocks(), "MANAGE_IP_BLOCKS"],
   [routes.adminNotices(), "VIEW_TERMS"],
   [routes.adminStatus(), "VIEW_SYSTEM_STATUS"],
   [routes.adminNewPlace(), "WRITE_PLACES"],

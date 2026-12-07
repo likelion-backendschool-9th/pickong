@@ -42,5 +42,9 @@ describe("관리자 권한표 (#502)", () => {
     expect(canOpen("OPERATOR", "/admin/accounts")).toBe(true);
     expect(canOpen("OPERATOR", "/admin/sales")).toBe(false);
     expect(canOpen("SUPER_ADMIN", "/admin/audit-logs")).toBe(true);
+    expect(canOpen("OPERATOR", "/admin/access-logs")).toBe(true);
+    expect(canOpen("OPERATOR", "/admin/ip-blocks")).toBe(true);
+    expect(canOpen("STAFF", "/admin/access-logs")).toBe(false);
+    expect(canOpen("STAFF", "/admin/ip-blocks")).toBe(false);
   });
 });

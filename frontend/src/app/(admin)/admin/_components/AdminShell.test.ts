@@ -15,12 +15,15 @@ describe("역할별 관리자 메뉴 (#502)", () => {
     expect(staff).not.toContain("탈퇴 분석");
     expect(staff).not.toContain("크리에이터 심사");
     expect(staff).not.toContain("관리자 계정");
+    expect(staff).not.toContain("접속 기록");
+    expect(staff).not.toContain("IP 차단");
     expect(visibleGroups("STAFF").map((group) => group.title)).not.toContain("분석");
   });
 
   it("관리자는 매출 · 감사 기록만 못 보고, 최고 관리자는 모두 본다", () => {
     const operator = labels("OPERATOR");
     expect(operator).toContain("관리자 계정");
+    expect(operator).toEqual(expect.arrayContaining(["접속 기록", "IP 차단"]));
     expect(operator).toContain("환불 처리");
     expect(operator).not.toContain("매출 현황");
     expect(operator).not.toContain("감사 기록");

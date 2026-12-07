@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BadgeCheck, ChartColumn, Flag, Images, Landmark, LayoutDashboard, LibraryBig, LogIn, LogOut, Map, MapPinPlus, Megaphone, MessageSquare, ReceiptText, ScrollText, Server, ShieldCheck, UserLock, UserMinus, Users, Wallet } from "lucide-react";
+import { Activity, BadgeCheck, Ban, History, ChartColumn, Flag, Images, Landmark, LayoutDashboard, LibraryBig, LogIn, LogOut, Map, MapPinPlus, Megaphone, MessageSquare, ReceiptText, ScrollText, Server, ShieldCheck, UserLock, UserMinus, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
@@ -59,6 +59,8 @@ const GROUPS = [
     items: [
       { href: routes.adminAuditLogs(), label: "감사 기록", icon: ScrollText },
       { href: routes.adminAccounts(), label: "관리자 계정", icon: ShieldCheck },
+      { href: routes.adminAccessLogs(), label: "접속 기록", icon: History },
+      { href: routes.adminIpBlocks(), label: "IP 차단", icon: Ban },
       { href: routes.adminNotices(), label: "약관 · 공지", icon: Megaphone },
       { href: routes.adminStatus(), label: "운영 상태", icon: Server },
     ],

@@ -10,10 +10,14 @@ import { Button } from "@/shared/ui/Button";
 import { Badge, EmptyState, ErrorState, Notice, Skeleton } from "@/shared/ui/display";
 import { Field, Input } from "@/shared/ui/form";
 import { useToast } from "@/shared/ui/Toast";
+import { useAccessLogs } from "../../_api/accessApi";
+import { AccessLogTable } from "../../_components/AccessLogTable";
+import { BlockIpSheet } from "../../_components/BlockIpSheet";
 import { ConfirmSheet } from "../../_components/ConfirmSheet";
 import { ReasonSheet } from "../../_components/ReasonSheet";
 import { actionLabel, auditTime, targetLabel } from "../../_lib/auditLabels";
-import { ROLE_LABEL, type AdminRole } from "../../_lib/permissions";
+import { useAdminSession } from "../../_lib/adminSession";
+import { can, ROLE_LABEL, type AdminRole } from "../../_lib/permissions";
 import { pageOf, pageParam } from "../../_lib/urlParams";
 import { useAdminSearch } from "../../_lib/useAdminSearch";
 import {
@@ -41,6 +45,7 @@ export function AccountDetailScreen({ adminId }: { adminId: string }) {
       </Link>
       <Summary account={account} />
       <Actions account={account} />
+      <LoginHistory account={account} />
     </div>
   );
 }
@@ -209,6 +214,35 @@ function Actions({ account }: { account: AdminAccount }) {
         <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setParam("page", pageParam(page - 1), "1")}>이전</Button>
         <Button size="sm" variant="outline" disabled={!data?.hasNext} onClick={() => setParam("page", pageParam(page + 1), "1")}>다음</Button>
       </div>
+    </section>
+  );
+}
+
+/** 이 사람의 로그인 · 실패 · 로그아웃 기록. 쪽은 URL accessPage (#502) */
+function LoginHistory({ account }: { account: AdminAccount }) {
+  const role = useAdminSession()?.role;
+  const { params, setParam } = useAdminSearch();
+  const page = pageOf(params.get("accessPage"));
+  const { data, isPending, isError, error, refetch } = useAccessLogs({ adminId: account.id }, page);
+  const [blocking, setBlocking] = useState<string | null>(null);
+  return (
+    <section className="mt-6 overflow-hidden rounded-lg border border-line bg-bg">
+      <h2 className="border-b border-line px-5 py-3 text-[14px] font-bold">접속 기록</h2>
+      {isPending ? (
+        <Skeleton className="m-5 h-32" />
+      ) : isError ? (
+        <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
+      ) : data.items.length === 0 ? (
+        <EmptyState title="아직 접속 기록이 없어요" />
+      ) : (
+        <AccessLogTable items={data.items} showAdmin={false} onBlock={can(role, "MANAGE_IP_BLOCKS") && !account.self ? setBlocking : undefined} />
+      )}
+      <div className="flex items-center justify-end gap-3 border-t border-line px-5 py-3 text-[13px]">
+        <span className="text-ink-faint tabular-nums">{page + 1}쪽</span>
+        <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setParam("accessPage", pageParam(page - 1), "1")}>이전</Button>
+        <Button size="sm" variant="outline" disabled={!data?.hasNext} onClick={() => setParam("accessPage", pageParam(page + 1), "1")}>다음</Button>
+      </div>
+      {blocking && <BlockIpSheet initialIp={blocking} onClose={() => setBlocking(null)} />}
     </section>
   );
 }

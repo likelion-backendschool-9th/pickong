@@ -27,6 +27,8 @@ export const ACTIONS: Record<string, string> = {
   DELETE_ADMIN_ACCOUNT: "관리자 계정 삭제",
   CHANGE_ADMIN_ROLE: "관리자 역할 변경",
   RESET_ADMIN_PASSWORD: "관리자 비밀번호 초기화",
+  BLOCK_ADMIN_IP: "IP 차단",
+  UNBLOCK_ADMIN_IP: "IP 차단 해제",
 };
 
 const TARGETS: Record<string, string> = {
@@ -39,6 +41,7 @@ const TARGETS: Record<string, string> = {
   CREATOR_GRADE: "크리에이터 등급",
   CREATOR: "크리에이터",
   ADMIN: "관리자",
+  IP_BLOCK: "IP",
 };
 
 export function actionLabel(action: string) {
