@@ -21,6 +21,7 @@ import com.pickong.auth.adapter.in.security.SecurityConfig;
 import com.pickong.auth.adapter.in.security.SignedCookieAuthorizationRequestRepository;
 import com.pickong.common.security.AccessTokenVerifier;
 import com.pickong.common.security.AdminAccessVerifier;
+import com.pickong.common.security.AdminIpBlockVerifier;
 import com.pickong.user.application.port.in.UserAccountUseCase;
 import com.pickong.common.security.LoginUser;
 import com.pickong.common.web.WebMvcConfig;
@@ -76,6 +77,10 @@ class ReportControllerSecurityTest {
 
     @MockitoBean
     AdminAccessVerifier admins;
+
+    /** 관리자 IP 차단 확인 (#502). 목은 차단 없음(false) */
+    @MockitoBean
+    AdminIpBlockVerifier ipBlocks;
 
     @BeforeEach
     void activeTestPrincipals() {
