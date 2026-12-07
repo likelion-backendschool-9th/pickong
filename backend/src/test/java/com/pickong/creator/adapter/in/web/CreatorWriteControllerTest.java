@@ -73,7 +73,7 @@ class CreatorWriteControllerTest {
         given(members.myStatus(11L)).willReturn(MyCreatorStatus.from(null, List.of()));
         mvc.perform(get("/me/creator").queryParam("userId", "22"))
                 .andExpect(status().isOk()).andExpect(content().json("""
-                        {"status":"NONE","application":null,"history":[],"account":null}
+                        {"status":"NONE","application":null,"history":[],"account":null,"feeRate":null}
                         """, JsonCompareMode.STRICT));
     }
 

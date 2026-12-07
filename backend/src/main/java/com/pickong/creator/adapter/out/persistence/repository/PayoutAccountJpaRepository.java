@@ -6,5 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface PayoutAccountJpaRepository extends JpaRepository<PayoutAccountJpaEntity, Long> {
 
+    boolean existsByUserId(long userId);
+
     Optional<PayoutAccountJpaEntity> findByUserId(long userId);
 }

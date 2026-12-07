@@ -23,6 +23,11 @@ public class PayoutAccountPersistenceAdapter implements PayoutAccountPersistence
     }
 
     @Override
+    public boolean existsByUserId(long userId) {
+        return accounts.existsByUserId(userId);
+    }
+
+    @Override
     public Optional<PayoutAccount> findByUserId(long userId) {
         return accounts.findByUserId(userId).map(PayoutAccountJpaEntity::toDomain);
     }

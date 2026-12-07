@@ -25,6 +25,8 @@ public interface CreatorQualificationPersistencePort {
 
     Optional<CreatorGrade> findGrade(long gradeId);
 
+    Optional<CreatorGrade> findGradeByName(String name);
+
     List<CreatorGrade> findGrades();
 
     CreatorGrade insertGrade(CreatorGrade grade);
