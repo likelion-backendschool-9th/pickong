@@ -15,9 +15,12 @@ public record PurchaseSnapshotResponse(long purchaseId, long versionId, int vers
                 snapshot.firstViewedAt() == null ? null : snapshot.places().stream().map(PlaceResponse::from).toList());
     }
 
-    public record PlaceResponse(int position, String name, String address, String category) {
+    /** @param imageUrl 구매 당시 대표 사진. 없으면 null (사진 보존 전에 만든 버전도 null) */
+    public record PlaceResponse(int position, String name, String address, String category,
+            @JsonInclude(JsonInclude.Include.ALWAYS) String imageUrl) {
         static PlaceResponse from(CollectionVersionPlace place) {
-            return new PlaceResponse(place.position(), place.name(), place.address(), place.category());
+            return new PlaceResponse(place.position(), place.name(), place.address(), place.category(),
+                    place.imageUrl());
         }
     }
 }

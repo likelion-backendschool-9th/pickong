@@ -30,6 +30,12 @@ public interface CollectionPersistencePort {
      */
     Optional<UUID> findPublicIdById(long id);
 
+    /**
+     * 관리자가 숨긴 컬렉션인지. 삭제된 컬렉션도 봅니다 (구매자 스냅샷 열람 차단, #352 후속).
+     * 행이 없으면 false입니다.
+     */
+    boolean isHiddenById(long id);
+
     /** {@link #findActiveById}와 같은 컬렉션을 행 잠금과 함께 읽습니다. */
     Optional<Collection> findActiveByIdForUpdate(long id);
 
