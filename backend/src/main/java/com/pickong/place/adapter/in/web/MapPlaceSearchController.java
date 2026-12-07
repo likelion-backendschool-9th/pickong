@@ -30,7 +30,7 @@ public class MapPlaceSearchController {
 
     /**
      * GET /api/v1/places/search?q=&lat=&lng=&address=&bbox= — 장소 이름으로 찾기. 로그인 필수.
-     * q가 없거나 비면 빈 목록입니다. lat · lng(지도 중심)를 함께 주면 같은 순위 단계 안에서 가까운 순입니다.
+     * q가 없거나 비면 빈 목록입니다. lat · lng(지도 중심)를 함께 주면 가까운 곳이 먼저입니다(1km 묶음 안에서 이름이 잘 맞는 순, #521).
      * 둘 중 하나만 주거나, 숫자가 아니거나, 좌표 범위를 벗어나면 400 {@code INVALID_INPUT}입니다.
      * <p>{@code address} · {@code bbox}(서,남,동,북)를 함께 주면 그 복합 건물 안에서만 찾습니다(#264).
      * 하나만 주거나, bbox 형식이 틀리거나 한 변이 16km를 넘거나, 지도 중심(lat · lng)과 함께 주면 400 {@code INVALID_INPUT}입니다.
