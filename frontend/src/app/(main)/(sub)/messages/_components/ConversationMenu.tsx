@@ -174,7 +174,7 @@ export function InviteForm({ g, seats, onClose }: { g: Conversation; seats: numb
   const invite = useInviteMembers(g.id);
   const toast = useToast();
   return (
-    <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">
+    <div>
       <UsernamePicker
         picked={picked}
         onChange={setPicked}
@@ -182,26 +182,28 @@ export function InviteForm({ g, seats, onClose }: { g: Conversation; seats: numb
         members={g.members.filter((m) => !m.isMe).map((m) => m.username)}
         seats={seats}
       />
-      {invite.isError && <Notice tone="danger" className="mt-2">{errorMessage(invite.error)}</Notice>}
-      <Button
-        block
-        className="mt-4"
-        disabled={!picked.length}
-        loading={invite.isPending}
-        onClick={() =>
-          invite.mutate(
-            picked.map((p) => p.username),
-            {
-              onSuccess: () => {
-                toast({ message: `${picked.length}명을 초대했어요` });
-                onClose();
+      {/* 팔로잉 목록이 길어도 버튼 · 오류가 보이게 시트 아래에 붙임 (시트 본문 전체가 스크롤되는 영역이라 sticky) */}
+      <div className="sticky bottom-0 -mx-5 -mb-4 mt-2 border-t border-line bg-bg px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
+        {invite.isError && <Notice tone="danger" className="mb-2">{errorMessage(invite.error)}</Notice>}
+        <Button
+          block
+          disabled={!picked.length}
+          loading={invite.isPending}
+          onClick={() =>
+            invite.mutate(
+              picked.map((p) => p.username),
+              {
+                onSuccess: () => {
+                  toast({ message: `${picked.length}명을 초대했어요` });
+                  onClose();
+                },
               },
-            },
-          )
-        }
-      >
-        {picked.length ? `${picked.length}명 초대` : "초대할 친구의 아이디를 추가해 주세요"}
-      </Button>
+            )
+          }
+        >
+          {picked.length ? `${picked.length}명 초대` : "초대할 사람을 골라 주세요"}
+        </Button>
+      </div>
     </div>
   );
 }

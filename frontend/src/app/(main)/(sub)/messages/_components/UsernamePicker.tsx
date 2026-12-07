@@ -79,7 +79,10 @@ export function UsernamePicker({
       )}
       <SearchInput
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setError(null);
+        }}
         placeholder="아이디로 검색"
         aria-label="초대할 사람 검색"
         autoCapitalize="none"
@@ -98,7 +101,7 @@ export function UsernamePicker({
             ? isFetching || debounced !== q
               ? "찾는 중…"
               : `‘${q}’와 일치하는 사람이 없어요`
-            : followingLoading
+            : !me || followingLoading // 내 아이디를 알기 전에는 팔로잉 조회가 꺼져 있어 isLoading이 false
               ? "불러오는 중…"
               : "아이디로 초대할 사람을 찾아 보세요."}
         </p>
