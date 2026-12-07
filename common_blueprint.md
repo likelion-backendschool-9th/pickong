@@ -403,19 +403,30 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
 
-**직접 등록한 장소 목록 (#506)**
+**직접 등록한 장소 목록 · 수정 (#506 · #507)**
 
-설정 > 직접 등록한 장소(`/places/mine`)의 목록입니다. 수정(`PATCH /places/{id}`, #507) · 삭제(`DELETE /places/{id}`, #508)는 아직 백엔드에 없습니다.
+설정 > 직접 등록한 장소(`/places/mine`)의 목록과 수정(`/places/[placeId]/edit`)입니다. 삭제(`DELETE /places/{id}`, #508)는 아직 백엔드에 없습니다.
 
-| 요청 | 응답 |
-| --- | --- |
-| `GET /me/places` | 200 `PlaceDto[]` |
+| 요청 | 본문 | 응답 |
+| --- | --- | --- |
+| `GET /me/places` | | 200 `PlaceDto[]` |
+| `PATCH /places/{placeId}` | `{ name?, category?, description? }` | 200 `PlaceDto` |
+
+목록:
 
 - 로그인 필수(비로그인 401). 내가 만든(`owner_id` = 나) CUSTOM 장소 중 삭제되지 않은 것만 돌려줍니다. 남의 장소 · SYSTEM 장소(내가 제보해 승인된 장소 포함) · 삭제된 장소는 빠집니다.
 - 남이 공유한 장소를 가져와 만든 복제본(#509)도 내 장소라 나옵니다.
 - **최신순**(만든 시각, 같으면 나중에 만든 장소 먼저)입니다. 페이지 없이 전부 돌려주고, 없으면 빈 배열입니다.
 - 각 항목은 `isCustom: true`, `visibility: "PRIVATE"`, `businessHours: null`입니다. `imageUrl`은 장소 기본 사진이라 내 장소에는 보통 null이고, 개인 사진은 저장 장소 사진입니다.
 - 장소별 태그(`/me/places/{id}/tags`)는 별개 API이고 아직 mock입니다.
+
+수정 (#507):
+- 로그인 필수(비로그인 401). **보낸 값만** 바꿉니다(없거나 `null`이면 그대로). 검사 규칙과 오류 코드는 내 장소 만들기와 같습니다: 이름 1~40자(`SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`), 카테고리(`CATEGORY_REQUIRED` · `INVALID_CATEGORY`), 설명 200자(`DESCRIPTION_TOO_LONG`). 이름 · 설명은 앞뒤 공백을 지웁니다.
+- **설명을 빈 문자열(공백만 포함)로 보내면 지웁니다**(응답 `description: null`). 수정 화면은 세 값을 늘 보내므로 설명 칸을 비우면 지워집니다.
+- 공개 범위는 받지 않습니다(보내도 무시, 항상 `PRIVATE`). 위치는 바꿀 수 없습니다.
+- 내가 만든 삭제되지 않은 CUSTOM 장소만 고칠 수 있고, 남의 장소 · SYSTEM 장소 · 삭제된 장소 · 없는 id · 형식이 틀린 id는 모두 **404 `PLACE_NOT_FOUND`**입니다(장소가 있다는 사실을 숨김). 가져와 만든 복제본(#509)도 고칠 수 있고 원본은 그대로입니다.
+- 장소 행을 잠그고 바꿔, 같은 장소의 수정이 동시에 와도 차례로 처리됩니다.
+- 바꾼 이름 · 카테고리 · 설명은 이 장소를 가리키는 곳(내 지도, 이 장소를 올린 게시물 등)에 그대로 보입니다. 구매한 컬렉션 스냅샷은 값을 복사해 두므로 바뀌지 않습니다.
 
 #### 회원 장소 제보 (#311)
 
