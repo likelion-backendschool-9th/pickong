@@ -114,11 +114,11 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 모듈 | 책임 | 소유 테이블 | 하지 않는 것 |
 | --- | --- | --- | --- |
 | `auth` | 회원 인증, 토큰 발급·로테이션, 소셜 계정 연결, 비밀번호 재설정, Spring Security 설정, WebSocket 인증 | `refresh_tokens`, `user_social_accounts` | 회원 정보 저장 (`users`는 `user` 소유) |
-| `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 지도 카테고리 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings`, `user_map_category_settings` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
+| `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
 | `social` | 팔로우 · 차단, 관계 판정(팔로워인가, 차단했는가) | `follows`, `user_blocks` | 팔로워 수 저장 (`users.follower_count`는 `user`가 갱신) |
 | `terms` | 약관 버전 · 현재 약관 판정 · 약관 본문 · 동의 · 철회 | `terms`, `terms_sections`, `user_terms_agreements` | |
 | `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files`, `media_upload_issues` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
-| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 본인 장소 기반 제보, 회원별 지도 핀 색 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
+| `place` | 장소 마스터, 외부 장소 참조, 영업시간, 장소 이름 검색(링크 가져오기 매칭 · 지도 장소 검색), 본인 장소 기반 제보, 회원별 지도 핀 색 · 카테고리 칩 설정 | `places`, `place_submissions`, `place_external_refs`, `place_business_hours`, `place_hours_exceptions`, `place_categories`, `user_category_pin_colors`, `user_saved_pin_colors`, `user_map_category_settings` | 개인 메모·방문 상태 (`savedplace`). 제보 승인으로 `saved_places`를 만들지 않음 |
 | `route` | 외부 길찾기 호출, 이동 시간 · 거리 · 행렬, 캐시 | 없음 | 방문 순서 최적화 (`plan`) |
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
 | `feed` | 게시물 · 사진 · 장소 태그, 댓글, 좋아요, 북마크, 피드 | `feeds`, `feed_photos`, `feed_places`, `feed_likes`, `feed_bookmarks`, `comments`, `comment_likes` | |
@@ -143,7 +143,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | Purchase · CollectionVersion을 `collection` 안에 둘까 | **`collection` 안에 둡니다** | 잠금·미리보기 판정에는 구매 여부가 필요하고, 구매에는 가격·버전이 필요합니다. 나누면 서로 의존하는 순환이 생깁니다. "구매한 사람만 전체를 본다"는 규칙 하나가 한 모듈에 있어야 고치기 쉽습니다 |
 | Refund를 `payment`에서 관리할까 | **기록과 PG 취소는 `payment`, 환불 가능 여부 판정은 `collection`** | `refunds`는 결제(`payment_id`)의 취소 기록이고 PG 호출과 함께 움직입니다. 반면 "첫 열람 전 · 기한 내 · 정산 전"은 컬렉션 구매 규칙입니다. 다른 결제 목적이 생기면 환불 조건도 목적마다 다릅니다 |
 | 팔로우 · 차단을 `social`에 둘까 | **`social`에 둡니다** | 차단하면 팔로우를 함께 끊어야 하므로 한 트랜잭션·한 모듈이 맞습니다. 게시물·DM·검색이 모두 "관계 판정"을 쓰므로 하위 모듈로 둡니다 |
-| 지도 카테고리 설정 · 사용자 설정을 `user`에 둘까 | **`user`에 둡니다** | 둘 다 회원 1명에게 속한 개인 설정이고, 다른 데이터와 규칙을 공유하지 않습니다. 별도 모듈로 만들 만큼 규칙이 없습니다 |
+| 사용자 설정을 `user`에 둘까 | **`user`에 둡니다** | 회원 1명에게 속한 개인 설정이고, 다른 데이터와 규칙을 공유하지 않습니다. 별도 모듈로 만들 만큼 규칙이 없습니다 |
+| 지도 카테고리 칩 설정을 어디에 둘까 | **`place`에 둡니다** (#294, 처음엔 `user`) | 숨긴 카테고리까지 행으로 남기고 모르는 코드를 막으려면 카테고리 목록(`place_categories`)이 필요한데, `user`는 `place`에 의존할 수 없습니다(6.2). 회원 × 카테고리 설정인 핀 색과 같은 자리이고, 탈퇴 정리도 같은 방식(`UserWithdrawnEvent`)입니다 |
 | Tag를 별도 도메인으로 둘까 | **지금은 만들지 않고, 보류를 풀면 별도 `tag` 모듈** | 태그는 게시물 · 장소 · 사용자 통계 세 곳에 걸쳐 있어 어느 한 모듈에 넣으면 그 모듈이 다른 모듈 데이터를 집계하게 됩니다 |
 | 관리자 API | **업무 규칙과 컨트롤러는 담당 모듈, `admin`은 인증 · 역할 · 작업 기록** | 1.3 #1 |
 | `/me/**` API | 경로가 아니라 **반환 데이터의 소유자**로 배정 | `/me/purchases` → `collection`, `/me/payments` → `payment`, `/me/creator/settlements` → `settlement`, `/me/bookmarked-feeds` → `feed` |
@@ -308,7 +309,6 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/search?type=user` | `UserSearchUseCase.search` | 통합 검색 중 사용자(#367, common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정. 마케팅 수신은 없음(terms가 기준) |
 | GET · PATCH | `/me/map-settings` | `UserSettingsUseCase.getMapSettings / updateMapSettings` | 지도 표시 범위(#300) `{ mapScope }`: `MINE_AND_FEED`(기본) · `ALL` · `MINE_ONLY`. 정확한 값이 아니면 400 `INVALID_INPUT` |
-| GET · PUT | `/me/map-categories` | `UserSettingsUseCase.getMapCategories / replaceMapCategories` | 설정과 같은 포트 (아직 없음) |
 
 > **푸시 알림 설정 구현 (#100):**
 > - **경로:** 예전 `/me/settings`(사용자 설정 전체)를 프론트 · mock이 쓰던 `/me/notification-settings`로 바꿨습니다. 지도 설정은 `/me/map-settings`로 경로가 따로 있어 `/me/settings`에는 알림만 남기 때문입니다.
@@ -452,6 +452,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/admin/place-submissions/{id}/reject` | `PlaceSubmissionUseCase.reject` | 구현됨. 본문 `{ "reason" }`. 공백만 있으면 거절 |
 | GET | `/me/pin-colors` | `PinColorUseCase.get` | 구현됨. 로그인한 회원의 핀 색 설정 전체 `{ saved, system }`. 저장하지 않은 항목은 기본 색. 아래 '핀 색 설정' 참고 |
 | PUT | `/me/pin-colors` | `PinColorUseCase.update` | 구현됨. 보낸 쪽(`saved` · `system`)만 바꾸고 전체 설정을 돌려줌. 잘못된 값은 400 `INVALID_PIN_COLORS` |
+| GET | `/me/map-categories` | `MapCategoryUseCase.get` | 구현됨(#295). 보이는 카테고리를 칩 순서대로 `{ categories: [...] }`. 저장 전에는 기본값. 아래 '지도 카테고리 칩 설정' 참고 |
+| PUT | `/me/map-categories` | (#296) | 보이는 카테고리 전체를 순서대로 받아 바꿈 |
 | GET | `/places?bbox=&category=&cluster=` | `PlaceQueryUseCase.findMap` / `findInBounds` | 구현됨. `places` 행만. bbox(서경,남위,동경,북위)는 필수이고, 없으면 400. 대기 · 반려 제보는 없음. 응답은 `{ places, clusters }`. 아래 '지도 장소 묶기' 참고 |
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
@@ -474,7 +476,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 **핀 색 설정:** 내 지도의 저장 핀은 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트(`SavedPinColor`), SYSTEM 장소의 카테고리 핀은 카테고리별로 카테고리 핀 팔레트(`SystemPinColor`)에서 색을 고릅니다(이슈 #244 · #246). 규칙은 도메인 모델 `PinColors`에 있습니다.
 - 테이블(V35, ERD "★ 새 테이블 — 지도 핀 색상 설정"):
   - `place_categories`: 카테고리 마스터. 카테고리 목록과 카테고리별 기본 핀 색(`default_pin_color`)은 **여기 한 곳에만** 둡니다.
-    - `places.category` FK를 걸기 전에 V35가 기존 값을 마스터에 맞춥니다: 대소문자 · 앞뒤 공백만 다른 값은 그 코드로, 그래도 목록에 없는 값은 `ETC`로 바꿉니다(장소는 지우지 않음). 그래서 기존 데이터 때문에 FK 추가가 실패하지 않습니다(`PlaceCategoriesMigrationTest`). 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category` · `user_map_category_settings.category`는 아직 이 표를 FK로 가리키지 않습니다.
+    - `places.category` FK를 걸기 전에 V35가 기존 값을 마스터에 맞춥니다: 대소문자 · 앞뒤 공백만 다른 값은 그 코드로, 그래도 목록에 없는 값은 `ETC`로 바꿉니다(장소는 지우지 않음). 그래서 기존 데이터 때문에 FK 추가가 실패하지 않습니다(`PlaceCategoriesMigrationTest`). 코드에는 카테고리 enum이나 기본 색 맵을 두지 않고 이 표를 읽습니다. `places.category`는 아직 이 표를 FK로 가리키지 않습니다. `user_map_category_settings.category`는 FK로 가리킵니다.
   - `user_category_pin_colors`: 회원 × 카테고리 → 색 (시스템 탭). `category`는 `place_categories.code` FK. 행이 없으면 기본 색
   - `user_saved_pin_colors`: 회원 × 방문 상태 → 색 (커스텀 탭). 행이 없으면 `WANT_TO_GO` `LIME`, `VISITED` `WHITE`(코드 규칙)
 - 항상 모든 방문 상태 · 카테고리에 색이 있습니다. 응답의 `system`은 `place_categories`의 모든 카테고리입니다.
@@ -482,6 +484,15 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 저장은 항목마다 upsert하므로 같은 회원의 동시 요청도 기본 키 충돌이 없습니다. 팔레트 값은 코드(`SavedPinColor` · `SystemPinColor`)와 DB `CHECK`가 함께 막습니다. DB에 남은 모르는 색은 오류로 보지 않고 기본 색으로 읽습니다.
 - 방문 상태는 savedplace의 개념이지만, place 도메인이 다른 모듈의 domain을 쓰지 않도록 핀 색 설정의 키(`SavedPinTarget`)로 따로 둡니다(6.1).
 - 회원이 탈퇴해 익명화되면 `PinColorWithdrawalListener`가 `UserWithdrawnEvent`(user)를 같은 트랜잭션에서 받아 그 회원의 핀 색 설정 두 테이블을 지웁니다(#260). 실패하면 익명화도 되돌아가고, 이미 지웠으면 아무것도 하지 않습니다.
+
+**지도 카테고리 칩 설정 (#294 · #295):** 내 지도 필터의 카테고리 칩을 회원마다 보이기/숨기기 · 순서 바꾸기 합니다. 카테고리 이름 변경 · 추가는 없습니다. 규칙은 도메인 모델 `MapCategoryChips`에 있습니다.
+- 처음 설계는 `user` 모듈이었지만 카테고리 목록이 필요해 `place`로 옮겼습니다(2.2).
+- 테이블(V202612071400, ERD "지도 카테고리 칩 설정"):
+  - `place_categories.default_chip_position`: 저장한 설정이 없을 때 보일 칩과 순서(`SMALLINT`, UNIQUE, NULL이면 기본으로 숨김). 기본 핀 색처럼 기본값도 코드가 아니라 이 표에 둡니다. 지금은 `CAFE · RESTAURANT · SHOP · PARK · PHOTO_SPOT · EXHIBITION · STREET`(프론트 `FILTER_CATEGORIES`와 같음).
+  - `user_map_category_settings`: PK `(user_id, category)`, `is_visible`, `position`(0부터, `UNIQUE(user_id, position) DEFERRABLE INITIALLY DEFERRED`로 순서를 한꺼번에 바꾸는 중간 위반을 막음 · 8.4 #4). `category`는 `place_categories.code` FK. `users`는 CASCADE 없이 탈퇴 이벤트로 지웁니다(#296).
+- 숨긴 칩도 `is_visible = false` 행으로 남깁니다. 그래서 행이 하나도 없으면 '저장 안 함'(기본값), 행이 있고 모두 숨김이면 빈 목록으로 구분됩니다.
+- GET은 저장한 적이 없으면 기본값을 주고 행을 만들지 않습니다. 저장한 뒤에 생긴 카테고리(행 없음)는 숨김으로 보고, 카테고리 목록에 없는 행은 건너뜁니다.
+- 테스트: `MapCategoryChipsTest`(규칙), `MapCategoryIntegrationTest`(SQL · 보안 필터 · 지연 UNIQUE).
 
 **회원 장소 제보와 관리자 심사 (#311)**
 - `PlaceSubmissionService.submit`은 인증 회원 소유의 활성 CUSTOM · PRIVATE 원본을 공개 UUID로 조회하고, 같은 트랜잭션에서 `FOR SHARE` 잠금을 잡아 주소 · 좌표를 복사합니다. 이름 · 카테고리 · 설명은 검증한 요청값을 쓰고 제보자 id는 인증 주체에서 읽습니다. 새 제보의 `imageUrl`은 `null`입니다.
@@ -1106,8 +1117,8 @@ API 계약은 common_blueprint 5.20입니다.
 
 | 단계 | 기준 | 구조 | 해당 테이블 |
 | --- | --- | --- | --- |
-| **1. 분리** | 상태 전이 · 금액 계산 · 권한 규칙이 있음 | `domain/model` + `persistence/entity` + 변환 | users, feeds, comments, places, saved_places, collections(+places·versions), collection_purchases, plans(+items·reservations), payments, refunds, creator_settlements, creators, creator_payout_accounts, import_jobs, conversations(+members), messages, media_files, reports, user_sanctions, refresh_tokens, terms |
-| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_map_category_settings, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs |
+| **1. 분리** | 상태 전이 · 금액 계산 · 권한 규칙이 있음 | `domain/model` + `persistence/entity` + 변환 | users, feeds, comments, places, saved_places, collections(+places·versions), collection_purchases, plans(+items·reservations), payments, refunds, creator_settlements, creators, creator_payout_accounts, import_jobs, conversations(+members), messages, media_files, reports, user_sanctions, refresh_tokens, terms, user_map_category_settings(도메인 모델 `MapCategoryChips`, 영속은 JdbcTemplate) |
+| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs |
 | **3. 금지** | — | JPA 엔티티를 application이나 domain에서 쓰는 것 | 전부 |
 
 - 2단계 테이블에도 규칙이 생기면(예: 알림 묶음 처리) 그때 1단계로 올립니다.
