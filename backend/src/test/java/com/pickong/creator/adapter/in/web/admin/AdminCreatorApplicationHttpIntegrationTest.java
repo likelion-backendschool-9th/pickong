@@ -11,6 +11,7 @@ import com.pickong.auth.application.port.in.TokenUseCase;
 import com.pickong.creator.application.port.in.PayoutAccountUseCase;
 import com.pickong.creator.application.port.in.PayoutAccountUseCase.SaveCommand;
 import com.pickong.creator.application.port.out.AdminCreatorApplicationQueryPort;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -70,6 +71,7 @@ class AdminCreatorApplicationHttpIntegrationTest {
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private final List<Long> memberIds = new ArrayList<>();
     private final List<Long> adminIds = new ArrayList<>();
+    private final List<Long> gradeIds = new ArrayList<>();
 
     @AfterEach
     void cleanFixtures() {
@@ -86,6 +88,9 @@ class AdminCreatorApplicationHttpIntegrationTest {
         for (long id : adminIds) {
             jdbc.update("DELETE FROM admin_action_logs WHERE admin_id = ?", id);
             jdbc.update("DELETE FROM admins WHERE id = ?", id);
+        }
+        for (long id : gradeIds) {
+            jdbc.update("DELETE FROM creator_grades WHERE id = ?", id);
         }
     }
 
@@ -223,6 +228,7 @@ class AdminCreatorApplicationHttpIntegrationTest {
         var beforeApply = okJson(get(MY_CREATOR, login));
         assertThat(beforeApply.get("status").asString()).isEqualTo("NONE");
         assertThat(beforeApply.get("application").isNull()).isTrue();
+        assertThat(beforeApply.get("history").isEmpty()).isTrue();
         assertThat(beforeApply.get("feeRate").isNull()).isTrue();
         assertThat(beforeApply.get("account").get("accountNumberMasked").asString()).isEqualTo("********6789");
         assertThat(beforeApply.get("account").get("updatedAt").isNull()).isFalse();
@@ -257,11 +263,16 @@ class AdminCreatorApplicationHttpIntegrationTest {
                 "creatorId", "email", "sessionKey");
         assertError(review(admin, id.toString(), "{\"approve\":true}"), 409, "ALREADY_REVIEWED");
         assertError(write("POST", APPLY, FORM, login + "; " + admin.csrf(), cookieValue(admin.csrf())), 409, "ALREADY_CREATOR");
-        jdbc.update("UPDATE creators SET status='SUSPENDED', suspended_at=now() WHERE user_id=?", user);
+        long grade = jdbc.queryForObject(
+                "INSERT INTO creator_grades (name, fee_rate) VALUES (?, 0.10) RETURNING id", Long.class, "http-fee-" + user);
+        gradeIds.add(grade);
+        jdbc.update("UPDATE creators SET status='SUSPENDED', suspended_at=now(), grade_id=? WHERE user_id=?", grade, user);
         var suspended = okJson(get(MY_CREATOR, login));
         assertThat(suspended.get("status").asString()).isEqualTo("SUSPENDED");
         assertThat(suspended.get("application").get("status").asString()).isEqualTo("APPROVED");
         assertThat(suspended.get("account").get("accountNumberMasked").asString()).isEqualTo("********6789");
+        assertThat(new BigDecimal(suspended.get("feeRate").asString())).isEqualByComparingTo("0.10");
+        assertThat(suspended.has("gradeId")).isFalse();
         assertError(write("POST", APPLY, FORM, login + "; " + admin.csrf(), cookieValue(admin.csrf())), 409, "ALREADY_CREATOR");
     }
 

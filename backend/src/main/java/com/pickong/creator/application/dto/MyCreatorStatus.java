@@ -13,6 +13,11 @@ public record MyCreatorStatus(String status, CreatorStatus qualificationStatus, 
     }
 
     public static MyCreatorStatus from(CreatorStatus qualification, List<CreatorApplicationView> history,
+            BigDecimal feeRate) {
+        return from(qualification, history, null, feeRate);
+    }
+
+    public static MyCreatorStatus from(CreatorStatus qualification, List<CreatorApplicationView> history,
             PayoutAccountView account, BigDecimal feeRate) {
         CreatorApplicationView latest = history.isEmpty() ? null : history.getFirst();
         String status = qualification != null ? qualification.name()

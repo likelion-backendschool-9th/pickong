@@ -97,6 +97,7 @@ public class PushService implements PushUseCase {
             case FOLLOW -> s.follow();
             case FEED_LIKE, COMMENT_LIKE -> s.like();
             case COMMENT, COMMENT_REPLY -> s.comment();
+            case PLAN_REMINDER -> s.planReminder();
         };
     }
 

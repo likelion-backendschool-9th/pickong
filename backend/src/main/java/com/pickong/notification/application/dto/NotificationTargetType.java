@@ -5,5 +5,7 @@ public enum NotificationTargetType {
     /** feeds.id */
     FEED,
     /** comments.id */
-    COMMENT
+    COMMENT,
+    /** plans.id (#479) */
+    PLAN
 }

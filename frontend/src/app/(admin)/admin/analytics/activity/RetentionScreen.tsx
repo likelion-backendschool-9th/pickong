@@ -2,6 +2,8 @@
 
 import { errorMessage } from "@/shared/api/errors";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
+import { BackendPending } from "../../_components/BackendPending";
+import { isBackendMissing } from "../../_lib/backendMissing";
 import { ReportCard, ReportPage } from "../../_components/Report";
 import { Donut, StackedArea } from "../../_components/charts";
 import { useRetention } from "../_api/trafficApi";
@@ -26,7 +28,7 @@ export function RetentionScreen() {
       {isPending ? (
         <Skeleton className="h-96" />
       ) : isError ? (
-        <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
+        isBackendMissing(error) ? <BackendPending /> : <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : (
         <>
           {failures.length > 0 && (

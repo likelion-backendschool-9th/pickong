@@ -64,16 +64,18 @@ public class NotificationService implements NotificationUseCase {
 
     @Override
     @Transactional
-    public void notify(NewNotification notification) {
+    public boolean notify(NewNotification notification) {
         if (notification.isSelf()) {
-            return;
+            return false;
         }
         OptionalLong id = persistence.insert(notification);
-        if (id.isPresent()) {
-            push.pushCreated(notification.recipientId());
-            // 기기 푸시는 커밋 뒤 별도 스레드에서 (PushListener, #383)
-            events.publishEvent(new NotificationCreatedEvent(notification.recipientId(), id.getAsLong()));
+        if (id.isEmpty()) {
+            return false;
         }
+        push.pushCreated(notification.recipientId());
+        // 기기 푸시는 커밋 뒤 별도 스레드에서 (PushListener, #383)
+        events.publishEvent(new NotificationCreatedEvent(notification.recipientId(), id.getAsLong()));
+        return true;
     }
 
     @Override

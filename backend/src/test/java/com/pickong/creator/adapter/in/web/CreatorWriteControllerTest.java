@@ -23,6 +23,8 @@ import com.pickong.creator.application.port.in.PayoutAccountUseCase;
 import com.pickong.creator.domain.CreatorDomainException;
 import com.pickong.creator.domain.vo.CreatorApplicationCategory;
 import com.pickong.creator.domain.vo.CreatorApplicationStatus;
+import com.pickong.creator.domain.vo.CreatorStatus;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -70,10 +72,20 @@ class CreatorWriteControllerTest {
     @Test
     void memberOverviewWithNoApplicationsUsesTheExplicitContract() throws Exception {
         authenticate(new LoginUser(11L));
-        given(members.myStatus(11L)).willReturn(MyCreatorStatus.from(null, List.of()));
+        given(members.myStatus(11L)).willReturn(MyCreatorStatus.from(null, List.of(), null));
         mvc.perform(get("/me/creator").queryParam("userId", "22"))
                 .andExpect(status().isOk()).andExpect(content().json("""
                         {"status":"NONE","application":null,"history":[],"account":null,"feeRate":null}
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void memberOverviewReturnsTheGradeFeeRateAsADecimal() throws Exception {
+        authenticate(new LoginUser(11L));
+        given(members.myStatus(11L)).willReturn(MyCreatorStatus.from(CreatorStatus.APPROVED, List.of(), new BigDecimal("0.30")));
+        mvc.perform(get("/me/creator"))
+                .andExpect(status().isOk()).andExpect(content().json("""
+                        {"status":"APPROVED","application":null,"history":[],"account":null,"feeRate":0.30}
                         """, JsonCompareMode.STRICT));
     }
 

@@ -165,6 +165,7 @@ describe("크리에이터 Mock 계약", () => {
     expect(rejected.status).toBe(200);
     const overview = await call(base, "GET", "/api/v1/me/creator");
     expect(overview.json.status).toBe("REJECTED");
+    expect(overview.json.feeRate).toBeNull();
     expect(overview.json.application.rejectReason).toBe("계획을 보완해 주세요.");
     const saved = await call(base, "PUT", "/api/v1/me/creator/payout-account", undefined,
       { bank: "국민은행", accountNumber: "123456789012", holder: "예시" });

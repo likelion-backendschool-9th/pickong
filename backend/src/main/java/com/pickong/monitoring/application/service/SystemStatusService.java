@@ -2,12 +2,16 @@ package com.pickong.monitoring.application.service;
 
 import com.pickong.monitoring.application.dto.ComponentStatus;
 import com.pickong.monitoring.application.dto.SystemStatus;
+import com.pickong.monitoring.application.port.in.JobRunUseCase;
 import com.pickong.monitoring.application.port.in.SystemStatusUseCase;
+import com.pickong.monitoring.application.port.in.TrafficRecordUseCase;
 import com.pickong.monitoring.application.port.out.AlertPort;
+import com.pickong.monitoring.application.port.out.AppInfoPort;
 import com.pickong.monitoring.application.port.out.HealthProbePort;
 import java.io.File;
 import java.lang.management.ManagementFactory;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,25 +30,34 @@ public class SystemStatusService implements SystemStatusUseCase {
     private final HealthProbePort health;
     private final AlertPort alerts;
     private final Clock clock;
+    private final AppInfoPort app;
+    private final TrafficRecordUseCase traffic;
+    private final JobRunUseCase jobs;
     private final Map<String, Integer> failures = new HashMap<>();
     private final Set<String> alerted = new HashSet<>();
 
-    public SystemStatusService(HealthProbePort health, AlertPort alerts, Clock clock) {
+    public SystemStatusService(HealthProbePort health, AlertPort alerts, Clock clock, AppInfoPort app,
+            TrafficRecordUseCase traffic, JobRunUseCase jobs) {
         this.health = health;
         this.alerts = alerts;
         this.clock = clock;
+        this.app = app;
+        this.traffic = traffic;
+        this.jobs = jobs;
     }
 
     @Override
     public SystemStatus getStatus() {
+        Instant now = clock.instant();
         Runtime runtime = Runtime.getRuntime();
         File disk = new File(".").getAbsoluteFile();
         long[] runs = runsOrZero();
-        return new SystemStatus(clock.instant(), health.probe(),
+        return new SystemStatus(now, health.probe(),
                 ManagementFactory.getRuntimeMXBean().getUptime() / 1000,
                 (runtime.totalMemory() - runtime.freeMemory()) / MB, runtime.maxMemory() / MB,
                 disk.getUsableSpace() / GB, disk.getTotalSpace() / GB,
-                runs[0], runs[1], alerts.isConfigured());
+                runs[0], runs[1], alerts.isConfigured(),
+                app.current(), traffic.last24h(now), jobs.current(now));
     }
 
     // DB가 죽었을 때도 상태 화면은 떠야 함

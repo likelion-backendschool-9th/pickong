@@ -1,18 +1,15 @@
 import { GROUP_MAX_MEMBERS, GROUP_MIN_MEMBERS, groupTitleError } from "@/entities/conversation";
 
 /*
- * 그룹 채팅 화면 규칙 (백엔드와 같음): 방장 없음, 나 포함 3~10명, 초대는 아이디로.
+ * 그룹 채팅 화면 규칙 (백엔드와 같음): 방장 없음, 나 포함 3~10명. 초대할 사람은 팔로잉 · 사람 검색에서 고릅니다.
  * 이름 길이 · 인원 숫자는 @/entities/conversation의 상수를 씁니다.
  */
 
-/** 초대할 때 고른 사람 (아이디로 찾은 회원) */
+/** 초대할 때 고른 사람 */
 export interface PickedUser {
   username: string;
   profileImageUrl: string | null;
 }
-
-/** 입력한 아이디를 정리합니다: 앞뒤 공백 · 맨 앞 @ 제거, 소문자 (아이디는 대소문자를 구분하지 않음) */
-export const normalizeUsername = (raw: string) => raw.trim().replace(/^@/, "").toLowerCase();
 
 /** 고를 수 없는 사람: 나 · 이미 참여 중인 사람 · 이미 고른 사람 (1:1 대화 여부와는 관계없음) */
 export interface PickContext {
@@ -22,12 +19,11 @@ export interface PickContext {
 }
 
 /**
- * 아이디를 추가하기 전에 확인합니다. 문제가 없으면 null. 아이디는 대소문자를 구분하지 않습니다.
+ * 고른 사람을 추가하기 전에 확인합니다. 문제가 없으면 null. 아이디는 대소문자를 구분하지 않습니다(소문자로 넘김).
  *
  * @param seats 더 고를 수 있는 사람 수 (이미 고른 사람은 뺀 값)
  */
 export function pickError(username: string, { me, members = [], picked }: PickContext, seats: number): string | null {
-  if (!username) return "아이디를 입력해 주세요.";
   const same = (other: string) => other.toLowerCase() === username;
   if (me && same(me)) return "나 자신은 추가할 수 없어요.";
   if (members.some(same)) return "이미 참여 중인 사람이에요.";

@@ -1,5 +1,6 @@
 package com.pickong.monitoring.adapter.in.scheduler;
 
+import com.pickong.common.scheduling.JobName;
 import com.pickong.monitoring.application.port.in.SystemStatusUseCase;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ public class HealthAlertScheduler {
         this.status = status;
     }
 
+    @JobName("상태 점검과 알림")
     @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT1M")
     public void run() {
         status.checkAndAlert();

@@ -46,6 +46,7 @@ import {
   type MapCamera,
   type MapSessionState,
 } from "../../../_lib/mapSession";
+import { readAutoLocate } from "../../../_lib/locationPreference";
 import { findBuilding, markerToHighlight, toBuildingMarker } from "../_lib/buildingMarker";
 import { buildingOf, COMPLEX_BUILDING_LABEL, groupComplexBuildings, type ComplexBuilding } from "../_lib/complexBuildings";
 import { layerLoadErrorMessage, mapLayers, type MapScope } from "../_lib/mapScope";
@@ -176,8 +177,13 @@ export const MyMapView = memo(function MyMapView({
    */
 
   // 세션 최초 진입만 GPS → 카메라 확정 후에 MapView를 마운트합니다.
+  // '지도를 열 때 내 위치로 이동'을 껐으면(설정 > 위치 권한, #482) 위치를 읽지 않고 기본 지역으로 엽니다.
   useEffect(() => {
     if (hasBootstrappedMapGps()) return;
+    if (!readAutoLocate()) {
+      markMapGpsBootstrapped();
+      return;
+    }
 
     let cancelled = false;
 

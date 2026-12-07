@@ -9,7 +9,7 @@ import { cn } from "@/shared/lib/cn";
 import { formatDotDate } from "@/shared/lib/date";
 import { useDebounced } from "@/shared/lib/useDebounced";
 import { formatWon } from "@/shared/lib/money";
-import { Switch, Tabs } from "@/shared/ui/controls";
+import { Switch } from "@/shared/ui/controls";
 import { Badge, EmptyState, ErrorState, Skeleton, Thumb } from "@/shared/ui/display";
 import { SearchInput } from "@/shared/ui/form";
 import { TopBar } from "@/shared/ui/layout";
@@ -20,19 +20,18 @@ import { useAdminSearch } from "../_lib/useAdminSearch";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { useBulkHide } from "../_components/useBulkHide";
 
-/** 게시물 · 컬렉션 숨김 관리. 숨기면 작성자 외에는 볼 수 없어요. */
+/** 게시물 숨김 관리. 숨기면 작성자 외에는 볼 수 없어요. 컬렉션은 /admin/collections */
 export function ContentsScreen() {
   const { params, setParam } = useAdminSearch();
-  const type = params.get("type") === "COLLECTION" ? "COLLECTION" : "POST";
   const query = params.get("q") ?? "";
   const q = useDebounced(query.trim());
-  const { data, isPending, isError, error, refetch } = useAdminContents(type, q);
+  const { data, isPending, isError, error, refetch } = useAdminContents("POST", q);
   const setHidden = useSetContentHidden();
   const toast = useToast();
   const [opened, setOpened] = useState<string | null>(null);
   // 검색어를 입력하는 중에는 이전 결과가 남아 있어 고를 수 없게 함
   const bulk = useBulkHide(
-    type === "POST" && q === query.trim() ? (data ?? []).filter((c) => !c.hidden).map((c) => c.id) : [],
+    q === query.trim() ? (data ?? []).filter((c) => !c.hidden).map((c) => c.id) : [],
     (id, reason) => setHidden.mutateAsync({ id, hidden: true, reason }),
     "게시물",
   );
@@ -40,25 +39,13 @@ export function ContentsScreen() {
 
   return (
     <div>
-      <TopBar title="게시물 · 컬렉션" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
+      <TopBar title="게시물" backHref={routes.admin()} className="lg:px-5 lg:[&>button]:hidden" />
       <div className="admin-panel">
-      <div className="admin-tabs">
-        <Tabs
-          items={[
-            { value: "POST", label: "게시물" },
-            { value: "COLLECTION", label: "컬렉션" },
-          ]}
-          value={type}
-          onChange={(value) => setParam("type", value, "POST")}
-        />
-      </div>
       <div className="admin-toolbar">
-        <SearchInput value={query} onChange={(e) => setParam("q", e.target.value)} disabled={type === "COLLECTION"} placeholder="제목 · 작성자 검색" aria-label="콘텐츠 검색" />
-        {type === "POST" && <div className="ml-auto">{bulk.button}</div>}
+        <SearchInput value={query} onChange={(e) => setParam("q", e.target.value)} placeholder="제목 · 작성자 검색" aria-label="콘텐츠 검색" />
+        <div className="ml-auto">{bulk.button}</div>
       </div>
-      {type === "COLLECTION" ? (
-        <EmptyState title="컬렉션 관리 연동 준비 중이에요" description="컬렉션 서비스가 준비되면 조회와 숨김 관리를 연결할 예정이에요." />
-      ) : isPending ? (
+      {isPending ? (
         <Skeleton className="m-5 h-48" />
       ) : isError ? (
         <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />

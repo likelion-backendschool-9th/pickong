@@ -14,6 +14,8 @@ import { useAdminUsers, useLiftSanction } from "../../_api/adminApi";
 import { ReasonSheet } from "../../_components/ReasonSheet";
 import { downloadCsv } from "../../_lib/csv";
 import { sanctionSummary } from "../../_lib/labels";
+import { oneOf } from "../../_lib/urlParams";
+import { useAdminSearch } from "../../_lib/useAdminSearch";
 import type { AdminUser, Sanction } from "../../_lib/models";
 
 type Kind = "ALL" | "SUSPENDED" | "BANNED";
@@ -36,8 +38,11 @@ const endsAt = (user: AdminUser) => Math.max(0, ...blocksOf(user).map((s) => (s.
 
 /** 지금 이용이 막힌 회원. 경고만 받은 회원은 정상 상태라 빠짐 */
 export function SuspendedUsersScreen() {
-  const [kind, setKind] = useState<Kind>("ALL");
-  const [query, setQuery] = useState("");
+  const { params, setParam } = useAdminSearch();
+  const kind = oneOf(params.get("kind"), KINDS.map((k) => k.value), "ALL");
+  const setKind = (value: Kind) => setParam("kind", value, "ALL");
+  const query = params.get("q") ?? "";
+  const setQuery = (value: string) => setParam("q", value);
   const [order, setOrder] = useState<"recent" | "ending">("recent");
   const { data, isPending, isError, error, refetch } = useAdminUsers("", "SANCTIONED");
   const lift = useLiftSanction();

@@ -329,7 +329,9 @@ pickong/
     │   │       │   └── _lib/notificationText.ts    # type → 문구 · 이동 경로 (순수 함수, 테스트 옆에)
     │   │       │
     │   │       └── settings/
-    │   │           ├── page.tsx                    # 계정 · 기본 공개 범위
+    │   │           ├── page.tsx                    # 설정 메뉴
+    │   │           ├── visibility/                 # 새 게시물 · 컬렉션의 기본 공개 범위 (#482, entities/user의 useDefaultVisibility)
+    │   │           ├── location/                   # 위치 권한 상태 · 지도를 열 때 내 위치로 이동 (#482, (main)/_lib/locationPreference)
     │   │           └── profile/
     │   │               ├── page.tsx
     │   │               └── _components/ProfileEditForm.tsx
@@ -861,7 +863,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 메시지 캐시는 `MessageThread { items(오래된 순), olderCursor }`이고 `staleTime: Infinity`입니다(실시간으로 받은 메시지 · 보내는 중 말풍선을 덮어쓰지 않게). 이전 내역은 '이전 메시지 보기'로 앞에 붙입니다.
 - 조회만으로는 읽음이 되지 않으므로, 대화방이 보이는 동안 상대가 보낸 마지막 메시지까지 `PATCH /read`를 보냅니다(`useMarkReadWhileVisible`).
 - 실패한 메시지는 말풍선에 '다시 보내기'가 남고, 같은 `clientMessageId`로 다시 보냅니다(서버가 두 번 저장하지 않음). 사진은 아래 '사진 보내기', 장소 · 게시물 첨부는 백엔드가 아직 받지 않아 보내면 서버 오류 문구가 뜹니다.
-- **그룹 채팅 (#202):** 1:1과 같은 `entities/conversation`을 씁니다(`type: DIRECT | GROUP`). DM 목록에 그룹도 최근 순으로 섞여 나오고, 대화방은 같은 `ChatScreen`에서 그룹이면 말풍선마다 보낸 사람 아이디 · 사진, 안내 메시지(만들기 · 초대 · 나가기 · 이름 변경, `systemText`)를 가운데에 보여 줍니다. 방장이 없어 이름 변경 · 초대는 멤버 누구나, 내보내기 UI는 없습니다. 사람 검색은 백엔드에 연결됐지만(#367 · #372) 초대는 아직 아이디 입력 → `GET /users/{username}`으로 확인합니다(`messages/_components/UsernamePicker`, 그룹 만들기 · 초대 공용). 인원(나 포함 3~10) · 이름(1~20자) 규칙 상수는 `@/entities/conversation`에 있습니다. `CONVERSATION_UPDATED`를 받으면 목록 · 상세를 다시 불러옵니다. **대표 사진(선택, common 5.15):** 그룹 만들기와 채팅방 설정에서 `messages/groups/_components/GroupImagePicker`로 고릅니다. 사진이 없으면 누르자마자 고르고, 있으면 '사진 바꾸기 · 사진 지우기' 창을 띄웁니다. 올리기는 `_lib/uploadGroupImage`(8.9 `prepareImage` → `uploadPhoto(file, "GROUP_IMAGE")`)이고, 만들기는 '만들기'를 누를 때 올려 `imageMediaId`로 함께 보냅니다(만들기가 실패해 다시 누르면 올린 사진을 다시 씀). 설정에서는 고르면 바로 올리고 `useChangeGroupImage`로 바꿉니다. `ConversationAvatar`는 `Conversation.imageUrl`이 있으면 그 사진, 없으면 참여자 얼굴을 보여 줍니다. 대화방에서 상대 말풍선 옆 사진을 누르면 그 회원의 프로필로 갑니다(1:1 · 그룹). **대화방 메뉴:** 대화방 오른쪽 위 ≡ 버튼(`messages/_components/ConversationMenu`)을 누르면 내 프로필 메뉴처럼 오른쪽에서 패널(`SideSheet`)이 열립니다. 1:1은 채팅방 알림(스위치) · 공유한 장소 · 공유한 이미지 · 채팅방 나가기(오른쪽 아래 고정), 그룹은 여기에 채팅방 편집(설정 화면으로) · 친구 초대하기가 더해집니다. 공유한 장소 · 이미지는 최근 6개를 3×2 네모(`messages/_components/SharedTiles`)로, 없으면 "아직 공유한 장소 · 이미지가 없어요"를 보여 주고, 제목의 `>`는 모아 보기 화면(`/messages/[id]/shared`, 탭은 URL)으로 갑니다. 데이터는 `useSharedAttachments`(`GET …/messages?attachment=`, 키는 상세 아래라 새 메시지가 오면 함께 다시 불러옴)입니다. 그룹 이름을 눌러 설정으로 가던 링크는 없앴습니다. 초대 폼(`InviteForm`)과 나가기 확인 창(`LeaveConversationSheet`, 1:1은 "지금까지의 대화는 다시 볼 수 없어요")은 패널을 닫고 아래에서 올라오며, 대화방과 채팅방 설정이 함께 씁니다.
+- **그룹 채팅 (#202):** 1:1과 같은 `entities/conversation`을 씁니다(`type: DIRECT | GROUP`). DM 목록에 그룹도 최근 순으로 섞여 나오고, 대화방은 같은 `ChatScreen`에서 그룹이면 말풍선마다 보낸 사람 아이디 · 사진, 안내 메시지(만들기 · 초대 · 나가기 · 이름 변경, `systemText`)를 가운데에 보여 줍니다. 방장이 없어 이름 변경 · 초대는 멤버 누구나, 내보내기 UI는 없습니다. 초대할 사람은 새 메시지처럼 검색어가 없으면 팔로잉, 있으면 사람 검색(`useUserSearch`, #367) 결과에서 눌러 고르고 뺍니다(`messages/_components/UsernamePicker`, 그룹 만들기 · 초대 공용, #483). 나는 목록에서 빼고, 이미 참여 중인 사람은 '참여 중'으로 보여 주며 고를 수 없고, 인원이 다 차면 더 고를 수 없습니다. 인원(나 포함 3~10) · 이름(1~20자) 규칙 상수는 `@/entities/conversation`에 있습니다. `CONVERSATION_UPDATED`를 받으면 목록 · 상세를 다시 불러옵니다. **대표 사진(선택, common 5.15):** 그룹 만들기와 채팅방 설정에서 `messages/groups/_components/GroupImagePicker`로 고릅니다. 사진이 없으면 누르자마자 고르고, 있으면 '사진 바꾸기 · 사진 지우기' 창을 띄웁니다. 올리기는 `_lib/uploadGroupImage`(8.9 `prepareImage` → `uploadPhoto(file, "GROUP_IMAGE")`)이고, 만들기는 '만들기'를 누를 때 올려 `imageMediaId`로 함께 보냅니다(만들기가 실패해 다시 누르면 올린 사진을 다시 씀). 설정에서는 고르면 바로 올리고 `useChangeGroupImage`로 바꿉니다. `ConversationAvatar`는 `Conversation.imageUrl`이 있으면 그 사진, 없으면 참여자 얼굴을 보여 줍니다. 대화방에서 상대 말풍선 옆 사진을 누르면 그 회원의 프로필로 갑니다(1:1 · 그룹). **대화방 메뉴:** 대화방 오른쪽 위 ≡ 버튼(`messages/_components/ConversationMenu`)을 누르면 내 프로필 메뉴처럼 오른쪽에서 패널(`SideSheet`)이 열립니다. 1:1은 채팅방 알림(스위치) · 공유한 장소 · 공유한 이미지 · 채팅방 나가기(오른쪽 아래 고정), 그룹은 여기에 채팅방 편집(설정 화면으로) · 친구 초대하기가 더해집니다. 공유한 장소 · 이미지는 최근 6개를 3×2 네모(`messages/_components/SharedTiles`)로, 없으면 "아직 공유한 장소 · 이미지가 없어요"를 보여 주고, 제목의 `>`는 모아 보기 화면(`/messages/[id]/shared`, 탭은 URL)으로 갑니다. 데이터는 `useSharedAttachments`(`GET …/messages?attachment=`, 키는 상세 아래라 새 메시지가 오면 함께 다시 불러옴)입니다. 그룹 이름을 눌러 설정으로 가던 링크는 없앴습니다. 초대 폼(`InviteForm`)과 나가기 확인 창(`LeaveConversationSheet`, 1:1은 "지금까지의 대화는 다시 볼 수 없어요")은 패널을 닫고 아래에서 올라오며, 대화방과 채팅방 설정이 함께 씁니다.
 - **읽음 표시 (#217):** 메시지마다 안 읽은 사람 수를 말풍선 옆에 숫자로(0이면 숨김). 계산은 순수 함수 `entities/conversation/readReceipts.ts`(`unreadBy` · `advanceRead`)이고, `READ_UPDATED`와 새 메시지(보낸 사람은 자기 메시지까지 읽음)로 상세 캐시의 `readPositions`를 바로 옮깁니다.
 - **차단 (#179 프로필 · #256 채팅, common 5.14):** 차단 · 해제는 프로필과 대화방 두 곳에서 써서 `features/block-user`에 둡니다. `useBlockUser(username)`가 `mutate(true | false)`로 차단 · 해제를 부르고(요청은 차단 목록 화면과 같은 `requestBlockChange`, #179의 방식 그대로: 프로필 캐시를 먼저 바꾸고(`blockState.withBlocked`) 실패하면 되돌림, 이미 원하는 상태(409 `ALREADY_BLOCKED` · 404 `BLOCK_NOT_FOUND`)는 성공으로 봄(`isAlreadyBlockState`), 끝나면 모든 캐시를 다시 불러옴), 결과는 알림으로 보여 줍니다. 차단 · 해제 모두 바로 부르지 않고 확인 창을 거칩니다: `BlockUserSheet`("정말 차단하시겠습니까?" + 차단하면 생기는 일), `UnblockUserSheet`("차단을 해제하시겠습니까?" + 해제하면 생기는 일). 안내 문구는 서버 규칙(common 5.14)과 맞춰 두므로 규칙이 바뀌면 함께 고칩니다. 프로필: 오른쪽 위 ⋯ 메뉴(`_components/BlockUser.tsx`의 `BlockMenu`, 프로필에서만 써서 라우트 안에 둠)에 '차단하기'(차단한 회원이면 '차단 해제'). 내가 차단한 회원(`User.isBlocked`)은 팔로우 · 메시지 대신 `UnblockButton`, 탭 대신 "차단한 계정이에요" 안내를 보여 주고 게시물 · 컬렉션을 요청하지 않으며, 팔로워 · 팔로잉 숫자는 목록으로 이동하지 않습니다. 대화방: 내가 차단한 상대와의 1:1(`Conversation.blockedByMe`)은 내역은 그대로 보이고, 입력창 대신 "차단한 회원이에요" 안내와 `UnblockButton`을 보여 줍니다. 상대가 나를 차단한 경우는 알리지 않으므로 입력창이 그대로이고, 보낸 메시지도 평소처럼 보내지고 '안 읽음'으로 남습니다(서버가 상대에게 숨겨 전달하지 않음). 1:1 열기 · 그룹 만들기 · 초대의 409 · 404도 서버 문구를 그대로 보여 줍니다(프로필의 '메시지' 버튼 포함). 차단 중에 주고받은 메시지(1:1 · 그룹, 차단을 풀어도 계속 숨김)와 나를 차단한 회원의 프로필(404)은 서버가 걸러 주므로 화면 처리는 없습니다. mock은 숨긴 메시지와 프로필 404를 흉내 내지 않습니다.
 - **사진 보내기 (#230, common 5.10):** 메시지 하나에 사진 1장, 글은 함께 보낼 수 있습니다.
@@ -1353,11 +1355,13 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages` | DM 대화 목록 | 로그인 | Client (실시간 구독, 8.8) | 1:1 · 그룹 · 사람 검색 백엔드 연동 (#372) |
 | `/messages/[conversationId]` | DM 대화방 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (첨부 보내기 미지원) |
 | `/messages/[conversationId]/shared` | 대화방에서 공유한 이미지 · 장소 모아 보기 (`?tab=images\|places`) | 로그인 | Client (무한 스크롤) | 백엔드 연동 |
-| `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
+| `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조, 일정 알림 → 일정. 일정 알림은 한 사람이 없어 프로필 사진 대신 달력 아이콘이고 "내일 “제목” 일정이 있어요." 한 문장, #479), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (프로필 사진 · 아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
+| `/settings/visibility` | 기본 공개 범위(#482): 새 게시물 · 새 컬렉션의 처음 공개 범위를 따로 고르면 바로 저장(`GET · PUT /me/default-visibility`). 게시물 작성 · 컬렉션 만들기 · 장소 저장 중 바로 만드는 컬렉션이 이 값으로 시작하고, 불러오는 동안은 게시 · 만들기를 막음(실패하면 둘 다 비공개로 시작하고, 게시물은 공개 범위 아래에 안내). 장소 저장 중 컬렉션을 만들 때는 무엇으로 만들어지는지 입력칸 아래에 보여 줌 | 로그인 | Client | 1차 |
+| `/settings/location` | 위치 권한(#482): 브라우저 권한 상태(Permissions API, 바뀌면 따라감) · 요청 버튼(아직 묻지 않았을 때) · 거부했을 때 브라우저별 바꾸는 방법 · '지도를 열 때 내 위치로 이동'(이 기기 localStorage, 끄면 지도 첫 진입에 위치를 읽지 않고 '내 위치' 버튼으로만 읽음). 위치는 서버에 저장하지 않음 | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |
-| `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정(이 기기에서 받기, 8.11) · 푸시를 받는 기기 관리(`/me/devices`, #383) · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
+| `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정(이 기기에서 받기, 8.11, 일정 알림 시각 전날 · 당일 + 정각 6~23시 #479) · 푸시를 받는 기기 관리(`/me/devices`, #383) · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
 | `/terms/[type]` | 약관 전문 (`service` · `privacy` · `marketing`) | 공개 | Client | 껍데기 |
 | `/terms/consent` | 바뀐 약관 재동의 (`?next=` 동의한 뒤 돌아갈 찜콩 안 경로, 없으면 피드). 로그인 직후 서버가 보내거나, 403 `TERMS_RECONSENT_REQUIRED`를 받으면 QueryClient가 보냄. 고정 경로라 `[type]`보다 먼저 맞음 | 로그인 | Client | 1차 |
 | `/account/restore` | 탈퇴 취소. 탈퇴 유예 중(30일 안)인 회원이 로그인하면 서버가 탈퇴 취소 쿠키(10분)와 함께 보냄. 취소하면 세션을 받고 피드로, 유지하면 시작 화면으로. 쿠키가 만료되면 `/login?error=RESTORE_SESSION_EXPIRED` | 탈퇴 취소 쿠키 | Client | 1차 |
@@ -1370,7 +1374,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/checkout/success`, `/checkout/fail` | 승인 요청·결제 결과 확인 | 로그인 | Server + Client | 결제 API 연동 (8.6) |
 | `/purchases`, `/purchases/[purchaseId]`, `/purchases/[purchaseId]/snapshot` | 본인 구매 내역 · 상세 · 스냅샷 열람 | 로그인 | Server + Client | 구매 API 연동 (8.6) |
 | `/purchases/[purchaseId]/refund` | 본인 환불 신청·상태 조회 | 로그인 | Server + Client | 실제·Mock API (8.6) |
-| `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(아이디로 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
+| `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(팔로잉 · 사람 검색에서 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
 | `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다. 크리에이터 대기 건수는 count API. Mock-only만 summary 합계를 쓰고 Mixed·Real은 미연동 | 관리자 세션 | Client | count 연동 (8.10) |
 | `/admin/refunds` | 환불 대기·완료 목록, 승인·반려, 결제 취소 진행 상태 | 관리자 세션 | Client | 실제·Mock API (8.6) |
 | `/admin/creators` | 크리에이터 심사. 대기·완료 탭, 공개 UUID 카드, 승인·반려 | 관리자 세션 | Client | 실제 API (8.10) |
@@ -1409,6 +1413,12 @@ interface User {
   followingCount: number;
   isFollowing?: boolean;
   isBlocked?: boolean;            // 내가 이 회원을 차단했는지 (#179). 상대만 나를 차단했으면 프로필이 404
+}
+
+// 새 게시물 · 새 컬렉션의 기본 공개 범위 (#482, GET · PUT /me/default-visibility 응답 그대로)
+interface DefaultVisibility {
+  post: Visibility;
+  collection: Visibility;
 }
 
 // entities/place/model.ts

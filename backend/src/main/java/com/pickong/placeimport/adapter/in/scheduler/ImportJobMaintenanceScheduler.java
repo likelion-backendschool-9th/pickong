@@ -1,5 +1,6 @@
 package com.pickong.placeimport.adapter.in.scheduler;
 
+import com.pickong.common.scheduling.JobName;
 import com.pickong.placeimport.application.port.in.ImportJobExecutionUseCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +26,7 @@ public class ImportJobMaintenanceScheduler {
         this.jobs = jobs;
     }
 
+    @JobName("멈춘 가져오기 정리")
     @Scheduled(fixedDelayString = "${pickong.place-import.stale-check-interval-ms:60000}",
             initialDelayString = "${pickong.place-import.stale-check-interval-ms:60000}")
     public void failStaleJobs() {
@@ -34,6 +36,7 @@ public class ImportJobMaintenanceScheduler {
         }
     }
 
+    @JobName("지난 가져오기 삭제")
     @Scheduled(cron = "${pickong.place-import.cleanup-cron:0 40 4 * * *}", zone = "Asia/Seoul")
     public void deleteExpiredJobs() {
         log.info("보관 기간이 지난 가져오기 작업 {}건 삭제", jobs.deleteExpiredJobs());

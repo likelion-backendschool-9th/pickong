@@ -2,7 +2,7 @@ import { MutationObserver, QueryClient, QueryObserver } from "@tanstack/react-qu
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyCreatorMutation, creatorKey, creatorOverviewQuery, earningsQuery } from "./creatorApi";
 
-const overview = { status: "NONE", application: null, history: [], account: null };
+const overview = { status: "NONE", application: null, history: [], account: null, feeRate: null };
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

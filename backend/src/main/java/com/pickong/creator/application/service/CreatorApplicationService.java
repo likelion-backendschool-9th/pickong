@@ -38,7 +38,6 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -90,11 +89,19 @@ public class CreatorApplicationService implements CreatorUseCase, CreatorReviewU
         if (userId <= 0) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
         }
-        var creator = qualifications.findByUserId(userId);
+        var creator = qualifications.findByUserId(userId).orElse(null);
         var history = applications.findHistory(userId).stream().map(CreatorApplicationView::from).toList();
-        BigDecimal feeRate = creator.map(Creator::getGradeId).flatMap(gradeId -> gradeId == null
-                ? Optional.empty() : qualifications.findGrade(gradeId)).map(CreatorGrade::getFeeRate).orElse(null);
-        return MyCreatorStatus.from(creator.map(Creator::getStatus).orElse(null), history, maskedAccount(userId), feeRate);
+        return MyCreatorStatus.from(creator == null ? null : creator.getStatus(), history,
+                maskedAccount(userId), feeRateOf(creator));
+    }
+
+    private BigDecimal feeRateOf(Creator creator) {
+        if (creator == null || creator.getGradeId() == null) {
+            return null;
+        }
+        return qualifications.findGrade(creator.getGradeId())
+                .orElseThrow(() -> new IllegalStateException("크리에이터 등급을 조회할 수 없습니다."))
+                .getFeeRate();
     }
 
     @Override

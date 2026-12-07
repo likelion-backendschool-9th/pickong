@@ -85,8 +85,13 @@ class DmStompIntegrationTest {
     @AfterEach
     void tearDown() {
         sessions.forEach(s -> {
-            if (s.isConnected()) {
+            if (!s.isConnected()) {
+                return;
+            }
+            try {
                 s.disconnect();
+            } catch (RuntimeException ex) {
+                // 금지 목적지로 서버가 먼저 끊으면, 아직 연결로 보여도 여기서 다시 끊다가 실패함
             }
         });
         client.stop();

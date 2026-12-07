@@ -17,10 +17,18 @@ export interface Agreement {
 
 export type NotificationItem = "like" | "comment" | "follow" | "message" | "planReminder";
 
+/** 일정 알림 시각 (#479): 방문할 날의 전날 · 당일과 한국 시간 정각(6~23시). 기본은 전날 20시 */
+export interface PlanReminderTime {
+  day: "DAY_BEFORE" | "SAME_DAY";
+  hour: number;
+}
+
 /** 푸시 알림 설정. 마케팅 수신(이벤트 · 혜택)은 여기에 없습니다. 약관 동의 기록이 기준이라 화면이 약관 API(useUpdateAgreement)로 바꿉니다. */
 export interface NotificationSettings {
   pushEnabled: boolean;
   items: Record<NotificationItem, boolean>;
+  /** 일정 알림이 오는 시각. 알림 목록에 남는 시각이기도 해서 푸시를 꺼도 쓰입니다 */
+  planReminderTime: PlanReminderTime;
 }
 
 /** 푸시를 받는 기기 (common 5.21). '이 기기'인지는 서버가 모르므로 화면이 thisDeviceId()와 비교합니다 */
@@ -84,11 +92,31 @@ export function useUpdateAgreement() {
 export const useNotificationSettings = () =>
   useQuery({ queryKey: accountKeys.notifications, queryFn: () => http.get<NotificationSettings>("/me/notification-settings") });
 
+/**
+ * 바꾸는 즉시 캐시에 반영하고(낙관적), 실패하면 되돌립니다. 화면은 캐시 전체를 PUT하므로,
+ * 응답 전에 연달아 바꿔도 다음 요청에 앞의 변경이 실립니다.
+ * 응답은 마지막 요청의 것만 캐시에 써서, 늦게 온 앞 응답이 뒤의 변경을 덮지 않게 합니다.
+ */
 export function useSaveNotificationSettings() {
   const qc = useQueryClient();
+  const mutationKey = [...accountKeys.notifications, "save"];
   return useMutation({
+    mutationKey,
     mutationFn: (settings: NotificationSettings) => http.put<NotificationSettings>("/me/notification-settings", settings),
-    onSuccess: (s) => qc.setQueryData(accountKeys.notifications, s),
+    onMutate: async (settings) => {
+      await qc.cancelQueries({ queryKey: accountKeys.notifications });
+      const previous = qc.getQueryData<NotificationSettings>(accountKeys.notifications);
+      qc.setQueryData(accountKeys.notifications, settings);
+      return { previous };
+    },
+    onError: (_error, _settings, context) => {
+      if (context?.previous) qc.setQueryData(accountKeys.notifications, context.previous);
+      else void qc.resetQueries({ queryKey: accountKeys.notifications });
+    },
+    // onSuccess가 도는 동안 이 요청도 아직 진행 중으로 세므로, 1이면 마지막 요청입니다
+    onSuccess: (s) => {
+      if (qc.isMutating({ mutationKey }) <= 1) qc.setQueryData(accountKeys.notifications, s);
+    },
   });
 }
 
