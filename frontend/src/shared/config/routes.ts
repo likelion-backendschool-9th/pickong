@@ -81,6 +81,7 @@ export const routes = {
   adminUsers: () => "/admin/users",
   adminUser: (id: string) => `/admin/users/${encodeURIComponent(id)}`,
   adminContents: () => "/admin/contents",
+  adminCollections: () => "/admin/collections",
   adminCreators: () => "/admin/creators",
   adminRefunds: () => "/admin/refunds",
   adminSettlements: () => "/admin/settlements",
