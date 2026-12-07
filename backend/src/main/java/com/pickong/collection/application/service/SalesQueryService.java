@@ -7,6 +7,7 @@ import com.pickong.collection.application.dto.SalesIssue;
 import com.pickong.collection.application.dto.SalesLedgerLine;
 import com.pickong.collection.application.dto.SalesSlice;
 import com.pickong.collection.application.dto.SellerSalesRow;
+import com.pickong.collection.application.dto.SellerSalesHistory;
 import com.pickong.collection.application.port.in.SalesQueryUseCase;
 import com.pickong.collection.application.port.out.SalesQueryPort;
 import java.time.Instant;
@@ -67,5 +68,9 @@ public class SalesQueryService implements SalesQueryUseCase {
     @Override
     public List<SalesIssue> issues() {
         return sales.issues();
+    }
+    @Override
+    public SellerSalesHistory sellerHistory(long sellerId, SellerSalesHistory.Unit unit, int offset, int limit) {
+        return sales.sellerHistory(sellerId, unit, offset, limit);
     }
 }

@@ -29,10 +29,10 @@ function feeLabel(feeRate: number | null) {
 }
 
 /** 크리에이터 홈: 상태별로 신청 안내 · 심사 중 · 반려 사유 · 승인 후 수익 요약을 보여 줍니다. */
-export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) {
+export function CreatorScreen() {
   const { data, isPending, isError, error, refetch } = useCreator();
   const approved = data?.status === "APPROVED";
-  const { data: earnings } = useEarnings(mockExtras && approved);
+  const { data: earnings } = useEarnings(approved);
   const refreshMe = useRefreshMeOnApproval();
   const { data: me } = useMe();
 
@@ -112,18 +112,18 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
                 </div>
               </section>
 
-              {mockExtras && earnings && (
+              {earnings && (
                 <section className="mt-5 grid grid-cols-2 gap-2">
-                  <Stat label="지급 대기" value={formatWon(earnings.summary.scheduled)} strong />
-                  <Stat label="아직 정산 전" value={formatWon(earnings.summary.unsettled)} />
+                  <Stat label="마감된 세전 정산" value={formatWon(earnings.summary.scheduled)} strong />
+                  <Stat label="미정산 세전 금액" value={formatWon(earnings.summary.unsettled)} />
                   <Stat label="누적 판매" value={formatWon(earnings.summary.totalSales)} />
-                  <Stat label="지급 완료" value={formatWon(earnings.summary.paidTotal)} />
+                  <Stat label="지급 완료 건의 세전 금액" value={formatWon(earnings.summary.paidTotal)} />
                 </section>
               )}
 
               <p className="mt-4 text-[13px] text-ink-sub">{feeLabel(data.feeRate)}</p>
               <ul className="mt-5 divide-y divide-line rounded-card border border-line">
-                {mockExtras && <MenuRow href={routes.creatorEarnings()} icon={<ReceiptText size={18} />} label="수익 내역" desc="판매 · 정산 내역" />}
+                <MenuRow href={routes.creatorEarnings()} icon={<ReceiptText size={18} />} label="수익 내역" desc="판매 · 정산 내역" />
                 <MenuRow
                   href={routes.creatorAccount()}
                   icon={<Landmark size={18} />}
@@ -132,7 +132,6 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
                   warn={!data.account}
                 />
               </ul>
-              {!mockExtras && <p className="mt-4 text-[13px] leading-relaxed text-ink-sub">수익·정산 내역은 아직 연결되지 않았어요.</p>}
             </>
           )}
 

@@ -7,6 +7,7 @@ import com.pickong.placeimport.application.dto.ExtractionOutcome;
 import com.pickong.placeimport.application.port.out.ImportStepException;
 import com.pickong.placeimport.domain.vo.ExtractedCandidate;
 import com.pickong.placeimport.domain.vo.ImportFailure;
+import com.pickong.monitoring.application.port.in.PaidApiMeter;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -84,6 +85,6 @@ class GeminiPlaceExtractorAdapterTest {
 
     private GeminiPlaceExtractorAdapter adapter(String key, String inputPrice, String outputPrice) {
         return new GeminiPlaceExtractorAdapter(new GeminiProperties(key, null, null, null, null, null,
-                new BigDecimal(inputPrice), new BigDecimal(outputPrice)), json);
+                new BigDecimal(inputPrice), new BigDecimal(outputPrice)), json, org.mockito.Mockito.mock(PaidApiMeter.class));
     }
 }

@@ -3,6 +3,7 @@ package com.pickong.admin.application.service;
 import com.pickong.admin.application.port.in.AdminCreatorAccessUseCase;
 import com.pickong.admin.application.port.in.AdminFinancialAccessUseCase;
 import com.pickong.admin.application.port.in.AdminPlaceWriteAccessUseCase;
+import com.pickong.admin.application.port.in.AdminUsageAccessUseCase;
 import com.pickong.admin.application.port.out.AdminAccountPort;
 import com.pickong.admin.domain.vo.AdminRole;
 import com.pickong.common.security.AdminAccessVerifier;
@@ -10,7 +11,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class AdminAccountAccessService implements AdminAccessVerifier, AdminPlaceWriteAccessUseCase,
-        AdminCreatorAccessUseCase, AdminFinancialAccessUseCase {
+        AdminCreatorAccessUseCase, AdminFinancialAccessUseCase, AdminUsageAccessUseCase {
 
     private final AdminAccountPort accounts;
 
@@ -53,6 +54,12 @@ public class AdminAccountAccessService implements AdminAccessVerifier, AdminPlac
     public boolean lockFinancialWriteAccess(long adminId) {
         return adminId > 0 && accounts.lockActiveAccountForShare(adminId)
                 .map(account -> isOperator(account.role())).orElse(false);
+    }
+
+    @Override
+    public boolean lockSuperAdminAccess(long adminId) {
+        return adminId > 0 && accounts.lockActiveAccountForShare(adminId)
+                .map(account -> account.role() == AdminRole.SUPER_ADMIN).orElse(false);
     }
 
     private static boolean isOperator(AdminRole role) {

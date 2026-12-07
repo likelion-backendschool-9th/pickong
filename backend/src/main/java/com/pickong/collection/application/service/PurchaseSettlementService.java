@@ -41,6 +41,12 @@ public class PurchaseSettlementService implements PurchaseSettlementUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<Long> candidateSellers(OffsetDateTime cutoff, long after, int limit) {
+        return purchases.candidateSellers(cutoff.minusHours(RefundWindowPolicy.WINDOW_HOURS), after, limit);
+    }
+
+    @Override
     public void linkSettlement(long settlementId, List<Sale> sales) {
         if (purchases.linkSettlement(settlementId, sales.stream().map(Sale::purchaseId).toList()) != sales.size()) {
             throw new IllegalStateException("정산 대상 구매 연결에 실패했습니다.");
