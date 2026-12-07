@@ -4,7 +4,7 @@ import com.pickong.user.application.dto.DefaultVisibility;
 import com.pickong.user.application.dto.MapSettings;
 import com.pickong.user.application.dto.NotificationSettings;
 
-/** 사용자 설정 유스케이스. 푸시 알림 설정, 지도 표시 범위(#300), 기본 공개 범위(#482)가 있습니다 (지도 카테고리는 아직 없음). */
+/** 사용자 설정 유스케이스. 푸시 알림 설정, 지도 표시 범위(#300), 기본 공개 범위(#482)가 있습니다 (지도 카테고리 칩은 place의 MapCategoryUseCase). */
 public interface UserSettingsUseCase {
 
     /** 내 푸시 알림 설정. 한 번도 저장하지 않았으면 기본값({@link NotificationSettings#DEFAULT})이고, 이때 행을 만들지 않습니다 */
