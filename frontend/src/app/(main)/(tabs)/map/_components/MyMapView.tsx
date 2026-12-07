@@ -56,6 +56,7 @@ import { findSavedCluster, layoutSavedPins, toSavedClusterMarker, type SavedPinC
 import { ComplexBuildingSheet } from "./ComplexBuildingSheet";
 import { PinColorSheet } from "./PinColorSheet";
 import { SavedClusterSheet } from "./SavedClusterSheet";
+import { SubmitPlaceHint } from "./SubmitPlaceHint";
 
 const POI = "poi:";
 /** 게시물 장소 핀 (#300): 사진 아이콘 원. 내 장소(카테고리 아이콘 핀) · SYSTEM 장소(카테고리 색)와 구분합니다 */
@@ -506,6 +507,8 @@ export const MyMapView = memo(function MyMapView({
           onToggle={() => setExpanded((v) => !v)}
           action={<PlaceSaveToggle place={selectedSaved.place} savedId={selectedSaved.id} />}
           badge={selectedSaved.visitStatus === "VISITED" ? <Badge tone="neutral">방문 완료</Badge> : null}
+          // 제보 진입점은 카드를 펼치지 않아도 보이게 둡니다 (#517)
+          footer={<SubmitPlaceHint saved={selectedSaved} />}
         >
           <p className="truncate text-[12px] text-ink-faint">{selectedSaved.source.label}</p>
           <div className="mt-3">
@@ -581,6 +584,7 @@ function PlaceCard({
   onToggle,
   badge,
   action,
+  footer,
   children,
 }: {
   place: MapPlace;
@@ -588,6 +592,8 @@ function PlaceCard({
   onToggle: () => void;
   badge?: ReactNode;
   action?: ReactNode;
+  /** 접힌 상태에서도 제목 아래에 보이는 영역 */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -613,7 +619,8 @@ function PlaceCard({
         </button>
         {action}
       </div>
-      {expanded && <div className="mt-2 border-t border-line pt-2">{children}</div>}
+      {footer}
+      {expanded &&<div className="mt-2 border-t border-line pt-2">{children}</div>}
     </div>
   );
 }
