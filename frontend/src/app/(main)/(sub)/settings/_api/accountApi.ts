@@ -92,11 +92,31 @@ export function useUpdateAgreement() {
 export const useNotificationSettings = () =>
   useQuery({ queryKey: accountKeys.notifications, queryFn: () => http.get<NotificationSettings>("/me/notification-settings") });
 
+/**
+ * 바꾸는 즉시 캐시에 반영하고(낙관적), 실패하면 되돌립니다. 화면은 캐시 전체를 PUT하므로,
+ * 응답 전에 연달아 바꿔도 다음 요청에 앞의 변경이 실립니다.
+ * 응답은 마지막 요청의 것만 캐시에 써서, 늦게 온 앞 응답이 뒤의 변경을 덮지 않게 합니다.
+ */
 export function useSaveNotificationSettings() {
   const qc = useQueryClient();
+  const mutationKey = [...accountKeys.notifications, "save"];
   return useMutation({
+    mutationKey,
     mutationFn: (settings: NotificationSettings) => http.put<NotificationSettings>("/me/notification-settings", settings),
-    onSuccess: (s) => qc.setQueryData(accountKeys.notifications, s),
+    onMutate: async (settings) => {
+      await qc.cancelQueries({ queryKey: accountKeys.notifications });
+      const previous = qc.getQueryData<NotificationSettings>(accountKeys.notifications);
+      qc.setQueryData(accountKeys.notifications, settings);
+      return { previous };
+    },
+    onError: (_error, _settings, context) => {
+      if (context?.previous) qc.setQueryData(accountKeys.notifications, context.previous);
+      else void qc.resetQueries({ queryKey: accountKeys.notifications });
+    },
+    // onSuccess가 도는 동안 이 요청도 아직 진행 중으로 세므로, 1이면 마지막 요청입니다
+    onSuccess: (s) => {
+      if (qc.isMutating({ mutationKey }) <= 1) qc.setQueryData(accountKeys.notifications, s);
+    },
   });
 }
 
