@@ -81,6 +81,16 @@ public class AdminAccountAccessService implements AdminAccessVerifier, AdminPlac
         return lockHas(adminId, AdminPermission.SEVERE_SANCTION);
     }
 
+    @Override
+    public boolean lockContentModerationAccess(long adminId) {
+        return adminId > 0 && accounts.lockActiveAccountForShare(adminId).isPresent();
+    }
+
+    @Override
+    public boolean lockCollectionSaleAccess(long adminId) {
+        return lockHas(adminId, AdminPermission.MANAGE_COLLECTION_SALES);
+    }
+
     private boolean has(long adminId, AdminPermission permission) {
         return adminId > 0 && accounts.findActiveAccount(adminId)
                 .map(account -> account.role().can(permission)).orElse(false);

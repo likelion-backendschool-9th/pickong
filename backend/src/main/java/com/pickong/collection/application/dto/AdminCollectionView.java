@@ -5,9 +5,11 @@ import java.util.List;
 import java.util.UUID;
 
 public record AdminCollectionView(UUID id, String title, String owner, String visibility, Integer price,
-        boolean saleEnabled, boolean hidden, int placeCount, long purchaseCount,
+        boolean saleEnabled, boolean saleBlocked, boolean hidden, int placeCount, long purchaseCount,
         OffsetDateTime createdAt) {
     public enum Filter { ALL, PAID, FREE, HIDDEN, SALE_STOPPED }
+
+    public enum Action { HIDE, RESTORE, BLOCK_SALE, UNBLOCK_SALE }
 
     public record Page(List<AdminCollectionView> items, boolean hasMore) {}
 

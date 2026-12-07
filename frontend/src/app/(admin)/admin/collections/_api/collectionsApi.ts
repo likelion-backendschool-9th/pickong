@@ -1,7 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { http } from "@/shared/api/http";
 
 export type CollectionFilter = "ALL" | "PAID" | "FREE" | "HIDDEN" | "SALE_STOPPED";
+export type CollectionAction = "HIDE" | "RESTORE" | "BLOCK_SALE" | "UNBLOCK_SALE";
 
 export interface AdminCollection {
   id: string;
@@ -11,6 +12,7 @@ export interface AdminCollection {
   price: number | null;
   hidden: boolean;
   saleEnabled: boolean;
+  saleBlocked: boolean;
   placeCount: number;
   purchaseCount: number;
   createdAt: string;
@@ -46,3 +48,12 @@ export const useAdminCollection = (id: string) =>
     queryFn: () => http.get<CollectionDetail>(`${path}/${encodeURIComponent(id)}`),
     retry: false,
   });
+
+export function useAdminCollectionAction(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { action: CollectionAction; reason: string }) =>
+      http.patch<void>(`${path}/${encodeURIComponent(id)}`, body),
+    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+  });
+}

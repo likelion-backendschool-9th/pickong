@@ -1,18 +1,40 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { ApiError, errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
+import { Button } from "@/shared/ui/Button";
 import { Badge, EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { BackendPending } from "../../_components/BackendPending";
+import { ReasonSheet } from "../../_components/ReasonSheet";
 import { ReportCard, ReportPage } from "../../_components/Report";
+import { useAdminSession } from "../../_lib/adminSession";
 import { isBackendMissing } from "../../_lib/backendMissing";
 import { reportReasonLabel } from "../../_lib/labels";
-import { useAdminCollection } from "../_api/collectionsApi";
+import { can } from "../../_lib/permissions";
+import { useAdminCollection, useAdminCollectionAction, type CollectionAction } from "../_api/collectionsApi";
 import { CollectionState, visibilityLabel, won } from "../_components/CollectionState";
 
+const actions: Record<CollectionAction, { label: string; description: string; danger: boolean }> = {
+  HIDE: { label: "컬렉션 숨김", description: "다른 회원에게 컬렉션이 표시되지 않고 신규 판매가 중지됩니다. 기존 구매자는 구매 버전을 계속 볼 수 있습니다.", danger: true },
+  RESTORE: { label: "숨김 해제", description: "원래 공개 범위로 돌아갑니다. 숨기기 전에 판매 중이었어도 판매는 자동으로 시작되지 않습니다.", danger: false },
+  BLOCK_SALE: { label: "판매 중지", description: "판매를 중지하는 동안 소유자가 판매를 다시 시작할 수 없습니다. 기존 구매 내역은 유지됩니다.", danger: true },
+  UNBLOCK_SALE: { label: "판매 중지 해제", description: "소유자가 다시 판매를 시작할 수 있게 됩니다. 판매는 자동으로 시작되지 않습니다.", danger: false },
+};
+
 export function CollectionDetailScreen({ collectionId }: { collectionId: string }) {
+  const role = useAdminSession()?.role;
   const { data, isPending, isError, error, refetch } = useAdminCollection(collectionId);
+  const change = useAdminCollectionAction(collectionId);
+  const [action, setAction] = useState<CollectionAction | null>(null);
+  const selected = action ? actions[action] : null;
+
+  function ask(value: CollectionAction) {
+    change.reset();
+    setAction(value);
+  }
+
   const back = (
     <Link href={routes.adminCollections()} className="text-sm font-bold text-primary-deep hover:underline">컬렉션 목록으로</Link>
   );
@@ -41,6 +63,16 @@ export function CollectionDetailScreen({ collectionId }: { collectionId: string 
             <div><dt className="text-ink-sub">처리 중인 환불</dt><dd className="mt-1 font-medium">{data.pendingRefundCount.toLocaleString()}건</dd></div>
             {data.netSales !== null && <div><dt className="text-ink-sub">순매출</dt><dd className="mt-1 font-medium">{won(data.netSales)}</dd></div>}
           </dl>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => ask(collection.hidden ? "RESTORE" : "HIDE")}>
+              {collection.hidden ? "숨김 해제" : "컬렉션 숨김"}
+            </Button>
+            {can(role, "MANAGE_COLLECTION_SALES") && (collection.price !== null || collection.saleBlocked) && (
+              <Button size="sm" variant="outline" onClick={() => ask(collection.saleBlocked ? "UNBLOCK_SALE" : "BLOCK_SALE")}>
+                {collection.saleBlocked ? "판매 중지 해제" : "판매 중지"}
+              </Button>
+            )}
+          </div>
         </div>
       </ReportCard>
       <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -75,6 +107,13 @@ export function CollectionDetailScreen({ collectionId }: { collectionId: string 
           )}
         </ReportCard>
       </div>
+      {action && selected && (
+        <ReasonSheet open title={selected.label} description={selected.description} placeholder="처리 사유를 입력해 주세요"
+          confirmLabel={selected.label} danger={selected.danger} loading={change.isPending} error={change.error}
+          onClose={() => setAction(null)} onConfirm={(reason) => {
+            change.mutate({ action, reason }, { onSuccess: () => setAction(null) });
+          }} />
+      )}
     </ReportPage>
   );
 }

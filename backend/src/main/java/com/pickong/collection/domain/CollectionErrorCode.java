@@ -25,6 +25,8 @@ public enum CollectionErrorCode implements ErrorCode {
     COLLECTION_SNAPSHOT_LOCATION_INVALID(409, "장소 좌표가 없어 구매 버전을 만들 수 없어요."),
     COLLECTION_NOT_READY_FOR_SALE(409, "판매할 수 있는 공개 장소가 3곳 이상 필요해요."),
     COLLECTION_SALE_CONFLICT(409, "장소 정보가 변경 중이에요. 다시 시도해 주세요."),
+    COLLECTION_SALE_BLOCKED(409, "관리자가 판매를 중지한 컬렉션이에요."),
+    COLLECTION_MODERATION_CONFLICT(409, "현재 상태에서는 이 작업을 할 수 없어요."),
     /** 핀 아이콘이 Collection.MAX_PIN_ICON_LENGTH(30자, ERD pin_icon 길이)를 넘음 */
     PIN_ICON_TOO_LONG(400, "핀 아이콘을 확인해 주세요."),
     /** 담을 · 순서를 바꿀 장소를 하나도 보내지 않음 */

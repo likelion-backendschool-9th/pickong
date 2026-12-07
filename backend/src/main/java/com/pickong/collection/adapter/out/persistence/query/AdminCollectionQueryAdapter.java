@@ -1,6 +1,7 @@
 package com.pickong.collection.adapter.out.persistence.query;
 
 import com.pickong.collection.application.dto.AdminCollectionView;
+import com.pickong.collection.application.dto.AdminCollectionView.Action;
 import com.pickong.collection.application.dto.AdminCollectionView.Detail;
 import com.pickong.collection.application.dto.AdminCollectionView.Filter;
 import com.pickong.collection.application.dto.AdminCollectionView.Place;
@@ -18,7 +19,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 class AdminCollectionQueryAdapter implements AdminCollectionPort {
     private static final String SUMMARY_COLUMNS = """
-            c.public_id, c.title, c.visibility, c.price, c.sale_enabled, c.hidden_at,
+            c.public_id, c.title, c.visibility, c.price, c.sale_enabled, c.sale_blocked_at, c.hidden_at,
             c.place_count, c.created_at, CASE WHEN u.status NOT IN ('WITHDRAWN', 'WITHDRAWN_PENDING')
                 THEN u.username END AS owner, sales.purchase_count
             """;
@@ -42,7 +43,7 @@ class AdminCollectionQueryAdapter implements AdminCollectionPort {
             case PAID -> " AND c.price IS NOT NULL";
             case FREE -> " AND c.price IS NULL";
             case HIDDEN -> " AND c.hidden_at IS NOT NULL";
-            case SALE_STOPPED -> " AND c.price IS NOT NULL AND NOT c.sale_enabled";
+            case SALE_STOPPED -> " AND (c.sale_blocked_at IS NOT NULL OR (c.price IS NOT NULL AND NOT c.sale_enabled))";
         };
         return jdbc.query("""
                 WITH selected AS (
@@ -81,6 +82,30 @@ class AdminCollectionQueryAdapter implements AdminCollectionPort {
                 });
     }
 
+    @Override
+    public Optional<State> lock(UUID collectionId) {
+        return jdbc.query("""
+                SELECT id, hidden_at IS NOT NULL AS hidden, price IS NOT NULL AS paid,
+                    sale_blocked_at IS NOT NULL AS sale_blocked
+                FROM collections WHERE public_id = ? AND deleted_at IS NULL FOR UPDATE
+                """, (rs, row) -> new State(rs.getLong("id"), rs.getBoolean("hidden"), rs.getBoolean("paid"),
+                rs.getBoolean("sale_blocked")), collectionId).stream().findFirst();
+    }
+
+    @Override
+    public void change(long id, Action action, OffsetDateTime at) {
+        switch (action) {
+            case HIDE -> jdbc.update("UPDATE collections SET hidden_at = ?, updated_at = ? WHERE id = ?", at, at, id);
+            case RESTORE -> jdbc.update("UPDATE collections SET hidden_at = NULL, updated_at = ? WHERE id = ?", at, id);
+            case BLOCK_SALE -> jdbc.update("""
+                    UPDATE collections SET sale_blocked_at = ?, sale_enabled = FALSE, updated_at = ? WHERE id = ?
+                    """, at, at, id);
+            case UNBLOCK_SALE -> jdbc.update("""
+                    UPDATE collections SET sale_blocked_at = NULL, updated_at = ? WHERE id = ?
+                    """, at, id);
+        }
+    }
+
     private List<Place> places(long id) {
         return jdbc.query("""
                 SELECT p.public_id, p.name FROM collection_places cp JOIN places p ON p.id = cp.place_id
@@ -100,7 +125,8 @@ class AdminCollectionQueryAdapter implements AdminCollectionPort {
     private static AdminCollectionView summary(ResultSet rs) throws SQLException {
         return new AdminCollectionView(rs.getObject("public_id", UUID.class), rs.getString("title"),
                 rs.getString("owner"), rs.getString("visibility"), rs.getObject("price", Integer.class),
-                rs.getBoolean("sale_enabled"), rs.getObject("hidden_at") != null, rs.getInt("place_count"), rs.getLong("purchase_count"),
+                rs.getBoolean("sale_enabled"), rs.getObject("sale_blocked_at") != null,
+                rs.getObject("hidden_at") != null, rs.getInt("place_count"), rs.getLong("purchase_count"),
                 rs.getObject("created_at", OffsetDateTime.class));
     }
 

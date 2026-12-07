@@ -1,9 +1,11 @@
 package com.pickong.collection.adapter.in.web.admin;
 
+import com.pickong.collection.application.dto.AdminCollectionView.Action;
 import com.pickong.collection.application.dto.AdminCollectionView.Detail;
 import com.pickong.collection.application.dto.AdminCollectionView.Filter;
 import com.pickong.collection.application.dto.AdminCollectionView.Page;
 import com.pickong.collection.application.port.in.AdminCollectionUseCase;
+import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import com.pickong.common.error.ErrorResponse;
 import com.pickong.common.security.AdminPrincipal;
@@ -13,7 +15,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -40,9 +44,23 @@ class AdminCollectionController {
         return collections.detail(admin.adminId(), collectionId);
     }
 
+    @PatchMapping("/{collectionId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void change(@CurrentAdmin AdminPrincipal admin, @PathVariable UUID collectionId, @RequestBody ChangeRequest request) {
+        Action action;
+        try {
+            action = Action.valueOf(request.action() == null ? "" : request.action());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(CommonErrorCode.INVALID_INPUT);
+        }
+        collections.change(admin.adminId(), collectionId, action, request.reason());
+    }
+
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     ErrorResponse invalidInput() {
         return ErrorResponse.of(CommonErrorCode.INVALID_INPUT);
     }
+
+    record ChangeRequest(String action, String reason) {}
 }
