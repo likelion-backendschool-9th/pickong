@@ -5,8 +5,10 @@ import com.pickong.auth.application.dto.IssuedTokens;
 import com.pickong.auth.application.port.out.RestoreTokenPort;
 import com.pickong.auth.application.port.out.SignupTokenPort;
 import com.pickong.auth.application.service.RefreshTokenProperties;
+import com.pickong.common.security.AccessTokenVerifier;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Duration;
+import java.time.Instant;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -18,7 +20,8 @@ import org.springframework.stereotype.Component;
  * <p>
  * 모든 인증 쿠키의 공통 속성:
  * <ul>
- *   <li>HttpOnly: 프론트 JS가 읽을 수 없음 → XSS로 토큰을 훔쳐 가지 못함</li>
+ *   <li>HttpOnly: 프론트 JS가 읽을 수 없음 → XSS로 토큰을 훔쳐 가지 못함.
+ *       예외는 토큰이 아닌 로그인 상태 표시({@link AuthCookies#SESSION_HINT}, Access 만료 시각만 담음) 하나입니다</li>
  *   <li>SameSite=Lax: 다른 사이트의 POST · fetch에는 실리지 않음 (CSRF 1차 방어)</li>
  *   <li>Secure: HTTPS에서만 전송 (설정, 로컬만 끔)</li>
  *   <li>Domain: 기본은 지금 도메인만 (설정)</li>
@@ -31,31 +34,39 @@ public class TokenCookieWriter {
     private final AuthCookieProperties cookieProperties;
     private final Duration accessTokenTtl;
     private final Duration refreshTokenTtl;
+    private final AccessTokenVerifier accessTokens;
 
     public TokenCookieWriter(AuthCookieProperties cookieProperties, JwtProperties jwtProperties,
-            RefreshTokenProperties refreshTokenProperties) {
+            RefreshTokenProperties refreshTokenProperties, AccessTokenVerifier accessTokens) {
         this.cookieProperties = cookieProperties;
         this.accessTokenTtl = jwtProperties.accessTokenTtl();
         this.refreshTokenTtl = refreshTokenProperties.ttl();
+        this.accessTokens = accessTokens;
     }
 
     /**
      * 발급된 두 토큰을 쿠키로 씁니다.
      * 쿠키 수명(Max-Age)을 토큰 수명과 같게 둬서, 토큰이 만료되면 브라우저도 쿠키를 지웁니다.
      * Refresh 쿠키가 14일 유지되므로 브라우저를 껐다 켜도 로그인 상태가 이어집니다.
+     * <p>
+     * 로그인 상태 표시(pickong_session, #332)도 함께 씁니다. 값은 Access Token 만료 시각(epoch 초)이고 수명은 Refresh와 같아서,
+     * Access 쿠키가 지워진 뒤에도 프론트가 "로그인했지만 Access가 만료됨"을 알고 요청 전에 재발급할 수 있습니다.
      */
     public void write(HttpServletResponse response, IssuedTokens tokens) {
         add(response, cookie(AuthCookies.ACCESS_TOKEN, tokens.accessToken(), AuthCookies.ACCESS_TOKEN_PATH, accessTokenTtl));
         add(response, cookie(AuthCookies.REFRESH_TOKEN, tokens.refreshToken(), AuthCookies.REFRESH_TOKEN_PATH, refreshTokenTtl));
+        Instant accessExpiresAt = accessTokens.expiresAt(tokens.accessToken()).orElseGet(() -> Instant.now().plus(accessTokenTtl));
+        add(response, sessionHint(String.valueOf(accessExpiresAt.getEpochSecond()), refreshTokenTtl));
     }
 
     /**
-     * 두 쿠키를 지웁니다. (같은 이름 · 경로 · 도메인으로 Max-Age=0을 보내면 브라우저가 삭제)
+     * 두 쿠키와 로그인 상태 표시를 지웁니다. (같은 이름 · 경로 · 도메인으로 Max-Age=0을 보내면 브라우저가 삭제)
      * 로그아웃과 재발급 실패(만료 · 재사용 · 정지) 때 씁니다.
      */
     public void clear(HttpServletResponse response) {
         add(response, cookie(AuthCookies.ACCESS_TOKEN, "", AuthCookies.ACCESS_TOKEN_PATH, Duration.ZERO));
         add(response, cookie(AuthCookies.REFRESH_TOKEN, "", AuthCookies.REFRESH_TOKEN_PATH, Duration.ZERO));
+        add(response, sessionHint("", Duration.ZERO));
     }
 
     /**
@@ -97,10 +108,19 @@ public class TokenCookieWriter {
         add(response, cookie(AuthCookies.OAUTH_STATE, "", AuthCookies.OAUTH_STATE_PATH, Duration.ZERO));
     }
 
+    /** 로그인 상태 표시. 토큰이 아니라 프론트 JS가 읽어야 해서 이 쿠키만 HttpOnly가 아닙니다 (#332). */
+    private ResponseCookie sessionHint(String value, Duration maxAge) {
+        return cookie(AuthCookies.SESSION_HINT, value, AuthCookies.SESSION_HINT_PATH, maxAge, false);
+    }
+
     /** 공통 속성을 붙인 쿠키 하나를 만듭니다. */
     private ResponseCookie cookie(String name, String value, String path, Duration maxAge) {
+        return cookie(name, value, path, maxAge, true);
+    }
+
+    private ResponseCookie cookie(String name, String value, String path, Duration maxAge, boolean httpOnly) {
         ResponseCookie.ResponseCookieBuilder builder = ResponseCookie.from(name, value)
-                .httpOnly(true)
+                .httpOnly(httpOnly)
                 .secure(cookieProperties.secure())
                 .sameSite("Lax")
                 .path(path)
