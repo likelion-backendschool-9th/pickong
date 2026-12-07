@@ -71,6 +71,24 @@ class MapPlaceSearchControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("HTTP로도 자음 한 글자는 200 빈 배열, 결과는 최대 8곳 (#432)")
+    void singleConsonantAndLimit() throws Exception {
+        long me = user();
+        for (int i = 1; i <= 10; i++) {
+            place("누리개수" + i, "PUBLIC", null);
+        }
+
+        mvc.perform(get("/api/v1/places/search").servletPath("/api/v1").param("q", "ㄴ")
+                        .with(authentication(member(me))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/v1/places/search").servletPath("/api/v1").param("q", "누리개수")
+                        .with(authentication(member(me))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(8));
+    }
+
+    @Test
     @DisplayName("로그인하지 않으면 401 (상세 경로의 400 INVALID_INPUT이 아님)")
     void requiresLogin() throws Exception {
         mvc.perform(get("/api/v1/places/search").servletPath("/api/v1").param("q", "누리검색"))

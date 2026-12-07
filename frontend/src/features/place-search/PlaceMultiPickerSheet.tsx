@@ -2,7 +2,7 @@
 
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { categoryLabel, usePlaceSearch, useSavedPlaces, type Place } from "@/entities/place";
+import { categoryLabel, isSingleInitialConsonant, PLACE_SEARCH_TOO_SHORT_MESSAGE, usePlaceSearch, useSavedPlaces, type Place } from "@/entities/place";
 import { cn } from "@/shared/lib/cn";
 import { useDebounced } from "@/shared/lib/useDebounced";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
@@ -148,5 +148,7 @@ function PickerSheet({
 function emptyMessage(source: Source, query: string, savedCount: number, fetching: boolean) {
   if (source === "saved") return savedCount === 0 ? "내 지도에 저장한 장소가 없어요." : `‘${query}’에 맞는 저장한 장소가 없어요.`;
   if (!query) return "장소 이름이나 지역을 검색해 보세요.";
+  // 자음 한 글자(ㅂ)는 요청하지 않습니다 (#432)
+  if (isSingleInitialConsonant(query)) return `${PLACE_SEARCH_TOO_SHORT_MESSAGE}.`;
   return fetching ? "찾는 중…" : `‘${query}’ 검색 결과가 없어요.`;
 }

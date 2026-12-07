@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
+import type { SettlementAmount, SettlementPage, SettlementSale, SettlementStatus } from "@/shared/api/settlement";
 import type { AdminContent, AdminUserFilter, AdminUserSummary, SanctionType } from "../_lib/models";
 import { adminKey, invalidateModerationQueries } from "./cache";
 import { moderationApi } from "./moderationApi";
@@ -86,40 +87,20 @@ export interface RefundRequest {
   refund: { reason: string; detail: string; requestedAt: string; processedAt: string | null; rejectReason: string | null } | null;
 }
 
-/**
- * 월 마감으로 만든 정산. 계산 규칙은 creator/_api/creatorApi.ts의 월 정산 계약과 같음 (requestedAt은 마감 시각)
- * - GET /admin/settlements?status=SCHEDULED|TRANSFERRING|DONE (SCHEDULED는 HELD 포함)
- * - POST /admin/settlements/transfers {ids}: 지급 대상만, 전부 가능할 때만 이체 중으로 바꾸고 {batchId, count, amount}
- * - GET /admin/settlements/transfers/{batchId}/file: 은행 일괄 송금 파일. 열은 은행, 계좌번호, 예금주, 금액, 받는 통장 표시
- *   전체 계좌번호가 담기므로 최고 관리자만, 받을 때마다 감사 기록. 계좌번호는 문자 칸인 엑셀(앞자리 0 보존)
- * - POST /admin/settlements/paid {ids}: 이체 중만, 전부 아니면 하나도 바꾸지 않음
- * - POST /admin/settlements/{id} {action: HOLD|RELEASE|CANCEL_TRANSFER, reason?}: HOLD는 reason 2~200자 필수, 해제하면 holdReason은 null
- * - GET /admin/settlements/{id}: 한 건과 묶인 판매(sales), 처리 기록(events, 오래된 순). 판매 합계는 salesAmount, fee와 같아야 함
- * - 마감, 보류, 해제, 파일 생성, 파일 받기, 이체 취소, 지급 완료를 누가 언제 했는지 남김. 기록은 고치거나 지우지 않음
- * - warnings는 송금 전 확인용이며 막지 않음. 이용 정지, 최근 7일(임시) 안의 계좌 변경 시각, 대기 중인 환불 요청 수
- */
-export interface Settlement {
-  id: string;
-  requestedAt: string;
-  periodFrom: string;
-  periodTo: string;
-  salesCount: number;
-  salesAmount: number;
-  fee: number;
-  withholding: number;
-  amount: number;
-  status: "SCHEDULED" | "HELD" | "TRANSFERRING" | "PAID";
-  paidAt: string | null;
-  batchId: string | null;
+export interface Settlement extends SettlementAmount {
   holdReason: string | null;
+  releasable: boolean;
   creator: AdminUserSummary | null;
-  account: { bank: string; accountNumberMasked: string; holder: string } | null;
   warnings: { suspended: boolean; accountChangedAt: string | null; pendingRefunds: number };
 }
 
 export interface SettlementDetail extends Settlement {
-  sales: { id: string; soldAt: string; collectionTitle: string; buyerUsername: string; amount: number; fee: number; refunded: boolean }[];
-  events: { at: string; actor: string; action: "CLOSE" | "HOLD" | "RELEASE" | "FILE_CREATED" | "FILE_DOWNLOADED" | "CANCEL_TRANSFER" | "PAID"; note: string | null }[];
+  account: { bank: string; accountNumberMasked: string; holder: string; updatedAt: string } | null;
+  accountUnavailable: boolean;
+  sales: SettlementPage<SettlementSale>;
+  events: SettlementPage<{
+    id: string; at: string; actor: string; action: string; fromStatus: string | null; toStatus: string; note: string | null;
+  }>;
 }
 
 export interface AdminSummary {
@@ -293,17 +274,15 @@ export function useProcessRefund() {
   });
 }
 
-export const useSettlements = (status: "SCHEDULED" | "TRANSFERRING" | "DONE") =>
-  useQuery({ queryKey: [...adminKey, "settlements", status], queryFn: () => http.get<Settlement[]>("/admin/settlements", { query: { status } }) });
+export const useSettlements = (status: "SCHEDULED" | "DONE", q: string, page: number, enabled: boolean) =>
+  useQuery({
+    queryKey: [...adminKey, "settlements", status, q, page],
+    queryFn: () => http.get<SettlementPage<Settlement>>("/admin/settlements", { query: { status, q, page } }),
+    enabled,
+  });
 
-/**
- * 아직 정산으로 만들지 않은 크리에이터별 누적. GET /admin/settlements/accruals
- * - 누적이나 환불 대기 금액이 있는 크리에이터만, 크리에이터 몫이 큰 순
- * - eligible=true는 최소 금액을 넘어 다음 마감 때 지급 대상이 됨. false는 이월
- */
 export interface Accrual {
   creator: AdminUserSummary | null;
-  account: Settlement["account"];
   minAmount: number;
   salesCount: number;
   salesAmount: number;
@@ -313,20 +292,28 @@ export interface Accrual {
   eligible: boolean;
 }
 
-export const useAccruals = () =>
-  useQuery({ queryKey: [...adminKey, "settlements", "accruals"], queryFn: () => http.get<Accrual[]>("/admin/settlements/accruals") });
+export const useAccruals = (page: number, enabled: boolean) =>
+  useQuery({
+    queryKey: [...adminKey, "settlements", "accruals", page],
+    queryFn: () => http.get<SettlementPage<Accrual>>("/admin/settlements/accruals", { query: { page } }),
+    enabled,
+  });
 
-export const useSettlementDetail = (id: string) =>
-  useQuery({ queryKey: [...adminKey, "settlements", "detail", id], queryFn: () => http.get<SettlementDetail>(`/admin/settlements/${encodeURIComponent(id)}`) });
+export const useSettlementDetail = (id: string, salePage: number, eventPage: number) =>
+  useQuery({
+    queryKey: [...adminKey, "settlements", "detail", id, salePage, eventPage],
+    queryFn: () => http.get<SettlementDetail>(`/admin/settlements/${encodeURIComponent(id)}`, { query: { salePage, eventPage } }),
+  });
 
-export const useSettlementAction = () =>
-  useAdminMutation(({ id, ...body }: { id: string; action: "HOLD" | "RELEASE" | "CANCEL_TRANSFER"; reason?: string }) =>
-    http.post<Settlement>(`/admin/settlements/${id}`, body));
-
-export const useStartTransfer = () =>
-  useAdminMutation((ids: string[]) => http.post<{ batchId: string; count: number; amount: number }>("/admin/settlements/transfers", { ids }));
-
-export const useMarkPaid = () =>
-  useAdminMutation((ids: string[]) => http.post<{ count: number }>("/admin/settlements/paid", { ids }));
-
-export const transferFileUrl = (batchId: string) => `/api/v1/admin/settlements/transfers/${encodeURIComponent(batchId)}/file`;
+export function useSettlementAction() {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: [...adminKey, "settlements"] });
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; action: "HOLD" | "RELEASE"; reason?: string }) =>
+      http.post<{ id: string; status: SettlementStatus }>(`/admin/settlements/${encodeURIComponent(id)}`, body),
+    onSuccess: refresh,
+    onError: (error) => {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return refresh();
+    },
+  });
+}

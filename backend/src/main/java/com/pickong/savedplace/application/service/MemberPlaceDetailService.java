@@ -1,10 +1,14 @@
 package com.pickong.savedplace.application.service;
 
 import com.pickong.place.application.dto.AdminPlaceDetail;
+import com.pickong.place.application.dto.LatestSubmissionView;
+import com.pickong.place.application.port.in.PlaceSubmissionUseCase;
 import com.pickong.place.application.port.in.PublicPlaceDetailUseCase;
 import com.pickong.savedplace.application.dto.SavedPlaceResult;
 import com.pickong.savedplace.application.port.in.MemberPlaceDetailUseCase;
+import com.pickong.savedplace.application.port.in.MemberPlaceDetailUseCase.Submission;
 import com.pickong.savedplace.application.port.out.SavedPlaceQueryPort;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -15,12 +19,14 @@ public class MemberPlaceDetailService implements MemberPlaceDetailUseCase {
     private final PublicPlaceDetailUseCase places;
     private final SavedPlaceQueryPort savedPlaces;
     private final SavedPlacePhotoUrls photoUrls;
+    private final PlaceSubmissionUseCase submissions;
 
     public MemberPlaceDetailService(PublicPlaceDetailUseCase places, SavedPlaceQueryPort savedPlaces,
-                                    SavedPlacePhotoUrls photoUrls) {
+                                    SavedPlacePhotoUrls photoUrls, PlaceSubmissionUseCase submissions) {
         this.places = places;
         this.savedPlaces = savedPlaces;
         this.photoUrls = photoUrls;
+        this.submissions = submissions;
     }
 
     @Override
@@ -30,6 +36,15 @@ public class MemberPlaceDetailService implements MemberPlaceDetailUseCase {
         AdminPlaceDetail place = savedPlaces.isPlaceOnReadableFeed(memberId, placeId)
                 ? places.getActive(placeId)
                 : places.getVisibleTo(memberId, placeId);
-        return new Detail(place, photoUrls.sign(savedPlaces.findByUserIdAndPlace(memberId, placeId)).orElse(null));
+        SavedPlaceResult saved = photoUrls.sign(savedPlaces.findByUserIdAndPlace(memberId, placeId)).orElse(null);
+        return new Detail(place, saved, saved == null ? null : submission(memberId, placeId));
+    }
+
+    /** 제보 화면이 저장 목록에서 원본을 찾으므로, 저장한 장소에만 제보 정보를 붙입니다 (#524) */
+    private Submission submission(long memberId, UUID placeId) {
+        List<UUID> ids = List.of(placeId);
+        LatestSubmissionView latest = submissions.findLatestSubmissions(memberId, ids).get(placeId);
+        return new Submission(submissions.findEligibleSourceIds(memberId, ids).contains(placeId),
+                latest == null ? null : latest.status(), latest == null ? null : latest.rejectReason());
     }
 }

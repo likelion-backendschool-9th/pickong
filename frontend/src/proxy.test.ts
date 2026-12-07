@@ -32,15 +32,28 @@ it("선택적 회원 지도 모드는 URL 힌트 없이 지도 GET · 장소 검
   expect(rewrite(detail, "POST")).toBeNull();
 });
 
-it("Mixed·Real에서는 미구현 크리에이터 API를 Mock으로 넘기지 않습니다", () => {
-  vi.stubEnv("BACKEND_URL", backend);
-  const blocked = proxy(new NextRequest("http://localhost:3000/api/v1/me/creator/earnings", {
-    method: "GET",
-    headers: { cookie: "pickong_admin_sid=real-session", authorization: "Bearer member", "x-xsrf-token": "real-csrf" },
-  }));
-  expect(blocked.status).toBe(404);
-  expect(blocked.headers.get("x-middleware-rewrite")).toBeNull();
-  expect(blocked.headers.get("set-cookie")).toBeNull();
+it.each([
+  ["http://backend.example.invalid", "http://localhost:4000"],
+  ["", "https://api.example.invalid"],
+  ["", "http://localhost:4000"],
+])("정산과 수익은 설정된 API로 전달합니다 (%s, %s)", async (override, base) => {
+  vi.stubEnv("BACKEND_URL", override);
+  vi.stubEnv("API_BASE_URL", base);
+  const { default: nextConfig } = await import("../next.config");
+  const rules = await nextConfig.rewrites?.();
+  if (!Array.isArray(rules)) throw new Error("Expected ordered rewrites");
+  for (const source of ["/api/v1/me/creator/earnings", "/api/v1/admin/settlements", "/api/v1/admin/settlements/:path*"]) {
+    const index = rules.findIndex((rule) => rule.source === source);
+    if (override) {
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(index).toBeLessThan(rules.length - 1);
+      expect(rules[index].destination).toBe(override + source);
+    } else {
+      expect(index).toBe(-1);
+    }
+    expect(proxy(new NextRequest("http://localhost:3000" + source)).status).toBe(200);
+  }
+  expect(rules.at(-1)).toEqual({ source: "/api/:path*", destination: base + "/api/:path*" });
 });
 
 it("Mixed·Real에서는 관리자 summary를 Mock으로 넘기지 않습니다", () => {
@@ -56,7 +69,7 @@ it("Mixed·Real에서는 관리자 summary를 Mock으로 넘기지 않습니다"
 it("Mock-only에서는 계좌·수익·summary를 기존 rewrite에 맡깁니다", () => {
   vi.stubEnv("BACKEND_URL", "");
   vi.stubEnv("API_BASE_URL", "http://localhost:4000");
-  for (const path of ["/api/v1/me/creator/account", "/api/v1/admin/summary"]) {
+  for (const path of ["/api/v1/me/creator/account", "/api/v1/me/creator/earnings", "/api/v1/admin/summary"]) {
     const response = proxy(new NextRequest("http://localhost:3000" + path, { method: path.endsWith("account") ? "PUT" : "GET" }));
     expect(response.headers.get("x-middleware-rewrite")).toBeNull();
     expect(response.status).not.toBe(404);
