@@ -33,3 +33,13 @@ pickong:
   # Redis가 필요한 테스트는 DynamicPropertySource로 주소를 넣습니다.
   redis:
     host: ""
+  # 개발자 backend/.env의 토스 시크릿으로 테스트가 실제 승인을 호출하지 않게 비웁니다.
+  payment:
+    toss:
+      secret-key: ""
+      webhook-security-key: whsec_unit_fixture
+    recovery:
+      interval-ms: 600000
+      initial-delay-ms: 600000
+      min-age-seconds: 0
+      batch-size: 20

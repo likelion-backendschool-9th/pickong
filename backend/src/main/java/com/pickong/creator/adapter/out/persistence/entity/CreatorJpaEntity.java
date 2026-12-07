@@ -65,4 +65,9 @@ public class CreatorJpaEntity {
         return Creator.restore(id, userId, approvedApplicationId, gradeId, status,
                 approvedAt, suspendedAt, createdAt, updatedAt);
     }
+
+    public void changeGrade(Long gradeId, OffsetDateTime updatedAt) {
+        this.gradeId = gradeId;
+        this.updatedAt = updatedAt;
+    }
 }

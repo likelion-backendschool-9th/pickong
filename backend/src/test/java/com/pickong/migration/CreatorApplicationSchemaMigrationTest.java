@@ -57,7 +57,7 @@ class CreatorApplicationSchemaMigrationTest {
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = 'public' AND table_name LIKE 'creator%'
                 """, String.class)).containsExactlyInAnyOrder(
-                "creator_grades", "creator_applications", "creators", "creator_status_histories");
+                "creator_grades", "creator_applications", "creators", "creator_status_histories", "creator_settlements");
         assertThat(jdbc.queryForList("""
                 SELECT column_name FROM information_schema.columns
                 WHERE table_schema = 'public' AND table_name = 'creator_applications'
@@ -74,7 +74,7 @@ class CreatorApplicationSchemaMigrationTest {
                 SELECT table_name FROM information_schema.table_constraints
                 WHERE table_schema = 'public' AND constraint_type = 'PRIMARY KEY' AND table_name LIKE 'creator%'
                 """, String.class)).containsExactlyInAnyOrder(
-                "creator_grades", "creator_applications", "creators", "creator_status_histories");
+                "creator_grades", "creator_applications", "creators", "creator_status_histories", "creator_settlements");
         assertThat(jdbc.queryForList("""
                 SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'creator_applications'
                 """, String.class)).anySatisfy(index -> assertThat(index)

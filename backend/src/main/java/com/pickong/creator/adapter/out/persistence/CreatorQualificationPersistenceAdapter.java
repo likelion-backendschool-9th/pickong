@@ -78,4 +78,39 @@ public class CreatorQualificationPersistenceAdapter implements CreatorQualificat
     public Optional<CreatorGrade> findGrade(long gradeId) {
         return grades.findById(gradeId).map(CreatorGradeJpaEntity::toDomain);
     }
+
+    @Override
+    public List<CreatorGrade> findGrades() {
+        return grades.findAllByOrderByIdAsc().stream().map(CreatorGradeJpaEntity::toDomain).toList();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CreatorGrade insertGrade(CreatorGrade grade) {
+        if (grade.getId() != null) {
+            throw new IllegalArgumentException("신규 등급만 추가할 수 있습니다.");
+        }
+        return grades.saveAndFlush(CreatorGradeJpaEntity.from(grade)).toDomain();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CreatorGrade updateFeeRate(CreatorGrade grade) {
+        CreatorGradeJpaEntity entity = grades.findById(grade.getId())
+                .orElseThrow(() -> new IllegalStateException("수수료율을 바꿀 등급이 없습니다."));
+        entity.changeFeeRate(grade.getFeeRate());
+        return grades.saveAndFlush(entity).toDomain();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Creator updateGrade(Creator creator) {
+        if (creator.getId() == null) {
+            throw new IllegalArgumentException("저장된 크리에이터만 등급을 바꿀 수 있습니다.");
+        }
+        CreatorJpaEntity entity = creators.findById(creator.getId())
+                .orElseThrow(() -> new IllegalStateException("등급을 부여할 크리에이터가 없습니다."));
+        entity.changeGrade(creator.getGradeId(), creator.getUpdatedAt());
+        return creators.saveAndFlush(entity).toDomain();
+    }
 }

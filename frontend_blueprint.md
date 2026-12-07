@@ -803,7 +803,15 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 내 장소 만들기(`POST /places`, #312)는 `GET /places`와 경로가 같아 rewrites로 고를 수 없어서 `src/proxy.ts`가 메서드로 골라 **`BACKEND_URL`만 설정하면** 실제 API로 보냅니다(내 지도 저장 `/saved-places`와 짝). 이때 장소 상세(`GET /places/{UUID}`)는 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 만든 장소의 상세는 Mock에서 404입니다. 같은 이유로 ① 설정 > 직접 등록한 장소(`GET /me/places`, 수정 `PATCH` · 삭제 `DELETE /places/{id}`)는 백엔드에 아직 없어 Mock이라 백엔드에서 만든 장소가 목록에 나오지 않고 ② 링크 가져오기의 위치 바로잡기에서 '다른 장소 검색'(`GET /places/search`)은 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 거기서 고른 Mock 장소(`p-momo` 등)를 백엔드 `/saved-places`에 저장하면 400입니다. 분석 결과의 장소(백엔드 UUID)와 지도에서 직접 지정한 장소는 저장됩니다.
 - 지도 표시 범위(#300)의 설정(`/me/map-settings`)과 게시물 장소 층(`GET /feeds/places/in-bounds`)도 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다. SYSTEM 장소 층(`GET /places?system=true`)은 위 회원 지도 규칙(`MEMBER_MAP_BACKEND`)을 따릅니다. 그래서 `MEMBER_MAP_BACKEND`가 없으면 게시물 장소를 눌러 여는 장소 상세(`GET /places/{UUID}`)는 Mock이라 404입니다.
 - 저장 장소(`/saved-places`)와 저장 장소 사진(`/saved-places/{id}/photos/**`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#301, `MEMBER_MAP_BACKEND`와 관계없음). 이때 지도 · 검색이 Mock이면 Mock 장소 id를 저장하게 되어 백엔드가 400 · 404로 거절하므로, 실제 장소로 확인할 때는 `MEMBER_MAP_BACKEND=1`을 함께 설정합니다(`.env.local.example`).
-- 컬렉션(`/collections`, `/collections/{id}`, 장소 담기 `/collections/{id}/items`, 순서 바꾸기 `/collections/{id}/items/reorder`, 프로필 `/users/{username}/collections`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#146 · #352). 담기는 저장 장소(`/saved-places`, 위)에서 고르므로 같은 백엔드끼리 맞습니다. 판매 자격은 `GET /me/creator`의 `status`가 `APPROVED`인지로 봅니다. DTO는 `entities/collection/api/dto.ts`, 변환은 `mapper.ts`입니다. POST의 `price` 누락·null은 무료이고 PUT의 `price` 누락은 기존 가격을 유지하며 `price: null`만 무료 전환입니다. 응답 `saleStatus`는 `FREE` · `PAUSED` · `ON_SALE`이고, 판매 변경 요청은 `PAUSED` · `ON_SALE`만 보냅니다. mapper는 `isPurchased`와 `canPurchase`를 false로 고정합니다. 유료 비소유자 미리보기와 잠긴 장소 수, null 표지는 서버 값을 그대로 씁니다. 비로그인 공개 상세도 같은 상세 API입니다. 목록·상세·프로필 카드 쿼리 키에 보는 사람 id를 넣어 계정이 바뀌어도 이전 소유자 캐시를 쓰지 않습니다. Mock-only · Mixed · Real 모두 구매를 막습니다. 상세의 구매 버튼은 비활성화하고, `/checkout/[collectionId]`는 준비 중 안내만 보여 줍니다. `src/proxy.ts`는 `/collections/{id}/purchase`, `/payments/orders`, `/payments/confirm`을 409 `COLLECTION_PURCHASE_UNAVAILABLE`로 끊어 Mixed가 Mock 구매로 넘어가지 않게 합니다. 기존 구매 Mock 핸들러는 남겨 두되 이 경로로는 도달하지 않습니다. mock과 `src`는 서로 import하지 않습니다(`mocks/independence.test.ts`).
+- 컬렉션(`/collections`, `/collections/{id}`, 장소 담기 `/collections/{id}/items`, 순서 바꾸기 `/collections/{id}/items/reorder`, 프로필 `/users/{username}/collections`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#146 · #352). 담기는 저장 장소(`/saved-places`, 위)에서 고르므로 같은 백엔드끼리 맞습니다. 판매 자격은 `GET /me/creator`의 `status`가 `APPROVED`인지로 봅니다. DTO는 `entities/collection/api/dto.ts`, 변환은 `mapper.ts`입니다. POST의 `price` 누락·null은 무료이고 PUT의 `price` 누락은 기존 가격을 유지하며 `price: null`만 무료 전환입니다. 응답 `saleStatus`는 `FREE` · `PAUSED` · `ON_SALE`이고, 판매 변경 요청은 `PAUSED` · `ON_SALE`만 보냅니다. mapper는 서버의 `isPurchased`, `purchaseId`, `canPurchase`를 사용합니다. 유료 비소유자의 미리보기·잠긴 장소 수와 표지는 서버 응답을 따릅니다. 목록·상세·프로필 카드 쿼리 키에는 요청 회원 ID를 포함합니다.
+- [common 5.22](common_blueprint.md#522-유료-컬렉션-판매와-결제-및-구매)의 `/payments/prepare` · `/payments/confirm` · `/me/payments` · `/me/purchases/**` · `/purchases/{purchaseId}/refunds` · `/admin/refunds/**`는 Mixed에서 `BACKEND_PATHS`를 통해 백엔드로 보냅니다. `BACKEND_URL`이 없으면 `API_BASE_URL`이 Real·Mock 목적지를 정합니다. 백엔드 오류를 Mock으로 우회하지 않습니다. 레거시 `POST /collections/{id}/purchase`와 `/payments/orders`는 409 `COLLECTION_PURCHASE_UNAVAILABLE`로 차단합니다. PG 웹훅은 백엔드가 직접 받습니다.
+- 체크아웃과 성공·실패 라우트는 부모의 `checkout/_api/paymentApi`와 `checkout/_lib/paymentFlow`를 사용합니다. `checkout/[collectionId]/_lib/tossCheckout`은 `test_ck` 계열로 Toss 카드 결제창을 열고 서버 prepare의 `orderId`·`amount`·`orderName`을 전달합니다. 구매 버튼은 서버 `canPurchase` 판정을 따르고 중복 준비를 막습니다. 결제 버튼 근처에 “콘텐츠를 열람하면 환불이 어렵습니다.”를 표시합니다.
+- 성공·실패 화면은 `useSyncExternalStore`로 pending 주문을 읽습니다. SSR과 hydration 초기에는 null이며 저장소 읽기 실패도 빈 값으로 처리합니다. 성공 화면은 반환된 키·주문·금액을 검증하고 중복 confirm을 막습니다. `APPROVED` 및 유효한 `purchaseId`가 있으면 pending 주문을 정리하고 `purchasePathAfterPayment`로 구매 상세에 이동합니다. 실패 화면도 승인된 구매에는 상세 링크를 제공하고, 미확정 결제는 확인 중으로 안내합니다.
+- 구매 목록에서 구매 상세로 이동합니다. 구매 상세의 첫 열람 버튼 근처에 열람과 환불 기한의 관계를 안내합니다. 사용자가 직접 버튼을 눌렀을 때만 `POST …/snapshot/open`을 호출합니다. 중복 클릭을 막고, 성공 시 목록·상세·스냅샷 캐시를 갱신한 뒤 이동합니다. 실패하면 상세에서 오류를 표시합니다. 스냅샷 진입·새로고침·뒤로가기는 GET만 사용합니다. 미열람 응답은 `places` 없이 장소 수와 상세 링크를 보여 줍니다. 장소 카테고리는 `@/entities/place` Public API를 사용합니다.
+- 구매·환불 캐시 키는 서버에서 확인한 회원 ID로 구분합니다. 회원 재확인과 스냅샷 권한 재조회 전에는 기존 콘텐츠를 표시하지 않습니다. 환불 대기·처리·취소 결과 확인 중에는 상세와 직접 스냅샷 URL에서 콘텐츠 접근을 막고, 반려 뒤에는 구매 권한에 따라 열람을 허용합니다. 접근 오류 발생 시 관련 캐시를 갱신합니다.
+- 회원 환불 화면은 실제 GET과 POST `/purchases/{purchaseId}/refunds`를 사용합니다. 구매 목록·상세에서는 `refundInfo`로 신청 여부와 상태를 표시하고, 신청 화면에서는 서버 `refundable`·`refundDeadline`을 사용합니다. `refund: null`은 신청 이력이 없는 경우입니다. 중복 신청 방지, 409 `REFUND_BLOCKED`, 결과 상태와 반려 사유 표시, 신청 후 구매·환불 캐시 갱신을 지원합니다.
+- `/admin/refunds`는 관리자 세션으로 목록·승인·반려 API를 실제 호출합니다. `processingStatus`로 처리 중과 결과 확인 중을 구분하고 그 상태에서는 승인·반려를 막습니다. 202의 토스트는 현재 진행 상태를 알립니다. 반려 사유를 검증하고, 처리 성공과 409 시 관리자 목록을 다시 확인합니다. 관리자 정산 화면 전체의 실제 API 연결은 후속입니다.
+- Mock은 서버 가격으로 `READY` 주문을 만들고 본인 목록만 반환합니다. confirm은 소유권·금액 확인 후 409 `PAYMENT_FAILED`로 끝나며 구매 권한을 만들지 않습니다. Mock 상세의 `canPurchase`는 false입니다. 회원·관리자 환불은 서버와 같은 168시간 경계, 신청 시각 기준 승인, 상태와 오류 계약을 사용합니다. 환불 진행 중인 구매는 열람·Mock 정산에서 제외하고 반려 후 기존 조건에 따라 복귀시킵니다. 저장 수수료를 유지하며 `mocks`와 `src`는 서로 import하지 않습니다(`mocks/independence.test.ts`).
 - `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
 - **mock과 프론트 코드는 서로 의존하지 않습니다.** mock은 백엔드를 대신하는 별도 서버라 백엔드와 다른 것은 내부 데이터뿐입니다. 그래서 백엔드처럼 `src`의 함수 · 타입 · 상수를 import하지 않고(타입 포함), `src`도 `mocks`를 import하지 않습니다.
@@ -1335,7 +1343,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/places/custom/new` | 커스텀 장소 등록 | 로그인 | 폼 + 지도(Client) | 2차 |
 | `/collections` | 내 컬렉션 목록. 유료 카드에 판매 중·판매 중지 표시 | 로그인 | Server | 연동 (#146 · #352) |
 | `/collections/new` | 컬렉션 생성. 승인 크리에이터만 유료 가격 입력. 유료는 전체 공개 | 로그인 | 폼(Client) | 연동 (#352) |
-| `/collections/[collectionId]` | 컬렉션 상세 (공유 링크). 소유자는 장소 추가·수정·순서 변경(#146)과 판매 시작·중지·재개·가격 변경. 유료 비소유자는 미리보기와 잠긴 장소 수, 구매 버튼은 비활성. 저장하지 않고 순서 변경을 나가면 확인. 프로필 컬렉션 탭(본인)에는 컬렉션 만들기 버튼 | 공개 | Server + 지도·찜(Client) | 연동 (#146 · #352, 구매 제외) |
+| `/collections/[collectionId]` | 컬렉션 상세 (공유 링크). 소유자는 장소 추가·수정·순서 변경(#146)과 판매 시작·중지·재개·가격 변경. 유료 비소유자의 미리보기와 잠긴 장소 수, 구매 버튼은 서버 응답에 따름. 저장하지 않고 순서 변경을 나가면 확인. 프로필 컬렉션 탭(본인)에는 컬렉션 만들기 버튼 | 공개 | Server + 지도·찜(Client) | 연동 (#146 · #352, 구매 제외) |
 | `/import` | AI 외부 링크 가져오기 | 로그인 | 단계별 흐름(Client) | 백엔드 연결 (#333, `/place-imports`) |
 | `/plans` | 일정 목록 → 내 프로필 일정 탭(`/users/[username]?tab=plans`)으로 이동 | 로그인 | Client 이동 | 껍데기 |
 | `/plans/new` | 일정 생성 (날짜·제목 → 상세로 이동) | 로그인 | 폼(Client) | 껍데기 |
@@ -1358,15 +1366,18 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/places/[placeId]/tags` | 저장한 장소의 개인 태그 편집 (개인 사진은 아래 '저장 장소 사진'. 예전 `/places/[placeId]/photos`는 #301에서 삭제) | 로그인 | Client | 껍데기 |
 | `/places/mine`, `/places/[placeId]/edit` | 직접 등록한 장소 목록 · 수정 · 삭제 | 로그인 | 폼(Client) | 껍데기 |
 | `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청과 결과는 실제 API. 계좌·수익은 Mock-only에서만 기존 화면이고 Mixed·Real은 미연결 안내 | 로그인 | Client | 신청·심사 연동 (8.10) |
-| `/checkout/[collectionId]` | 직접 열어도 구매·결제 화면이 아니라 준비 중 안내. Mock-only·Mixed·Real 동일 | 로그인 | Server | 구매 차단 (#352) |
-| `/purchases`, `/purchases/[purchaseId]/refund` | 구매 내역 · 환불 신청 | 로그인 | Client | 껍데기 |
+| `/checkout/[collectionId]` | 컬렉션 결제 준비 · Toss 카드 결제창 | 로그인 | Server + Client | 테스트 클라이언트 키로 연동 (8.6) |
+| `/checkout/success`, `/checkout/fail` | 승인 요청·결제 결과 확인 | 로그인 | Server + Client | 결제 API 연동 (8.6) |
+| `/purchases`, `/purchases/[purchaseId]`, `/purchases/[purchaseId]/snapshot` | 본인 구매 내역 · 상세 · 스냅샷 열람 | 로그인 | Server + Client | 구매 API 연동 (8.6) |
+| `/purchases/[purchaseId]/refund` | 본인 환불 신청·상태 조회 | 로그인 | Server + Client | 실제·Mock API (8.6) |
 | `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(아이디로 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
 | `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다. 크리에이터 대기 건수는 count API. Mock-only만 summary 합계를 쓰고 Mixed·Real은 미연동 | 관리자 세션 | Client | count 연동 (8.10) |
+| `/admin/refunds` | 환불 대기·완료 목록, 승인·반려, 결제 취소 진행 상태 | 관리자 세션 | Client | 실제·Mock API (8.6) |
 | `/admin/creators` | 크리에이터 심사. 대기·완료 탭, 공개 UUID 카드, 승인·반려 | 관리자 세션 | Client | 실제 API (8.10) |
 | `/admin/places` | 지도 관리 목록. 이름·주소 검색과 카테고리·출처 필터(`q` · `category` · `source`)는 화면에서 거르고 URL에 둡니다 | 관리자 세션 | Client | 껍데기 |
 | `/admin/places/new` | SYSTEM 장소 등록. 성공·취소는 검색 조건 없는 목록으로 | 관리자 세션 | 폼 + 지도(Client) | 껍데기 |
 | `/admin/places/[placeId]` | 장소 상세. `placeId`는 공개 UUID. 수정은 같은 주소의 `?mode=edit`이고 별도 `/edit`는 없습니다. 상세·수정에서 목록으로 돌아올 때 `q` · `category` · `source`를 유지합니다 | 관리자 세션 | Client | 껍데기 |
-| `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 API 연결. 기타 관리 화면은 mock. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 세션 연결, 컬렉션은 후속 |
+| `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 · 환불 API 연결. 정산 화면 전체의 실제 API 연동은 후속. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 세션 연결, 컬렉션은 후속 |
 | `/dev/splash` | 개발 전용 스플래시 미리보기: 다시 재생 · 느리게(0.5x · 0.25x) · 시점 고정(`?t=ms`) · 마지막 화면 유지. 운영 빌드에서는 `notFound()`. 실제 진입 흐름은 개발 환경에서 아무 주소에 `?splash` | 개발 환경 | Client | 개발 도구 |
 
 **하단 탭 (모바일 우선):** 홈(`/feed`) · 내 지도(`/map`, `/collections`) · ➕ · DM(`/messages`) · 프로필(`/users/[username]`, 일정 탭 포함).

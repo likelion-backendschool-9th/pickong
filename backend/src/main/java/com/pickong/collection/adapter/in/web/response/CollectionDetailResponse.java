@@ -1,5 +1,6 @@
 package com.pickong.collection.adapter.in.web.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.pickong.collection.application.dto.CollectionDetailResult;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
 import com.pickong.collection.application.dto.CollectionSummary;
@@ -29,6 +30,7 @@ public record CollectionDetailResponse(
         boolean isMine,
         Integer price,
         boolean isPurchased,
+        @JsonInclude(JsonInclude.Include.ALWAYS) Long purchaseId,
         CollectionSaleStatus saleStatus,
         boolean canPurchase,
         boolean isLocked,
@@ -64,9 +66,10 @@ public record CollectionDetailResponse(
     public static CollectionDetailResponse from(CollectionDetailResult result) {
         CollectionResponse card = CollectionResponse.of(result.collection(), result.owner(), result.mine());
         CollectionSummary c = result.collection();
+        Long purchaseId = result.activePurchaseId();
         return new CollectionDetailResponse(card.id(), card.owner(), c.title(), c.description(), c.coverImageUrl(),
                 c.visibility(), c.pinColor(), c.pinIcon(), c.listed(), c.placeCount(), card.isMine(), c.price(),
-                card.isPurchased(), c.saleStatus(), false, card.isLocked(),
+                purchaseId != null, purchaseId, c.saleStatus(), result.canPurchase(), card.isLocked(),
                 result.places().stream().map(PlaceResponse::from).toList(),
                 result.lockedPlaceCount());
     }
