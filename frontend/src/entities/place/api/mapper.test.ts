@@ -84,4 +84,12 @@ describe("toSavedPlace · 제보 자격", () => {
   it("구버전 응답의 누락 필드는 제보 불가로 다룬다", () => {
     expect(toSavedPlace(dto).canSubmitPlace).toBe(false);
   });
+
+  it.each(["PENDING", "APPROVED", "REJECTED"])("제보 상태 %s를 그대로 옮긴다 (#519)", (status) => {
+    expect(toSavedPlace({ ...dto, submissionStatus: status }).submissionStatus).toBe(status);
+  });
+
+  it.each([undefined, null, "", "pending", "UNKNOWN"])("제보 상태 %s는 제보 이력 없음으로 다룬다", (status) => {
+    expect(toSavedPlace({ ...dto, submissionStatus: status }).submissionStatus).toBeNull();
+  });
 });

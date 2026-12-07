@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { ALL_CATEGORIES, CATEGORY_LABEL, useSavedPlaces, type Place } from "@/entities/place";
+import { ALL_CATEGORIES, CATEGORY_LABEL, useSavedPlaces, type Place, type SavedPlace } from "@/entities/place";
 import { useSubmitPlace } from "@/entities/place-submission";
 import { ApiError, errorMessage, SESSION_EXPIRED } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -51,13 +51,21 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
       ) : target?.canSubmitPlace === true ? (
         <SubmissionForm place={target.place} draft={draft} onEdit={setDraft} submission={submission} />
       ) : (
-        <EmptyState title={target ? "제보할 수 없는 장소예요" : "장소를 찾을 수 없어요"}
+        <EmptyState title={unavailableTitle(target)}
           description="내 지도에서 제보할 수 있는 장소를 다시 선택해 주세요.">
           <ButtonLink size="md" variant="secondary" href={routes.map()}>내 지도로 가기</ButtonLink>
         </EmptyState>
       )}
     </Screen>
   );
+}
+
+/** 제보 화면을 열 수 없을 때의 제목. 이미 제보한 장소면 그 상태를 알려 줍니다 (#519) */
+function unavailableTitle(target: SavedPlace | undefined) {
+  if (!target) return "장소를 찾을 수 없어요";
+  if (target.submissionStatus === "PENDING") return "제보 검토 중인 장소예요";
+  if (target.submissionStatus === "APPROVED") return "이미 공개 지도에 등록된 장소예요";
+  return "제보할 수 없는 장소예요";
 }
 
 function SubmissionForm({ place, draft, onEdit, submission }: {

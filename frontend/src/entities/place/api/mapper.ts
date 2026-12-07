@@ -1,4 +1,4 @@
-import type { MapPlace, Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace, SavedPlacePhoto } from "../model";
+import type { MapPlace, Place, PlaceCluster, PlaceDetail, PlacesInBounds, SavedPlace, SavedPlacePhoto, SavedPlaceSubmissionStatus } from "../model";
 import { normalizeSavedPinColors, normalizeSystemPinColors, type PinColors } from "../pinColors";
 import type { PinColorsDto, PlaceClusterDto, PlaceDetailDto, PlaceDto, PlacesInBoundsDto, PublicMapPlaceDto, SavedPlaceDto, SavedPlacePhotoDto } from "./dto";
 
@@ -44,8 +44,15 @@ export const toSavedPlace = (dto: SavedPlaceDto): SavedPlace => ({
   source: dto.source,
   photo: dto.photo ? toSavedPlacePhoto(dto.photo) : null,
   canSubmitPlace: dto.canSubmitPlace === true,
+  submissionStatus: toSubmissionStatus(dto.submissionStatus),
   copiedFromPlaceId: dto.copiedFromPlaceId ?? null,
 });
+
+const SUBMISSION_STATUSES: readonly SavedPlaceSubmissionStatus[] = ["PENDING", "APPROVED", "REJECTED"];
+
+/** 모르는 값은 제보 이력이 없는 것으로 다룹니다 */
+const toSubmissionStatus = (value: string | null | undefined): SavedPlaceSubmissionStatus | null =>
+  SUBMISSION_STATUSES.find((status) => status === value) ?? null;
 
 export const toSavedPlacePhoto = ({ id, url, createdAt }: SavedPlacePhotoDto): SavedPlacePhoto => ({ id, url, createdAt });
 

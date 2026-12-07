@@ -74,6 +74,9 @@ export function isPublicMapPlace(place: MapPlace): place is PublicMapPlace {
 
 export type VisitStatus = "WANT_TO_GO" | "VISITED";
 
+/** 내 장소를 공개 지도에 올린 제보의 심사 상태 (#519). 제보 엔티티의 상태와 같은 값입니다 */
+export type SavedPlaceSubmissionStatus = "PENDING" | "APPROVED" | "REJECTED";
+
 export type SavedPlaceSourceType = "POST" | "COLLECTION" | "LINK_IMPORT" | "SEARCH" | "CUSTOM";
 
 /** 저장한 장소에 내가 올린 사진 (#292). 장소 기본 사진(place.imageUrl)과 별개입니다. */
@@ -95,6 +98,8 @@ export interface SavedPlace {
   /** 내가 올린 사진. 없으면 null. 지금은 장소당 1장입니다 (여러 장으로 늘리면 목록으로 바꿈) */
   photo: SavedPlacePhoto | null;
   canSubmitPlace: boolean;
+  /** 이 장소를 원본으로 한 가장 최근 제보의 상태. 제보한 적이 없거나 목록이 아닌 응답이면 null (#519) */
+  submissionStatus: SavedPlaceSubmissionStatus | null;
   /** 남이 공유한 내 장소를 가져와 만든 내 복제본이면 원본 장소 id (#509). 원래 게시물의 장소도 "저장됨"으로 보는 데 씁니다 */
   copiedFromPlaceId: string | null;
 }

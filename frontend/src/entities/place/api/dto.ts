@@ -44,6 +44,8 @@ export interface SavedPlaceDto {
   /** 내가 올린 사진 (#292). 백엔드 · mock 모두 내려주지만, 예전 응답과 맞추려고 없을 수도 있게 둡니다. */
   photo?: SavedPlacePhotoDto | null;
   canSubmitPlace?: boolean | null;
+  /** 가장 최근 제보의 상태. 목록에만 있고 제보한 적이 없으면 생략됩니다 (#519) */
+  submissionStatus?: string | null;
   /** 남이 공유한 내 장소를 가져와 만든 복제본이면 원본 장소 id (#509) */
   copiedFromPlaceId?: string | null;
 }
