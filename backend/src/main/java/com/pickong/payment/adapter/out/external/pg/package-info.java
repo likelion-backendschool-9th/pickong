@@ -1,5 +1,5 @@
 /**
- * PG 승인 · 취소 · 조회 (PaymentGatewayPort 구현). 지금은 테스트 결제 어댑터, PG 확정 후 실제 어댑터를 추가합니다.
- * 승인 · 취소 요청에는 멱등 키(orderId · refundId)를 전달합니다.
+ * 토스페이먼츠 승인 · 조회 · 전액 취소. 시크릿 키가 없으면 승인을 성공으로 처리하지 않습니다.
+ * 웹훅 수신과 APPROVING 복구는 이 패키지에 두지 않습니다.
  */
 package com.pickong.payment.adapter.out.external.pg;

@@ -63,6 +63,25 @@ it("Mock-only에서는 계좌·수익·summary를 기존 rewrite에 맡깁니다
   }
 });
 
+it.each([
+  ["http://backend.example.invalid", "http://localhost:4000", "mixed"],
+  ["", "https://api.example.invalid", "real"],
+  ["", "http://localhost:4000", "mock"],
+])("회원·관리자 환불 경로가 설정된 API로 전달됩니다 (%s %s %s)", async (override, base, mode) => {
+  vi.stubEnv("BACKEND_URL", override);
+  vi.stubEnv("API_BASE_URL", base);
+  const { default: nextConfig } = await import("../next.config");
+  const routes = await nextConfig.rewrites?.();
+  if (!Array.isArray(routes)) throw new Error("Expected ordered rewrites");
+  for (const source of ["/api/v1/purchases/:purchaseId/refunds", "/api/v1/admin/refunds", "/api/v1/admin/refunds/:path*"]) {
+    if (mode === "mixed") expect(routes).toContainEqual({ source, destination: override + source });
+    else expect(routes.some((r) => r.source === source)).toBe(false);
+  }
+  expect(routes.at(-1)).toEqual({ source: "/api/:path*", destination: base + "/api/:path*" });
+  const request = new NextRequest("http://localhost:3000/api/v1/purchases/15/refunds", { method: "POST" });
+  expect(proxy(request).status).toBe(200);
+});
+
 it("기본 설정은 기존 회원 지도·상세·저장 라우팅을 유지합니다", () => {
   vi.stubEnv("MEMBER_MAP_BACKEND", "");
   vi.stubEnv("BACKEND_URL", backend);

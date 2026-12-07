@@ -21,9 +21,15 @@ export const toCollection = (dto: CollectionDto): Collection => ({
   isLocked: dto.isLocked ?? false,
 });
 
-export const toCollectionDetail = (dto: CollectionDetailDto): CollectionDetail => ({
-  ...toCollection(dto),
-  places: dto.places.map((p) => ({ ...toPlace(p), savedByMe: p.savedByMe })),
-  lockedPlaceCount: dto.lockedPlaceCount ?? 0,
-  canPurchase: false,
-});
+export const toCollectionDetail = (dto: CollectionDetailDto): CollectionDetail => {
+  const purchaseId = dto.purchaseId == null || dto.purchaseId === "" ? null : String(dto.purchaseId);
+  const isPurchased = dto.isPurchased === true && purchaseId != null;
+  return {
+    ...toCollection(dto),
+    isPurchased,
+    purchaseId,
+    places: dto.places.map((p) => ({ ...toPlace(p), savedByMe: p.savedByMe })),
+    lockedPlaceCount: dto.lockedPlaceCount ?? 0,
+    canPurchase: dto.canPurchase === true,
+  };
+};

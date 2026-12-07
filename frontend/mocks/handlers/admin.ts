@@ -9,7 +9,7 @@ import { requireAdmin } from "./adminAuth.ts";
 import seoulDistricts from "../data/seoulDistricts.json" with { type: "json" };
 import { accountDto, creatorState, pendingCreatorCount, reviewApplication, sortedApplications, type CreatorApplication } from "./creator.ts";
 import { purchaseDto, refundDeadline } from "./payments.ts";
-import { refundBlock } from "./refundRules.ts";
+import { blocksPurchaseAccess, processingStatusOf, refundBlock } from "./refundRules.ts";
 
 /*
  * 관리자 화면 mock. 회원과 별개인 관리자 계정(admin)으로 들어옵니다.
@@ -882,34 +882,47 @@ export const adminRoutes: Route[] = [
   ] satisfies Route[]).map(requireAdmin),
 
   // ── 환불 처리 ──────────────────────────────────────
-  {
+  requireAdmin({
+    includeErrorStatus: true,
     method: "GET",
     path: "/api/v1/admin/refunds",
     handler: ({ query }) => {
       const status = query.get("status") ?? "PENDING";
+      if (status !== "PENDING" && status !== "DONE") throw new HttpError(400, "INVALID_INPUT", "환불 상태를 확인해 주세요.");
       return db.purchases
-        .filter((p) => (status === "PENDING" ? p.status === "REFUND_REQUESTED" : p.status === "REFUNDED" || p.status === "REFUND_REJECTED"))
+        .filter((p) => (status === "PENDING" ? blocksPurchaseAccess(p) : ["REJECTED", "COMPLETED"].some((state) => state === processingStatusOf(p))))
         .sort((a, b) => (b.refund?.requestedAt ?? "").localeCompare(a.refund?.requestedAt ?? ""))
         .map(adminRefund);
     },
-  },
-  {
+  }),
+  requireAdmin({
+    includeErrorStatus: true,
     /** 승인하면 카드 결제를 취소(mock)하고 열람 권한을 회수합니다. */
     method: "POST",
     path: "/api/v1/admin/refunds/:purchaseId",
     delay: 500,
     handler: ({ params, body, adminAccountId }) => {
       const p = db.purchases.find((x) => x.id === params.purchaseId) ?? notFound("구매");
-      if (p.status !== "REFUND_REQUESTED" || !p.refund) throw new HttpError(409, "NOT_REQUESTED", "환불 신청 상태가 아니에요.");
-      const approve = !!body?.approve;
-      const rejectReason = String(body?.rejectReason ?? "").trim();
+      if (!p.refund) throw new HttpError(404, "PURCHASE_NOT_FOUND", "구매 내역을 찾을 수 없어요.");
+      const approve = body?.approve;
+      const rawReason = body?.rejectReason ?? "";
+      if (typeof approve !== "boolean" || typeof rawReason !== "string" || rawReason.length > 300) {
+        throw new HttpError(400, "INVALID_INPUT", "환불 처리 요청을 확인해 주세요.");
+      }
+      const rejectReason = rawReason.trim();
+      const processing = processingStatusOf(p);
+      if (approve && processing === "COMPLETED") return adminRefund(p);
+      if (approve && (processing === "PROCESSING" || processing === "CANCEL_UNKNOWN")) {
+        return new RawResponse(202, { "Content-Type": "application/json" }, JSON.stringify(adminRefund(p)));
+      }
+      if (processing !== "REQUESTED") throw new HttpError(409, "REFUND_BLOCKED", "환불 신청 상태가 아니에요.");
       if (!approve && !rejectReason) throw new HttpError(400, "INVALID_INPUT", "거절 사유를 입력해 주세요.");
       if (approve && adminRefund(p).blockedReason) throw new HttpError(409, "REFUND_BLOCKED", "환불할 수 없는 구매예요. 거절해 주세요.");
       p.status = approve ? "REFUNDED" : "REFUND_REJECTED";
-      p.refund = { ...p.refund, processedAt: new Date().toISOString(), rejectReason: approve ? null : rejectReason, processedBy: adminAccountId ?? "mock" };
+      p.refund = { ...p.refund, processedAt: new Date().toISOString(), rejectReason: approve ? null : rejectReason, processedBy: adminAccountId ?? "mock", processingStatus: approve ? "COMPLETED" : "REJECTED" };
       return adminRefund(p);
     },
-  },
+  }),
 
   // ── 정산 처리 ──────────────────────────────────────
   {

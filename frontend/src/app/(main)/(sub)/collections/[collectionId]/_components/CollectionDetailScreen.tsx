@@ -13,7 +13,7 @@ import { visibilityLabel } from "@/shared/config/visibility";
 import { formatWon } from "@/shared/lib/money";
 import { MapView } from "@/shared/map";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { Button } from "@/shared/ui/Button";
+import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Badge, EmptyState, ErrorState, Notice, Photo, Skeleton } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { ClosedLock } from "@/shared/ui/VisibilityIcon";
@@ -193,7 +193,7 @@ export function CollectionDetailScreen({ id }: { id: string }) {
             </span>
             <p className="mt-2 text-[15px] font-bold">{c.lockedPlaceCount}곳이 더 있어요</p>
             <p className="mt-1 text-[12px] text-ink-sub">
-              공개된 미리보기 장소만 볼 수 있어요.
+              {c.isPurchased ? "지금 보이는 장소는 미리보기예요. 구매한 내용은 구매 당시 스냅샷에서 볼 수 있어요." : "공개된 미리보기 장소만 볼 수 있어요."}
             </p>
           </div>
         )}
@@ -211,9 +211,23 @@ export function CollectionDetailScreen({ id }: { id: string }) {
         ) : c.isLocked ? (
           <>
             <Button variant="secondary" onClick={share} icon={<Share2 size={17} />} aria-label="컬렉션 공유하기" />
-            <Button block disabled icon={<ClosedLock size={17} strokeWidth={2.25} />}>
-              구매 기능 준비 중
-            </Button>
+            {c.isPurchased && c.purchaseId ? (
+              <ButtonLink href={routes.purchaseSnapshot(c.purchaseId)} block>
+                구매 콘텐츠 보기
+              </ButtonLink>
+            ) : c.isMine ? (
+              <Button block disabled>내 컬렉션은 구매할 수 없어요</Button>
+            ) : c.saleStatus !== "ON_SALE" ? (
+              <Button block disabled>지금은 판매하지 않아요</Button>
+            ) : c.canPurchase && !isSignedIn ? (
+              <ButtonLink href={routes.login()} block>로그인하고 구매하기</ButtonLink>
+            ) : c.canPurchase ? (
+              <ButtonLink href={routes.checkout(c.id)} block>구매하기</ButtonLink>
+            ) : (
+              <Button block disabled icon={<ClosedLock size={17} strokeWidth={2.25} />}>
+                구매 기능 준비 중
+              </Button>
+            )}
           </>
         ) : (
           <Button block variant={c.isMine ? "primary" : "secondary"} onClick={share} icon={<Share2 size={17} />} disabled={c.visibility === "PRIVATE"}>

@@ -3,18 +3,25 @@ package com.pickong.collection.application.service;
 import com.pickong.collection.application.dto.CollectionDetailResult;
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPreview;
+import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.UserCollectionsResult;
+import com.pickong.collection.application.policy.PurchaseAvailability;
 import com.pickong.collection.application.port.in.CollectionQueryUseCase;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
+import com.pickong.collection.application.port.out.PurchasePersistencePort;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.collection.domain.policy.CollectionAccessPolicy;
 import com.pickong.collection.domain.policy.CollectionAccessPolicy.AccessLevel;
+import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
+import com.pickong.creator.application.dto.SellerEligibility;
+import com.pickong.creator.application.port.in.SellerQueryUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.dto.UserSummary;
 import com.pickong.user.application.port.in.UserQueryUseCase;
+import com.pickong.user.application.port.in.UserStatusUseCase;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
@@ -33,12 +40,19 @@ public class CollectionQueryService implements CollectionQueryUseCase {
     // 보는 사람과 주인의 관계 (팔로워 · 차단, collection → social, blueprint 6.2)
     private final RelationQueryUseCase relationQueryUseCase;
     private final CollectionQueryPort collectionQueryPort;
+    private final PurchasePersistencePort purchases;
+    private final UserStatusUseCase userStatusUseCase;
+    private final SellerQueryUseCase sellers;
 
     public CollectionQueryService(UserQueryUseCase userQueryUseCase, RelationQueryUseCase relationQueryUseCase,
-            CollectionQueryPort collectionQueryPort) {
+            CollectionQueryPort collectionQueryPort, PurchasePersistencePort purchases,
+            UserStatusUseCase userStatusUseCase, SellerQueryUseCase sellers) {
         this.userQueryUseCase = userQueryUseCase;
         this.relationQueryUseCase = relationQueryUseCase;
         this.collectionQueryPort = collectionQueryPort;
+        this.purchases = purchases;
+        this.userStatusUseCase = userStatusUseCase;
+        this.sellers = sellers;
     }
 
     @Override
@@ -55,13 +69,37 @@ public class CollectionQueryService implements CollectionQueryUseCase {
         if (access == AccessLevel.NONE) {
             throw new BusinessException(CollectionErrorCode.COLLECTION_NOT_FOUND);
         }
+        Long purchaseId = activePurchaseId(viewerId, source.id());
+        boolean ownerView = relation == ViewerRelation.OWNER;
+        boolean canPurchase = canPurchase(viewerId, ownerView, purchaseId != null, source);
         if (access == AccessLevel.PREVIEW) {
             CollectionPreview preview = collectionQueryPort.findPreview(source.id(), viewerId);
             return new CollectionDetailResult(owner, false, source.summary().withPreview(preview),
-                    preview.places(), preview.lockedPlaceCount());
+                    preview.places(), preview.lockedPlaceCount(), purchaseId, canPurchase);
         }
-        return new CollectionDetailResult(owner, relation == ViewerRelation.OWNER, source.summary(),
-                collectionQueryPort.findPlaces(source.id(), viewerId), 0);
+        return new CollectionDetailResult(owner, ownerView, source.summary(),
+                collectionQueryPort.findPlaces(source.id(), viewerId), 0, purchaseId, canPurchase);
+    }
+
+    /** 판매 중이어도 비로그인, 소유자, 기존 구매자, 수수료가 없는 판매자는 구매할 수 없습니다. */
+    private boolean canPurchase(Long viewerId, boolean owner, boolean alreadyPurchased, CollectionDetailSource source) {
+        CollectionSummary collection = source.summary();
+        boolean buyerActive = viewerId != null && viewerId > 0 && userStatusUseCase.isActive(viewerId);
+        SellerEligibility seller = null;
+        if (buyerActive && !owner && !alreadyPurchased && !source.hidden()
+                && collection.saleStatus() == CollectionSaleStatus.ON_SALE) {
+            seller = sellers.readEligibility(source.owner().id());
+        }
+        return PurchaseAvailability.canPurchase(viewerId, owner, alreadyPurchased, buyerActive, collection,
+                source.hidden(), seller);
+    }
+
+    /** 비로그인 조회는 구매 테이블을 보지 않습니다. ACTIVE가 아니면 구매 ID를 내려주지 않습니다. */
+    private Long activePurchaseId(Long viewerId, long collectionId) {
+        if (viewerId == null || viewerId <= 0) {
+            return null;
+        }
+        return purchases.findActivePurchaseId(viewerId, collectionId).orElse(null);
     }
 
     @Override

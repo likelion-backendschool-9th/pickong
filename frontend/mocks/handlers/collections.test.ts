@@ -110,7 +110,7 @@ describe("컬렉션 만들기 · 내 목록 mock", () => {
     const times = list.map((c) => mine.find((m) => m.id === c.id)!.createdAt);
     expect(times).toEqual([...times].sort().reverse());
   });
-  it("판매 상태·가격 누락·미리보기·구매 차단 계약", async () => {
+  it("판매 상태·가격 누락·미리보기·Mock 결제 계약", async () => {
     const seller = await signIn(base, "jimin");
     const before = db.purchases.length;
     const write = (method: string, path: string, body?: unknown) => call(method, path, body, seller);
@@ -138,11 +138,19 @@ describe("컬렉션 만들기 · 내 목록 mock", () => {
     expect(preview.json).toMatchObject({ isMine: false, isLocked: true, isPurchased: false, canPurchase: false, lockedPlaceCount: 2 });
     expect(preview.json.places.map((p: { id: string }) => p.id)).toEqual(publicIds.slice(0, 2));
     expect(JSON.stringify(preview.json)).not.toContain(publicIds[2]);
-    for (const target of [path + "/purchase", "/api/v1/payments/orders", "/api/v1/payments/confirm"]) {
+    for (const target of [path + "/purchase", "/api/v1/payments/orders"]) {
       const result = await call("POST", target, { collectionId: initial.json.id });
       expect(result.status).toBe(409);
       expect(result.json.code).toBe("COLLECTION_PURCHASE_UNAVAILABLE");
     }
+    const prepare = await call("POST", "/api/v1/payments/prepare", { purpose: "COLLECTION", targetId: initial.json.id });
+    expect(prepare.status).toBe(200);
+    expect(prepare.json).toMatchObject({ amount: 50000, status: "READY", purchaseId: null });
+    const confirm = await call("POST", "/api/v1/payments/confirm", {
+      orderId: prepare.json.orderId, paymentKey: "mock-confirm", amount: prepare.json.amount,
+    });
+    expect(confirm.status).toBe(409);
+    expect(confirm.json.code).toBe("PAYMENT_FAILED");
     expect(db.purchases.length).toBe(before);
     expect((await write("PUT", path, { removePlaceIds: publicIds.slice(2) })).json.saleStatus).toBe("PAUSED");
     expect((await write("POST", path + "/items", { placeIds: publicIds.slice(2) })).json.saleStatus).toBe("PAUSED");
