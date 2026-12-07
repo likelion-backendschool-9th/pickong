@@ -3,10 +3,11 @@ package com.pickong.place.application.port.in;
 import com.pickong.place.application.dto.CreateCustomPlaceCommand;
 import com.pickong.place.application.dto.CustomPlaceCreated;
 import com.pickong.place.application.dto.MyCustomPlace;
+import com.pickong.place.application.dto.UpdateCustomPlaceCommand;
 import java.util.List;
 
 /**
- * 내 장소 만들기 (#312): 회원이 지도에서 지정한 위치에 CUSTOM 장소를 만듭니다. 내가 만든 장소 목록(#506)도 봅니다.
+ * 내 장소 만들기 (#312): 회원이 지도에서 지정한 위치에 CUSTOM 장소를 만듭니다. 내가 만든 장소 목록(#506) · 수정(#507)도 합니다.
  * 내 지도에 저장하는 일은 savedplace가 같은 트랜잭션에서 합니다(place는 savedplace에 의존하지 않음).
  */
 public interface CustomPlaceUseCase {
@@ -36,4 +37,13 @@ public interface CustomPlaceUseCase {
      * 남의 장소 · SYSTEM 장소 · 삭제된 장소는 빠집니다. 가져와 만든 복제본(#509)도 내 소유라 나옵니다.
      */
     List<MyCustomPlace> listMine(long ownerId);
+
+    /**
+     * 내가 직접 등록한 장소 수정 (#507). 보낸 값만 등록과 같은 규칙으로 검사해 바꾸고, 공개 범위는 그대로(PRIVATE) 둡니다.
+     * 설명은 빈 문자열이면 지웁니다. 장소 행을 잠그고 바꿔 동시 수정 · 삭제와 겹치지 않습니다.
+     *
+     * @throws com.pickong.common.error.BusinessException 404 PLACE_NOT_FOUND (남의 장소 · SYSTEM · 삭제됨 · 없음),
+     *         400 SUBMISSION_NAME_REQUIRED · NAME_TOO_LONG · CATEGORY_REQUIRED · INVALID_CATEGORY · DESCRIPTION_TOO_LONG
+     */
+    MyCustomPlace update(UpdateCustomPlaceCommand command);
 }

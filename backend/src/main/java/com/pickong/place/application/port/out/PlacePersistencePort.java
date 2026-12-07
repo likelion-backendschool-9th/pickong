@@ -39,6 +39,15 @@ public interface PlacePersistencePort {
     /** ownerId 소유의 삭제되지 않은 CUSTOM 장소, 최신순(created_at DESC, id DESC) (#506) */
     List<Place> findCustomPlacesByOwner(long ownerId);
 
+    /**
+     * ownerId 소유의 삭제되지 않은 CUSTOM 장소를 행 잠금(FOR UPDATE)으로 읽습니다 (#507).
+     * 남의 장소 · SYSTEM · 삭제된 장소 · 없는 id는 비어 있습니다. 동시 수정 · 삭제는 이 잠금으로 차례로 처리됩니다.
+     */
+    Optional<Place> findOwnCustomPlaceForUpdate(long ownerId, UUID publicId);
+
+    /** 장소의 이름 · 카테고리 · 설명과 updated_at을 바꿉니다. 공개 범위 · 위치 · 소유자는 바꾸지 않습니다 (#507) */
+    void updateCustomPlace(long placeId, String name, String category, String description, OffsetDateTime now);
+
     /** 공개 장소 전체. 비공개 · 삭제된 장소는 제외합니다. 대기 · 반려 제보는 이 테이블에 없습니다. */
     List<Place> findAll();
 }

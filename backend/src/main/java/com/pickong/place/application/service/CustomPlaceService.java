@@ -6,6 +6,7 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.place.application.dto.CreateCustomPlaceCommand;
 import com.pickong.place.application.dto.CustomPlaceCreated;
 import com.pickong.place.application.dto.MyCustomPlace;
+import com.pickong.place.application.dto.UpdateCustomPlaceCommand;
 import com.pickong.place.application.port.in.CustomPlaceUseCase;
 import com.pickong.place.application.port.out.PlacePersistencePort;
 import com.pickong.place.domain.PlaceErrorCode;
@@ -20,7 +21,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 내 장소 만들기 (#312) · 직접 등록한 장소 목록 (#506).
+ * 내 장소 만들기 (#312) · 직접 등록한 장소 목록 (#506) · 수정 (#507).
  * <p><b>공개 범위:</b> 내 장소는 항상 PRIVATE입니다. 회원의 지도는 게시물 장소 · SYSTEM 장소 · 내 저장 장소로만 이루어지고,
  * 공개 지도에 올리는 길은 제보(승인되면 SYSTEM 장소로 편입)뿐이라 내 장소의 공개 · 비공개 구분은 쓰이지 않습니다.
  * places.visibility 컬럼과 PUBLIC 값은 영향 범위가 커서 아직 남겨 둡니다(backend_blueprint 8.1).
@@ -76,19 +77,35 @@ public class CustomPlaceService implements CustomPlaceUseCase {
     @Override
     @Transactional(readOnly = true)
     public List<MyCustomPlace> listMine(long ownerId) {
-        return places.findCustomPlacesByOwner(ownerId).stream()
-                .map(place -> new MyCustomPlace(
-                        place.getPublicId(),
-                        place.getName(),
-                        place.getAddress(),
-                        place.getRegion(),
-                        place.getLocation().latitude(),
-                        place.getLocation().longitude(),
-                        place.getCategory(),
-                        place.getVisibility().name(),
-                        place.getDescription(),
-                        place.getImageUrl()))
-                .toList();
+        return places.findCustomPlacesByOwner(ownerId).stream().map(CustomPlaceService::toMyCustomPlace).toList();
+    }
+
+    /** 1. 내 장소를 잠가 읽기(없으면 404) → 2. 보낸 값만 등록과 같은 규칙으로 검사 → 3. 이름 · 카테고리 · 설명 저장 */
+    @Override
+    @Transactional
+    public MyCustomPlace update(UpdateCustomPlaceCommand command) {
+        Place place = places.findOwnCustomPlaceForUpdate(command.ownerId(), command.publicId())
+                .orElseThrow(() -> new BusinessException(PlaceErrorCode.PLACE_NOT_FOUND));
+        String name = command.name() == null ? place.getName() : name(command.name());
+        String category = command.category() == null ? place.getCategory() : category(command.category());
+        // 설명은 null이면 그대로, 빈 문자열이면 지움(description()이 null로 바꿈)
+        String description = command.description() == null ? place.getDescription() : description(command.description());
+        places.updateCustomPlace(place.getId(), name, category, description, OffsetDateTime.now(clock));
+        return toMyCustomPlace(place.toBuilder().name(name).category(category).description(description).build());
+    }
+
+    private static MyCustomPlace toMyCustomPlace(Place place) {
+        return new MyCustomPlace(
+                place.getPublicId(),
+                place.getName(),
+                place.getAddress(),
+                place.getRegion(),
+                place.getLocation().latitude(),
+                place.getLocation().longitude(),
+                place.getCategory(),
+                place.getVisibility().name(),
+                place.getDescription(),
+                place.getImageUrl());
     }
 
     private static String name(String value) {

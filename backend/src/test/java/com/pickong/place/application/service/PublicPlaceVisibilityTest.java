@@ -91,6 +91,16 @@ class PublicPlaceVisibilityTest {
         }
 
         @Override
+        public Optional<Place> findOwnCustomPlaceForUpdate(long ownerId, UUID publicId) {
+            throw new UnsupportedOperationException("이 테스트는 내 장소 수정을 쓰지 않음");
+        }
+
+        @Override
+        public void updateCustomPlace(long placeId, String name, String category, String description, OffsetDateTime now) {
+            throw new UnsupportedOperationException("이 테스트는 내 장소 수정을 쓰지 않음");
+        }
+
+        @Override
         public Place save(Place place) {
             Place saved = Place.builder()
                     .id(nextId++)
