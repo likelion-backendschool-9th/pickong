@@ -47,6 +47,7 @@ import com.pickong.payment.application.service.PaymentApprovalSteps;
 import com.pickong.payment.domain.PaymentErrorCode;
 import com.pickong.payment.domain.model.Refund;
 import com.pickong.payment.domain.vo.RefundStatus;
+import com.pickong.settlement.application.port.in.SettlementAutoCloseUseCase;
 import com.pickong.settlement.application.port.in.SettlementCloseUseCase;
 import com.pickong.settlement.application.port.out.SettlementPersistencePort;
 import java.nio.charset.StandardCharsets;
@@ -126,6 +127,7 @@ class PaymentHttpIntegrationTest {
     RefundRecoveryUseCase refundRecovery;
     @Autowired
     SettlementCloseUseCase settlementClose;
+    @Autowired SettlementAutoCloseUseCase settlementAutoClose;
     @MockitoSpyBean
     SettlementPersistencePort settlementRows;
     @MockitoSpyBean
@@ -165,6 +167,7 @@ class PaymentHttpIntegrationTest {
                     (SELECT id FROM collection_purchases WHERE seller_id = ?)
                 """, seller);
         jdbc.update("DELETE FROM collection_purchases WHERE user_id IN (?, ?) OR seller_id IN (?, ?)", seller, buyer, seller, buyer);
+        jdbc.update("DELETE FROM settlement_events WHERE settlement_id IN (SELECT id FROM creator_settlements WHERE creator_id = ?)", seller);
         jdbc.update("DELETE FROM creator_settlements WHERE creator_id = ?", seller);
         jdbc.update("DELETE FROM refunds WHERE requested_by IN (?, ?)", seller, buyer);
         jdbc.update("DELETE FROM payments WHERE user_id IN (?, ?)", seller, buyer);
@@ -1136,6 +1139,45 @@ class PaymentHttpIntegrationTest {
         }
         assertThat(jdbc.queryForObject("SELECT count(*) FROM creator_settlements WHERE creator_id = ?", Integer.class, seller))
                 .isEqualTo(1);
+    }
+
+    @Test
+    void automaticCloseUsesStoredFeesAndSharesAnIdempotentCloseWithManual() throws Exception {
+        approveCreator(seller, true);
+        var first = settlementSale(null);
+        var second = settlementSale(null);
+        var third = settlementSale(null);
+        var excluded = settlementSale("CANCEL_UNKNOWN");
+        jdbc.update("UPDATE collection_purchases SET fee_rate=0.10, fee_amount=4500 WHERE id=?", second.purchaseId());
+        jdbc.update("UPDATE collection_purchases SET fee_rate=0.20, fee_amount=9000 WHERE id=?", third.purchaseId());
+        jdbc.update("UPDATE creator_grades SET fee_rate = 0.90 WHERE id=(SELECT grade_id FROM creators WHERE user_id=?)", seller);
+        var month = YearMonth.now(ZoneOffset.UTC).minusMonths(1);
+        try (ExecutorService threads = Executors.newSingleThreadExecutor()) {
+            var contender = new TransactionTemplate(transactionManager).execute(transaction -> {
+                settlementClose.closeAutomatically(seller, month);
+                int closingPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var attempt = threads.submit(() -> closeMonth(month));
+                awaitPurchaseLockWait(closingPid);
+                return attempt;
+            });
+            contender.get(10, TimeUnit.SECONDS).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.sales").value(135000)).andExpect(jsonPath("$.fees").value(16000))
+                    .andExpect(jsonPath("$.netAmount").value(119000));
+        }
+        try {
+            settlementAutoClose.closePreviousMonth();
+            settlementAutoClose.closePreviousMonth();
+            assertThat(linkedTo(first)).isNotNull();
+            assertThat(linkedTo(second)).isEqualTo(linkedTo(first));
+            assertThat(linkedTo(third)).isEqualTo(linkedTo(first));
+            assertThat(linkedTo(excluded)).isNull();
+            assertThat(jdbc.queryForList("SELECT admin_id FROM settlement_events WHERE settlement_id = ?", Long.class, linkedTo(first)))
+                    .containsExactly((Long) null);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_auto_runs WHERE period = ?", Integer.class, month.atDay(1)))
+                    .isEqualTo(1);
+        } finally {
+            jdbc.update("DELETE FROM settlement_auto_runs WHERE period = ?", month.atDay(1));
+        }
     }
 
     @Test

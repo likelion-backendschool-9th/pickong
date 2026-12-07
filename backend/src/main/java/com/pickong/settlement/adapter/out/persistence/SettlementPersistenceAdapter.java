@@ -10,15 +10,18 @@ import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @Component
 public class SettlementPersistenceAdapter implements SettlementPersistencePort {
     private final CreatorSettlementJpaRepository rows;
     private final EntityManager entities;
+    private final JdbcTemplate jdbc;
 
-    public SettlementPersistenceAdapter(CreatorSettlementJpaRepository rows, EntityManager entities) {
+    public SettlementPersistenceAdapter(CreatorSettlementJpaRepository rows, EntityManager entities, JdbcTemplate jdbc) {
         this.rows = rows;
         this.entities = entities;
+        this.jdbc = jdbc;
     }
 
     @Override
@@ -37,6 +40,33 @@ public class SettlementPersistenceAdapter implements SettlementPersistencePort {
     public boolean insert(Settlement s) {
         return rows.insert(s.getCreatorId(), s.getPeriodYear(), s.getPeriodMonth(), s.getTotalSales(), s.getTotalFee(),
                 s.getNetAmount(), s.getCreatedAt()) == 1;
+    }
+
+    @Override
+    public void lockSellerClose(long sellerId) {
+        jdbc.queryForObject("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended('settlement-close:' || ?, 0))",
+                Integer.class, Long.toString(sellerId));
+    }
+
+    @Override
+    public void appendEvent(long id, Long adminId, String action, String before, String after,
+            String reason, OffsetDateTime now) {
+        jdbc.update("""
+                INSERT INTO settlement_events (settlement_id, admin_id, action, from_status, to_status, reason, occurred_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, id, adminId, action, before, after, reason, now);
+    }
+
+    @Override
+    public boolean autoRunComplete(YearMonth period) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM settlement_auto_runs WHERE period = ?)", Boolean.class, period.atDay(1)));
+    }
+
+    @Override
+    public void completeAutoRun(YearMonth period, OffsetDateTime now) {
+        jdbc.update("INSERT INTO settlement_auto_runs (period, completed_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                period.atDay(1), now);
     }
 
     @Override

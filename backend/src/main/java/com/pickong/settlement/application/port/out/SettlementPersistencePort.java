@@ -12,5 +12,14 @@ public interface SettlementPersistencePort {
 
     boolean insert(Settlement settlement);
 
+    void lockSellerClose(long sellerId);
+
+    void appendEvent(long settlementId, Long adminId, String action, String before, String after,
+            String reason, OffsetDateTime now);
+
+    boolean autoRunComplete(YearMonth period);
+
+    void completeAutoRun(YearMonth period, OffsetDateTime now);
+
     void recordExternalCancellation(long settlementId, long purchaseId, OffsetDateTime now);
 }
