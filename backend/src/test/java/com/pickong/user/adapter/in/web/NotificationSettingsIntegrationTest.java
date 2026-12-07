@@ -76,6 +76,11 @@ class NotificationSettingsIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
+    /** CHANGED에 일정 알림 시각을 붙인 요청 */
+    private static String withTime(String time) {
+        return CHANGED.strip().replaceFirst("}$", ",\"planReminderTime\":" + java.util.regex.Matcher.quoteReplacement(time) + "}");
+    }
+
     private int rows() {
         return jdbc.queryForObject("SELECT count(*) FROM user_settings WHERE user_id = ?", Integer.class, me);
     }
@@ -94,6 +99,8 @@ class NotificationSettingsIntegrationTest {
                 .andExpect(jsonPath("$.items.message").value(true))
                 .andExpect(jsonPath("$.items.planReminder").value(true))
                 .andExpect(jsonPath("$.items.marketing").doesNotExist())
+                .andExpect(jsonPath("$.planReminderTime.day").value("DAY_BEFORE"))
+                .andExpect(jsonPath("$.planReminderTime.hour").value(20))
                 .andExpect(jsonPath("$.quietHours").doesNotExist());
 
         assertThat(rows()).isZero();
@@ -189,7 +196,52 @@ class NotificationSettingsIntegrationTest {
         assertThat(rows()).isOne();
     }
 
+    @Test
+    @DisplayName("PUT: 일정 알림 시각을 바꾸고, 시각을 보내지 않은 요청은 저장된 시각을 그대로 둔다 (#479)")
+    void planReminderTime() throws Exception {
+        putSettings(withTime("{\"day\":\"SAME_DAY\",\"hour\":8}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.planReminderTime.day").value("SAME_DAY"))
+                .andExpect(jsonPath("$.planReminderTime.hour").value(8));
+
+        putSettings(CHANGED)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.planReminderTime.day").value("SAME_DAY"))
+                .andExpect(jsonPath("$.planReminderTime.hour").value(8));
+
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT plan_reminder_day, plan_reminder_hour FROM user_settings WHERE user_id = ?", me);
+        assertThat(row).containsEntry("plan_reminder_day", "SAME_DAY").containsEntry("plan_reminder_hour", 8);
+    }
+
+    @Test
+    @DisplayName("PUT: 처음 저장하면서 시각을 보내지 않으면 기본 시각(전날 20시)")
+    void planReminderTimeDefaultOnFirstSave() throws Exception {
+        putSettings(CHANGED)
+                .andExpect(jsonPath("$.planReminderTime.day").value("DAY_BEFORE"))
+                .andExpect(jsonPath("$.planReminderTime.hour").value(20));
+    }
+
     // ── PUT: 잘못된 입력 ───────────────────────────────────────
+
+    @Test
+    @DisplayName("PUT: 일정 알림 시각이 틀리면(모르는 날 · 6~23시 밖 · 정수 아님 · 문자열 · 빠진 값) 400 INVALID_INPUT")
+    void invalidPlanReminderTime() throws Exception {
+        for (String time : List.of(
+                "{\"day\":\"NEXT_DAY\",\"hour\":20}",
+                "{\"day\":\"DAY_BEFORE\",\"hour\":5}",
+                "{\"day\":\"DAY_BEFORE\",\"hour\":24}",
+                "{\"day\":\"DAY_BEFORE\",\"hour\":20.5}",
+                "{\"day\":\"DAY_BEFORE\",\"hour\":\"20\"}",
+                "{\"day\":\"DAY_BEFORE\"}",
+                "{\"hour\":20}",
+                "\"DAY_BEFORE 20\"")) {
+            putSettings(withTime(time))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+        assertThat(rows()).isZero();
+    }
 
     @Test
     @DisplayName("PUT: 항목이 빠지면 400 INVALID_INPUT이고 아무것도 저장하지 않는다")

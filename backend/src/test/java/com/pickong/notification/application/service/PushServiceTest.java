@@ -19,6 +19,7 @@ import com.pickong.notification.application.port.out.NotificationQueryPort;
 import com.pickong.notification.application.port.out.PushSenderPort;
 import com.pickong.notification.application.port.out.PushTargetQueryPort;
 import com.pickong.user.application.dto.NotificationSettings;
+import com.pickong.user.application.dto.PlanReminderTime;
 import com.pickong.user.application.port.in.UserSettingsUseCase;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -97,8 +98,8 @@ class PushServiceTest {
         given(targets.findTargets(List.of(2L))).willReturn(List.of(PHONE));
         given(notifications.findVisibleOne(2L, 55L)).willReturn(Optional.of(result(NotificationType.COMMENT_LIKE)));
         given(settings.getNotificationSettings(2L))
-                .willReturn(new NotificationSettings(true, false, true, true, true, true))
-                .willReturn(new NotificationSettings(false, true, true, true, true, true));
+                .willReturn(settings(true, false, true, true, true, true))
+                .willReturn(settings(false, true, true, true, true, true));
 
         service.pushNotification(2L, 55L);
         service.pushNotification(2L, 55L);
@@ -109,11 +110,19 @@ class PushServiceTest {
     @Test
     @DisplayName("종류별 설정: 팔로우 = 새 팔로워, 댓글 · 답글 = 댓글")
     void allowsByType() {
-        NotificationSettings onlyComment = new NotificationSettings(true, false, true, false, false, false);
+        NotificationSettings onlyComment = settings(true, false, true, false, false, false);
         assertThat(PushService.allows(onlyComment, NotificationType.COMMENT)).isTrue();
         assertThat(PushService.allows(onlyComment, NotificationType.COMMENT_REPLY)).isTrue();
         assertThat(PushService.allows(onlyComment, NotificationType.FOLLOW)).isFalse();
         assertThat(PushService.allows(onlyComment, NotificationType.FEED_LIKE)).isFalse();
+        assertThat(PushService.allows(onlyComment, NotificationType.PLAN_REMINDER)).isFalse();
+    }
+
+    @Test
+    @DisplayName("일정 알림은 '일정 알림' 항목을 따름 (#479)")
+    void allowsPlanReminder() {
+        assertThat(PushService.allows(settings(true, false, false, false, false, true), NotificationType.PLAN_REMINDER)).isTrue();
+        assertThat(PushService.allows(settings(false, true, true, true, true, true), NotificationType.PLAN_REMINDER)).isFalse();
     }
 
     @Test
@@ -122,7 +131,7 @@ class PushServiceTest {
         PushTarget other = new PushTarget(200L, 3L, "token-c");
         given(targets.findTargets(List.of(2L, 3L))).willReturn(List.of(PHONE, LAPTOP, other));
         given(settings.getNotificationSettings(2L)).willReturn(NotificationSettings.DEFAULT);
-        given(settings.getNotificationSettings(3L)).willReturn(new NotificationSettings(true, true, true, true, false, true));
+        given(settings.getNotificationSettings(3L)).willReturn(settings(true, true, true, true, false, true));
         given(sender.send(any(), any())).willReturn(List.of());
 
         service.pushMessage(new NewMessagePush(5L, null, "minsu", "안녕", null, List.of(2L, 3L)));
@@ -141,8 +150,13 @@ class PushServiceTest {
         service.pushMessage(new NewMessagePush(5L, null, "minsu", "안녕", null, List.of(2L)));
     }
 
+    private static NotificationSettings settings(boolean push, boolean like, boolean comment, boolean follow,
+                                                 boolean message, boolean planReminder) {
+        return new NotificationSettings(push, like, comment, follow, message, planReminder, PlanReminderTime.DEFAULT);
+    }
+
     private static NotificationResult result(NotificationType type) {
         return new NotificationResult(55L, type, new NotificationResult.Actor(UUID.randomUUID(), "jimin", null, null),
-                null, null, null, false, false, OffsetDateTime.now());
+                null, null, null, false, null, false, OffsetDateTime.now());
     }
 }

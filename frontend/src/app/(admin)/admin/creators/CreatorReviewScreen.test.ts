@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   review: { isPending: false, isError: false, error: null as unknown, variables: undefined as { id?: string } | undefined, mutate: vi.fn(), reset: vi.fn() },
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }) }));
 vi.mock("@/shared/ui/Toast", () => ({ useToast: () => vi.fn() }));
 vi.mock("../_lib/adminSession", () => ({ useAdminSession: () => state.session }));
 vi.mock("../_api/adminApi", () => ({

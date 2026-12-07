@@ -14,6 +14,8 @@ import { useToast } from "@/shared/ui/Toast";
 import { useAdminComments, useSetCommentHidden, type AdminComment } from "../_api/operationsApi";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { useBulkHide } from "../_components/useBulkHide";
+import { oneOf, pageOf, pageParam } from "../_lib/urlParams";
+import { useAdminSearch } from "../_lib/useAdminSearch";
 
 const FILTERS = [
   { value: "ALL", label: "전체" },
@@ -22,9 +24,14 @@ const FILTERS = [
 ] as const;
 
 export function CommentsScreen() {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["value"]>("ALL");
-  const [page, setPage] = useState(0);
+  const { params, setParam, setParams } = useAdminSearch();
+  const query = params.get("q") ?? "";
+  const filter = oneOf(params.get("filter"), FILTERS.map((f) => f.value), "ALL");
+  const page = pageOf(params.get("page"));
+  const resetPage = { name: "page", value: "1", defaultValue: "1" } as const;
+  const setQuery = (value: string) => setParams([{ name: "q", value }, resetPage]);
+  const setFilter = (value: (typeof FILTERS)[number]["value"]) => setParams([{ name: "filter", value, defaultValue: "ALL" }, resetPage]);
+  const setPage = (next: number) => setParam("page", pageParam(next), "1");
   const [target, setTarget] = useState<AdminComment | null>(null);
   const toast = useToast();
   const { data, isPending, isError, error, refetch } = useAdminComments(query.trim(), filter, page);
@@ -42,10 +49,10 @@ export function CommentsScreen() {
 
       <div className="mt-6 overflow-hidden rounded-lg border border-line bg-bg">
         <div className="admin-toolbar">
-          <SearchInput value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} placeholder="내용 · 작성자 검색" aria-label="댓글 검색" />
+          <SearchInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="내용 · 작성자 검색" aria-label="댓글 검색" />
           <div className="flex gap-1.5">
             {FILTERS.map(({ value, label }) => (
-              <Chip key={value} selected={filter === value} onClick={() => { setFilter(value); setPage(0); }}>{label}</Chip>
+              <Chip key={value} selected={filter === value} onClick={() => setFilter(value)}>{label}</Chip>
             ))}
           </div>
           <div className="ml-auto">{bulk.button}</div>
