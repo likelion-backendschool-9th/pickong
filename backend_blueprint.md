@@ -658,7 +658,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - 저장 기록만 지웁니다. 공용 장소(`places`)와 일정의 장소는 지우지 않습니다.
 - 지울 내 저장 장소 행을 id 순서로 잠그고(`SavedPlacePersistencePort.lockMine`, `SELECT … ORDER BY id FOR UPDATE`) 지우기 직전에 같은 트랜잭션에서 `SavedPlaceDeletingEvent`를 발행해 컬렉션 구성 장소를 먼저 정리합니다(6.3). 잠근 채로 정리하므로 그 사이에 컬렉션 담기가 이 장소를 새로 담지 못합니다(#348, 아래 collection 담기 참고). 컬렉션 담기는 같은 행을 `SavedPlaceCommandUseCase.lockMineForShare`(in-port, `FOR SHARE`)로 잠급니다. collection의 `adapter/in/event/SavedPlaceDeletingListener`가 `collection_places` 행을 지우고 `collections.place_count`를 줄입니다(`collection_places.saved_place_id`는 `ON DELETE RESTRICT`).
-- **탈퇴 정리 (#357):** 익명화(`UserWithdrawnEvent`)를 `adapter/in/event/SavedPlaceWithdrawalListener`가 같은 트랜잭션에서 받아 `SavedPlaceCommandUseCase.deleteAllOf`로 그 회원의 저장 장소를 모두 지웁니다. 위 삭제와 같은 순서(`lockAllMine` id 순 잠금 → `SavedPlaceDeletingEvent` → 삭제)라 컬렉션 구성 장소가 먼저 정리되고, 사진 연결은 CASCADE로 지워져 정리 스케줄러(#307)가 사진 기록 · 파일을 지웁니다. 한 요청 개수 제한(100)은 두지 않고, 없으면 아무것도 하지 않습니다(`SavedPlaceWithdrawalIntegrationTest`).
+- **탈퇴 정리 (#357):** 익명화(`UserWithdrawnEvent`)를 `adapter/in/event/SavedPlaceWithdrawalListener`가 같은 트랜잭션에서 받아 `SavedPlaceCommandUseCase.deleteAllOf`로 그 회원의 저장 장소를 모두 지웁니다. 위 삭제와 같은 순서(`lockAllMine` id 순 잠금 → `SavedPlaceDeletingEvent` → 삭제)라 컬렉션 구성 장소가 먼저 정리되고, 사진 연결은 CASCADE로 지워져 정리 스케줄러(#307)가 사진 기록 · 파일을 지웁니다. 한 요청 개수 제한(100)은 두지 않고, 모두 잠근 뒤 1,000곳씩 나눠 이벤트 발행 · 삭제를 반복합니다(IN 목록이 JDBC 바인딩 값 상한 32,767개를 넘어 익명화가 매번 실패하지 않게). 없으면 아무것도 하지 않습니다(`SavedPlaceWithdrawalIntegrationTest`).
 
 **저장 장소 사진 (#292):**
 - SYSTEM 장소를 포함해 내가 저장한 장소라면, 장소 기본 사진(`places.image_url`)이 있어도 내 사진을 둘 수 있습니다. 화면은 내 사진(`saved.photo`)을 먼저, 없으면 기본 사진을 보여 줍니다.
