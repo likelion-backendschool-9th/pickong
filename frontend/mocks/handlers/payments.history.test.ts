@@ -161,7 +161,10 @@ describe("구매 내역 mock", () => {
     expect(read.handler(ctx(id))).toMatchObject({ firstViewedAt: null });
     db.purchases[db.purchases.length - 1] = { ...row };
     expect(await process.handler({ ...admin, body: { approve: true } })).toMatchObject({ processingStatus: "COMPLETED" });
+    expect(() => process.handler({ ...admin, body: { approve: true } })).toThrowError(expect.objectContaining({ status: 409, code: "REFUND_BLOCKED" }));
     expect(() => read.handler(ctx(id))).toThrowError(expect.objectContaining({ status: 403 }));
+    db.purchases[db.purchases.length - 1] = { ...row, refund: { ...row.refund, processingStatus: "PROCESSING" } };
+    expect(() => process.handler({ ...admin, body: { approve: true } })).toThrowError(expect.objectContaining({ status: 409, code: "REFUND_BLOCKED" }));
   });
 
 });

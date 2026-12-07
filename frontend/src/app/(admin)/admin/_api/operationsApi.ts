@@ -14,7 +14,7 @@ export interface SystemStatus {
   importFailures24h: number;
   alertConfigured: boolean;
   /**
-   * 아래 세 가지는 서버가 지원할 때만 옴 (#469, 백엔드 연결 전). 없으면 화면이 해당 칸을 그리지 않음
+   * 아래 세 가지는 서버가 보낼 때만 그림. 없으면 화면이 해당 칸을 그리지 않음
    * app: 환경, 버전, 배포 시각, 결제 모드. 운영(PROD)인데 paymentMode 가 LIVE 가 아니면 화면이 경고함.
    *   TEST 키로 결제하면 테스트 결제가 매출처럼 쌓일 수 있음
    * traffic: 최근 24시간 요청 수, 서버 오류(5xx) 수, 1초를 넘은 요청 수, 응답 시간 p95(밀리초)
@@ -73,9 +73,9 @@ export interface ContentPerformance {
   regions: { name: string; count: number }[];
   authors: { name: string; count: number }[];
   /**
-   * 기간과 개수 계약 (#445, 백엔드 연결 전). GET /admin/stats/contents?days={0|7|30|90}&limit={10|100}
+   * 기간과 개수 계약. GET /admin/stats/contents?days={0|7|30|90}&limit={10|100}
    * days=0은 전체 기간, 아니면 최근 days일에 생긴 반응과 게시물만 셈. limit은 네 목록 모두에 적용
-   * 서버가 적용한 값을 applied로 돌려줘야 화면에 선택 칸이 나옴
+   * 서버와 Mock은 실제 적용값을 applied로 반환함
    */
   applied?: { days: number; limit: number };
 }
@@ -93,6 +93,17 @@ export const fetchAuditLogs = (filter: AuditLogFilter, page: number) => {
   for (const [key, value] of Object.entries(filter)) if (value.trim()) params.set(key, value.trim());
   return http.get<{ items: AuditLog[]; hasNext: boolean }>(`/admin/audit-logs?${params}`);
 };
+
+/** 페이지를 모두 모은 뒤, CSV를 만들기 직전에 한 번 호출합니다. 관리자 id는 보내지 않습니다. */
+export const recordAuditLogExport = (filter: AuditLogFilter, summary: { rowCount: number; truncated: boolean }) =>
+  http.post<void>("/admin/audit-logs/export", {
+    action: filter.action.trim() || null,
+    adminUsername: filter.adminUsername.trim() || null,
+    from: filter.from.trim() || null,
+    to: filter.to.trim() || null,
+    rowCount: summary.rowCount,
+    truncated: summary.truncated,
+  }, { expectedStatus: 204 });
 
 export const useAuditLogs = (filter: AuditLogFilter, page: number) =>
   useQuery({

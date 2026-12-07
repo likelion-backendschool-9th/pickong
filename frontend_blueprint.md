@@ -962,13 +962,13 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 **회원.** `NONE`은 신청 안내와 버튼, `PENDING`은 심사 중, `REJECTED`는 사유와 재신청, `APPROVED`는 활동 중이고 추가 신청이 없습니다. `SUSPENDED`는 정지 안내와 신청 제한입니다. 조회 실패를 NONE으로 바꾸지 않습니다. 신청 폼은 분야, 소개 10자, 활동 계획, 선택 채널을 검사합니다. 빈 채널은 null입니다. 운영 정책 확인은 화면 체크이고 백엔드 약관 재동의(`TERMS_RECONSENT_REQUIRED`)와 다릅니다. 재신청 폼은 이전 소개·계획·분야를 채우지만 POST는 새 회차를 만듭니다. 이력 표시는 최신 회차를 상태 카드에 두고, 같은 id를 이력 목록에서 빼서 두 번 그리지 않습니다.
 
-**미연결.** `mockOnlyApi()`가 아니면 `/creator/account`와 `/creator/earnings`는 등록 폼과 수익 화면을 마운트하지 않고 미연결 문구만 보여 줍니다. 승인 회원 화면의 자동 호출도 `GET /me/creator`뿐입니다. `account`가 null인 것은 오류가 아닙니다. Mock-only에서는 기존 계좌·수익 Mock을 유지하고, 그때의 account 객체를 실제 API의 null과 같다고 보지 않습니다.
+**계좌와 수수료.** `/creator/account`는 Mock-only가 아니어도 등록·조회·변경 화면을 엽니다. 저장은 `PUT /me/creator/payout-account`이고 본인 조회의 `account`로 마스킹 계좌와 `updatedAt`을 보여 줍니다. 계좌가 없으면 null입니다. 크리에이터 자격이 정지된 상태에도 본인 계좌를 변경할 수 있습니다. 바꾼 지 7일 이내면 안내만 하고 지급을 막지 않습니다. 신청 화면은 계좌가 없으면 등록 안내를 하고 제출을 막습니다. 서버 409 `PAYOUT_ACCOUNT_REQUIRED` 문구도 그대로 보여 줍니다. 승인 화면의 수수료율은 `GET /me/creator`의 `feeRate`입니다. null이면 30%로 채우지 않습니다. `/creator/earnings`만 Mock-only가 아니면 미연결 문구입니다. 계좌 조회 실패를 미등록으로 바꾸지 않습니다.
 
-**캐시.** 공통 QueryClient의 `staleTime` 30초와 `refetchOnWindowFocus: false`는 바꾸지 않습니다. 크리에이터 목록·count·본인 조회만 `staleTime: 0`, `refetchOnWindowFocus: true`입니다. 관리자 키는 `creatorReviewKey`(`["admin","creator-applications"]`와 상태, count)입니다. 회원 키는 `creatorKey = ["me","creator"]`입니다. 심사 성공과 404·409는 목록과 count를 무효화합니다. 회원 신청 성공과 409는 본인 조회를 무효화합니다. mutation을 자동으로 다시 보내지 않습니다. 관리자 401은 `/admin/`이라 회원 토큰을 재발급하지 않습니다. 관리자 로그아웃은 `["admin"]`만 지우고, 회원 로그아웃은 QueryClient를 비웁니다.
+**캐시.** 공통 QueryClient의 `staleTime` 30초와 `refetchOnWindowFocus: false`는 바꾸지 않습니다. 크리에이터 목록·count·본인 조회만 `staleTime: 0`, `refetchOnWindowFocus: true`입니다. 관리자 키는 `creatorReviewKey`(`["admin","creator-applications"]`와 상태, count)입니다. 회원 키는 `creatorKey = ["me","creator"]`입니다. 심사 성공과 404·409는 목록과 count를 무효화합니다. 회원 신청 성공과 409, 계좌 저장 성공은 본인 조회를 무효화합니다. 키는 로그인 회원 범위이고 로그아웃이 QueryClient를 비웁니다. mutation을 자동으로 다시 보내지 않습니다. 관리자 401은 `/admin/`이라 회원 토큰을 재발급하지 않습니다. 관리자 로그아웃은 `["admin"]`만 지우고, 회원 로그아웃은 QueryClient를 비웁니다.
 
 **중복 클릭.** `isPending`이 그려지기 전에 같은 클릭이 PATCH를 두 번 보내 200 다음 409가 났고, DB 자격은 1건이었습니다. `claimSubmit`이 진행 중 ref를 동기적으로 잡아 두 번째 호출을 거절합니다. 관리자는 `admin/creators/creatorReview.ts`, 회원은 `creator/_lib/creator.ts`에 각각 있고 `onSettled`에서 풉니다. 실제 회원 E2E에서 신청·재신청·승인 모두 클릭 2회에 요청 1회, 불필요한 409는 없었습니다.
 
-**실행 모드.** Mock-only는 `BACKEND_URL`이 없고 `API_BASE_URL` 포트가 4000일 때입니다. 4000이 아닌 Mock은 Mock-only로 보지 않습니다. Mixed는 `BACKEND_URL`이 있고 `API_BASE_URL`이 Mock일 때, `next.config.ts`의 `BACKEND_PATHS`만 Boot로 갑니다. 크리에이터 경로는 count, 목록, `apply/:applicationId`, `POST /api/v1/creators/apply`, 정확한 `GET /api/v1/me/creator`입니다. count가 `:applicationId`보다 앞입니다. `/api/v1/admin/:path*`, `/api/v1/me/creator/:path*`, `/api/v1/creators/:path*` 같은 와일드카드는 쓰지 않습니다. 클라이언트 `http`가 `/api/v1`을 붙입니다. 실제 오류를 Mock 성공으로 바꾸지 않습니다. `src/proxy.ts`는 Mixed·Real에서 `/api/v1/admin/summary`, `/api/v1/me/creator/account`, `/api/v1/me/creator/earnings`를 메서드와 상관없이 404 `{ status, code: "NOT_FOUND", message: "아직 연결되지 않은 기능이에요." }`로 끊습니다. `Set-Cookie`는 없고 Mock으로 넘기지 않습니다.
+**실행 모드.** Mock-only는 `BACKEND_URL`이 없고 `API_BASE_URL` 포트가 4000일 때입니다. 4000이 아닌 Mock은 Mock-only로 보지 않습니다. Mixed는 `BACKEND_URL`이 있고 `API_BASE_URL`이 Mock일 때, `next.config.ts`의 `BACKEND_PATHS`만 Boot로 갑니다. 크리에이터 경로는 count, 목록, `apply/:applicationId`, `POST /api/v1/creators/apply`, 정확한 `GET /api/v1/me/creator`, `GET`·`PUT /api/v1/me/creator/payout-account`입니다. count가 `:applicationId`보다 앞입니다. `/api/v1/admin/:path*`, `/api/v1/me/creator/:path*`, `/api/v1/creators/:path*` 같은 와일드카드는 쓰지 않습니다. 클라이언트 `http`가 `/api/v1`을 붙입니다. 실제 오류를 Mock 성공으로 바꾸지 않습니다. `src/proxy.ts`는 Mixed·Real에서 `/api/v1/admin/summary`, 예전 `/api/v1/me/creator/account`, `/api/v1/me/creator/earnings`를 메서드와 상관없이 404 `{ status, code: "NOT_FOUND", message: "아직 연결되지 않은 기능이에요." }`로 끊습니다. `/api/v1/me/creator/payout-account`는 끊지 않고 백엔드로 보냅니다. `Set-Cookie`는 없고 Mock으로 넘기지 않습니다.
 
 **Mock 한계.** 경로는 위 5개와 맞춥니다. 다만 회원 주체는 고정 `ME_ID`이고 OAuth가 아닙니다. 탈퇴 fixture는 없습니다. Mock 통과를 운영 인증이나 실제 DB 검증으로 적지 않습니다.
 
@@ -1063,6 +1063,7 @@ shared/map/
 - 격자: 백엔드 `MapGridPolicy.cellSize`와 같은 식(긴 변 최대 10칸, 칸 크기는 2의 거듭제곱, 위도는 메르카토르)으로 `floor(lng / 칸)` · `floor(메르카토르 위도 / 칸)`마다 묶습니다. 한 칸에 1곳이면 낱개 핀입니다.
 - 줌: 17 이상은 모두 낱개 핀, 16 이하는 격자 묶음입니다. SYSTEM 핀은 11 이하에서 숨기지만 저장 핀은 사라지면 안 되므로 같은 격자로 계속 묶습니다.
 - 묶음은 저장 핀(가고 싶은 곳) 색 숫자 원(`saved-cluster:` id)으로 SYSTEM 묶음(진한 회색)과 구분합니다. 누르면 SYSTEM 묶음처럼 그 범위로 확대하고, 확대해도 나뉘지 않으면(`isStackedCluster`) `SavedClusterSheet` 목록을 엽니다. 선택한 핀은 묶지 않습니다.
+- 낱개 저장 핀은 크기 · 색(방문 상태별 저장 핀 색)을 그대로 두고, 원 안에 장소 카테고리 아이콘(`savedPinIcon`, SYSTEM 핀과 같은 아이콘)을 그립니다. 기타 · 모르는 카테고리는 기타 아이콘이 핀 모양이라 아이콘 없이 빈 원입니다. 숫자는 묶음 핀에만 쓰고, 저장 순서 번호는 보여 주지 않습니다(#490). 지도에는 `MapMarker.icon`으로 넘기고, 핀 색 설정의 미리 보기도 같은 모습입니다.
 - 이유: 네이버 지도는 마커가 많을수록 마커를 떼고 붙이는 비용이 커져, 저장 장소가 많으면(시드 회원 1,523곳) '내 장소만' 검색 · 축소가 1초 넘게 멈췄습니다(#436).
 
 | 수정 상황 | 바뀌는 파일 |
@@ -1369,7 +1370,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/places/[placeId]/submit` | 내 지도에서 본인 장소 제보 | 로그인 | Server + 폼(Client) | Mock · 백엔드 연동 (#311) |
 | `/places/[placeId]/tags` | 저장한 장소의 개인 태그 편집 (개인 사진은 아래 '저장 장소 사진'. 예전 `/places/[placeId]/photos`는 #301에서 삭제) | 로그인 | Client | 껍데기 |
 | `/places/mine`, `/places/[placeId]/edit` | 직접 등록한 장소 목록 · 수정 · 삭제 | 로그인 | 폼(Client) | 껍데기 |
-| `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청과 결과는 실제 API. 계좌·수익은 Mock-only에서만 기존 화면이고 Mixed·Real은 미연결 안내 | 로그인 | Client | 신청·심사 연동 (8.10) |
+| `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청·결과·정산 계좌는 실제 API. 수익만 Mock-only이고 Mixed·Real은 미연결 안내 | 로그인 | Client | 신청·심사·계좌 연동 (8.10) |
 | `/checkout/[collectionId]` | 컬렉션 결제 준비 · Toss 카드 결제창 | 로그인 | Server + Client | 테스트 클라이언트 키로 연동 (8.6) |
 | `/checkout/success`, `/checkout/fail` | 승인 요청·결제 결과 확인 | 로그인 | Server + Client | 결제 API 연동 (8.6) |
 | `/purchases`, `/purchases/[purchaseId]`, `/purchases/[purchaseId]/snapshot` | 본인 구매 내역 · 상세 · 스냅샷 열람 | 로그인 | Server + Client | 구매 API 연동 (8.6) |
@@ -1390,6 +1391,10 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 관리자 화면은 회원 화면과 섞이지 않도록 `app/(admin)/admin`에 둡니다. 실제 관리자 모드는 `/admin`에서 회원과 분리된 아이디·비밀번호 로그인을 사용합니다. Mock에서도 별도 관리자 계정으로 로그인합니다. `BACKEND_URL` 설정 시 사용자 제재(`/admin/users/**`)·게시물 관리(`/admin/feeds/**`)·신고 처리(`/admin/reports/**`) API를 백엔드로 전달합니다. 관리자 인증이 필요하면 관리자 로그인 폼을 표시합니다. 관리자 401은 회원 세션의 재발급과 연결하지 않습니다. 게시물·댓글 숨김과 사용자 제재 액션은 구현되어 있습니다. 컬렉션 제재·숨김은 기반 구현 전까지 버튼을 비활성화하고 기각만 허용합니다. mock과 서버 모두 선택한 신고만 닫고, 같은 대상의 다른 신고는 그대로 둡니다. 카드 제목은 스냅샷 첫 줄이고, 스냅샷이 없으면 현재 첫 줄입니다. 썸네일은 스냅샷 이미지만 쓰고, 링크는 공개(`LIVE`)일 때만 보여 줍니다. 스냅샷 본문이 있으면 `modified`와 관계없이 `신고 당시 전체 본문 보기`로 접어 두고, 펼치면 `신고 당시 본문`에 저장된 문자열을 줄바꿈 그대로 보여 줍니다. 빈 문자열은 `신고 당시 내용 없음`이고, 스냅샷이 없거나 본문이 null이면 버튼을 만들지 않습니다. `modified`가 true일 때만 게시물·댓글은 `본문 변경 감지`, 그 외는 `내용 변경 감지`와 현재 본문을 보여 줍니다. 현재 본문이 빈 문자열이면 `현재 내용 없음`입니다. false와 null에는 변경 감지와 수정되지 않았다는 문구를 두지 않고 현재 본문도 보여 주지 않습니다. 펼침은 신고 카드마다 따로입니다. mock 비교는 서버와 같고 `textScope`는 응답에 없습니다. mock은 컬렉션이 있으면 제목을 보여 주고 비교하지 않으며, 서버는 컬렉션 테이블이 없어 `UNAVAILABLE`입니다. `LIVE`가 아니면 배지를 붙입니다. 숨김은 경고색이고, 삭제됨과 확인할 수 없음은 중립색입니다. 이미 처리된 신고를 다시 닫으면 목록을 다시 불러오고 시트를 닫습니다. 회원 신고 접수 UI와 회원용 `/api/v1/reports` mock · 연동은 없습니다. 게시물 `더 보기`는 신고 입구가 아니고, 접수 API가 있어도 화면이 없어 `BACKEND_PATHS`에 추가하지 않습니다. 관리자 신고 화면은 기존 계약으로 연결하며 처리 성공·404·409 시 관리자·게시물·댓글 캐시를 갱신합니다. 실제 서버 세션은 통합 HTTP에서 검증합니다. 관리자 브라우저 E2E는 별도로 수행합니다.
 
 ---
+
+관리자 회원 상세는 `memberApi.ts`에서 `GET /admin/users/{id}/overview`를 호출합니다. 콘텐츠 성과는 `GET /admin/stats/contents`에 기간과 순위 개수를 보내고 응답의 `applied`를 사용합니다. 실제 서버와 Mock이 같은 필터 값과 응답 필드를 사용합니다.
+
+감사 기록 화면은 최고 관리자 세션으로 목록을 수집하고 CSRF를 적용한 `POST /admin/audit-logs/export`의 204 응답을 받은 뒤 브라우저에서 CSV를 생성합니다. 저장 요청이 실패하면 오류를 표시하고 CSV 생성은 중단합니다. 요청 중 버튼의 중복 동작을 막고 수식으로 해석될 수 있는 셀은 텍스트로 내보냅니다. Mock도 권한을 확인하고 내보내기 요청을 감사 목록에 남깁니다.
 
 ## 부록 C. 엔티티 모델 초안
 

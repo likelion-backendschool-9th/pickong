@@ -17,7 +17,11 @@ public enum CreatorErrorCode implements ErrorCode {
     CREATOR_GRADE_NOT_FOUND(404, "크리에이터 등급을 찾을 수 없어요."),
     CREATOR_GRADE_NAME_TAKEN(409, "이미 같은 이름의 등급이 있어요."),
     CREATOR_GRADE_NOT_ASSIGNABLE(409, "승인된 활동 크리에이터에게만 등급을 부여할 수 있어요."),
-    INVALID_CREATOR_FEE_RATE(400, "수수료율은 0~1 사이의 소수 둘째 자리까지 입력해 주세요.");
+    INVALID_CREATOR_FEE_RATE(400, "수수료율은 0~1 사이의 소수 둘째 자리까지 입력해 주세요."),
+    PAYOUT_ACCOUNT_REQUIRED(409, "정산 계좌를 먼저 등록해 주세요."),
+    PAYOUT_ACCOUNT_NOT_FOUND(404, "등록된 정산 계좌가 없어요."),
+    DEFAULT_CREATOR_GRADE_NOT_FOUND(500, "기본 크리에이터 등급을 찾을 수 없어요."),
+    PAYOUT_ACCOUNT_UNAVAILABLE(500, "정산 계좌를 처리할 수 없어요.");
 
     private final int status;
     private final String message;

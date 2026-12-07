@@ -1,5 +1,6 @@
 package com.pickong.user.application.port.in;
 
+import com.pickong.user.application.dto.AdminMemberProfile;
 import com.pickong.user.application.dto.MyProfile;
 import com.pickong.user.application.dto.UserProfile;
 import com.pickong.user.application.dto.UserSummary;
@@ -44,4 +45,12 @@ public interface UserQueryUseCase {
      * @throws com.pickong.common.error.BusinessException 404 USER_NOT_FOUND — 없거나, 정상(ACTIVE) 회원이 아닐 때
      */
     UserSummary getActiveByUsername(String username);
+
+    /**
+     * 관리자 회원 상세용 기본 정보. 탈퇴·정지 포함해 행이 있으면 돌려줍니다.
+     * 이메일·비밀번호는 포함하지 않습니다.
+     *
+     * @throws com.pickong.common.error.BusinessException 404 USER_NOT_FOUND — 없는 id
+     */
+    AdminMemberProfile findForAdmin(long userId);
 }

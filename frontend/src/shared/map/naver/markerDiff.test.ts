@@ -105,7 +105,15 @@ describe("diffMarkers", () => {
 
   it("아이콘 식별자는 아이콘 이름이고, 아이콘이 없으면 null", () => {
     expect(markerIconKey(place("a"))).toBe("Coffee");
+    expect(markerIconKey({ ...pin("a"), icon: Utensils })).toBe("Utensils");
     expect(markerIconKey(poi("a"))).toBeNull();
+    expect(markerIconKey(pin("a"))).toBeNull();
+  });
+
+  it("핀 안의 아이콘이 바뀌면 다시 그린다", () => {
+    const before = planMarkers([{ ...pin("a"), icon: Coffee }], null);
+    expect(diff(before, planMarkers([{ ...pin("a"), icon: Utensils }], null))).toEqual({ remove: ["a"], add: ["a"] });
+    expect(diff(before, planMarkers([{ ...pin("a"), icon: Coffee }], null))).toEqual({ remove: [], add: [] });
   });
 
   it("위치가 바뀐 마커를 다시 그린다", () => {

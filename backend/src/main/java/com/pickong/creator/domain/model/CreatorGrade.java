@@ -15,6 +15,7 @@ import lombok.Getter;
 @Getter
 public final class CreatorGrade {
 
+    public static final String DEFAULT_NAME = "일반";
     private static final int NAME_MAX = 255;
     private static final int FEE_RATE_SCALE = 2;
 

@@ -131,7 +131,7 @@ pickong/
 | 전달 | 둘 다 **httpOnly · Secure · SameSite=Lax 쿠키**. 프론트 JS는 토큰을 읽지 않습니다 |
 | 재발급 | Refresh Token은 쓸 때마다 새로 발급(로테이션). 이미 교체된 토큰이 다시 오면 같은 family 전체를 폐기 |
 | WebSocket | `/api/v1/ws` 핸드셰이크에 실린 같은 쿠키로 인증하고 Origin을 확인합니다(CONNECT 헤더에 토큰 없음). Access Token이 만료되면 서버가 연결을 닫고, 프론트는 `/auth/refresh` 후 다시 연결합니다 (5.9) |
-| 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.27) |
+| 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.28) |
 | 로그인 수단 | 카카오 · Google만. 회원(`users`)과 로그인 수단(`user_social_accounts`)을 분리하고 `(provider, provider_id)`는 UNIQUE. 이메일이 같다는 이유로 계정을 자동 연결하지 않습니다 |
 | 최초 가입 | 처음 온 소셜 계정은 정식 토큰 대신 **임시 가입 세션 쿠키**만 받고 온보딩(`/signup`)으로 갑니다. 이 세션으로는 `/api/v1/auth/signup`, `/auth/username-availability`만 쓸 수 있고, 온보딩을 마쳐야 Access · Refresh Token이 발급됩니다 |
 | 로그인 CSRF | OAuth2 `state`를 서버와 브라우저 쿠키에 함께 두고 콜백에서 비교합니다 |
@@ -186,6 +186,7 @@ pickong/
 | 기능 | Method · 경로 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | 사용자 목록 | `GET /admin/users` | `q?`, `filter?=ALL\|REPORTED\|SANCTIONED` | 200 `AdminUser[]` |
+| 회원 상세 | `GET /admin/users/{userId}/overview` | 내부 회원 ID | 200 `MemberOverview` 또는 404 `USER_NOT_FOUND` |
 | 제재 등록 | `POST /admin/users/{userId}/sanctions` | `{type, reason}` | 201 `Sanction` |
 | 특정 제재 해제 | `DELETE /admin/users/{userId}/sanctions/{sanctionId}` | 본문 생략 가능. 선택 본문 `{reason}` | 204, 본문 없음 |
 | 게시물 목록 | `GET /admin/feeds` | `q?` | 200 `AdminContent[]` |
@@ -194,14 +195,25 @@ pickong/
 | 신고 처리 | `POST /admin/reports/{reportId}/resolve` | 기존 `{action, memo, sanctionType?}` | 200 처리된 기존 신고 표현 |
 
 - `AdminUser`는 `{id, username, nickname, profileImageUrl, isCreator, reportCount, postCount, status, sanction, sanctions}`입니다. `isCreator`는 기반 조회 구현 전까지 null(확인 불가)이며 신고 수·게시물 수는 실제 조회값입니다. 탈퇴 상태를 숨기거나 ACTIVE로 바꾸지 않습니다.
+- `MemberOverview`는 `user`, `joinedAt`, `followerCount`, `followingCount`, `commentCount`와 `posts`, `comments`, `reports`, `sanctionHistory`를 반환합니다. 활동 목록은 생성 시각과 내부 ID 기준 내림차순으로 각 20건입니다. 관리자가 숨긴 글은 `hidden`으로 표시하며 삭제 게시물과 삭제·내용이 빈 댓글은 제외합니다. 제재 이력은 종료·해제 건을 포함하며 신고자 식별자·연락처·인증정보는 응답 필드에 두지 않습니다.
 - `Sanction`은 `{id, type, reason, startedAt, until}`입니다. `type`은 `WARNING · SUSPEND_7 · SUSPEND_30 · BAN`, 기간 정지 외 `until`은 null입니다. `sanctions`는 현재 유효한 모든 제재, `sanction`은 이용 제한 우선·없으면 최신 경고입니다. REPORTED는 처리 상태와 무관한 신고 이력, SANCTIONED는 경고를 포함한 유효한 제재 기준입니다.
 - `AdminContent`는 `{id, type:"POST", title, author, imageUrl, visibility, price, hidden, reportCount, createdAt, link}`입니다. `author`는 `AdminUserSummary` 또는 null입니다. 현재 `imageUrl`, `price`, `link`는 null이며 미구현 상세 경로를 만들지 않습니다. 삭제 게시물은 제외하고 숨김·모든 공개 범위를 포함하며, 생성 시각·동률 시 내부 ID 내림차순입니다. 검색은 제목 첫 줄·작성자 닉네임 기준입니다.
 - 내부 사용자·제재·신고 ID는 JSON 문자열이고 경로에서는 양의 BIGINT입니다. **게시물 ID는 회원용 · 관리자 모두 `feeds.public_id`의 UUID 문자열입니다(#200).** 게시물 경로(`/feeds/{id}` 및 하위 좋아요 · 북마크 · 댓글), 게시물 응답 `id`, 피드 지도 `postIds`, 댓글 응답 `postId`, DM 게시물 첨부 `postId` · 카드 `id`, 신고 `targetId`(게시물)가 모두 이 값입니다. 형식이 틀리거나 없는 게시물은 404 `FEED_NOT_FOUND`(DM은 `POST_NOT_FOUND`, 신고는 `REPORT_TARGET_NOT_FOUND`)입니다. 게시물 목록(추천 · 팔로잉 · 프로필)의 `nextCursor`는 알아보기 어려운 문자열(작성 시각 + 공개 id)이라 다음 요청의 `cursor`로 그대로 보내고, 형식이 틀리면 400 `INVALID_CURSOR`입니다. 댓글 ID는 숫자 문자열로 둡니다. 댓글 경로는 항상 게시물 공개 id 아래(`/feeds/{id}/comments/{commentId}`)이고 소속 · 열람 권한을 확인해서, 번호를 바꿔 넣어도 다른 댓글을 볼 수 없기 때문입니다(#303에서 결정).
 - 제재·숨김 사유는 공백 불가, 해제·복구 사유는 선택입니다. 모두 최대 200 Unicode 코드 포인트이며 원래 제재 사유는 해제 시 변경하지 않습니다. 추가 기간 정지·이미 끝난 제재 재해제·이미 처리한 신고 재처리는 409입니다. 삭제된 콘텐츠의 숨김·복구는 404입니다. 이미 같은 숨김 상태이면 멱등 처리하고 실제 상태 변경만 로그에 남깁니다.
 - 주요 오류는 기존 `{status, code, message}`를 유지합니다. `ACTIVE_SANCTION_EXISTS`, `SANCTION_ALREADY_ENDED`, `SANCTION_ALREADY_EXPIRED`, `DUPLICATE_SANCTION_SOURCE`, `ALREADY_RESOLVED`는 409, `SANCTION_NOT_FOUND`, `FEED_NOT_FOUND`, `REPORT_NOT_FOUND`는 404입니다. 상세 코드는 각 모듈의 `ErrorCode`를 기준으로 합니다.
-- `/admin/**`는 ACTIVE 관리자와 `ROLE_ADMIN`이 필요합니다. 영구 정지(`BAN`)와 제재 해제는 `SUPER_ADMIN` · `OPERATOR`만 하고, `STAFF`는 403 `FORBIDDEN`입니다(신고 처리의 `sanctionType: BAN`도 같음, 5.27). 인증 없는 조회는 401, 일반 회원은 403입니다. 쓰기는 기존 CSRF가 먼저 검사되므로 CSRF가 없거나 틀리면 403 `INVALID_CSRF_TOKEN`입니다. 관리자 ID·원인 신고 ID는 클라이언트가 지정하지 않습니다.
+- `/admin/**`는 ACTIVE 관리자와 `ROLE_ADMIN`이 필요합니다. 영구 정지(`BAN`)와 제재 해제는 `SUPER_ADMIN` · `OPERATOR`만 하고, `STAFF`는 403 `FORBIDDEN`입니다(신고 처리의 `sanctionType: BAN`도 같음, 5.28). 인증 없는 조회는 401, 일반 회원은 403입니다. 쓰기는 기존 CSRF가 먼저 검사되므로 CSRF가 없거나 틀리면 403 `INVALID_CSRF_TOKEN`입니다. 관리자 ID·원인 신고 ID는 클라이언트가 지정하지 않습니다.
 - 직접 제재·숨김은 신고를 자동 종료하지 않습니다. 신고 처리에서는 선택한 신고만 종료하며 스냅샷을 보존합니다. 게시물·댓글 숨김과 사용자 제재를 지원하고, 컬렉션의 제재·숨김은 501 `REPORT_ACTION_NOT_SUPPORTED`로 대기 상태를 유지합니다. 컬렉션 기각은 가능합니다.
 - 계정 상태는 `ACTIVE · SUSPENDED · BANNED · WITHDRAWN_PENDING · WITHDRAWN`입니다. WARNING은 정상 이용, SUSPENDED/BANNED는 로그인·재발급·회원 기능 불가이고 공개 콘텐츠는 비회원으로 조회할 수 있습니다. 인증 시 만료 정지를 확인하며 다른 유효한 이용 제한이 없을 때만 ACTIVE로 복구합니다. 제재 시 Refresh Token 전체 폐기는 커밋 후 처리하며 Access Token도 요청 시 계정 상태로 제한합니다. 탈퇴 중인 계정의 옛 Access Token을 사용한 재탈퇴 요청은 401이고, 복구 쿠키를 통한 탈퇴 취소는 유지합니다.
+
+**관리자 콘텐츠 통계와 감사 CSV**
+
+| 기능 | Method · 경로 | 요청 | 성공 응답 |
+| --- | --- | --- | --- |
+| 콘텐츠 통계 | `GET /admin/stats/contents` | `days=0·7·30·90`, `limit=10·100` | 200 `{feeds, places, regions, authors, applied:{days, limit}}` |
+| 감사 CSV 내보내기 요청 | `POST /admin/audit-logs/export` | 선택 필터 `action`, `adminUsername`, `from`, `to`와 `rowCount`, `truncated` | 204 |
+
+- 콘텐츠 통계 기본값은 전체 기간(`0`)과 상위 `10`건입니다. 기간을 지정하면 서울 기준 오늘을 포함한 첫날 자정부터 반응·장소 저장·게시물 생성 시각을 집계합니다. 잘못된 값은 400 `INVALID_INPUT`입니다.
+- 감사 CSV 기록은 활성 `SUPER_ADMIN`과 CSRF가 필요합니다. 인증된 관리자 ID, 서버 시각, 필터 요약과 클라이언트가 보고한 행 수·잘림 여부를 기존 `ADMIN_AUDIT_LOG_CSV_EXPORT` 감사 행으로 저장합니다. 일치하는 관리자 필터는 내부 ID로 기록합니다. 감사 행의 의미는 내보내기 요청이며 브라우저 파일 저장 성공은 별도로 확인할 수 없습니다.
 
 ### 5.9 WebSocket (STOMP) 계약
 
@@ -293,7 +305,7 @@ DM · 그룹 채팅의 실시간 전달 형식입니다. 서버 구조와 결정
 
 ### 5.11 관리자 지도 장소와 사진
 
-`/admin`으로 시작하는 아래 API 경로에는 `/api/v1`이 붙습니다. JSON 성공 응답은 래퍼 없이 반환합니다. JSON 조회는 활성 관리자 세션이 필요합니다. 장소 쓰기와 미디어 발급·확인은 `SUPER_ADMIN` 또는 `OPERATOR`의 세션과 CSRF 토큰이 필요합니다. `STAFF`는 장소 조회만 가능합니다 (5.27).
+`/admin`으로 시작하는 아래 API 경로에는 `/api/v1`이 붙습니다. JSON 성공 응답은 래퍼 없이 반환합니다. JSON 조회는 활성 관리자 세션이 필요합니다. 장소 쓰기와 미디어 발급·확인은 `SUPER_ADMIN` 또는 `OPERATOR`의 세션과 CSRF 토큰이 필요합니다. `STAFF`는 장소 조회만 가능합니다 (5.28).
 
 | Method · 경로 | 요청 | 성공 |
 | --- | --- | --- |
@@ -529,9 +541,9 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 이 절은 현재 구현 계약입니다. 팀 ERD·API 명세 승인이나 배포 승인이 끝났다는 뜻은 아닙니다. 경로·오류·테이블은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 화면·실행 모드는 [frontend_blueprint.md](frontend_blueprint.md) 8.10을 따릅니다. 스키마 파일은 `V51__create_creator_application_tables.sql`입니다.
 
-**구현된 범위:** 관리자 목록·대기 건수·승인·반려, 회원 신청·결과·이력·재신청, 자격 1건 생성, 역할별 심사, 제재 회원의 심사 제한, 탈퇴 회원의 목록 제외와 신청 본문 비식별화, 감사 로그, 조건부 갱신에 의한 동시 심사 방지, 화면의 동기 중복 클릭 방지.
+**구현된 범위:** 관리자 목록·대기 건수·승인·반려, 회원 신청·결과·이력·재신청, 자격 1건 생성, 승인 시 기본 등급 `일반`(수수료율 0.30, 임시), 정산 계좌 등록·조회, 계좌 없는 신청·승인 거절, 역할별 심사, 제재 회원의 심사 제한, 탈퇴 회원의 목록 제외와 신청 본문 비식별화, 감사 로그, 조건부 갱신에 의한 동시 심사 방지, 화면의 동기 중복 클릭 방지.
 
-**연결 범위:** 관리자 등급과 구매 수수료, 유료 판매는 5.22를 따릅니다. 관리자의 자격 정지·해제·회수, 프로필 배지, 수익, 지급 계좌, 실제 정산 지급, 심사 결과 알림은 후속입니다. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
+**연결 범위:** 관리자 등급과 구매 수수료, 유료 판매는 5.22를 따릅니다. 구매 시점 수수료 스냅샷은 그대로입니다. 관리자의 자격 정지·해제·회수, 프로필 배지, 수익, 실제 정산 지급, 심사 결과 알림, 예금주 실명 확인은 후속입니다. `SUSPENDED`는 자격 상태 값으로만 있고 정지 API는 없습니다.
 
 신청 회차 상태는 `PENDING` · `APPROVED` · `REJECTED`입니다. 자격 상태는 `APPROVED` · `SUSPENDED`입니다. 본인 조회 상태는 `NONE` · `PENDING` · `APPROVED` · `REJECTED` · `SUSPENDED`입니다. 본인 조회 응답의 `feeRate`는 자격에 연결된 등급의 수수료율입니다. 값은 0 이상 1 이하 소수이고, 자격이 없거나 등급이 없으면 null입니다. 관리자 목록 필터는 `PENDING` · `REVIEWED`입니다. `NONE`과 `REVIEWED`는 DB에 저장하는 신청 상태가 아닙니다. `REVIEWED`는 `APPROVED`와 `REJECTED` 회차를 함께 봅니다.
 
@@ -542,7 +554,7 @@ NONE → PENDING → APPROVED
 NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는 REJECTED
 ```
 
-반려된 회차를 `PENDING`으로 되돌리지 않습니다. 재신청은 새 공개 UUID와 새 회차입니다. 이전 반려 사유는 남습니다. 승인은 자격 1건과 자격 이력 1건을 만들고, 반려는 자격과 자격 이력을 만들지 않습니다. `SUSPENDED` 자격이 있으면 신청과 재신청을 하지 않습니다.
+반려된 회차를 `PENDING`으로 되돌리지 않습니다. 재신청은 새 공개 UUID와 새 회차입니다. 이전 반려 사유는 남습니다. 신청과 승인 모두 정산 계좌가 없으면 409 `PAYOUT_ACCOUNT_REQUIRED`입니다. 반려는 계좌가 없어도 됩니다. 승인은 자격 1건, 기본 등급, 자격 이력 1건을 만들고, 기본 등급이 없으면 그 트랜잭션이 롤백됩니다. 반려는 자격과 자격 이력을 만들지 않습니다. `SUSPENDED` 자격이 있으면 신청과 재신청을 하지 않습니다. `GET /me/creator`의 `account`는 마스킹 계좌와 `updatedAt` 또는 null이고, `feeRate`는 연결된 등급 또는 null입니다. 복호화 실패는 500입니다. 회원 계정 인증을 통과한 경우 크리에이터 자격 SUSPENDED 상태에서도 계좌 등록·변경을 할 수 있고 자격 상태는 그대로입니다.
 
 | 회원·자격 | 신청 | 관리자 목록·count |
 | --- | --- | --- |
@@ -557,7 +569,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 역할 | 목록 | count | 승인·반려 |
 | --- | --- | --- | --- |
 | 활성 SUPER_ADMIN · OPERATOR | 가능 | 가능 | 가능. 대상이 PENDING이고 `reviewable=true`일 때만 |
-| 활성 STAFF | 불가 (403 `FORBIDDEN`, 5.27) | 불가 | 불가 |
+| 활성 STAFF | 불가 (403 `FORBIDDEN`, 5.28) | 불가 | 불가 |
 | 비활성 관리자 · 비인증 | 불가 | 불가 | 불가 |
 
 화면의 버튼 숨김은 UX입니다. 인가는 백엔드가 합니다.
@@ -829,7 +841,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 - `PurchaseRefundResponse`는 문자열 구매 `id`, `amount`, `purchasedAt`, `firstViewedAt`, `refundDeadline`, `refundable`, `settled`, `status`, `processingStatus`, nullable `refund`입니다.
 - `AdminRefundResponse`는 문자열 구매 `id`, `collection`(`id`, `title`, `coverImageUrl`, `ownerNickname`), `buyer`(`username`, `nickname`), 원결제 `amount`, `method`, nullable `card`, `purchasedAt`, `status`, `processingStatus`, `refundDeadline`, `viewedAt`, nullable `settlementId`·`blockedReason`·`processedBy`, `refund`입니다. 승인 차단 사유는 `VIEWED`·`EXPIRED`·`SETTLED`입니다. 두 응답의 `refund`는 `reason`, `detail`, `requestedAt`, `processedAt`, `rejectReason`이며 결제 키는 포함하지 않습니다.
-- 표시용 `status`는 `PAID`·`REFUND_REQUESTED`·`REFUND_REJECTED`·`REFUNDED`입니다. `processingStatus`는 환불의 실제 상태입니다. 반려되면 기존 구매 조건에 따라 열람과 정산 후보 재진입을 허용합니다. 전액 취소가 확인돼야 환불을 완료하고 권한을 회수합니다. 관리자 승인 재요청에서 `PROCESSING`·`CANCEL_UNKNOWN`은 202를 반환하며 `COMPLETED`는 기존 결과를 반환합니다. 상세 전이와 감사 로그는 [backend 5.2.5](backend_blueprint.md#525-버전-스냅샷--첫-열람--환불)를 따릅니다.
+- 표시용 `status`는 `PAID`·`REFUND_REQUESTED`·`REFUND_REJECTED`·`REFUNDED`입니다. `processingStatus`는 환불의 실제 상태입니다. 반려되면 기존 구매 조건에 따라 열람과 정산 후보 재진입을 허용합니다. 전액 취소가 확인돼야 환불을 완료하고 권한을 회수합니다. 관리자 승인 재요청에서 `PROCESSING`·`COMPLETED`는 409 `REFUND_BLOCKED`입니다. `CANCEL_UNKNOWN`은 202로 현재 상태를 반환하고 취소는 복구 작업만 다시 시도합니다. 상세 전이와 감사 로그는 [backend 5.2.5](backend_blueprint.md#525-버전-스냅샷--첫-열람--환불)를 따릅니다.
 
 **정산 마감 API**
 
@@ -882,7 +894,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 ### 5.24 관리자 약관 현황 (#472)
 
-경로 앞에는 `/api/v1`이 붙습니다. `SUPER_ADMIN` · `OPERATOR`가 호출할 수 있고 `STAFF`는 403입니다(5.27). 응답 필드는 `frontend/src/app/(admin)/admin/notices/_api/termsApi.ts`와 같습니다.
+경로 앞에는 `/api/v1`이 붙습니다. `SUPER_ADMIN` · `OPERATOR`가 호출할 수 있고 `STAFF`는 403입니다(5.28). 응답 필드는 `frontend/src/app/(admin)/admin/notices/_api/termsApi.ts`와 같습니다.
 
 `GET /admin/terms`의 `members`는 탈퇴하지 않은 회원 수입니다. `versions`는 종류마다 시행일이 오래된 순이고, 아직 시행 전인 버전도 포함합니다. 지금 시행 중인 버전은 시행일이 `generatedAt` 이전인 것 중 가장 늦은 것입니다. `agreed`는 그 버전에 철회하지 않은 동의를 한 탈퇴하지 않은 회원 수이고, 버전 이력에만 씁니다. 한 회원이 여러 버전에 동의한 경우 더하지 않습니다.
 
@@ -890,7 +902,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 ### 5.25 관리자 유입과 재방문 (#472)
 
-경로 앞에는 `/api/v1`이 붙습니다. `SUPER_ADMIN` · `OPERATOR`가 호출할 수 있고 `STAFF`는 403입니다(5.27). 응답 필드는 `frontend/src/app/(admin)/admin/analytics/_api/trafficApi.ts`와 같습니다. 날짜는 한국 시간이고 원본은 `daily_visits`입니다. IP와 기기 정보는 없습니다.
+경로 앞에는 `/api/v1`이 붙습니다. `SUPER_ADMIN` · `OPERATOR`가 호출할 수 있고 `STAFF`는 403입니다(5.28). 응답 필드는 `frontend/src/app/(admin)/admin/analytics/_api/trafficApi.ts`와 같습니다. 날짜는 한국 시간이고 원본은 `daily_visits`입니다. IP와 기기 정보는 없습니다.
 
 `GET /admin/stats/inflow?days=`의 `days`는 7, 30, 90입니다. 빠지면 30이고 그 밖이면 400 `INVALID_INPUT`입니다. `to`는 오늘이고 `from`은 오늘을 포함한 시작일입니다. `previousVisitors`와 `previousSignups`는 바로 앞의 같은 길이 기간입니다.
 
@@ -910,7 +922,20 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 이 API는 정산 마감, 송금, 환불 승인을 하지 않습니다.
 
-### 5.27 관리자 역할과 계정 관리 (#502)
+### 5.27 관리자 운영 상태 (#472)
+
+경로 앞에는 `/api/v1`이 붙습니다. 관리자면 호출할 수 있습니다. 응답 필드는 `frontend/src/app/(admin)/admin/_api/operationsApi.ts`의 `SystemStatus`와 같습니다.
+
+`GET /admin/system-status`는 기존 항목(확인 시각, 구성 요소, 가동 시간, 메모리, 디스크, 최근 24시간 가져오기 실행과 실패, 알림 설정)에 `app`, `traffic`, `jobs`를 항상 붙입니다.
+
+- `app.environment`는 활성 프로필이 `prod`이면 `PROD`, `dev`이면 `DEV`, 그 외에는 `LOCAL`입니다. `prod`가 있으면 `DEV`보다 우선합니다.
+- `app.version`과 `app.commit`은 `APP_VERSION`, `APP_COMMIT`입니다. 없으면 버전은 `0.0.1-SNAPSHOT`, 커밋은 `unknown`입니다.
+- `app.builtAt`은 `APP_BUILT_AT`(ISO-8601)입니다. 없거나 형식이 아니면 이 프로세스의 시작 시각입니다.
+- `app.paymentMode`는 `TossKeyPolicy`로만 판단합니다. 시크릿이 없으면 `NOT_CONFIGURED`, `test_sk`로 시작하면 `TEST`, `live_sk`로 시작하면 `LIVE`, 그 외에는 `NOT_CONFIGURED`입니다. 키 값은 응답에 넣지 않습니다. 운영인데 `LIVE`가 아니면 화면이 경고합니다.
+- `traffic`은 이 프로세스가 받은 최근 24시간 HTTP 요청입니다. 다시 시작하면 0부터입니다. `serverErrors24h`는 상태 코드 500 이상, `slowRequests24h`는 걸린 시간이 1초 이상입니다. `p95Ms`는 그 요청의 95%가 끝난 구간 상한(밀리초)이고, 10초를 넘는 구간에 들어가면 그중 가장 긴 시간입니다. 요청이 없으면 0입니다. `/actuator` 경로는 세지 않습니다.
+- `jobs`는 `@Scheduled` 작업입니다. 한 번도 실행되지 않았으면 `lastRunAt`, `lastResult`, `lastDurationMs`가 null이고 `nextRunAt`은 다음 예정 시각입니다. 예정 시각이 지난 뒤에야 다음 시각으로 바꿉니다. `fixedDelay`는 끝난 시각에 지연을, `fixedRate`는 이전 예정 시각에 주기를 더한 값이고, 작업이 주기보다 오래 걸려 그 값이 이미 지났으면 지금으로 기록합니다. 예약 작업 스레드 수는 `SCHEDULING_POOL_SIZE`(기본 4)입니다. `failures24h`는 이 프로세스에서 최근 24시간 동안 예외로 끝난 횟수입니다. 다시 시작하면 실행 기록은 비웁니다.
+
+### 5.28 관리자 역할과 계정 관리 (#502)
 
 관리자는 3단계입니다. 위 등급만 아래 등급을 관리하고, 자기 자신과 같은 등급 이상은 관리할 수 없습니다.
 
@@ -997,6 +1022,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | 약관 현황 | `/admin/terms` | `terms`, `user_terms_agreements` | `terms` | `admin/notices` |
 | 유입, 재방문 | `/admin/stats/inflow`, `/admin/stats/retention` | `daily_visits` | `analytics` | `admin/analytics` |
 | 회사 매출 | `/admin/sales` | `collection_purchases` | `collection`, `settlement` | `admin/sales` |
+| 운영 상태 | `/admin/system-status` | (없음) | `monitoring` | `admin/status` |
 
 **회원의 아이디와 이름**
 
@@ -1130,10 +1156,10 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - 카테고리별 핀 색상 · 아이콘 구분
 - [껍데기] 핀 색상 설정: 내 지도 오른쪽 위 설정 버튼 → 아래에서 올라오는 시트(커스텀 · 시스템 탭). 계정에 저장 (`GET/PUT /api/me/pin-colors`)
   - 커스텀: 내가 저장한 장소의 핀 색을 방문 상태(`WANT_TO_GO` · `VISITED`)별로 저장 핀 팔레트에서 고름 (`saved`)
-    - 팔레트 키: `LIME` · `WHITE` · `AMBER` · `FOREST` · `ROSE` · `VIOLET` · `NAVY` · `INK`. 기본값은 `WANT_TO_GO: LIME`, `VISITED: WHITE`
+    - 팔레트 키: `LIME` · `WHITE` · `GRAY` · `AMBER` · `FOREST` · `ROSE` · `VIOLET` · `NAVY` · `INK`. 기본값은 `WANT_TO_GO: LIME`, `VISITED: GRAY`(#490, 이전 기본값은 `WHITE`. 이미 저장한 회원 값은 그대로)
   - 시스템: 기본 제공 장소(`source_type = SYSTEM`)의 카테고리 핀 색을 카테고리별로 카테고리 핀 팔레트에서 고름 (`system`)
     - 팔레트 키: `ORANGE` · `BROWN` · `PINK` · `PURPLE` · `MAGENTA` · `TEAL` · `GREEN` · `INDIGO` · `SLATE` · `GRAY`. 기본값은 `place_category_mapping.md` 10.6
-  - GET 응답: `{ "saved": { "WANT_TO_GO": "LIME", "VISITED": "WHITE" }, "system": { "RESTAURANT": "ORANGE", "CAFE": "BROWN", …(모든 카테고리) } }`. 저장 전에는 기본값을 돌려줌
+  - GET 응답: `{ "saved": { "WANT_TO_GO": "LIME", "VISITED": "GRAY" }, "system": { "RESTAURANT": "ORANGE", "CAFE": "BROWN", …(모든 카테고리) } }`. 저장 전에는 기본값을 돌려줌
   - PUT 요청: 바꿀 쪽만 보냄(`{ "saved": {…} }` 또는 `{ "system": {…} }`, 둘 다도 가능). 보낸 쪽은 키를 모두 채워야 함(`saved`는 두 상태, `system`은 모든 카테고리). 응답은 GET과 같은 전체 설정
     - 400: 둘 다 없음, 키가 빠지거나 모르는 키 · 색이 있음
   - 프론트는 모르는 색이나 빠진 값을 받으면 그 항목의 기본 색으로 보여 줌
@@ -1193,7 +1219,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 ### A.8 확장 기능 (3차~4차)
 - 위치 기반 스토리 · 체크인 (사진 1장 + 짧은 글, 시간 제한 노출, 위치 표시 지연)
-- 크리에이터 신청·심사는 [5.17](#517-크리에이터-신청과-심사-현재-구현), 유료 판매와 관리자 등급 API는 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다. 회원·관리자 환불과 정산 마감도 5.22를 따릅니다. 계좌·수익·실제 지급은 후속입니다.
+- 크리에이터 신청·심사와 정산 계좌는 [5.17](#517-크리에이터-신청과-심사-현재-구현), 유료 판매와 관리자 등급 API는 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다. 회원·관리자 환불과 정산 마감도 5.22를 따릅니다. 수익 화면과 실제 지급은 후속입니다.
 - 유료 컬렉션 판매·결제·구매와 구매자 스냅샷은 [5.22](#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다.
   - 승인된 활동 크리에이터만 전체 공개 컬렉션에 가격을 정할 수 있음 (500~50,000원, 100원 단위)
   - 사지 않은 사람에게는 공개 적격 장소 최대 2곳만 미리보기하고, 나머지는 개수만 보여 줌. 구매 버튼과 checkout은 서버의 `canPurchase` 판정을 따름

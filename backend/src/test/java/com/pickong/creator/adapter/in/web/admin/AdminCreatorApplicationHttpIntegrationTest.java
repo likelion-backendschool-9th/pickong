@@ -8,6 +8,8 @@ import com.pickong.auth.adapter.in.security.AuthCookies;
 import com.pickong.auth.adapter.out.external.jwt.JwtCodec;
 import com.pickong.auth.adapter.out.external.jwt.JwtProperties;
 import com.pickong.auth.application.port.in.TokenUseCase;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase.SaveCommand;
 import com.pickong.creator.application.port.out.AdminCreatorApplicationQueryPort;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -61,6 +63,7 @@ class AdminCreatorApplicationHttpIntegrationTest {
     @LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;
     @Autowired TokenUseCase tokens;
+    @Autowired PayoutAccountUseCase payoutAccounts;
     @Autowired JwtProperties jwtProperties;
     @Autowired ServletWebServerApplicationContext webContext;
     @MockitoSpyBean AdminCreatorApplicationQueryPort reviewQueries;
@@ -77,6 +80,7 @@ class AdminCreatorApplicationHttpIntegrationTest {
             jdbc.update("DELETE FROM creator_status_histories WHERE creator_id IN (SELECT id FROM creators WHERE user_id=?)", id);
             jdbc.update("DELETE FROM creators WHERE user_id = ?", id);
             jdbc.update("DELETE FROM creator_applications WHERE user_id = ?", id);
+            jdbc.update("DELETE FROM payout_accounts WHERE user_id = ?", id);
             jdbc.update("DELETE FROM refresh_tokens WHERE user_id = ?", id);
             jdbc.update("DELETE FROM user_terms_agreements WHERE user_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);
@@ -229,8 +233,13 @@ class AdminCreatorApplicationHttpIntegrationTest {
         long user = member("ACTIVE");
         String login = memberCookie(user, true);
         String other = memberCookie(member("ACTIVE"), true);
-        assertThat(okJson(get(MY_CREATOR, login)))
-                .isEqualTo(JSON.readTree("{\"status\":\"NONE\",\"application\":null,\"history\":[],\"account\":null,\"feeRate\":null}"));
+        var beforeApply = okJson(get(MY_CREATOR, login));
+        assertThat(beforeApply.get("status").asString()).isEqualTo("NONE");
+        assertThat(beforeApply.get("application").isNull()).isTrue();
+        assertThat(beforeApply.get("history").isEmpty()).isTrue();
+        assertThat(beforeApply.get("feeRate").isNull()).isTrue();
+        assertThat(beforeApply.get("account").get("accountNumberMasked").asString()).isEqualTo("********6789");
+        assertThat(beforeApply.get("account").get("updatedAt").isNull()).isFalse();
         var submitted = write("POST", APPLY, FORM, login + "; " + admin.csrf(), cookieValue(admin.csrf()));
         assertThat(submitted.statusCode()).isEqualTo(201);
         assertThat(submitted.headers().firstValue("Location")).isEmpty();
@@ -257,9 +266,9 @@ class AdminCreatorApplicationHttpIntegrationTest {
         assertThat(memberResult.headers().firstValue("Cache-Control")).hasValueSatisfying(value -> assertThat(value).contains("no-store"));
         var approvedOverview = okJson(memberResult);
         assertThat(approvedOverview.get("status").asString()).isEqualTo("APPROVED");
-        assertThat(approvedOverview.get("feeRate").isNull()).isTrue();
-        assertThat(memberResult.body()).doesNotContain("userId", "reviewerAdminId", "gradeId", "creatorId",
-                "email", "sessionKey", "accountNumber");
+        assertThat(approvedOverview.get("feeRate").decimalValue()).isEqualByComparingTo("0.30");
+        assertThat(memberResult.body()).doesNotContain("110123456789", "userId", "reviewerAdminId", "gradeId",
+                "creatorId", "email", "sessionKey");
         assertError(review(admin, id.toString(), "{\"approve\":true}"), 409, "ALREADY_REVIEWED");
         assertError(write("POST", APPLY, FORM, login + "; " + admin.csrf(), cookieValue(admin.csrf())), 409, "ALREADY_CREATOR");
         long grade = jdbc.queryForObject(
@@ -269,7 +278,7 @@ class AdminCreatorApplicationHttpIntegrationTest {
         var suspended = okJson(get(MY_CREATOR, login));
         assertThat(suspended.get("status").asString()).isEqualTo("SUSPENDED");
         assertThat(suspended.get("application").get("status").asString()).isEqualTo("APPROVED");
-        assertThat(suspended.get("account").isNull()).isTrue();
+        assertThat(suspended.get("account").get("accountNumberMasked").asString()).isEqualTo("********6789");
         assertThat(new BigDecimal(suspended.get("feeRate").asString())).isEqualByComparingTo("0.10");
         assertThat(suspended.has("gradeId")).isFalse();
         assertError(write("POST", APPLY, FORM, login + "; " + admin.csrf(), cookieValue(admin.csrf())), 409, "ALREADY_CREATOR");
@@ -550,6 +559,7 @@ class AdminCreatorApplicationHttpIntegrationTest {
                 VALUES (?, '예시 사용자', ?, ?, ?) RETURNING id
                 """, Long.class, username, username + "@example.invalid", status, deletedAt);
         memberIds.add(id);
+        payoutAccounts.save(id, new SaveCommand("국민은행", "110123456789", "테스트"));
         return id;
     }
 

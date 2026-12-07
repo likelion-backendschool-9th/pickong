@@ -46,8 +46,8 @@ const ALL_CATEGORIES = ["CAFE", "RESTAURANT", "PHOTO_SPOT", "SHOP", "EXHIBITION"
 const DEFAULT_MAP_CATEGORIES = ["CAFE", "RESTAURANT", "SHOP", "PARK", "PHOTO_SPOT", "EXHIBITION", "STREET"];
 
 /** 저장 핀 팔레트 키와 기본값 (프론트 entities/place/pinColors.ts와 같게) */
-const SAVED_PIN_COLORS = ["LIME", "WHITE", "AMBER", "FOREST", "ROSE", "VIOLET", "NAVY", "INK"];
-const DEFAULT_SAVED_PIN_COLORS = { WANT_TO_GO: "LIME", VISITED: "WHITE" };
+const SAVED_PIN_COLORS = ["LIME", "WHITE", "GRAY", "AMBER", "FOREST", "ROSE", "VIOLET", "NAVY", "INK"];
+const DEFAULT_SAVED_PIN_COLORS = { WANT_TO_GO: "LIME", VISITED: "GRAY" };
 const VISIT_STATUSES = Object.keys(DEFAULT_SAVED_PIN_COLORS);
 
 /** 시스템(카테고리) 핀 팔레트 키와 카테고리별 기본값 (프론트 entities/place/pinColors.ts와 같게) */

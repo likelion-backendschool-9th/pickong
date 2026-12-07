@@ -14,6 +14,11 @@ import { useToast } from "@/shared/ui/Toast";
 import { useCreator, useSavePayoutAccount } from "../_api/creatorApi";
 import { BANKS, accountDigits, accountNumberError } from "../_lib/creator";
 
+function changedWithinDays(updatedAt: string, days: number) {
+  const changed = new Date(updatedAt).getTime();
+  return Number.isFinite(changed) && Date.now() - changed < days * 86_400_000;
+}
+
 export function PayoutAccountScreen() {
   const { data, isPending, isError, error } = useCreator();
   const router = useRouter();
@@ -26,16 +31,6 @@ export function PayoutAccountScreen() {
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
-  // 신청 전에 계좌를 등록해야 해서 정지된 자격만 막음
-  if (data.status === "SUSPENDED") {
-    return (
-      <Screen>
-        <TopBar title="정산 계좌" backHref={routes.creator()} />
-        <ErrorState message="정지된 동안에는 정산 계좌를 바꿀 수 없어요." />
-      </Screen>
-    );
-  }
-
   const numberError = submitted ? accountNumberError(accountNumber) : null;
   const submit = () => {
     setSubmitted(true);
@@ -56,6 +51,9 @@ export function PayoutAccountScreen() {
     <Screen>
       <TopBar title="정산 계좌" backHref={routes.creator()} />
       <div className="space-y-6 px-5 pt-2 pb-6">
+        {data.account && changedWithinDays(data.account.updatedAt, 7) && (
+          <Notice>계좌를 바꾼 지 7일이 지나지 않았어요. 안내만 보여 드리며 지급을 막지는 않아요.</Notice>
+        )}
         {data.account && (
           <div className="flex items-center gap-3 rounded-card bg-soft px-4 py-4">
             <Landmark size={20} className="shrink-0 text-primary-deep" aria-hidden />

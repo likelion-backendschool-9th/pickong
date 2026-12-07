@@ -17,6 +17,8 @@ import com.pickong.creator.application.port.in.CreatorReviewUseCase;
 import com.pickong.creator.application.port.in.CreatorReviewUseCase.ReviewCommand;
 import com.pickong.creator.application.port.in.CreatorUseCase;
 import com.pickong.creator.application.port.in.CreatorUseCase.ApplyCommand;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase.SaveCommand;
 import com.pickong.creator.application.port.out.CreatorApplicationPersistencePort;
 import com.pickong.creator.application.port.out.CreatorQualificationPersistencePort;
 import com.pickong.creator.domain.model.CreatorApplication;
@@ -81,6 +83,7 @@ class CreatorApplicationIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
     @Autowired Clock clock;
+    @Autowired PayoutAccountUseCase payoutAccounts;
 
     private final List<Long> users = new ArrayList<>();
     private final List<Long> admins = new ArrayList<>();
@@ -96,6 +99,8 @@ class CreatorApplicationIntegrationTest {
         otherUserId = insertUser();
         adminId = insertAdmin("OPERATOR", "ACTIVE");
         secondAdminId = insertAdmin("SUPER_ADMIN", "ACTIVE");
+        registerAccount(userId);
+        registerAccount(otherUserId);
     }
 
     @AfterEach
@@ -106,6 +111,7 @@ class CreatorApplicationIntegrationTest {
                     """, user);
             jdbc.update("DELETE FROM creators WHERE user_id = ?", user);
             jdbc.update("DELETE FROM creator_applications WHERE user_id = ?", user);
+            jdbc.update("DELETE FROM payout_accounts WHERE user_id = ?", user);
             jdbc.update("DELETE FROM user_sanctions WHERE user_id = ?", user);
             jdbc.update("DELETE FROM users WHERE id = ?", user);
         }
@@ -194,7 +200,13 @@ class CreatorApplicationIntegrationTest {
         assertThat(source.getReviewerAdminId()).isEqualTo(adminId);
         assertThat(source.getReviewedAt()).isEqualTo(reviewed.reviewedAt());
         var creator = qualifications.findByUserId(userId).orElseThrow();
-        assertThat(creator.getGradeId()).isNull();
+        var grade = qualifications.findGrade(creator.getGradeId()).orElseThrow();
+        assertThat(grade.getName()).isEqualTo(CreatorGrade.DEFAULT_NAME);
+        assertThat(grade.getFeeRate()).isEqualByComparingTo("0.30");
+        var overview = member.myStatus(userId);
+        assertThat(overview.feeRate()).isEqualByComparingTo("0.30");
+        assertThat(overview.account().accountNumberMasked()).isEqualTo("********6789");
+        assertThat(overview.account().accountNumberMasked()).doesNotContain("110123456789");
         assertThat(creator.getStatus()).isEqualTo(CreatorStatus.APPROVED);
         assertThat(creator.getApprovedApplicationId()).isEqualTo(source.getId());
         assertThat(creator.getApprovedAt()).isEqualTo(source.getReviewedAt());
@@ -213,7 +225,53 @@ class CreatorApplicationIntegrationTest {
         assertError(ALREADY_REVIEWED, () -> admin.review(adminId, decision(pending.publicId(), true)));
         assertThat(member.myStatus(userId).qualificationStatus()).isEqualTo(CreatorStatus.APPROVED);
         assertThat(member.myStatus(userId).status()).isEqualTo("APPROVED");
+        jdbc.update("UPDATE creators SET grade_id = NULL WHERE user_id = ?", userId);
         assertThat(member.myStatus(userId).feeRate()).isNull();
+        assertThat(qualifications.findByUserId(userId).orElseThrow().getGradeId()).isNull();
+    }
+
+    @Test
+    void applyAndApprovalRequireAPayoutAccount() {
+        long bare = insertUser();
+        assertError(PAYOUT_ACCOUNT_REQUIRED, () -> member.apply(bare, FORM));
+        assertThat(applications.findLatest(bare)).isEmpty();
+
+        var pending = member.apply(userId, FORM);
+        jdbc.update("DELETE FROM payout_accounts WHERE user_id = ?", userId);
+        assertError(PAYOUT_ACCOUNT_REQUIRED, () -> admin.review(adminId, decision(pending.publicId(), true)));
+        assertThat(applications.findByPublicId(pending.publicId()).orElseThrow().getStatus())
+                .isEqualTo(CreatorApplicationStatus.PENDING);
+        assertThat(qualifications.findByUserId(userId)).isEmpty();
+        registerAccount(userId);
+        admin.review(adminId, decision(pending.publicId(), false));
+        registerAccount(userId);
+        member.apply(userId, FORM);
+    }
+
+    @Test
+    void missingDefaultGradeRollsBackApproval() {
+        var pending = member.apply(userId, FORM);
+        jdbc.update("DELETE FROM creator_grades WHERE name = '일반'");
+        try {
+            assertError(DEFAULT_CREATOR_GRADE_NOT_FOUND, () -> admin.review(adminId, decision(pending.publicId(), true)));
+            assertThat(applications.findByPublicId(pending.publicId()).orElseThrow().getStatus())
+                    .isEqualTo(CreatorApplicationStatus.PENDING);
+            assertThat(qualifications.findByUserId(userId)).isEmpty();
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM admin_action_logs WHERE target_type = 'CREATOR_APPLICATION' AND target_id = ?
+                    """, Long.class, applications.findByPublicId(pending.publicId()).orElseThrow().getId())).isZero();
+        } finally {
+            jdbc.update("""
+                    INSERT INTO creator_grades (name, fee_rate)
+                    SELECT '일반', 0.30 WHERE NOT EXISTS (SELECT 1 FROM creator_grades WHERE name = '일반')
+                    """);
+        }
+    }
+
+    @Test
+    void creatorOverviewDoesNotHideACipherFailureAsAMissingAccount() {
+        jdbc.update("UPDATE payout_accounts SET account_number_ciphertext = ? WHERE user_id = ?", new byte[] {1, 2, 3}, userId);
+        assertError(PAYOUT_ACCOUNT_UNAVAILABLE, () -> member.myStatus(userId));
     }
 
     @Test
@@ -264,6 +322,9 @@ class CreatorApplicationIntegrationTest {
         long pendingWithdrawal = insertUser();
         long completedWithdrawal = insertUser();
         long redacted = insertUser();
+        registerAccount(pendingWithdrawal);
+        registerAccount(completedWithdrawal);
+        registerAccount(redacted);
         var withdrawingApplication = member.apply(pendingWithdrawal, FORM);
         var withdrawnApplication = member.apply(completedWithdrawal, FORM);
         var redactedApplication = member.apply(redacted, FORM);
@@ -588,6 +649,10 @@ class CreatorApplicationIntegrationTest {
             assertThat(waiting.isDone()).as("second transaction must wait on the PostgreSQL row lock").isFalse();
         } while (System.nanoTime() < deadline);
         throw new TimeoutException("PostgreSQL did not report the expected lock wait");
+    }
+
+    private void registerAccount(long userId) {
+        payoutAccounts.save(userId, new SaveCommand("국민은행", "110123456789", "테스트"));
     }
 
     private long insertUser() {
