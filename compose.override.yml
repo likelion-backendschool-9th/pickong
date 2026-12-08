@@ -71,7 +71,9 @@ services:
 
   # 로컬 개발용 DB. 백엔드를 Docker 없이 실행할 때는 이것만 띄웁니다. (docker compose up -d db)
   db:
-    image: postgis/postgis:16-3.5
+    # 운영과 같은 이미지(PostGIS + pgvector)를 로컬에서 빌드합니다. Dockerfile이 바뀌면 docker compose up -d --build db
+    build: ./deploy/db
+    image: pickong-db:local
     environment:
       POSTGRES_DB: pickong
       POSTGRES_USER: pickong

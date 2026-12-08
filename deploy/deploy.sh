@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 운영 서버에서 실행하는 배포 스크립트. 보통은 GitHub Actions(.github/workflows/deploy.yml)가 SSH로 부릅니다.
 #   bash deploy/deploy.sh <이미지 태그(커밋 SHA)> <GHCR 사용자>   (GHCR 토큰은 표준 입력으로)
-# 하는 일: .env의 IMAGE_TAG 기록 → GHCR 로그인 → 이미지 pull → 다시 띄우고 healthy 확인 → nginx 설정 다시 읽기 → 로그아웃 → 우리 옛 이미지 정리
+# 하는 일: .env의 IMAGE_TAG 기록 → GHCR 로그인 → 이미지 pull(frontend · backend · db) → 다시 띄우고 healthy 확인 → nginx 설정 다시 읽기 → 로그아웃 → 우리 옛 이미지 정리
 set -euo pipefail
 
 tag="${1:?이미지 태그(커밋 SHA)를 넘겨 주세요}"
@@ -26,7 +26,8 @@ fi
 docker login ghcr.io -u "$actor" --password-stdin >/dev/null
 trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
 
-compose pull frontend backend
+# db는 고정 버전 태그라 바뀌지 않았으면 받지 않고, 컨테이너도 다시 만들어지지 않습니다.
+compose pull frontend backend db
 # backend가 healthy가 될 때까지 기다리고, 실패하면 배포를 실패로 끝냅니다(Flyway 마이그레이션도 이때 적용).
 compose up -d --remove-orphans --wait --wait-timeout 300
 
@@ -36,7 +37,8 @@ compose exec -T proxy nginx -t
 compose exec -T proxy nginx -s reload
 
 # 공용 서버라 docker image prune(전체 정리)은 쓰지 않습니다. 우리 이미지 중 이번 버전이 아닌 것만 지웁니다.
+# DB 이미지는 커밋 SHA 태그가 아니고 되돌릴 때 옛 버전이 필요할 수 있어 지우지 않습니다.
 docker image ls --filter "reference=${image_prefix}-*" --format '{{.Repository}}:{{.Tag}}' \
-  | grep -v -e ":${tag}\$" | xargs -r docker rmi >/dev/null 2>&1 || true
+  | grep -v -e ":${tag}\$" -e "^${image_prefix}-db:" | xargs -r docker rmi >/dev/null 2>&1 || true
 
 echo "배포 완료: ${tag}"
