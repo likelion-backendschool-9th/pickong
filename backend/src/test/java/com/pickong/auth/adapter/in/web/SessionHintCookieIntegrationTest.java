@@ -91,7 +91,7 @@ class SessionHintCookieIntegrationTest {
 
         assertThat(result.getResponse().getStatus()).isEqualTo(204);
         String hint = setCookie(result, AuthCookies.SESSION_HINT);
-        assertThat(hint).contains("Path=/;", "Max-Age=1209600", "SameSite=Lax", "Secure").doesNotContain("HttpOnly");
+        assertThat(hint).contains("Path=/;", "Max-Age=604800", "SameSite=Lax", "Secure").doesNotContain("HttpOnly");
         String access = cookieValue(setCookie(result, AuthCookies.ACCESS_TOKEN));
         long accessExpiresAt = accessTokenVerifier.expiresAt(access).orElseThrow().getEpochSecond();
         assertThat(cookieValue(hint)).isEqualTo(String.valueOf(accessExpiresAt));

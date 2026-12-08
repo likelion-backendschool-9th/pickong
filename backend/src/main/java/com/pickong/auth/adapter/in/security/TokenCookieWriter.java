@@ -47,7 +47,7 @@ public class TokenCookieWriter {
     /**
      * 발급된 두 토큰을 쿠키로 씁니다.
      * 쿠키 수명(Max-Age)을 토큰 수명과 같게 둬서, 토큰이 만료되면 브라우저도 쿠키를 지웁니다.
-     * Refresh 쿠키가 14일 유지되므로 브라우저를 껐다 켜도 로그인 상태가 이어집니다.
+     * Refresh 쿠키가 7일 유지되므로 브라우저를 껐다 켜도 로그인 상태가 이어집니다.
      * <p>
      * 로그인 상태 표시(pickong_session, #332)도 함께 씁니다. 값은 Access Token 만료 시각(epoch 초)이고 수명은 Refresh와 같아서,
      * Access 쿠키가 지워진 뒤에도 프론트가 "로그인했지만 Access가 만료됨"을 알고 요청 전에 재발급할 수 있습니다.
