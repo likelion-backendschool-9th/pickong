@@ -1027,6 +1027,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 - `app.paymentMode`는 `TossKeyPolicy`로만 판단합니다. 시크릿이 없으면 `NOT_CONFIGURED`, `test_sk`로 시작하면 `TEST`, `live_sk`로 시작하면 `LIVE`, 그 외에는 `NOT_CONFIGURED`입니다. 키 값은 응답에 넣지 않습니다. 운영인데 `LIVE`가 아니면 화면이 경고합니다.
 - `traffic`은 이 프로세스가 받은 최근 24시간 HTTP 요청입니다. 다시 시작하면 0부터입니다. `serverErrors24h`는 상태 코드 500 이상, `slowRequests24h`는 걸린 시간이 1초 이상입니다. `p95Ms`는 그 요청의 95%가 끝난 구간 상한(밀리초)이고, 10초를 넘는 구간에 들어가면 그중 가장 긴 시간입니다. 요청이 없으면 0입니다. `/actuator` 경로는 세지 않습니다.
 - `jobs`는 `@Scheduled` 작업입니다. 한 번도 실행되지 않았으면 `lastRunAt`, `lastResult`, `lastDurationMs`가 null이고 `nextRunAt`은 다음 예정 시각입니다. 예정 시각이 지난 뒤에야 다음 시각으로 바꿉니다. `fixedDelay`는 끝난 시각에 지연을, `fixedRate`는 이전 예정 시각에 주기를 더한 값이고, 작업이 주기보다 오래 걸려 그 값이 이미 지났으면 지금으로 기록합니다. 예약 작업 스레드 수는 `SCHEDULING_POOL_SIZE`(기본 4)입니다. `failures24h`는 이 프로세스에서 최근 24시간 동안 예외로 끝난 횟수입니다. 다시 시작하면 실행 기록은 비웁니다.
+- `refreshReuse`(#540)는 오늘을 포함한 최근 `days`(7)일(한국 시간) 동안 폐기된 Refresh Token이 다시 온 경우입니다. DB에 일별로 쌓여 재시작 · 배포해도 남고, 90일 지난 날은 매일 지웁니다. 집계를 읽지 못하면 null이고 화면은 그 칸을 그리지 않습니다. `graceRetries`는 재시도 유예(30초) 안이라 로그인을 유지한 수, `revoked`는 재사용(탈취 의심)으로 세션을 끊은 수입니다. `revokedByReason`은 끊은 원인별 `{ reason, count }`(있는 것만): `GRACE_EXPIRED` 유예가 지난 재사용, `SESSION_ENDED` 유예 안이지만 이미 끝난 세션(로그아웃 · 제재 · 앞선 재사용 감지), `CONCURRENT` 동시 재시도 중 앞 요청이 먼저 바꿈. `elapsed`는 폐기 후 다시 오기까지 걸린 시간 구간별 `{ bucket, graceRetries, revoked }`로, 모든 구간을 짧은 순(`UNDER_30S` · `UNDER_5M` · `UNDER_1H` · `UNDER_1D` · `OVER_1D`, 아래 경계 포함)으로 보냅니다. 회원 id · 토큰은 저장하지 않습니다. 기준값 알림(Discord)은 데이터를 본 뒤 후속으로 정합니다.
 
 ### 5.28 관리자 역할과 계정 관리 (#502)
 
