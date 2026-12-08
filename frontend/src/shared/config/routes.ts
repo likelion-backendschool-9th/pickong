@@ -32,6 +32,9 @@ export const routes = {
   newCollection: () => "/collections/new",
   collection: (id: string) => `/collections/${id}`,
   editCollection: (id: string) => `/collections/${id}/edit`,
+  /** 판매 버전 목록 · 상세 (소유자 전용, #290 · #291) */
+  collectionVersions: (id: string) => `/collections/${id}/versions`,
+  collectionVersion: (id: string, versionNo: number | string) => `/collections/${id}/versions/${versionNo}`,
   importLink: () => "/import",
   /** 일정 목록은 내 프로필의 일정 탭에 있습니다. username을 모르면 /plans가 내 프로필로 보냅니다. */
   plans: () => "/plans",
