@@ -8,7 +8,7 @@ import { cn } from "@/shared/lib/cn";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { useWithdrawalStats } from "../../_api/operationsApi";
 import { BackendPending } from "../../_components/BackendPending";
-import { Donut, StackedArea, SWATCH } from "../../_components/charts";
+import { Donut, StackedArea } from "../../_components/charts";
 import { ReportCard, ReportPage } from "../../_components/Report";
 import { StatRow, StatTile } from "../../_components/StatTile";
 import { Delta, PeriodTabs } from "../../_components/Usage";
@@ -139,7 +139,7 @@ function WithdrawalReasons() {
   const answered = data ? data.reasons.reduce((sum, r) => sum + r.count, 0) : 0;
 
   return (
-    <ReportCard title="탈퇴 사유" note="문의하지 않고 떠난 회원이 남긴 말, 전체 기간">
+    <ReportCard title="탈퇴 사유" note="탈퇴할 때 회원이 고른 사유, 전체 기간">
       {isPending ? (
         <Skeleton className="h-48" />
       ) : isError ? (
@@ -147,19 +147,7 @@ function WithdrawalReasons() {
       ) : answered === 0 ? (
         <EmptyState title="사유를 고른 탈퇴가 아직 없어요" />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Donut stacked slices={slices} unit="건" totalLabel="사유" />
-          <ul className="space-y-2 py-4 text-[13px]">
-            {slices.map((s, i) => (
-              <li key={s.label} className="flex items-center gap-2">
-                <span className={cn("size-2.5 shrink-0 rounded-sm", s.other ? "bg-chart-other" : SWATCH[i])} aria-hidden />
-                <span className="flex-1">{s.label}</span>
-                <span className="tabular-nums">{s.value.toLocaleString()}건</span>
-                <span className="w-12 text-right tabular-nums text-ink-sub">{formatPercent(percentOf(s.value, answered))}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Donut stacked slices={slices} unit="건" totalLabel="사유" />
       )}
     </ReportCard>
   );
