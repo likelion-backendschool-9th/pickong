@@ -12,6 +12,10 @@ describe("VOC 분석 mock", () => {
     expect(report.status.pending + report.status.resolved + report.status.cancelled).toBe(report.total);
     expect(sum(report.daily.map((d) => sum(Object.values(d.byType))))).toBe(report.total);
     expect(sum(report.byAdmin.map((a) => a.resolved))).toBe(report.status.resolved);
+    expect(sum(Object.values(report.resolveTimes))).toBe(report.status.resolved);
+    expect(report.heatmap).toHaveLength(7);
+    expect(report.heatmap.every((row) => row.length === 24)).toBe(true);
+    expect(sum(report.heatmap.flat())).toBe(report.total);
     expect(report.staleCount).toBeLessThanOrEqual(report.status.pending);
     expect(sum(report.byType.map((t) => t.previousCount))).toBe(report.previousTotal);
     expect(sum(report.byType.map((t) => t.resolved))).toBe(report.status.resolved);

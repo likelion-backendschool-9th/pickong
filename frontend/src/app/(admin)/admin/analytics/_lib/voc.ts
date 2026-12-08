@@ -13,6 +13,23 @@ export const TYPE_LABELS: Record<VocType, string> = {
   OTHER: "기타",
 };
 
+export const WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"];
+
+/** 전체 최댓값을 기준으로 문의 수를 0부터 4까지 나눔 */
+export function heatmapLevels(heatmap: number[][]): number[][] {
+  const max = Math.max(0, ...heatmap.flat());
+  return heatmap.map((row) => row.map((count) => max === 0 || count === 0 ? 0 : Math.ceil(count / max * 4)));
+}
+
+/** 접수가 가장 많은 칸. 같은 수면 앞 요일과 앞 시간을 선택 */
+export function busiestSlot(heatmap: number[][]): { weekday: string; hour: number; count: number } | null {
+  let best = { weekday: WEEKDAYS[0], hour: 0, count: 0 };
+  heatmap.forEach((row, day) => row.forEach((count, hour) => {
+    if (count > best.count) best = { weekday: WEEKDAYS[day], hour, count };
+  }));
+  return best.count > 0 ? best : null;
+}
+
 /** 모르는 유형은 기타로 보여 줌 */
 export const typeLabel = (type: string): string => TYPE_LABELS[type as VocType] ?? TYPE_LABELS.OTHER;
 
@@ -63,10 +80,15 @@ export function verifyVoc(report: VocReport): string[] {
   const statusSum = report.status.pending + report.status.resolved + report.status.cancelled;
   const dailySum = report.daily.reduce((sum, d) => sum + Object.values(d.byType).reduce((a, b) => a + (b ?? 0), 0), 0);
   const adminSum = report.byAdmin.reduce((sum, a) => sum + a.resolved, 0);
+  const timeSum = Object.values(report.resolveTimes).reduce((sum, count) => sum + count, 0);
+  const heatmapSum = report.heatmap.flat().reduce((sum, count) => sum + count, 0);
   if (typeSum !== report.total) failures.push("유형별 합계와 접수 수");
   if (statusSum !== report.total) failures.push("상태별 합계와 접수 수");
   if (dailySum !== report.total) failures.push("일별 합계와 접수 수");
   if (adminSum !== report.status.resolved) failures.push("관리자별 처리 합계와 처리 완료 수");
+  if (timeSum !== report.status.resolved) failures.push("처리 시간 구간 합계와 처리 완료 수");
+  if (report.heatmap.length !== 7 || report.heatmap.some((row) => row.length !== 24)) failures.push("요일별 시간대 크기");
+  if (heatmapSum !== report.total) failures.push("요일별 시간대 합계와 접수 수");
   if (report.daily.length !== report.days) failures.push("일별 날짜 수와 기간");
   if (report.byType.reduce((sum, t) => sum + t.previousCount, 0) !== report.previousTotal) failures.push("유형별 앞 기간 합계와 앞 기간 접수 수");
   if (report.byType.some((t) => t.resolved + t.pending + t.cancelled !== t.count)) failures.push("유형별 처리 상태 합계와 접수 수");
@@ -131,6 +153,13 @@ export function summarize(report: VocReport): string[] {
   }
 
   const { inquirers, repeat } = report.members;
+  const busiest = busiestSlot(report.heatmap);
+  if (report.total >= MIN_SAMPLE && busiest && busiest.count >= MIN_SAMPLE) {
+    lines.push(`문의가 가장 많이 몰리는 때는 ${busiest.weekday}요일 ${busiest.hour}시예요.`);
+  }
+  if (report.resolveTimes.over3d > 0) {
+    lines.push(`3일 넘게 걸린 문의가 ${report.resolveTimes.over3d.toLocaleString()}건(${percentOf(report.resolveTimes.over3d, report.status.resolved)}%)이에요.`);
+  }
   if (inquirers > 0) {
     const note = inquirers < SMALL_MEMBERS ? " 회원 수가 적어 참고만 하세요." : "";
     lines.push(`문의한 회원 ${inquirers.toLocaleString()}명 중 ${repeat.toLocaleString()}명(${repeatRate(report.members)}%)이 두 번 이상 문의했어요.${note}`);

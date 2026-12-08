@@ -20,6 +20,8 @@ export type VocType = "ACCOUNT" | "PLACE" | "CONTENT" | "PAYMENT" | "OTHER";
  * - oldestPendingAt 은 기간과 관계없이 지금 접수 중인 문의 중 가장 오래된 접수 시각, 없으면 null
  * - staleCount 는 지금 접수 중이면서 접수 후 3일(임시)이 지난 문의 수. 기간과 관계없음
  * - byAdmin 의 resolved 합 = status.resolved. 처리한 관리자 계정이 없으면 adminName 은 null
+ * - resolveTimes 의 네 구간 합 = status.resolved. 경계는 1시간, 24시간, 72시간 이하와 72시간 초과
+ * - heatmap 은 한국 시간 월요일부터 일요일까지 7행, 0시부터 23시까지 24열. 전체 합 = total
  * - previousTotal 은 바로 앞의 같은 길이 기간의 접수 수
  */
 export interface VocTypeStat {
@@ -47,6 +49,8 @@ export interface VocReport {
   staleCount: number;
   byAdmin: { adminName: string | null; resolved: number }[];
   members: { inquirers: number; repeat: number };
+  resolveTimes: { within1h: number; within1d: number; within3d: number; over3d: number };
+  heatmap: number[][];
 }
 
 export const useVoc = (days: number) =>

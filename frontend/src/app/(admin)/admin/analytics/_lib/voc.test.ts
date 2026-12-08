@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VocReport } from "../_api/vocApi";
-import { cancelRate, formatMinutes, perMember, rankedTypes, repeatRate, resolveRate, summarize, typeLabel, typeResolveRate, typeSeries, verifyVoc, waitingDays } from "./voc";
+import { busiestSlot, cancelRate, formatMinutes, heatmapLevels, perMember, rankedTypes, repeatRate, resolveRate, summarize, typeLabel, typeResolveRate, typeSeries, verifyVoc, waitingDays } from "./voc";
 
 const report = (patch: Partial<VocReport> = {}): VocReport => ({
   days: 2,
@@ -26,6 +26,8 @@ const report = (patch: Partial<VocReport> = {}): VocReport => ({
   staleCount: 1,
   byAdmin: [{ adminName: "관리자", resolved: 3 }],
   members: { inquirers: 4, repeat: 1 },
+  resolveTimes: { within1h: 1, within1d: 2, within3d: 0, over3d: 0 },
+  heatmap: Array.from({ length: 7 }, (_, day) => Array.from({ length: 24 }, (_, hour) => day === 1 && hour === 10 ? 5 : 0)),
   ...patch,
 });
 
@@ -87,15 +89,35 @@ describe("verifyVoc", () => {
   });
 
   it("합계가 어긋난 곳을 알려 줌", () => {
-    expect(verifyVoc(report({ total: 6 }))).toEqual(["유형별 합계와 접수 수", "상태별 합계와 접수 수", "일별 합계와 접수 수"]);
+    expect(verifyVoc(report({ total: 6 }))).toEqual(["유형별 합계와 접수 수", "상태별 합계와 접수 수", "일별 합계와 접수 수", "요일별 시간대 합계와 접수 수"]);
     expect(verifyVoc(report({ byAdmin: [{ adminName: null, resolved: 1 }] }))).toEqual(["관리자별 처리 합계와 처리 완료 수"]);
     expect(verifyVoc(report({ days: 7 }))).toEqual(["일별 날짜 수와 기간"]);
     expect(verifyVoc(report({ previousTotal: 9 }))).toEqual(["유형별 앞 기간 합계와 앞 기간 접수 수"]);
     expect(verifyVoc(report({ members: { inquirers: 2, repeat: 3 } }))).toEqual(["문의한 회원 수"]);
     expect(verifyVoc(report({ members: { inquirers: 9, repeat: 1 } }))).toEqual(["문의한 회원 수"]);
+    expect(verifyVoc(report({ resolveTimes: { within1h: 0, within1d: 0, within3d: 0, over3d: 0 } }))).toContain("처리 시간 구간 합계와 처리 완료 수");
+    expect(verifyVoc(report({ heatmap: [[5]] }))).toContain("요일별 시간대 크기");
     const broken = report();
     broken.byType[3] = { ...broken.byType[3], pending: 0 };
     expect(verifyVoc(broken)).toContain("유형별 처리 상태 합계와 접수 수");
+  });
+});
+
+describe("시간대 분석", () => {
+  it("최댓값이 0이면 모두 0단계이고 값은 최대 4단계", () => {
+    expect(heatmapLevels([[0, 0]])).toEqual([[0, 0]]);
+    expect(heatmapLevels([[0, 1, 2, 3, 4]])).toEqual([[0, 1, 2, 3, 4]]);
+  });
+  it("가장 많은 한국 시간 칸을 찾는다", () => {
+    expect(busiestSlot(report().heatmap)).toEqual({ weekday: "화", hour: 10, count: 5 });
+    expect(busiestSlot([[0]])).toBeNull();
+  });
+  it("표본이 적으면 붐비는 시간 문장을 쓰지 않고 느린 처리만 있을 때 표시한다", () => {
+    expect(summarize(report()).some((line) => line.includes("화요일 10시"))).toBe(true);
+    const small = report({ total: 2, heatmap: [[2]] });
+    expect(summarize(small).some((line) => line.includes("몰리는"))).toBe(false);
+    expect(summarize(report()).some((line) => line.includes("3일 넘게"))).toBe(false);
+    expect(summarize(report({ resolveTimes: { within1h: 0, within1d: 2, within3d: 0, over3d: 1 } }))).toContain("3일 넘게 걸린 문의가 1건(33.3%)이에요.");
   });
 });
 

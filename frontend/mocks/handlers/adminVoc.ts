@@ -83,6 +83,14 @@ export function inquiryStats(days: number, now = Date.now()) {
   const avgResolveMinutes = resolved > 0 ? byType.reduce((sum, t) => sum + (t.avgResolveMinutes ?? 0) * t.resolved, 0) / resolved : null;
   const adminParts = resolved > 0 ? split(resolved, [5, 3, 2]) : [0, 0, 0];
   const inquirers = total === 0 ? 0 : Math.max(1, Math.round(total * 0.7));
+  const [within1h, within1d, within3d, over3d] = split(resolved, [20, 45, 25, 10]);
+  const heatmap = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
+  dates.forEach((date, i) => {
+    const weekday = (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
+    const dailyCount = Object.values(daily[i].byType).reduce((sum, count) => sum + count, 0);
+    const hours = split(dailyCount, [2, 3, 5, 4, 2], i);
+    [9, 11, 14, 16, 20].forEach((hour, j) => { heatmap[weekday][hour] += hours[j]; });
+  });
 
   return {
     days,
@@ -99,6 +107,8 @@ export function inquiryStats(days: number, now = Date.now()) {
     staleCount: Math.min(pending, 2),
     byAdmin: ADMINS.map((adminName, i) => ({ adminName, resolved: adminParts[i] })).filter((a) => a.resolved > 0),
     members: { inquirers, repeat: Math.floor(inquirers * 0.18) },
+    resolveTimes: { within1h, within1d, within3d, over3d },
+    heatmap,
   };
 }
 
