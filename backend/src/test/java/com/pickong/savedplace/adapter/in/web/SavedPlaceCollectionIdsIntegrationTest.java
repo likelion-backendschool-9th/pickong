@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 저장 장소 응답의 collectionIds (#571): 이 저장 장소를 담은 내 컬렉션의 공개 id.
  * savedplace 조회 SQL이 collection 모듈 테이블(collections · collection_places)을 읽으므로 실제 DB로 확인합니다 (6.1 · 7.2).
- * 내 컬렉션 목록(GET /collections)과 같이 삭제 · 관리자 숨김 컬렉션은 빼고 최근에 만든 순서입니다. 테스트마다 롤백합니다.
+ * 내 컬렉션 목록(GET /collections)과 같이 삭제 · 관리자 숨김 컬렉션은 빼고 내 목록과 같은 순서(#584)입니다. 테스트마다 롤백합니다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -56,8 +56,8 @@ class SavedPlaceCollectionIdsIntegrationTest {
     }
 
     @Test
-    @DisplayName("목록: 담은 내 컬렉션을 최근에 만든 순서로 주고, 담긴 곳이 없으면 빈 목록")
-    void listsCollectionsNewestFirst() throws Exception {
+    @DisplayName("목록: 담은 내 컬렉션을 내 목록과 같은 순서(새 것은 맨 아래, #584)로 주고, 담긴 곳이 없으면 빈 목록")
+    void listsCollectionsInMyOrder() throws Exception {
         long cafe = insertPlace("카페");
         long shop = insertPlace("소품샵");
         long cafeSaved = save(me, cafe);
@@ -69,7 +69,7 @@ class SavedPlaceCollectionIdsIntegrationTest {
 
         list(me)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.place.name == '카페')].collectionIds[*]", contains(newer.publicId(), older.publicId())))
+                .andExpect(jsonPath("$[?(@.place.name == '카페')].collectionIds[*]", contains(older.publicId(), newer.publicId())))
                 .andExpect(jsonPath("$[?(@.place.name == '소품샵')].collectionIds[*]", empty()));
     }
 

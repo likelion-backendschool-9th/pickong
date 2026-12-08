@@ -31,7 +31,7 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
      * 공개 범위가 바뀌거나 팔로우를 끊어 볼 수 없게 되거나, 남의 컬렉션이 유료로 바뀌면 refId는 null이고
      * 타인의 유료 컬렉션은 출처 문구와 종류도 제거합니다. 저장한 장소와 개인 기록은 유지합니다.
      * collection_ids는 이 저장 장소를 담은 내 컬렉션(#571)으로, 내 컬렉션 목록(GET /collections)과 같이
-     * 삭제 · 관리자 숨김 컬렉션을 빼고 최근에 만든 순서입니다. 컬렉션에는 소유자의 저장 장소만 담기지만 소유자 조건도 둡니다.
+     * 삭제 · 관리자 숨김 컬렉션을 빼고 내가 정한 순서(sort_order, #584)입니다. 컬렉션에는 소유자의 저장 장소만 담기지만 소유자 조건도 둡니다.
      */
     private static final String SELECT_MINE = """
             SELECT s.id, s.visit_status, s.memo,
@@ -50,7 +50,7 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
                             AND mc.owner_id = s.user_id
                             AND mc.deleted_at IS NULL
                             AND mc.hidden_at IS NULL
-                          ORDER BY mc.created_at DESC, mc.id DESC) AS collection_ids
+                          ORDER BY mc.sort_order, mc.id) AS collection_ids
               FROM saved_places s
               JOIN places p ON p.id = s.place_id
               LEFT JOIN places origin ON origin.id = p.copied_from_place_id
