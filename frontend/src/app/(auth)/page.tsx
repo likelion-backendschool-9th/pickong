@@ -4,6 +4,9 @@ import { routes } from "@/shared/config/routes";
 import { pillButtonClass } from "./_components/AuthUi";
 import { redirectIfSignedIn } from "./_lib/session.server";
 
+/** 요청마다 로그인 상태 표시 쿠키를 확인해야 해서(#552) 미리 그려 두지 않고 요청 때 그립니다. 피드로 보낼 때 시작 화면이 잠깐 보이지 않게 Suspense 대신 이 방식을 씁니다. */
+export const instant = false;
+
 /** 시작 화면: 로그인 전 첫 화면. 시작하기를 누르면 로그인으로 이동합니다. 로그인한 채로 오면 피드로 보냅니다(#552). */
 export default async function StartPage() {
   await redirectIfSignedIn();

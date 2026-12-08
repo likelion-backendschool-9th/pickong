@@ -11,6 +11,9 @@ import { SocialLoginButton } from "./_components/SocialLoginButton";
 
 export const metadata: Metadata = { title: "로그인 · 회원가입" };
 
+/** 요청마다 로그인 상태 표시 쿠키를 확인해야 해서(#552) 미리 그려 두지 않고 요청 때 그립니다. */
+export const instant = false;
+
 /**
  * 로그인 · 회원가입 통합 화면. 카카오 · Google로만 시작합니다.
  * 이미 가입한 소셜 계정이면 바로 로그인되고, 처음이면 서버가 온보딩(/signup)으로 보냅니다.
