@@ -1,10 +1,9 @@
 import { ALLEY_PLACE_ID } from "../fixtures/places.ts";
 import { db, findPlace, ME_ID, placeDto, savedPlaceDto } from "../db.ts";
+import { PLACE_CATEGORIES } from "../lib/placeCategories.ts";
 import { HttpError, notFound, type Route } from "../router.ts";
 
 /* 개인 태그 · 직접 등록 장소 관리 (mock 메모리 상태). 장소별 개인 사진은 handlers/places.ts의 저장 장소 사진 */
-
-const CATEGORIES = ["CAFE", "RESTAURANT", "PHOTO_SPOT", "SHOP", "EXHIBITION", "STREET", "PARK", "ATTRACTION", "STATION", "ETC"];
 
 const mySaved = () => db.savedPlaces.filter((s) => s.ownerId === ME_ID);
 const mySavedOr400 = (placeId: string) => {
@@ -94,24 +93,38 @@ export const myPlaceRoutes: Route[] = [
         .map(placeDto),
   },
   {
+    /**
+     * 직접 등록한 장소 수정 (#507, 백엔드와 같은 계약). 보낸 값만 등록(POST /places)과 같은 규칙 · 오류 코드로 검사해 바꿉니다.
+     * 설명은 빈 문자열이면 지웁니다. 공개 범위는 받지 않습니다(내 장소는 항상 비공개, #312).
+     */
     method: "PATCH",
     path: "/api/v1/places/:id",
     delay: 300,
     handler: ({ params, body }) => {
       const place = myCustomPlaceOr404(params.id);
-      if (body?.name !== undefined) {
+      // 모두 검사한 뒤에 바꿔서, 오류가 나면 아무것도 바뀌지 않습니다(백엔드 트랜잭션과 같음)
+      const next = { name: place.name, category: place.category, description: place.description };
+      if (body?.name != null) {
         const name = String(body.name).trim();
-        if (!name) throw new HttpError(400, "INVALID_INPUT", "장소 이름을 입력해 주세요.");
-        if (name.length > 30) throw new HttpError(400, "INVALID_INPUT", "장소 이름은 30자까지 쓸 수 있어요.");
-        place.name = name;
+        if (!name) throw new HttpError(400, "SUBMISSION_NAME_REQUIRED", "장소 이름을 입력해 주세요.");
+        if ([...name].length > 40) throw new HttpError(400, "NAME_TOO_LONG", "장소 이름은 40자까지 쓸 수 있어요.");
+        next.name = name;
       }
-      if (body?.category !== undefined) {
-        if (!CATEGORIES.includes(body.category)) throw new HttpError(400, "INVALID_INPUT", "카테고리를 확인해 주세요.");
-        place.category = body.category;
+      if (body?.category != null) {
+        const category = String(body.category).trim();
+        if (!category) throw new HttpError(400, "CATEGORY_REQUIRED", "카테고리를 선택해 주세요.");
+        const known = PLACE_CATEGORIES.find((value) => value === category);
+        if (!known) throw new HttpError(400, "INVALID_CATEGORY", "카테고리를 다시 선택해 주세요.");
+        next.category = known;
       }
-      // 공개 범위는 바꾸지 않습니다: 내 장소는 항상 비공개이고, 게시물에 올리면 그 게시물의 공개 범위를 따릅니다 (#312)
-      if (body?.description !== undefined) place.description = String(body.description).slice(0, 200);
-      return placeDto(place);
+      if (body?.description != null) {
+        const description = String(body.description).trim();
+        if ([...description].length > 200) throw new HttpError(400, "DESCRIPTION_TOO_LONG", "설명은 200자까지 쓸 수 있어요.");
+        next.description = description;
+      }
+      Object.assign(place, next);
+      // mock은 설명이 없으면 ""로 저장하지만, 백엔드는 설명을 지우면 null을 줍니다
+      return { ...placeDto(place), description: place.description || null };
     },
   },
   {

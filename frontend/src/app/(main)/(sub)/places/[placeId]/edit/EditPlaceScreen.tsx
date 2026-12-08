@@ -50,8 +50,8 @@ function EditForm({ place }: { place: Place }) {
     <Screen>
       <TopBar title="장소 수정" backHref={routes.myPlaces()} />
       <div className="space-y-6 px-5 pt-2 pb-6">
-        <Field label="장소 이름" htmlFor="place-name" hint={`${value.name.trim().length}/30`}>
-          <Input id="place-name" value={value.name} maxLength={30} onChange={(e) => set("name", e.target.value)} />
+        <Field label="장소 이름" htmlFor="place-name" hint={`${value.name.trim().length}/40`}>
+          <Input id="place-name" value={value.name} maxLength={40} onChange={(e) => set("name", e.target.value)} />
         </Field>
 
         <div>

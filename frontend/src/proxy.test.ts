@@ -115,6 +115,19 @@ it("내 장소 만들기(POST /places)는 BACKEND_URL만 정하면 백엔드로 
   expect(rewrite("/api/v1/places", "POST")).toBeNull();
 });
 
+it("직접 등록한 장소 수정(PATCH /places/{UUID})은 BACKEND_URL만 정하면 백엔드로 가고, 같은 경로의 GET은 그대로입니다 (#507)", () => {
+  vi.stubEnv("MEMBER_MAP_BACKEND", "");
+  vi.stubEnv("BACKEND_URL", backend);
+  expect(rewrite(detail, "PATCH")).toBe(backend + detail);
+  expect(rewrite(detail)).toBeNull();
+  // mock 장소 id(UUID가 아님)와 목록 경로의 PATCH는 보내지 않습니다
+  expect(rewrite("/api/v1/places/p42", "PATCH")).toBeNull();
+  expect(rewrite("/api/v1/places", "PATCH")).toBeNull();
+
+  vi.stubEnv("BACKEND_URL", "");
+  expect(rewrite(detail, "PATCH")).toBeNull();
+});
+
 it("BACKEND_URL만 정하면 저장 장소와 저장 장소 사진 경로가 백엔드로 갑니다 (MEMBER_MAP_BACKEND와 관계없음, #301)", async () => {
   vi.stubEnv("BACKEND_URL", "http://backend.example.invalid:8080");
   vi.stubEnv("MEMBER_MAP_BACKEND", "");
