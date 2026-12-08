@@ -57,6 +57,8 @@ export interface PlaceRow {
   description: string;
   imageUrl: string | null;
   businessHours: BusinessHoursDto | null;
+  /** 남이 공유한 내 장소를 가져와 만든 복제본이면 원본 장소 id (#509) */
+  copiedFromPlaceId?: string | null;
 }
 
 /** 게시물 항목 (#308 · #324). 없으면(예전 예시 데이터) photos를 사진 항목으로 씀 */
@@ -134,8 +136,6 @@ export interface CollectionRow {
 
 /** 유료 컬렉션 구매 기록 (단건 구매 · 한 번 사면 계속 열람) */
 export interface PurchaseRow {
-  /** 잠긴 장소를 처음 연 시각. 열람한 구매는 환불할 수 없음 */
-  firstViewedAt?: string | null;
   id: string;
   userId: string;
   collectionId: string;
@@ -147,8 +147,10 @@ export interface PurchaseRow {
   /** 카드 결제일 때 카드사 · 할부 개월 (0 = 일시불) */
   card?: { company: string; installment: number } | null;
   purchasedAt: string;
+  /** 구매 콘텐츠를 처음 연 시각. 없으면 아직 열람하지 않음 */
+  firstViewedAt?: string | null;
   status?: "PAID" | "REFUND_REQUESTED" | "REFUNDED" | "REFUND_REJECTED";
-  refund?: { reason: string; detail: string; requestedAt: string; processedAt: string | null; processedBy?: string | null; rejectReason: string | null } | null;
+  refund?: { processingStatus?: "REQUESTED" | "PROCESSING" | "CANCEL_UNKNOWN" | "REJECTED" | "COMPLETED"; reason: string; detail: string; requestedAt: string; processedAt: string | null; processedBy?: string | null; rejectReason: string | null } | null;
 }
 
 export interface ReservationDto {
@@ -184,9 +186,12 @@ export interface PlanRow {
 /** 앱 안 알림 (common_blueprint 5.16). id는 숫자 문자열(커서 비교), 받는 사람은 mock의 내 계정 */
 export interface NotificationRow {
   id: string;
-  type: "FOLLOW" | "FEED_LIKE" | "COMMENT" | "COMMENT_REPLY" | "COMMENT_LIKE";
-  actorId: string;
+  type: "FOLLOW" | "FEED_LIKE" | "COMMENT" | "COMMENT_REPLY" | "COMMENT_LIKE" | "PLAN_REMINDER";
+  /** 한 사람. 일정 알림은 null */
+  actorId: string | null;
   postId: string | null;
+  /** 일정 알림의 mock 일정(db.plans) id. 아니면 없음 */
+  planId?: string;
   /** mock 댓글(db.comments) id. 본문은 그 댓글에서 읽음 */
   commentId: string | null;
   createdAt: string;
@@ -281,4 +286,32 @@ export interface AdminMediaConfirmationDto {
   url: string;
   contentType: string;
   sizeBytes: number;
+}
+
+/** 판매 버전의 장소 (백엔드 collection_version_places). 구매 당시 값이라 원본 장소가 바뀌어도 그대로입니다. */
+export interface CollectionVersionPlaceRow {
+  placeId: string;
+  name: string;
+  address: string | null;
+  lat: number;
+  lng: number;
+  category: string;
+  phone: string | null;
+  description: string | null;
+  /** 구매 당시 장소 사진. 원본 사진이 바뀌어도 그대로 (#352) */
+  imageUrl: string | null;
+  /** 요일(0~6) 순. 시각은 자정부터의 분 */
+  businessHours: { dayOfWeek: number; openTime: number; closeTime: number; closed: boolean }[];
+}
+
+/** 판매 버전 (백엔드 collection_versions). 구매가 승인될 때 내용이 바뀌었으면 하나씩 생깁니다. */
+export interface CollectionVersionRow {
+  collectionId: string;
+  versionNo: number;
+  title: string;
+  description: string | null;
+  pinColor: "LIME" | "GREEN" | "BROWN";
+  pinIcon: string | null;
+  createdAt: string;
+  places: CollectionVersionPlaceRow[];
 }

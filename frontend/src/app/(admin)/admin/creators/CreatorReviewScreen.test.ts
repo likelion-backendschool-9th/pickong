@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   review: { isPending: false, isError: false, error: null as unknown, variables: undefined as { id?: string } | undefined, mutate: vi.fn(), reset: vi.fn() },
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }) }));
 vi.mock("@/shared/ui/Toast", () => ({ useToast: () => vi.fn() }));
 vi.mock("../_lib/adminSession", () => ({ useAdminSession: () => state.session }));
 vi.mock("../_api/adminApi", () => ({
@@ -72,7 +72,7 @@ describe("크리에이터 심사 화면", () => {
 
   it("심사 권한이 있을 때만 버튼을 만들고 진행 중에는 비활성화한다", () => {
     expect(render()).toContain("승인");
-    state.session = { role: "CS", sessionKey: "s" };
+    state.session = { role: "STAFF", sessionKey: "s" };
     expect(render()).toContain("조회만 할 수 있어요.");
     expect(render()).not.toContain(">승인<");
     state.session = { role: "AUDITOR", sessionKey: "s" };

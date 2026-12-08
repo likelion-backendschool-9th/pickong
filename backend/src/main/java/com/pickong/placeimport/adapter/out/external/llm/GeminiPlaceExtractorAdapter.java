@@ -1,5 +1,6 @@
 package com.pickong.placeimport.adapter.out.external.llm;
 
+import com.pickong.monitoring.application.port.in.PaidApiMeter;
 import com.pickong.placeimport.application.dto.ExtractionOutcome;
 import com.pickong.placeimport.application.dto.ExtractorInfo;
 import com.pickong.placeimport.application.port.out.ImportStepException;
@@ -23,7 +24,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.core.JacksonException;
@@ -71,13 +72,15 @@ public class GeminiPlaceExtractorAdapter implements PlaceCandidateExtractorPort 
 
     private final GeminiProperties properties;
     private final JsonMapper json;
+    private final PaidApiMeter meter;
     /** 처음 호출할 때 만듭니다 (SafeHttpClient와 같은 이유: JDK HttpClient는 만들자마자 스레드를 띄움). */
     private volatile RestClient client;
     private final String systemPrompt;
 
-    public GeminiPlaceExtractorAdapter(GeminiProperties properties, JsonMapper json) {
+    public GeminiPlaceExtractorAdapter(GeminiProperties properties, JsonMapper json, PaidApiMeter meter) {
         this.properties = properties;
         this.json = json;
+        this.meter = meter;
         this.systemPrompt = loadPrompt();
     }
 
@@ -108,15 +111,10 @@ public class GeminiPlaceExtractorAdapter implements PlaceCandidateExtractorPort 
         if (!properties.hasApiKey()) {
             throw new ImportStepException(ImportFailure.EXTRACTION_UNAVAILABLE, "GEMINI_API_KEY 없음", null);
         }
-        String response = call(content);
-        try {
-            return parse(response);
-        } catch (JacksonException e) {
-            throw new ImportStepException(ImportFailure.EXTRACTION_FAILED, "응답 형식 오류", e);
-        }
+        return call(content);
     }
 
-    private String call(String content) {
+    private ExtractionOutcome call(String content) {
         Map<String, Object> body = Map.of(
                 "systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))),
                 "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", content)))),
@@ -125,20 +123,33 @@ public class GeminiPlaceExtractorAdapter implements PlaceCandidateExtractorPort 
                         "responseJsonSchema", RESPONSE_SCHEMA,
                         "maxOutputTokens", properties.maxOutputTokens(),
                         "thinkingConfig", Map.of("thinkingLevel", properties.thinkingLevel())));
-        try {
-            return client().post()
+        var request = client().post()
                     .uri("/v1beta/models/{model}:generateContent", properties.model())
                     .header("x-goog-api-key", properties.apiKey())
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(json.writeValueAsString(body))
-                    .retrieve()
-                    .body(String.class);
+                    .body(json.writeValueAsString(body));
+        var attempt = meter.acquire(PaidApiMeter.GEMINI)
+                .orElseThrow(() -> new ImportStepException(ImportFailure.EXTRACTION_UNAVAILABLE, "월간 사용 한도", null));
+        try {
+            String response = request.retrieve().body(String.class);
+            if (response == null) {
+                throw new ImportStepException(ImportFailure.EXTRACTION_FAILED, "빈 응답", null);
+            }
+            return parse(response);
         } catch (RestClientResponseException e) {
+            meter.recordFailure(attempt);
             int status = e.getStatusCode().value();
             log.warn("Gemini 호출 실패: HTTP {}", status);
             throw new ImportStepException(failureFor(status), "HTTP " + status, e);
-        } catch (ResourceAccessException e) {
+        } catch (RestClientException e) {
+            meter.recordFailure(attempt);
             throw new ImportStepException(ImportFailure.EXTRACTION_FAILED, "연결 실패 · 시간 초과", e);
+        } catch (ImportStepException e) {
+            meter.recordFailure(attempt);
+            throw e;
+        } catch (JacksonException e) {
+            meter.recordFailure(attempt);
+            throw new ImportStepException(ImportFailure.EXTRACTION_FAILED, "응답 형식 오류", e);
         }
     }
 

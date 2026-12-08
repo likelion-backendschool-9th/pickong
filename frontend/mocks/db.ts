@@ -2,6 +2,7 @@
  * Mock 서버의 메모리 저장소와 Row → DTO 변환.
  * 서버를 다시 시작하면 fixtures 상태로 초기화됩니다.
  */
+import { collectionVersions } from "./fixtures/collectionVersions.ts";
 import { collections, savedPlaces } from "./fixtures/collections.ts";
 import { conversations, messages } from "./fixtures/messages.ts";
 import { notifications } from "./fixtures/notifications.ts";
@@ -42,6 +43,8 @@ export const db = {
   messages: clone(messages),
   /** 유료 컬렉션 구매 기록 */
   purchases: [] as PurchaseRow[],
+  /** 판매 버전 (구매 시점 스냅샷, 추가만) */
+  collectionVersions: clone(collectionVersions),
   /** 사용자별 내 지도 카테고리 칩 설정 (보이는 것만, 순서대로). 없으면 기본값 */
   mapCategories: {} as Record<string, string[]>,
   /** 사용자별 저장 핀 색 (방문 상태 → 팔레트 키). 없으면 기본값 */
@@ -186,6 +189,7 @@ export function savedPlaceDto(s: SavedPlaceRow) {
       : s.source,
     // 백엔드는 서명된 주소, mock은 mock 저장소 주소
     photo: s.photo ? { id: s.photo.id, url: s.photo.url, createdAt: s.photo.createdAt } : null,
+    copiedFromPlaceId: findPlace(s.placeId)?.copiedFromPlaceId ?? null,
   };
 }
 
@@ -267,9 +271,17 @@ export function collectionDto(c: CollectionRow, viewerId: string | null = null) 
     isMine: c.ownerId === viewerId,
     price: c.price ?? null,
     saleStatus: c.price == null ? "FREE" : c.saleEnabled ? "ON_SALE" : "PAUSED",
-    isPurchased: false,
+    ...buyerPurchase(c.id, viewerId),
     isLocked: locked,
   };
+}
+
+/** Mock 구매 기록의 PAID만 백엔드 ACTIVE에 대응합니다. 환불 상태는 구매로 보지 않습니다. */
+export function buyerPurchase(collectionId: string, viewerId: string | null) {
+  const purchase = viewerId
+    ? db.purchases.find((item) => item.userId === viewerId && item.collectionId === collectionId && (item.status == null || item.status === "PAID"))
+    : undefined;
+  return { isPurchased: purchase != null, purchaseId: purchase?.id ?? null, canPurchase: false };
 }
 
 export function planDto(p: PlanRow) {

@@ -3,12 +3,13 @@
 import { House, Map as MapIcon, Plus, Send, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useConversationRealtime, useUnreadMessageCount } from "@/entities/conversation";
 import { useMe } from "@/entities/user";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { emitHomeReselect } from "@/shared/lib/events";
+import { subscribeFeedMenu } from "../_lib/feedGuide";
 import { ComposeMenu } from "./ComposeMenu";
 import { useKeyboardOpen } from "./useKeyboardOpen";
 
@@ -20,6 +21,9 @@ export function BottomTabBar() {
   /** 이미 피드 목록을 보고 있을 때 홈을 누르면: 이동 대신 맨 위로 + 새로고침 */
   const onFeedList = pathname === routes.feed() && params.get("view") !== "map";
   const [composeOpen, setComposeOpen] = useState(false);
+  useEffect(() => subscribeFeedMenu((open) => {
+    if (pathname === routes.feed()) setComposeOpen(open);
+  }), [pathname]);
   // 입력 중(키보드가 열림)에는 하단바가 키보드 위로 따라 올라오지 않도록 숨깁니다.
   const keyboardOpen = useKeyboardOpen();
   // 탭 화면에 있는 동안 실시간 연결을 유지해 새 메시지 배지 · 대화 목록이 바로 바뀌게 합니다.
@@ -61,6 +65,7 @@ export function BottomTabBar() {
               <li key="compose" className="flex items-center justify-center">
                 <button
                   type="button"
+                  data-guide="compose"
                   onClick={() => setComposeOpen(true)}
                   aria-label="추가"
                   aria-haspopup="dialog"

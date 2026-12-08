@@ -14,7 +14,8 @@ import { useToast } from "@/shared/ui/Toast";
 import { useReports, useResolveReport, type Report, type ReportAction } from "../_api/adminApi";
 import type { SanctionType } from "../_lib/models";
 import { ReasonSheet } from "../_components/ReasonSheet";
-import { REPORT_ACTION, REPORT_TARGET, SANCTION_TYPES, reportReasonLabel, reportVisibilityLabel } from "../_lib/labels";
+import { useAdminSession } from "../_lib/adminSession";
+import { REPORT_ACTION, REPORT_TARGET, reportReasonLabel, reportVisibilityLabel, sanctionTypesFor } from "../_lib/labels";
 import { ReportChangeNote } from "./_components/ReportChangeNote";
 import { arrangeReports, sameTargetCounts, type ReportListFilter } from "./_lib/reportList";
 
@@ -25,6 +26,7 @@ export function ReportsScreen() {
   const toast = useToast();
   const [target, setTarget] = useState<{ report: Report; action: ReportAction } | null>(null);
   const [sanctionType, setSanctionType] = useState<SanctionType>("WARNING");
+  const role = useAdminSession()?.role;
   const [filter, setFilter] = useState<ReportListFilter>({ targetType: "", reason: "", order: "newest" });
   const all = data ?? [];
   const shown = arrangeReports(all, filter);
@@ -188,7 +190,7 @@ export function ReportsScreen() {
       >
         {target?.action === "SANCTION_USER" && (
           <div className="mb-3 flex flex-wrap gap-2">
-            {SANCTION_TYPES.map((t) => (
+            {sanctionTypesFor(role).map((t) => (
               <Chip key={t.value} selected={sanctionType === t.value} onClick={() => setSanctionType(t.value)}>
                 {t.label}
               </Chip>

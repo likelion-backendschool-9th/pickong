@@ -5,7 +5,7 @@ import { formatWon } from "@/shared/lib/money";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Notice } from "@/shared/ui/display";
 import type { RefundRequest } from "../../_api/adminApi";
-import { BLOCK_LABEL, REASON } from "../_lib/labels";
+import { BLOCK_LABEL, REASON, refundStatusLabel } from "../_lib/labels";
 
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : null);
 
@@ -21,7 +21,7 @@ export function RefundDetailSheet({ refund: p, onClose }: { refund: RefundReques
     ["첫 열람", time(p.viewedAt) ?? "열람하지 않음"],
     ["정산", p.settlementId ?? "포함 안 됨"],
     ["환불 신청", p.refund ? `${time(p.refund.requestedAt)}, ${REASON[p.refund.reason] ?? p.refund.reason}` : "-"],
-    ["처리", p.refund?.processedAt ? `${time(p.refund.processedAt)}, ${p.processedBy ?? "-"}, ${p.status === "REFUNDED" ? "승인" : "거절"}` : "대기 중"],
+    ["처리", p.refund?.processedAt ? `${time(p.refund.processedAt)}, ${p.processedBy ?? "-"}, ${refundStatusLabel(p)}` : "대기 중"],
   ];
 
   return (

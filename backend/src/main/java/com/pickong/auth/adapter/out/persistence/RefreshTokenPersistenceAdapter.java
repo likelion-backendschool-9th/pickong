@@ -33,6 +33,11 @@ public class RefreshTokenPersistenceAdapter implements RefreshTokenPersistencePo
     }
 
     @Override
+    public Optional<RefreshToken> findActiveByFamily(String family) {
+        return repository.findFirstByFamilyAndRevokedAtIsNullOrderByIdDesc(family).map(RefreshTokenJpaEntity::toDomain);
+    }
+
+    @Override
     @Transactional
     public boolean revokeIfActive(Long tokenId, OffsetDateTime now) {
         return repository.revokeIfActive(tokenId, now) == 1;

@@ -6,6 +6,8 @@
  * 실행: npm run mock (npm run dev에 포함)
  */
 import { createServer } from "node:http";
+import { adminAccessRoutes } from "./handlers/adminAccess.ts";
+import { adminAccountRoutes } from "./handlers/adminAccounts.ts";
 import { adminAuthRoutes, requireAdmin } from "./handlers/adminAuth.ts";
 import { adminPlaceMediaRoutes, handleAdminPlaceMedia } from "./handlers/adminPlaceMedia.ts";
 import { accountRoutes } from "./handlers/account.ts";
@@ -15,6 +17,7 @@ import { adminTermsRoutes } from "./handlers/adminTerms.ts";
 import { adminTrafficRoutes } from "./handlers/adminTraffic.ts";
 import { adminPlaceRoutes } from "./handlers/adminPlaces.ts";
 import { authRoutes } from "./handlers/auth.ts";
+import { collectionVersionRoutes } from "./handlers/collectionVersions.ts";
 import { creatorRoutes } from "./handlers/creator.ts";
 import { discoverRoutes } from "./handlers/discover.ts";
 import { notificationRoutes } from "./handlers/notifications.ts";
@@ -40,6 +43,7 @@ const handle = createRouter([
   ...postRoutes,
   ...mediaRoutes,
   ...placeRoutes,
+  ...collectionVersionRoutes,
   ...placeSubmissionRoutes,
   ...importRoutes,
   ...planRoutes,
@@ -52,6 +56,8 @@ const handle = createRouter([
   ...creatorRoutes,
   ...paymentRoutes,
   ...adminAuthRoutes,
+  ...adminAccountRoutes,
+  ...adminAccessRoutes,
   ...adminPlaceRoutes.map(requireAdmin),
   ...adminPlaceMediaRoutes.map(requireAdmin),
   ...adminRoutes,

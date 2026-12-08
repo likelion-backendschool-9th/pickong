@@ -34,6 +34,8 @@ export interface MapMarker {
   appearance?: MarkerAppearance;
   /** 핀(primary · muted)과 묶음(cluster)의 색. 없으면 tone의 기본 색 */
   pinColor?: MarkerPinColor;
+  /** 핀(primary · muted · fixed) 안의 아이콘. 핀 글자 색으로 그리고, label이 있으면 label을 씁니다 */
+  icon?: LucideIcon;
 }
 
 /** 핀 배경과 핀 위 글자의 색 토큰 (globals.css의 CSS 변수 이름) */

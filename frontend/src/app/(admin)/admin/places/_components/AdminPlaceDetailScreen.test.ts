@@ -61,7 +61,7 @@ describe("관리자 장소 상세 화면", () => {
     state.pending = false;
     state.error = null;
     state.place = detail({ id: "a", sourceType: "SYSTEM" });
-    const html = render("a", "CS");
+    const html = render("a", "STAFF");
     expect(html).toContain("찜콩 카페");
     expect(html).not.toContain('id="admin-place-name"');
     expect(html).not.toContain(">삭제<");

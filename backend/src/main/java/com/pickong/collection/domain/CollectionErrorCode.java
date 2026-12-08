@@ -25,6 +25,8 @@ public enum CollectionErrorCode implements ErrorCode {
     COLLECTION_SNAPSHOT_LOCATION_INVALID(409, "장소 좌표가 없어 구매 버전을 만들 수 없어요."),
     COLLECTION_NOT_READY_FOR_SALE(409, "판매할 수 있는 공개 장소가 3곳 이상 필요해요."),
     COLLECTION_SALE_CONFLICT(409, "장소 정보가 변경 중이에요. 다시 시도해 주세요."),
+    COLLECTION_SALE_BLOCKED(409, "관리자가 판매를 중지한 컬렉션이에요."),
+    COLLECTION_MODERATION_CONFLICT(409, "현재 상태에서는 이 작업을 할 수 없어요."),
     /** 핀 아이콘이 Collection.MAX_PIN_ICON_LENGTH(30자, ERD pin_icon 길이)를 넘음 */
     PIN_ICON_TOO_LONG(400, "핀 아이콘을 확인해 주세요."),
     /** 담을 · 순서를 바꿀 장소를 하나도 보내지 않음 */
@@ -37,8 +39,23 @@ public enum CollectionErrorCode implements ErrorCode {
     COLLECTION_NOT_FOUND(404, "컬렉션을 찾을 수 없어요."),
     /** 볼 수는 있지만 내 컬렉션이 아님 (수정 · 삭제) */
     COLLECTION_NOT_OWNER(403, "내 컬렉션만 수정 · 삭제할 수 있어요."),
+    /** 판매 버전 목록 · 상세는 소유자만 (볼 수 있는 남의 컬렉션. 볼 수 없으면 COLLECTION_NOT_FOUND) */
+    COLLECTION_VERSIONS_OWNER_ONLY(403, "판매 버전은 내 컬렉션에서만 볼 수 있어요."),
+    /** 그 번호의 판매 버전이 없음 (형식이 틀린 번호 포함) */
+    COLLECTION_VERSION_NOT_FOUND(404, "판매 버전을 찾을 수 없어요."),
     /** 관리자가 숨긴 컬렉션은 소유자도 수정 · 장소 추가를 할 수 없음 (삭제는 가능) */
-    COLLECTION_HIDDEN(400, "숨김 처리된 컬렉션은 수정할 수 없어요.");
+    COLLECTION_HIDDEN(400, "숨김 처리된 컬렉션은 수정할 수 없어요."),
+    COLLECTION_PURCHASE_PREPARE_UNAVAILABLE(409, "결제 준비를 아직 사용할 수 없어요."),
+    COLLECTION_PRICE_MISMATCH(409, "결제 금액이 현재 판매 가격과 달라요."),
+    SELF_COLLECTION_PURCHASE(403, "내 컬렉션은 구매할 수 없어요."),
+    BUYER_NOT_ACTIVE(403, "구매할 수 없는 계정 상태예요."),
+    CREATOR_FEE_RATE_UNAVAILABLE(409, "판매자의 수수료율을 확인할 수 없어요."),
+    ALREADY_PURCHASED(409, "이미 구매한 컬렉션이에요."),
+    PURCHASE_NOT_FOUND(404, "구매 내역을 찾을 수 없어요."),
+    PURCHASE_SNAPSHOT_CLOSED(403, "환불된 구매의 내용은 볼 수 없어요."),
+    /** 관리자가 숨긴 컬렉션은 구매자도 산 버전을 볼 수 없음 (판매자 정지 · 탈퇴, 삭제, 무료 전환은 계속 열람) */
+    PURCHASE_SNAPSHOT_HIDDEN(403, "운영 정책에 따라 지금은 볼 수 없는 컬렉션이에요."),
+    REFUND_BLOCKED(409, "현재 구매 상태에서는 이 요청을 처리할 수 없어요.");
 
     private final int status;
     private final String message;

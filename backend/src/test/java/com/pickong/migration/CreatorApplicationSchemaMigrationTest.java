@@ -48,7 +48,7 @@ class CreatorApplicationSchemaMigrationTest {
     }
 
     @Test
-    void migratesEmptyDatabaseAndCreatesTheReviewSchemaWithoutSeeds() {
+    void migratesEmptyDatabaseAndSeedsTheDefaultCreatorGrade() {
         var flyway = migrate();
 
         flyway.validate();
@@ -57,7 +57,7 @@ class CreatorApplicationSchemaMigrationTest {
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = 'public' AND table_name LIKE 'creator%'
                 """, String.class)).containsExactlyInAnyOrder(
-                "creator_grades", "creator_applications", "creators", "creator_status_histories");
+                "creator_grades", "creator_applications", "creators", "creator_status_histories", "creator_settlements");
         assertThat(jdbc.queryForList("""
                 SELECT column_name FROM information_schema.columns
                 WHERE table_schema = 'public' AND table_name = 'creator_applications'
@@ -74,7 +74,7 @@ class CreatorApplicationSchemaMigrationTest {
                 SELECT table_name FROM information_schema.table_constraints
                 WHERE table_schema = 'public' AND constraint_type = 'PRIMARY KEY' AND table_name LIKE 'creator%'
                 """, String.class)).containsExactlyInAnyOrder(
-                "creator_grades", "creator_applications", "creators", "creator_status_histories");
+                "creator_grades", "creator_applications", "creators", "creator_status_histories", "creator_settlements");
         assertThat(jdbc.queryForList("""
                 SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'creator_applications'
                 """, String.class)).anySatisfy(index -> assertThat(index)
@@ -85,7 +85,13 @@ class CreatorApplicationSchemaMigrationTest {
                         .contains("ix_creator_applications_pending ", "(submitted_at DESC, id DESC)", "WHERE", "PENDING"))
                 .anySatisfy(index -> assertThat(index)
                         .contains("ix_creator_applications_reviewed", "(submitted_at DESC, id DESC)", "APPROVED", "REJECTED"));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM creator_grades", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = 'payout_accounts'
+                """, Long.class)).isEqualTo(1L);
+        var grade = jdbc.queryForMap("SELECT name, fee_rate FROM creator_grades");
+        assertThat(grade).containsEntry("name", "일반");
+        assertThat((java.math.BigDecimal) grade.get("fee_rate")).isEqualByComparingTo("0.30");
     }
 
     @Test

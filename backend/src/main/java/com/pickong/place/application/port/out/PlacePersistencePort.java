@@ -1,6 +1,7 @@
 package com.pickong.place.application.port.out;
 
 import com.pickong.place.domain.model.Place;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,28 @@ public interface PlacePersistencePort {
 
     record SubmissionSource(String address, Double latitude, Double longitude) {
     }
+
+    /**
+     * ownerId 소유의, 원본(sourcePlaceId)에서 복제한 살아 있는 CUSTOM 장소의 내부 id (#509).
+     * 없으면 원본을 복사해 비공개로 만들고, 동시에 다른 요청이 먼저 만들었으면 그 장소를 돌려줍니다.
+     * 원본이 없거나 삭제됐거나 CUSTOM이 아니면 비어 있습니다.
+     */
+    Optional<Long> copyCustomPlace(long ownerId, long sourcePlaceId, OffsetDateTime now);
+
+    /** ownerId 소유의 삭제되지 않은 CUSTOM 장소, 최신순(created_at DESC, id DESC) (#506) */
+    List<Place> findCustomPlacesByOwner(long ownerId);
+
+    /**
+     * ownerId 소유의 삭제되지 않은 CUSTOM 장소를 행 잠금(FOR UPDATE)으로 읽습니다 (#507).
+     * 남의 장소 · SYSTEM · 삭제된 장소 · 없는 id는 비어 있습니다. 동시 수정 · 삭제는 이 잠금으로 차례로 처리됩니다.
+     */
+    Optional<Place> findOwnCustomPlaceForUpdate(long ownerId, UUID publicId);
+
+    /** 장소의 이름 · 카테고리 · 설명과 updated_at을 바꿉니다. 공개 범위 · 위치 · 소유자는 바꾸지 않습니다 (#507) */
+    void updateCustomPlace(long placeId, String name, String category, String description, OffsetDateTime now);
+
+    /** 장소를 소프트 삭제(deleted_at · updated_at)합니다. 행은 남아 다른 모듈의 FK가 그대로입니다 (#508) */
+    void softDeleteCustomPlace(long placeId, OffsetDateTime now);
 
     /** 공개 장소 전체. 비공개 · 삭제된 장소는 제외합니다. 대기 · 반려 제보는 이 테이블에 없습니다. */
     List<Place> findAll();

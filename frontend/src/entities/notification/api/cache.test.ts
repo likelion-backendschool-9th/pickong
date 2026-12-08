@@ -11,6 +11,7 @@ const n = (id: string, read = false): AppNotification => ({
   commentId: null,
   commentText: null,
   postImageUrl: null,
+  plan: null,
   read,
   createdAt: "2026-12-02T00:00:00Z",
 });

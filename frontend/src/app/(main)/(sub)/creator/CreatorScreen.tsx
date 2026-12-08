@@ -23,11 +23,16 @@ const STATUS_LABEL: Record<CreatorApplication["status"], { label: string; tone: 
 
 const categoryLabel = (c: string) => CREATOR_CATEGORIES.find((x) => x.value === c)?.label ?? c;
 
+function feeLabel(feeRate: number | null) {
+  if (feeRate == null) return "수수료율은 등급이 정해지면 보여 드려요";
+  return `판매 수수료 ${Math.round(feeRate * 100)}%`;
+}
+
 /** 크리에이터 홈: 상태별로 신청 안내 · 심사 중 · 반려 사유 · 승인 후 수익 요약을 보여 줍니다. */
-export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) {
+export function CreatorScreen() {
   const { data, isPending, isError, error, refetch } = useCreator();
   const approved = data?.status === "APPROVED";
-  const { data: earnings } = useEarnings(mockExtras && approved);
+  const { data: earnings } = useEarnings(approved);
   const refreshMe = useRefreshMeOnApproval();
   const { data: me } = useMe();
 
@@ -107,29 +112,26 @@ export function CreatorScreen({ mockExtras = false }: { mockExtras?: boolean }) 
                 </div>
               </section>
 
-              {mockExtras && earnings && (
+              {earnings && (
                 <section className="mt-5 grid grid-cols-2 gap-2">
-                  <Stat label="지급 대기" value={formatWon(earnings.summary.scheduled)} strong />
-                  <Stat label="아직 정산 전" value={formatWon(earnings.summary.unsettled)} />
+                  <Stat label="마감된 세전 정산" value={formatWon(earnings.summary.scheduled)} strong />
+                  <Stat label="미정산 세전 금액" value={formatWon(earnings.summary.unsettled)} />
                   <Stat label="누적 판매" value={formatWon(earnings.summary.totalSales)} />
-                  <Stat label="지급 완료" value={formatWon(earnings.summary.paidTotal)} />
+                  <Stat label="지급 완료 건의 세전 금액" value={formatWon(earnings.summary.paidTotal)} />
                 </section>
               )}
 
-              {mockExtras ? (
-                <ul className="mt-5 divide-y divide-line rounded-card border border-line">
-                  <MenuRow href={routes.creatorEarnings()} icon={<ReceiptText size={18} />} label="수익 내역" desc="판매 · 정산 내역" />
-                  <MenuRow
-                    href={routes.creatorAccount()}
-                    icon={<Landmark size={18} />}
-                    label="정산 계좌"
-                    desc={data.account ? `${data.account.bank} ${data.account.accountNumberMasked}` : "계좌를 등록해야 정산받을 수 있어요"}
-                    warn={!data.account}
-                  />
-                </ul>
-              ) : (
-                <p className="mt-4 text-[13px] leading-relaxed text-ink-sub">계좌·수익·정산은 아직 연결되지 않았어요.</p>
-              )}
+              <p className="mt-4 text-[13px] text-ink-sub">{feeLabel(data.feeRate)}</p>
+              <ul className="mt-5 divide-y divide-line rounded-card border border-line">
+                <MenuRow href={routes.creatorEarnings()} icon={<ReceiptText size={18} />} label="수익 내역" desc="판매 · 정산 내역" />
+                <MenuRow
+                  href={routes.creatorAccount()}
+                  icon={<Landmark size={18} />}
+                  label="정산 계좌"
+                  desc={data.account ? `${data.account.bank} ${data.account.accountNumberMasked}` : "계좌를 등록해야 정산받을 수 있어요"}
+                  warn={!data.account}
+                />
+              </ul>
             </>
           )}
 

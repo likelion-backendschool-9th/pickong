@@ -5,6 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -33,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class AdminOperationsSecurityIntegrationTest {
 
-    /** 모든 활성 관리자가 보는 조회 API (감사 기록은 최고 관리자만) */
+    /** 관리자 이상이 보는 조회 API (댓글 관리는 스태프도, 감사 기록은 최고 관리자만) */
     private static final List<String> ADMIN_APIS = List.of("/admin/stats", "/admin/stats/withdrawals",
             "/admin/stats/contents", "/admin/stats/usage", "/admin/stats/regions", "/admin/stats/activity",
             "/admin/stats/heatmap", "/admin/system-status", "/admin/comments");
@@ -55,17 +56,42 @@ class AdminOperationsSecurityIntegrationTest {
     }
 
     @Test
-    @DisplayName("CS와 운영자는 감사 기록만 403이고, 최고 관리자는 모두 본다")
+    @DisplayName("스태프는 분석 · 운영 상태가 403이고 댓글 관리만 본다. 관리자는 감사 기록만 403, 최고 관리자는 모두 본다 (#502)")
     void separatesRoles() throws Exception {
-        long cs = admin("CS");
+        long staff = admin("STAFF");
         long operator = admin("OPERATOR");
         long superAdmin = admin("SUPER_ADMIN");
         for (String path : ADMIN_APIS) {
-            mvc.perform(as(cs, api(path))).andExpect(status().isOk());
+            mvc.perform(as(staff, api(path))).andExpect(path.equals("/admin/comments") ? status().isOk() : status().isForbidden());
+            mvc.perform(as(operator, api(path))).andExpect(status().isOk());
         }
-        mvc.perform(as(cs, api("/admin/audit-logs"))).andExpect(status().isForbidden());
+        mvc.perform(as(staff, api("/admin/audit-logs"))).andExpect(status().isForbidden());
         mvc.perform(as(operator, api("/admin/audit-logs"))).andExpect(status().isForbidden());
         mvc.perform(as(superAdmin, api("/admin/audit-logs"))).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("감사 기록 CSV 다운로드는 최고 관리자만 204로 한 건 남긴다")
+    void exportRequiresSuperAdmin() throws Exception {
+        long cs = admin("STAFF");
+        long operator = admin("OPERATOR");
+        long superAdmin = admin("SUPER_ADMIN");
+        String body = "{\"action\":\"SANCTION_USER\",\"adminUsername\":\"ops\",\"from\":\"2026-12-01\",\"to\":\"2026-12-05\",\"rowCount\":4,\"truncated\":false}";
+
+        mvc.perform(post("/api/v1/admin/audit-logs/export").servletPath("/api/v1").contentType(MediaType.APPLICATION_JSON)
+                .content(body).with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(as(cs, export(body))).andExpect(status().isForbidden());
+        mvc.perform(as(operator, export(body))).andExpect(status().isForbidden());
+        mvc.perform(as(superAdmin, post("/api/v1/admin/audit-logs/export").servletPath("/api/v1")
+                .contentType(MediaType.APPLICATION_JSON).content(body))).andExpect(status().isForbidden());
+        mvc.perform(as(superAdmin, export(body))).andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM admin_action_logs WHERE admin_id = ? AND action_type = 'ADMIN_AUDIT_LOG_CSV_EXPORT'",
+                Integer.class, superAdmin)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT admin_id FROM admin_action_logs WHERE action_type = 'ADMIN_AUDIT_LOG_CSV_EXPORT' AND admin_id = ?",
+                Long.class, superAdmin)).isEqualTo(superAdmin);
     }
 
     @Test
@@ -92,6 +118,11 @@ class AdminOperationsSecurityIntegrationTest {
 
     private static List<String> paths() {
         return java.util.stream.Stream.concat(ADMIN_APIS.stream(), java.util.stream.Stream.of("/admin/audit-logs")).toList();
+    }
+
+    private static MockHttpServletRequestBuilder export(String body) {
+        return post("/api/v1/admin/audit-logs/export").servletPath("/api/v1")
+                .contentType(MediaType.APPLICATION_JSON).content(body).with(csrf());
     }
 
     private static MockHttpServletRequestBuilder api(String path) {

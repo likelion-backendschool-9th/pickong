@@ -12,8 +12,12 @@ import { SearchInput } from "@/shared/ui/form";
 import { useToast } from "@/shared/ui/Toast";
 import { useAdminUsers, useLiftSanction } from "../../_api/adminApi";
 import { ReasonSheet } from "../../_components/ReasonSheet";
+import { useAdminSession } from "../../_lib/adminSession";
 import { downloadCsv } from "../../_lib/csv";
 import { sanctionSummary } from "../../_lib/labels";
+import { can } from "../../_lib/permissions";
+import { oneOf } from "../../_lib/urlParams";
+import { useAdminSearch } from "../../_lib/useAdminSearch";
 import type { AdminUser, Sanction } from "../../_lib/models";
 
 type Kind = "ALL" | "SUSPENDED" | "BANNED";
@@ -34,10 +38,14 @@ const latestStart = (user: AdminUser) => Math.max(0, ...blocksOf(user).map((s) =
 /** 모두 끝나야 풀리므로 가장 늦은 해제 예정. 영구 정지는 맨 뒤 */
 const endsAt = (user: AdminUser) => Math.max(0, ...blocksOf(user).map((s) => (s.until ? Date.parse(s.until) : Number.MAX_SAFE_INTEGER)));
 
-/** 지금 이용이 막힌 회원. 경고만 받은 회원은 정상 상태라 빠짐 */
+/** 지금 이용이 막힌 회원. 경고만 받은 회원은 정상 상태라 빠짐. 스태프에게는 해제 버튼을 숨김 (#502) */
 export function SuspendedUsersScreen() {
-  const [kind, setKind] = useState<Kind>("ALL");
-  const [query, setQuery] = useState("");
+  const canRevoke = can(useAdminSession()?.role, "SEVERE_SANCTION");
+  const { params, setParam } = useAdminSearch();
+  const kind = oneOf(params.get("kind"), KINDS.map((k) => k.value), "ALL");
+  const setKind = (value: Kind) => setParam("kind", value, "ALL");
+  const query = params.get("q") ?? "";
+  const setQuery = (value: string) => setParam("q", value);
   const [order, setOrder] = useState<"recent" | "ending">("recent");
   const { data, isPending, isError, error, refetch } = useAdminUsers("", "SANCTIONED");
   const lift = useLiftSanction();
@@ -92,7 +100,7 @@ export function SuspendedUsersScreen() {
                   <th>정지 사유</th>
                   <th>시작일</th>
                   <th>해제 예정</th>
-                  <th className="text-right">작업</th>
+                  {canRevoke && <th className="text-right">작업</th>}
                 </tr>
               </thead>
               <tbody>
@@ -124,17 +132,19 @@ export function SuspendedUsersScreen() {
                           <p key={s.id}>{s.until ? `${formatDotDate(s.until)} (${daysLeft(s.until)}일 남음)` : "해제 없음"}</p>
                         ))}
                       </td>
-                      <td>
-                        <div className="flex flex-col items-end gap-1">
-                          {blocks.map((s) => (
-                            <Button key={s.id} size="sm" variant="outline" disabled={lift.isPending}
-                              aria-label={`${u.nickname} ${sanctionSummary(s)} 해제`}
-                              onClick={() => { lift.reset(); setTarget({ user: u, sanction: s }); }}>
-                              해제
-                            </Button>
-                          ))}
-                        </div>
-                      </td>
+                      {canRevoke && (
+                        <td>
+                          <div className="flex flex-col items-end gap-1">
+                            {blocks.map((s) => (
+                              <Button key={s.id} size="sm" variant="outline" disabled={lift.isPending}
+                                aria-label={`${u.nickname} ${sanctionSummary(s)} 해제`}
+                                onClick={() => { lift.reset(); setTarget({ user: u, sanction: s }); }}>
+                                해제
+                              </Button>
+                            ))}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

@@ -1,9 +1,11 @@
 package com.pickong.place.application.port.in;
 
+import com.pickong.place.application.dto.LatestSubmissionView;
 import com.pickong.place.application.dto.PlaceSubmissionView;
 import com.pickong.place.application.dto.SubmitPlaceCommand;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -15,6 +17,9 @@ public interface PlaceSubmissionUseCase {
 
     /** 회원이 제보할 수 있는 원본 장소의 공개 ID를 일괄 조회합니다. */
     Set<UUID> findEligibleSourceIds(long ownerId, Collection<UUID> publicIds);
+
+    /** 회원 원본 장소별 가장 최근 제보의 상태와 반려 사유를 일괄 조회합니다 (#519). 제보한 적이 없는 장소는 결과에 없습니다. */
+    Map<UUID, LatestSubmissionView> findLatestSubmissions(long ownerId, Collection<UUID> publicIds);
 
     /** 필터 없이 전체. 페이지 객체(page, size, totalCount)는 쓰지 않습니다. */
     List<PlaceSubmissionView> list();

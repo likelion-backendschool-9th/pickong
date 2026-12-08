@@ -1,4 +1,3 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -15,15 +14,13 @@ afterEach(() => {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }) }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 
-describe("미구현 크리에이터 페이지", () => {
-  it("Mixed·Real 직접 진입은 화면을 마운트하지 않는다", async () => {
+describe("크리에이터 하위 페이지", () => {
+  it("계좌와 수익 화면을 실제 모드에서도 반환한다", async () => {
     vi.stubEnv("BACKEND_URL", "http://127.0.0.1:8080");
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    const account = renderToStaticMarkup(await PayoutAccountPage());
-    const earnings = renderToStaticMarkup(await EarningsPage());
-    expect(account).toContain("계좌 등록은 아직 연결되지 않았어요.");
-    expect(earnings).toContain("수익과 정산은 아직 연결되지 않았어요.");
+    expect((await PayoutAccountPage()).type).toBe(PayoutAccountScreen);
+    expect((await EarningsPage()).type).toBe(EarningsScreen);
     expect(fetchMock).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });

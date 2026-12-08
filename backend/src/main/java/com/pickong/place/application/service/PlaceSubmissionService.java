@@ -3,6 +3,7 @@ package com.pickong.place.application.service;
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
+import com.pickong.place.application.dto.LatestSubmissionView;
 import com.pickong.place.application.dto.PlaceSubmissionView;
 import com.pickong.place.application.dto.SubmitPlaceCommand;
 import com.pickong.place.application.dto.SubmitterView;
@@ -64,6 +65,16 @@ public class PlaceSubmissionService implements PlaceSubmissionUseCase {
     @Override
     public Set<UUID> findEligibleSourceIds(long ownerId, Collection<UUID> publicIds) {
         return publicIds.isEmpty() ? Set.of() : submissions.findEligibleSourceIds(ownerId, publicIds);
+    }
+
+    @Override
+    public Map<UUID, LatestSubmissionView> findLatestSubmissions(long ownerId, Collection<UUID> publicIds) {
+        if (publicIds.isEmpty()) {
+            return Map.of();
+        }
+        return submissions.findLatestSubmissions(ownerId, publicIds).entrySet().stream()
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> new LatestSubmissionView(
+                        entry.getValue().status().name(), entry.getValue().rejectReason())));
     }
 
     @Override

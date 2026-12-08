@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell } from "lucide-react";
+import { Bell, CalendarDays } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import {
@@ -75,7 +75,7 @@ export function NotificationsScreen() {
       ) : isError ? (
         <ErrorState message={errorMessage(error)} onRetry={() => void refetch()} />
       ) : list.length === 0 ? (
-        <EmptyState icon={<Bell size={24} />} title="새 알림이 없어요" description="팔로우 · 좋아요 · 댓글을 받으면 여기에 알려 드려요." />
+        <EmptyState icon={<Bell size={24} />} title="새 알림이 없어요" description="팔로우 · 좋아요 · 댓글을 받거나 일정이 다가오면 여기에 알려 드려요." />
       ) : (
         <>
           <ul className="px-5">
@@ -104,10 +104,17 @@ function NotificationRow({ n }: { n: AppNotification }) {
       }}
       className={cn("-mx-5 flex items-start gap-3 px-5 py-3.5 active:bg-fill", !n.read && "bg-soft")}
     >
-      <Avatar src={n.actor.profileImageUrl} name={n.actor.username} size={40} />
+      {n.actor ? (
+        <Avatar src={n.actor.profileImageUrl} name={n.actor.username} size={40} />
+      ) : (
+        // 한 사람이 없는 알림(일정 알림)
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-primary-deep">
+          <CalendarDays size={20} aria-hidden />
+        </span>
+      )}
       <div className="min-w-0 flex-1">
         <p className="text-[14px] leading-snug">
-          <span className="font-bold">{n.actor.username}</span>
+          {n.actor && <span className="font-bold">{n.actor.username}</span>}
           {action}
         </p>
         {detail && <p className="mt-0.5 truncate text-[12px] text-ink-sub">{detail}</p>}

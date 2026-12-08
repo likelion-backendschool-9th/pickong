@@ -22,7 +22,7 @@ public class SavedPlaceTargetLookupAdapter implements SavedPlaceTargetLookupPort
 
     /** GET /saved-places와 같은 기준: 삭제되지 않았고, 공개이거나 본인이 만들었거나 볼 수 있는 게시물에 올라간 장소 (#312) */
     private static final String VISIBLE_PLACES = """
-            SELECT p.public_id, p.id
+            SELECT p.public_id, p.id, (p.source_type = 'CUSTOM' AND p.owner_id IS DISTINCT FROM :userId) AS others_custom
               FROM places p
              WHERE p.public_id IN (:publicIds)
                AND %s
@@ -62,16 +62,17 @@ public class SavedPlaceTargetLookupAdapter implements SavedPlaceTargetLookupPort
     }
 
     @Override
-    public Map<UUID, Long> findVisiblePlaceIds(long userId, Collection<UUID> placePublicIds) {
+    public Map<UUID, VisiblePlace> findVisiblePlaces(long userId, Collection<UUID> placePublicIds) {
         if (placePublicIds.isEmpty()) {
             return Map.of();
         }
         MapSqlParameterSource params = new MapSqlParameterSource("publicIds", placePublicIds).addValue("userId", userId);
-        Map<UUID, Long> ids = new HashMap<>();
+        Map<UUID, VisiblePlace> places = new HashMap<>();
         jdbc.query(VISIBLE_PLACES, params, rs -> {
-            ids.put(rs.getObject("public_id", UUID.class), rs.getLong("id"));
+            places.put(rs.getObject("public_id", UUID.class),
+                    new VisiblePlace(rs.getLong("id"), rs.getBoolean("others_custom")));
         });
-        return ids;
+        return places;
     }
 
     @Override

@@ -18,6 +18,8 @@ import com.pickong.creator.application.port.in.CreatorUseCase.ApplyCommand;
 import com.pickong.creator.application.port.out.AdminCreatorApplicationQueryPort;
 import com.pickong.creator.application.port.out.CreatorApplicationPersistencePort;
 import com.pickong.creator.application.port.out.CreatorQualificationPersistencePort;
+import com.pickong.creator.application.port.in.PayoutAccountUseCase;
+import com.pickong.creator.application.port.out.PayoutAccountPersistencePort;
 import com.pickong.creator.domain.model.CreatorApplication;
 import com.pickong.creator.domain.vo.CreatorApplicationCategory;
 import com.pickong.creator.domain.vo.CreatorApplicationStatus;
@@ -45,10 +47,12 @@ class CreatorApplicationServiceTest {
     @Mock UserStatusUseCase users;
     @Mock AdminCreatorAccessUseCase admins;
     @Mock AdminActionLogUseCase logs;
+    @Mock PayoutAccountPersistencePort payoutAccounts;
+    @Mock PayoutAccountUseCase payoutAccountView;
 
     private CreatorApplicationService service() {
-        return new CreatorApplicationService(applications, qualifications, queries, users, admins, logs,
-                Clock.fixed(NOW.toInstant(), NOW.getOffset()));
+        return new CreatorApplicationService(applications, qualifications, queries, users, admins, logs, payoutAccounts,
+                payoutAccountView, Clock.fixed(NOW.toInstant(), NOW.getOffset()));
     }
 
     @Test
@@ -76,6 +80,7 @@ class CreatorApplicationServiceTest {
         given(applications.findUserIdByPublicId(PUBLIC_ID)).willReturn(Optional.of(USER_ID));
         given(users.isActiveForUpdate(USER_ID)).willReturn(true);
         given(admins.lockCreatorReviewAccess(ADMIN_ID)).willReturn(true);
+        given(payoutAccounts.existsByUserId(USER_ID)).willReturn(true);
         given(applications.findByPublicId(PUBLIC_ID)).willReturn(Optional.of(current));
         given(applications.findById(3L)).willReturn(Optional.of(current.reject(ADMIN_ID, NOW, "사유")));
 

@@ -22,7 +22,7 @@ export interface Collection {
   isMine: boolean;
   /** 유료 컬렉션 가격(원). null이면 무료 */
   price: number | null;
-  /** 내가 구매한 유료 컬렉션 */
+  /** 내가 구매한 유료 컬렉션. 상세에서는 purchaseId가 있을 때만 true로 봅니다. */
   isPurchased: boolean;
   saleStatus?: CollectionSaleStatus;
   /** 유료인데 내 것도 아니고 사지 않아서 미리보기만 볼 수 있음 */
@@ -34,6 +34,8 @@ export interface CollectionDetail extends Collection {
   places: (Place & { savedByMe: boolean })[];
   /** 잠겨서 보이지 않는 장소 수 */
   lockedPlaceCount: number;
+  /** 내 ACTIVE 구매 ID. 없으면 null */
+  purchaseId: string | null;
   canPurchase: boolean;
 }
 

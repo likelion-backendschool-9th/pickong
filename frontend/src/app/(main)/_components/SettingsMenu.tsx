@@ -41,15 +41,15 @@ const sections: { title: string; rows: Row[] }[] = [
   {
     title: "결제 · 크리에이터",
     rows: [
-      { label: "구매 내역", desc: "유료 컬렉션 결제 · 환불 신청", href: routes.purchases() },
+      { label: "구매 내역", desc: "구매한 컬렉션과 구매 당시 내용", href: routes.purchases() },
       { label: "크리에이터", desc: "신청 · 심사 결과 · 정산 계좌 · 수익", href: routes.creator() },
     ],
   },
   {
     title: "기타",
     rows: [
-      { label: "기본 공개 범위", desc: "새 게시물 · 컬렉션의 기본값 · 전체 공개", href: null },
-      { label: "위치 권한", desc: "직접 기능을 쓸 때만 사용해요 · 실시간 위치를 공개하지 않아요", href: null },
+      { label: "기본 공개 범위", desc: "새 게시물 · 컬렉션을 만들 때 처음 선택되는 값", href: routes.defaultVisibility() },
+      { label: "위치 권한", desc: "권한 상태 · 지도를 열 때 내 위치로 이동", href: routes.locationSettings() },
     ],
   },
 ];

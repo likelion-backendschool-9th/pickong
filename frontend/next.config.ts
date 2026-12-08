@@ -22,6 +22,10 @@ const mediaPublicHost = process.env.MEDIA_PUBLIC_HOST;
 const BACKEND_PATHS = [
   "/api/v1/auth/:path*",
   "/api/v1/me",
+  // 구매 내역 · 상세 · 스냅샷과 회원 환불.
+  "/api/v1/me/purchases",
+  "/api/v1/me/purchases/:path*",
+  "/api/v1/purchases/:purchaseId/refunds",
   // 프로필 사진 바꾸기 · 기본 이미지로 (#459). 사진 업로드(/api/v1/media/…)는 아래에서 백엔드로 감
   "/api/v1/me/profile-image",
   "/api/v1/me/social-accounts/:path*",
@@ -33,6 +37,12 @@ const BACKEND_PATHS = [
   "/api/v1/me/notification-settings",
   // 지도 표시 범위 (#300). 게시물 장소 층(/feeds/places/in-bounds)은 아래 피드 경로와 함께 백엔드로 갑니다
   "/api/v1/me/map-settings",
+  // 내 지도 카테고리 칩: 보일 칩과 순서 (#294)
+  "/api/v1/me/map-categories",
+  // 직접 등록한 장소 목록 (#506). 정확히 이 경로만이라 장소별 태그(/me/places/:id/tags)는 계속 mock으로 갑니다
+  "/api/v1/me/places",
+  // 새 게시물 · 컬렉션의 기본 공개 범위 (#482)
+  "/api/v1/me/default-visibility",
   // 푸시를 받는 기기 (#383, common 5.21)
   "/api/v1/me/devices",
   "/api/v1/me/devices/:path*",
@@ -42,6 +52,7 @@ const BACKEND_PATHS = [
   "/api/v1/saved-places/:path*",
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
+  "/api/v1/admin/collections/:path*",
   "/api/v1/admin/comments/:path*",
   "/api/v1/admin/reports/:path*",
   "/api/v1/admin/auth/csrf",
@@ -49,6 +60,13 @@ const BACKEND_PATHS = [
   "/api/v1/admin/auth/me",
   "/api/v1/admin/auth/logout",
   "/api/v1/admin/audit-logs",
+  "/api/v1/admin/audit-logs/export",
+  // 관리자 · 스태프 계정 관리 (#502)
+  "/api/v1/admin/accounts",
+  "/api/v1/admin/accounts/:path*",
+  "/api/v1/admin/access-logs",
+  "/api/v1/admin/ip-blocks",
+  "/api/v1/admin/ip-blocks/:path*",
   "/api/v1/admin/stats/:path*",
   "/api/v1/admin/system-status",
   // 백엔드 연결 전. 실제 서버 모드에서 예시 숫자가 진짜처럼 보이지 않게 함
@@ -68,18 +86,26 @@ const BACKEND_PATHS = [
   "/api/v1/admin/creators/apply/:applicationId",
   "/api/v1/creators/apply",
   "/api/v1/me/creator",
+  "/api/v1/me/creator/payout-account",
+  "/api/v1/me/creator/earnings",
   "/api/v1/admin/places",
   "/api/v1/admin/media/presigned",
   "/api/v1/admin/media/:mediaId/confirm",
   // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 · 방문 탭은 아래 피드 경로입니다.
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
-  // 컬렉션: 내 목록 · 만들기, 상세 · 수정 · 삭제, 장소 담기 · 순서 바꾸기 (#283 · #286 · #287 · #289, #146).
-  // 컬렉션 구매 및 결제 준비·승인 요청은 proxy.ts에서 차단합니다.
+  // 컬렉션: 내 목록 · 만들기, 상세 · 수정 · 삭제, 장소 담기 · 순서 바꾸기 (#283 · #286 · #287 · #289, #146), 판매 버전 (#290 · #291).
+  // 옛 구매 경로(/collections/{id}/purchase, /payments/orders)는 proxy.ts에서 막습니다.
+  "/api/v1/payments/prepare",
+  "/api/v1/payments/confirm",
+  "/api/v1/me/payments",
   "/api/v1/collections",
   "/api/v1/collections/:id",
   "/api/v1/collections/:id/items",
   "/api/v1/collections/:id/items/reorder",
+  // 판매 버전 목록 · 상세 (소유자 전용, #290 · #291)
+  "/api/v1/collections/:id/versions",
+  "/api/v1/collections/:id/versions/:versionNo",
   // 통합 검색(게시물 · 사용자 · 컬렉션, common 5.20, #372). 홈 검색과 DM 대화 상대 찾기(type=user)가 씁니다.
   // 지도 장소 검색(/places/search, #430)은 장소 상세와 같이 MEMBER_MAP_BACKEND=1일 때만 백엔드로 갑니다(src/proxy.ts).
   "/api/v1/search",

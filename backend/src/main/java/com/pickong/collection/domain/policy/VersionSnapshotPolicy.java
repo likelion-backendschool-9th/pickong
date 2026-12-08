@@ -17,7 +17,8 @@ import java.util.Arrays;
 import java.util.List;
 
 public final class VersionSnapshotPolicy {
-    public static final short FINGERPRINT_VERSION = 1;
+    /** 2: 장소 대표 사진 주소를 포함 (#352 후속). 1로 만든 옛 버전은 사진이 없어 같은 내용이어도 새 버전을 만듭니다. */
+    public static final short FINGERPRINT_VERSION = 2;
 
     private VersionSnapshotPolicy() {}
 
@@ -48,6 +49,7 @@ public final class VersionSnapshotPolicy {
                     data.writeDouble(place.location().longitude());
                     text(data, place.category());
                     details(data, place.details());
+                    text(data, place.imageUrl());
                 }
             }
             return digest.digest();

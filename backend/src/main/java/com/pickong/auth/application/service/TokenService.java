@@ -10,8 +10,11 @@ import com.pickong.auth.domain.vo.RawRefreshToken;
 import com.pickong.common.error.BusinessException;
 import com.pickong.user.application.port.in.UserAccountUseCase;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @EnableConfigurationProperties(RefreshTokenProperties.class)
 public class TokenService implements TokenUseCase {
+
+    private static final Logger log = LoggerFactory.getLogger(TokenService.class);
 
     private final RefreshTokenPersistencePort refreshTokens;
     private final TokenIssuerPort tokenIssuer;
@@ -52,11 +57,16 @@ public class TokenService implements TokenUseCase {
      * Refresh Token으로 재발급합니다. 순서대로:
      * <ol>
      *   <li>토큰을 DB에서 찾는다 (없으면 401)</li>
-     *   <li>상태 확인: 만료 → 401 / 이미 폐기된 토큰(재사용) → 세션 전체 폐기 후 401</li>
+     *   <li>상태 확인: 만료 → 401 / 이미 폐기된 토큰 → 아래 '재시도 유예'로 판단</li>
      *   <li>사용자 행을 잠근다. 정지 · 탈퇴 상태면 모든 기기의 토큰을 폐기하고 401</li>
-     *   <li>이 토큰을 폐기한다. 동시에 같은 토큰으로 온 다른 요청이 먼저 폐기했다면 그것도 재사용으로 본다</li>
+     *   <li>이 토큰을 폐기한다. 동시에 같은 토큰으로 온 다른 요청이 먼저 폐기했다면 재시도로 처리한다</li>
      *   <li>같은 family로 새 토큰 쌍을 발급한다 (만료는 다시 14일로 연장)</li>
      * </ol>
+     * <b>재시도 유예(#515):</b> 서버는 로테이션을 끝냈는데 응답(Set-Cookie)이 브라우저에 반영되기 전에 연결이 끊기면
+     * (모바일에서 앱 전환 · 새로고침 · 네트워크 전환), 클라이언트는 옛 토큰을 다시 보냅니다. 폐기된 지 {@code reuseGrace}가
+     * 안 지났고 그 family에 살아 있는 토큰이 있으면, 탈취가 아니라 재시도로 보고 그 토큰을 폐기한 뒤 새 토큰을 발급합니다.
+     * 유예가 지났거나 family가 이미 폐기됐으면(로그아웃 · 재사용 감지 · 제재) 지금처럼 세션 전체를 폐기합니다.
+     * <p>
      * <b>noRollbackFor:</b> 재사용 · 정지로 세션을 폐기한 뒤 401 예외를 던지는데, 기본 설정이면 예외 때문에
      * 폐기까지 롤백됩니다. 폐기는 반드시 남아야 하므로 BusinessException에서는 롤백하지 않습니다.
      */
@@ -69,19 +79,64 @@ public class TokenService implements TokenUseCase {
 
         switch (token.stateAt(now)) {
             case EXPIRED -> throw new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN);
-            case REUSED -> throw revokeSession(token, now, AuthErrorCode.REFRESH_TOKEN_REUSED);
+            case REUSED -> {
+                if (!token.revokedWithin(now, properties.reuseGrace())) {
+                    throw revokeReusedSession(token, now);
+                }
+                return retryRotation(token, now, Duration.between(token.getRevokedAt(), now));
+            }
             case ACTIVE -> { }
         }
 
-        // 제재와 동일하게 사용자 → Refresh Token 순서로 잠급니다.
-        if (!userAccount.canLoginForUpdate(token.getUserId())) {
-            refreshTokens.revokeAllByUserId(token.getUserId(), now);
-            throw new BusinessException(AuthErrorCode.ACCOUNT_UNAVAILABLE);
-        }
+        lockAvailableUser(token.getUserId(), now);
         if (!refreshTokens.revokeIfActive(token.getId(), now)) {
-            throw revokeSession(token, now, AuthErrorCode.REFRESH_TOKEN_REUSED);
+            // 같은 토큰으로 동시에 온 다른 요청이 방금 로테이션했습니다. 같은 클라이언트의 재시도로 봅니다.
+            return retryRotation(token, now, Duration.ZERO);
         }
         return issueInFamily(token.getUserId(), token.getFamily(), now);
+    }
+
+    /**
+     * 유예 시간 안에 다시 온 옛 토큰: family의 살아 있는 토큰을 폐기하고 새 토큰을 발급합니다.
+     * 살아 있는 토큰이 없으면 로그아웃 · 재사용 감지 · 제재로 세션이 끝난 것이므로 재사용으로 처리합니다.
+     * <p>
+     * 활성 토큰은 사용자 행을 잠근 뒤 다시 읽습니다. 같은 옛 토큰으로 재시도가 동시에 오면 앞 요청이 그사이
+     * 로테이션했을 수 있어서, 잠금 전에 읽은 토큰으로 폐기하면 뒤 요청이 실패해 세션이 끝나 버리기 때문입니다.
+     */
+    private IssuedTokens retryRotation(RefreshToken token, OffsetDateTime now, Duration sinceRevoked) {
+        // 세션이 이미 끝났으면 계정 상태와 관계없이 재사용으로 처리합니다. (잠그지 않는 읽기라 잠금 순서와 무관)
+        if (refreshTokens.findActiveByFamily(token.getFamily()).isEmpty()) {
+            throw revokeReusedSession(token, now);
+        }
+        lockAvailableUser(token.getUserId(), now);
+        RefreshToken current = refreshTokens.findActiveByFamily(token.getFamily())
+                .orElseThrow(() -> revokeReusedSession(token, now));
+        if (!refreshTokens.revokeIfActive(current.getId(), now)) {
+            throw revokeReusedSession(token, now);
+        }
+        log.info("Refresh Token 재시도 유예로 재발급 userId={} family={} sinceRevokedSeconds={}",
+                token.getUserId(), token.getFamily(), sinceRevoked.toSeconds());
+        return issueInFamily(token.getUserId(), token.getFamily(), now);
+    }
+
+    /** 제재와 동일하게 사용자 → Refresh Token 순서로 잠급니다. 정지 · 탈퇴 상태면 모든 기기의 토큰을 폐기하고 401. */
+    private void lockAvailableUser(Long userId, OffsetDateTime now) {
+        if (!userAccount.canLoginForUpdate(userId)) {
+            refreshTokens.revokeAllByUserId(userId, now);
+            throw new BusinessException(AuthErrorCode.ACCOUNT_UNAVAILABLE);
+        }
+    }
+
+    /**
+     * 재사용(탈취 의심)으로 세션(family) 전체를 폐기하고, 던질 예외를 돌려줍니다(호출하는 쪽에서 throw).
+     * 원인 확인을 위해 폐기 후 경과 시간을 남깁니다(토큰 원문 · 해시는 남기지 않음).
+     */
+    private BusinessException revokeReusedSession(RefreshToken token, OffsetDateTime now) {
+        log.warn("Refresh Token 재사용 감지로 세션 폐기 userId={} family={} sinceRevokedSeconds={}",
+                token.getUserId(), token.getFamily(),
+                token.getRevokedAt() == null ? null : Duration.between(token.getRevokedAt(), now).toSeconds());
+        refreshTokens.revokeFamily(token.getFamily(), now);
+        return new BusinessException(AuthErrorCode.REFRESH_TOKEN_REUSED);
     }
 
     /**
@@ -103,12 +158,6 @@ public class TokenService implements TokenUseCase {
         RawRefreshToken raw = RawRefreshToken.generate();
         refreshTokens.save(RefreshToken.issue(userId, raw.hash(), family, now, properties.ttl()));
         return new IssuedTokens(tokenIssuer.issueAccessToken(userId), raw.value());
-    }
-
-    /** 세션(family) 전체를 폐기하고, 던질 예외를 돌려줍니다. (호출하는 쪽에서 throw) */
-    private BusinessException revokeSession(RefreshToken token, OffsetDateTime now, AuthErrorCode reason) {
-        refreshTokens.revokeFamily(token.getFamily(), now);
-        return new BusinessException(reason);
     }
 
     private OffsetDateTime now() {

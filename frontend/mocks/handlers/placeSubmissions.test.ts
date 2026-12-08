@@ -60,9 +60,11 @@ const submit = (sourcePlaceId: string, data = {}, session = member) =>
 const detail = (id: string) => request(adminPath + "/" + id, { session: admin });
 const review = (id: string, action: string, data?: unknown) => post(adminPath + "/" + id + "/" + action, data, admin);
 const saved = async () => (await request("/saved-places", { session: member })).data as {
-  id: string; place: { id: string }; canSubmitPlace: boolean;
+  id: string; place: { id: string }; canSubmitPlace: boolean; submissionStatus?: string; submissionRejectReason?: string;
 }[];
 const eligible = async (id: string) => (await saved()).find((row) => row.place.id === id)?.canSubmitPlace;
+const statusOf = async (id: string) => (await saved()).find((row) => row.place.id === id)?.submissionStatus;
+const rejectReasonOf = async (id: string) => (await saved()).find((row) => row.place.id === id)?.submissionRejectReason;
 const expectError = (response: Awaited<ReturnType<typeof request>>, status: number, code: string) =>
   expect(response).toMatchObject({ status, data: { status, code, message: expect.any(String) } });
 
@@ -151,10 +153,12 @@ describe("회원 장소 제보 Mock 계약", () => {
 
   it("동시 접수 중 하나만 성공하고, 반려 이력을 남겨 재제보를 허용한다", async () => {
     const id = await createPlace();
+    expect(await statusOf(id)).toBeUndefined();
     const results = await Promise.all([submit(id), submit(id)]);
     expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
     expectError(results.find((result) => result.status === 409)!, 409, "PLACE_SUBMISSION_ALREADY_EXISTS");
     const entry = results.find((result) => result.status === 201)!.data;
+    expect(await statusOf(id)).toBe("PENDING");
     expectError(await review(entry.id, "reject", { reason: " " }), 400, "REJECT_REASON_REQUIRED");
     expectError(await review(entry.id, "reject", { reason: "🌲".repeat(201) }), 400, "REJECT_REASON_TOO_LONG");
     expect((await review(entry.id, "reject", { reason: "  정보 부족  " })).data).toMatchObject({
@@ -162,8 +166,26 @@ describe("회원 장소 제보 Mock 계약", () => {
     });
     expectError(await review(entry.id, "approve"), 409, "ALREADY_REVIEWED");
     expect(await eligible(id)).toBe(true);
+    expect(await statusOf(id)).toBe("REJECTED");
+    expect(await rejectReasonOf(id)).toBe("정보 부족");
     expect((await submit(id)).status).toBe(201);
+    // 반려 이력이 있어도 가장 최근 제보의 상태를 보여 주고, 지난 반려 사유는 빼 줍니다 (#519)
+    expect(await statusOf(id)).toBe("PENDING");
+    expect(await rejectReasonOf(id)).toBeUndefined();
     expect((await detail(entry.id)).data.status).toBe("REJECTED");
+  });
+
+  it("장소 상세의 저장 기록에도 목록과 같은 제보 정보를 붙인다 (#524)", async () => {
+    const id = await createPlace();
+    const savedOf = async () => (await request("/places/" + id, { session: member })).data.saved;
+    expect(await savedOf()).toMatchObject({ canSubmitPlace: true });
+    expect((await savedOf()).submissionStatus).toBeUndefined();
+    const { data: entry } = await submit(id);
+    expect(await savedOf()).toMatchObject({ canSubmitPlace: false, submissionStatus: "PENDING" });
+    await review(entry.id, "reject", { reason: "위치가 달라요" });
+    expect(await savedOf()).toMatchObject({
+      canSubmitPlace: true, submissionStatus: "REJECTED", submissionRejectReason: "위치가 달라요",
+    });
   });
 
   it("별도 SYSTEM/PUBLIC 장소를 승인하고 두 지도 조회에 표시하며 개인 데이터는 보존한다", async () => {
@@ -181,6 +203,7 @@ describe("회원 장소 제보 Mock 계약", () => {
       status: "APPROVED", placeId: expect.stringMatching(/^[a-f0-9-]{36}$/), reviewedAt: expect.any(String), rejectReason: null,
     } });
     expect(approved.data.placeId).not.toBe(id);
+    expect(await statusOf(id)).toBe("APPROVED");
     expect(findPlace(approved.data.placeId)).toMatchObject({
       name: entry.name, isCustom: false, ownerId: null, visibility: "PUBLIC", imageUrl: null,
     });

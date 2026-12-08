@@ -19,6 +19,8 @@ export interface CollectionDto {
   isMine: boolean;
   price: number | null;
   isPurchased: boolean;
+  /** 내 ACTIVE 구매 ID. 목록 응답에는 없습니다. */
+  purchaseId?: number | string | null;
   saleStatus?: CollectionSaleStatus;
   isLocked: boolean;
 }

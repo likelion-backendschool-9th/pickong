@@ -65,7 +65,7 @@ class AdminSessionHttpIntegrationTest {
             assertThat(send(client, "GET", ADMIN + "/me", null, session, null).statusCode()).isEqualTo(401);
             assertThat(send(client, "GET", PLACES, null, session, null).statusCode()).isEqualTo(401);
 
-            String cs = authorizationCookie(client, admin("CS", "ACTIVE", password), password, csrf);
+            String cs = authorizationCookie(client, admin("STAFF", "ACTIVE", password), password, csrf);
             assertThat(send(client, "GET", PLACES, null, cs, null).statusCode()).isEqualTo(200);
             assertThat(send(client, "POST", PLACES, place(), cs + "; " + csrf, value(csrf)).statusCode()).isEqualTo(403);
 
@@ -154,7 +154,7 @@ class AdminSessionHttpIntegrationTest {
             assertThat(limited.statusCode()).isEqualTo(429);
             assertThat(JSON.readTree(limited.body()).path("code").asString()).isEqualTo("TOO_MANY_REQUESTS");
             String otherPassword = UUID.randomUUID().toString();
-            assertThat(authorizationCookie(client, admin("CS", "ACTIVE", otherPassword), otherPassword, csrf)).isNotBlank();
+            assertThat(authorizationCookie(client, admin("STAFF", "ACTIVE", otherPassword), otherPassword, csrf)).isNotBlank();
         }
     }
 

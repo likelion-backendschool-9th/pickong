@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -52,6 +53,9 @@ class CollectionDetailIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    EntityManager entities;
 
     private long owner;
     private String ownerName;
@@ -561,6 +565,82 @@ class CollectionDetailIntegrationTest {
     }
 
     @Test
+    @DisplayName("구매 가능 여부는 현재 사용자 기준이고 상세 조회는 데이터를 바꾸지 않는다")
+    void canPurchaseFollowsTheViewerWithoutWriting() throws Exception {
+        Ref c = insertCollection(owner, "판매", "PUBLIC");
+        jdbc.update("UPDATE collections SET price = 500, sale_enabled = TRUE WHERE id = ?", c.id());
+        for (int i = 0; i < 3; i++) {
+            addPlace(c.id(), owner, insertPlace("판매장소" + i, null, "PUBLIC", null), i);
+        }
+        long gradeId = approveOwner();
+
+        var updatedAt = jdbc.queryForObject("SELECT updated_at FROM collections WHERE id = ?", java.time.OffsetDateTime.class, c.id());
+        int purchases = jdbc.queryForObject("SELECT count(*) FROM collection_purchases", Integer.class);
+        int payments = jdbc.queryForObject("SELECT count(*) FROM payments", Integer.class);
+
+        detail(viewer, c.publicId()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.saleStatus").value("ON_SALE"))
+                .andExpect(jsonPath("$.canPurchase").value(true));
+        assertThat(jdbc.queryForObject("SELECT updated_at FROM collections WHERE id = ?", java.time.OffsetDateTime.class, c.id()))
+                .isEqualTo(updatedAt);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_purchases", Integer.class)).isEqualTo(purchases);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payments", Integer.class)).isEqualTo(payments);
+
+        detail(owner, c.publicId()).andExpect(jsonPath("$.canPurchase").value(false)).andExpect(jsonPath("$.isMine").value(true));
+        mvc.perform(get("/api/v1/collections/" + c.publicId()).servletPath("/api/v1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.canPurchase").value(false));
+
+        jdbc.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", viewer);
+        entities.clear();
+        detail(viewer, c.publicId()).andExpect(jsonPath("$.canPurchase").value(false));
+        jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", viewer);
+        entities.clear();
+
+        jdbc.update("UPDATE creators SET grade_id = NULL WHERE user_id = ?", owner);
+        entities.clear();
+        detail(viewer, c.publicId()).andExpect(jsonPath("$.canPurchase").value(false));
+        jdbc.update("UPDATE creators SET grade_id = ? WHERE user_id = ?", gradeId, owner);
+        entities.clear();
+
+        jdbc.update("UPDATE creators SET status = 'SUSPENDED' WHERE user_id = ?", owner);
+        entities.clear();
+        detail(viewer, c.publicId()).andExpect(jsonPath("$.saleStatus").value("PAUSED"))
+                .andExpect(jsonPath("$.canPurchase").value(false));
+        jdbc.update("UPDATE creators SET status = 'APPROVED' WHERE user_id = ?", owner);
+        entities.clear();
+
+        jdbc.update("UPDATE collections SET sale_enabled = FALSE WHERE id = ?", c.id());
+        entities.clear();
+        detail(viewer, c.publicId()).andExpect(jsonPath("$.saleStatus").value("PAUSED"))
+                .andExpect(jsonPath("$.canPurchase").value(false));
+        jdbc.update("UPDATE collections SET sale_enabled = TRUE WHERE id = ?", c.id());
+        entities.clear();
+
+        long versionId = jdbc.queryForObject("""
+                INSERT INTO collection_versions (
+                    collection_id, version_no, title, place_count, pin_color, fingerprint_version, content_fingerprint
+                ) VALUES (?, 1, '판매', 3, 'GREEN', 1, decode(repeat('ab', 32), 'hex')) RETURNING id
+                """, Long.class, c.id());
+        long paymentId = jdbc.queryForObject("""
+                INSERT INTO payments (order_id, user_id, purpose, target_id, amount, status, created_at, updated_at)
+                VALUES (?, ?, 'COLLECTION', ?, 500, 'APPROVED', now(), now()) RETURNING id
+                """, Long.class, "order-" + UUID.randomUUID(), viewer, c.id());
+        jdbc.update("""
+                INSERT INTO collection_purchases (
+                    collection_id, user_id, seller_id, payment_id, collection_version_id, amount, fee_rate, fee_amount, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 500, 0.10, 50, 'ACTIVE', now(), now())
+                """, c.id(), viewer, owner, paymentId, versionId);
+        entities.clear();
+        detail(viewer, c.publicId()).andExpect(jsonPath("$.isPurchased").value(true))
+                .andExpect(jsonPath("$.saleStatus").value("ON_SALE"))
+                .andExpect(jsonPath("$.canPurchase").value(false));
+
+        Ref hidden = insertCollection(owner, "비공개", "PRIVATE");
+        detail(owner, hidden.publicId()).andExpect(status().isOk()).andExpect(jsonPath("$.canPurchase").value(false));
+        detail(viewer, hidden.publicId()).andExpect(status().isNotFound());
+    }
+
+    @Test
     @DisplayName("공개는 GET /collections/{id} 한 단계만: 내 목록 · 하위 경로는 비로그인 401")
     void onlyDetailIsPublic() throws Exception {
         Ref c = insertCollection(owner, "공개", "PUBLIC");
@@ -570,7 +650,8 @@ class CollectionDetailIntegrationTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/collections/" + c.publicId() + "/versions").servletPath("/api/v1")
                         .with(authentication(member(owner))))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     // ── helpers ─────────────────────────────────────────
@@ -596,6 +677,29 @@ class CollectionDetailIntegrationTest {
 
     private static String randomUsername() {
         return "c" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    }
+
+    private long approveOwner() {
+        long application = jdbc.queryForObject("""
+                INSERT INTO creator_applications (user_id, category, intro, plan)
+                VALUES (?, 'CAFE', '소개', '계획') RETURNING id
+                """, Long.class, owner);
+        long admin = jdbc.queryForObject("""
+                INSERT INTO admins (username, password_hash, role, status)
+                VALUES (?, 'fixture', 'OPERATOR', 'ACTIVE') RETURNING id
+                """, Long.class, randomUsername());
+        jdbc.update("""
+                UPDATE creator_applications SET status = 'APPROVED', reviewer_admin_id = ?, reviewed_at = now()
+                 WHERE id = ?
+                """, admin, application);
+        long grade = jdbc.queryForObject("""
+                INSERT INTO creator_grades (name, fee_rate) VALUES (?, 0.10) RETURNING id
+                """, Long.class, randomUsername());
+        jdbc.update("""
+                INSERT INTO creators (user_id, approved_application_id, grade_id, status, approved_at)
+                VALUES (?, ?, ?, 'APPROVED', now())
+                """, owner, application, grade);
+        return grade;
     }
 
     private long insertUser(String username, String displayName) {

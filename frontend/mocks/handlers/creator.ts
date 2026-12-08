@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db, findUser, ME_ID } from "../db.ts";
 import { CREATOR_CATEGORIES, normalizeChannelUrl, trimEdges } from "../lib/creator.ts";
 import { HttpError, RawResponse, type Route } from "../router.ts";
-import { accrual, publicRow, salesOf, settlementRows } from "./settlementLedger.ts";
+import { accrual, publicRow, saleDto, salesOf, settlementPage, settlementRows } from "./settlementLedger.ts";
 import { CREATOR_FEE_RATE } from "../feeRate.ts";
 
 /* 크리에이터 신청 · 심사 · 정산 계좌 · 수익 (관리자 화면과 상태를 함께 씁니다) */
@@ -35,18 +35,20 @@ export const creatorState = {
   qualifications: db.creatorQualifications,
   /** 정산 계좌 (userId → 계좌). 계좌번호는 응답에서 가려서 보냅니다. */
   accounts: {
-    "u-jimin": { bank: "국민은행", accountNumber: "123456789012", holder: "김지민" },
-    "u-walker": { bank: "신한은행", accountNumber: "110987654321", holder: "박성수", updatedAt: new Date(Date.now() - 2 * 86_400_000).toISOString() },
-  } as Record<string, { bank: string; accountNumber: string; holder: string; updatedAt?: string }>,
+    "u-jimin": { bank: "국민은행", accountNumber: "123456789012", holder: "김지민", updatedAt: ago(30) },
+    "u-walker": { bank: "신한은행", accountNumber: "110987654321", holder: "박성수", updatedAt: ago(2) },
+    "u-minsu": { bank: "우리은행", accountNumber: "100212345678", holder: "이민수", updatedAt: ago(20) },
+    "u-haeun": { bank: "하나은행", accountNumber: "210987654321", holder: "최하은", updatedAt: ago(15) },
+  } as Record<string, { bank: string; accountNumber: string; holder: string; updatedAt: string }>,
 
 };
 
 
-export const maskAccount = (n: string) => `${n.slice(0, 3)}${"*".repeat(Math.max(0, n.length - 6))}${n.slice(-3)}`;
+export const maskAccount = (n: string) => (n.length <= 4 ? "*".repeat(n.length) : `${"*".repeat(n.length - 4)}${n.slice(-4)}`);
 
 export function accountDto(userId: string) {
   const a = creatorState.accounts[userId];
-  return a ? { bank: a.bank, accountNumberMasked: maskAccount(a.accountNumber), holder: a.holder } : null;
+  return a ? { bank: a.bank, accountNumberMasked: maskAccount(a.accountNumber), holder: a.holder, updatedAt: a.updatedAt } : null;
 }
 
 const byNewest = (left: CreatorApplication, right: CreatorApplication) =>
@@ -76,6 +78,9 @@ export function reviewApplication(id: string, approve: boolean, rejectReason: st
   const app = creatorState.applications.find((item) => item.id === id);
   if (!app) throw new HttpError(404, "CREATOR_APPLICATION_NOT_FOUND", "크리에이터 신청을 찾을 수 없어요.");
   if (app.status !== "PENDING") throw new HttpError(409, "ALREADY_REVIEWED", "이미 심사한 신청이에요.");
+  if (approve && !creatorState.accounts[app.userId]) {
+    throw new HttpError(409, "PAYOUT_ACCOUNT_REQUIRED", "정산 계좌를 먼저 등록해 주세요.");
+  }
   app.status = approve ? "APPROVED" : "REJECTED";
   app.reviewedAt = new Date().toISOString();
   app.rejectReason = approve ? null : rejectReason;
@@ -92,12 +97,14 @@ function qualificationOf(userId: string) {
 }
 
 function memberOverview(userId: string) {
+  const qualification = qualificationOf(userId);
   const history = creatorState.applications.filter((app) => app.userId === userId).sort(byNewest).map((app) => applicationDto(app)!);
   return {
-    status: qualificationOf(userId) ?? history[0]?.status ?? "NONE",
+    status: qualification ?? history[0]?.status ?? "NONE",
     application: history[0] ?? null,
     history,
     account: accountDto(userId),
+    feeRate: qualification === "APPROVED" || qualification === "SUSPENDED" ? CREATOR_FEE_RATE : null,
   };
 }
 
@@ -138,29 +145,67 @@ function submitApplication(userId: string, body: { category?: unknown; intro?: u
   return app;
 }
 
-function earnings(userId: string) {
+function memberSale(sale: Parameters<typeof saleDto>[0]) {
+  const dto = saleDto(sale);
+  return {
+    collectionId: dto.collectionId,
+    collectionTitle: dto.collectionTitle,
+    soldAt: dto.soldAt,
+    amount: dto.amount,
+    fee: dto.fee,
+    net: dto.net,
+    refunded: dto.refunded,
+    refundStatus: dto.refundStatus,
+    settlementStatus: dto.settlementStatus,
+  };
+}
+
+function memberSettlement(row: Parameters<typeof publicRow>[0]) {
+  const dto = publicRow(row);
+  return {
+    requestedAt: dto.requestedAt,
+    periodFrom: dto.periodFrom,
+    periodTo: dto.periodTo,
+    salesCount: dto.salesCount,
+    salesAmount: dto.salesAmount,
+    fee: dto.fee,
+    preTaxAmount: dto.preTaxAmount,
+    status: dto.status,
+    paidAt: dto.paidAt,
+  };
+}
+
+function earnings(userId: string, query: URLSearchParams) {
   const sales = salesOf(userId, CREATOR_FEE_RATE);
-  const mine = settlementRows.filter((r) => r.userId === userId).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+  const mine = settlementRows.filter((r) => r.userId === userId).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt) || b.id.localeCompare(a.id));
   const payout = accrual(userId);
-  const sum = (status: string[]) => mine.filter((r) => status.includes(r.status)).reduce((n, r) => n + r.amount, 0);
+  const sum = (paid: boolean) => mine.filter((row) => (row.status === "PAID") === paid).reduce((n, row) => n + row.preTaxAmount, 0);
   return {
     summary: {
-      totalSales: sales.filter((s) => !s.refunded).reduce((n, s) => n + s.amount, 0),
+      totalSales: sales.filter((sale) => !sale.refunded).reduce((n, sale) => n + sale.amount, 0),
       unsettled: payout.share + payout.pendingShare,
-      scheduled: sum(["SCHEDULED", "HELD", "TRANSFERRING"]),
-      paidTotal: sum(["PAID"]),
+      scheduled: sum(false),
+      paidTotal: sum(true),
       feeRate: CREATOR_FEE_RATE,
     },
     payout,
-    sales: sales.map((s) => ({
-      id: s.id, collectionTitle: s.collectionTitle, buyerUsername: s.buyerUsername, amount: s.amount,
-      fee: s.refunded ? 0 : s.fee, net: s.refunded ? 0 : s.amount - s.fee, status: s.refunded ? "REFUNDED" : "PAID", soldAt: s.soldAt,
-    })),
-    settlements: mine.map(publicRow),
+    sales: settlementPage(sales.map(memberSale), query.get("page")),
+    settlements: settlementPage(mine.map(memberSettlement), query.get("settlementPage")),
   };
 }
 
 export const creatorRoutes: Route[] = [
+  {
+    method: "GET",
+    path: "/api/v1/me/creator/payout-account",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = currentUserId(ctx) ?? ME_ID;
+      const account = accountDto(userId);
+      if (!account) throw new HttpError(404, "PAYOUT_ACCOUNT_NOT_FOUND", "등록된 정산 계좌가 없어요.");
+      return account;
+    },
+  },
   {
     method: "GET",
     path: "/api/v1/me/creator",
@@ -179,11 +224,9 @@ export const creatorRoutes: Route[] = [
   {
     /** 정산 계좌 등록 · 변경. mock은 예금주 확인 없이 저장합니다. */
     method: "PUT",
-    path: "/api/v1/me/creator/account",
+    path: "/api/v1/me/creator/payout-account",
     delay: 500,
     handler: ({ body }) => {
-      // 신청 전에 등록해야 해서 크리에이터가 아니어도 받음. 정지된 자격은 바꿀 수 없음
-      if (qualificationOf(ME_ID) === "SUSPENDED") throw new HttpError(403, "NOT_CREATOR", "정지된 동안에는 계좌를 바꿀 수 없어요.");
       const bank = String(body?.bank ?? "").trim();
       const accountNumber = String(body?.accountNumber ?? "").replace(/\D/g, "");
       const holder = String(body?.holder ?? "").trim();
@@ -197,9 +240,9 @@ export const creatorRoutes: Route[] = [
   {
     method: "GET",
     path: "/api/v1/me/creator/earnings",
-    handler: () => {
-      if (!findUser(ME_ID)!.isCreator) throw new HttpError(403, "NOT_CREATOR", "크리에이터 승인 후 볼 수 있어요.");
-      return earnings(ME_ID);
+    handler: ({ query }) => {
+      if (qualificationOf(ME_ID) !== "APPROVED") throw new HttpError(403, "NOT_CREATOR", "크리에이터 승인 후 볼 수 있어요.");
+      return earnings(ME_ID, query);
     },
   },
 ];

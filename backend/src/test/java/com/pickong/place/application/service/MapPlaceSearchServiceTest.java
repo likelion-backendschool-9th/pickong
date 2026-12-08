@@ -34,7 +34,7 @@ class MapPlaceSearchServiceTest {
     }
 
     @Test
-    @DisplayName("앞뒤 공백을 빼고 최대 20곳으로 조회함")
+    @DisplayName("앞뒤 공백을 빼고 최대 20곳으로 조회함 (#432 · #521)")
     void stripsAndLimits() {
         MapPlaceSearchPort port = mock(MapPlaceSearchPort.class);
         MapPlaceSearchService service = new MapPlaceSearchService(port);
@@ -44,9 +44,23 @@ class MapPlaceSearchServiceTest {
         verify(port).search(eq(7L), eq("스타벅스"), eq(center), isNull(), isNull(),
                 eq(MapPlaceSearchUseCase.MAX_RESULTS));
 
+        assertThat(MapPlaceSearchUseCase.MAX_RESULTS).isEqualTo(20);
         service.search(null, "스타벅스", null, null);
         verify(port).search(isNull(), eq("스타벅스"), isNull(), isNull(), isNull(),
                 eq(MapPlaceSearchUseCase.MAX_RESULTS));
+    }
+
+    @Test
+    @DisplayName("자음 한 글자뿐이면 건물 범위가 있어도 조회하지 않음 (#432)")
+    void singleConsonant() {
+        MapPlaceSearchPort port = mock(MapPlaceSearchPort.class);
+        MapPlaceSearchService service = new MapPlaceSearchService(port);
+        BuildingScope building = new BuildingScope("올림픽로 300", new BoundingBox(127.10, 37.51, 127.11, 37.52));
+
+        assertThat(service.search(1L, "ㅂ", null, null)).isEmpty();
+        assertThat(service.search(1L, " ㄲ ", new GeoPoint(37.5, 127.0), null)).isEmpty();
+        assertThat(service.search(1L, "ㅅ", null, building)).isEmpty();
+        verifyNoInteractions(port);
     }
 
     @Test

@@ -24,4 +24,14 @@ public interface CreatorQualificationPersistencePort {
     List<CreatorStatusHistory> findHistory(long creatorId);
 
     Optional<CreatorGrade> findGrade(long gradeId);
+
+    Optional<CreatorGrade> findGradeByName(String name);
+
+    List<CreatorGrade> findGrades();
+
+    CreatorGrade insertGrade(CreatorGrade grade);
+
+    CreatorGrade updateFeeRate(CreatorGrade grade);
+
+    Creator updateGrade(Creator creator);
 }

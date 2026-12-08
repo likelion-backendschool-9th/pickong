@@ -32,15 +32,28 @@ it("선택적 회원 지도 모드는 URL 힌트 없이 지도 GET · 장소 검
   expect(rewrite(detail, "POST")).toBeNull();
 });
 
-it("Mixed·Real에서는 미구현 크리에이터 API를 Mock으로 넘기지 않습니다", () => {
-  vi.stubEnv("BACKEND_URL", backend);
-  const blocked = proxy(new NextRequest("http://localhost:3000/api/v1/me/creator/earnings", {
-    method: "GET",
-    headers: { cookie: "pickong_admin_sid=real-session", authorization: "Bearer member", "x-xsrf-token": "real-csrf" },
-  }));
-  expect(blocked.status).toBe(404);
-  expect(blocked.headers.get("x-middleware-rewrite")).toBeNull();
-  expect(blocked.headers.get("set-cookie")).toBeNull();
+it.each([
+  ["http://backend.example.invalid", "http://localhost:4000"],
+  ["", "https://api.example.invalid"],
+  ["", "http://localhost:4000"],
+])("정산과 수익은 설정된 API로 전달합니다 (%s, %s)", async (override, base) => {
+  vi.stubEnv("BACKEND_URL", override);
+  vi.stubEnv("API_BASE_URL", base);
+  const { default: nextConfig } = await import("../next.config");
+  const rules = await nextConfig.rewrites?.();
+  if (!Array.isArray(rules)) throw new Error("Expected ordered rewrites");
+  for (const source of ["/api/v1/me/creator/earnings", "/api/v1/admin/settlements", "/api/v1/admin/settlements/:path*"]) {
+    const index = rules.findIndex((rule) => rule.source === source);
+    if (override) {
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(index).toBeLessThan(rules.length - 1);
+      expect(rules[index].destination).toBe(override + source);
+    } else {
+      expect(index).toBe(-1);
+    }
+    expect(proxy(new NextRequest("http://localhost:3000" + source)).status).toBe(200);
+  }
+  expect(rules.at(-1)).toEqual({ source: "/api/:path*", destination: base + "/api/:path*" });
 });
 
 it("Mixed·Real에서는 관리자 summary를 Mock으로 넘기지 않습니다", () => {
@@ -56,11 +69,30 @@ it("Mixed·Real에서는 관리자 summary를 Mock으로 넘기지 않습니다"
 it("Mock-only에서는 계좌·수익·summary를 기존 rewrite에 맡깁니다", () => {
   vi.stubEnv("BACKEND_URL", "");
   vi.stubEnv("API_BASE_URL", "http://localhost:4000");
-  for (const path of ["/api/v1/me/creator/account", "/api/v1/admin/summary"]) {
+  for (const path of ["/api/v1/me/creator/account", "/api/v1/me/creator/earnings", "/api/v1/admin/summary"]) {
     const response = proxy(new NextRequest("http://localhost:3000" + path, { method: path.endsWith("account") ? "PUT" : "GET" }));
     expect(response.headers.get("x-middleware-rewrite")).toBeNull();
     expect(response.status).not.toBe(404);
   }
+});
+
+it.each([
+  ["http://backend.example.invalid", "http://localhost:4000", "mixed"],
+  ["", "https://api.example.invalid", "real"],
+  ["", "http://localhost:4000", "mock"],
+])("회원·관리자 환불 경로가 설정된 API로 전달됩니다 (%s %s %s)", async (override, base, mode) => {
+  vi.stubEnv("BACKEND_URL", override);
+  vi.stubEnv("API_BASE_URL", base);
+  const { default: nextConfig } = await import("../next.config");
+  const routes = await nextConfig.rewrites?.();
+  if (!Array.isArray(routes)) throw new Error("Expected ordered rewrites");
+  for (const source of ["/api/v1/purchases/:purchaseId/refunds", "/api/v1/admin/refunds", "/api/v1/admin/refunds/:path*"]) {
+    if (mode === "mixed") expect(routes).toContainEqual({ source, destination: override + source });
+    else expect(routes.some((r) => r.source === source)).toBe(false);
+  }
+  expect(routes.at(-1)).toEqual({ source: "/api/:path*", destination: base + "/api/:path*" });
+  const request = new NextRequest("http://localhost:3000/api/v1/purchases/15/refunds", { method: "POST" });
+  expect(proxy(request).status).toBe(200);
 });
 
 it("기본 설정은 기존 회원 지도·상세·저장 라우팅을 유지합니다", () => {
@@ -81,6 +113,31 @@ it("내 장소 만들기(POST /places)는 BACKEND_URL만 정하면 백엔드로 
 
   vi.stubEnv("BACKEND_URL", "");
   expect(rewrite("/api/v1/places", "POST")).toBeNull();
+});
+
+it("직접 등록한 장소 수정(PATCH /places/{UUID})은 BACKEND_URL만 정하면 백엔드로 가고, 같은 경로의 GET은 그대로입니다 (#507)", () => {
+  vi.stubEnv("MEMBER_MAP_BACKEND", "");
+  vi.stubEnv("BACKEND_URL", backend);
+  expect(rewrite(detail, "PATCH")).toBe(backend + detail);
+  expect(rewrite(detail)).toBeNull();
+  // mock 장소 id(UUID가 아님)와 목록 경로의 PATCH는 보내지 않습니다
+  expect(rewrite("/api/v1/places/p42", "PATCH")).toBeNull();
+  expect(rewrite("/api/v1/places", "PATCH")).toBeNull();
+
+  vi.stubEnv("BACKEND_URL", "");
+  expect(rewrite(detail, "PATCH")).toBeNull();
+});
+
+it("직접 등록한 장소 삭제(DELETE /places/{UUID})도 BACKEND_URL만 정하면 백엔드로 갑니다 (#508)", () => {
+  vi.stubEnv("MEMBER_MAP_BACKEND", "");
+  vi.stubEnv("BACKEND_URL", backend);
+  expect(rewrite(detail, "DELETE")).toBe(backend + detail);
+  // mock 장소 id(UUID가 아님)와 목록 경로의 DELETE는 보내지 않습니다
+  expect(rewrite("/api/v1/places/p42", "DELETE")).toBeNull();
+  expect(rewrite("/api/v1/places", "DELETE")).toBeNull();
+
+  vi.stubEnv("BACKEND_URL", "");
+  expect(rewrite(detail, "DELETE")).toBeNull();
 });
 
 it("BACKEND_URL만 정하면 저장 장소와 저장 장소 사진 경로가 백엔드로 갑니다 (MEMBER_MAP_BACKEND와 관계없음, #301)", async () => {

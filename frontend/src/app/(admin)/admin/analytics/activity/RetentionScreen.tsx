@@ -2,7 +2,9 @@
 
 import { errorMessage } from "@/shared/api/errors";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
-import { ReportCard, ReportPage } from "../../_components/Report";
+import { BackendPending } from "../../_components/BackendPending";
+import { isBackendMissing } from "../../_lib/backendMissing";
+import { ReportCard } from "../../_components/Report";
 import { Donut, StackedArea } from "../../_components/charts";
 import { useRetention } from "../_api/trafficApi";
 import { StatRow, StatTile } from "../../_components/StatTile";
@@ -19,16 +21,16 @@ export function RetentionScreen() {
   const next = data ? averageRetention(data.cohorts, 0) : null;
 
   return (
-    <ReportPage
-      title="활성 · 재방문"
-      description={data ? `${data.asOf} 기준, 하루가 끝난 값이에요. 활성 회원은 그 기간에 한 번이라도 방문한 로그인 회원이에요.` : "회원이 얼마나 자주 돌아오는지 봐요."}
-    >
+    <div className="space-y-4">
       {isPending ? (
         <Skeleton className="h-96" />
       ) : isError ? (
-        <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
+        isBackendMissing(error) ? <BackendPending /> : <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
       ) : (
         <>
+          <p className="text-[13px] text-ink-sub">
+            {data.asOf} 기준이에요. 활성 회원은 그 기간에 한 번이라도 방문한 로그인 회원이에요.
+          </p>
           {failures.length > 0 && (
             <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-2.5 text-[13px] text-danger">
               서버 숫자가 서로 맞지 않아요: {failures.join(", ")}. 개발팀에 알려 주세요.
@@ -117,6 +119,6 @@ export function RetentionScreen() {
           </ReportCard>
         </>
       )}
-    </ReportPage>
+    </div>
   );
 }

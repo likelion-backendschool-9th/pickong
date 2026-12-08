@@ -17,6 +17,13 @@ spring:
     servlet:
       path: /api/v1
 
+  # 예약 작업(@Scheduled)이 쓰는 스레드 수. 정기 작업이 20개가 넘고 그중 PG를 부르는 결제 복구나 새벽 정리 작업은 오래 걸릴 수 있어,
+  # 하나뿐이면 30초마다 도는 채팅 연결 정리와 1분마다 도는 상태 점검 알림이 그동안 밀립니다. 기본값 1을 쓰지 않도록 정함
+  task:
+    scheduling:
+      pool:
+        size: ${SCHEDULING_POOL_SIZE:4}
+
   # 마이그레이션 버전은 파일을 만든 시각(V{yyyyMMddHHmm})입니다. 브랜치마다 따로 만들어 늦게 병합된 파일이
   # 이미 적용된 것보다 앞선 버전일 수 있으므로, 건너뛴 버전도 적용합니다 (backend_blueprint 0.1 '마이그레이션').
   flyway:
@@ -66,6 +73,10 @@ spring:
       ddl-auto: none
 
 pickong:
+  analytics:
+    ga4:
+      property-id: ${GA4_PROPERTY_ID:}
+      credentials-base64: ${GA4_CREDENTIALS_BASE64:}
   frontend:
     # 프론트 기준 주소: 소셜 로그인 콜백 주소와 로그인 후 이동할 화면 주소에 씁니다.
     # WebSocket 핸드셰이크의 허용 Origin도 이 값입니다. (common/websocket/WebSocketConfig)
@@ -75,9 +86,34 @@ pickong:
     host: ${REDIS_HOST:}
     port: ${REDIS_PORT:6379}
     password: ${REDIS_PASSWORD:}
+  # 토스페이먼츠 API 개별 연동. 값이 없으면 승인을 성공으로 처리하지 않습니다. 시크릿은 backend/.env에만 둡니다.
+  payment:
+    toss:
+      secret-key: ${TOSS_SECRET_KEY:}
+      webhook-security-key: ${TOSS_WEBHOOK_SECURITY_KEY:}
+      base-url: https://api.tosspayments.com
+    recovery:
+      interval-ms: ${PAYMENT_RECOVERY_INTERVAL_MS:60000}
+      initial-delay-ms: ${PAYMENT_RECOVERY_INITIAL_DELAY_MS:60000}
+      min-age-seconds: ${PAYMENT_RECOVERY_MIN_AGE_SECONDS:60}
+      batch-size: ${PAYMENT_RECOVERY_BATCH_SIZE:20}
+  # 월 정산 자동 마감 (SettlementCloseScheduler). 서울 시간 매시 정각에 직전 월을 확인합니다.
+  # 매월 1일 0시에 시작하고, 그 달 완료 행이 생기면 다음 정각은 바로 돌아갑니다.
+  settlement:
+    zone: Asia/Seoul
+    auto-close-cron: "0 0 * * * *"
+  # 정산 계좌번호 AES-256-GCM 키(Base64 32바이트). 비우면 앱은 시작되고 계좌 기능만 실패합니다.
+  creator:
+    payout-account:
+      encryption-key: ${PAYOUT_ACCOUNT_ENCRYPTION_KEY:}
   # 서버 상태 알림: Discord 채널의 웹훅 주소(비밀값). 비우면 알림을 보내지 않음
   monitoring:
     discord-webhook-url: ${DISCORD_WEBHOOK_URL:}
+  # 운영 상태의 배포 표식. 시각이 없거나 형식이 아니면 프로세스 시작 시각을 씀
+  build:
+    version: ${APP_VERSION:0.0.1-SNAPSHOT}
+    commit: ${APP_COMMIT:unknown}
+    time: ${APP_BUILT_AT:}
   # 푸시 알림 (#383, common 5.21)
   push:
     fcm:
@@ -91,6 +127,12 @@ pickong:
       stale-after: 15d
       # 매일 04:20(한국 시간). 04:15 게시물 사진 정리와 04:30 탈퇴 익명화 사이
       cleanup-cron: "0 20 4 * * *"
+  notification:
+    # 일정 알림 (PlanReminderScheduler, #479). 회원이 고르는 시각이 정각(6~23시)이라 매시 정각(한국 시간)에 돕니다.
+    # 알릴 시각이 catch-up 안에 지난 일정까지 보내서, 배포 · 재시작으로 한 번 놓쳐도 다음 실행이 보냅니다.
+    plan-reminder:
+      cron: "0 0 * * * *"
+      catch-up: 3h
   user:
     withdrawal:
       # 탈퇴 신청 후 30일이 지난 회원을 매일 04:30(한국 시간)에 익명화합니다. (WithdrawalAnonymizationScheduler)
@@ -110,6 +152,9 @@ pickong:
       # 만료 전에는 지우지 않아서, 폐기된 토큰이 다시 오면 탈취로 감지하는 기능은 만료까지 그대로 동작합니다.
       cleanup-retention: 7d
       cleanup-cron: "0 0 4 * * *"
+      # 폐기된 지 30초가 안 된 토큰이 다시 오면 탈취가 아니라 재발급 응답을 못 받은 재시도로 보고 다시 발급합니다(#515).
+      # 모바일에서 응답이 반영되기 전에 연결이 끊기는 경우를 위해서입니다. 지나면 지금처럼 그 기기의 세션 전체를 폐기합니다.
+      reuse-grace: 30s
     cookie:
       # HTTPS에서만 쿠키 전송. 기본 true(운영), 로컬 http://localhost만 backend/.env에서 COOKIE_SECURE=false
       secure: ${COOKIE_SECURE:true}

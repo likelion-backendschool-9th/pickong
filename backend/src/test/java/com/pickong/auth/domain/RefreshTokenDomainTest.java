@@ -50,6 +50,22 @@ class RefreshTokenDomainTest {
     }
 
     @Test
+    @DisplayName("폐기된 지 유예 시간(30초)이 안 지났을 때만 재시도로 볼 수 있다")
+    void revokedWithinGrace() {
+        Duration grace = Duration.ofSeconds(30);
+        RefreshToken revoked = RefreshToken.builder()
+                .userId(1L).tokenHash("hash").family("family-1")
+                .expiresAt(NOW.plusDays(14)).revokedAt(NOW).createdAt(NOW)
+                .build();
+
+        assertThat(revoked.revokedWithin(NOW, grace)).isTrue();
+        assertThat(revoked.revokedWithin(NOW.plusSeconds(29), grace)).isTrue();
+        assertThat(revoked.revokedWithin(NOW.plusSeconds(30), grace)).as("경계부터는 유예 밖").isFalse();
+        assertThat(RefreshToken.issue(1L, "hash", "family-1", NOW, TTL).revokedWithin(NOW, grace))
+                .as("폐기되지 않은 토큰").isFalse();
+    }
+
+    @Test
     @DisplayName("원문은 매번 다르고(256비트 랜덤), 해시는 같은 원문이면 항상 같다(SHA-256, 64자)")
     void rawTokenAndHash() {
         Set<String> values = new HashSet<>();

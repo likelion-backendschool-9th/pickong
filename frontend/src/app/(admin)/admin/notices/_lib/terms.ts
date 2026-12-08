@@ -1,4 +1,4 @@
-import type { TermsOverview, TermsType, TermsVersion } from "../_api/termsApi";
+import type { TermsOverview, TermsType, TermsTypeOverview, TermsVersion } from "../_api/termsApi";
 
 /** 약관 현황 계산. 서버 숫자를 다시 만들지 않고 시행 상태와 비율만 다룸 */
 
@@ -35,24 +35,33 @@ export function versionStates(versions: TermsVersion[], now: string): VersionSta
 /** 시행 예정까지 남은 날 수. 오늘 시행이면 0 */
 export const daysUntil = (at: string, now: string) => Math.max(0, Math.ceil((Date.parse(at) - Date.parse(now)) / 86_400_000));
 
-/** 종류 하나의 현재 상태. 시행 중인 버전이 없으면 current 가 null */
-export function typeSummary(versions: TermsVersion[], members: number, now: string) {
+/**
+ * 종류 하나의 현재 상태. 시행 중인 버전이 없으면 current 가 null.
+ * 동의 수는 서버가 센 유효한 동의(validAgreed) 기준임.
+ * 시행 중인데 그 수가 없으면 agreed 는 null. 동의 0명으로 세지 않음.
+ */
+export function typeSummary({ versions, validAgreed }: Pick<TermsTypeOverview, "versions" | "validAgreed">, members: number, now: string) {
   const states = versionStates(versions, now);
   const current = versions[states.indexOf("CURRENT")] ?? null;
   const upcoming = versions.filter((_, i) => states[i] === "UPCOMING").sort((a, b) => Date.parse(a.effectiveAt) - Date.parse(b.effectiveAt))[0] ?? null;
-  const agreed = current?.agreed ?? 0;
-  return { states, current, upcoming, agreed, notAgreed: Math.max(0, members - agreed), agreeRate: rate(agreed, members) };
+  const counted = typeof validAgreed === "number" && Number.isFinite(validAgreed);
+  const agreed = !current ? 0 : counted ? validAgreed : null;
+  return { states, current, upcoming, agreed, notAgreed: agreed === null ? null : Math.max(0, members - agreed), agreeRate: agreed === null ? null : rate(agreed, members) };
 }
 
 /** 서버 숫자끼리 맞지 않는 곳. 비어 있으면 일치 */
 export function verifyTerms(overview: TermsOverview): string[] {
   const failures: string[] = [];
-  for (const { type, versions } of overview.types) {
+  for (const { type, versions, validAgreed } of overview.types) {
     const label = TYPE_LABEL[type];
-    if (versions.some((v) => v.agreed < 0 || v.agreed > overview.members)) failures.push(`${label}의 동의 회원 수가 가입 회원보다 많음`);
+    const counted = typeof validAgreed === "number" && Number.isFinite(validAgreed);
+    if (versions.some((v) => v.agreed < 0 || v.agreed > overview.members) || (counted && (validAgreed < 0 || validAgreed > overview.members))) failures.push(`${label}의 동의 회원 수가 가입 회원보다 많음`);
+    const states = versionStates(versions, overview.generatedAt);
+    const current = versions[states.indexOf("CURRENT")];
+    if (current && counted && validAgreed < current.agreed) failures.push(`${label}의 유효한 동의가 현재 버전 동의보다 적음`);
     if (new Set(versions.map((v) => v.version)).size !== versions.length) failures.push(`${label}의 버전이 겹침`);
     if (versions.some((v, i) => i > 0 && Date.parse(v.effectiveAt) < Date.parse(versions[i - 1].effectiveAt))) failures.push(`${label}의 버전이 시행일 순서가 아님`);
-    if (!versions.some((_, i) => versionStates(versions, overview.generatedAt)[i] === "CURRENT")) failures.push(`${label}에 시행 중인 버전이 없음`);
+    if (!current) failures.push(`${label}에 시행 중인 버전이 없음`);
   }
   return failures;
 }

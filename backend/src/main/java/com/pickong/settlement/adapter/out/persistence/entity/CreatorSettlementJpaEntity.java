@@ -1,5 +1,7 @@
 package com.pickong.settlement.adapter.out.persistence.entity;
 
+import com.pickong.settlement.domain.model.Settlement;
+import com.pickong.settlement.domain.vo.SettlementStatus;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -31,13 +33,13 @@ public class CreatorSettlementJpaEntity {
     private int periodMonth;
 
     @Column(name = "total_sales", nullable = false)
-    private int totalSales;
+    private long totalSales;
 
     @Column(name = "total_fee", nullable = false)
-    private int totalFee;
+    private long totalFee;
 
     @Column(name = "net_amount", nullable = false)
-    private int netAmount;
+    private long netAmount;
 
     /** 정산 상태. 값 목록: PENDING, CONFIRMED, HELD, PAID */
     @Column(name = "status", nullable = false, length = 20)
@@ -54,4 +56,15 @@ public class CreatorSettlementJpaEntity {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    public Settlement toDomain() {
+        return Settlement.builder().id(id).creatorId(creatorId).periodYear(periodYear).periodMonth(periodMonth)
+                .totalSales(totalSales).totalFee(totalFee).netAmount(netAmount).status(SettlementStatus.valueOf(status))
+                .confirmedAt(confirmedAt).paidAt(paidAt).createdAt(createdAt).updatedAt(updatedAt).build();
+    }
+
+    public void hold(OffsetDateTime now) {
+        this.status = SettlementStatus.HELD.name();
+        this.updatedAt = now;
+    }
 }

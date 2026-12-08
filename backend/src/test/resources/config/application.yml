@@ -4,6 +4,8 @@
 # main 설정은 개발자 로컬의 backend/.env도 읽기 때문에(COOKIE_SECURE=false 등),
 # 테스트가 기대하는 값은 여기서 고정해 .env 내용과 관계없이 같은 결과가 나오게 합니다.
 pickong:
+  settlement:
+    auto-close-cron: '-'
   frontend:
     base-url: http://localhost:3000
   auth:
@@ -33,3 +35,17 @@ pickong:
   # Redis가 필요한 테스트는 DynamicPropertySource로 주소를 넣습니다.
   redis:
     host: ""
+  # 개발자 backend/.env의 토스 시크릿으로 테스트가 실제 승인을 호출하지 않게 비웁니다.
+  payment:
+    toss:
+      secret-key: ""
+      webhook-security-key: whsec_unit_fixture
+    recovery:
+      interval-ms: 600000
+      initial-delay-ms: 600000
+      min-age-seconds: 0
+      batch-size: 20
+  # 테스트 전용 계좌 키. "0123456789abcdef0123456789abcdef"의 Base64이며 운영 키가 아닙니다.
+  creator:
+    payout-account:
+      encryption-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

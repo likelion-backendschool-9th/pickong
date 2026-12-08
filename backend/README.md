@@ -289,6 +289,16 @@ ORDER BY installed_rank;
 
 **로컬에서 실제 로그인 확인**: 키를 넣은 뒤 `frontend/.env.local`에 `BACKEND_URL=http://localhost:8080`을 넣고 백엔드와 프론트(`npm run dev`)를 띄워 `http://localhost:3000/login`에서 시작합니다. (Redirect URI가 3000이라 8080으로 직접 열면 콜백이 프론트로 돌아옵니다)
 
+## 관리자 GA4 재방문 참여 시간
+
+기존 Google 태그가 데이터를 수집하는 GA4 웹 속성을 사용합니다. 이 기능은 수집 설정을 변경하지 않고 보고서만 조회합니다.
+
+1. Google Cloud에서 Analytics Data API를 활성화하고, 전용 서비스 계정에 GA4 속성의 뷰어 권한을 부여합니다.
+2. 백엔드의 비공개 `.env`에 숫자로 된 `GA4_PROPERTY_ID`와 서비스 계정 JSON을 한 줄로 Base64 인코딩한 `GA4_CREDENTIALS_BASE64`를 설정합니다. Base64는 암호화가 아니므로 키와 동일하게 관리합니다.
+3. GA4 속성의 보고 시간대를 서울로 맞춥니다. 서버는 `FRONTEND_BASE_URL`의 호스트에서 수집된 기록만 조회합니다.
+
+키가 없으면 관리자 화면에 미연결 상태가 표시됩니다. 자세한 권한 부여는 [GA4 Data API 공식 안내](https://developers.google.com/analytics/devguides/reporting/data/v1/quickstart)를 참고합니다.
+
 ## 프론트엔드와 맞출 것
 
 - **API 계약**: 프론트는 지금 `frontend/mocks/`의 mock 서버로 동작합니다. 엔드포인트와 응답 형태는 `frontend/mocks/handlers/`, 샘플 데이터는 `frontend/mocks/fixtures/`가 기준입니다.

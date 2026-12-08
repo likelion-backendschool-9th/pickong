@@ -4,6 +4,7 @@ import com.pickong.analytics.application.dto.ContentPerformance;
 import com.pickong.analytics.application.dto.WithdrawalStats;
 import com.pickong.analytics.application.port.out.AdminInsightQueryPort;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -49,20 +50,24 @@ public class AdminInsightQueryAdapter implements AdminInsightQueryPort {
     }
 
     @Override
-    public ContentPerformance contentPerformance() {
+    public ContentPerformance contentPerformance(OffsetDateTime since, int limit) {
+        return since == null ? lifetime(limit) : since(since, limit);
+    }
+
+    private ContentPerformance lifetime(int limit) {
         return new ContentPerformance(
                 jdbc.query("""
                         SELECT f.public_id, COALESCE(NULLIF(split_part(f.content, chr(10), 1), ''), '') AS title,
                                u.username, f.like_count, f.bookmark_count, f.comment_count
                         """ + PUBLIC_FEEDS + """
-                         ORDER BY f.like_count + f.bookmark_count + f.comment_count DESC, f.id DESC LIMIT 10
+                         ORDER BY f.like_count + f.bookmark_count + f.comment_count DESC, f.id DESC LIMIT ?
                         """, (rs, row) -> new ContentPerformance.TopFeed(rs.getObject(1, UUID.class), rs.getString(2),
-                        rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getLong(6), null)),
+                        rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getLong(6), null), limit),
                 jdbc.query("""
                         SELECT p.name, p.region, count(*), p.image_url FROM saved_places s
                           JOIN places p ON p.id = s.place_id AND p.deleted_at IS NULL
-                         GROUP BY p.id, p.name, p.region, p.image_url ORDER BY count(*) DESC, p.id LIMIT 10
-                        """, (rs, row) -> new ContentPerformance.TopPlace(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getString(4))),
+                         GROUP BY p.id, p.name, p.region, p.image_url ORDER BY count(*) DESC, p.id LIMIT ?
+                        """, (rs, row) -> new ContentPerformance.TopPlace(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getString(4)), limit),
                 jdbc.query("""
                         SELECT p.region, count(DISTINCT f.id)
                           FROM feeds f
@@ -70,11 +75,54 @@ public class AdminInsightQueryAdapter implements AdminInsightQueryPort {
                           JOIN feed_places fp ON fp.feed_id = f.id
                           JOIN places p ON p.id = fp.place_id AND p.deleted_at IS NULL
                          WHERE f.deleted_at IS NULL AND f.hidden_at IS NULL AND f.visibility = 'PUBLIC' AND p.region IS NOT NULL
-                         GROUP BY p.region ORDER BY count(DISTINCT f.id) DESC, p.region LIMIT 10
-                        """, (rs, row) -> new ContentPerformance.Count(rs.getString(1), rs.getLong(2))),
+                         GROUP BY p.region ORDER BY count(DISTINCT f.id) DESC, p.region LIMIT ?
+                        """, (rs, row) -> new ContentPerformance.Count(rs.getString(1), rs.getLong(2)), limit),
                 jdbc.query("SELECT u.username, count(*) " + PUBLIC_FEEDS + """
-                         GROUP BY u.id, u.username ORDER BY count(*) DESC, u.id LIMIT 10
-                        """, (rs, row) -> new ContentPerformance.Count(rs.getString(1), rs.getLong(2))));
+                         GROUP BY u.id, u.username ORDER BY count(*) DESC, u.id LIMIT ?
+                        """, (rs, row) -> new ContentPerformance.Count(rs.getString(1), rs.getLong(2)), limit),
+                null);
+    }
+
+    /** 기간 안 반응(좋아요·저장·삭제되지 않은 댓글), 그 기간에 만든 게시물, 그 기간의 장소 저장만 셉니다. */
+    private ContentPerformance since(OffsetDateTime since, int limit) {
+        return new ContentPerformance(
+                jdbc.query("""
+                        SELECT f.public_id, COALESCE(NULLIF(split_part(f.content, chr(10), 1), ''), '') AS title,
+                               u.username, COALESCE(lk.cnt, 0), COALESCE(bm.cnt, 0), COALESCE(cm.cnt, 0)
+                          FROM feeds f
+                          JOIN users u ON u.id = f.user_id AND u.status = 'ACTIVE'
+                          LEFT JOIN (SELECT feed_id, count(*) AS cnt FROM feed_likes WHERE created_at >= ? GROUP BY feed_id) lk
+                            ON lk.feed_id = f.id
+                          LEFT JOIN (SELECT feed_id, count(*) AS cnt FROM feed_bookmarks WHERE created_at >= ? GROUP BY feed_id) bm
+                            ON bm.feed_id = f.id
+                          LEFT JOIN (SELECT feed_id, count(*) AS cnt FROM comments WHERE deleted_at IS NULL AND created_at >= ? GROUP BY feed_id) cm
+                            ON cm.feed_id = f.id
+                         WHERE f.deleted_at IS NULL AND f.hidden_at IS NULL AND f.visibility = 'PUBLIC'
+                           AND (f.created_at >= ? OR lk.cnt IS NOT NULL OR bm.cnt IS NOT NULL OR cm.cnt IS NOT NULL)
+                         ORDER BY COALESCE(lk.cnt, 0) + COALESCE(bm.cnt, 0) + COALESCE(cm.cnt, 0) DESC, f.id DESC LIMIT ?
+                        """, (rs, row) -> new ContentPerformance.TopFeed(rs.getObject(1, UUID.class), rs.getString(2),
+                        rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getLong(6), null), since, since, since, since, limit),
+                jdbc.query("""
+                        SELECT p.name, p.region, count(*), p.image_url FROM saved_places s
+                          JOIN places p ON p.id = s.place_id AND p.deleted_at IS NULL
+                         WHERE s.created_at >= ?
+                         GROUP BY p.id, p.name, p.region, p.image_url ORDER BY count(*) DESC, p.id LIMIT ?
+                        """, (rs, row) -> new ContentPerformance.TopPlace(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getString(4)), since, limit),
+                jdbc.query("""
+                        SELECT p.region, count(DISTINCT f.id)
+                          FROM feeds f
+                          JOIN users u ON u.id = f.user_id AND u.status = 'ACTIVE'
+                          JOIN feed_places fp ON fp.feed_id = f.id
+                          JOIN places p ON p.id = fp.place_id AND p.deleted_at IS NULL
+                         WHERE f.deleted_at IS NULL AND f.hidden_at IS NULL AND f.visibility = 'PUBLIC' AND p.region IS NOT NULL
+                           AND f.created_at >= ?
+                         GROUP BY p.region ORDER BY count(DISTINCT f.id) DESC, p.region LIMIT ?
+                        """, (rs, row) -> new ContentPerformance.Count(rs.getString(1), rs.getLong(2)), since, limit),
+                jdbc.query("SELECT u.username, count(*) " + PUBLIC_FEEDS + """
+                           AND f.created_at >= ?
+                         GROUP BY u.id, u.username ORDER BY count(*) DESC, u.id LIMIT ?
+                        """, (rs, row) -> new ContentPerformance.Count(rs.getString(1), rs.getLong(2)), since, limit),
+                null);
     }
 
     @Override

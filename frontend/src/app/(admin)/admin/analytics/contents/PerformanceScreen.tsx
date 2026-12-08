@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
@@ -10,10 +9,13 @@ import { useContentPerformance } from "../../_api/operationsApi";
 import { SplitBar, SWATCH } from "../../_components/charts";
 import { RankList, ReportCard, ReportPage } from "../../_components/Report";
 import { downloadCsv } from "../../_lib/csv";
+import { numberOf } from "../../_lib/urlParams";
+import { useAdminSearch } from "../../_lib/useAdminSearch";
 
 export function PerformanceScreen() {
-  const [days, setDays] = useState(0);
-  const [limit, setLimit] = useState(10);
+  const { params, setParam } = useAdminSearch();
+  const days = numberOf(params.get("days"), [0, 7, 30, 90], 0);
+  const limit = numberOf(params.get("limit"), [10, 100], 10);
   const { data, isPending, isError, error, refetch } = useContentPerformance(days, limit);
   const field = "h-9 rounded-md border border-line bg-bg px-3 text-[13px]";
 
@@ -32,11 +34,11 @@ export function PerformanceScreen() {
             {/* 서버가 기간과 개수를 지원할 때만 보임. 지원하지 않는데 고를 수 있으면 전체 기간 값을 기간 값으로 읽게 됨 */}
             {data.applied && (
               <>
-                <select className={field} aria-label="기간" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                <select className={field} aria-label="기간" value={days} onChange={(e) => setParam("days", e.target.value, "0")}>
                   <option value={0}>전체 기간</option>
                   {[7, 30, 90].map((n) => <option key={n} value={n}>최근 {n}일</option>)}
                 </select>
-                <select className={field} aria-label="표시 개수" value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
+                <select className={field} aria-label="표시 개수" value={limit} onChange={(e) => setParam("limit", e.target.value, "10")}>
                   <option value={10}>상위 10개</option>
                   <option value={100}>상위 100개</option>
                 </select>

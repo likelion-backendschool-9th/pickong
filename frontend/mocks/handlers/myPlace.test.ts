@@ -45,6 +45,21 @@ describe("내 장소 만들기 mock", () => {
     expect(saved).toMatchObject({ place: { id: created.json.id }, source: { type: "CUSTOM" }, photo: null });
   });
 
+  it("목록(#506): 내가 만든 장소만 최신순으로 나온다", async () => {
+    const older = await call("POST", "/api/v1/places", { ...valid, name: "목록 먼저 만든 장소" });
+    const newer = await call("POST", "/api/v1/places", { ...valid, name: "목록 나중에 만든 장소" });
+
+    const list = await call("GET", "/api/v1/me/places");
+
+    expect(list.status).toBe(200);
+    const ids = (list.json as { id: string }[]).map((p) => p.id);
+    expect(ids.indexOf(newer.json.id)).toBeLessThan(ids.indexOf(older.json.id));
+    expect(ids[0]).toBe(newer.json.id);
+    expect((list.json as { isCustom: boolean }[]).every((p) => p.isCustom)).toBe(true);
+    const mine = new Set(db.places.filter((p) => p.isCustom && p.ownerId === ME_ID).map((p) => p.id));
+    expect(ids.every((id) => mine.has(id))).toBe(true);
+  });
+
   it("공개 범위 · 사진 주소를 보내도 비공개 · 사진 없음", async () => {
     const created = await call("POST", "/api/v1/places", { ...valid, visibility: "PUBLIC", imageUrl: "blob:http://x/1" });
 
@@ -58,6 +73,97 @@ describe("내 장소 만들기 mock", () => {
 
     expect(updated.status).toBe(200);
     expect(updated.json).toMatchObject({ name: "새 이름", visibility: "PRIVATE" });
+  });
+
+  it("수정(#507): 보낸 값만 바꾸고, 이름은 40자까지, 빈 설명은 지운다", async () => {
+    const created = await call("POST", "/api/v1/places", valid);
+    const path = `/api/v1/places/${created.json.id}`;
+
+    const renamed = await call("PATCH", path, { name: "가".repeat(40) });
+    expect(renamed.status).toBe(200);
+    expect(renamed.json).toMatchObject({ name: "가".repeat(40), category: "CAFE", description: "산책길 끝" });
+
+    const cleared = await call("PATCH", path, { description: "  " });
+    expect(cleared.json.description).toBeNull();
+  });
+
+  it("수정(#507): 입력 오류는 등록과 같은 코드로 400이고, 아무것도 바뀌지 않는다", async () => {
+    const created = await call("POST", "/api/v1/places", valid);
+    const path = `/api/v1/places/${created.json.id}`;
+
+    for (const [body, code] of [
+      [{ name: "  " }, "SUBMISSION_NAME_REQUIRED"],
+      [{ name: "가".repeat(41) }, "NAME_TOO_LONG"],
+      [{ category: "" }, "CATEGORY_REQUIRED"],
+      [{ category: "NOPE" }, "INVALID_CATEGORY"],
+      [{ name: "바뀌면 안 되는 이름", description: "가".repeat(201) }, "DESCRIPTION_TOO_LONG"],
+    ] as const) {
+      const response = await call("PATCH", path, body);
+      expect(response.status).toBe(400);
+      expect(response.json.code).toBe(code);
+    }
+    const list = await call("GET", "/api/v1/me/places");
+    expect((list.json as { id: string; name: string }[]).find((p) => p.id === created.json.id)?.name).toBe(valid.name);
+  });
+
+  it("수정(#507): 남의 장소 · SYSTEM 장소 · 없는 id는 404", async () => {
+    const system = db.places.find((p) => !p.isCustom)!;
+    expect((await call("PATCH", `/api/v1/places/${system.id}`, { name: "바꾼 이름" })).status).toBe(404);
+    expect((await call("PATCH", "/api/v1/places/no-such-place", { name: "바꾼 이름" })).status).toBe(404);
+  });
+
+  it("삭제(#508): 204. 내 지도 · 컬렉션 순서에서 빠지고, 게시물은 남은 채 장소만 비워지며, 일정에서 빠진다", async () => {
+    const created = await call("POST", "/api/v1/places", valid);
+    const placeId: string = created.json.id;
+    const kept = db.places.find((p) => !p.isCustom)!.id;
+    const post: PostRow = {
+      id: "post-508", authorId: ME_ID, photos: [{ url: "/x.jpg", placeId }], content: "산책", visibility: "PUBLIC",
+      items: [{ type: "PHOTO", url: "/x.jpg", placeId, caption: null }, { type: "NOTE", placeId, text: "노을" }],
+      likeCount: 0, likedByMe: false, bookmarkedByMe: false, createdAt: new Date().toISOString(),
+    };
+    db.posts.push(post);
+    const plan = { id: "plan-508", ownerId: ME_ID, title: "산책", date: "2026-12-08", region: "", memo: "", status: "DONE" as const,
+      items: [{ id: "i1", placeId: kept, fixedTime: null, visited: true }, { id: "i2", placeId, fixedTime: null, visited: true }] };
+    db.plans.push(plan);
+    const collection = db.collections[0];
+    const order = collection.placeOrder;
+    collection.placeOrder = [placeId, kept];
+    try {
+      expect((await call("DELETE", `/api/v1/places/${placeId}`)).status).toBe(204);
+
+      expect(db.places.some((p) => p.id === placeId)).toBe(false);
+      expect(db.savedPlaces.some((s) => s.placeId === placeId)).toBe(false);
+      expect(collection.placeOrder).toEqual([kept]);
+      expect(db.posts.find((p) => p.id === post.id)).toMatchObject({
+        content: "산책",
+        photos: [{ placeId: null }],
+        items: [{ type: "PHOTO", placeId: null }, { type: "NOTE", placeId: null, text: "노을" }],
+      });
+      expect(plan.items.map((item) => item.placeId)).toEqual([kept]);
+      expect((await call("DELETE", `/api/v1/places/${placeId}`)).status).toBe(404);
+    } finally {
+      db.posts = db.posts.filter((p) => p.id !== post.id);
+      db.plans = db.plans.filter((p) => p.id !== plan.id);
+      collection.placeOrder = order;
+    }
+  });
+
+  it("삭제(#508): 남의 장소 · SYSTEM 장소 · 없는 id는 404이고, 남이 가져간 복제본은 남는다", async () => {
+    const system = db.places.find((p) => !p.isCustom)!;
+    expect((await call("DELETE", `/api/v1/places/${system.id}`)).status).toBe(404);
+    expect((await call("DELETE", "/api/v1/places/no-such-place")).status).toBe(404);
+
+    const created = await call("POST", "/api/v1/places", valid);
+    const other = db.users.find((u) => u.id !== ME_ID)!.id;
+    const copy = { ...db.places.find((p) => p.id === created.json.id)!, id: "p-copy-508", ownerId: other, copiedFromPlaceId: created.json.id };
+    db.places.push(copy);
+    try {
+      expect((await call("DELETE", `/api/v1/places/${copy.id}`)).status).toBe(404);
+      expect((await call("DELETE", `/api/v1/places/${created.json.id}`)).status).toBe(204);
+      expect(db.places.some((p) => p.id === copy.id)).toBe(true);
+    } finally {
+      db.places = db.places.filter((p) => p.id !== copy.id);
+    }
   });
 
   it("만든 사람은 비공개 장소 상세를 연다", async () => {

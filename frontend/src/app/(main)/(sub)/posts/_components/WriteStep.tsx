@@ -30,6 +30,7 @@ export function WriteStep({
   content,
   onContent,
   visibility,
+  visibilityHint,
   onVisibility,
   onBack,
   onPublish,
@@ -45,6 +46,8 @@ export function WriteStep({
   content: string;
   onContent: (v: string) => void;
   visibility: Visibility;
+  /** 공개 범위 아래 안내 (기본 공개 범위를 불러오지 못했을 때) */
+  visibilityHint?: string;
   onVisibility: (v: Visibility) => void;
   onBack: () => void;
   onPublish: () => void;
@@ -104,6 +107,7 @@ export function WriteStep({
         >
           <Textarea
             id="post-content"
+            data-guide="post-body"
             value={content}
             onChange={(e) => onContent(e.target.value)}
             onBlur={() => setTouched(true)}
@@ -114,12 +118,14 @@ export function WriteStep({
             maxLength={2000}
           />
         </Field>
-        <Field label="공개 범위" htmlFor="post-vis">
-          <SelectTrigger
-            id="post-vis"
-            value={visibilityLabel(visibility)}
-            onClick={() => setVisibilityOpen(true)}
-          />
+        <Field label="공개 범위" htmlFor="post-vis" hint={visibilityHint}>
+          <div data-guide="post-visibility">
+            <SelectTrigger
+              id="post-vis"
+              value={visibilityLabel(visibility)}
+              onClick={() => setVisibilityOpen(true)}
+            />
+          </div>
         </Field>
         {!!error && (
           <Notice tone="danger">
@@ -141,6 +147,7 @@ export function WriteStep({
         <div className="grid grid-cols-[auto_1fr] gap-2">
           <Button
             variant="outline"
+            data-guide="post-preview"
             onClick={() => setPreviewOpen(true)}
             disabled={publishing}
           >
@@ -148,6 +155,7 @@ export function WriteStep({
           </Button>
           <Button
             block
+            data-guide="post-submit"
             onClick={onPublish}
             loading={publishing}
             disabled={!!invalid}

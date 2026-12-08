@@ -113,18 +113,80 @@ public class PlacePersistenceAdapter implements PlacePersistencePort {
                 publicId, ownerId).stream().findFirst();
     }
 
+    /**
+     * 1. 원본을 복사해 넣기(이미 살아 있는 복제본이 있으면 유니크 인덱스에 걸려 넣지 않음) → 2. 넣지 않았으면 기존 복제본을 읽기.
+     * ON CONFLICT는 먼저 넣은 다른 트랜잭션이 끝날 때까지 기다리므로, 2의 새 문장은 그 복제본을 봅니다.
+     */
+    @Override
+    public Optional<Long> copyCustomPlace(long ownerId, long sourcePlaceId, OffsetDateTime now) {
+        Optional<Long> inserted = jdbc.query("""
+                INSERT INTO places (
+                    public_id, source_type, visibility, owner_id, copied_from_place_id,
+                    name, address, region, country_code, location, category, description, created_at, updated_at
+                )
+                SELECT gen_random_uuid(), 'CUSTOM', 'PRIVATE', ?, p.id,
+                       p.name, p.address, p.region, p.country_code, p.location, p.category, p.description, ?, ?
+                  FROM places p
+                 WHERE p.id = ? AND p.source_type = 'CUSTOM' AND p.deleted_at IS NULL
+                ON CONFLICT (owner_id, copied_from_place_id)
+                   WHERE copied_from_place_id IS NOT NULL AND deleted_at IS NULL
+                   DO NOTHING
+                RETURNING id
+                """, (rs, rowNum) -> rs.getLong("id"), ownerId, now, now, sourcePlaceId).stream().findFirst();
+        if (inserted.isPresent()) {
+            return inserted;
+        }
+        return jdbc.query("""
+                SELECT c.id
+                  FROM places c
+                  JOIN places p ON p.id = c.copied_from_place_id
+                 WHERE c.owner_id = ? AND c.copied_from_place_id = ? AND c.deleted_at IS NULL
+                   AND p.source_type = 'CUSTOM' AND p.deleted_at IS NULL
+                """, (rs, rowNum) -> rs.getLong("id"), ownerId, sourcePlaceId).stream().findFirst();
+    }
+
     @Override
     public List<Place> findAll() {
         return jdbc.query(SELECT_PUBLIC + " ORDER BY id", (rs, rowNum) -> toPlace(rs));
     }
 
-    /** 공개 조회용. 비공개 · 삭제된 장소는 읽지 않습니다. */
-    private static final String SELECT_PUBLIC = """
+    @Override
+    public List<Place> findCustomPlacesByOwner(long ownerId) {
+        return jdbc.query(SELECT_COLUMNS + """
+                 WHERE owner_id = ? AND source_type = 'CUSTOM' AND deleted_at IS NULL
+                 ORDER BY created_at DESC, id DESC
+                """, (rs, rowNum) -> toPlace(rs), ownerId);
+    }
+
+    @Override
+    public Optional<Place> findOwnCustomPlaceForUpdate(long ownerId, UUID publicId) {
+        return jdbc.query(SELECT_COLUMNS + """
+                 WHERE public_id = ? AND owner_id = ? AND source_type = 'CUSTOM' AND deleted_at IS NULL
+                 FOR UPDATE
+                """, (rs, rowNum) -> toPlace(rs), publicId, ownerId).stream().findFirst();
+    }
+
+    @Override
+    public void updateCustomPlace(long placeId, String name, String category, String description, OffsetDateTime now) {
+        jdbc.update("UPDATE places SET name = ?, category = ?, description = ?, updated_at = ? WHERE id = ?",
+                name, category, description, now, placeId);
+    }
+
+    @Override
+    public void softDeleteCustomPlace(long placeId, OffsetDateTime now) {
+        jdbc.update("UPDATE places SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", now, now, placeId);
+    }
+
+    private static final String SELECT_COLUMNS = """
             SELECT id, public_id, source_type, visibility, name, address, region, country_code,
                    ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng,
                    category, description, phone, image_url, hours_source, hours_verified_at,
                    created_at, updated_at, deleted_at, owner_id, image_media_id
               FROM places
+            """;
+
+    /** 공개 조회용. 비공개 · 삭제된 장소는 읽지 않습니다. */
+    private static final String SELECT_PUBLIC = SELECT_COLUMNS + """
              WHERE visibility = 'PUBLIC' AND deleted_at IS NULL
             """;
 

@@ -15,6 +15,7 @@ import lombok.Getter;
 @Getter
 public final class CreatorGrade {
 
+    public static final String DEFAULT_NAME = "일반";
     private static final int NAME_MAX = 255;
     private static final int FEE_RATE_SCALE = 2;
 
@@ -45,6 +46,14 @@ public final class CreatorGrade {
 
     public static CreatorGrade restore(Long id, String name, BigDecimal feeRate, OffsetDateTime createdAt) {
         if (id == null || id <= 0) {
+            throw new CreatorDomainException(INVALID_SNAPSHOT, "저장된 크리에이터 등급의 식별자가 필요합니다.");
+        }
+        return new CreatorGrade(id, name, feeRate, createdAt);
+    }
+
+    /** 이름과 생성 시각은 유지하고 수수료율만 바꿉니다. */
+    public CreatorGrade changeFeeRate(BigDecimal feeRate) {
+        if (id == null) {
             throw new CreatorDomainException(INVALID_SNAPSHOT, "저장된 크리에이터 등급의 식별자가 필요합니다.");
         }
         return new CreatorGrade(id, name, feeRate, createdAt);

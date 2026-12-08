@@ -329,7 +329,9 @@ pickong/
     │   │       │   └── _lib/notificationText.ts    # type → 문구 · 이동 경로 (순수 함수, 테스트 옆에)
     │   │       │
     │   │       └── settings/
-    │   │           ├── page.tsx                    # 계정 · 기본 공개 범위
+    │   │           ├── page.tsx                    # 설정 메뉴
+    │   │           ├── visibility/                 # 새 게시물 · 컬렉션의 기본 공개 범위 (#482, entities/user의 useDefaultVisibility)
+    │   │           ├── location/                   # 위치 권한 상태 · 지도를 열 때 내 위치로 이동 (#482, (main)/_lib/locationPreference)
     │   │           └── profile/
     │   │               ├── page.tsx
     │   │               └── _components/ProfileEditForm.tsx
@@ -424,6 +426,7 @@ pickong/
     │       ├── api/
     │       │   ├── http.ts                 # fetch 래퍼 (서버/브라우저 공용)
     │       │   ├── errors.ts               # ApiError
+    │       │   ├── sessionHint.ts          # 로그인 상태 표시 쿠키로 요청 전 재발급 판단 (#332)
     │       │   ├── pagination.ts           # Paginated<T>, CursorPage<T>
     │       │   └── queryClient.ts
     │       ├── auth/
@@ -592,8 +595,10 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `CommentSection`, 댓글 API | `/posts/[postId]`만 | 페이지 `_components`, `_api` |
 | `CollectionForm` | `/collections/new`, `/collections/[collectionId]/edit` | 공통 부모 `collections/_components` |
 | `AddPlacesSheet`, `SortablePlaceList`, 순서 계산(`placeOrder`) · 담을 장소 거르기(`addablePlaces`) | `/collections/[collectionId]`만 (#146) | 페이지 `_components`, `_lib` |
+| 판매 버전 API(`versionApi` · DTO · mapper) · 영업시간 표시(`businessHours`) | `/collections/[collectionId]/versions`, `/versions/[versionNo]`만 (#290 · #291) | 공통 부모 `versions/_api`, `versions/_lib` (관리자 장소의 영업시간 함수는 형제 라우트라 쓰지 않음) |
 | `UserList` | followers, following | 공통 부모 `users/[username]/_components` |
 | `AppHeader`, `BottomTabBar`, `LogoutButton` | `(main)` 레이아웃, settings | `(main)/_components` |
+| `SubmitPlaceHint`, 안내 고르기(`submissionHint`) | 내 지도 장소 카드, 장소 상세 (#524) | `(main)/_components`, `(main)/_lib` |
 | `FeedCard` (조합) | feed, users/[username], places/[placeId], explore | `widgets/feed-card` |
 | `SavePlaceButton` | FeedCard, 장소 상세, 컬렉션 상세, 지도, 탐색 | `features/save-place` |
 | `FollowButton` | 프로필, 팔로워 목록, 탐색 크리에이터, 게시물 상세 | `features/follow-user` |
@@ -608,6 +613,13 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | 지도 컴포넌트 | 지도, 컬렉션, 일정, 링크 가져오기, 장소 상세, 커스텀 장소 | `shared/map` |
 
 관리자 사용자 제재·게시물 관리의 현재 API 계약은 `common_blueprint.md` 5.8을 기준으로 합니다. `/admin` 공통 모델은 `_lib/models.ts`, DTO·변환·호출·캐시는 `_api`에 두며 형제 라우트의 `_` 폴더를 서로 import하지 않습니다. 사용자 검색·필터와 콘텐츠 검색·탭은 URL에 보존하고, 유효한 모든 제재에 `sanctionId`별 해제를 제공합니다. `isCreator: null`은 확인 불가, 탈퇴 상태는 원본으로 표시합니다. 콘텐츠 `link: null`은 링크를 만들지 않으며 컬렉션 탭은 연동 준비 안내만 표시하고 조회·변경 API를 호출하지 않습니다. 사유는 Unicode 공백과 코드 포인트 기준으로 검증하고, mutation 진행 중 중복 입력·시트 닫기를 제한합니다. 이 구현 방향의 팀 전체 합의·외부 API 명세 공유는 아직 미완료입니다.
+
+**관리자 역할 (#502).** 역할은 `SUPER_ADMIN`(최고 관리자) · `OPERATOR`(관리자) · `STAFF`(스태프)이고, 권한표는 `common_blueprint.md` 5.28과 `admin/_lib/permissions.ts`(`can` · `canManage` · `canOpen`)가 같습니다. 백엔드 `AdminPermission`을 바꾸면 이 파일과 `mocks/lib/adminRoles.ts`도 같이 고칩니다.
+- `AdminShell`은 역할이 열 수 없는 메뉴와 빈 묶음을 숨기고, 주소로 직접 들어와도 본문 대신 `이 메뉴를 볼 권한이 없어요`를 보여 줍니다. 배지(`useAdminBadges(role)`)도 열 수 없는 메뉴의 API는 부르지 않습니다.
+- 홈(`AdminHome`)은 통계 권한이 없는 스태프에게 대시보드 대신 처리할 일(신고 · 제보 · 회원 · 콘텐츠) 목록을 보여 줍니다.
+- 스태프에게는 영구 정지 선택지(`sanctionTypesFor(role)`)와 제재 해제 버튼을 숨깁니다.
+- `/admin/accounts`(목록, 상태 탭은 URL `status`)와 `/admin/accounts/[adminId]`(정보 · 정지 · 해제 · 역할 변경 · 비밀번호 초기화 · 삭제, 그 관리자가 한 작업은 URL `page`)입니다. 작업 이름은 감사 기록과 같은 `admin/_lib/auditLabels.ts`를 씁니다. 관리 버튼은 응답의 `manageable` · `roleChangeable`로만 그립니다.
+- `/admin/access-logs`(접속 기록, 조건 · 쪽은 URL)와 `/admin/ip-blocks`(차단 중 · 끝난 차단 탭)는 최고 관리자 · 관리자만 엽니다. API · 캐시는 `admin/_api/accessApi.ts`, 표는 `_components/AccessLogTable.tsx`, 차단 시트는 `_components/BlockIpSheet.tsx`(접속 기록 · 계정 상세에서 IP를 채워 엶)로 공통 부모에 둡니다. 해제 버튼은 응답의 `releasable`로만 그립니다. 관리자 계정 상세에도 그 사람의 접속 기록(URL `accessPage`)이 있습니다.
 
 ### 앞으로 생길 승격 후보 (지금 만들지 않음)
 
@@ -679,7 +691,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `/places/[placeId]` | `/places/custom/new`, `/notifications`, `/settings/**` |
 | `/collections/[collectionId]` (공개 컬렉션) | |
 | `/users/[username]`, `/explore` | `/tags/**`, `/creator/**`, `/checkout/**`, `/purchases/**` |
-| | `/admin/**` (관리자 계정만) |
+| | `/admin/**` (관리자 계정만. 역할별로 열 수 있는 메뉴가 다름, 아래 「관리자 역할」) |
 
 - 공개 페이지는 `generateMetadata`로 제목·설명·OG 이미지를 설정합니다.
 - 로그인하지 않은 사용자가 찜 같은 행동을 누르면 로그인 화면으로 보냅니다 (feature 컴포넌트에서 처리).
@@ -792,6 +804,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 백엔드 오류 응답은 `ApiError(status, code, message)`로 바꿔서 던집니다.
   - 페이지(Server): 404 → `notFound()`, 401 → `redirect('/login')`, 그 외 → `error.tsx`
   - Client: `http.ts`가 401을 받으면 `/auth/refresh`를 한 번 보내고(동시에 받은 401은 재발급 하나를 함께 기다리고, 여러 탭 사이는 Web Locks로 한 번에 한 탭만 재발급) 다시 요청합니다. 재발급도 실패하면 `SESSION_EXPIRED`를 던지고, QueryClient 전역 설정이 `/login?error=SESSION_EXPIRED`로 보냅니다. `/auth/*` 경로의 401은 재발급 없이 그대로 돌려줍니다. 나머지 오류는 컴포넌트·토스트에서 처리
+  - 요청 전 재발급(#332): Access 쿠키는 만료되면 브라우저가 지워서 공개 경로(게시물 · 프로필 등)는 401 대신 404를 줍니다. 그래서 `http.ts`는 회원 경로(`/auth/*` · `/admin/*` 제외) 요청 전에 로그인 상태 표시 쿠키 `pickong_session`(Access 만료 시각)을 읽어, 만료 30초 전부터는 `/auth/refresh`를 먼저 보냅니다(판단은 `shared/api/sessionHint.ts`). 재발급에 실패해도 요청은 그대로 보내고(백엔드가 표시 쿠키를 지워 비로그인으로 이어짐), 기기 시계가 빨라도 요청마다 재발급하지 않도록 같은 탭에서는 60초에 한 번만 시도합니다. 다른 요청이 이미 재발급 중이면 그 결과를 기다렸다가 보내고, 미리 재발급이 실패한 요청은 401을 받아도 다시 재발급하지 않고 `SESSION_EXPIRED`를 던집니다
 
 ### 8.6 Mock → 실제 API 전환
 
@@ -800,10 +813,18 @@ export async function getFeed(id: Id): Promise<Feed> {
 - `BACKEND_URL`을 설정하면 기존 실제 API와 관리자 인증·장소 CRUD·사진 발급·확인을 Spring Boot로 보냅니다. `API_BASE_URL`이 Mock을 가리키면 구형 `mock-media` 경로는 계속 Mock으로 전달됩니다. 백엔드 오류는 그대로 표시합니다.
 - 기본 모드에서는 관리자 발급·확인·장소 API와 바이너리 PUT, 기존 이미지 GET을 Next rewrites가 Mock으로 전달합니다. Spring에서 발급한 외부 PUT은 브라우저가 저장소로 직접 보냅니다. Next 개발 요청 로그에서 관리자 미디어 PUT 경로만 제외합니다.
 - 기본 회원 지도는 Mock입니다. `BACKEND_URL`과 `MEMBER_MAP_BACKEND=1`을 설정하면 `src/proxy.ts`가 지도 GET, UUID 상세 GET, 장소 검색 GET(`/places/search`, #430)을 실제 API에 연결합니다. 세 경로는 장소 id를 주고받으므로 함께 바뀝니다(검색 결과를 눌러 상세를 엶). 화면과 요청 URL은 동일합니다.
-- 내 장소 만들기(`POST /places`, #312)는 `GET /places`와 경로가 같아 rewrites로 고를 수 없어서 `src/proxy.ts`가 메서드로 골라 **`BACKEND_URL`만 설정하면** 실제 API로 보냅니다(내 지도 저장 `/saved-places`와 짝). 이때 장소 상세(`GET /places/{UUID}`)는 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 만든 장소의 상세는 Mock에서 404입니다. 같은 이유로 ① 설정 > 직접 등록한 장소(`GET /me/places`, 수정 `PATCH` · 삭제 `DELETE /places/{id}`)는 백엔드에 아직 없어 Mock이라 백엔드에서 만든 장소가 목록에 나오지 않고 ② 링크 가져오기의 위치 바로잡기에서 '다른 장소 검색'(`GET /places/search`)은 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 거기서 고른 Mock 장소(`p-momo` 등)를 백엔드 `/saved-places`에 저장하면 400입니다. 분석 결과의 장소(백엔드 UUID)와 지도에서 직접 지정한 장소는 저장됩니다.
+- 내 장소 만들기(`POST /places`, #312)는 `GET /places`와 경로가 같아 rewrites로 고를 수 없어서 `src/proxy.ts`가 메서드로 골라 **`BACKEND_URL`만 설정하면** 실제 API로 보냅니다(내 지도 저장 `/saved-places`와 짝). 이때 장소 상세(`GET /places/{UUID}`)는 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 만든 장소의 상세는 Mock에서 404입니다. 같은 이유로 ① 설정 > 직접 등록한 장소는 목록(`GET /me/places`, #506)이 `BACKEND_PATHS`로, 수정(`PATCH /places/{UUID}`, #507)이 `src/proxy.ts`에서 만들기와 같이 **`BACKEND_URL`만 설정하면** 백엔드로 갑니다. 다만 수정 화면은 장소 상세(`GET /places/{UUID}`)를 먼저 불러 `isOwner`를 확인하고 저장 뒤 상세로 이동하므로, 화면 전체 흐름은 `MEMBER_MAP_BACKEND=1`일 때 동작합니다. 삭제(`DELETE /places/{UUID}`, #508)도 수정과 같이 `src/proxy.ts`에서 **`BACKEND_URL`만 설정하면** 백엔드로 갑니다. ② 링크 가져오기의 위치 바로잡기에서 '다른 장소 검색'(`GET /places/search`)은 `MEMBER_MAP_BACKEND=1`이 아니면 Mock이라, 거기서 고른 Mock 장소(`p-momo` 등)를 백엔드 `/saved-places`에 저장하면 400입니다. 분석 결과의 장소(백엔드 UUID)와 지도에서 직접 지정한 장소는 저장됩니다.
 - 지도 표시 범위(#300)의 설정(`/me/map-settings`)과 게시물 장소 층(`GET /feeds/places/in-bounds`)도 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다. SYSTEM 장소 층(`GET /places?system=true`)은 위 회원 지도 규칙(`MEMBER_MAP_BACKEND`)을 따릅니다. 그래서 `MEMBER_MAP_BACKEND`가 없으면 게시물 장소를 눌러 여는 장소 상세(`GET /places/{UUID}`)는 Mock이라 404입니다.
 - 저장 장소(`/saved-places`)와 저장 장소 사진(`/saved-places/{id}/photos/**`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#301, `MEMBER_MAP_BACKEND`와 관계없음). 이때 지도 · 검색이 Mock이면 Mock 장소 id를 저장하게 되어 백엔드가 400 · 404로 거절하므로, 실제 장소로 확인할 때는 `MEMBER_MAP_BACKEND=1`을 함께 설정합니다(`.env.local.example`).
-- 컬렉션(`/collections`, `/collections/{id}`, 장소 담기 `/collections/{id}/items`, 순서 바꾸기 `/collections/{id}/items/reorder`, 프로필 `/users/{username}/collections`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#146 · #352). 담기는 저장 장소(`/saved-places`, 위)에서 고르므로 같은 백엔드끼리 맞습니다. 판매 자격은 `GET /me/creator`의 `status`가 `APPROVED`인지로 봅니다. DTO는 `entities/collection/api/dto.ts`, 변환은 `mapper.ts`입니다. POST의 `price` 누락·null은 무료이고 PUT의 `price` 누락은 기존 가격을 유지하며 `price: null`만 무료 전환입니다. 응답 `saleStatus`는 `FREE` · `PAUSED` · `ON_SALE`이고, 판매 변경 요청은 `PAUSED` · `ON_SALE`만 보냅니다. mapper는 `isPurchased`와 `canPurchase`를 false로 고정합니다. 유료 비소유자 미리보기와 잠긴 장소 수, null 표지는 서버 값을 그대로 씁니다. 비로그인 공개 상세도 같은 상세 API입니다. 목록·상세·프로필 카드 쿼리 키에 보는 사람 id를 넣어 계정이 바뀌어도 이전 소유자 캐시를 쓰지 않습니다. Mock-only · Mixed · Real 모두 구매를 막습니다. 상세의 구매 버튼은 비활성화하고, `/checkout/[collectionId]`는 준비 중 안내만 보여 줍니다. `src/proxy.ts`는 `/collections/{id}/purchase`, `/payments/orders`, `/payments/confirm`을 409 `COLLECTION_PURCHASE_UNAVAILABLE`로 끊어 Mixed가 Mock 구매로 넘어가지 않게 합니다. 기존 구매 Mock 핸들러는 남겨 두되 이 경로로는 도달하지 않습니다. mock과 `src`는 서로 import하지 않습니다(`mocks/independence.test.ts`).
+- 컬렉션(`/collections`, `/collections/{id}`, 장소 담기 `/collections/{id}/items`, 순서 바꾸기 `/collections/{id}/items/reorder`, 프로필 `/users/{username}/collections`)은 `BACKEND_PATHS`에 있어 `BACKEND_URL`만 설정하면 실제 API로 갑니다(#146 · #352). 담기는 저장 장소(`/saved-places`, 위)에서 고르므로 같은 백엔드끼리 맞습니다. 판매 자격은 `GET /me/creator`의 `status`가 `APPROVED`인지로 봅니다. DTO는 `entities/collection/api/dto.ts`, 변환은 `mapper.ts`입니다. POST의 `price` 누락·null은 무료이고 PUT의 `price` 누락은 기존 가격을 유지하며 `price: null`만 무료 전환입니다. 응답 `saleStatus`는 `FREE` · `PAUSED` · `ON_SALE`이고, 판매 변경 요청은 `PAUSED` · `ON_SALE`만 보냅니다. mapper는 서버의 `isPurchased`, `purchaseId`, `canPurchase`를 사용합니다. 유료 비소유자의 미리보기·잠긴 장소 수와 표지는 서버 응답을 따릅니다. 목록·상세·프로필 카드 쿼리 키에는 요청 회원 ID를 포함합니다. 판매 버전 목록 · 상세(`/collections/{id}/versions`, `/{versionNo}`, #290 · #291)도 `BACKEND_PATHS`에 있습니다. 소유자 전용이라 화면을 떠나면 캐시를 버립니다(`gcTime: 0`). Mock은 결제 승인이 없어 버전이 새로 생기지 않으므로 서연의 `c-photo`에 예전 판매 버전 두 개를 fixture로 둡니다.
+- [common 5.22](common_blueprint.md#522-유료-컬렉션-판매와-결제-및-구매)의 `/payments/prepare` · `/payments/confirm` · `/me/payments` · `/me/purchases/**` · `/purchases/{purchaseId}/refunds` · `/admin/refunds/**`는 Mixed에서 `BACKEND_PATHS`를 통해 백엔드로 보냅니다. `BACKEND_URL`이 없으면 `API_BASE_URL`이 Real·Mock 목적지를 정합니다. 백엔드 오류를 Mock으로 우회하지 않습니다. 레거시 `POST /collections/{id}/purchase`와 `/payments/orders`는 409 `COLLECTION_PURCHASE_UNAVAILABLE`로 차단합니다. PG 웹훅은 백엔드가 직접 받습니다.
+- 체크아웃과 성공·실패 라우트는 부모의 `checkout/_api/paymentApi`와 `checkout/_lib/paymentFlow`를 사용합니다. `checkout/[collectionId]/_lib/tossCheckout`은 `test_ck` 계열로 Toss 카드 결제창을 열고 서버 prepare의 `orderId`·`amount`·`orderName`을 전달합니다. 구매 버튼은 서버 `canPurchase` 판정을 따르고 중복 준비를 막습니다. 결제 버튼 근처에 “콘텐츠를 열람하면 환불이 어렵습니다.”를 표시합니다.
+- 성공·실패 화면은 `useSyncExternalStore`로 pending 주문을 읽습니다. SSR과 hydration 초기에는 null이며 저장소 읽기 실패도 빈 값으로 처리합니다. 성공 화면은 반환된 키·주문·금액을 검증하고 중복 confirm을 막습니다. `APPROVED` 및 유효한 `purchaseId`가 있으면 pending 주문을 정리하고 `purchasePathAfterPayment`로 구매 상세에 이동합니다. 실패 화면도 승인된 구매에는 상세 링크를 제공하고, 미확정 결제는 확인 중으로 안내합니다.
+- 구매 목록에서 구매 상세로 이동합니다. 구매 상세의 첫 열람 버튼 근처에 열람과 환불 기한의 관계를 안내합니다. 사용자가 직접 버튼을 눌렀을 때만 `POST …/snapshot/open`을 호출합니다. 중복 클릭을 막고, 성공 시 목록·상세·스냅샷 캐시를 갱신한 뒤 이동합니다. 실패하면 상세에서 오류를 표시합니다. 스냅샷 진입·새로고침·뒤로가기는 GET만 사용합니다. 미열람 응답은 `places` 없이 장소 수와 상세 링크를 보여 줍니다. 장소 카테고리는 `@/entities/place` Public API를 사용합니다. 장소에 구매 당시 사진(`imageUrl`)이 있으면 `Thumb`로 보여 줍니다. 403 `PURCHASE_SNAPSHOT_HIDDEN`(관리자가 숨긴 컬렉션)은 다시 시도 버튼 없이 안내만 보여 주고, 열기 실패 시처럼 구매 캐시를 갱신합니다(#352). Mock도 `hiddenAt`이 있는 컬렉션의 스냅샷을 같은 오류로 막습니다.
+- 구매·환불 캐시 키는 서버에서 확인한 회원 ID로 구분합니다. 회원 재확인과 스냅샷 권한 재조회 전에는 기존 콘텐츠를 표시하지 않습니다. 환불 대기·처리·취소 결과 확인 중에는 상세와 직접 스냅샷 URL에서 콘텐츠 접근을 막고, 반려 뒤에는 구매 권한에 따라 열람을 허용합니다. 접근 오류 발생 시 관련 캐시를 갱신합니다.
+- 회원 환불 화면은 실제 GET과 POST `/purchases/{purchaseId}/refunds`를 사용합니다. 구매 목록·상세에서는 `refundInfo`로 신청 여부와 상태를 표시하고, 신청 화면에서는 서버 `refundable`·`refundDeadline`을 사용합니다. `refund: null`은 신청 이력이 없는 경우입니다. 중복 신청 방지, 409 `REFUND_BLOCKED`, 결과 상태와 반려 사유 표시, 신청 후 구매·환불 캐시 갱신을 지원합니다.
+- `/admin/refunds`는 관리자 세션으로 목록·승인·반려 API를 실제 호출합니다. `processingStatus`로 처리 중과 결과 확인 중을 구분하고 그 상태에서는 승인·반려를 막습니다. 202의 토스트는 현재 진행 상태를 알립니다. 반려 사유를 검증하고, 처리 성공과 409 시 관리자 목록을 다시 확인합니다. 관리자 정산 조회와 보류·해제는 아래 정산 계약을 따릅니다.
+- Mock은 서버 가격으로 `READY` 주문을 만들고 본인 목록만 반환합니다. confirm은 소유권·금액 확인 후 409 `PAYMENT_FAILED`로 끝나며 구매 권한을 만들지 않습니다. Mock 상세의 `canPurchase`는 false입니다. 회원·관리자 환불은 서버와 같은 168시간 경계, 신청 시각 기준 승인, 상태와 오류 계약을 사용합니다. 환불 진행 중인 구매는 열람·Mock 정산에서 제외하고 반려 후 기존 조건에 따라 복귀시킵니다. 저장 수수료를 유지하며 `mocks`와 `src`는 서로 import하지 않습니다(`mocks/independence.test.ts`).
 - `http.ts`를 통한 쓰기 요청은 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다. 403 `INVALID_CSRF_TOKEN`이면 쿠키를 다시 읽어 한 번만 재시도합니다. 발급 주소로 보내는 관리자 사진 PUT은 별도 `fetch`로 전송합니다.
 - **전환은 환경변수만 바꿉니다.** API 코드와 컴포넌트는 수정하지 않습니다. 기존 `USE_MOCK` 분기는 없앱니다.
 - **mock과 프론트 코드는 서로 의존하지 않습니다.** mock은 백엔드를 대신하는 별도 서버라 백엔드와 다른 것은 내부 데이터뿐입니다. 그래서 백엔드처럼 `src`의 함수 · 타입 · 상수를 import하지 않고(타입 포함), `src`도 `mocks`를 import하지 않습니다.
@@ -853,7 +874,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 메시지 캐시는 `MessageThread { items(오래된 순), olderCursor }`이고 `staleTime: Infinity`입니다(실시간으로 받은 메시지 · 보내는 중 말풍선을 덮어쓰지 않게). 이전 내역은 '이전 메시지 보기'로 앞에 붙입니다.
 - 조회만으로는 읽음이 되지 않으므로, 대화방이 보이는 동안 상대가 보낸 마지막 메시지까지 `PATCH /read`를 보냅니다(`useMarkReadWhileVisible`).
 - 실패한 메시지는 말풍선에 '다시 보내기'가 남고, 같은 `clientMessageId`로 다시 보냅니다(서버가 두 번 저장하지 않음). 사진은 아래 '사진 보내기', 장소 · 게시물 첨부는 백엔드가 아직 받지 않아 보내면 서버 오류 문구가 뜹니다.
-- **그룹 채팅 (#202):** 1:1과 같은 `entities/conversation`을 씁니다(`type: DIRECT | GROUP`). DM 목록에 그룹도 최근 순으로 섞여 나오고, 대화방은 같은 `ChatScreen`에서 그룹이면 말풍선마다 보낸 사람 아이디 · 사진, 안내 메시지(만들기 · 초대 · 나가기 · 이름 변경, `systemText`)를 가운데에 보여 줍니다. 방장이 없어 이름 변경 · 초대는 멤버 누구나, 내보내기 UI는 없습니다. 사람 검색은 백엔드에 연결됐지만(#367 · #372) 초대는 아직 아이디 입력 → `GET /users/{username}`으로 확인합니다(`messages/_components/UsernamePicker`, 그룹 만들기 · 초대 공용). 인원(나 포함 3~10) · 이름(1~20자) 규칙 상수는 `@/entities/conversation`에 있습니다. `CONVERSATION_UPDATED`를 받으면 목록 · 상세를 다시 불러옵니다. **대표 사진(선택, common 5.15):** 그룹 만들기와 채팅방 설정에서 `messages/groups/_components/GroupImagePicker`로 고릅니다. 사진이 없으면 누르자마자 고르고, 있으면 '사진 바꾸기 · 사진 지우기' 창을 띄웁니다. 올리기는 `_lib/uploadGroupImage`(8.9 `prepareImage` → `uploadPhoto(file, "GROUP_IMAGE")`)이고, 만들기는 '만들기'를 누를 때 올려 `imageMediaId`로 함께 보냅니다(만들기가 실패해 다시 누르면 올린 사진을 다시 씀). 설정에서는 고르면 바로 올리고 `useChangeGroupImage`로 바꿉니다. `ConversationAvatar`는 `Conversation.imageUrl`이 있으면 그 사진, 없으면 참여자 얼굴을 보여 줍니다. 대화방에서 상대 말풍선 옆 사진을 누르면 그 회원의 프로필로 갑니다(1:1 · 그룹). **대화방 메뉴:** 대화방 오른쪽 위 ≡ 버튼(`messages/_components/ConversationMenu`)을 누르면 내 프로필 메뉴처럼 오른쪽에서 패널(`SideSheet`)이 열립니다. 1:1은 채팅방 알림(스위치) · 공유한 장소 · 공유한 이미지 · 채팅방 나가기(오른쪽 아래 고정), 그룹은 여기에 채팅방 편집(설정 화면으로) · 친구 초대하기가 더해집니다. 공유한 장소 · 이미지는 최근 6개를 3×2 네모(`messages/_components/SharedTiles`)로, 없으면 "아직 공유한 장소 · 이미지가 없어요"를 보여 주고, 제목의 `>`는 모아 보기 화면(`/messages/[id]/shared`, 탭은 URL)으로 갑니다. 데이터는 `useSharedAttachments`(`GET …/messages?attachment=`, 키는 상세 아래라 새 메시지가 오면 함께 다시 불러옴)입니다. 그룹 이름을 눌러 설정으로 가던 링크는 없앴습니다. 초대 폼(`InviteForm`)과 나가기 확인 창(`LeaveConversationSheet`, 1:1은 "지금까지의 대화는 다시 볼 수 없어요")은 패널을 닫고 아래에서 올라오며, 대화방과 채팅방 설정이 함께 씁니다.
+- **그룹 채팅 (#202):** 1:1과 같은 `entities/conversation`을 씁니다(`type: DIRECT | GROUP`). DM 목록에 그룹도 최근 순으로 섞여 나오고, 대화방은 같은 `ChatScreen`에서 그룹이면 말풍선마다 보낸 사람 아이디 · 사진, 안내 메시지(만들기 · 초대 · 나가기 · 이름 변경, `systemText`)를 가운데에 보여 줍니다. 방장이 없어 이름 변경 · 초대는 멤버 누구나, 내보내기 UI는 없습니다. 초대할 사람은 새 메시지처럼 검색어가 없으면 팔로잉, 있으면 사람 검색(`useUserSearch`, #367) 결과에서 눌러 고르고 뺍니다(`messages/_components/UsernamePicker`, 그룹 만들기 · 초대 공용, #483). 나는 목록에서 빼고, 이미 참여 중인 사람은 '참여 중'으로 보여 주며 고를 수 없고, 인원이 다 차면 더 고를 수 없습니다. 인원(나 포함 3~10) · 이름(1~20자) 규칙 상수는 `@/entities/conversation`에 있습니다. `CONVERSATION_UPDATED`를 받으면 목록 · 상세를 다시 불러옵니다. **대표 사진(선택, common 5.15):** 그룹 만들기와 채팅방 설정에서 `messages/groups/_components/GroupImagePicker`로 고릅니다. 사진이 없으면 누르자마자 고르고, 있으면 '사진 바꾸기 · 사진 지우기' 창을 띄웁니다. 올리기는 `_lib/uploadGroupImage`(8.9 `prepareImage` → `uploadPhoto(file, "GROUP_IMAGE")`)이고, 만들기는 '만들기'를 누를 때 올려 `imageMediaId`로 함께 보냅니다(만들기가 실패해 다시 누르면 올린 사진을 다시 씀). 설정에서는 고르면 바로 올리고 `useChangeGroupImage`로 바꿉니다. `ConversationAvatar`는 `Conversation.imageUrl`이 있으면 그 사진, 없으면 참여자 얼굴을 보여 줍니다. 대화방에서 상대 말풍선 옆 사진을 누르면 그 회원의 프로필로 갑니다(1:1 · 그룹). **대화방 메뉴:** 대화방 오른쪽 위 ≡ 버튼(`messages/_components/ConversationMenu`)을 누르면 내 프로필 메뉴처럼 오른쪽에서 패널(`SideSheet`)이 열립니다. 1:1은 채팅방 알림(스위치) · 공유한 장소 · 공유한 이미지 · 채팅방 나가기(오른쪽 아래 고정), 그룹은 여기에 채팅방 편집(설정 화면으로) · 친구 초대하기가 더해집니다. 공유한 장소 · 이미지는 최근 6개를 3×2 네모(`messages/_components/SharedTiles`)로, 없으면 "아직 공유한 장소 · 이미지가 없어요"를 보여 주고, 제목의 `>`는 모아 보기 화면(`/messages/[id]/shared`, 탭은 URL)으로 갑니다. 데이터는 `useSharedAttachments`(`GET …/messages?attachment=`, 키는 상세 아래라 새 메시지가 오면 함께 다시 불러옴)입니다. 그룹 이름을 눌러 설정으로 가던 링크는 없앴습니다. 초대 폼(`InviteForm`)과 나가기 확인 창(`LeaveConversationSheet`, 1:1은 "지금까지의 대화는 다시 볼 수 없어요")은 패널을 닫고 아래에서 올라오며, 대화방과 채팅방 설정이 함께 씁니다.
 - **읽음 표시 (#217):** 메시지마다 안 읽은 사람 수를 말풍선 옆에 숫자로(0이면 숨김). 계산은 순수 함수 `entities/conversation/readReceipts.ts`(`unreadBy` · `advanceRead`)이고, `READ_UPDATED`와 새 메시지(보낸 사람은 자기 메시지까지 읽음)로 상세 캐시의 `readPositions`를 바로 옮깁니다.
 - **차단 (#179 프로필 · #256 채팅, common 5.14):** 차단 · 해제는 프로필과 대화방 두 곳에서 써서 `features/block-user`에 둡니다. `useBlockUser(username)`가 `mutate(true | false)`로 차단 · 해제를 부르고(요청은 차단 목록 화면과 같은 `requestBlockChange`, #179의 방식 그대로: 프로필 캐시를 먼저 바꾸고(`blockState.withBlocked`) 실패하면 되돌림, 이미 원하는 상태(409 `ALREADY_BLOCKED` · 404 `BLOCK_NOT_FOUND`)는 성공으로 봄(`isAlreadyBlockState`), 끝나면 모든 캐시를 다시 불러옴), 결과는 알림으로 보여 줍니다. 차단 · 해제 모두 바로 부르지 않고 확인 창을 거칩니다: `BlockUserSheet`("정말 차단하시겠습니까?" + 차단하면 생기는 일), `UnblockUserSheet`("차단을 해제하시겠습니까?" + 해제하면 생기는 일). 안내 문구는 서버 규칙(common 5.14)과 맞춰 두므로 규칙이 바뀌면 함께 고칩니다. 프로필: 오른쪽 위 ⋯ 메뉴(`_components/BlockUser.tsx`의 `BlockMenu`, 프로필에서만 써서 라우트 안에 둠)에 '차단하기'(차단한 회원이면 '차단 해제'). 내가 차단한 회원(`User.isBlocked`)은 팔로우 · 메시지 대신 `UnblockButton`, 탭 대신 "차단한 계정이에요" 안내를 보여 주고 게시물 · 컬렉션을 요청하지 않으며, 팔로워 · 팔로잉 숫자는 목록으로 이동하지 않습니다. 대화방: 내가 차단한 상대와의 1:1(`Conversation.blockedByMe`)은 내역은 그대로 보이고, 입력창 대신 "차단한 회원이에요" 안내와 `UnblockButton`을 보여 줍니다. 상대가 나를 차단한 경우는 알리지 않으므로 입력창이 그대로이고, 보낸 메시지도 평소처럼 보내지고 '안 읽음'으로 남습니다(서버가 상대에게 숨겨 전달하지 않음). 1:1 열기 · 그룹 만들기 · 초대의 409 · 404도 서버 문구를 그대로 보여 줍니다(프로필의 '메시지' 버튼 포함). 차단 중에 주고받은 메시지(1:1 · 그룹, 차단을 풀어도 계속 숨김)와 나를 차단한 회원의 프로필(404)은 서버가 걸러 주므로 화면 처리는 없습니다. mock은 숨긴 메시지와 프로필 404를 흉내 내지 않습니다.
 - **사진 보내기 (#230, common 5.10):** 메시지 하나에 사진 1장, 글은 함께 보낼 수 있습니다.
@@ -909,14 +930,17 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 **장소 직접 추가 · 내 장소 만들기 (#312, common '내 장소 만들기'):**
 - `/places/new`: 위에서 검색해 저장하거나, 지도를 움직여 가운데 핀 위치에 **내 장소를 만듭니다**("이 위치에 내 장소 만들기" → `CustomPlaceFlow` → `POST /places`). 만든 장소는 바로 내 지도에 저장되고, 사진 추가 단계(`SavedPlacePhotoStep`, 건너뛰기 가능)를 거쳐 내 지도로 이동합니다. 사진 단계 시트를 닫아도 건너뛰기와 같이 내 지도로 갑니다(입력 화면에 남으면 같은 장소를 다시 만들 수 있어서).
-- 내 장소는 항상 비공개라 입력 · 수정 화면에 공개 범위 선택이 없고(`UpdatePlaceInput`에도 없음), 사진 칸도 없습니다(사진은 만든 뒤 저장 장소 사진). 게시물에 올리면 그 게시물의 공개 범위를 따라 다른 회원에게 보입니다(common '내 장소 만들기'). 공개 지도 제보는 내 지도 목록의 선택 관리에서 시작합니다(#311).
+- 내 장소는 항상 비공개라 입력 · 수정 화면에 공개 범위 선택이 없고(`UpdatePlaceInput`에도 없음), 사진 칸도 없습니다(사진은 만든 뒤 저장 장소 사진). 게시물에 올리면 그 게시물의 공개 범위를 따라 다른 회원에게 보입니다(common '내 장소 만들기'). 공개 지도 제보는 내 지도에서 그 장소를 눌러 뜨는 카드에서 시작합니다(#311, #517).
 - `CustomPlaceFlow`는 게시물 작성의 장소 연결(`LinkStep`)과 링크 가져오기의 위치 바로잡기(`FixLocationStep`)도 써서, 거기서 만든 장소도 내 지도에 저장됩니다. `useCreateCustomPlace`는 성공하면 저장 목록을 다시 받습니다.
 - mock `POST /places`도 항상 비공개 · 내 지도 저장 · 백엔드와 같은 오류 코드입니다(`mocks/handlers/myPlace.test.ts`).
 
-**내 지도에서 장소 제보 (#311, common '회원 장소 제보'):**
-- 내 지도 → 목록 → 선택 관리 → 제보 가능한 장소 한 곳 선택 → 장소 제보 → `/places/[placeId]/submit`. 선택 관리 버튼은 컬렉션 → 방문 완료(선택한 곳이 모두 방문 완료면 방문 취소) → 사진 → 장소 제보 → 삭제 순으로 아이콘과 라벨을 한 줄에 배치합니다. 선택이 없거나 여러 곳이면 제보를 비활성화합니다. 단일 선택도 서버의 `canSubmitPlace === true`와 장소 공개 UUID가 모두 있어야 합니다. 320~1280px 브라우저 뷰포트에서 버튼 배치를 확인했습니다.
+**내 지도에서 장소 제보 (#311 · #517, common '회원 장소 제보'):**
+- 내 지도 → 저장 장소 핀 선택 → 장소 카드의 "나만 보는 장소예요 · 공개 지도에 제보하기" → `/places/[placeId]/submit`. 이 줄은 서버의 `canSubmitPlace === true`와 장소 공개 UUID가 모두 있을 때만 보이고, 카드를 펼치지 않아도 제목 아래에 보입니다(`SubmitPlaceHint`). 공개 지도 장소 · 이미 제보한 장소에는 보이지 않습니다.
+- 이미 제보한 장소는 같은 자리에 저장 목록의 `submissionStatus`(#519)로 상태를 보여 줍니다. `PENDING`은 "제보 검토 중이에요", `APPROVED`는 "공개 지도에 등록된 장소예요"(둘 다 링크 없음), 가장 최근 제보가 `REJECTED`이고 `canSubmitPlace`이면 "제보가 반려됐어요 · 다시 제보하기" 링크와 그 아래 반려 사유(`submissionRejectReason`, 두 줄까지)입니다. 다시 제보하는 화면 위에는 전체 반려 사유를 경고 안내로 보여 줍니다. 고르는 규칙은 `(main)/_lib/submissionHint.ts`(순수 함수 · 테스트)에 있습니다. 접수에 성공하면 목록을 다시 받기 전에도 캐시의 그 장소를 `PENDING`으로 바꿉니다. 제보 화면에 직접 들어왔는데 이미 제보한 장소면 빈 화면 제목으로 그 상태를 알립니다.
+- 장소 상세(#524)에도 저장한 장소면 컬렉션 문구 아래에 같은 안내 줄을 보여 줍니다(상세 응답 `saved`의 같은 필드). 상세에서 들어간 제보는 `/places/[placeId]/submit?from=place`이고, 뒤로가기와 제보 완료 뒤 상세로 돌아갑니다(완료 토스트는 바로 띄움). 접수에 성공하면 상세 캐시의 저장 기록도 `PENDING`으로 바꿉니다. 지도 카드 · 상세 두 곳이 써서 `SubmitPlaceHint`는 `(main)/_components`에 둡니다.
+- 목록 보기의 선택 관리에는 제보 버튼이 없습니다(컬렉션 → 방문 완료/방문 취소 → 사진 → 삭제 4칸). 한 곳만 대상으로 하는 동작이라 지도 카드로 옮겼습니다(#517).
 - 라우트는 저장 항목 id 대신 원본 장소 공개 UUID를 씁니다. 직접 접근 · 새로고침에서도 `GET /saved-places`를 다시 조회해 본인의 제보 가능 장소만 엽니다. 이름 · 카테고리 · 설명은 편집하고 주소 · 좌표는 읽기 전용으로 보여 줍니다. 개인 메모 · 사진은 표시하지 않습니다.
-- 제출 중에는 입력과 버튼을 잠그고 연속 제출을 막습니다. 일반 네트워크 실패는 입력을 보존해 다시 시도할 수 있습니다. 중복(409)은 이미 제보한 상태를 안내하고 목록 자격을 갱신합니다. 성공 시 저장 목록에서 해당 장소의 제보 자격을 끄고 재조회를 요청하고 `/map?view=list`로 돌아가 `pickong:place-reported`를 소비해 한 번만 토스트를 띄웁니다.
+- 제출 중에는 입력과 버튼을 잠그고 연속 제출을 막습니다. 일반 네트워크 실패는 입력을 보존해 다시 시도할 수 있습니다. 중복(409)은 이미 제보한 상태를 안내하고 목록 자격을 갱신합니다. 성공 시 저장 목록에서 해당 장소의 제보 자격을 끄고 재조회를 요청하고 `/map`으로 돌아가 `pickong:place-reported`를 소비해 한 번만 토스트를 띄웁니다.
 - 기존 관리자 제보 화면을 사용합니다. Mock에서도 저장 목록의 자격을 계산하고, UUID 기반 접수를 201로 반환하며, 중복 제한 · 반려 후 재제보 · 별도 SYSTEM/PUBLIC 장소 생성을 적용합니다. `mocks`와 `src`는 서로 import하지 않습니다.
 
 | 실행 모드 | 저장 목록 · 회원 제보 · 관리자 제보 | 공개 지도 |
@@ -927,6 +951,9 @@ export async function getFeed(id: Id): Promise<Feed> {
 | 실제 백엔드 (`API_BASE_URL`을 Spring Boot로 설정) | 동일 Spring Boot 서버 | Spring Boot |
 
 혼합 모드의 공개 지도가 Mock이면 실제 백엔드에서 승인한 장소는 그 지도에 나타나지 않습니다.
+
+**남의 내 장소 가져오기 (#509, common '남의 내 장소 가져오기'):**
+- 게시물에 올라온 남의 내 장소를 저장하면 서버가 내 복제본을 저장하므로, 저장 목록의 `place.id`는 원래 게시물의 장소 id와 다릅니다. "저장됨" 판단은 장소 id를 직접 비교하지 않고 `entities/place`의 `findSavedPlace` · `savedPlacesByPlaceId`(순수 함수, `savedLookup.ts`)로 `place.id` 또는 `copiedFromPlaceId`가 같은 저장 기록을 찾습니다(`SavePlaceButton` · `PlaceSaveToggle` · `SavePlaceSheet`). 지도 · 검색처럼 공개 장소나 내 장소만 다루는 곳은 장소 id 비교 그대로입니다.
 
 **저장 장소 사진 (#301, 백엔드 #292 · #293, common '저장 장소 사진'):**
 - 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
@@ -942,7 +969,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 백엔드 계약은 [backend_blueprint.md](backend_blueprint.md)의 크리에이터 신청·심사 구현 현황, 공통 정책은 [common_blueprint.md](common_blueprint.md#517-크리에이터-신청과-심사-현재-구현)입니다. 화면 코드는 `app/(admin)/admin/creators`와 `app/(main)/(sub)/creator`에 있고, 회원 경로가 관리자 폴더를 import하지 않습니다.
 
-**관리자.** 대기 탭은 `PENDING`, 완료 탭은 `REVIEWED`입니다. 카드 id는 신청 공개 UUID입니다. 채널·프로필·심사 시각·반려 사유가 없으면 그 줄을 만들지 않습니다. 로딩, 빈 목록, 오류를 구분합니다. 승인·반려 버튼은 세션 역할이 SUPER_ADMIN 또는 OPERATOR이고, 신청이 PENDING이며 `reviewable`이고, 요청 중이 아닐 때입니다. CS와 역할을 아직 모르거나 알 수 없는 역할은 `조회만 할 수 있어요`입니다. 역할은 맞지만 `reviewable`이 아니면 `이 신청은 지금 심사할 수 없어요`입니다. 완료 탭에는 심사 버튼이 없습니다. 승인은 `{ approve: true }`만 보냅니다. 반려는 ReasonSheet에서 사유를 정규화한 뒤 `{ approve: false, rejectReason }`를 보냅니다. 빈 값·공백·200자를 넘는 사유는 요청 전에 막습니다. 성공 토스트는 승인이 `{닉네임}님을 크리에이터로 승인했어요`, 반려가 `신청을 반려했어요`입니다. 반려 실패 시 시트와 입력은 남습니다. 별도 승인 확인창은 없습니다.
+**관리자.** 대기 탭은 `PENDING`, 완료 탭은 `REVIEWED`입니다. 카드 id는 신청 공개 UUID입니다. 채널·프로필·심사 시각·반려 사유가 없으면 그 줄을 만들지 않습니다. 로딩, 빈 목록, 오류를 구분합니다. 승인·반려 버튼은 세션 역할이 SUPER_ADMIN 또는 OPERATOR이고, 신청이 PENDING이며 `reviewable`이고, 요청 중이 아닐 때입니다. 역할을 아직 모르거나 알 수 없는 역할은 `조회만 할 수 있어요`입니다. STAFF는 크리에이터 메뉴 자체를 열 수 없습니다(#502). 역할은 맞지만 `reviewable`이 아니면 `이 신청은 지금 심사할 수 없어요`입니다. 완료 탭에는 심사 버튼이 없습니다. 승인은 `{ approve: true }`만 보냅니다. 반려는 ReasonSheet에서 사유를 정규화한 뒤 `{ approve: false, rejectReason }`를 보냅니다. 빈 값·공백·200자를 넘는 사유는 요청 전에 막습니다. 성공 토스트는 승인이 `{닉네임}님을 크리에이터로 승인했어요`, 반려가 `신청을 반려했어요`입니다. 반려 실패 시 시트와 입력은 남습니다. 별도 승인 확인창은 없습니다.
 
 **대시보드.** 크리에이터 배지는 `GET /admin/creators/apply/count`만 사용합니다. 실패하면 `확인 불가`이고 0으로 바꾸지 않습니다. 0이면 배지를 숨깁니다. `mockOnlyApi()`일 때만 `useAdminSummary(true)`로 기존 합계를 냅니다. Mixed·Real은 summary 조회를 끄고 다른 건수를 `미연동`으로 두며, 환불·정산이 섞인 합계를 만들지 않습니다. 처리할 일의 링크는 유지합니다.
 
@@ -952,17 +979,21 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 **회원.** `NONE`은 신청 안내와 버튼, `PENDING`은 심사 중, `REJECTED`는 사유와 재신청, `APPROVED`는 활동 중이고 추가 신청이 없습니다. `SUSPENDED`는 정지 안내와 신청 제한입니다. 조회 실패를 NONE으로 바꾸지 않습니다. 신청 폼은 분야, 소개 10자, 활동 계획, 선택 채널을 검사합니다. 빈 채널은 null입니다. 운영 정책 확인은 화면 체크이고 백엔드 약관 재동의(`TERMS_RECONSENT_REQUIRED`)와 다릅니다. 재신청 폼은 이전 소개·계획·분야를 채우지만 POST는 새 회차를 만듭니다. 이력 표시는 최신 회차를 상태 카드에 두고, 같은 id를 이력 목록에서 빼서 두 번 그리지 않습니다.
 
-**미연결.** `mockOnlyApi()`가 아니면 `/creator/account`와 `/creator/earnings`는 등록 폼과 수익 화면을 마운트하지 않고 미연결 문구만 보여 줍니다. 승인 회원 화면의 자동 호출도 `GET /me/creator`뿐입니다. `account`가 null인 것은 오류가 아닙니다. Mock-only에서는 기존 계좌·수익 Mock을 유지하고, 그때의 account 객체를 실제 API의 null과 같다고 보지 않습니다.
+**계좌와 수수료.** `/creator/account`는 Mock-only가 아니어도 등록·조회·변경 화면을 엽니다. 저장은 `PUT /me/creator/payout-account`이고 본인 조회의 `account`로 마스킹 계좌와 `updatedAt`을 보여 줍니다. 계좌가 없으면 null입니다. 크리에이터 자격이 정지된 상태에도 본인 계좌를 변경할 수 있습니다. 바꾼 지 7일 이내면 안내만 하고 지급을 막지 않습니다. 신청 화면은 계좌가 없으면 등록 안내를 하고 제출을 막습니다. 서버 409 `PAYOUT_ACCOUNT_REQUIRED` 문구도 그대로 보여 줍니다. 승인 화면의 수수료율은 `GET /me/creator`의 `feeRate`입니다. null이면 30%로 채우지 않습니다. `/creator/earnings`만 Mock-only가 아니면 미연결 문구입니다. 계좌 조회 실패를 미등록으로 바꾸지 않습니다.
 
-**캐시.** 공통 QueryClient의 `staleTime` 30초와 `refetchOnWindowFocus: false`는 바꾸지 않습니다. 크리에이터 목록·count·본인 조회만 `staleTime: 0`, `refetchOnWindowFocus: true`입니다. 관리자 키는 `creatorReviewKey`(`["admin","creator-applications"]`와 상태, count)입니다. 회원 키는 `creatorKey = ["me","creator"]`입니다. 심사 성공과 404·409는 목록과 count를 무효화합니다. 회원 신청 성공과 409는 본인 조회를 무효화합니다. mutation을 자동으로 다시 보내지 않습니다. 관리자 401은 `/admin/`이라 회원 토큰을 재발급하지 않습니다. 관리자 로그아웃은 `["admin"]`만 지우고, 회원 로그아웃은 QueryClient를 비웁니다.
+**캐시.** 공통 QueryClient의 `staleTime` 30초와 `refetchOnWindowFocus: false`는 바꾸지 않습니다. 크리에이터 목록·count·본인 조회만 `staleTime: 0`, `refetchOnWindowFocus: true`입니다. 관리자 키는 `creatorReviewKey`(`["admin","creator-applications"]`와 상태, count)입니다. 회원 키는 `creatorKey = ["me","creator"]`입니다. 심사 성공과 404·409는 목록과 count를 무효화합니다. 회원 신청 성공과 409, 계좌 저장 성공은 본인 조회를 무효화합니다. 키는 로그인 회원 범위이고 로그아웃이 QueryClient를 비웁니다. mutation을 자동으로 다시 보내지 않습니다. 관리자 401은 `/admin/`이라 회원 토큰을 재발급하지 않습니다. 관리자 로그아웃은 `["admin"]`만 지우고, 회원 로그아웃은 QueryClient를 비웁니다.
 
 **중복 클릭.** `isPending`이 그려지기 전에 같은 클릭이 PATCH를 두 번 보내 200 다음 409가 났고, DB 자격은 1건이었습니다. `claimSubmit`이 진행 중 ref를 동기적으로 잡아 두 번째 호출을 거절합니다. 관리자는 `admin/creators/creatorReview.ts`, 회원은 `creator/_lib/creator.ts`에 각각 있고 `onSettled`에서 풉니다. 실제 회원 E2E에서 신청·재신청·승인 모두 클릭 2회에 요청 1회, 불필요한 409는 없었습니다.
 
-**실행 모드.** Mock-only는 `BACKEND_URL`이 없고 `API_BASE_URL` 포트가 4000일 때입니다. 4000이 아닌 Mock은 Mock-only로 보지 않습니다. Mixed는 `BACKEND_URL`이 있고 `API_BASE_URL`이 Mock일 때, `next.config.ts`의 `BACKEND_PATHS`만 Boot로 갑니다. 크리에이터 경로는 count, 목록, `apply/:applicationId`, `POST /api/v1/creators/apply`, 정확한 `GET /api/v1/me/creator`입니다. count가 `:applicationId`보다 앞입니다. `/api/v1/admin/:path*`, `/api/v1/me/creator/:path*`, `/api/v1/creators/:path*` 같은 와일드카드는 쓰지 않습니다. 클라이언트 `http`가 `/api/v1`을 붙입니다. 실제 오류를 Mock 성공으로 바꾸지 않습니다. `src/proxy.ts`는 Mixed·Real에서 `/api/v1/admin/summary`, `/api/v1/me/creator/account`, `/api/v1/me/creator/earnings`를 메서드와 상관없이 404 `{ status, code: "NOT_FOUND", message: "아직 연결되지 않은 기능이에요." }`로 끊습니다. `Set-Cookie`는 없고 Mock으로 넘기지 않습니다.
+**실행 모드.** Mock-only는 `BACKEND_URL`이 없고 `API_BASE_URL` 포트가 4000일 때입니다. 4000이 아닌 Mock은 Mock-only로 보지 않습니다. Mixed는 `BACKEND_URL`이 있고 `API_BASE_URL`이 Mock일 때, `next.config.ts`의 `BACKEND_PATHS`만 Boot로 갑니다. 크리에이터 경로는 count, 목록, `apply/:applicationId`, `POST /api/v1/creators/apply`, 정확한 `GET /api/v1/me/creator`, `GET`·`PUT /api/v1/me/creator/payout-account`, `GET /api/v1/me/creator/earnings`입니다. count가 `:applicationId`보다 앞입니다. `/api/v1/admin/:path*`, `/api/v1/me/creator/:path*`, `/api/v1/creators/:path*` 같은 와일드카드는 쓰지 않습니다. 클라이언트 `http`가 `/api/v1`을 붙입니다. 실제 오류를 Mock 성공으로 바꾸지 않습니다. `src/proxy.ts`는 Mixed·Real에서 `/api/v1/admin/summary`, 예전 `/api/v1/me/creator/account`를 메서드와 상관없이 404 `{ status, code: "NOT_FOUND", message: "아직 연결되지 않은 기능이에요." }`로 끊습니다. `/api/v1/me/creator/payout-account`는 끊지 않고 백엔드로 보냅니다. `Set-Cookie`는 없고 Mock으로 넘기지 않습니다.
 
-**Mock 한계.** 경로는 위 5개와 맞춥니다. 다만 회원 주체는 고정 `ME_ID`이고 OAuth가 아닙니다. 탈퇴 fixture는 없습니다. Mock 통과를 운영 인증이나 실제 DB 검증으로 적지 않습니다.
+**Mock 한계.** 정산과 수익 경로는 실제 응답 형식에 맞춥니다. 다만 회원 주체는 고정 `ME_ID`이고 OAuth가 아닙니다. 탈퇴 fixture는 없습니다. Mock 통과를 운영 인증이나 실제 DB 검증으로 적지 않습니다.
 
-`/admin`, `/creator`, `/creator/account`, `/creator/earnings`는 요청마다 `connection()`으로 서버 환경 변수를 읽습니다. Next rewrite의 `BACKEND_PATHS`는 서버 기동 설정이고, 페이지의 Mock 전용 화면 여부와는 별개입니다. Mixed에서 `BACKEND_PATHS` 밖 경로로 Cookie와 CSRF가 Mock에 갈 수 있는 공통 문제는 이 기능의 다섯 API와 summary·account·earnings 차단으로 해결되지 않습니다.
+`/admin`, `/creator`, `/creator/account`, `/creator/earnings`는 요청마다 `connection()`으로 서버 환경 변수를 읽습니다. Next rewrite의 `BACKEND_PATHS`는 서버 기동 설정이고, 페이지의 Mock 전용 화면 여부와는 별개입니다. Mixed에서 `BACKEND_PATHS` 밖 경로로 Cookie와 CSRF가 Mock에 갈 수 있는 공통 문제는 이 기능의 개별 rewrite와 summary·account 차단으로 해결되지 않습니다.
+
+**관리자 정산과 회원 수익 (#446).** Mixed에서 `/api/v1/admin/settlements`와 하위 경로, `/api/v1/me/creator/earnings`는 `BACKEND_PATHS`로 Spring에 전달합니다. 승인된 회원은 `/creator`에서 수익 요약, `/creator/earnings`에서 본인 판매·정산 상세를 조회합니다. 이 응답에는 구매 ID와 정산 ID를 넣지 않습니다. 관리자 정산 화면은 상태 필터, 미정산 누적, 판매 기간 집계, 연결 판매·감사 이력 페이지를 표시합니다. 목록 검색과 페이지는 URL에 반영됩니다. 상세만 마스킹된 계좌와 변경 경고를 표시합니다. 금융 쓰기 역할만 보류·해제를 사용할 수 있고, 처리 중 중복 클릭을 차단하며 409도 목록과 상세를 다시 조회합니다.
+
+화면과 현재 페이지 CSV의 정산 금액은 세전입니다. 지급 절차가 확정되기 전에는 이체 파일, 이체 완료, 지급 처리 컨트롤이 표시되지 않으며 Mock 서버도 지급 요청을 거절합니다. [정산 API 계약](common_blueprint.md#522-유료-컬렉션-판매와-결제-및-구매)
 
 ### 8.11 웹 푸시 (FCM, #383)
 
@@ -1053,6 +1084,7 @@ shared/map/
 - 격자: 백엔드 `MapGridPolicy.cellSize`와 같은 식(긴 변 최대 10칸, 칸 크기는 2의 거듭제곱, 위도는 메르카토르)으로 `floor(lng / 칸)` · `floor(메르카토르 위도 / 칸)`마다 묶습니다. 한 칸에 1곳이면 낱개 핀입니다.
 - 줌: 17 이상은 모두 낱개 핀, 16 이하는 격자 묶음입니다. SYSTEM 핀은 11 이하에서 숨기지만 저장 핀은 사라지면 안 되므로 같은 격자로 계속 묶습니다.
 - 묶음은 저장 핀(가고 싶은 곳) 색 숫자 원(`saved-cluster:` id)으로 SYSTEM 묶음(진한 회색)과 구분합니다. 누르면 SYSTEM 묶음처럼 그 범위로 확대하고, 확대해도 나뉘지 않으면(`isStackedCluster`) `SavedClusterSheet` 목록을 엽니다. 선택한 핀은 묶지 않습니다.
+- 낱개 저장 핀은 크기 · 색(방문 상태별 저장 핀 색)을 그대로 두고, 원 안에 장소 카테고리 아이콘(`savedPinIcon`, SYSTEM 핀과 같은 아이콘)을 그립니다. 기타 · 모르는 카테고리는 기타 아이콘이 핀 모양이라 아이콘 없이 빈 원입니다. 숫자는 묶음 핀에만 쓰고, 저장 순서 번호는 보여 주지 않습니다(#490). 지도에는 `MapMarker.icon`으로 넘기고, 핀 색 설정의 미리 보기도 같은 모습입니다.
 - 이유: 네이버 지도는 마커가 많을수록 마커를 떼고 붙이는 비용이 커져, 저장 장소가 많으면(시드 회원 1,523곳) '내 장소만' 검색 · 축소가 1초 넘게 멈췄습니다(#436).
 
 | 수정 상황 | 바뀌는 파일 |
@@ -1178,7 +1210,7 @@ frontend/mocks/
 
 **조회와 쓰기 권한**
 
-활성 PUBLIC 장소를 조회합니다. 쓰기는 확인된 SUPER_ADMIN·OPERATOR와 SYSTEM 장소에 한정합니다. CS와 비-SYSTEM 장소는 조회만 가능합니다. 비공개·삭제 장소의 상세는 404입니다. `?mode=edit` 직접 진입에도 같은 UI 제한을 적용하고 서버에서 다시 인가합니다.
+활성 PUBLIC 장소를 조회합니다. 쓰기는 확인된 SUPER_ADMIN·OPERATOR와 SYSTEM 장소에 한정합니다. STAFF와 비-SYSTEM 장소는 조회만 가능합니다. 비공개·삭제 장소의 상세는 404입니다. `?mode=edit` 직접 진입에도 같은 UI 제한을 적용하고 서버에서 다시 인가합니다.
 
 `admin/layout.tsx`는 공통 `AdminSessionGate`를 사용합니다. Mock HTTP 서버와 백엔드 모두 CSRF 준비, 로그인, `/admin/auth/me`, 로그아웃 계약을 제공합니다. `writeAccess.tsx`는 서버 세션과 역할로 쓰기 권한을 판단합니다.
 
@@ -1324,18 +1356,20 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | --- | --- | --- | --- | --- |
 | `/` | 시작 화면 (로그인 시 `/feed`로) | 공개 | Server | 껍데기 |
 | `/login`, `/signup` | 로그인 · 회원가입 통합(카카오 · Google) · 최초 가입 온보딩(아이디 → 프로필 사진 · 이름(선택) → 약관). 온보딩은 서버의 임시 가입 세션이 기준이라 새로고침 · 재접속에도 상태가 유지되고, 세션이 없으면 `/login`, 이미 가입했으면 `/feed`로 | 공개 | Server + 폼(Client) | 껍데기 |
-| `/feed` | 팔로잉 피드 | 로그인 | Server prefetch + 무한 스크롤(Client) | 껍데기 |
+| `/feed` | 팔로잉 · 추천 피드. 이 기기에서 처음 열면 추가 메뉴를 열고 화면을 어둡게 한 뒤, 지도 버튼과 게시물 올리기 · 장소 직접 추가 · AI 링크로 가져오기에 점을 찍고 짧은 문구를 곡선으로 함께 이음. 어두운 곳을 누르면 추가 메뉴도 닫고 `pickong:feed-guide-4`에 남기고 다시 보지 않음 | 로그인 | Server prefetch + 무한 스크롤(Client) | 껍데기 |
 | `/explore` | 탐색 | 공개 | Server + 버튼(Client) | 껍데기 |
 | `/search` | 통합 검색: 게시물 · 사용자 · 컬렉션 탭(장소 탭 없음. 장소는 지도에서 검색). 주소는 `?tab=&q=`(규칙 15, `tab`은 `post` · `user` · `collection`). `tab`은 원래 탭, `q`는 입력 그대로(`@` 포함)이고, 보이는 탭은 `q`로 정함: 맨 앞이 `@`면 사용자 탭, `@`를 지우면 원래 탭으로. 서버에는 `@`를 떼고 보내고 `@`만 있으면 검색하지 않음. `@`로 찾는 중에 게시물 · 컬렉션 탭을 누르면 `@`를 떼고 그 탭으로. 규칙은 `search/_lib/searchQuery.ts`(#371). 계약은 common 5.20 | 로그인 | Client | 백엔드 연동(#371 · #372). 호출은 엔티티의 `search`(`userApi` · `postApi` · `collectionApi`), mock은 오타 · 초성 없이 포함 검색만(common 5.20) |
 | `/map` | 나만의 지도 | 로그인 | Server prefetch + 지도(Client) | 껍데기 |
-| `/posts/new` | 게시물 작성 | 로그인 | 폼(Client) | 껍데기 |
+| `/posts/new` | 게시물 작성. 이 기기에서 처음이면 화면마다 그 자리들을 점과 선으로 함께 비춤. 사진 고르기, 이어서 한마디와 장소, 이어서 본문 · 공개 범위 · 미리보기 · 게시하기. 어두운 곳을 누르면 그 화면은 지나고, 안내를 닫지 않은 채 다음 화면으로 가면 그 화면 안내를 보여 줌. 이전 화면으로 돌아가도 지난 안내는 다시 열지 않음. 마지막까지 보면 `pickong:post-guide-3`에 남김. 수정 화면에는 나오지 않음 | 로그인 | 폼(Client) | 껍데기 |
 | `/posts/[postId]/edit` | 게시물 수정 (내 글만, #327) | 로그인 · 작성자 | 폼(Client, 작성 화면 재사용) | 연동 |
 | `/posts/[postId]` | 게시물 상세. 댓글 시트의 댓글마다 오른쪽 위 ⋯ 메뉴: 내 댓글은 수정 · 삭제(이름 옆에서 한 번 더 확인), 남의 댓글은 신고(`ReportSheet`), 삭제된 댓글은 메뉴 없음. `?comment=댓글id`(알림, #319)면 댓글 시트를 열고 그 댓글(답글이면 원래 댓글과 함께)을 맨 위에 강조 (`useCommentThread`) | 공개 | Server + 좋아요·댓글(Client) | 껍데기 |
 | `/places/[placeId]` | 장소 상세 | 공개 | Server + 찜·지도(Client) | 껍데기 |
 | `/places/custom/new` | 커스텀 장소 등록 | 로그인 | 폼 + 지도(Client) | 2차 |
 | `/collections` | 내 컬렉션 목록. 유료 카드에 판매 중·판매 중지 표시 | 로그인 | Server | 연동 (#146 · #352) |
 | `/collections/new` | 컬렉션 생성. 승인 크리에이터만 유료 가격 입력. 유료는 전체 공개 | 로그인 | 폼(Client) | 연동 (#352) |
-| `/collections/[collectionId]` | 컬렉션 상세 (공유 링크). 소유자는 장소 추가·수정·순서 변경(#146)과 판매 시작·중지·재개·가격 변경. 유료 비소유자는 미리보기와 잠긴 장소 수, 구매 버튼은 비활성. 저장하지 않고 순서 변경을 나가면 확인. 프로필 컬렉션 탭(본인)에는 컬렉션 만들기 버튼 | 공개 | Server + 지도·찜(Client) | 연동 (#146 · #352, 구매 제외) |
+| `/collections/[collectionId]` | 컬렉션 상세 (공유 링크). 소유자는 장소 추가·수정·순서 변경(#146)과 판매 시작·중지·재개·가격 변경. 유료 비소유자의 미리보기와 잠긴 장소 수, 구매 버튼은 서버 응답에 따름. 저장하지 않고 순서 변경을 나가면 확인. 프로필 컬렉션 탭(본인)에는 컬렉션 만들기 버튼 | 공개 | Server + 지도·찜(Client) | 연동 (#146 · #352, 구매 제외) |
+| `/collections/[collectionId]/versions` | 판매 버전 목록(최신 버전부터, 번호 · 날짜 · 제목 · 설명 · 장소 수). 진입은 컬렉션 상세의 판매 영역(유료 소유자) '판매 버전 보기'. 팔린 적 없으면 빈 화면 | 로그인 · 소유자 | Server + 목록(Client) | 연동 (#290, common 5.22) |
+| `/collections/[collectionId]/versions/[versionNo]` | 판매 버전 상세: 구매 당시 제목 · 설명과 장소(순서 · 카테고리 · 주소 · 전화 · 사진 · 설명 · 영업시간). 번호가 1 이상 정수의 표준 표기가 아니면 `not-found` | 로그인 · 소유자 | Server + 상세(Client) | 연동 (#291, common 5.22) |
 | `/import` | AI 외부 링크 가져오기 | 로그인 | 단계별 흐름(Client) | 백엔드 연결 (#333, `/place-imports`) |
 | `/plans` | 일정 목록 → 내 프로필 일정 탭(`/users/[username]?tab=plans`)으로 이동 | 로그인 | Client 이동 | 껍데기 |
 | `/plans/new` | 일정 생성 (날짜·제목 → 상세로 이동) | 로그인 | 폼(Client) | 껍데기 |
@@ -1345,28 +1379,33 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages` | DM 대화 목록 | 로그인 | Client (실시간 구독, 8.8) | 1:1 · 그룹 · 사람 검색 백엔드 연동 (#372) |
 | `/messages/[conversationId]` | DM 대화방 | 로그인 | Client (실시간 구독, 8.8) | 1:1 백엔드 연동 (첨부 보내기 미지원) |
 | `/messages/[conversationId]/shared` | 대화방에서 공유한 이미지 · 장소 모아 보기 (`?tab=images\|places`) | 로그인 | Client (무한 스크롤) | 백엔드 연동 |
-| `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
+| `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조, 일정 알림 → 일정. 일정 알림은 한 사람이 없어 프로필 사진 대신 달력 아이콘이고 "내일 “제목” 일정이 있어요." 한 문장, #479), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (프로필 사진 · 아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
+| `/settings/visibility` | 기본 공개 범위(#482): 새 게시물 · 새 컬렉션의 처음 공개 범위를 따로 고르면 바로 저장(`GET · PUT /me/default-visibility`). 게시물 작성 · 컬렉션 만들기 · 장소 저장 중 바로 만드는 컬렉션이 이 값으로 시작하고, 불러오는 동안은 게시 · 만들기를 막음(실패하면 둘 다 비공개로 시작하고, 게시물은 공개 범위 아래에 안내). 장소 저장 중 컬렉션을 만들 때는 무엇으로 만들어지는지 입력칸 아래에 보여 줌 | 로그인 | Client | 1차 |
+| `/settings/location` | 위치 권한(#482): 브라우저 권한 상태(Permissions API, 바뀌면 따라감) · 요청 버튼(아직 묻지 않았을 때) · 거부했을 때 브라우저별 바꾸는 방법 · '지도를 열 때 내 위치로 이동'(이 기기 localStorage, 끄면 지도 첫 진입에 위치를 읽지 않고 '내 위치' 버튼으로만 읽음). 위치는 서버에 저장하지 않음 | 로그인 | Client | 1차 |
 | `/settings/login-methods` | 로그인 수단 관리: 카카오 · Google 연결 · 해제 | 로그인 | Client | 껍데기 |
-| `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정(이 기기에서 받기, 8.11) · 푸시를 받는 기기 관리(`/me/devices`, #383) · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
+| `/settings/agreements`, `/notifications`, `/devices`, `/withdraw` | 약관 및 동의 관리 · 푸시 알림 설정(이 기기에서 받기, 8.11, 일정 알림 시각 전날 · 당일 + 정각 6~23시 #479) · 푸시를 받는 기기 관리(`/me/devices`, #383) · 회원 탈퇴(`POST /me/withdrawal`, 30일 유예 안내) | 로그인 | Client | 껍데기 |
 | `/terms/[type]` | 약관 전문 (`service` · `privacy` · `marketing`) | 공개 | Client | 껍데기 |
 | `/terms/consent` | 바뀐 약관 재동의 (`?next=` 동의한 뒤 돌아갈 찜콩 안 경로, 없으면 피드). 로그인 직후 서버가 보내거나, 403 `TERMS_RECONSENT_REQUIRED`를 받으면 QueryClient가 보냄. 고정 경로라 `[type]`보다 먼저 맞음 | 로그인 | Client | 1차 |
 | `/account/restore` | 탈퇴 취소. 탈퇴 유예 중(30일 안)인 회원이 로그인하면 서버가 탈퇴 취소 쿠키(10분)와 함께 보냄. 취소하면 세션을 받고 피드로, 유지하면 시작 화면으로. 쿠키가 만료되면 `/login?error=RESTORE_SESSION_EXPIRED` | 탈퇴 취소 쿠키 | Client | 1차 |
 | `/tags`, `/tags/[name]` | 내 태그 검색(`?q=`) · 태그별 장소 | 로그인 | Client | 껍데기 (보류 기능, mock만) |
 | `/places/[placeId]/submit` | 내 지도에서 본인 장소 제보 | 로그인 | Server + 폼(Client) | Mock · 백엔드 연동 (#311) |
 | `/places/[placeId]/tags` | 저장한 장소의 개인 태그 편집 (개인 사진은 아래 '저장 장소 사진'. 예전 `/places/[placeId]/photos`는 #301에서 삭제) | 로그인 | Client | 껍데기 |
-| `/places/mine`, `/places/[placeId]/edit` | 직접 등록한 장소 목록 · 수정 · 삭제 | 로그인 | 폼(Client) | 껍데기 |
-| `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청과 결과는 실제 API. 계좌·수익은 Mock-only에서만 기존 화면이고 Mixed·Real은 미연결 안내 | 로그인 | Client | 신청·심사 연동 (8.10) |
-| `/checkout/[collectionId]` | 직접 열어도 구매·결제 화면이 아니라 준비 중 안내. Mock-only·Mixed·Real 동일 | 로그인 | Server | 구매 차단 (#352) |
-| `/purchases`, `/purchases/[purchaseId]/refund` | 구매 내역 · 환불 신청 | 로그인 | Client | 껍데기 |
-| `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(아이디로 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
+| `/places/mine`, `/places/[placeId]/edit` | 직접 등록한 장소 목록 · 수정 · 삭제 | 로그인 | 폼(Client) | 목록(#506) · 수정(#507) · 삭제(#508) 백엔드 연결(수정 화면은 `MEMBER_MAP_BACKEND=1` 필요) |
+| `/creator`, `/creator/apply`, `/creator/account`, `/creator/earnings` | 크리에이터 홈 · 신청 · 계좌 · 수익. 신청·결과·정산 계좌와 본인 수익은 실제 API | 로그인 | Client | 신청·심사·계좌·수익 연동 (8.10) |
+| `/checkout/[collectionId]` | 컬렉션 결제 준비 · Toss 카드 결제창 | 로그인 | Server + Client | 테스트 클라이언트 키로 연동 (8.6) |
+| `/checkout/success`, `/checkout/fail` | 승인 요청·결제 결과 확인 | 로그인 | Server + Client | 결제 API 연동 (8.6) |
+| `/purchases`, `/purchases/[purchaseId]`, `/purchases/[purchaseId]/snapshot` | 본인 구매 내역 · 상세 · 스냅샷 열람 | 로그인 | Server + Client | 구매 API 연동 (8.6) |
+| `/purchases/[purchaseId]/refund` | 본인 환불 신청·상태 조회 | 로그인 | Server + Client | 실제·Mock API (8.6) |
+| `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(팔로잉 · 사람 검색에서 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
 | `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다. 크리에이터 대기 건수는 count API. Mock-only만 summary 합계를 쓰고 Mixed·Real은 미연동 | 관리자 세션 | Client | count 연동 (8.10) |
+| `/admin/refunds` | 환불 대기·완료 목록, 승인·반려, 결제 취소 진행 상태 | 관리자 세션 | Client | 실제·Mock API (8.6) |
 | `/admin/creators` | 크리에이터 심사. 대기·완료 탭, 공개 UUID 카드, 승인·반려 | 관리자 세션 | Client | 실제 API (8.10) |
 | `/admin/places` | 지도 관리 목록. 이름·주소 검색과 카테고리·출처 필터(`q` · `category` · `source`)는 화면에서 거르고 URL에 둡니다 | 관리자 세션 | Client | 껍데기 |
 | `/admin/places/new` | SYSTEM 장소 등록. 성공·취소는 검색 조건 없는 목록으로 | 관리자 세션 | 폼 + 지도(Client) | 껍데기 |
 | `/admin/places/[placeId]` | 장소 상세. `placeId`는 공개 UUID. 수정은 같은 주소의 `?mode=edit`이고 별도 `/edit`는 없습니다. 상세·수정에서 목록으로 돌아올 때 `q` · `category` · `source`를 유지합니다 | 관리자 세션 | Client | 껍데기 |
-| `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 API 연결. 기타 관리 화면은 mock. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 세션 연결, 컬렉션은 후속 |
+| `/admin/**` | 관리자: 신고 처리 · 사용자 제재 · 게시물 관리 · 환불 API 연결. 정산 조회와 보류·해제 API 연결. 지도 관리만 뒤로가기를 `/admin`으로 고정합니다 | 관리자 계정 | Client | 관리자 세션 연결, 컬렉션은 후속 |
 | `/dev/splash` | 개발 전용 스플래시 미리보기: 다시 재생 · 느리게(0.5x · 0.25x) · 시점 고정(`?t=ms`) · 마지막 화면 유지. 운영 빌드에서는 `notFound()`. 실제 진입 흐름은 개발 환경에서 아무 주소에 `?splash` | 개발 환경 | Client | 개발 도구 |
 
 **하단 탭 (모바일 우선):** 홈(`/feed`) · 내 지도(`/map`, `/collections`) · ➕ · DM(`/messages`) · 프로필(`/users/[username]`, 일정 탭 포함).
@@ -1375,6 +1414,12 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 관리자 화면은 회원 화면과 섞이지 않도록 `app/(admin)/admin`에 둡니다. 실제 관리자 모드는 `/admin`에서 회원과 분리된 아이디·비밀번호 로그인을 사용합니다. Mock에서도 별도 관리자 계정으로 로그인합니다. `BACKEND_URL` 설정 시 사용자 제재(`/admin/users/**`)·게시물 관리(`/admin/feeds/**`)·신고 처리(`/admin/reports/**`) API를 백엔드로 전달합니다. 관리자 인증이 필요하면 관리자 로그인 폼을 표시합니다. 관리자 401은 회원 세션의 재발급과 연결하지 않습니다. 게시물·댓글 숨김과 사용자 제재 액션은 구현되어 있습니다. 컬렉션 제재·숨김은 기반 구현 전까지 버튼을 비활성화하고 기각만 허용합니다. mock과 서버 모두 선택한 신고만 닫고, 같은 대상의 다른 신고는 그대로 둡니다. 카드 제목은 스냅샷 첫 줄이고, 스냅샷이 없으면 현재 첫 줄입니다. 썸네일은 스냅샷 이미지만 쓰고, 링크는 공개(`LIVE`)일 때만 보여 줍니다. 스냅샷 본문이 있으면 `modified`와 관계없이 `신고 당시 전체 본문 보기`로 접어 두고, 펼치면 `신고 당시 본문`에 저장된 문자열을 줄바꿈 그대로 보여 줍니다. 빈 문자열은 `신고 당시 내용 없음`이고, 스냅샷이 없거나 본문이 null이면 버튼을 만들지 않습니다. `modified`가 true일 때만 게시물·댓글은 `본문 변경 감지`, 그 외는 `내용 변경 감지`와 현재 본문을 보여 줍니다. 현재 본문이 빈 문자열이면 `현재 내용 없음`입니다. false와 null에는 변경 감지와 수정되지 않았다는 문구를 두지 않고 현재 본문도 보여 주지 않습니다. 펼침은 신고 카드마다 따로입니다. mock 비교는 서버와 같고 `textScope`는 응답에 없습니다. mock은 컬렉션이 있으면 제목을 보여 주고 비교하지 않으며, 서버는 컬렉션 테이블이 없어 `UNAVAILABLE`입니다. `LIVE`가 아니면 배지를 붙입니다. 숨김은 경고색이고, 삭제됨과 확인할 수 없음은 중립색입니다. 이미 처리된 신고를 다시 닫으면 목록을 다시 불러오고 시트를 닫습니다. 회원 신고 접수 UI와 회원용 `/api/v1/reports` mock · 연동은 없습니다. 게시물 `더 보기`는 신고 입구가 아니고, 접수 API가 있어도 화면이 없어 `BACKEND_PATHS`에 추가하지 않습니다. 관리자 신고 화면은 기존 계약으로 연결하며 처리 성공·404·409 시 관리자·게시물·댓글 캐시를 갱신합니다. 실제 서버 세션은 통합 HTTP에서 검증합니다. 관리자 브라우저 E2E는 별도로 수행합니다.
 
 ---
+
+관리자 회원 상세는 `memberApi.ts`에서 `GET /admin/users/{id}/overview`를 호출합니다. 콘텐츠 성과는 `GET /admin/stats/contents`에 기간과 순위 개수를 보내고 응답의 `applied`를 사용합니다. 실제 서버와 Mock이 같은 필터 값과 응답 필드를 사용합니다.
+
+감사 기록 화면은 최고 관리자 세션으로 목록을 수집하고 CSRF를 적용한 `POST /admin/audit-logs/export`의 204 응답을 받은 뒤 브라우저에서 CSV를 생성합니다. 저장 요청이 실패하면 오류를 표시하고 CSV 생성은 중단합니다. 요청 중 버튼의 중복 동작을 막고 수식으로 해석될 수 있는 셀은 텍스트로 내보냅니다. Mock도 권한을 확인하고 내보내기 요청을 감사 목록에 남깁니다.
+
+관리자 시스템 상태 화면은 `apiUsageApi.ts`로 유료 API 호출 횟수와 한도를 조회합니다. `BACKEND_URL`이 설정된 경우 GET 및 PUT 경로는 실제 서버로 연결되며, 서버 조회 오류를 화면에 표시합니다. 한도 편집은 SUPER_ADMIN에게 표시하고 저장 뒤 TanStack Query 캐시를 갱신합니다. Mock도 같은 요청·응답 필드와 권한을 사용합니다. 횟수와 실패 건수는 비용이나 청구 금액과 별개입니다.
 
 ## 부록 C. 엔티티 모델 초안
 
@@ -1398,6 +1443,12 @@ interface User {
   followingCount: number;
   isFollowing?: boolean;
   isBlocked?: boolean;            // 내가 이 회원을 차단했는지 (#179). 상대만 나를 차단했으면 프로필이 404
+}
+
+// 새 게시물 · 새 컬렉션의 기본 공개 범위 (#482, GET · PUT /me/default-visibility 응답 그대로)
+interface DefaultVisibility {
+  post: Visibility;
+  collection: Visibility;
 }
 
 // entities/place/model.ts
@@ -1424,6 +1475,10 @@ interface SavedPlace {
   memo?: string;
   /** 저장 목록의 서버 제보 자격을 매핑한 값. 응답에서 생략되면 false (#311). */
   canSubmitPlace: boolean;
+  /** 이 장소를 원본으로 한 가장 최근 제보의 상태. 생략 · 모르는 값이면 null (#519). */
+  submissionStatus: "PENDING" | "APPROVED" | "REJECTED" | null;
+  /** 가장 최근 제보가 반려일 때만 그 사유. 아니면 null (#519). */
+  submissionRejectReason: string | null;
   /** 내가 올린 사진 1장 (#301). 실제 정의는 entities/place/model.ts */
   photo: { id: Id; url: string; createdAt: string } | null;
   source?: { type: 'POST' | 'COLLECTION' | 'LINK_IMPORT' | 'SEARCH'; refId?: Id; url?: string };

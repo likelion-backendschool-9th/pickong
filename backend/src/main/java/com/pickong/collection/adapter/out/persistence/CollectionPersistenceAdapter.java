@@ -4,6 +4,7 @@ import com.pickong.collection.adapter.out.persistence.entity.CollectionJpaEntity
 import com.pickong.collection.adapter.out.persistence.repository.CollectionJpaRepository;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
 import com.pickong.collection.domain.model.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,31 @@ public class CollectionPersistenceAdapter implements CollectionPersistencePort {
     @Override
     public Optional<Collection> findActiveForUpdate(UUID publicId) {
         return repository.findActiveForUpdate(publicId).map(CollectionJpaEntity::toDomain);
+    }
+
+    @Override
+    public List<Collection> findAllActiveByOwnerForUpdate(long ownerId) {
+        return repository.findAllActiveByOwnerForUpdate(ownerId).stream().map(CollectionJpaEntity::toDomain).toList();
+    }
+
+    @Override
+    public Optional<Collection> findActiveById(long id) {
+        return repository.findActiveById(id).map(CollectionJpaEntity::toDomain);
+    }
+
+    @Override
+    public Optional<UUID> findPublicIdById(long id) {
+        return repository.findPublicIdById(id);
+    }
+
+    @Override
+    public boolean isHiddenById(long id) {
+        return repository.isHiddenById(id);
+    }
+
+    @Override
+    public Optional<Collection> findActiveByIdForUpdate(long id) {
+        return repository.findActiveByIdForUpdate(id).map(CollectionJpaEntity::toDomain);
     }
 
     /**
