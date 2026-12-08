@@ -8,7 +8,7 @@ import { cn } from "@/shared/lib/cn";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { useWithdrawalStats } from "../../_api/operationsApi";
 import { BackendPending } from "../../_components/BackendPending";
-import { Donut, StackedArea } from "../../_components/charts";
+import { Donut, StackedArea, SWATCH } from "../../_components/charts";
 import { ReportCard, ReportPage } from "../../_components/Report";
 import { StatRow, StatTile } from "../../_components/StatTile";
 import { Delta, PeriodTabs } from "../../_components/Usage";
@@ -17,7 +17,7 @@ import { foldSlices, percentOf } from "../../_lib/charts";
 import { WITHDRAWAL_REASONS } from "../../_lib/withdrawalReasons";
 import { useVoc } from "../_api/vocApi";
 import { formatPercent } from "../_lib/traffic";
-import { formatMinutes, rankedTypes, resolveRate, STALE_DAYS, typeLabel, typeSeries, verifyVoc, waitingDays } from "../_lib/voc";
+import { cancelRate, formatMinutes, perMember, rankedTypes, repeatRate, resolveRate, STALE_DAYS, summarize, typeLabel, typeResolveRate, typeSeries, verifyVoc, waitingDays } from "../_lib/voc";
 
 /** 색을 주는 유형 수. 유형이 5개라 모두 색을 가짐 */
 const COLORED = 5;
@@ -27,7 +27,7 @@ export function VocScreen() {
   const { data, isPending, isError, error, refetch, isPlaceholderData } = useVoc(days);
   const failures = data ? verifyVoc(data) : [];
   const types = data ? rankedTypes(data.byType) : [];
-  const top = types[0] && types[0].count > 0 ? types[0] : undefined;
+  const summary = data ? summarize(data) : [];
   const slices = foldSlices(types.map((t) => ({ label: typeLabel(t.type), value: t.count })), COLORED);
   const rate = data ? resolveRate(data.status) : null;
   const waited = data ? waitingDays(data.oldestPendingAt, data.generatedAt) : 0;
@@ -71,10 +71,14 @@ export function VocScreen() {
             <EmptyState title="이 기간에 접수된 문의가 없어요" description="더 긴 기간을 골라 보세요." />
           ) : (
             <>
-              {top && (
-                <p className="rounded-lg bg-fill px-4 py-2.5 text-[13px] text-ink-sub">
-                  <b className="text-ink">{typeLabel(top.type)}</b> 문의가 가장 많아요. 전체의 {formatPercent(percentOf(top.count, data.total))}, {top.count.toLocaleString()}건이에요
-                </p>
+              {summary.length > 0 && (
+                <ReportCard title="한눈에 보기" note="이 기간 데이터로 자동으로 만든 문장">
+                  <ul className="space-y-2 px-5 py-4 text-[13px] leading-6 text-ink">
+                    {summary.map((line) => (
+                      <li key={line} className="flex gap-2"><span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" /><span>{line}</span></li>
+                    ))}
+                  </ul>
+                </ReportCard>
               )}
               <div className="grid gap-4 lg:grid-cols-5">
                 <div className="lg:col-span-3">
@@ -90,6 +94,47 @@ export function VocScreen() {
                   </ReportCard>
                 </div>
               </div>
+
+              <ReportCard title="유형별 상세" note="유형마다 얼마나 늘고, 얼마나 처리됐는지. 많은 순">
+                <div className="admin-scroll">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>유형</th>
+                        <th className="text-right">접수</th>
+                        <th className="text-right">앞 기간 대비</th>
+                        <th className="text-right">처리 완료</th>
+                        <th className="text-right">접수 중</th>
+                        <th className="text-right">취소</th>
+                        <th className="text-right">처리율</th>
+                        <th className="text-right">평균 처리 시간</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {types.map((t, i) => (
+                        <tr key={t.type}>
+                          <td className="font-medium">
+                            <span className="flex items-center gap-2">
+                              <span className={cn("size-2.5 shrink-0 rounded-sm", i < COLORED ? SWATCH[i] : "bg-chart-other")} aria-hidden />
+                              {typeLabel(t.type)}
+                            </span>
+                          </td>
+                          <td className="text-right tabular-nums">{t.count.toLocaleString()}</td>
+                          <td className="text-right"><Delta value={t.count} before={t.previousCount} goodWhenDown /></td>
+                          <td className="text-right tabular-nums">{t.resolved.toLocaleString()}</td>
+                          <td className="text-right tabular-nums">{t.pending.toLocaleString()}</td>
+                          <td className="text-right tabular-nums">{t.cancelled.toLocaleString()}</td>
+                          <td className="text-right tabular-nums">{formatPercent(typeResolveRate(t))}</td>
+                          <td className="text-right tabular-nums">{formatMinutes(t.avgResolveMinutes)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="border-t border-line px-5 py-3 text-[12px] leading-5 text-ink-faint">
+                  처리율은 처리 완료 ÷ (접수 - 취소)이고, 접수 중은 이 기간에 접수된 문의 중 아직 처리되지 않은 건수예요. 접수가 적은 유형은 숫자가 크게 흔들려요.
+                </p>
+              </ReportCard>
 
               <ReportCard title="처리한 관리자" note="이 기간에 접수되어 처리 완료된 문의, 많은 순">
                 {admins.length === 0 ? (
@@ -122,6 +167,14 @@ export function VocScreen() {
                   </div>
                 )}
               </ReportCard>
+
+              <h2 className="px-1 pt-2 text-[13px] font-bold text-ink-sub">문의한 회원</h2>
+              <StatRow>
+                <StatTile label="문의한 회원" value={data.members.inquirers.toLocaleString()} unit="명" note="이 기간에 한 번이라도 문의한 회원" />
+                <StatTile label="다시 문의한 회원" value={data.members.repeat.toLocaleString()} unit="명" note={`두 번 이상 문의, 문의한 회원의 ${formatPercent(repeatRate(data.members))}`} />
+                <StatTile label="회원 한 명당 문의" value={String(perMember(data.total, data.members.inquirers) ?? "-")} unit="건" note="접수 ÷ 문의한 회원" />
+                <StatTile label="취소율" value={String(cancelRate(data.status) ?? "-")} unit="%" note="접수 중 회원이 취소한 비율" />
+              </StatRow>
             </>
           )}
         </div>
