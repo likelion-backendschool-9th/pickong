@@ -392,10 +392,11 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 | 필드 | 응답 |
 | --- | --- |
-| `place` | 공개 ID, 이름, 주소, 카테고리, 평평한 `lat`·`lng`, 사진 URL, 공개 범위, `isCustom` |
+| `place` | 공개 ID, 이름, 주소, 카테고리, 평평한 `lat`·`lng`, 사진 URL, 공개 범위, `isCustom`, `description`(없으면 `null`) |
 | `saved` | 요청 회원 본인의 기존 `SavedPlaceDto` 또는 `null` |
 | `weeklyHours` · `hoursExceptions` | 정기·날짜별 영업시간 배열. 정보가 없으면 각각 `[]` |
-| `visits` · `discoveredFrom` · `relatedPostCount` · `isOwner` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
+| `isOwner` | 내가 직접 등록한 장소(CUSTOM · 내 소유)면 `true`. 화면은 이 값으로 수정 · 삭제(`PATCH` · `DELETE /places/{placeId}`)를 보여 줍니다(#505) |
+| `visits` · `discoveredFrom` · `relatedPostCount` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
 
 백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·볼 수 없는 PRIVATE·소프트 삭제 404를 반환합니다. 내가 만든 PRIVATE 장소(내 장소)와, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200입니다(#312). 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
 
