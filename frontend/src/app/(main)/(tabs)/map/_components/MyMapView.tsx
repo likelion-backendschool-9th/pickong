@@ -444,16 +444,6 @@ export const MyMapView = memo(function MyMapView({
           </div>
         )}
       </div>
-      {/* 핀 색상 설정: 범례 버튼과 같은 모양으로 오른쪽 위에 */}
-      <button
-        type="button"
-        onClick={() => setPinColorOpen(true)}
-        aria-label="핀 색상 설정"
-        aria-haspopup="dialog"
-        className="absolute top-3 right-3 z-10 inline-flex size-8 items-center justify-center rounded-full bg-white/95 text-ink-sub shadow-sm"
-      >
-        <Settings size={16} />
-      </button>
       <MapView
         className="h-[calc(100dvh-250px)] min-h-[360px]"
         center={bootCamera?.center}
@@ -490,6 +480,21 @@ export const MyMapView = memo(function MyMapView({
             </div>
           </div>
         )}
+        {/*
+          핀 색상 설정: 범례 버튼과 같은 모양으로, 확대 · 축소 버튼의 반대편(왼쪽 아래)에 둡니다 (#576).
+          축소 버튼(지도 아래에서 bottom-8, 높이 9)과 세로 가운데를 맞춥니다. 네이버 로고(왼쪽 아래 끝)보다는 위입니다.
+        */}
+        <div className="absolute bottom-8 left-3 z-10 flex h-9 items-center">
+          <button
+            type="button"
+            onClick={() => setPinColorOpen(true)}
+            aria-label="핀 색상 설정"
+            aria-haspopup="dialog"
+            className="inline-flex size-8 items-center justify-center rounded-full bg-white/95 text-ink-sub shadow-sm"
+          >
+            <Settings size={16} />
+          </button>
+        </div>
         <button
           type="button"
           onClick={goToMyLocation}
