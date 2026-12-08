@@ -116,6 +116,11 @@ function revokeFamily(family: string) {
   for (const [key, row] of refreshTokens) if (row.family === family) refreshTokens.delete(key);
 }
 
+/** 한 회원의 모든 세션(Refresh Token)을 폐기합니다. 다른 기기의 Access Token은 백엔드처럼 만료까지 남깁니다. */
+function revokeAllSessions(userId: string) {
+  for (const [key, row] of refreshTokens) if (row.userId === userId) refreshTokens.delete(key);
+}
+
 const clearSessionCookies = () => [clearCookie("access"), clearCookie("refresh"), clearSessionHint()];
 
 export function currentUserId(ctx: Ctx): string | null {
@@ -411,6 +416,17 @@ export const authRoutes: Route[] = [
       return withCookies(undefined, clearSessionCookies());
     },
   },
+  {
+    /** 모든 기기에서 로그아웃(#554): 로그인 필요. 이 회원의 세션을 모두 폐기하고 이 기기의 쿠키를 지웁니다. */
+    method: "POST",
+    path: "/api/v1/auth/logout-all",
+    handler: (ctx) => {
+      const userId = requireUser(ctx);
+      revokeAllSessions(userId);
+      accessTokens.delete(readCookie(ctx, "access") ?? "");
+      return withCookies(undefined, clearSessionCookies());
+    },
+  },
 
   // ── 회원 탈퇴 (신청은 로그인 필요, 취소는 탈퇴 취소 쿠키) ─────────────
   {
@@ -429,7 +445,7 @@ export const authRoutes: Route[] = [
       withdrawals.set(userId, now());
       db.collectionRestrictedUntil[userId] = Infinity;
       pauseIneligibleSales(userId);
-      for (const [key, row] of refreshTokens) if (row.userId === userId) refreshTokens.delete(key);
+      revokeAllSessions(userId);
       for (const [key, row] of accessTokens) if (row.userId === userId) accessTokens.delete(key);
       return withCookies(undefined, clearSessionCookies());
     },

@@ -4,9 +4,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { unregisterThisDevice } from "@/features/push-device";
+import { errorMessage } from "@/shared/api/errors";
 import { authApi } from "@/shared/auth/authApi";
 import { routes } from "@/shared/config/routes";
+import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { Button } from "@/shared/ui/Button";
+import { Notice } from "@/shared/ui/display";
 
 interface Row {
   label: string;
@@ -58,18 +63,29 @@ const sections: { title: string; rows: Row[] }[] = [
 export function SettingsMenu({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const qc = useQueryClient();
+  const [confirmAll, setConfirmAll] = useState(false);
+  const leave = () => {
+    setConfirmAll(false);
+    onNavigate?.();
+    router.replace(routes.start());
+    // 다른 계정으로 다시 로그인했을 때 이전 계정의 응답이 보이지 않도록 캐시를 비웁니다.
+    qc.clear();
+  };
   const logout = useMutation({
     // 이 브라우저로 더는 푸시가 오지 않게 먼저 등록을 해제합니다(실패해도 로그아웃은 계속, #383)
     mutationFn: async () => {
       await unregisterThisDevice();
       await authApi.logout();
     },
-    onSuccess: () => {
-      onNavigate?.();
-      router.replace(routes.start());
-      // 다른 계정으로 다시 로그인했을 때 이전 계정의 응답이 보이지 않도록 캐시를 비웁니다.
-      qc.clear();
+    onSuccess: leave,
+  });
+  // 모든 기기에서 로그아웃(#554): 이 기기는 로그아웃과 같게 정리하고, 서버가 다른 기기의 세션까지 폐기합니다.
+  const logoutAll = useMutation({
+    mutationFn: async () => {
+      await unregisterThisDevice();
+      await authApi.logoutAll();
     },
+    onSuccess: leave,
   });
 
   return (
@@ -105,15 +121,42 @@ export function SettingsMenu({ onNavigate }: { onNavigate?: () => void }) {
           </ul>
         </section>
       ))}
-      <div className="mt-4 flex items-center gap-4 border-t border-line px-5 pt-4 pb-6 text-[13px]">
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-5 pt-4 pb-6 text-[13px]">
         <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending} className="font-bold text-ink">
           {logout.isPending ? "로그아웃 중…" : "로그아웃"}
+        </button>
+        <span className="h-3 w-px bg-line" aria-hidden />
+        <button type="button" onClick={() => setConfirmAll(true)} className="font-bold text-ink">
+          모든 기기에서 로그아웃
         </button>
         <span className="h-3 w-px bg-line" aria-hidden />
         <Link href={routes.withdraw()} onClick={onNavigate} className="text-ink-faint">
           회원 탈퇴
         </Link>
       </div>
+
+      <BottomSheet
+        open={confirmAll}
+        onClose={() => setConfirmAll(false)}
+        dismissible={!logoutAll.isPending}
+        title="모든 기기에서 로그아웃할까요?"
+      >
+        <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">
+          <p className="text-[14px] text-ink-sub">
+            이 기기를 포함해 로그인된 모든 기기에서 로그아웃돼요. 다른 기기는 <b className="text-ink">최대 15분 안에</b> 로그아웃되고,
+            다시 쓰려면 새로 로그인해야 해요.
+          </p>
+          {logoutAll.isError && <Notice tone="danger" className="mt-3">{errorMessage(logoutAll.error)}</Notice>}
+          <div className="mt-5 grid grid-cols-2 gap-2">
+            <Button variant="outline" block disabled={logoutAll.isPending} onClick={() => setConfirmAll(false)}>
+              취소
+            </Button>
+            <Button variant="danger" block loading={logoutAll.isPending} onClick={() => logoutAll.mutate()}>
+              로그아웃
+            </Button>
+          </div>
+        </div>
+      </BottomSheet>
     </>
   );
 }
