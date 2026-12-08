@@ -20,10 +20,22 @@ export interface SystemStatus {
    * traffic: 최근 24시간 요청 수, 서버 오류(5xx) 수, 1초를 넘은 요청 수, 응답 시간 p95(밀리초)
    * jobs: 정기 작업마다 마지막 실행 시각과 결과, 걸린 시간, 다음 실행 예정, 최근 24시간 실패 횟수.
    *   한 번도 안 돌았으면 lastRunAt 과 lastResult 가 null
+   * refreshReuse: 최근 days일(오늘 포함) 폐기된 Refresh Token이 다시 온 경우(#540). 집계를 못 읽으면 null.
+   *   graceRetries 는 응답을 못 받은 재시도로 보고 로그인을 유지한 수, revoked 는 재사용(탈취 의심)으로 세션을 끊은 수.
+   *   revokedByReason 은 끊은 원인별(있는 것만), elapsed 는 폐기 후 다시 오기까지 걸린 시간 구간별(모든 구간, 짧은 순)
    */
   app?: { environment: "PROD" | "DEV" | "LOCAL"; version: string; commit: string; builtAt: string; paymentMode: "LIVE" | "TEST" | "NOT_CONFIGURED" };
   traffic?: { requests24h: number; serverErrors24h: number; slowRequests24h: number; p95Ms: number };
   jobs?: { name: string; lastRunAt: string | null; lastResult: "SUCCESS" | "FAILED" | null; lastDurationMs: number | null; nextRunAt: string | null; failures24h: number }[];
+  refreshReuse?: RefreshReuse | null;
+}
+
+export interface RefreshReuse {
+  days: number;
+  graceRetries: number;
+  revoked: number;
+  revokedByReason: { reason: string; count: number }[];
+  elapsed: { bucket: string; graceRetries: number; revoked: number }[];
 }
 
 export interface AuditLog {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SystemStatus } from "../../_api/operationsApi";
-import { ago, errorRate, findIssues, jobState, levelOf, missingMetrics, percent, resourceUsage } from "./status";
+import { ago, errorRate, findIssues, jobState, levelOf, missingMetrics, percent, resourceUsage, revokedReasons } from "./status";
 
 const NOW = Date.parse("2026-12-06T03:00:00Z");
 const base = (patch: Partial<SystemStatus> = {}): SystemStatus => ({
@@ -71,5 +71,14 @@ describe("맨 위 요약에 올릴 문제", () => {
       memoryUsedMb: 1900, diskFreeGb: 5,
     }), NOW);
     expect(issues).toEqual(["서버 오류가 24시간 동안 1%예요", "결제 복구 작업의 마지막 실행이 실패했어요", "사진 정리 작업이 예정보다 늦어요", "디스크 사용이 95%예요"]);
+  });
+
+  it("세션을 끊은 원인은 아는 것부터 항상 같은 순서(없으면 0), 모르는 원인은 코드 그대로 뒤에 (#540)", () => {
+    expect(revokedReasons({ revokedByReason: [{ reason: "NEW_REASON", count: 2 }, { reason: "SESSION_ENDED", count: 3 }] })).toEqual([
+      { reason: "GRACE_EXPIRED", label: "유예 시간이 지난 재사용", count: 0 },
+      { reason: "SESSION_ENDED", label: "이미 끝난 세션", count: 3 },
+      { reason: "CONCURRENT", label: "동시 요청", count: 0 },
+      { reason: "NEW_REASON", label: "NEW_REASON", count: 2 },
+    ]);
   });
 });
