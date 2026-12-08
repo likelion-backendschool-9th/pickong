@@ -158,8 +158,14 @@ const myCollectionOr404 = (id: string, viewerId: string, editable = true) => {
   return c;
 };
 
-const assertMyCollections = (ids: string[], viewerId = ME_ID) => {
-  for (const id of ids) myCollectionOr404(id, viewerId);
+/**
+ * 저장 API(POST · PATCH /saved-places)의 컬렉션 필드. 백엔드처럼 값이 있으면 거절합니다 (#548).
+ * 컬렉션 담기는 POST /collections/{id}/items로 합니다. 빈 목록은 받습니다.
+ */
+const rejectCollectionLink = (...lists: unknown[]) => {
+  if (lists.some((ids) => Array.isArray(ids) && ids.length > 0)) {
+    throw new HttpError(400, "COLLECTION_LINK_NOT_SUPPORTED", "컬렉션에 담기는 아직 지원하지 않아요.");
+  }
 };
 
 
@@ -327,8 +333,8 @@ export const placeRoutes: Route[] = [
   },
   {
     /**
-     * 장소 찜콩. 같은 장소는 한 번만 저장하고(중복 제거),
-     * 이미 저장된 장소는 새로 만들지 않고 선택한 컬렉션에만 연결합니다.
+     * 장소 찜콩. 같은 장소는 한 번만 저장하고(중복 제거), 이미 저장된 장소는 새로 만들지 않고 linkedPlaceIds로 알려 줍니다.
+     * 컬렉션 담기는 저장 뒤 POST /collections/{id}/items로 합니다(백엔드와 같이 collectionIds에 값이 있으면 400, #548).
      */
     method: "POST",
     path: "/api/v1/saved-places",
@@ -337,9 +343,8 @@ export const placeRoutes: Route[] = [
       const userId = currentUserId(ctx) ?? ME_ID;
       const { body } = ctx;
       const placeIds: string[] = [...new Set<string>(body?.placeIds ?? [])];
-      const collectionIds: string[] = body?.collectionIds ?? [];
+      rejectCollectionLink(body?.collectionIds);
       if (placeIds.length === 0) throw new HttpError(400, "NO_PLACE", "저장할 장소를 선택해 주세요.");
-      assertMyCollections(collectionIds, userId);
 
       const created: string[] = [];
       const linked: string[] = [];
@@ -351,14 +356,13 @@ export const placeRoutes: Route[] = [
         const target = placeToSave(place, userId);
         const existing = mySaved(userId).find((s) => s.placeId === target);
         if (existing) {
-          existing.collectionIds = [...new Set([...existing.collectionIds, ...collectionIds])];
           linked.push(placeId);
         } else {
           const row: SavedPlaceRow = {
             id: nextId("sp"),
             ownerId: userId,
             placeId: target,
-            collectionIds: [...collectionIds],
+            collectionIds: [],
             visitStatus: "WANT_TO_GO",
             memo: "",
             savedAt: new Date().toISOString(),
@@ -379,15 +383,10 @@ export const placeRoutes: Route[] = [
       const { body } = ctx;
       const ids: string[] = body?.ids ?? [];
       const targets = mySaved(userId).filter((s) => ids.includes(s.id));
-      assertMyCollections([...(body?.addCollectionIds ?? []), ...(body?.setCollectionIds ?? [])], userId);
+      rejectCollectionLink(body?.addCollectionIds, body?.setCollectionIds, body?.removeCollectionIds);
       for (const s of targets) {
         if (body.visitStatus) s.visitStatus = body.visitStatus;
         if (typeof body.memo === "string") s.memo = body.memo;
-        if (body.setCollectionIds) s.collectionIds = [...body.setCollectionIds];
-        if (body.addCollectionIds) s.collectionIds = [...new Set([...s.collectionIds, ...body.addCollectionIds])];
-        if (body.removeCollectionIds) {
-          s.collectionIds = s.collectionIds.filter((c) => !body.removeCollectionIds.includes(c));
-        }
       }
       pauseIneligibleSales(userId);
       return targets.map(savedPlaceDto);
