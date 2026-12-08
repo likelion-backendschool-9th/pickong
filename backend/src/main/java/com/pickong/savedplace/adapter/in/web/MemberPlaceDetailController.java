@@ -38,9 +38,10 @@ public class MemberPlaceDetailController {
         var summary = place.summary();
         return new Detail(
                 new Place(summary.id(), summary.name(), summary.address(), summary.category(), summary.sourceType(),
-                        summary.imageUrl(), place.visibility(), place.lat(), place.lng(), "CUSTOM".equals(summary.sourceType())),
+                        summary.imageUrl(), place.visibility(), place.lat(), place.lng(), "CUSTOM".equals(summary.sourceType()),
+                        place.description()),
                 saved(detail),
-                place.businessHours(), place.hoursExceptions());
+                place.businessHours(), place.hoursExceptions(), detail.owner());
     }
 
     /** 저장 기록과 제보 정보. 제보 정보는 저장 목록과 같은 필드입니다 (#524) */
@@ -55,9 +56,11 @@ public class MemberPlaceDetailController {
                         submission.rejectReason());
     }
 
+    /** @param isOwner 내가 직접 등록한 장소면 true. 화면이 수정 · 삭제 버튼을 보여 줍니다(#505) */
     public record Detail(Place place, SavedPlaceResponse saved, List<BusinessHours> weeklyHours,
-                         List<HoursException> hoursExceptions) { }
+                         List<HoursException> hoursExceptions, boolean isOwner) { }
 
+    /** @param description 장소 설명. 없으면 null. 수정 화면이 이 값으로 폼을 채웁니다(#505) */
     public record Place(UUID id, String name, String address, String category, String sourceType, String imageUrl,
-                        String visibility, double lat, double lng, boolean isCustom) { }
+                        String visibility, double lat, double lng, boolean isCustom, String description) { }
 }

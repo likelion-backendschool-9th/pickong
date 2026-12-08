@@ -39,7 +39,7 @@ class AdminPlaceQueryServiceTest {
     @Test
     void detailReturnsTheOrderedSchedulesFromThePort() {
         var detail = new AdminPlaceDetail(place, "PUBLIC", 37.5665, 126.978,
-                List.of(new AdminPlaceDetail.BusinessHours(1, 0, 1440, false)), List.of());
+                List.of(new AdminPlaceDetail.BusinessHours(1, 0, 1440, false)), List.of(), null, null);
         when(port.findActivePublicPlace(id)).thenReturn(Optional.of(detail));
 
         assertThat(service.get(id)).isEqualTo(detail);
@@ -47,7 +47,7 @@ class AdminPlaceQueryServiceTest {
 
     @Test
     void detailCanHaveNoSchedules() {
-        var detail = new AdminPlaceDetail(place, "PUBLIC", 37.5665, 126.978, List.of(), List.of());
+        var detail = new AdminPlaceDetail(place, "PUBLIC", 37.5665, 126.978, List.of(), List.of(), null, null);
         when(port.findActivePublicPlace(id)).thenReturn(Optional.of(detail));
 
         assertThat(service.get(id).businessHours()).isEmpty();
