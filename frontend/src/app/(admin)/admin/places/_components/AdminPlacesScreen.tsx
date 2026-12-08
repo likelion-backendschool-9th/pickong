@@ -81,6 +81,13 @@ export function AdminPlacesScreen() {
   const filtered = data ? filterAdminPlaces(data, query) : [];
   const paged = paginateAdminPlaces(filtered, parsed.page);
   const filtering = hasAdminPlaceFilter(query);
+
+  // 범위를 벗어난 page 는 화면이 마지막 쪽으로 보정하므로 주소도 같은 값으로 맞춤. 데이터가 오기 전과 검색어 입력 중에는 건드리지 않음
+  useEffect(() => {
+    if (!data || name !== parsed.q || parsed.page === paged.page) return;
+    const qs = adminPlaceSearchParams({ ...parsed, page: paged.page });
+    router.replace(qs ? `${routes.adminPlaces()}?${qs}` : routes.adminPlaces(), { scroll: false });
+  }, [data, name, parsed, paged.page, router]);
   const listQuery = adminPlaceSearchParams(parsed);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
