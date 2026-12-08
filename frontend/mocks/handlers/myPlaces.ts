@@ -123,7 +123,8 @@ export const myPlaceRoutes: Route[] = [
         next.description = description;
       }
       Object.assign(place, next);
-      return placeDto(place);
+      // mock은 설명이 없으면 ""로 저장하지만, 백엔드는 설명을 지우면 null을 줍니다
+      return { ...placeDto(place), description: place.description || null };
     },
   },
   {

@@ -84,7 +84,7 @@ describe("내 장소 만들기 mock", () => {
     expect(renamed.json).toMatchObject({ name: "가".repeat(40), category: "CAFE", description: "산책길 끝" });
 
     const cleared = await call("PATCH", path, { description: "  " });
-    expect(cleared.json.description).toBe("");
+    expect(cleared.json.description).toBeNull();
   });
 
   it("수정(#507): 입력 오류는 등록과 같은 코드로 400이고, 아무것도 바뀌지 않는다", async () => {
