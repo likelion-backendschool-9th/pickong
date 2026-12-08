@@ -187,6 +187,16 @@ class CustomPlaceServiceTest {
         assertThat(service.update(update("가".repeat(40), null, null)).name()).hasSize(40);
     }
 
+    @Test
+    @DisplayName("수정: 빈 본문이나 지금과 같은 값이면 저장하지 않아 updated_at이 그대로이고, 응답은 지금 값")
+    void skipsUpdateWhenNothingChanges() {
+        givenMyPlace();
+
+        assertThat(service.update(update(null, null, null)).name()).isEqualTo("노을 벤치");
+        assertThat(service.update(update(" 노을 벤치 ", "CAFE", "산책길 끝")).description()).isEqualTo("산책길 끝");
+        verify(places, never()).updateCustomPlace(anyLong(), anyString(), anyString(), any(), any());
+    }
+
     private void assertUpdateError(UpdateCustomPlaceCommand command, PlaceErrorCode expected) {
         assertThatThrownBy(() -> service.update(command)).extracting("errorCode").isEqualTo(expected);
     }

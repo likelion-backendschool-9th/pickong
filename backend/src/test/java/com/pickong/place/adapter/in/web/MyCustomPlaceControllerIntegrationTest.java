@@ -164,6 +164,25 @@ class MyCustomPlaceControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("수정: 빈 본문이나 지금과 같은 값이면 저장하지 않아 updated_at이 그대로다")
+    void sameValuesKeepUpdatedAt() throws Exception {
+        long me = user();
+        long placeId = custom(me, "노을 벤치", "2026-12-01T10:00:00Z", false);
+        jdbc.update("UPDATE places SET description = '산책길 끝', updated_at = created_at WHERE id = ?", placeId);
+        String publicId = publicIdOf(placeId).toString();
+
+        mvc.perform(update(publicId, "{}").with(authentication(member(me))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("노을 벤치"));
+        mvc.perform(update(publicId, "{\"name\":\" 노을 벤치 \",\"category\":\"CAFE\",\"description\":\"산책길 끝\"}")
+                        .with(authentication(member(me))))
+                .andExpect(status().isOk());
+
+        assertThat(jdbc.queryForObject("SELECT updated_at = created_at FROM places WHERE id = ?", Boolean.class, placeId))
+                .isTrue();
+    }
+
+    @Test
     @DisplayName("수정: 설명을 빈 문자열로 보내면 지우고, 이름은 40자까지 된다")
     void clearsDescriptionAndAllows40Chars() throws Exception {
         long me = user();
