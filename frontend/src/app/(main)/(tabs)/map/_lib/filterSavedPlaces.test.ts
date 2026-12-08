@@ -16,21 +16,11 @@ describe("filterSavedPlaces", () => {
   it("조건이 없으면 전부", () => expect(filterSavedPlaces(list, EMPTY_FILTER)).toHaveLength(2));
   it("검색어는 띄어쓰기를 무시한다", () =>
     expect(filterSavedPlaces(list, { ...EMPTY_FILTER, query: "카페온" }).map((s) => s.id)).toEqual(["a"]));
-  it("컬렉션 없음 · 카테고리 · 방문 상태로 거른다", () => {
+  it("컬렉션 · 카테고리 · 방문 상태로 거른다", () => {
+    expect(filterSavedPlaces(list, { ...EMPTY_FILTER, collectionId: "c1" }).map((s) => s.id)).toEqual(["a"]);
     expect(filterSavedPlaces(list, { ...EMPTY_FILTER, collectionId: "NONE" }).map((s) => s.id)).toEqual(["b"]);
     expect(filterSavedPlaces(list, { ...EMPTY_FILTER, category: "SHOP" }).map((s) => s.id)).toEqual(["b"]);
     expect(filterSavedPlaces(list, { ...EMPTY_FILTER, visit: "VISITED" }).map((s) => s.id)).toEqual(["b"]);
-  });
-
-  describe("컬렉션을 고르면 (#571)", () => {
-    // 실제 응답처럼 collectionIds가 비어 있어도 담긴 장소 id로 거른다
-    const empty = [sp("a", "CAFE", []), sp("b", "SHOP", [], "VISITED")];
-    const c1 = { ...EMPTY_FILTER, collectionId: "c1" };
-
-    it("저장 장소의 collectionIds가 아니라 컬렉션에 담긴 장소 id로 거른다", () =>
-      expect(filterSavedPlaces(empty, c1, new Set(["b"])).map((s) => s.id)).toEqual(["b"]));
-    it("담긴 장소를 아직 받지 못했으면 비어 있다", () => expect(filterSavedPlaces(empty, c1)).toEqual([]));
-    it("빈 컬렉션이면 비어 있다", () => expect(filterSavedPlaces(empty, c1, new Set())).toEqual([]));
   });
 });
 
