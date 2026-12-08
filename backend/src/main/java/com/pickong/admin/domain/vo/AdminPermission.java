@@ -17,6 +17,8 @@ public enum AdminPermission {
     DEFINE_CREATOR_GRADES(AdminRole.SUPER_ADMIN),
     /** 환불 요청 조회, 승인 · 거절 */
     MANAGE_REFUNDS(AdminRole.OPERATOR),
+    /** 컬렉션 판매 중지와 중지 해제 */
+    MANAGE_COLLECTION_SALES(AdminRole.OPERATOR),
     /** 매출 현황 · 원장 조회와 CSV 다운로드 */
     VIEW_SALES(AdminRole.SUPER_ADMIN),
     /** 정산 마감 */

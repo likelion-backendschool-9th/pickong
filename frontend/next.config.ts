@@ -52,6 +52,7 @@ const BACKEND_PATHS = [
   "/api/v1/saved-places/:path*",
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
+  "/api/v1/admin/collections/:path*",
   "/api/v1/admin/comments/:path*",
   "/api/v1/admin/reports/:path*",
   "/api/v1/admin/auth/csrf",
