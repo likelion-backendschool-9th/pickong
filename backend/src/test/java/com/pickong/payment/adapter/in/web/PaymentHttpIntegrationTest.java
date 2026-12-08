@@ -294,6 +294,27 @@ class PaymentHttpIntegrationTest {
     }
 
     @Test
+    void rejectsNewPurchaseWhenAnAdminHidesOrBlocksTheCollection() throws Exception {
+        approveCreator(seller, true);
+        String collectionId = onSaleCollection(seller);
+        String target = "{\"purpose\":\"COLLECTION\",\"targetId\":\"" + collectionId + "\"}";
+
+        jdbc.update("UPDATE collections SET hidden_at = CURRENT_TIMESTAMP, sale_enabled = FALSE WHERE public_id = ?::uuid",
+                collectionId);
+        mvc.perform(post("/api/v1/payments/prepare").servletPath("/api/v1").with(csrf())
+                        .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON).content(target))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("COLLECTION_NOT_ON_SALE"));
+
+        jdbc.update("UPDATE collections SET hidden_at = NULL, sale_blocked_at = CURRENT_TIMESTAMP WHERE public_id = ?::uuid",
+                collectionId);
+        mvc.perform(post("/api/v1/payments/prepare").servletPath("/api/v1").with(csrf())
+                        .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON).content(target))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("COLLECTION_NOT_ON_SALE"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM collection_purchases WHERE user_id = ?", Integer.class, buyer))
+                .isZero();
+    }
+
+    @Test
     void rejectsAMismatchedAmountBeforeApprovalAndRollsBackAGrantFailure() throws Exception {
         approveCreator(seller, true);
         String collectionId = onSaleCollection(seller);

@@ -96,6 +96,20 @@ export function retention(now = Date.now()) {
 const routes: Route[] = [
   { method: "GET", path: "/api/v1/admin/stats/inflow", handler: ({ query }) => inflow(Number(query.get("days") ?? 30)) },
   { method: "GET", path: "/api/v1/admin/stats/retention", handler: () => retention() },
+  {
+    method: "GET",
+    path: "/api/v1/admin/stats/returning-engagement",
+    handler: () => {
+      const now = Date.now();
+      return {
+        from: koreaDate(now - 30 * DAY),
+        to: koreaDate(now - DAY),
+        status: "NOT_CONFIGURED",
+        limited: false,
+        pages: [],
+      };
+    },
+  },
 ];
 
 export const adminTrafficRoutes: Route[] = routes.map(requireAdmin);

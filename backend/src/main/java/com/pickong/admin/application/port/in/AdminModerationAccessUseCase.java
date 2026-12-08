@@ -5,4 +5,8 @@ public interface AdminModerationAccessUseCase {
 
     /** 회원 잠금 이후 호출하고, 쓰기 트랜잭션이 끝날 때까지 활성 상태와 역할을 보호합니다. */
     boolean lockSevereSanctionAccess(long adminId);
+
+    boolean lockContentModerationAccess(long adminId);
+
+    boolean lockCollectionSaleAccess(long adminId);
 }

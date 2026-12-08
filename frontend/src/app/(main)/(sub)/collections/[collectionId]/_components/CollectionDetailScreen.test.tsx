@@ -91,6 +91,13 @@ describe("컬렉션 상세의 구매 연결", () => {
     expect(paused).not.toContain("구매하기");
   });
 
+  it("판매 버전 링크는 유료 컬렉션의 소유자에게만 보인다 (#290)", () => {
+    state.collection = { data: detail({ isMine: true, isLocked: false }), isPending: false, isError: false, error: null, isSignedIn: true };
+    expect(renderDetail()).toContain('href="/collections/col-1/versions"');
+    state.collection = { data: detail({}), isPending: false, isError: false, error: null, isSignedIn: true };
+    expect(renderDetail()).not.toContain("/versions");
+  });
+
   it("미구매자와 환불된 구매자는 준비 중 버튼을 유지한다", () => {
     state.collection.isSignedIn = true;
     const html = renderDetail();

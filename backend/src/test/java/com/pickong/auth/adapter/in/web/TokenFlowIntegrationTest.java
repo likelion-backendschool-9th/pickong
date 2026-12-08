@@ -17,10 +17,18 @@ import com.pickong.common.security.AccessTokenVerifier;
 import com.pickong.common.security.LoginUser;
 import jakarta.servlet.http.Cookie;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -128,12 +136,23 @@ class TokenFlowIntegrationTest {
         assertThat(accessTokenVerifier.verify(cookieValue(accessCookie))).contains(new LoginUser(userId));
     }
 
+    /** 이미 폐기된 토큰의 폐기 시각을 과거로 옮깁니다. (재시도 유예 30초가 지난 상황) */
+    private void revokedAgo(String rawRefreshToken, int seconds) {
+        jdbc.update("UPDATE refresh_tokens SET revoked_at = now() - make_interval(secs => ?) WHERE token_hash = ?",
+                seconds, new RawRefreshToken(rawRefreshToken).hash());
+    }
+
+    private List<String> activeTokenHashes(String family) {
+        return jdbc.queryForList("SELECT token_hash FROM refresh_tokens WHERE family = ? AND revoked_at IS NULL", String.class, family);
+    }
+
     @Test
-    @DisplayName("이미 바뀐 토큰이 다시 오면 401 REFRESH_TOKEN_REUSED, 쿠키 삭제, 같은 family 전체 폐기")
+    @DisplayName("유예 시간(30초)이 지난 뒤 이미 바뀐 토큰이 다시 오면 401 REFRESH_TOKEN_REUSED, 쿠키 삭제, 같은 family 전체 폐기")
     void reuseRevokesFamily() throws Exception {
         IssuedTokens issued = tokenUseCase.issue(userId);
         String family = stored(issued.refreshToken()).getFamily();
         String rotated = cookieValue(setCookie(refresh(issued.refreshToken()), AuthCookies.REFRESH_TOKEN));
+        revokedAgo(issued.refreshToken(), 31);
 
         MvcResult reused = refresh(issued.refreshToken());
 
@@ -145,6 +164,92 @@ class TokenFlowIntegrationTest {
         // 정상 사용자가 갖고 있던 최신 토큰도 함께 폐기되어, 공격자와 사용자 모두 다시 로그인해야 합니다.
         MvcResult afterReuse = refresh(rotated);
         assertThat(afterReuse.getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("재발급 응답을 못 받고 유예 시간 안에 옛 토큰으로 다시 오면 204: 직전에 받은 토큰은 폐기되고 같은 family로 새 토큰이 생긴다")
+    void retryWithinGraceRotatesAgain() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        String family = stored(issued.refreshToken()).getFamily();
+        // 서버는 로테이션했지만 이 응답이 브라우저에 반영되지 않았다고 봅니다.
+        String lost = cookieValue(setCookie(refresh(issued.refreshToken()), AuthCookies.REFRESH_TOKEN));
+        revokedAgo(issued.refreshToken(), 29);
+
+        MvcResult retried = refresh(issued.refreshToken());
+
+        assertThat(retried.getResponse().getStatus()).isEqualTo(204);
+        String next = cookieValue(setCookie(retried, AuthCookies.REFRESH_TOKEN));
+        assertThat(next).isNotIn(issued.refreshToken(), lost);
+        assertThat(stored(lost).getRevokedAt()).as("받지 못한 토큰은 폐기").isNotNull();
+        assertThat(stored(next).getFamily()).isEqualTo(family);
+        assertThat(activeTokenHashes(family)).as("살아 있는 토큰은 새 토큰 하나").containsExactly(new RawRefreshToken(next).hash());
+
+        // 세션이 그대로 이어집니다.
+        assertThat(refresh(next).getResponse().getStatus()).isEqualTo(204);
+    }
+
+    @Test
+    @DisplayName("로그아웃 직후에는 유예 시간 안이어도 옛 토큰으로 재발급할 수 없다 (401 REFRESH_TOKEN_REUSED)")
+    void retryAfterLogoutIsRejected() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        String family = stored(issued.refreshToken()).getFamily();
+        String rotated = cookieValue(setCookie(refresh(issued.refreshToken()), AuthCookies.REFRESH_TOKEN));
+        tokenUseCase.logout(rotated);
+
+        MvcResult result = refresh(issued.refreshToken());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
+        assertThat(result.getResponse().getContentAsString()).contains("\"code\":\"REFRESH_TOKEN_REUSED\"");
+        assertThat(activeTokenHashes(family)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("정지된 회원은 유예 시간 안의 재시도라도 401 ACCOUNT_UNAVAILABLE, 세션이 폐기된다")
+    void retryBySuspendedUserIsRejected() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        String family = stored(issued.refreshToken()).getFamily();
+        refresh(issued.refreshToken());
+        jdbc.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", userId);
+
+        MvcResult result = refresh(issued.refreshToken());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
+        assertThat(result.getResponse().getContentAsString()).contains("\"code\":\"ACCOUNT_UNAVAILABLE\"");
+        assertThat(activeTokenHashes(family)).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"아직 쓸 수 있는 토큰", "유예 시간 안의 옛 토큰"})
+    @DisplayName("같은 토큰으로 재발급이 동시에 두 번 와도 둘 다 성공하고, 살아 있는 토큰은 하나만 남는다")
+    void concurrentRefreshKeepsSession(String state) throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        String family = stored(issued.refreshToken()).getFamily();
+        if (state.startsWith("유예")) {
+            tokenUseCase.refresh(issued.refreshToken());
+        }
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<IssuedTokens>> results = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                results.add(executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return tokenUseCase.refresh(issued.refreshToken());
+                }));
+            }
+            start.countDown();
+            List<String> issuedTokens = new ArrayList<>();
+            for (Future<IssuedTokens> result : results) {
+                issuedTokens.add(result.get(20, TimeUnit.SECONDS).refreshToken());
+            }
+
+            List<String> active = activeTokenHashes(family);
+            assertThat(active).hasSize(1);
+            assertThat(issuedTokens.stream().map(raw -> new RawRefreshToken(raw).hash())).contains(active.getFirst());
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test

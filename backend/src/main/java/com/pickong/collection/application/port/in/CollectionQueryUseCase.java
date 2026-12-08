@@ -6,7 +6,7 @@ import com.pickong.collection.application.dto.UserCollectionsResult;
 /**
  * 컬렉션 조회 유스케이스.
  * (blueprint 3장: GET /collections → myCollections, GET /collections/{collectionId} → getDetail,
- * GET /users/{username}/collections → collectionsOf. 탐색 · 버전은 아직 없습니다)
+ * GET /users/{username}/collections → collectionsOf. 판매 버전은 CollectionVersionQueryUseCase)
  */
 public interface CollectionQueryUseCase {
 

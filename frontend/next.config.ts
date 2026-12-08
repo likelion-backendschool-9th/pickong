@@ -52,6 +52,7 @@ const BACKEND_PATHS = [
   "/api/v1/saved-places/:path*",
   "/api/v1/admin/users/:path*",
   "/api/v1/admin/feeds/:path*",
+  "/api/v1/admin/collections/:path*",
   "/api/v1/admin/comments/:path*",
   "/api/v1/admin/reports/:path*",
   "/api/v1/admin/auth/csrf",
@@ -93,7 +94,7 @@ const BACKEND_PATHS = [
   // 프로필 상단(사용자 정보)과 컬렉션 탭. 게시물 · 방문 탭은 아래 피드 경로입니다.
   "/api/v1/users/:username",
   "/api/v1/users/:username/collections",
-  // 컬렉션: 내 목록 · 만들기, 상세 · 수정 · 삭제, 장소 담기 · 순서 바꾸기 (#283 · #286 · #287 · #289, #146).
+  // 컬렉션: 내 목록 · 만들기, 상세 · 수정 · 삭제, 장소 담기 · 순서 바꾸기 (#283 · #286 · #287 · #289, #146), 판매 버전 (#290 · #291).
   // 옛 구매 경로(/collections/{id}/purchase, /payments/orders)는 proxy.ts에서 막습니다.
   "/api/v1/payments/prepare",
   "/api/v1/payments/confirm",
@@ -102,6 +103,9 @@ const BACKEND_PATHS = [
   "/api/v1/collections/:id",
   "/api/v1/collections/:id/items",
   "/api/v1/collections/:id/items/reorder",
+  // 판매 버전 목록 · 상세 (소유자 전용, #290 · #291)
+  "/api/v1/collections/:id/versions",
+  "/api/v1/collections/:id/versions/:versionNo",
   // 통합 검색(게시물 · 사용자 · 컬렉션, common 5.20, #372). 홈 검색과 DM 대화 상대 찾기(type=user)가 씁니다.
   // 지도 장소 검색(/places/search, #430)은 장소 상세와 같이 MEMBER_MAP_BACKEND=1일 때만 백엔드로 갑니다(src/proxy.ts).
   "/api/v1/search",
