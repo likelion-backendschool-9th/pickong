@@ -5,6 +5,12 @@ const now = Date.parse("2026-12-06T03:00:00Z");
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
 describe("VOC 분석 mock", () => {
+  it("기간의 마지막 날짜는 한국 시간 오늘이고 시작 날짜도 오늘을 포함한다", () => {
+    const report = inquiryStats(7, now);
+    expect(report.from).toBe("2026-11-30");
+    expect(report.to).toBe("2026-12-06");
+    expect(inquiryStats(7, Date.parse("2026-12-06T15:30:00Z")).to).toBe("2026-12-07");
+  });
   it.each([7, 30, 90])("%i일: 유형, 상태, 일별, 관리자별 합이 서로 맞는다", (days) => {
     const report = inquiryStats(days, now);
     expect(report.daily).toHaveLength(days);

@@ -45,7 +45,7 @@ function split(total: number, weights: number[], shift = 0): number[] {
 const perDay = (i: number) => Math.max(0, Math.round(5 + 3 * Math.sin(i / 2.5) + (i % 4 === 0 ? 2 : 0)));
 
 function build(days: number, now: number) {
-  const dates = Array.from({ length: days }, (_, i) => koreaDate(now - (days - i) * DAY));
+  const dates = Array.from({ length: days }, (_, i) => koreaDate(now - (days - 1 - i) * DAY));
   const counts = dates.map((_, i) => perDay(i));
   const daily = dates.map((date, i) => {
     const parts = split(counts[i], TYPES.map((t) => t.weight), i);
