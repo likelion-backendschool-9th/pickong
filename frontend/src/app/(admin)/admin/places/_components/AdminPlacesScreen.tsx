@@ -15,10 +15,12 @@ import {
   adminPlaceSearchParams,
   filterAdminPlaces,
   hasAdminPlaceFilter,
+  paginateAdminPlaces,
   parseAdminPlaceQuery,
   type AdminPlaceListQuery,
   type AdminPlaceSourceFilter,
 } from "../_lib/filterAdminPlaces";
+import { SettlementPagination as Pagination } from "@/shared/ui/SettlementPagination";
 import { AdminPlaceRow } from "./AdminPlaceCard";
 import { adminPlaceAccessError } from "../_lib/saveError";
 import { useAdminPlaceWriteSubject } from "../_lib/writeAccess";
@@ -54,7 +56,8 @@ export function AdminPlacesScreen() {
 
   const replaceQuery = (patch: Partial<AdminPlaceListQuery>, draftName = name) => {
     const params = new URLSearchParams(window.location.search);
-    const next = { ...parseAdminPlaceQuery(params), q: draftName, ...patch };
+    // 검색어나 필터가 바뀌면 첫 쪽으로, 쪽만 바꾸는 경우는 patch 의 page 를 씀
+    const next = { ...parseAdminPlaceQuery(params), q: draftName, page: 0, ...patch };
     const qs = adminPlaceSearchParams(next);
     if (qs === params.toString()) return;
     written.current = next.q.trim();
@@ -71,12 +74,20 @@ export function AdminPlacesScreen() {
     window.clearTimeout(timer.current);
     setName("");
     written.current = "";
-    replaceQuery({ q: "", category: "ALL", source: "ALL" }, "");
+    replaceQuery({ q: "", category: "ALL", source: "ALL", page: 0 }, "");
   };
 
   const query = { ...parsed, q: name };
   const filtered = data ? filterAdminPlaces(data, query) : [];
+  const paged = paginateAdminPlaces(filtered, parsed.page);
   const filtering = hasAdminPlaceFilter(query);
+
+  // 범위를 벗어난 page 는 화면이 마지막 쪽으로 보정하므로 주소도 같은 값으로 맞춤. 데이터가 오기 전과 검색어 입력 중에는 건드리지 않음
+  useEffect(() => {
+    if (!data || name !== parsed.q || parsed.page === paged.page) return;
+    const qs = adminPlaceSearchParams({ ...parsed, page: paged.page });
+    router.replace(qs ? `${routes.adminPlaces()}?${qs}` : routes.adminPlaces(), { scroll: false });
+  }, [data, name, parsed, paged.page, router]);
   const listQuery = adminPlaceSearchParams(parsed);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -190,12 +201,13 @@ export function AdminPlacesScreen() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((place) => (
+                {paged.items.map((place) => (
                   <AdminPlaceRow key={place.id} place={place} listQuery={listQuery} blocked={deletingId != null && deletingId !== place.id} onPending={setDeletingId} />
                 ))}
               </tbody>
             </table>
           </div>
+          <Pagination page={paged.page} hasNext={paged.hasNext} label="장소 페이지" onChange={(next) => replaceQuery({ page: next })} />
         </>
       )}
       </div>

@@ -1,5 +1,6 @@
 import { ALL_CATEGORIES, categoryLabel, type PlaceCategory } from "@/entities/place";
 import { routes } from "@/shared/config/routes";
+import { pageOf, pageParam } from "../../_lib/urlParams";
 import { ADMIN_PLACE_SOURCE_TYPES, type AdminPlaceSourceType, type AdminPlaceSummary } from "./models";
 
 export type AdminPlaceSourceFilter = "ALL" | AdminPlaceSourceType | "OTHER";
@@ -9,7 +10,12 @@ export interface AdminPlaceListQuery {
   q: string;
   category: AdminPlaceCategoryFilter;
   source: AdminPlaceSourceFilter;
+  /** 목록의 쪽 번호. 0부터 시작 */
+  page: number;
 }
+
+/** 한 쪽에 보여 주는 장소 수 */
+export const ADMIN_PLACE_PAGE_SIZE = 20;
 
 const SOURCE_FILTERS = new Set<AdminPlaceSourceFilter>(["ALL", ...ADMIN_PLACE_SOURCE_TYPES, "OTHER"]);
 const SOURCE_LABEL: Record<AdminPlaceSourceType, string> = {
@@ -45,6 +51,7 @@ export function parseAdminPlaceQuery(params: Pick<URLSearchParams, "get">): Admi
     q: params.get("q") ?? "",
     category: category !== "ALL" && (ALL_CATEGORIES as readonly string[]).includes(category) ? (category as PlaceCategory) : "ALL",
     source: SOURCE_FILTERS.has(source as AdminPlaceSourceFilter) ? (source as AdminPlaceSourceFilter) : "ALL",
+    page: pageOf(params.get("page")),
   };
 }
 
@@ -54,10 +61,11 @@ export function adminPlaceSearchParams(query: AdminPlaceListQuery): string {
   if (q) params.set("q", q);
   if (query.category !== "ALL") params.set("category", query.category);
   if (query.source !== "ALL") params.set("source", query.source);
+  if (query.page > 0) params.set("page", pageParam(query.page));
   return params.toString();
 }
 
-/** 상세 주소에 실린 목록 조건에서 q, category, source만 남깁니다. */
+/** 상세 주소에 실린 목록 조건에서 q, category, source, page만 남깁니다. */
 export function adminPlaceReturnQuery(raw: string | null): string {
   if (!raw) return "";
   return adminPlaceSearchParams(parseAdminPlaceQuery(new URLSearchParams(raw)));
@@ -96,4 +104,14 @@ export function filterAdminPlaces(items: readonly AdminPlaceSummary[], query: Ad
     if (query.source !== "ALL" && item.sourceType !== query.source) return false;
     return true;
   });
+}
+
+/**
+ * 걸러진 목록을 한 쪽 분량으로 자릅니다. 범위를 벗어난 쪽은 마지막 쪽으로 맞추고, 목록이 비면 0쪽입니다.
+ * hasNext 는 공용 페이지 이동 컴포넌트에 그대로 넘깁니다.
+ */
+export function paginateAdminPlaces<T>(items: readonly T[], page: number, size = ADMIN_PLACE_PAGE_SIZE): { items: T[]; page: number; hasNext: boolean; totalPages: number } {
+  const totalPages = Math.max(1, Math.ceil(items.length / size));
+  const current = Math.min(Math.max(0, Math.trunc(page) || 0), totalPages - 1);
+  return { items: items.slice(current * size, (current + 1) * size), page: current, hasNext: current < totalPages - 1, totalPages };
 }
