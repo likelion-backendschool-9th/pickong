@@ -62,12 +62,13 @@ function scopedCollectionQuery<T>(viewer: ReturnType<typeof useCollectionViewer>
   };
 }
 
-export function useCollection(id: string) {
-  const viewer = useCollectionViewer();
+/** enabled가 false면 조회하지 않습니다(내 지도에서 컬렉션을 고르지 않았을 때 등). */
+export function useCollection(id: string, enabled = true) {
+  const viewer = useCollectionViewer(enabled);
   const query = useQuery({
     queryKey: collectionKeys.detail(id, viewer.data),
     queryFn: () => collectionApi.get(id),
-    enabled: viewer.isSuccess && !viewer.isFetching,
+    enabled: enabled && viewer.isSuccess && !viewer.isFetching,
     refetchOnWindowFocus: true,
   });
   if (viewer.isError) return { ...query, data: undefined, isPending: false, isError: true, error: viewer.error, isSignedIn: false };
