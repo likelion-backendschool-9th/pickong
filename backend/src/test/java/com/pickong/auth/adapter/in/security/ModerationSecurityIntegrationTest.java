@@ -235,7 +235,7 @@ class ModerationSecurityIntegrationTest {
     @ValueSource(strings = {"SUPER_ADMIN", "OPERATOR", "STAFF"})
     void activeAdminRolesCanReadAllExistingAdminLists(String role) throws Exception {
         jdbc.update("UPDATE admins SET role=? WHERE id=?", role, adminId);
-        for (String path : List.of("users", "feeds", "reports", "place-submissions")) {
+        for (String path : List.of("users", "feeds", "reports", "place-submissions", "inquiries")) {
             mvc.perform(asAdmin(get("/api/v1/admin/" + path)).param("status", "PENDING")).andExpect(status().isOk());
         }
         mvc.perform(asAdmin(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, hiddenFeed)))).andExpect(status().isOk());
@@ -245,7 +245,7 @@ class ModerationSecurityIntegrationTest {
     @Test
     void disabledOrMissingAdminCannotReadMutateOrUseHiddenContentPrivilege() throws Exception {
         jdbc.update("UPDATE admins SET status='DISABLED' WHERE id=?", adminId);
-        for (String path : List.of("users", "feeds", "reports", "place-submissions")) {
+        for (String path : List.of("users", "feeds", "reports", "place-submissions", "inquiries")) {
             mvc.perform(asAdmin(get("/api/v1/admin/" + path))).andExpect(status().isUnauthorized());
         }
         mvc.perform(asAdmin(post("/api/v1/admin/users/" + userId + "/sanctions")).with(csrf())

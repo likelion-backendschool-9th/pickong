@@ -1381,6 +1381,9 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages/[conversationId]/shared` | 대화방에서 공유한 이미지 · 장소 모아 보기 (`?tab=images\|places`) | 로그인 | Client (무한 스크롤) | 백엔드 연동 |
 | `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조, 일정 알림 → 일정. 일정 알림은 한 사람이 없어 프로필 사진 대신 달력 아이콘이고 "내일 “제목” 일정이 있어요." 한 문장, #479), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (프로필 사진 · 아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
+| `/settings/inquiries` | 문의 접수: 유형 필수 선택과 내용 입력 | 로그인 | 폼(Client) | 연동 (#556) |
+| `/settings/inquiries/mine` | 내 문의 20건씩 페이지 조회와 취소 | 로그인 | Server + 목록(Client) | 연동 (#556) |
+| `/settings/inquiries/mine/[inquiryId]` | 본인 문의 상세와 접수 중 문의 취소 | 로그인 · 작성자 | Server + 상세(Client) | 연동 (#556) |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
 | `/settings/visibility` | 기본 공개 범위(#482): 새 게시물 · 새 컬렉션의 처음 공개 범위를 따로 고르면 바로 저장(`GET · PUT /me/default-visibility`). 게시물 작성 · 컬렉션 만들기 · 장소 저장 중 바로 만드는 컬렉션이 이 값으로 시작하고, 불러오는 동안은 게시 · 만들기를 막음(실패하면 둘 다 비공개로 시작하고, 게시물은 공개 범위 아래에 안내). 장소 저장 중 컬렉션을 만들 때는 무엇으로 만들어지는지 입력칸 아래에 보여 줌 | 로그인 | Client | 1차 |
 | `/settings/location` | 위치 권한(#482): 브라우저 권한 상태(Permissions API, 바뀌면 따라감) · 요청 버튼(아직 묻지 않았을 때) · 거부했을 때 브라우저별 바꾸는 방법 · '지도를 열 때 내 위치로 이동'(이 기기 localStorage, 끄면 지도 첫 진입에 위치를 읽지 않고 '내 위치' 버튼으로만 읽음). 위치는 서버에 저장하지 않음 | 로그인 | Client | 1차 |
@@ -1400,6 +1403,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/purchases/[purchaseId]/refund` | 본인 환불 신청·상태 조회 | 로그인 | Server + Client | 실제·Mock API (8.6) |
 | `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(팔로잉 · 사람 검색에서 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
 | `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다. 크리에이터 대기 건수는 count API. Mock-only만 summary 합계를 쓰고 Mixed·Real은 미연동 | 관리자 세션 | Client | count 연동 (8.10) |
+| `/admin/inquiries` | 최근 문의 100건 조회와 처리 완료 | 관리자 세션 | Client | 연동 (#556) |
 | `/admin/refunds` | 환불 대기·완료 목록, 승인·반려, 결제 취소 진행 상태 | 관리자 세션 | Client | 실제·Mock API (8.6) |
 | `/admin/creators` | 크리에이터 심사. 대기·완료 탭, 공개 UUID 카드, 승인·반려 | 관리자 세션 | Client | 실제 API (8.10) |
 | `/admin/places` | 지도 관리 목록. 이름·주소 검색과 카테고리·출처 필터(`q` · `category` · `source`)는 화면에서 거르고 URL에 둡니다 | 관리자 세션 | Client | 껍데기 |
