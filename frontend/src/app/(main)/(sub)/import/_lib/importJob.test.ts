@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ImportJob } from "../_api/mapper";
-import { afterFailure, afterPollingError, progressPercent, saveSource, stepState } from "./importJob";
+import { afterFailure, afterPollingError, progressPercent, reusableSaveResult, saveSource, stepState } from "./importJob";
 
 const job = (over: Partial<ImportJob>): ImportJob => ({
   id: "1",
@@ -64,5 +64,26 @@ describe("saveSource", () => {
     });
     expect(saveSource(job({ source: { type: "TEXT", value: "본문" } })).refId).toBeNull();
     expect(saveSource(null).refId).toBeNull();
+  });
+});
+
+describe("reusableSaveResult (#548)", () => {
+  const saved = { placeIds: ["a", "b"], result: "저장 결과" };
+
+  it("저장한 적이 없으면 새로 저장한다", () => {
+    expect(reusableSaveResult(null, ["a"])).toBeNull();
+  });
+
+  it("같은 장소를 다시 저장하려 하면(순서 무관) 앞의 결과를 다시 쓴다", () => {
+    expect(reusableSaveResult(saved, ["b", "a"])).toBe("저장 결과");
+  });
+
+  it("이전 단계에서 장소를 더 고르거나 뺐으면 새로 저장한다", () => {
+    expect(reusableSaveResult(saved, ["a", "b", "c"])).toBeNull();
+    expect(reusableSaveResult(saved, ["a"])).toBeNull();
+  });
+
+  it("다른 링크를 가져와 장소가 바뀌었으면 새로 저장한다", () => {
+    expect(reusableSaveResult(saved, ["c", "d"])).toBeNull();
   });
 });

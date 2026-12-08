@@ -54,3 +54,23 @@ export function saveSource(job: ImportJob | null) {
     label: isUrl ? "링크에서 가져옴" : "직접 입력한 텍스트에서 가져옴",
   };
 }
+
+/** 내 지도에 저장한 결과와 그때 저장한 장소들 (#548) */
+export interface SavedBatch<R> {
+  placeIds: readonly string[];
+  result: R;
+}
+
+/**
+ * 컬렉션 담기만 실패해 다시 누를 때 앞서 저장한 결과를 다시 쓸지 (#548).
+ * 저장한 장소와 지금 저장할 장소가 같을 때만(순서 무관) 다시 쓰고, 이전 단계에서 선택을 바꿨거나
+ * 다른 링크를 가져왔으면 null을 돌려줘 새로 저장하게 합니다.
+ */
+export function reusableSaveResult<R>(saved: SavedBatch<R> | null, placeIds: readonly string[]): R | null {
+  if (!saved) return null;
+  const before = new Set(saved.placeIds);
+  const now = new Set(placeIds);
+  if (before.size !== now.size) return null;
+  for (const id of now) if (!before.has(id)) return null;
+  return saved.result;
+}
