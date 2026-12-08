@@ -168,7 +168,9 @@ class ModerationSecurityIntegrationTest {
         assertThat(histories.findById(suspension.getId()).orElseThrow().getEndedAt()).isNull();
         if (entry.equals("REFRESH")) {
             // AFTER_COMMIT 폐기 실패로 남아 있는 토큰도 만료 판단을 스케줄러에만 의존하지 않습니다.
-            jdbc.update("UPDATE refresh_tokens SET revoked_at=NULL WHERE user_id=?", userId);
+            // 토큰 수명(7일)이 정지 기간과 같아 경계에서 만료되지 않도록 만료 시각을 뒤로 둡니다.
+            jdbc.update("UPDATE refresh_tokens SET revoked_at=NULL, expires_at=? WHERE user_id=?",
+                    suspension.getSuspendedUntil().plusDays(1), userId);
         }
         at(suspension.getSuspendedUntil());
         switch (entry) {
