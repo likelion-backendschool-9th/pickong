@@ -861,6 +861,19 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 결제 준비와 권한 부여 시 판매 자격을 각각 검사합니다. 구매 시점의 버전, 판매자, 금액, 수수료율과 수수료액을 저장합니다. 수수료액은 구매액 × 수수료율을 원 단위 HALF_UP으로 계산하며, 이후 가격·등급·수수료율 변경과 무관하게 저장값을 사용합니다.
 
+**판매 버전 API (#290 · #291)**
+
+소유자가 "어떤 내용으로 팔렸는지" 보는 읽기 전용 API입니다. 로그인 필수이고 **소유자 전용**입니다. 구매자는 위 스냅샷 API로 자기가 산 버전만 봅니다. 버전은 구매가 승인될 때 내용이 바뀌었으면 하나씩 생기므로(backend 5.2.5) 판매된 적 없는 컬렉션은 빈 배열입니다. 지금 무료로 바꿨거나 관리자가 숨긴 컬렉션도 소유자는 예전 버전을 봅니다.
+
+| 메서드 | 경로 | 응답 |
+| --- | --- | --- |
+| GET | `/collections/{collectionId}/versions` | 200 `CollectionVersionResponse[]`. 최신 버전(번호 큰 것)부터, 페이지 없음 |
+| GET | `/collections/{collectionId}/versions/{versionNo}` | 200 `CollectionVersionDetailResponse` |
+
+- `CollectionVersionResponse`는 `versionNo`, `title`, `description`(null 가능), `placeCount`, `createdAt`입니다.
+- `CollectionVersionDetailResponse`는 위 항목에 `pinColor`, `pinIcon`(null 가능), `places`를 더합니다. `places`는 `position` 순이고 각 항목은 `position`, `placeId`(원본 장소 공개 UUID, 원본이 지워졌을 수 있음), `name`, `address`, `lat`, `lng`, `category`, `phone`, `description`, `businessHours`입니다. 이름부터 영업시간까지 모두 구매 당시 값이라 원본 장소가 바뀌어도 그대로입니다. `phone` · `description`은 null 가능(직접 추가한 장소는 상세를 복사하지 않음), `businessHours`는 없으면 빈 배열이고 각 항목은 `dayOfWeek`(0~6), `openTime` · `closeTime`(자정부터의 분, 1440을 넘는 종료는 다음 날), `closed`입니다. 사진은 저장하지 않아 없습니다.
+- 오류: 404 `COLLECTION_NOT_FOUND`(없음 · 삭제 · 형식이 틀린 id · 볼 수 없는 남의 컬렉션), 403 `COLLECTION_VERSIONS_OWNER_ONLY`(볼 수 있지만 남의 것. 구매자 포함), 404 `COLLECTION_VERSION_NOT_FOUND`(없는 번호, 1 이상 정수의 표준 표기가 아닌 번호. 예: `01`, `+1`).
+
 **회원·관리자 환불 API (#440 · #446 · #472)**
 
 아래 경로는 `/api/v1` 아래에 있습니다. 회원은 본인 구매만 조회·신청할 수 있고 POST에는 회원 CSRF를 적용합니다. 관리자 조회에는 활성 관리자 세션을, 승인·반려에는 활성 `SUPER_ADMIN` 또는 `OPERATOR`와 관리자 CSRF를 적용합니다. 관리자 요청 경로도 구매 ID를 사용합니다.
@@ -924,10 +937,10 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 **후속 범위**
 
-- `GET /collections/{collectionId}/versions` 및 `GET …/versions/{versionNo}`, 구매 스냅샷 사진 보존, 실제 정산 지급 및 관리자 정산 페이지 전체의 실제 API 연결, 미확정 환불 수동 종료·재승인.
+- 구매 스냅샷 사진 보존, 실제 정산 지급 및 관리자 정산 페이지 전체의 실제 API 연결, 미확정 환불 수동 종료·재승인.
 
 
-DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 사진 참조를 저장하지 않습니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다.
+DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 사진 참조를 저장하지 않습니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다. 소유자는 위 판매 버전 API로 조회합니다.
 
 ### 5.23 프로필 사진 (#459)
 

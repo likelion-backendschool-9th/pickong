@@ -650,7 +650,8 @@ class CollectionDetailIntegrationTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/collections/" + c.publicId() + "/versions").servletPath("/api/v1")
                         .with(authentication(member(owner))))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     // ── helpers ─────────────────────────────────────────
