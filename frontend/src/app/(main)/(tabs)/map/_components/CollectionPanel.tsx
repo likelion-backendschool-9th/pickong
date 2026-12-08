@@ -9,6 +9,7 @@ import { CollectionChips } from "./CollectionChips";
  * 컬렉션 펼침 패널 (#576): 상단 헤더 바로 아래로 화면 절반만큼 내려와 내 컬렉션을 모두 보여 줍니다. 넘치면 패널 안에서 스크롤합니다.
  * 헤더(sticky) 안에 absolute로 두므로 헤더 아래 지도 · 목록 위에 겹칩니다. 칩을 고르면 그 컬렉션으로 거르고 닫습니다.
  * 바깥(어두운 배경 · 헤더)을 누르거나 Esc를 누르면 닫히고, 닫히면 열기 전 포커스(보기 메뉴 버튼)로 돌아갑니다.
+ * 모달이므로 열려 있는 동안 Tab · Shift+Tab은 패널 안에서만 돕니다(헤더 · 탭바로 빠져나가지 않음).
  */
 export function CollectionPanel({
   open,
@@ -44,6 +45,7 @@ export function CollectionPanel({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseRef.current();
+      else if (e.key === "Tab" && panelRef.current) trapTab(e, panelRef.current);
     };
     const onPointerDown = (e: PointerEvent) => {
       if (!panelRef.current?.contains(e.target as Node)) onCloseRef.current();
@@ -99,4 +101,24 @@ export function CollectionPanel({
       </div>
     </>
   );
+}
+
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Tab이 패널 끝에 닿으면 반대쪽 끝으로 돌리고, 포커스가 패널 밖에 있으면 안으로 데려옵니다 */
+function trapTab(e: KeyboardEvent, panel: HTMLElement) {
+  const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+  if (items.length === 0) {
+    e.preventDefault();
+    panel.focus();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  const inside = active instanceof Node && panel.contains(active);
+  if (e.shiftKey ? !inside || active === first || active === panel : !inside || active === last) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  }
 }
