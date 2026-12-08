@@ -4,7 +4,7 @@ import { Folder, List, Map as MapIcon, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useCollection, useMyCollections } from "@/entities/collection";
+import { useMyCollections } from "@/entities/collection";
 import { FILTER_CATEGORIES, useMapCategories, useSavedPlaces, type Place, type PlaceCategory } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -61,16 +61,8 @@ export function MyMapScreen() {
   }));
   const { data: saved, isPending, isError, error, refetch } = useSavedPlaces();
   const { data: collections = [] } = useMyCollections();
-  // 컬렉션을 고르면 그 컬렉션에 담긴 장소로 거릅니다. 저장 장소 응답의 collectionIds는 늘 비어 있습니다 (#571)
+  // 컬렉션을 고르면 표시 범위와 관계없이 그 컬렉션 장소만 그립니다 (#571)
   const collectionSelected = isCollectionSelected(filter.collectionId);
-  const { data: selectedCollection, isError: collectionFailed } = useCollection(filter.collectionId, collectionSelected);
-  const collectionPlaceIds = useMemo(
-    () => (collectionSelected && selectedCollection ? new Set(selectedCollection.places.map((p) => p.id)) : undefined),
-    [collectionSelected, selectedCollection],
-  );
-  useEffect(() => {
-    if (collectionSelected && collectionFailed) toast({ message: "컬렉션에 담은 장소를 불러오지 못했어요." });
-  }, [collectionSelected, collectionFailed, toast]);
   const { data: chipCategories = FILTER_CATEGORIES } = useMapCategories();
   const [editingChips, setEditingChips] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -96,10 +88,7 @@ export function MyMapScreen() {
   // 일반 검색 중에는 검색어가 바뀌어도 필터 결과(지도에 넘기는 배열)가 그대로여야 지도가 다시 그리지 않습니다(#436).
   const filterQuery = savedOnly ? query : "";
   const effective = useMemo(() => ({ ...filter, query: filterQuery }), [filter, filterQuery]);
-  const filtered = useMemo(
-    () => filterSavedPlaces(saved ?? [], effective, collectionPlaceIds),
-    [saved, effective, collectionPlaceIds],
-  );
+  const filtered = useMemo(() => filterSavedPlaces(saved ?? [], effective), [saved, effective]);
   const savedPlaceIds = useMemo(() => new Set((saved ?? []).map((s) => s.place.id)), [saved]);
   const set = (patch: Partial<SavedPlaceFilter>) => setFilter((f) => ({ ...f, ...patch }));
   // 칩 줄(CollectionChips)이 검색어 입력마다 다시 그리지 않도록 고정합니다.

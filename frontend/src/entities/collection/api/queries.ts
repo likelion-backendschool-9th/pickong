@@ -62,13 +62,12 @@ function scopedCollectionQuery<T>(viewer: ReturnType<typeof useCollectionViewer>
   };
 }
 
-/** enabled가 false면 조회하지 않습니다(내 지도에서 컬렉션을 고르지 않았을 때 등). */
-export function useCollection(id: string, enabled = true) {
-  const viewer = useCollectionViewer(enabled);
+export function useCollection(id: string) {
+  const viewer = useCollectionViewer();
   const query = useQuery({
     queryKey: collectionKeys.detail(id, viewer.data),
     queryFn: () => collectionApi.get(id),
-    enabled: enabled && viewer.isSuccess && !viewer.isFetching,
+    enabled: viewer.isSuccess && !viewer.isFetching,
     refetchOnWindowFocus: true,
   });
   if (viewer.isError) return { ...query, data: undefined, isPending: false, isError: true, error: viewer.error, isSignedIn: false };
@@ -105,12 +104,19 @@ export function useUpdateCollection(id: string) {
   });
 }
 
-/** 내 저장 장소를 컬렉션에 담습니다. 장소 수 · 표지가 바뀌므로 상세와 목록을 다시 불러옵니다. */
+/**
+ * 내 저장 장소를 컬렉션에 담습니다. 장소 수 · 표지가 바뀌므로 상세와 목록을 다시 불러오고,
+ * 저장 장소의 담긴 컬렉션(collectionIds)도 바뀌므로 저장 목록도 다시 불러옵니다 (#571).
+ */
 export function useAddCollectionPlaces(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (placeIds: string[]) => collectionApi.addPlaces(id, placeIds),
-    onSuccess: () => qc.invalidateQueries({ queryKey: collectionKeys.all }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: collectionKeys.all }),
+        qc.invalidateQueries({ queryKey: ["saved-places"] }),
+      ]),
   });
 }
 
