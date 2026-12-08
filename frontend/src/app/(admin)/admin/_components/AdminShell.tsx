@@ -28,6 +28,7 @@ const GROUPS = [
       { href: routes.adminCollections(), label: "컬렉션", icon: LibraryBig },
       { href: routes.adminComments(), label: "댓글 관리", icon: MessageSquare },
       { href: routes.adminReports(), label: "신고 처리", icon: Flag },
+      { href: routes.adminInquiries(), label: "문의 처리", icon: MessageSquare },
     ],
   },
   {

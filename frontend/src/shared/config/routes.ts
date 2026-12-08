@@ -55,6 +55,9 @@ export const routes = {
   user: (username: string) => `/users/${username}`,
   follows: (username: string, tab: "followers" | "following") => `/users/${username}/follows?tab=${tab}`,
   settings: () => "/settings",
+  inquiries: () => "/settings/inquiries",
+  myInquiries: (page = 0) => page > 0 ? `/settings/inquiries/mine?page=${page + 1}` : "/settings/inquiries/mine",
+  inquiry: (inquiryId: string) => `/settings/inquiries/mine/${encodeURIComponent(inquiryId)}`,
   editProfile: () => "/settings/profile",
   /** 로그인 수단(카카오 · Google) 연결 · 해제 */
   loginMethods: () => "/settings/login-methods",
@@ -84,6 +87,7 @@ export const routes = {
   adminNewPlace: () => "/admin/places/new",
   adminPlace: (id: string) => `/admin/places/${id}`,
   adminReports: () => "/admin/reports",
+  adminInquiries: () => "/admin/inquiries",
   adminUsers: () => "/admin/users",
   adminUser: (id: string) => `/admin/users/${encodeURIComponent(id)}`,
   adminContents: () => "/admin/contents",
