@@ -8,7 +8,7 @@ import { cn } from "@/shared/lib/cn";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { useWithdrawalStats } from "../../_api/operationsApi";
 import { BackendPending } from "../../_components/BackendPending";
-import { Donut, StackedArea, SWATCH } from "../../_components/charts";
+import { Columns, Donut, StackedArea, SWATCH } from "../../_components/charts";
 import { ReportCard, ReportPage } from "../../_components/Report";
 import { StatRow, StatTile } from "../../_components/StatTile";
 import { Delta, PeriodTabs } from "../../_components/Usage";
@@ -17,7 +17,7 @@ import { foldSlices, percentOf } from "../../_lib/charts";
 import { WITHDRAWAL_REASONS } from "../../_lib/withdrawalReasons";
 import { useVoc } from "../_api/vocApi";
 import { formatPercent } from "../_lib/traffic";
-import { cancelRate, formatMinutes, perMember, rankedTypes, repeatRate, resolveRate, STALE_DAYS, summarize, typeLabel, typeResolveRate, typeSeries, verifyVoc, waitingDays } from "../_lib/voc";
+import { cancelRate, formatMinutes, heatmapLevels, perMember, rankedTypes, repeatRate, resolveRate, STALE_DAYS, summarize, typeLabel, typeResolveRate, typeSeries, verifyVoc, waitingDays, WEEKDAYS } from "../_lib/voc";
 
 /** 색을 주는 유형 수. 유형이 5개라 모두 색을 가짐 */
 const COLORED = 5;
@@ -33,6 +33,8 @@ export function VocScreen() {
   const waited = data ? waitingDays(data.oldestPendingAt, data.generatedAt) : 0;
   const admins = data ? [...data.byAdmin].sort((a, b) => b.resolved - a.resolved) : [];
   const maxResolved = Math.max(1, admins[0]?.resolved ?? 0);
+  const levels = data ? heatmapLevels(data.heatmap) : [];
+  const heatColors = ["bg-fill", "bg-primary/20", "bg-primary/40", "bg-primary/65", "bg-primary"];
 
   return (
     <ReportPage
@@ -68,7 +70,13 @@ export function VocScreen() {
           )}
 
           {data.total === 0 ? (
-            <EmptyState title="이 기간에 접수된 문의가 없어요" description="더 긴 기간을 골라 보세요." />
+            <>
+              <EmptyState title="이 기간에 접수된 문의가 없어요" description="더 긴 기간을 골라 보세요." />
+              <div className="grid gap-4 lg:grid-cols-2">
+                <ReportCard title="처리 시간 분포"><EmptyState title="처리 완료된 문의가 아직 없어요" /></ReportCard>
+                <ReportCard title="요일 · 시간대"><EmptyState title="접수된 문의가 아직 없어요" /></ReportCard>
+              </div>
+            </>
           ) : (
             <>
               {summary.length > 0 && (
@@ -93,6 +101,38 @@ export function VocScreen() {
                     <Donut stacked slices={slices} unit="건" totalLabel="접수" />
                   </ReportCard>
                 </div>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <ReportCard title="처리 시간 분포" note="이 기간에 접수되어 처리 완료된 문의">
+                  {data.status.resolved === 0 ? <EmptyState title="처리 완료된 문의가 아직 없어요" /> : (
+                    <Columns items={[
+                      { label: "1시간 이내", value: data.resolveTimes.within1h },
+                      { label: "24시간 이내", value: data.resolveTimes.within1d },
+                      { label: "3일 이내", value: data.resolveTimes.within3d },
+                      { label: "3일 초과", value: data.resolveTimes.over3d },
+                    ]} unit="건" />
+                  )}
+                </ReportCard>
+                <ReportCard title="요일 · 시간대" note="접수한 시각, 한국 시간. 취소 포함">
+                  <div className="overflow-x-auto px-5 py-4">
+                    <div className="min-w-[620px] space-y-1" aria-label="요일별 시간대 문의 수">
+                      <div className="grid grid-cols-[24px_repeat(24,minmax(0,1fr))] gap-1 text-center text-[10px] text-ink-faint">
+                        <span />{Array.from({ length: 24 }, (_, hour) => <span key={hour}>{hour}</span>)}
+                      </div>
+                      {data.heatmap.map((row, day) => (
+                        <div key={day} className="grid grid-cols-[24px_repeat(24,minmax(0,1fr))] gap-1">
+                          <span className="text-xs text-ink-sub">{WEEKDAYS[day]}</span>
+                          {row.map((count, hour) => <span key={hour} title={`${WEEKDAYS[day]}요일 ${hour}시, ${count}건`}
+                            className={cn("aspect-square rounded-sm", heatColors[levels[day][hour]])} />)}
+                        </div>
+                      ))}
+                      <div className="flex items-center justify-end gap-1 pt-2 text-xs text-ink-faint">
+                        <span>적음</span>{heatColors.map((color, i) => <span key={i} className={cn("size-3 rounded-sm", color)} />)}<span>많음</span>
+                      </div>
+                    </div>
+                  </div>
+                </ReportCard>
               </div>
 
               <ReportCard title="유형별 상세" note="유형마다 얼마나 늘고, 얼마나 처리됐는지. 많은 순">
