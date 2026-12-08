@@ -213,6 +213,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 > **Refresh Token 결정 (3단계)**
 > - 랜덤 256비트 문자열(JWT 아님), DB에는 SHA-256 해시만. 수명 7일, 재발급할 때마다 '지금 + 7일'로 연장(슬라이딩).
+> - **세션 최대 수명(#553):** family 시작 시각(`refresh_tokens.family_started_at`, 첫 로그인 때 정하고 로테이션 때 이어받음)부터 `absolute-ttl`(30일)이 지나면 재발급을 401 `INVALID_REFRESH_TOKEN`으로 거절하고 쿠키를 지웁니다(세션은 따로 폐기하지 않음). 새 토큰의 만료는 `min(지금 + 7일, 시작 + 30일)`이고 쿠키 Max-Age도 같은 남은 수명(`IssuedTokens.refreshMaxAge`)입니다. 유예 재시도(`retryRotation`)도 같은 상한을 따르며, 유예를 넘긴 재사용 감지는 상한 확인보다 먼저입니다. 피해자가 7일 넘게 접속하지 않아 재사용 감지가 일어나지 않아도, 탈취된 세션은 길어야 30일에 끝납니다. 시작 시각을 따로 둔 이유: 만료 후 7일이 지난 행은 정리 작업이 지워 `MIN(created_at)`으로는 알 수 없습니다.
 > - **로테이션 · 재사용 감지:** 재발급하면 쓴 토큰을 폐기(`revoked_at`)하고 같은 family로 새 토큰 발급. 폐기된 토큰이 다시 오면 family 전체 폐기. 폐기는 조건부 UPDATE(`WHERE revoked_at IS NULL`)라 같은 토큰을 두 요청이 함께 폐기할 수 없습니다. 별도 '로테이션됨' 컬럼 없이 `revoked_at` 하나로 판단합니다.
 > - **재시도 유예(#515):** 폐기된 지 `reuse-grace`(30초)가 안 지난 토큰이 다시 오고 그 family에 살아 있는 토큰이 있으면, 재발급 응답(Set-Cookie)을 못 받은 클라이언트의 재시도로 봅니다(모바일 앱 전환 · 새로고침 · 네트워크 전환). 살아 있는 토큰을 폐기하고 새 토큰을 발급하며 세션은 유지됩니다. 같은 토큰으로 동시에 온 두 번째 요청도 같은 방식으로 처리합니다. 유예가 지났거나 family에 살아 있는 토큰이 없으면(로그아웃 · 재사용 감지 · 제재) 지금처럼 family 전체를 폐기합니다. 정지 · 탈퇴 회원은 유예 안이어도 `ACCOUNT_UNAVAILABLE`. 살아 있는 토큰은 사용자 행을 잠근 뒤 다시 읽어, 재시도가 동시에 와도 세션이 끝나지 않습니다.
 > - **재발급 로그:** 재사용 감지로 세션을 폐기하면 WARN, 유예로 재발급하면 INFO를 남깁니다(회원 id, family, 폐기 후 경과 초). 토큰 원문 · 해시는 남기지 않습니다.
@@ -220,8 +221,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **동시 재발급:** 같은 브라우저는 재발급을 한 번에 하나만 보냅니다. 탭 안에서는 진행 중인 재발급 하나를 함께 기다리고, 여러 탭 사이는 Web Locks로 줄을 세웁니다. 잠금은 응답(Set-Cookie)을 받은 뒤 풀리므로 다음 탭은 새 토큰으로 요청합니다. 서버의 동시 처리(위 재시도 유예)는 그래도 겹쳤을 때(Web Locks 미지원 브라우저, 재발급 중 탭을 닫아 잠금이 먼저 풀린 경우)의 대비입니다. 이때 두 응답이 거꾸로 도착하면 브라우저에 먼저 폐기된 토큰이 남아, 다음 재발급이 유예 시간 안에 오지 않으면 세션이 끝납니다. 두 토큰을 모두 살려 두면 막을 수 있지만, 쓰이지 않는 토큰이 7일 동안 남고 재사용 감지가 약해져 택하지 않았습니다.
 > - **발급·재발급 시 회원 상태 확인:** `UserAccountUseCase.canLoginForUpdate`로 사용자 행을 먼저 잠그고 만료 정지를 정리합니다. ACTIVE가 아니면 발급을 거절하며 재발급 시 남은 모든 기기의 토큰을 폐기하고 401을 반환합니다.
 > - **로그아웃:** 이 기기(family)만 폐기. 모든 기기 로그아웃은 필요해지면 추가.
-> - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 7일), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
-> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같은 7일, SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
+> - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 7일, 세션 최대 수명이 가까우면 그때까지), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
+> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같음(보통 7일), SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
 > - **만료 토큰 정리:** `auth/adapter/in/scheduler/ExpiredTokenCleanupScheduler`가 매일 04:00(한국 시간)에 `TokenUseCase.deleteExpiredTokens`를 호출해, 만료된 지 7일(`cleanup-retention`)이 지난 행을 폐기 여부와 관계없이 지웁니다. 만료 전의 폐기된 토큰은 남기므로 재사용 감지는 만료까지 동작합니다. 같은 결과가 나오는 작업이라 분산 잠금은 쓰지 않습니다. `@EnableScheduling`은 `common/config/SchedulingConfig`.
 
 > **소셜 로그인 결정 (4단계)**
