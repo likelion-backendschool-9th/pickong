@@ -2,9 +2,11 @@ import { MapPin } from "lucide-react";
 import Link from "next/link";
 import { routes } from "@/shared/config/routes";
 import { pillButtonClass } from "./_components/AuthUi";
+import { redirectIfSignedIn } from "./_lib/session.server";
 
-/** 시작 화면: 로그인 전 첫 화면. 시작하기를 누르면 로그인으로 이동합니다. */
-export default function StartPage() {
+/** 시작 화면: 로그인 전 첫 화면. 시작하기를 누르면 로그인으로 이동합니다. 로그인한 채로 오면 피드로 보냅니다(#552). */
+export default async function StartPage() {
+  await redirectIfSignedIn();
   return (
     <div className="flex min-h-dvh flex-col px-5">
       <div className="flex flex-1 flex-col items-center justify-center pt-16 text-center">
