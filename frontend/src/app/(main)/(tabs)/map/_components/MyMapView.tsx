@@ -8,7 +8,6 @@ import {
   categoryPin,
   savedPinIcon,
   DEFAULT_PIN_COLORS,
-  findSavedPlace,
   formatHours,
   isPublicMapPlace,
   isStackedCluster,
@@ -53,13 +52,13 @@ import { readAutoLocate } from "../../../_lib/locationPreference";
 import { findBuilding, markerToHighlight, toBuildingMarker } from "../_lib/buildingMarker";
 import { buildingOf, COMPLEX_BUILDING_LABEL, groupComplexBuildings, type ComplexBuilding } from "../_lib/complexBuildings";
 import { layerLoadErrorMessage, mapLayers, type MapScope } from "../_lib/mapScope";
+import { POI, selectionAfterSave } from "../_lib/mapSelection";
 import { nearbyToShow, systemPlaceView, type PickedPlace } from "../_lib/nearbyToShow";
 import { findSavedCluster, layoutSavedPins, toSavedClusterMarker, type SavedPinCluster } from "../_lib/savedPinClusters";
 import { ComplexBuildingSheet } from "./ComplexBuildingSheet";
 import { PinColorSheet } from "./PinColorSheet";
 import { SavedClusterSheet } from "./SavedClusterSheet";
 
-const POI = "poi:";
 /** 게시물 장소 핀 (#300): 사진 아이콘 원. 내 장소(카테고리 아이콘 핀) · SYSTEM 장소(카테고리 색)와 구분합니다 */
 const FEED_PLACE_PIN = { colorToken: "--color-ink-sub", icon: Images } as const;
 
@@ -295,10 +294,8 @@ export const MyMapView = memo(function MyMapView({
   );
 
   // 공개 장소를 찜콩하면 공개 핀에서 빠지고 내 찜콩 핀이 되므로, 선택도 내 찜콩 장소로 옮겨 카드를 닫지 않습니다 (#548)
-  if (selectedId?.startsWith(POI)) {
-    const nowSaved = findSavedPlace(saved, selectedId.slice(POI.length));
-    if (nowSaved) setSelectedId(nowSaved.id);
-  }
+  const movedSelection = selectionAfterSave(selectedId, saved);
+  if (movedSelection) setSelectedId(movedSelection);
   const selectedSaved = saved.find((s) => s.id === selectedId) ?? null;
   const selectedPoi = selectedId?.startsWith(POI) ? (pois.find((p) => POI + p.id === selectedId) ?? null) : null;
   /** 지도에서 강조할 마커. 고른 장소가 복합 건물 안에 있으면 그 건물 마커입니다. */
