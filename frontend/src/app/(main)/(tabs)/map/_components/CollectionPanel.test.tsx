@@ -8,7 +8,7 @@ import { CollectionPanel } from "./CollectionPanel";
 
 afterEach(cleanup);
 
-const collections = Array.from({ length: 12 }, (_, i) => ({ id: `c${i + 1}`, title: `컬렉션 ${i + 1}` }) as Collection);
+const collections = Array.from({ length: 12 }, (_, i) => ({ id: `c${i + 1}`, title: `컬렉션 ${i + 1}`, placeCount: i }) as Collection);
 
 /** 지도 화면처럼 상단 칩 줄과 펼침 패널이 같은 선택을 씁니다 */
 function Harness() {
@@ -46,19 +46,19 @@ describe("CollectionPanel (#576)", () => {
     render(<Harness />);
     const { panel } = openPanel();
     const chips = Array.from(panel.querySelectorAll("button[aria-pressed]")).map((el) => el.textContent);
-    expect(chips).toEqual(["전체 30", ...collections.map((c) => c.title), "컬렉션 없음"]);
+    expect(chips).toEqual(["전체 30", ...collections.map((c) => `${c.title} ${c.placeCount}`), "컬렉션 없음"]);
     expect(document.activeElement?.textContent).toBe("전체 30");
   });
 
   it("칩을 고르면 상단 칩 줄에도 반영되고 패널이 닫히며 포커스가 돌아간다", () => {
     render(<Harness />);
     const { opener, panel } = openPanel();
-    const last = Array.from(panel.querySelectorAll("button")).find((el) => el.textContent === "컬렉션 12")!;
+    const last = Array.from(panel.querySelectorAll("button")).find((el) => el.textContent === "컬렉션 12 11")!;
     fireEvent.click(last);
 
     expect(screen.queryByRole("dialog")).toBeNull();
     const row = screen.getByTestId("row");
-    expect(row.querySelector('[aria-pressed="true"]')?.textContent).toBe("컬렉션 12");
+    expect(row.querySelector('[aria-pressed="true"]')?.textContent).toBe("컬렉션 12 11");
     expect(document.activeElement).toBe(opener);
   });
 
@@ -76,6 +76,26 @@ describe("CollectionPanel (#576)", () => {
     fireEvent.click(screen.getByRole("button", { name: "컬렉션 접기" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByTestId("row").querySelector('[aria-pressed="true"]')?.textContent).toBe("전체 30");
+  });
+
+  it("열려 있는 동안 Tab · Shift+Tab은 패널 안에서만 돈다", () => {
+    render(<Harness />);
+    const { panel } = openPanel();
+    const buttons = Array.from(panel.querySelectorAll("button"));
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+
+    last.focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    // 패널 밖(상단 칩 줄)에 포커스가 가 있어도 Tab이면 패널로 돌아온다
+    screen.getByTestId("row").querySelector("button")!.focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
   });
 
   it("열려 있는 동안 페이지 스크롤을 막고, 닫으면 되돌린다", () => {
