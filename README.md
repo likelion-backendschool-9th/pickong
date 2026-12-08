@@ -66,7 +66,7 @@ backend → db(PostGIS) · redis      ※ 바깥에 포트를 여는 건 proxy�
 | 위치 | 값 |
 | --- | --- |
 | GitHub `production` Environment (main에서만 사용) · Secrets | `DEPLOY_SSH_KEY`(배포 전용 SSH 개인키), `DEPLOY_KNOWN_HOSTS`(서버 호스트 키), `DEPLOY_SSH_PORT`(서버 SSH 포트, 저장소에 적지 않음) |
-| GitHub `production` Environment · Variables | 프론트 빌드 값: `NEXT_PUBLIC_NAVER_MAP_CLIENT_ID` · `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT` · `MEDIA_PUBLIC_HOST`(필수), `NEXT_PUBLIC_NAVER_MAP_STYLE_ID` · `NEXT_PUBLIC_NAVER_MAP_GL` · `NEXT_PUBLIC_FIREBASE_*`(선택). 바꾸면 다음 배포부터 반영 |
+| GitHub `production` Environment · Variables | 프론트 빌드 값: `NEXT_PUBLIC_NAVER_MAP_CLIENT_ID` · `NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT` · `MEDIA_PUBLIC_HOST` · `NEXT_PUBLIC_TOSS_CLIENT_KEY`(필수), `NEXT_PUBLIC_NAVER_MAP_STYLE_ID` · `NEXT_PUBLIC_NAVER_MAP_GL` · `NEXT_PUBLIC_FIREBASE_*`(선택). `NEXT_PUBLIC_TOSS_CLIENT_KEY`는 `test_ck_`로 시작하는 테스트용 Toss 공개 클라이언트 키이며 GitHub 저장소의 Settings → Environments → production → Environment variables에 등록합니다. 프론트 빌드 값은 `next build`에서 고정되며, 변경은 새 이미지가 배포될 때 반영됩니다. |
 | 서버 `~/app/pickong/.env` | `DB_PASSWORD` (`.env.prod.example`), `IMAGE_TAG`(배포가 적음) |
 | 서버 `~/app/pickong/backend/.env` | JWT_SECRET · 소셜 로그인 · 저장소 · 외부 API 키 (`backend/.env.example`) |
 
