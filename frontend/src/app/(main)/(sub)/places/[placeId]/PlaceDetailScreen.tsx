@@ -81,7 +81,14 @@ export function PlaceDetailScreen({ id }: { id: string }) {
 
         {saved && data.hasPersonalRecords && <MyRecord placeId={place.id} />}
 
-        <MapView className="-mx-5 mt-5 h-48" markers={[{ id: place.id, position: place.location, title: place.name }]} selectedId={place.id} />
+        <MapView
+          className="-mx-5 mt-5 h-48"
+          // 장소를 가운데에 둡니다. 중심을 주지 않으면 기본 지역으로 열려 다른 지역 장소가 보이지 않습니다 (#573)
+          center={place.location}
+          metersPerPixel={2.4}
+          markers={[{ id: place.id, position: place.location, title: place.name }]}
+          selectedId={place.id}
+        />
         <div className="mt-3 space-y-3">
           <section className="space-y-2">
             <SectionTitle>영업시간</SectionTitle>
