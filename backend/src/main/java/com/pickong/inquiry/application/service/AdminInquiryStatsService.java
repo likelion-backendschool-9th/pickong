@@ -1,0 +1,100 @@
+package com.pickong.inquiry.application.service;
+
+import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
+import com.pickong.inquiry.application.dto.InquiryStats;
+import com.pickong.inquiry.application.dto.InquiryStats.AdminCount;
+import com.pickong.inquiry.application.dto.InquiryStats.DailyCount;
+import com.pickong.inquiry.application.dto.InquiryStats.StatusCount;
+import com.pickong.inquiry.application.dto.InquiryStats.TypeCount;
+import com.pickong.inquiry.application.port.in.AdminInquiryStatsUseCase;
+import com.pickong.inquiry.application.port.out.AdminInquiryStatsPort;
+import com.pickong.inquiry.application.port.out.AdminInquiryStatsPort.Bucket;
+import com.pickong.inquiry.application.port.out.AdminInquiryStatsPort.Pending;
+import com.pickong.inquiry.domain.vo.InquiryStatus;
+import com.pickong.inquiry.domain.vo.InquiryType;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class AdminInquiryStatsService implements AdminInquiryStatsUseCase {
+
+    static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
+    static final List<Integer> ALLOWED_DAYS = List.of(7, 30, 90);
+    /** 접수 중인 채로 이 일수가 지나면 밀린 문의. 화면의 STALE_DAYS와 같은 값 */
+    static final int STALE_DAYS = 3;
+
+    private final AdminInquiryStatsPort stats;
+    private final Clock clock;
+
+    public AdminInquiryStatsService(AdminInquiryStatsPort stats, Clock clock) {
+        this.stats = stats;
+        this.clock = clock;
+    }
+
+    @Override
+    public InquiryStats stats(int days) {
+        if (!ALLOWED_DAYS.contains(days)) {
+            throw new BusinessException(CommonErrorCode.INVALID_INPUT);
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        LocalDate today = now.atZoneSameInstant(KOREA).toLocalDate();
+        LocalDate fromDate = today.minusDays(days - 1L);
+        OffsetDateTime from = fromDate.atStartOfDay(KOREA).toOffsetDateTime();
+        OffsetDateTime to = today.plusDays(1).atStartOfDay(KOREA).toOffsetDateTime();
+        OffsetDateTime previousFrom = fromDate.minusDays(days).atStartOfDay(KOREA).toOffsetDateTime();
+
+        // 총합, 유형, 상태, 일별, 관리자별을 같은 쿼리 결과에서 만들어 서로 어긋나지 않게 함
+        Map<InquiryType, Long> typeTotals = new EnumMap<>(InquiryType.class);
+        Map<LocalDate, Map<InquiryType, Long>> perDay = new HashMap<>();
+        Map<String, Long> perAdmin = new HashMap<>();
+        long pending = 0;
+        long resolved = 0;
+        long cancelled = 0;
+        double resolveSeconds = 0;
+        for (Bucket b : stats.buckets(from, to)) {
+            typeTotals.merge(b.type(), b.count(), Long::sum);
+            perDay.computeIfAbsent(b.date(), d -> new EnumMap<>(InquiryType.class)).merge(b.type(), b.count(), Long::sum);
+            switch (b.status()) {
+                case PENDING -> pending += b.count();
+                case CANCELLED -> cancelled += b.count();
+                case RESOLVED -> {
+                    resolved += b.count();
+                    resolveSeconds += b.resolveSeconds();
+                    perAdmin.merge(b.adminName(), b.count(), Long::sum);
+                }
+            }
+        }
+
+        List<TypeCount> byType = new ArrayList<>();
+        for (InquiryType type : InquiryType.values()) {
+            byType.add(new TypeCount(type, typeTotals.getOrDefault(type, 0L)));
+        }
+        List<DailyCount> daily = new ArrayList<>();
+        for (LocalDate date = fromDate; !date.isAfter(today); date = date.plusDays(1)) {
+            daily.add(new DailyCount(date, perDay.getOrDefault(date, Map.of())));
+        }
+        List<AdminCount> byAdmin = perAdmin.entrySet().stream()
+                .map(e -> new AdminCount(e.getKey(), e.getValue()))
+                .sorted(Comparator.comparingLong(AdminCount::resolved).reversed()
+                        .thenComparing(AdminCount::adminName, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        Pending waiting = stats.pending(now.minusDays(STALE_DAYS));
+        Double average = resolved == 0 ? null : resolveSeconds / 60.0 / resolved;
+
+        return new InquiryStats(days, fromDate, today, now, pending + resolved + cancelled,
+                stats.count(previousFrom, from), List.copyOf(byType), List.copyOf(daily),
+                new StatusCount(pending, resolved, cancelled), average, waiting.oldest(), waiting.stale(), byAdmin);
+    }
+}
