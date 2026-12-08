@@ -194,6 +194,16 @@ class CustomPlaceServiceTest {
     }
 
     @Test
+    @DisplayName("수정: 빈 본문이나 지금과 같은 값이면 저장하지 않아 updated_at이 그대로이고, 응답은 지금 값")
+    void skipsUpdateWhenNothingChanges() {
+        givenMyPlace();
+
+        assertThat(service.update(update(null, null, null)).name()).isEqualTo("노을 벤치");
+        assertThat(service.update(update(" 노을 벤치 ", "CAFE", "산책길 끝")).description()).isEqualTo("산책길 끝");
+        verify(places, never()).updateCustomPlace(anyLong(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
     @DisplayName("삭제: 내 장소를 잠가 읽은 뒤 게시물 · 일정 정리 이벤트를 발행하고 소프트 삭제, 내부 id를 돌려줌")
     void deletesAfterLockAndEvent() {
         givenMyPlace();
