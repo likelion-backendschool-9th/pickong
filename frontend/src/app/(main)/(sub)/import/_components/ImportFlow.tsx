@@ -8,7 +8,7 @@ import { importApi } from "../_api/importApi";
 import type { ImportCandidate, ImportJob } from "../_api/mapper";
 import { useImportPolling, useStartImport } from "../_api/queries";
 import { applyFix, excludeCandidate, initialSelection, saveTargets } from "../_lib/candidateSelection";
-import { afterFailure, afterPollingError, reusableSaveResult, saveSource, type SavedBatch } from "../_lib/importJob";
+import { afterFailure, afterPollingError, saveSource, saveThenAddToCollections, type SavedBatch } from "../_lib/importJob";
 import { CollectionStep } from "./CollectionStep";
 import { DoneStep } from "./DoneStep";
 import { FixLocationStep } from "./FixLocationStep";
@@ -136,11 +136,14 @@ export function ImportFlow() {
           onSave={async (collectionIds) => {
             // 내 지도에 저장한 뒤 고른 컬렉션에 담습니다 (#548). 저장 API는 컬렉션을 받지 않습니다.
             try {
-              const result =
-                reusableSaveResult(savedBatch, targets.placeIds) ??
-                (await save.mutateAsync({ placeIds: targets.placeIds, collectionIds: [], source: saveSource(job) }));
-              setSavedBatch({ placeIds: targets.placeIds, result });
-              if (collectionIds.length) await addToCollections.mutateAsync({ placeIds: targets.placeIds, collectionIds });
+              const result = await saveThenAddToCollections({
+                savedBatch,
+                placeIds: targets.placeIds,
+                collectionIds,
+                save: () => save.mutateAsync({ placeIds: targets.placeIds, collectionIds: [], source: saveSource(job) }),
+                addToCollections: () => addToCollections.mutateAsync({ placeIds: targets.placeIds, collectionIds }),
+                onSaved: setSavedBatch,
+              });
               setStep({ name: "done", result, collectionIds });
             } catch {
               // 오류는 각 mutation의 error로 화면에 보여 줍니다

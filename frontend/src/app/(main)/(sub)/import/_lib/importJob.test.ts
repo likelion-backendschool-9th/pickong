@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ImportJob } from "../_api/mapper";
-import { afterFailure, afterPollingError, progressPercent, reusableSaveResult, saveSource, stepState } from "./importJob";
+import { afterFailure, afterPollingError, progressPercent, reusableSaveResult, saveSource, saveThenAddToCollections, stepState, type SavedBatch } from "./importJob";
 
 const job = (over: Partial<ImportJob>): ImportJob => ({
   id: "1",
@@ -85,5 +85,81 @@ describe("reusableSaveResult (#548)", () => {
 
   it("다른 링크를 가져와 장소가 바뀌었으면 새로 저장한다", () => {
     expect(reusableSaveResult(saved, ["c", "d"])).toBeNull();
+  });
+});
+
+describe("saveThenAddToCollections (#548)", () => {
+  /** ImportFlow처럼 저장 결과를 들고 있으면서 [저장]을 여러 번 누르는 화면 */
+  function flow({ addFails = 0 } = {}) {
+    let savedBatch: SavedBatch<string> | null = null;
+    let saveCount = 0;
+    let failuresLeft = addFails;
+    const save = vi.fn(async () => `저장 결과 ${++saveCount}`);
+    const addToCollections = vi.fn(async () => {
+      if (failuresLeft-- > 0) throw new Error("담기 실패");
+    });
+    const press = (placeIds: string[], collectionIds: string[] = ["c1"]) =>
+      saveThenAddToCollections({
+        savedBatch,
+        placeIds,
+        collectionIds,
+        save,
+        addToCollections,
+        onSaved: (batch) => {
+          savedBatch = batch;
+        },
+      });
+    return { press, save, addToCollections };
+  }
+
+  it("저장한 뒤 컬렉션에 담고 저장 결과를 돌려준다", async () => {
+    const { press, save, addToCollections } = flow();
+
+    await expect(press(["a", "b"])).resolves.toBe("저장 결과 1");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(addToCollections).toHaveBeenCalledTimes(1);
+    expect(save.mock.invocationCallOrder[0]).toBeLessThan(addToCollections.mock.invocationCallOrder[0]);
+  });
+
+  it("컬렉션을 고르지 않으면 담기 요청을 보내지 않는다", async () => {
+    const { press, addToCollections } = flow();
+
+    await press(["a"], []);
+    expect(addToCollections).not.toHaveBeenCalled();
+  });
+
+  it("담기만 실패하고 다시 누르면 저장 API를 다시 부르지 않고 앞의 저장 결과를 돌려준다", async () => {
+    const { press, save, addToCollections } = flow({ addFails: 1 });
+
+    await expect(press(["a", "b"])).rejects.toThrow("담기 실패");
+    await expect(press(["b", "a"])).resolves.toBe("저장 결과 1");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(addToCollections).toHaveBeenCalledTimes(2);
+  });
+
+  it("담기 실패 뒤 이전 단계에서 선택을 바꾸면 새로 저장한다", async () => {
+    const { press, save } = flow({ addFails: 1 });
+
+    await expect(press(["a", "b"])).rejects.toThrow();
+    await expect(press(["a"])).resolves.toBe("저장 결과 2");
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it("담기 실패 뒤 다른 링크를 가져와 장소가 바뀌면 새로 저장한다", async () => {
+    const { press, save } = flow({ addFails: 1 });
+
+    await expect(press(["a", "b"])).rejects.toThrow();
+    await expect(press(["c", "d"])).resolves.toBe("저장 결과 2");
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it("저장이 실패하면 저장 결과를 남기지 않아 다시 누를 때 저장부터 한다", async () => {
+    const { press, save, addToCollections } = flow();
+    save.mockRejectedValueOnce(new Error("저장 실패"));
+
+    await expect(press(["a"])).rejects.toThrow("저장 실패");
+    expect(addToCollections).not.toHaveBeenCalled();
+    await expect(press(["a"])).resolves.toBe("저장 결과 1");
+    expect(save).toHaveBeenCalledTimes(2);
   });
 });
