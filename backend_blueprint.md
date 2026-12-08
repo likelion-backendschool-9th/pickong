@@ -2191,6 +2191,7 @@ feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place, media   (저장 장소 사진 연결 확인 · 서명 주소, #292)
 route        ──▶ place, monitoring
 monitoring   ──▶ admin
+inquiry      ──▶ user, admin   (탈퇴 이벤트 구독: 문의 내용 삭제, 관리자 작업 기록 UseCase)
 place        ──▶ media, admin, user   (공개 권한·감사 UseCase, 탈퇴 이벤트 구독: 핀 색 설정 정리)
 media        ──▶ admin           (공개 권한 UseCase)
 user         ──▶ media           (프로필 사진 연결 확인 · 공개 주소, #459)
