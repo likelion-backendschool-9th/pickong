@@ -959,7 +959,9 @@ export async function getFeed(id: Id): Promise<Feed> {
 - 찜콩은 내 지도에 바로 저장하고(`POST /saved-places`, `collectionIds: []`), 이어서 "컬렉션에도 담을까요?" 단계를 보여 줍니다. 고르고 [컬렉션에 담기]를 누르면 컬렉션마다 `POST /collections/{id}/items`를 부르고, [건너뛰기]면 내 지도에만 남습니다. 저장 API는 컬렉션을 받지 않습니다(값이 있으면 400 `COLLECTION_LINK_NOT_SUPPORTED`).
 - 담기는 `features/save-place`의 `useAddToCollections` 하나로 합니다. 저장 목록을 새로 받아 원래 장소 id를 내 복제본 id로 바꿉니다(`collectionPlaceIds`, 순수 함수 + 테스트). 컬렉션 API는 내가 저장한 장소 id만 받기 때문입니다(#509).
 - 쓰는 곳: `SavePlaceSheet`(게시물 · 검색 · 피드 지도 · 컬렉션 상세 · 방문 지도 · 장소 직접 추가. 장소 하나면 시트를 열 때 바로 저장), `PlaceSaveToggle`(지도 카드 · 장소 상세, 저장 뒤 `CollectionAddSheet`), 장소 상세의 "컬렉션에 담기"(이미 찜콩한 장소), AI 링크 가져오기의 컬렉션 단계, 내 지도 "선택 관리 → 컬렉션"(담기만. 컬렉션에서 빼는 API가 없어 "이동"은 두지 않음).
-- 지도 탭은 찜콩한 장소를 공개 핀에서 빼고 내 찜콩 핀으로 그리므로, 저장하면 선택한 공개 장소 카드가 사라집니다. 그래서 `MyMapView`가 찜콩 시트 · 컬렉션 담기 시트를 카드 밖에서 직접 열고(`PlaceSaveToggle`의 `onSaved`, `SavePlaceButton`의 `onOpen`), 선택을 내 찜콩 장소로 옮겨 카드를 유지합니다.
+- 지도 탭은 찜콩한 장소를 공개 핀에서 빼고 내 찜콩 핀으로 그리므로, 저장하면 선택한 공개 장소 카드가 사라집니다. 그래서 `MyMapView`가 찜콩 시트 · 컬렉션 담기 시트를 카드 밖에서 직접 열고(`PlaceSaveToggle`의 `onSaved`, `SavePlaceButton`의 `onOpen`), 선택을 내 찜콩 장소로 옮겨 카드를 유지합니다(판단은 `map/_lib/mapSelection.ts`의 `selectionAfterSave`, + 테스트).
+- AI 링크 가져오기는 저장 → 담기 순서를 `import/_lib/importJob.ts`의 `saveThenAddToCollections`(+ 테스트)로 합니다. 담기만 실패해 다시 누르면 같은 장소일 때 저장 API를 다시 부르지 않고 앞의 저장 결과(`reusableSaveResult`)를 씁니다.
+- 테스트 (#564): 시트 단계 이동 · 담기 요청 · 건너뛰기 · 일부 실패 후 재시도 · 복제본 id는 `features/save-place/saveToCollectionFlow.test.tsx`에서 확인합니다. `fetch`만 가짜 서버로 바꾸고 시트 · 훅 · API 클라이언트는 실제 코드를 씁니다. 클릭이 필요한 컴포넌트 테스트는 파일 맨 위에 `// @vitest-environment happy-dom`을 적고 `@testing-library/react`로 그립니다. 기본 환경은 `node`입니다.
 
 **저장 장소 사진 (#301, 백엔드 #292 · #293, common '저장 장소 사진'):**
 - 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
