@@ -111,7 +111,7 @@ class Ga4ReturningEngagementAdapter implements ReturningEngagementPort {
                         dimensionFilter("pagePath", "FULL_REGEXP", REPORTABLE_PAGE.pattern())))),
                 "metricFilter", Map.of("filter", Map.of("fieldName", "activeUsers",
                         "numericFilter", Map.of("operation", "GREATER_THAN", "value", Map.of("int64Value", "0")))),
-                "orderBys", List.of(Map.of("metric", Map.of("metricName", AVERAGE_METRIC), "desc", true),
+                "orderBys", List.of(Map.of("metric", Map.of("metricName", "userEngagementDuration"), "desc", true),
                         Map.of("metric", Map.of("metricName", "activeUsers"), "desc", true),
                         Map.of("dimension", Map.of("dimensionName", "pagePath"))),
                 "limit", "10");

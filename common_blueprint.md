@@ -948,7 +948,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 `GET /admin/stats/returning-engagement`는 같은 관리자 권한으로 GA4의 페이지별 재방문 참여 시간을 조회합니다. 기간은 한국 시간 기준 어제까지 30일입니다. 운영 프론트 호스트와 공개 식별자 또는 고정 경로로 표시할 수 있는 주요 페이지를 대상으로, GA4의 `newVsReturning=returning`과 페이지별 활성 사용자 집계를 사용합니다. Pickong 회원 ID나 가입 주차와 대조하지 않습니다.
 
-응답은 `{from, to, status, limited, pages}`입니다. `pages`는 `{path, activeUsers, averageEngagementSeconds, engagementSeconds}` 형식으로, 평균 참여 시간(화면이 활성 상태였던 시간의 합 ÷ 재방문 활성 사용자 수) 상위 10개입니다. 화면의 참여 시간 비중은 각 페이지의 총 참여 시간(`engagementSeconds`)을 표시된 페이지들의 총 참여 시간 합계로 나눕니다. 도넛은 최대 5개 페이지를 개별 표시하고 나머지는 기타로 묶습니다. GA4 제한 또는 샘플링 정보가 있으면 `limited`에 표시합니다. 데이터 없음은 `AVAILABLE`과 빈 목록, 설정 없음은 `NOT_CONFIGURED`, 설정 오류나 외부 조회 실패는 `UNAVAILABLE`로 구분합니다. 개발용 Mock은 `NOT_CONFIGURED`와 빈 목록을 반환합니다.
+응답은 `{from, to, status, limited, pages}`입니다. `pages`는 `{path, activeUsers, averageEngagementSeconds, engagementSeconds}` 형식으로, 총 참여 시간(`engagementSeconds`) 내림차순 상위 10개입니다. 총 참여 시간이 같으면 활성 사용자 수 내림차순, 페이지 경로 오름차순으로 정렬합니다. 평균 참여 시간은 화면이 활성 상태였던 시간의 합 ÷ 재방문 활성 사용자 수로 계산합니다. 화면의 참여 시간 비중은 각 페이지의 총 참여 시간(`engagementSeconds`)을 표시된 페이지들의 총 참여 시간 합계로 나눕니다. 도넛은 최대 5개 페이지를 개별 표시하고 나머지는 기타로 묶습니다. GA4 제한 또는 샘플링 정보가 있으면 `limited`에 표시합니다. 데이터 없음은 `AVAILABLE`과 빈 목록, 설정 없음은 `NOT_CONFIGURED`, 설정 오류나 외부 조회 실패는 `UNAVAILABLE`로 구분합니다. 개발용 Mock은 `NOT_CONFIGURED`와 빈 목록을 반환합니다.
 
 ### 5.26 관리자 매출 (#442)
 

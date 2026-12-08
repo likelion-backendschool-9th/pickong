@@ -64,7 +64,7 @@ function EngagementBreakdown({ report }: { report: ReturningEngagementReport }) 
             ? <Donut slices={slices} unit="초" totalLabel="총 참여 시간" formatValue={formatTime} stacked large />
             : <EmptyState title="이 기간에 집계된 참여 시간이 없어요" />}
         </ReportCard>
-        <ReportCard title="페이지별 상세" note="1인당 평균 참여 시간 순">
+        <ReportCard title="페이지별 상세" note="총 참여 시간 상위 10개">
           <div className="admin-scroll">
             <table className="admin-table min-w-[420px]!">
               <thead>
@@ -94,7 +94,8 @@ function EngagementBreakdown({ report }: { report: ReturningEngagementReport }) 
             </table>
           </div>
           <p className="border-t border-line px-5 py-3 text-[12px] leading-5 text-ink-sub">
-            이전 방문 세션이 있는 사용자 기준이에요. 화면이 활성 상태였던 시간만 집계합니다.
+            GA4가 식별한 이전 방문 세션이 있는 사용자 기준이며, 로그인 회원 통계와는 다릅니다.
+            화면이 활성 상태였던 시간만 집계합니다.
             {report.limited && " GA4 집계 제한으로 일부 데이터가 생략되거나 추정됐을 수 있어요."}
           </p>
         </ReportCard>

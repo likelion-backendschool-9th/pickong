@@ -24,7 +24,9 @@ class Ga4ReturningEngagementAdapterTest {
         assertThat(filters.at("/1/filter/stringFilter/value").asText()).isEqualTo("example.com");
         assertThat(request.at("/metrics/1/expression").asText()).isEqualTo("userEngagementDuration/activeUsers");
         assertThat(request.at("/metrics/2/name").asText()).isEqualTo("userEngagementDuration");
-        assertThat(request.at("/orderBys/0/metric/metricName").asText()).isEqualTo("averageEngagementTime");
+        assertThat(request.at("/orderBys/0/metric/metricName").asText()).isEqualTo("userEngagementDuration");
+        assertThat(request.at("/orderBys/0/desc").asBoolean()).isTrue();
+        assertThat(request.path("limit").asText()).isEqualTo("10");
     }
 
     @Test
