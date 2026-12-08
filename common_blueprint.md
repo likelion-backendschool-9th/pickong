@@ -191,6 +191,7 @@ pickong/
 | 제재 등록 | `POST /admin/users/{userId}/sanctions` | `{type, reason}` | 201 `Sanction` |
 | 특정 제재 해제 | `DELETE /admin/users/{userId}/sanctions/{sanctionId}` | 본문 생략 가능. 선택 본문 `{reason}` | 204, 본문 없음 |
 | 게시물 목록 | `GET /admin/feeds` | `q?` | 200 `AdminContent[]` |
+| 게시물 상세 (#578) | `GET /admin/feeds/{feedId}` | — | 200 `{id, author, visibility, hidden, reportCount, content, items[{type, url, placeId, caption, text}], places[], likeCount, commentCount, sponsored, sponsorName, createdAt, updatedAt}`. 공개 범위 · 숨김과 관계없이 보여 주고, 작성자 본인 기준으로 조립해 작성자만 볼 수 있는 장소도 나옴(사진 id · 좋아요 · 북마크 여부는 없음). 없거나 삭제됨 404 `FEED_NOT_FOUND`, 잘못된 id 400 `INVALID_INPUT` |
 | 게시물 숨김·복구 | `PATCH /admin/feeds/{feedId}` | `{hidden, reason?}`. 숨김은 사유 필수 | 200 변경된 `AdminContent` |
 | 신고 목록 | `GET /admin/reports` | `status=PENDING\|RESOLVED` | 200 기존 신고 배열. `target.images`(#362): 신고 증거 사진 `{url, order}` 배열(`url`은 서명 주소로 받은 시점부터 최소 30분 유효, `order`는 스냅샷 글의 `[사진 n]` 번호, 번호 순, 없으면 `[]`). `target.imageUrl`은 저장된 대표 이미지가 없으면 증거 사진 첫 장의 `url` |
 | 신고 처리 | `POST /admin/reports/{reportId}/resolve` | 기존 `{action, memo, sanctionType?}` | 200 처리된 기존 신고 표현 |
