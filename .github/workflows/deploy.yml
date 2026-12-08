@@ -7,6 +7,7 @@
 # 값은 저장소가 아니라 "production" Environment(main에서만 사용 가능)에 둡니다. 기능 브랜치의 워크플로가 서버 접속 키를 읽지 못하게 합니다.
 #   Secrets   DEPLOY_SSH_KEY       배포 전용 SSH 개인키 (공개키는 서버 pickong 계정의 ~/.ssh/authorized_keys)
 #             DEPLOY_KNOWN_HOSTS   서버 호스트 키 한 줄 (가짜 서버 접속 방지)
+#             DEPLOY_SSH_PORT      서버 SSH 포트 (공개 저장소에 적지 않음)
 #   Variables 프론트 빌드 값: NEXT_PUBLIC_NAVER_MAP_CLIENT_ID · NEXT_PUBLIC_ADMIN_MEDIA_UPLOAD_ENDPOINT · MEDIA_PUBLIC_HOST (필수),
 #             NEXT_PUBLIC_NAVER_MAP_STYLE_ID · NEXT_PUBLIC_NAVER_MAP_GL · NEXT_PUBLIC_FIREBASE_* (선택)
 # 서버의 비밀값(.env의 DB_PASSWORD, backend/.env)은 서버에만 있고 워크플로가 건드리지 않습니다. (README 「운영 배포」)
@@ -148,13 +149,17 @@ jobs:
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
         run: |
+          [ -n "$DEPLOY_SSH_PORT" ] || { echo "::error::production Secret DEPLOY_SSH_PORT가 없습니다"; exit 1; }
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          printf 'Host deploy\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' \
-            "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
+          # 포트가 22가 아니면 ssh는 known_hosts에서 '[호스트]:포트'를 찾습니다. 호스트 키는 포트와 상관없으므로
+          # HostKeyAlias로 DEPLOY_KNOWN_HOSTS의 '호스트 키' 줄을 그대로 씁니다.
+          printf 'Host deploy\n  HostName %s\n  Port %s\n  HostKeyAlias %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' \
+            "$DEPLOY_HOST" "$DEPLOY_SSH_PORT" "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
 
       # 서버 저장소를 이 커밋으로 맞춘 뒤(.env · backend/.env는 git이 관리하지 않아 그대로) 그 커밋의 deploy.sh를 실행합니다.
       # GHCR 토큰은 이 실행에서만 유효한 GITHUB_TOKEN이고, 표준 입력으로 넘겨 서버 디스크 · 명령줄에 남기지 않습니다.
