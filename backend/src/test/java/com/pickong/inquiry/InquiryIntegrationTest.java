@@ -13,6 +13,8 @@ import com.pickong.inquiry.domain.InquiryErrorCode;
 import com.pickong.inquiry.domain.policy.InquiryContentPolicy;
 import com.pickong.inquiry.domain.vo.InquiryStatus;
 import com.pickong.inquiry.domain.vo.InquiryType;
+import com.pickong.inquiry.domain.vo.InquiryIssueKind;
+import com.pickong.inquiry.domain.vo.InquiryRootCause;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,30 @@ class InquiryIntegrationTest {
     @Autowired AdminInquiryUseCase adminInquiries;
     @Autowired InquiryWithdrawalUseCase withdrawal;
     @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void classifiesInquiryWithoutChangingResolutionState() {
+        long member = user();
+        long admin = admin();
+        InquiryView inquiry = inquiries.create(member, InquiryType.PAYMENT, "결제 화면을 찾기 어려워요");
+
+        adminInquiries.classify(admin, inquiry.id(), InquiryIssueKind.USABILITY, InquiryRootCause.INFORMATION);
+        var classified = adminInquiries.list(null).stream().filter(item -> item.id().equals(inquiry.id()))
+                .findFirst().orElseThrow();
+        assertThat(classified.status()).isEqualTo(InquiryStatus.PENDING);
+        assertThat(classified.issueKind()).isEqualTo(InquiryIssueKind.USABILITY);
+        assertThat(classified.rootCause()).isEqualTo(InquiryRootCause.INFORMATION);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE admin_id = ? AND action_type = 'CLASSIFY_INQUIRY'",
+                Long.class, admin)).isEqualTo(1L);
+
+        adminInquiries.resolve(admin, inquiry.id());
+        adminInquiries.classify(admin, inquiry.id(), InquiryIssueKind.BUG, InquiryRootCause.PRODUCT);
+        var changed = adminInquiries.list(InquiryStatus.RESOLVED).stream()
+                .filter(item -> item.id().equals(inquiry.id())).findFirst().orElseThrow();
+        assertThat(changed.issueKind()).isEqualTo(InquiryIssueKind.BUG);
+        assertThat(changed.rootCause()).isEqualTo(InquiryRootCause.PRODUCT);
+        assertThat(changed.status()).isEqualTo(InquiryStatus.RESOLVED);
+    }
 
     @Test
     void createsOwnInquiryAndAdminResolvesItWithAuditRecord() {

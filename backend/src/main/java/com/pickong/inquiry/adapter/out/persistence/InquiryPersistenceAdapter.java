@@ -4,6 +4,8 @@ import com.pickong.inquiry.application.dto.InquiryView;
 import com.pickong.inquiry.application.port.out.InquiryPersistencePort;
 import com.pickong.inquiry.domain.vo.InquiryStatus;
 import com.pickong.inquiry.domain.vo.InquiryType;
+import com.pickong.inquiry.domain.vo.InquiryIssueKind;
+import com.pickong.inquiry.domain.vo.InquiryRootCause;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -65,6 +67,18 @@ public class InquiryPersistenceAdapter implements InquiryPersistencePort {
                  WHERE public_id = ? AND status = 'PENDING'
                 RETURNING id
                 """, Long.class, adminId, now, inquiryId);
+        return ids.isEmpty() ? OptionalLong.empty() : OptionalLong.of(ids.getFirst());
+    }
+
+    @Override
+    public OptionalLong classify(long adminId, UUID inquiryId, InquiryIssueKind issueKind,
+            InquiryRootCause rootCause, OffsetDateTime now) {
+        List<Long> ids = jdbc.queryForList("""
+                UPDATE user_inquiries
+                   SET issue_kind = ?, root_cause = ?, classified_by = ?, classified_at = ?
+                 WHERE public_id = ?
+                RETURNING id
+                """, Long.class, issueKind.name(), rootCause.name(), adminId, now, inquiryId);
         return ids.isEmpty() ? OptionalLong.empty() : OptionalLong.of(ids.getFirst());
     }
 
