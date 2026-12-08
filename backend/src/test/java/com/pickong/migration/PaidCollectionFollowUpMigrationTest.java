@@ -3,6 +3,7 @@ package com.pickong.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.PostgisImage;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -19,7 +20,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * 유료 컬렉션 후속 마이그레이션 (#352): 빈 좌표 차단(V202612080020)과 판매 버전 사진 열(V202612080010).
@@ -28,8 +28,7 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 class PaidCollectionFollowUpMigrationTest {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
-            DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(PostgisImage.NAME);
 
     private static final Set<String> FOLLOW_UPS = Set.of(
             "V202612080010__add_collection_version_place_images.sql",

@@ -3,6 +3,7 @@ package com.pickong.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.PostgisImage;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -19,14 +20,12 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers
 class CreatorApplicationSchemaMigrationTest {
 
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
-            DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(PostgisImage.NAME);
 
     private static final long MISSING_ID = Long.MAX_VALUE;
     private static final OffsetDateTime SUBMITTED_AT = OffsetDateTime.parse("2026-12-01T00:00:00Z");

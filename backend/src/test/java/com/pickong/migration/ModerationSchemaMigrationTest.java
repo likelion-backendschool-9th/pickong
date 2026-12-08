@@ -3,6 +3,7 @@ package com.pickong.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.PostgisImage;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -15,15 +16,13 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /** 이 클래스 전용 컨테이너만 초기화합니다. 애플리케이션의 datasource나 환경변수를 사용하지 않습니다. */
 @Testcontainers
 class ModerationSchemaMigrationTest {
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-11-25T03:00:00Z");
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
-            DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(PostgisImage.NAME);
     private JdbcTemplate jdbc;
     private long user;
     private long other;

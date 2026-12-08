@@ -3,6 +3,7 @@ package com.pickong.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.PostgisImage;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,7 +14,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * 게시물 사진 → 사진 기록 FK · UNIQUE를 DB가 지키는지 확인함 (#212). 이 클래스 전용 컨테이너만 씀
@@ -22,8 +22,7 @@ import org.testcontainers.utility.DockerImageName;
 class FeedPhotosMediaFkMigrationTest {
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
-            DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(PostgisImage.NAME);
 
     private JdbcTemplate jdbc;
 

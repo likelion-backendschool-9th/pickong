@@ -3,6 +3,7 @@ package com.pickong.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.PostgisImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,7 +30,6 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * 상가(상권)정보 CSV 적재 스크립트(backend/scripts/store-places, #455)의 SQL을 마이그레이션한 빈 DB에서 실행합니다.
@@ -40,8 +40,7 @@ import org.testcontainers.utility.DockerImageName;
 class StorePlaceLoadScriptTest {
 
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
-            DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(PostgisImage.NAME);
 
     private static final Path SCRIPTS = Path.of("scripts", "store-places");
     private static final Path CATEGORY_MAPPING = Path.of("..", "place_category_mapping.md");

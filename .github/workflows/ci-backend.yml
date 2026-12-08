@@ -1,5 +1,5 @@
 # PR 검사 · 백엔드: dev · main으로 가는 PR에서 백엔드가 바뀌면 ./gradlew build(테스트 포함)를 돌립니다.
-# 테스트는 Testcontainers(PostGIS · Redis)를 쓰고, GitHub 러너에는 Docker가 있어 그대로 동작합니다.
+# 테스트는 Testcontainers(PostGIS + pgvector: deploy/db/Dockerfile · Redis)를 쓰고, GitHub 러너에는 Docker가 있어 그대로 동작합니다.
 name: CI · 백엔드
 
 on:
@@ -7,6 +7,8 @@ on:
     branches: [dev, main]
     paths:
       - "backend/**"
+      # 테스트 DB도 이 Dockerfile로 빌드합니다.
+      - "deploy/db/**"
       - ".github/workflows/ci-backend.yml"
 
 permissions:

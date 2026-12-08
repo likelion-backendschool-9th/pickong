@@ -3,6 +3,7 @@ package com.pickong.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.pickong.PostgisImage;
 import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,7 +15,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * 남의 내 장소 복제(#509) 마이그레이션을, 이 변경 전 데이터가 있는 DB에 적용했을 때를 확인합니다. 이 클래스 전용 컨테이너만 씀.
@@ -29,8 +29,7 @@ class PlaceCopiedFromMigrationTest {
     private static final String BEFORE = "202612071900";
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
-            DockerImageName.parse("postgis/postgis:16-3.5").asCompatibleSubstituteFor("postgres"));
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(PostgisImage.NAME);
 
     private JdbcTemplate jdbc;
 
