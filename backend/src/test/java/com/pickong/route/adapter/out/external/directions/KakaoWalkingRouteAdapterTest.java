@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import com.pickong.monitoring.application.port.in.PaidApiMeter;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -142,6 +143,9 @@ class KakaoWalkingRouteAdapterTest {
     private KakaoWalkingRouteAdapter adapter(String key) {
         KakaoWalkingProperties properties = new KakaoWalkingProperties(key, "http://127.0.0.1:" + server.getAddress().getPort(),
                 Duration.ofSeconds(3));
+        PaidApiMeter meter = org.mockito.Mockito.mock(PaidApiMeter.class);
+        org.mockito.Mockito.when(meter.acquire(PaidApiMeter.KAKAO_WALK))
+                .thenReturn(java.util.Optional.of(new PaidApiMeter.Attempt(PaidApiMeter.KAKAO_WALK, "2026-12")));
         return new KakaoWalkingRouteAdapter(properties, JsonMapper.builder().build(), new Clock() {
             @Override
             public ZoneOffset getZone() {
@@ -157,7 +161,7 @@ class KakaoWalkingRouteAdapterTest {
             public Instant instant() {
                 return clock.instant();
             }
-        });
+        }, meter);
     }
 
     private void respond(HttpExchange exchange) throws IOException {

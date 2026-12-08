@@ -217,7 +217,7 @@ class AdminPlaceCreateIntegrationTest {
     void requiresAuthenticationPermissionAndValidCsrfWithoutWriting() throws Exception {
         long operator = admin("OPERATOR", "ACTIVE");
         long disabled = admin("OPERATOR", "DISABLED");
-        long cs = admin("CS", "ACTIVE");
+        long cs = admin("STAFF", "ACTIVE");
         Cookie member = memberCookie(member());
         UUID existing = createdId(create(operator, REQUIRED));
         var before = snapshot(CHANGED_TABLES);

@@ -1,4 +1,5 @@
 import { ApiError, SESSION_EXPIRED } from "./errors";
+import { SESSION_HINT_COOKIE, shouldRefreshBeforeRequest } from "./sessionHint";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -89,9 +90,28 @@ export function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
+let lastPreRefreshAt: number | null = null;
+
+/**
+ * 로그인 상태 표시 쿠키(#332)로 Access Token이 끝났거나 곧 끝나는 것을 알면 요청 전에 미리 재발급합니다.
+ * Access 쿠키는 만료되면 브라우저가 지워서, 공개 경로(게시물 · 프로필 등)는 401 대신 비로그인 결과(404 등)를 돌려줍니다.
+ * 그러면 401 재발급이 일어나지 않아 로그인한 사용자에게 "없는 페이지"가 보이므로, 요청을 보내기 전에 바로잡습니다.
+ * 재발급에 실패해도 요청은 그대로 보냅니다. 백엔드가 실패 응답에서 표시 쿠키까지 지우므로 비로그인으로 이어집니다.
+ * 다른 요청이 이미 재발급 중이면(60초 제한에 걸려도) 그 결과를 기다린 뒤 보냅니다. 안 그러면 끝난 Access로 먼저 나갑니다.
+ * 돌려주는 값: 재발급 결과(성공 true · 실패 false), 재발급하지 않았으면 null
+ */
+async function refreshIfExpiring(): Promise<boolean | null> {
+  if (refreshing) return refreshing;
+  const now = Date.now();
+  if (!shouldRefreshBeforeRequest(readCookie(SESSION_HINT_COOKIE), now, lastPreRefreshAt)) return null;
+  lastPreRefreshAt = now;
+  return refreshSession();
+}
+
 /**
  * fetch 래퍼. 모든 API 호출은 이 함수를 거칩니다.
  * 브라우저에서는 같은 출처의 /api/v1/*로 요청하고, next.config.ts의 rewrites가 백엔드 또는 mock으로 전달합니다.
+ * 회원 경로는 Access Token이 끝났으면 요청 전에 미리 재발급합니다(refreshIfExpiring).
  * 401을 받으면 Access Token을 한 번 재발급하고 다시 요청합니다. 재발급도 실패하면 SESSION_EXPIRED 오류를 던집니다.
  */
 async function request<T>(method: Method, path: string, options: RequestOptions = {}, retried = false): Promise<T> {
@@ -100,6 +120,9 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
     if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
   }
   const url = `${API_BASE}${path}${search.size ? `?${search}` : ""}`;
+
+  const memberPath = !path.startsWith(AUTH_PATH_PREFIX) && !path.startsWith("/admin/");
+  const preRefreshed = memberPath && !retried ? await refreshIfExpiring() : null;
 
   let response: Response;
   try {
@@ -113,8 +136,9 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
   }
 
   // 관리자 계정은 회원과 별개입니다. 관리자 401로 회원 Refresh Token을 사용하거나 소셜 로그인으로 보내지 않습니다.
-  if (response.status === 401 && !path.startsWith(AUTH_PATH_PREFIX) && !path.startsWith("/admin/")) {
-    if (!retried && (await refreshSession())) return request<T>(method, path, options, true);
+  if (response.status === 401 && memberPath) {
+    // 방금 미리 재발급이 실패했으면 세션이 끝난 것이므로 같은 요청에서 다시 재발급하지 않습니다.
+    if (!retried && preRefreshed !== false && (await refreshSession())) return request<T>(method, path, options, true);
     throw new ApiError(401, SESSION_EXPIRED, "로그인이 필요해요. 다시 로그인해 주세요.");
   }
 

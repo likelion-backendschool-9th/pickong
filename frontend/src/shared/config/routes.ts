@@ -20,7 +20,8 @@ export const routes = {
   editPost: (id: string) => `/posts/${id}/edit`,
   map: (view?: "list") => (view ? `/map?view=${view}` : "/map"),
   place: (id: string) => `/places/${id}`,
-  submitPlace: (id: string) => `/places/${id}/submit`,
+  /** from=place: 장소 상세에서 들어와 제보 뒤 상세로 돌아감 (#524). 없으면 내 지도로 돌아감 */
+  submitPlace: (id: string, from?: "place") => (from ? `/places/${id}/submit?from=${from}` : `/places/${id}/submit`),
   newPlace: () => "/places/new",
   myPlaces: () => "/places/mine",
   editPlace: (id: string) => `/places/${id}/edit`,
@@ -96,6 +97,9 @@ export const routes = {
   adminSales: () => "/admin/sales",
   adminAuditLogs: () => "/admin/audit-logs",
   adminAccounts: () => "/admin/accounts",
+  adminAccount: (id: string) => `/admin/accounts/${encodeURIComponent(id)}`,
+  adminAccessLogs: () => "/admin/access-logs",
+  adminIpBlocks: () => "/admin/ip-blocks",
   adminNotices: () => "/admin/notices",
   adminStatus: () => "/admin/status",
 } as const;

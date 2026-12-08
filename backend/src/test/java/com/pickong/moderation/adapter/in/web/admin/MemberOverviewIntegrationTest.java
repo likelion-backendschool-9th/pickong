@@ -52,7 +52,7 @@ class MemberOverviewIntegrationTest {
         given(clock.getZone()).willReturn(ZoneOffset.UTC);
         adminId = jdbc.queryForObject("""
                 INSERT INTO admins(username,password_hash,role,status)
-                VALUES (?,'test-only','CS','ACTIVE') RETURNING id
+                VALUES (?,'test-only','STAFF','ACTIVE') RETURNING id
                 """, Long.class, prefix);
     }
 

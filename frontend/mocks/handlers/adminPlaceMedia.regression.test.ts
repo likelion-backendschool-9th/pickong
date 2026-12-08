@@ -279,7 +279,7 @@ it("계정 소유권은 재로그인 후 유지되고 타 계정에는 없는 �
 
 it("관리자 JSON 쓰기는 역할과 CSRF를 적용하고 회원 세션·만료 세션을 거부한다", async () => {
   const operator = await login();
-  const cs = await login("mock-cs");
+  const cs = await login("mock-staff");
   const disabled = await call("POST", "/api/v1/admin/auth/login", operator.headers, { username: "not-configured", password: "mock-admin" });
   expect(disabled.status).toBe(401);
   const oauth = await call("GET", "/api/v1/auth/oauth2/authorization/kakao");

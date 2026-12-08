@@ -45,6 +45,21 @@ describe("내 장소 만들기 mock", () => {
     expect(saved).toMatchObject({ place: { id: created.json.id }, source: { type: "CUSTOM" }, photo: null });
   });
 
+  it("목록(#506): 내가 만든 장소만 최신순으로 나온다", async () => {
+    const older = await call("POST", "/api/v1/places", { ...valid, name: "목록 먼저 만든 장소" });
+    const newer = await call("POST", "/api/v1/places", { ...valid, name: "목록 나중에 만든 장소" });
+
+    const list = await call("GET", "/api/v1/me/places");
+
+    expect(list.status).toBe(200);
+    const ids = (list.json as { id: string }[]).map((p) => p.id);
+    expect(ids.indexOf(newer.json.id)).toBeLessThan(ids.indexOf(older.json.id));
+    expect(ids[0]).toBe(newer.json.id);
+    expect((list.json as { isCustom: boolean }[]).every((p) => p.isCustom)).toBe(true);
+    const mine = new Set(db.places.filter((p) => p.isCustom && p.ownerId === ME_ID).map((p) => p.id));
+    expect(ids.every((id) => mine.has(id))).toBe(true);
+  });
+
   it("공개 범위 · 사진 주소를 보내도 비공개 · 사진 없음", async () => {
     const created = await call("POST", "/api/v1/places", { ...valid, visibility: "PUBLIC", imageUrl: "blob:http://x/1" });
 

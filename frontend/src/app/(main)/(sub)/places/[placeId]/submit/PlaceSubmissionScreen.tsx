@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { ALL_CATEGORIES, CATEGORY_LABEL, useSavedPlaces, type Place } from "@/entities/place";
+import { ALL_CATEGORIES, CATEGORY_LABEL, useSavedPlaces, type Place, type SavedPlace } from "@/entities/place";
 import { useSubmitPlace } from "@/entities/place-submission";
 import { ApiError, errorMessage, SESSION_EXPIRED } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -13,7 +13,10 @@ import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { submissionFieldErrors, validateSubmission, type SubmissionFields } from "./submitPlaceForm";
 
-export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
+const REPORTED_TOAST = { message: "장소 제보가 접수되었습니다.", detail: "관리자 검토 후 승인되면 지도에 표시됩니다." };
+
+/** fromPlace: 장소 상세에서 들어왔으면 뒤로가기 · 제보 완료 뒤 상세로 돌아갑니다 (#524). 아니면 내 지도로 */
+export function PlaceSubmissionScreen({ placeId, fromPlace = false }: { placeId: string; fromPlace?: boolean }) {
   const saved = useSavedPlaces(true, "always");
   const submission = useSubmitPlace();
   const [draft, setDraft] = useState<SubmissionFields | null>(null);
@@ -27,7 +30,7 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
 
   return (
     <Screen>
-      <TopBar title="장소 제보" backHref={routes.map("list")} />
+      <TopBar title="장소 제보" backHref={fromPlace ? routes.place(placeId) : routes.map()} />
       {needsLogin ? (
         <EmptyState title="로그인이 필요해요" description="로그인한 뒤 내 지도에서 제보할 수 있어요.">
           <ButtonLink size="md" href={routes.login(SESSION_EXPIRED)}>로그인</ButtonLink>
@@ -37,7 +40,7 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
           description={accessError.code === "PLACE_SUBMISSION_ALREADY_EXISTS"
             ? "이미 접수된 제보가 있어요. 내 지도에서 장소를 다시 확인해 주세요."
             : "내 지도에서 제보할 수 있는 장소를 다시 선택해 주세요."}>
-          <ButtonLink size="md" variant="secondary" href={routes.map("list")}>내 지도로 가기</ButtonLink>
+          <ButtonLink size="md" variant="secondary" href={routes.map()}>내 지도로 가기</ButtonLink>
         </EmptyState>
       ) : submission.isSuccess ? (
         <p role="status" className="px-5 py-5 text-ink-sub">내 지도로 이동하는 중이에요.</p>
@@ -49,22 +52,34 @@ export function PlaceSubmissionScreen({ placeId }: { placeId: string }) {
       ) : saved.isError ? (
         <ErrorState message={errorMessage(saved.error)} onRetry={() => void saved.refetch()} />
       ) : target?.canSubmitPlace === true ? (
-        <SubmissionForm place={target.place} draft={draft} onEdit={setDraft} submission={submission} />
+        <SubmissionForm place={target.place} rejectReason={target.submissionRejectReason} draft={draft} onEdit={setDraft}
+          submission={submission} fromPlace={fromPlace} />
       ) : (
-        <EmptyState title={target ? "제보할 수 없는 장소예요" : "장소를 찾을 수 없어요"}
+        <EmptyState title={unavailableTitle(target)}
           description="내 지도에서 제보할 수 있는 장소를 다시 선택해 주세요.">
-          <ButtonLink size="md" variant="secondary" href={routes.map("list")}>내 지도로 가기</ButtonLink>
+          <ButtonLink size="md" variant="secondary" href={routes.map()}>내 지도로 가기</ButtonLink>
         </EmptyState>
       )}
     </Screen>
   );
 }
 
-function SubmissionForm({ place, draft, onEdit, submission }: {
+/** 제보 화면을 열 수 없을 때의 제목. 이미 제보한 장소면 그 상태를 알려 줍니다 (#519) */
+function unavailableTitle(target: SavedPlace | undefined) {
+  if (!target) return "장소를 찾을 수 없어요";
+  if (target.submissionStatus === "PENDING") return "제보 검토 중인 장소예요";
+  if (target.submissionStatus === "APPROVED") return "이미 공개 지도에 등록된 장소예요";
+  return "제보할 수 없는 장소예요";
+}
+
+function SubmissionForm({ place, rejectReason, draft, onEdit, submission, fromPlace }: {
   place: Place;
+  /** 지난 제보가 반려됐으면 그 사유. 고쳐서 다시 제보하도록 위에 보여 줍니다 (#519) */
+  rejectReason: string | null;
   draft: SubmissionFields | null;
   onEdit: (fields: SubmissionFields) => void;
   submission: ReturnType<typeof useSubmitPlace>;
+  fromPlace: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -90,12 +105,20 @@ function SubmissionForm({ place, draft, onEdit, submission }: {
     submitting.current = true;
     submission.mutate(validation.input, {
       onSuccess: () => {
+        if (fromPlace) {
+          // 토스트는 앱 전체에 걸려 있어 상세로 돌아가도 남습니다.
+          // 상세 → 제보로 들어왔으니 뒤로 가서 상세가 두 번 쌓이지 않게 합니다(주소로 바로 열었으면 상세로 이동)
+          toast(REPORTED_TOAST);
+          if (window.history.length > 1) router.back();
+          else router.replace(routes.place(place.id));
+          return;
+        }
         try {
           sessionStorage.setItem("pickong:place-reported", "1");
         } catch {
-          toast({ message: "장소 제보가 접수되었습니다.", detail: "관리자 검토 후 승인되면 지도에 표시됩니다." });
+          toast(REPORTED_TOAST);
         }
-        router.replace(routes.map("list"));
+        router.replace(routes.map());
       },
       onError: () => { submitting.current = false; },
     });
@@ -108,6 +131,11 @@ function SubmissionForm({ place, draft, onEdit, submission }: {
           <p>직접 등록한 장소를 제보하면 관리자 검토를 거쳐 공개 지도에 등록할 수 있어요.</p>
           <p>내 지도에 저장한 장소와 기록은 그대로 유지돼요. 제보한 정보는 접수 시점을 기준으로 검토돼요.</p>
         </div>
+        {rejectReason && (
+          <Notice tone="warning" title="지난 제보가 반려됐어요">
+            <span className="whitespace-pre-line break-words">{rejectReason}</span>
+          </Notice>
+        )}
 
         <Field label="장소 이름" htmlFor="submission-name" error={errors.name}>
           <Input id="submission-name" required value={fields.name} aria-invalid={!!errors.name}

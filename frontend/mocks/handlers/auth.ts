@@ -49,6 +49,15 @@ const setCookie = (key: CookieKey, value: string, maxAgeSec: number) =>
 const clearCookie = (key: CookieKey) => `${COOKIE[key].name}=; Path=${COOKIE[key].path}; Max-Age=0; HttpOnly; SameSite=Lax`;
 const readCookie = (ctx: Ctx, key: CookieKey) => ctx.cookies[COOKIE[key].name];
 
+/**
+ * 로그인 상태 표시 쿠키 (#332, 백엔드 AuthCookies.SESSION_HINT와 같음). 값은 Access 만료 시각(epoch 초)이고 수명은 Refresh와 같습니다.
+ * 프론트가 읽어 Access가 끝났으면 요청 전에 미리 재발급하도록 HttpOnly를 붙이지 않습니다. 토큰 값은 담지 않습니다.
+ */
+const SESSION_HINT = "pickong_session";
+const setSessionHint = (accessExpiresAtMs: number) =>
+  `${SESSION_HINT}=${Math.floor(accessExpiresAtMs / 1000)}; Path=/; Max-Age=${REFRESH_TTL_SEC}; SameSite=Lax`;
+const clearSessionHint = () => `${SESSION_HINT}=; Path=/; Max-Age=0; SameSite=Lax`;
+
 const now = () => Date.now();
 const ago = (days: number) => new Date(now() - days * 86_400_000).toISOString();
 const token = () => randomUUID().replaceAll("-", "");
@@ -97,16 +106,17 @@ function restoringUserId(ctx: Ctx): string {
 function issueSession(userId: string, family: string = randomUUID()): string[] {
   const access = token();
   const refresh = token();
-  accessTokens.set(access, { userId, expiresAt: now() + ACCESS_TTL_SEC * 1000 });
+  const accessExpiresAt = now() + ACCESS_TTL_SEC * 1000;
+  accessTokens.set(access, { userId, expiresAt: accessExpiresAt });
   refreshTokens.set(refresh, { userId, family, expiresAt: now() + REFRESH_TTL_SEC * 1000, rotatedAt: null });
-  return [setCookie("access", access, REFRESH_TTL_SEC), setCookie("refresh", refresh, REFRESH_TTL_SEC)];
+  return [setCookie("access", access, REFRESH_TTL_SEC), setCookie("refresh", refresh, REFRESH_TTL_SEC), setSessionHint(accessExpiresAt)];
 }
 
 function revokeFamily(family: string) {
   for (const [key, row] of refreshTokens) if (row.family === family) refreshTokens.delete(key);
 }
 
-const clearSessionCookies = () => [clearCookie("access"), clearCookie("refresh")];
+const clearSessionCookies = () => [clearCookie("access"), clearCookie("refresh"), clearSessionHint()];
 
 export function currentUserId(ctx: Ctx): string | null {
   const row = accessTokens.get(readCookie(ctx, "access") ?? "");

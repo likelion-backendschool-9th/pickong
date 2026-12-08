@@ -32,6 +32,7 @@ import { publishError, shouldReuploadAfter } from "../_lib/publishError";
 import { uploadPhotosInOrder } from "../_lib/uploadPhotos";
 import { DoneStep } from "./DoneStep";
 import { ItemsStep } from "./ItemsStep";
+import { PostGuide } from "./PostGuide";
 import { SelectStep } from "./SelectStep";
 import { WriteStep } from "./WriteStep";
 
@@ -172,6 +173,8 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
     ];
   };
 
+  const showGuide = !editing;
+
   const renderStep = () => {
     switch (step) {
       case "select":
@@ -258,6 +261,7 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
   return (
     <>
       {renderStep()}
+      {showGuide && <PostGuide screen={step} hasItems={items.length > 0} />}
       <BottomSheet
         open={leaving}
         onClose={() => setLeaving(false)}

@@ -84,4 +84,20 @@ describe("toSavedPlace · 제보 자격", () => {
   it("구버전 응답의 누락 필드는 제보 불가로 다룬다", () => {
     expect(toSavedPlace(dto).canSubmitPlace).toBe(false);
   });
+
+  it.each(["PENDING", "APPROVED", "REJECTED"])("제보 상태 %s를 그대로 옮긴다 (#519)", (status) => {
+    expect(toSavedPlace({ ...dto, submissionStatus: status }).submissionStatus).toBe(status);
+  });
+
+  it("반려 사유는 반려일 때만 앞뒤 공백을 지우고 옮긴다", () => {
+    expect(toSavedPlace({ ...dto, submissionStatus: "REJECTED", submissionRejectReason: "  주소가 달라요 " }).submissionRejectReason)
+      .toBe("주소가 달라요");
+    expect(toSavedPlace({ ...dto, submissionStatus: "REJECTED", submissionRejectReason: "  " }).submissionRejectReason).toBeNull();
+    expect(toSavedPlace({ ...dto, submissionStatus: "REJECTED" }).submissionRejectReason).toBeNull();
+    expect(toSavedPlace({ ...dto, submissionStatus: "PENDING", submissionRejectReason: "지난 사유" }).submissionRejectReason).toBeNull();
+  });
+
+  it.each([undefined, null, "", "pending", "UNKNOWN"])("제보 상태 %s는 제보 이력 없음으로 다룬다", (status) => {
+    expect(toSavedPlace({ ...dto, submissionStatus: status }).submissionStatus).toBeNull();
+  });
 });

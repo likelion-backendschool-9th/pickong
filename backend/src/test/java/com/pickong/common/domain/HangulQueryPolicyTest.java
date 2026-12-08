@@ -17,6 +17,24 @@ class HangulQueryPolicyTest {
     }
 
     @Test
+    @DisplayName("자음 한 글자(쌍자음 포함)만 초성 한 글자로 본다. 겹자음 · 음절 · 영문 · 숫자 · 두 글자는 아님 (#432)")
+    void singleInitialConsonant() {
+        assertThat("ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ".split(""))
+                .hasSize(19).allMatch(HangulQueryPolicy::isSingleInitialConsonant);
+        assertThat(HangulQueryPolicy.isSingleInitialConsonant(" ㅂ\n")).isTrue();
+
+        assertThat("ㄳㄵㄶㄺㄻㄼㄽㄾㄿㅀㅄ".split(""))
+                .hasSize(11).noneMatch(HangulQueryPolicy::isSingleInitialConsonant);
+        assertThat(HangulQueryPolicy.isSingleInitialConsonant("성")).isFalse();
+        assertThat(HangulQueryPolicy.isSingleInitialConsonant("ㅏ")).isFalse();
+        assertThat(HangulQueryPolicy.isSingleInitialConsonant("a")).isFalse();
+        assertThat(HangulQueryPolicy.isSingleInitialConsonant("1")).isFalse();
+        assertThat(HangulQueryPolicy.isSingleInitialConsonant("ㅂㅅ")).isFalse();
+        assertThat(HangulQueryPolicy.isSingleInitialConsonant("")).isFalse();
+        assertThat(HangulQueryPolicy.isSingleInitialConsonant(null)).isFalse();
+    }
+
+    @Test
     @DisplayName("마지막 글자의 받침을 다음 글자의 첫 자음으로 옮긴다")
     void movesLastBatchim() {
         assertThat(HangulQueryPolicy.withLastBatchimAsNextInitial("블룹")).hasValue("블루ㅂ");

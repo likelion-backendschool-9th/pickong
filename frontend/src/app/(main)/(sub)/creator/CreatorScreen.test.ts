@@ -36,10 +36,10 @@ const application = {
   rejectReason: "계획을 보완해 주세요.",
 };
 
-function render(mockExtras = false) {
+function render() {
   state.earningsEnabled = false;
   const client = new QueryClient();
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CreatorScreen, { mockExtras })));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CreatorScreen)));
 }
 
 beforeEach(() => {
@@ -48,7 +48,7 @@ beforeEach(() => {
 
 describe("회원 크리에이터 화면", () => {
   it("맨 위에 내 회원 정보를 보여 준다", () => {
-    const html = render(false);
+    const html = render();
     expect(html).toContain("mock_user");
     expect(html).toContain("팔로워 12");
     expect(html).toContain("프로필 수정");
@@ -81,18 +81,17 @@ describe("회원 크리에이터 화면", () => {
     expect(html.match(/계획을 보완해 주세요\./g)).toHaveLength(1);
   });
 
-  it("APPROVED는 account null을 오류로 보지 않고 Mixed에서는 수익을 호출하지 않는다", () => {
+  it("APPROVED는 계좌 등록 여부와 관계없이 수익을 조회한다", () => {
     state.query.data = { status: "APPROVED", application, history: [application], account: null, feeRate: null };
-    const mixed = render(false);
+    const mixed = render();
     expect(mixed).toContain("크리에이터로 활동 중이에요");
     expect(mixed).toContain("수수료율은 등급이 정해지면 보여 드려요");
     expect(mixed).not.toContain("30%");
     expect(mixed).toContain('href="/creator/account"');
-    expect(mixed).toContain("수익·정산 내역은 아직 연결되지 않았어요");
-    expect(mixed).not.toContain('href="/creator/earnings"');
-    expect(state.earningsEnabled).toBe(false);
+    expect(mixed).toContain('href="/creator/earnings"');
+    expect(state.earningsEnabled).toBe(true);
     state.query.data = { status: "APPROVED", application, history: [application], feeRate: 0.3, account: { bank: "국민은행", accountNumberMasked: "********9012", holder: "김지민", updatedAt: "2026-11-01T00:00:00Z" } };
-    const mockOnly = render(true);
+    const mockOnly = render();
     expect(mockOnly).toContain('href="/creator/earnings"');
     expect(mockOnly).toContain("판매 수수료 30%");
     expect(mockOnly).toContain("국민은행 ********9012");

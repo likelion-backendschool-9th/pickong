@@ -39,6 +39,8 @@ const BACKEND_PATHS = [
   "/api/v1/me/map-settings",
   // 내 지도 카테고리 칩: 보일 칩과 순서 (#294)
   "/api/v1/me/map-categories",
+  // 직접 등록한 장소 목록 (#506). 정확히 이 경로만이라 장소별 태그(/me/places/:id/tags)는 계속 mock으로 갑니다
+  "/api/v1/me/places",
   // 새 게시물 · 컬렉션의 기본 공개 범위 (#482)
   "/api/v1/me/default-visibility",
   // 푸시를 받는 기기 (#383, common 5.21)
@@ -58,6 +60,12 @@ const BACKEND_PATHS = [
   "/api/v1/admin/auth/logout",
   "/api/v1/admin/audit-logs",
   "/api/v1/admin/audit-logs/export",
+  // 관리자 · 스태프 계정 관리 (#502)
+  "/api/v1/admin/accounts",
+  "/api/v1/admin/accounts/:path*",
+  "/api/v1/admin/access-logs",
+  "/api/v1/admin/ip-blocks",
+  "/api/v1/admin/ip-blocks/:path*",
   "/api/v1/admin/stats/:path*",
   "/api/v1/admin/system-status",
   // 백엔드 연결 전. 실제 서버 모드에서 예시 숫자가 진짜처럼 보이지 않게 함
@@ -78,6 +86,7 @@ const BACKEND_PATHS = [
   "/api/v1/creators/apply",
   "/api/v1/me/creator",
   "/api/v1/me/creator/payout-account",
+  "/api/v1/me/creator/earnings",
   "/api/v1/admin/places",
   "/api/v1/admin/media/presigned",
   "/api/v1/admin/media/:mediaId/confirm",

@@ -144,7 +144,7 @@ class AdminMediaIntegrationTest {
         mvc.perform(mediaRequest(suffix).with(csrf()).cookie(memberCookie())).andExpect(status().isForbidden());
         mvc.perform(mediaRequest(suffix).with(csrf()).with(authentication(auth(admin("OPERATOR", "DISABLED")))))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(mediaRequest(suffix).with(csrf()).with(authentication(auth(admin("CS", "ACTIVE")))))
+        mvc.perform(mediaRequest(suffix).with(csrf()).with(authentication(auth(admin("STAFF", "ACTIVE")))))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 

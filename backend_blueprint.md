@@ -129,11 +129,11 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `notification` | 앱 안 알림 생성 · 조회 · 읽음, 푸시 기기 등록 · 발송(#383) | `notifications`, `user_devices` | 무엇을 알릴지 결정하는 업무 규칙 (각 모듈의 이벤트) |
 | `moderation` | 신고 접수·처리, 회원 제재·해제 | `reports`, `user_sanctions` | 회원 상태 저장 (`user`가 `users.status` 갱신) |
 | `creator` | 신청·심사·자격, 정산 계좌, 승인 시 기본 등급, 관리자 등급·수수료 운영 구현. 자격 박탈 API는 후속 | `creator_applications`, `creators`, `creator_grades`, `creator_status_histories`, `payout_accounts` | 정산 마감 (`settlement`) |
-| `settlement` | 월 정산 마감 · 외부 취소 보류 · 조정 기록 | `creator_settlements`, `settlement_cancellation_adjustments` | 정산 대상 구매 판정 (`collection`) |
+| `settlement` | 월 정산 마감 · 관리자 및 회원 조회 · 보류·이력 | `creator_settlements`, `settlement_cancellation_adjustments`, `settlement_events`, `settlement_auto_runs` | 구매 판정·매출(`collection`), 계좌·자격(`creator`), 인가·감사(`admin`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
-| `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록 | 없음 | 서버가 멈춘 것의 감지 (외부 감시) |
-| `admin` | 관리자 계정 · 로그인 · 역할, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
+| `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록, 유료 API 월 한도 및 호출 집계 | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts` | 서버가 멈춘 것의 감지 (외부 감시) |
+| `admin` | 관리자 계정 · 로그인 · 역할(최고 관리자 · 관리자 · 스태프)과 계정 관리, 접속 기록 · IP 차단, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs`, `admin_access_logs`, `admin_ip_blocks` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
 
@@ -221,6 +221,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **발급·재발급 시 회원 상태 확인:** `UserAccountUseCase.canLoginForUpdate`로 사용자 행을 먼저 잠그고 만료 정지를 정리합니다. ACTIVE가 아니면 발급을 거절하며 재발급 시 남은 모든 기기의 토큰을 폐기하고 401을 반환합니다.
 > - **로그아웃:** 이 기기(family)만 폐기. 모든 기기 로그아웃은 필요해지면 추가.
 > - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 14일), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
+> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같은 14일, SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
 > - **만료 토큰 정리:** `auth/adapter/in/scheduler/ExpiredTokenCleanupScheduler`가 매일 04:00(한국 시간)에 `TokenUseCase.deleteExpiredTokens`를 호출해, 만료된 지 7일(`cleanup-retention`)이 지난 행을 폐기 여부와 관계없이 지웁니다. 만료 전의 폐기된 토큰은 남기므로 재사용 감지는 만료까지 동작합니다. 같은 결과가 나오는 작업이라 분산 잠금은 쓰지 않습니다. `@EnableScheduling`은 `common/config/SchedulingConfig`.
 
 > **소셜 로그인 결정 (4단계)**
@@ -466,15 +467,16 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | PUT | `/me/map-categories` | `MapCategoryUseCase.replace` | 구현됨(#296). 본문 `{ categories: [...] }`(보일 카테고리를 칩 순서대로, 빈 목록이면 모두 숨김)로 설정 전체를 바꾸고 GET과 같은 응답. 잘못된 값은 400 `INVALID_MAP_CATEGORIES` |
 | GET | `/places?bbox=&category=&cluster=` | `PlaceQueryUseCase.findMap` / `findInBounds` | 구현됨. `places` 행만. bbox(서경,남위,동경,북위)는 필수이고, 없으면 400. 대기 · 반려 제보는 없음. 응답은 `{ places, clusters }`. 아래 '지도 장소 묶기' 참고 |
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
+| GET | `/me/places` | `CustomPlaceUseCase.listMine` | 구현됨 (#506, `MyCustomPlaceController`). 직접 등록한 장소 목록: `owner_id` = 나 · CUSTOM · `deleted_at IS NULL`, 최신순(`created_at DESC, id DESC`). 복제본(#509) 포함, SYSTEM · 남의 장소 · 삭제된 장소 제외. 응답은 프론트 `PlaceDto` 배열(`isCustom` true, `businessHours` null). places 테이블만 읽어 JOIN 없음 (`MyCustomPlaceControllerIntegrationTest`) |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
-| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 구현됨(유스케이스 #366, HTTP #430, `MapPlaceSearchController`). 지도 장소 검색(common 5.20). 로그인 필수, `q` · 선택 `lat` · `lng`(둘 다 있을 때만 거리 정렬, 틀리면 400 `INVALID_INPUT`) · 선택 `address` · `bbox`(복합건물 범위 #264, 함께 보냄. 틀리거나 `lat` · `lng`와 함께 오면 400 `INVALID_INPUT`), 응답은 프론트 `PlaceDto` 배열(`isCustom` = 출처 `CUSTOM`, `businessHours` null). 고정 경로라 savedplace의 `GET /places/{placeId}`보다 먼저 선택됨 (`MapPlaceSearchControllerIntegrationTest`). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
+| GET | `/places/search` | `MapPlaceSearchUseCase.search` | 구현됨(유스케이스 #366, HTTP #430, `MapPlaceSearchController`). 지도 장소 검색(common 5.20). 로그인 필수, `q` · 선택 `lat` · `lng`(둘 다 있을 때만 거리 정렬, 틀리면 400 `INVALID_INPUT`) · 선택 `address` · `bbox`(복합건물 범위 #264, 함께 보냄. 틀리거나 `lat` · `lng`와 함께 오면 400 `INVALID_INPUT`), 응답은 프론트 `PlaceDto` 배열(`isCustom` = 출처 `CUSTOM`, `businessHours` null), 최대 20곳(`MAX_RESULTS`, #432에서 8곳 → #521에서 되돌림). 검색어가 한글 자음 한 글자뿐이면(`HangulQueryPolicy.isSingleInitialConsonant`, 겹자음 제외) 조회하지 않고 빈 목록(#432). 고정 경로라 savedplace의 `GET /places/{placeId}`보다 먼저 선택됨 (`MapPlaceSearchControllerIntegrationTest`). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
 
 **지도 장소 묶기:** `bbox`가 있으면 혼자 있는 장소는 `places`, 묶은 장소는 `clusters`(`lat` · `lng` · `count` · `bounds`)로 나눠 돌려줍니다. 범위 안의 서로 다른 좌표가 200개 이하면 같은 좌표끼리만 묶고, 넘으면 격자로 묶습니다(칸 크기는 `MapGridPolicy`). 단, `system=true`(SYSTEM 장소)는 개수와 관계없이 **항상 격자로** 묶습니다. 밀도가 중간인 곳도 겹치는 만큼만 묶이고, 한 칸에 한 곳뿐이면 장소로 돌려줍니다(#255). 내 지도는 이 묶음을 GL 줌 12~16에서 쓰고, 17 이상에서는 묶지 않은 목록(`cluster=false`)을 씁니다. 지도마다 줌 값이 뜻하는 범위가 달라 줌이 아니라 좌표 수로 정합니다. `category`를 주면 그 카테고리만 셉니다. `cluster=false`는 묶지 않은 목록(이름순, 최대 500곳)이고 `clusters`는 비어 있습니다. `system=true`면 출처(`source_type`)가 `SYSTEM`인 장소만, `system=false`면 `SYSTEM`이 아닌 장소만 읽고, 없으면 전체입니다(내 지도는 지도 표시 범위가 `ALL`일 때만 `system=true`로 SYSTEM 장소를 조회하고, `SYSTEM`이 아닌 장소는 이 API로 그리지 않습니다. 게시물 장소는 `GET /feeds/places/in-bounds`, #300). `bbox`가 없으면 전체 장소를 한 번에 돌려주지 않도록 400(`INVALID_INPUT`)이고, 가로나 세로 한 변이 16km를 넘으면 400(`BOUNDS_TOO_LARGE`)입니다(`MapBoundsPolicy` → common `BoundingBox`, `/feeds/places/in-bounds`와 같은 규칙. 프론트는 15km를 넘으면 요청하지 않고, 범위를 바깥쪽으로 약 100m씩 넓혀 보내므로 여유를 둡니다). 범위 조회는 `places`의 `location::geometry` GiST 인덱스(V18)를 씁니다. 묶음 개수에는 회원이 이미 저장한 장소도 포함됩니다. SQL은 `PlaceMapQueryAdapter`에 있습니다.
 
 **이름으로 장소 찾기 (#333):** `PlaceSearchUseCase.searchByName(name, limit)`은 공백을 빼고 소문자로 바꾼 이름이 서로 포함되는 공개 · 삭제되지 않은 장소를 돌려줍니다(이름이 같은 곳 먼저, 그다음 이름 길이가 가까운 순, 2자 미만이면 빈 목록). 링크 가져오기의 매칭(5.3.4) 전용입니다. 지도 장소 검색(`/places/search`)은 규칙(개수 · 오타 · 초성 · 거리)이 달라 `MapPlaceSearchUseCase`로 따로 둡니다(#365). SQL은 `PlaceSearchQueryAdapter`이고 인덱스 없이 훑습니다.
 
-**지도 장소 검색 (#366):** `MapPlaceSearchUseCase.search(viewerId, query, center, building)`는 장소 이름으로 최대 20곳을 찾습니다. HTTP는 `GET /places/search`(#430)입니다. `building`(`BuildingScope`: 주소 + 영역, #264)이 있으면 주소가 같고(`btrim`) 영역 안(경계 포함)의 장소만 찾습니다. 건물은 사용자가 지도에서 본 건물이라, 프론트가 시트 장소들을 꼭 맞게 감싼 영역을 보내고 서버는 넓히지 않습니다(common 5.20). 어댑터는 `ix_places_location_geom`(GiST)을 쓰는 `location::geometry && ST_MakeEnvelope(…)`로 거릅니다. 범위가 없으면 이 조건을 SQL에서 빼서 지도 검색의 쿼리 계획은 그대로입니다. 검색어의 앞뒤 공백을 빼고, 비어 있으면 빈 목록입니다. 삭제되지 않은 공개 장소와 보는 회원이 만든 비공개 장소만 나옵니다(`viewerId`가 없으면 공개만). 역(`STATION`)은 검색어에 "역"이 있을 때만 넣습니다. 정렬은 완전 일치 > 앞부분 일치 > 포함 > 유사도이고, `center`가 있으면 같은 단계 안에서 가까운 순입니다. 오타는 `word_similarity`(검색어와 이름 안에서 가장 비슷한 부분의 유사도)로 보고 기준값은 `pg_trgm` 기본값 0.6입니다. 장소 이름에는 지점명이 붙어(`스타벅스강남R`) 이름 전체를 비교하는 `similarity`로는 오타가 거의 걸리지 않기 때문입니다. `V202612040923__add_place_name_search.sql`이 `pg_trgm`과 `name_jamo`(`place_name_jamo` = `normalize(lower(name), NFKD)`에서 공백을 지운 값. 이름은 대부분 붙여 쓰고 검색어는 띄어 쓰므로) · `name_choseong`(그 값에서 중성 · 종성을 지움) 생성 컬럼을 만듭니다. 함수 안에서 다른 함수는 `public.`을 붙여 부릅니다(`search_path`가 빈 `pg_restore` 세션에서도 계산되도록). `lower()`는 STABLE이라 생성 컬럼에 바로 쓰지 못하고, 같은 식을 IMMUTABLE 함수로 감쌌습니다. 검색어도 그 함수로 정규화합니다. 초성만 있는 검색어(`ㅅㅌㅂㅅ`)는 `name_choseong`과 비교하고(검색어에 한글 초성이 하나 이상 있을 때만. 초성 함수는 한글 밖의 글자를 그대로 두므로, 이 확인이 없으면 영문 · 숫자만 친 검색어도 초성 검색이 됨, #429), 겹자음 한 글자(`ㅄ`)는 자음 두 개로 풀어 비교합니다. 입력 도중 다음 글자의 첫 자음이 받침으로 붙은 검색어(`블룹`)는 그 받침을 옮긴 값(`블루ㅂ`)으로도 앞부분 · 포함 일치를 봅니다(겹받침은 뒤 자음만). 초성 · 받침을 옮긴 값으로 이름 전체가 같으면 완전 일치(0단계)입니다(`ㅅㅌㅂㅅ` → `스타벅스`가 `스타벅스강남R`보다 먼저, #429). 같은 단계 안에서는 원래 검색어로 일치한 곳이 먼저입니다(`수선` → `보리수선릉점`이 `수서난원`보다 먼저). 이 두 가지는 공유 커널의 `HangulQueryPolicy`(순수 함수, 4.5)이고, 컬렉션 검색도 같은 정책을 씁니다(#410). SQL은 `MapPlaceSearchQueryAdapter`이고, 찾는 조건은 인덱스를 쓰는 연산자(`LIKE` · `<%`)로만 씁니다(아래 "검색 인덱스 (#370)"). 자모 3자 미만 검색어는 오타 조건을 보지 않습니다(인덱스를 못 쓰고, 0.6을 넘는 이름은 어차피 포함 일치로 걸림). 거리 정렬은 구면 거리(`ST_Distance(…, false)`)입니다. 회전타원체 계산은 프로세스마다 처음 한 번 준비에 약 100ms가 들고 병렬 작업자는 매번 새 프로세스라, 검색마다 그 비용을 냈습니다(#370). 검색엔진으로 바꿀 때는 `MapPlaceSearchPort` 어댑터만 바꿉니다.
+**지도 장소 검색 (#366):** `MapPlaceSearchUseCase.search(viewerId, query, center, building)`는 장소 이름으로 최대 20곳을 찾습니다. HTTP는 `GET /places/search`(#430)입니다. `building`(`BuildingScope`: 주소 + 영역, #264)이 있으면 주소가 같고(`btrim`) 영역 안(경계 포함)의 장소만 찾습니다. 건물은 사용자가 지도에서 본 건물이라, 프론트가 시트 장소들을 꼭 맞게 감싼 영역을 보내고 서버는 넓히지 않습니다(common 5.20). 어댑터는 `ix_places_location_geom`(GiST)을 쓰는 `location::geometry && ST_MakeEnvelope(…)`로 거릅니다. 범위가 없으면 이 조건을 SQL에서 빼서 지도 검색의 쿼리 계획은 그대로입니다. 검색어의 앞뒤 공백을 빼고, 비어 있으면 빈 목록입니다. 삭제되지 않은 공개 장소와 보는 회원이 만든 비공개 장소만 나옵니다(`viewerId`가 없으면 공개만). 역(`STATION`)은 검색어에 "역"이 있을 때만 넣습니다. 정렬은 완전 일치 > 앞부분 일치 > 포함 > 유사도입니다. `center`가 있으면(지도 검색) 가까운 곳이 먼저입니다(#521): 거리를 1km(`NEAR_BUCKET_METERS`) 단위로 묶어 일치 단계보다 먼저 보고, 같은 묶음 안에서 일치 단계 → 거리 순입니다. 오타로만 걸린 곳과 받침을 옮긴 값으로만 걸린 곳은 가까워도 뒤입니다. 일치 단계는 `matched` CTE에서 한 번 계산하고, 정렬만 `ORDER_BY_MATCH` · `ORDER_BY_NEAR`로 나눕니다. 거리는 묶음과 묶음 안 정렬에 두 번 쓰므로 `LATERAL (… OFFSET 0)`로 행마다 한 번만 계산합니다(풀리면 `ST_Distance`가 두 번 불려 `ㅅㅌ` 검색이 47ms → 128ms, 로컬 3.6만 곳 측정). 바꾼 뒤 로컬 측정(중앙값)은 이전과 같은 수준입니다: `카페` 49→47ms, `ㅅㅌ` 59→56ms, `국밥` · `스타벅스` 1–2ms. 오타는 `word_similarity`(검색어와 이름 안에서 가장 비슷한 부분의 유사도)로 보고 기준값은 `pg_trgm` 기본값 0.6입니다. 장소 이름에는 지점명이 붙어(`스타벅스강남R`) 이름 전체를 비교하는 `similarity`로는 오타가 거의 걸리지 않기 때문입니다. `V202612040923__add_place_name_search.sql`이 `pg_trgm`과 `name_jamo`(`place_name_jamo` = `normalize(lower(name), NFKD)`에서 공백을 지운 값. 이름은 대부분 붙여 쓰고 검색어는 띄어 쓰므로) · `name_choseong`(그 값에서 중성 · 종성을 지움) 생성 컬럼을 만듭니다. 함수 안에서 다른 함수는 `public.`을 붙여 부릅니다(`search_path`가 빈 `pg_restore` 세션에서도 계산되도록). `lower()`는 STABLE이라 생성 컬럼에 바로 쓰지 못하고, 같은 식을 IMMUTABLE 함수로 감쌌습니다. 검색어도 그 함수로 정규화합니다. 초성만 있는 검색어(`ㅅㅌㅂㅅ`)는 `name_choseong`과 비교하고(검색어에 한글 초성이 하나 이상 있을 때만. 초성 함수는 한글 밖의 글자를 그대로 두므로, 이 확인이 없으면 영문 · 숫자만 친 검색어도 초성 검색이 됨, #429), 겹자음 한 글자(`ㅄ`)는 자음 두 개로 풀어 비교합니다. 입력 도중 다음 글자의 첫 자음이 받침으로 붙은 검색어(`블룹`)는 그 받침을 옮긴 값(`블루ㅂ`)으로도 앞부분 · 포함 일치를 봅니다(겹받침은 뒤 자음만). 초성 · 받침을 옮긴 값으로 이름 전체가 같으면 완전 일치(0단계)입니다(`ㅅㅌㅂㅅ` → `스타벅스`가 `스타벅스강남R`보다 먼저, #429). 같은 단계 안에서는 원래 검색어로 일치한 곳이 먼저입니다(`수선` → `보리수선릉점`이 `수서난원`보다 먼저). 이 두 가지는 공유 커널의 `HangulQueryPolicy`(순수 함수, 4.5)이고, 컬렉션 검색도 같은 정책을 씁니다(#410). SQL은 `MapPlaceSearchQueryAdapter`이고, 찾는 조건은 인덱스를 쓰는 연산자(`LIKE` · `<%`)로만 씁니다(아래 "검색 인덱스 (#370)"). 자모 3자 미만 검색어는 오타 조건을 보지 않습니다(인덱스를 못 쓰고, 0.6을 넘는 이름은 어차피 포함 일치로 걸림). 거리 정렬은 구면 거리(`ST_Distance(…, false)`)입니다. 회전타원체 계산은 프로세스마다 처음 한 번 준비에 약 100ms가 들고 병렬 작업자는 매번 새 프로세스라, 검색마다 그 비용을 냈습니다(#370). 검색엔진으로 바꿀 때는 `MapPlaceSearchPort` 어댑터만 바꿉니다.
 
 **상가 정보 적재 (#455):** SYSTEM 장소는 저장소 루트의 소상공인시장진흥공단 상가(상권)정보 CSV를 `backend/scripts/store-places/load.sh`로 넣습니다. 마이그레이션이 아니라 DB마다 손으로 한 번 실행하는 스크립트입니다(배포 때 자동으로 돌지 않음, 실행 방법은 README '운영 배포').
 - 순서: `prepare.sql`(임시 테이블 `store_rows` · 변환표 `store_category_codes`) → 파일마다 `\copy store_rows FROM STDIN` → `apply.sql`. 전부 한 세션 · 한 트랜잭션이라 중간에 실패하면 아무것도 바뀌지 않습니다. 헤더가 상가(상권)정보 CSV와 정확히 같은 파일만 받습니다(열 순서가 다르면 값이 다른 열에 들어가므로).
@@ -522,7 +524,16 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 `AdminPlaceCommandService`는 `AdminPlaceMutationPort`와 `AdminPlaceMutationPersistenceAdapter`, `PlaceHoursPersistencePort`와 `PlaceHoursPersistenceAdapter`를 통해 씁니다. 관리자 등록은 공개 UUID와 SYSTEM·PUBLIC을 서버에서 정하고 회원 저장 행을 만들지 않습니다. 수정·삭제는 장소 행을 잠그며 활성 PUBLIC SYSTEM만 변경합니다. 장소, 두 시간 테이블과 `AdminActionLogUseCase` 기록은 같은 트랜잭션입니다. 값이 같아 변경이 없는 PATCH는 감사 기록을 추가하지 않습니다. 삭제는 `deleted_at`만 설정하고 참조를 보존합니다.
 
-인증 주체는 `@CurrentAdmin` 및 `AdminPrincipal`에서 받고 `AdminAccountStatusFilter`와 ROLE_ADMIN을 적용합니다. 쓰기는 `AdminPlaceWriteAccessUseCase`로 SUPER_ADMIN·OPERATOR만 허용하고 CS는 조회만 가능합니다. 기존 CSRF를 그대로 사용합니다. `AdminSessionController`와 `AdminSessionService`가 아이디·BCrypt 비밀번호, 세션 생성·로그아웃, 내 역할 조회를 처리합니다. 관리자 전용 쿠키는 15분 유휴 만료를 사용합니다. `AdminSessionAuthenticationFilter`는 관리자 경로에서만 세션을 읽고, 회원 JWT는 기존 경로를 유지합니다.
+인증 주체는 `@CurrentAdmin` 및 `AdminPrincipal`에서 받고 `AdminAccountStatusFilter`와 ROLE_ADMIN을 적용합니다. 쓰기는 `AdminPlaceWriteAccessUseCase`로 SUPER_ADMIN·OPERATOR만 허용하고 STAFF는 조회만 가능합니다. 기존 CSRF를 그대로 사용합니다. `AdminSessionController`와 `AdminSessionService`가 아이디·BCrypt 비밀번호, 세션 생성·로그아웃, 내 역할 조회를 처리합니다. 관리자 전용 쿠키는 15분 유휴 만료를 사용합니다. `AdminSessionAuthenticationFilter`는 관리자 경로에서만 세션을 읽고, 회원 JWT는 기존 경로를 유지합니다.
+
+**관리자 역할과 계정 관리 (#502)**
+- 역할은 `SUPER_ADMIN`(최고 관리자) · `OPERATOR`(관리자) · `STAFF`(스태프, 옛 `CS`)입니다. 기능별 최소 역할은 `admin.domain.vo.AdminPermission` 한 곳에 두고, 다른 모듈은 `AdminPlaceWriteAccessUseCase` · `AdminCreatorAccessUseCase` · `AdminFinancialAccessUseCase` · `AdminModerationAccessUseCase`로만 묻습니다. `lock…` 메서드는 호출자 트랜잭션에서 관리자 행을 `FOR SHARE`로 잠가, 처리 중에 정지 · 역할 변경이 끼어들지 않게 합니다.
+- 경로 단위 인가: `AdminAccountStatusFilter`가 매 요청 `AdminAccessVerifier.activeRole`로 DB 역할을 읽어 `ADMIN_ROLE_<역할>` 권한을 붙이고, `SecurityConfig` 관리자 체인이 `SUPER_ADMIN_PATHS` · `OPERATOR_PATHS`로 막습니다. 기능 단위(영구 정지 · 제재 해제, 등급 정의, 정산 마감)는 각 서비스가 다시 확인합니다. 표는 common_blueprint 5.28입니다.
+- 계정 관리(`AdminAccountManagementService`): 요청자 `FOR SHARE` → 대상 `FOR UPDATE` 순서로 잠그고, `AdminRole.canManage`(계정 관리 권한 + 더 높은 등급, 최고 관리자는 대상 불가)로 판단합니다. 상태 전이는 `Admin` 애그리거트(정지 = DISABLED + 사유, 해제, 삭제 = DELETED)가 하고, 같은 트랜잭션에서 `admin_action_logs`(target_type=ADMIN)에 남깁니다. 삭제는 작업 기록 FK(RESTRICT) 때문에 행을 남깁니다.
+- 마이그레이션 `V202612072100`: `CS`→`STAFF`, 상태에 `DELETED`, `status_reason` · `status_changed_at` · `created_by` · `last_login_at` 추가.
+- 비밀번호 초기화 후 세션 끊기: `admins.session_version`(마이그레이션 `V202612072300`)을 `Admin.changePassword`가 1 올립니다. 로그인 때 그 값을 `AdminPrincipal.sessionVersion`으로 세션에 담고, `AdminAccessVerifier.activeRole(id, sessionVersion)`이 DB 값과 다르면 empty를 돌려줘 필터가 정지 · 삭제 때와 같이 세션을 무효로 만듭니다.
+- 접속 기록 · IP 차단: `AdminSessionService`가 로그인 성공 · 실패 · 로그아웃을 `admin_access_logs`에 남깁니다(트랜잭션 밖이라 실패 예외 전에 커밋). 차단 확인은 `AdminIpBlockFilter`(auth, 관리자 체인, CSRF 앞)가 `AdminIpBlockVerifier`(common SPI, 구현 `AdminIpBlockService`)로 하고, 로그인 요청만 서비스가 확인해 `BLOCKED_IP`로 기록합니다. 실제 IP는 `common.web.ClientIp`입니다. 마이그레이션 `V202612072200`. 테스트 `ClientIpTest` · `AdminIpBlockTest` · `AdminAccessHttpIntegrationTest`.
+- 테스트: `AdminRoleTest` · `AdminTest`(규칙), `AdminAccountHttpIntegrationTest`(계층 · 정지 후 401 · 작업 기록 · 스태프 경로), `AdminOperationsSecurityIntegrationTest`(역할별 조회 경로).
 
 사진은 `media.adapter.in.web.AdminMediaController`와 `AdminMediaUploadService`가 담당합니다. `S3StorageAdapter`가 조건부 PUT을 서명하고 확인 시 HEAD와 ETag 조건부 범위 GET으로 서버가 파일을 검사합니다. `AdminPlaceMediaAccessUseCase`로 연결 시 미디어 행을 잠급니다. 같은 사진의 다른 장소 연결을 거절하고, 삭제된 장소의 사진 참조도 보존합니다. 교체·제거 전에 외부 객체를 지우지 않습니다. 실제 저장소와 자동 미참조 객체 정리는 [실행 가이드](backend/README.md#관리자-지도-검증과-배포-점검)를 참고합니다.
 
@@ -965,6 +976,8 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/inflow` | analytics | `TrafficQueryUseCase.inflow` (`days`=7, 30, 90. 기본 30) |
 | GET | `/admin/stats/retention` | analytics | `TrafficQueryUseCase.retention` (기준은 어제) |
 | GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크, 배포 정보, 최근 24시간 요청, 정기 작업) |
+| GET | `/admin/api-usage` | monitoring | `ApiUsageUseCase.list` (활성 관리자, 이번 달 및 최근 7일) |
+| PUT | `/admin/api-usage/{id}/limit` | monitoring | `ApiUsageUseCase.updateLimit` (SUPER_ADMIN, CSRF, 감사 기록) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
@@ -975,7 +988,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET · PUT | `/me/creator/payout-account` | creator | 계좌 조회·등록·변경. 평문 계좌번호는 반환하지 않음 |
 | PATCH | `/admin/creator/deprive/{userId}` | creator | 미구현. 자격 정지 API 없음 |
 | GET | `/me/creator/settlements`, `/{settlementId}` | settlement | 미구현. 정산 조회는 계획 |
-| POST | `/admin/settlements/close` | `SettlementCloseUseCase.close` | 판매자·월 집계 및 구매 연결. 조회·확정·지급 API는 후속 (5.2.6) |
+| POST | `/admin/settlements/close` | `SettlementCloseUseCase.close` | 판매자·월 집계 및 구매 연결 (5.2.6) |
 | POST | `/payments/prepare` | payment | `PaymentUseCase.prepare` |
 | POST | `/payments/confirm` | payment | `PaymentUseCase.confirm` |
 | GET | `/me/payments` | payment | `PaymentQueryUseCase.myPayments` |
@@ -1015,7 +1028,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | --- | --- | --- |
 | 400 | `INVALID_INPUT` | 목록 status 생략이 아닌 빈 값·중복·허용 외 값, JSON boolean이 아닌 `approve`, 승인인데 `rejectReason`이 null이 아님, 도메인 입력 오류 |
 | 401 | `UNAUTHORIZED` | 회원 또는 관리자 인증 없음 |
-| 403 | `FORBIDDEN` | 비활성 관리자, CS의 심사, 심사 권한이 없는 관리자 |
+| 403 | `FORBIDDEN` | 비활성 관리자, STAFF의 접근(경로 단위), 심사 권한이 없는 관리자 |
 | 403 | `INVALID_CSRF_TOKEN` | 쓰기에서 CSRF 누락 또는 불일치 |
 | 403 | `TERMS_RECONSENT_REQUIRED` | 회원 필수 약관 재동의 필요 |
 | 404 | `CREATOR_APPLICATION_NOT_FOUND` | 없는 공개 UUID |
@@ -1354,7 +1367,7 @@ backend/src/main/java/com/pickong/
 ├── payment/                                  # → 5.2
 │
 └── admin/
-    ├── domain/model/Admin.java               # SUPER_ADMIN · OPERATOR · CS, ACTIVE · DISABLED
+    ├── domain/model/Admin.java               # SUPER_ADMIN · OPERATOR · STAFF, ACTIVE · DISABLED · DELETED
     ├── application/
     │   ├── dto/AdminAccount.java
     │   ├── port/in/                          # AdminActionLogUseCase · AdminSessionUseCase · AdminPlaceWriteAccessUseCase
@@ -1757,9 +1770,13 @@ POST /payments/confirm { orderId, paymentKey, amount }
 
 #### 5.2.6 `settlement` 상세 트리
 
-`SettlementCloseController` → `SettlementCloseUseCase` → `SettlementCloseService`가 실제 마감 진입점입니다. 구매 선별·연결은 `PurchaseSettlementUseCase`, 마감·조정 기록은 `SettlementPersistencePort`와 `CreatorSettlementJpaRepository`가 담당합니다. 월 자동 마감과 지급 실행은 후속입니다.
+`SettlementCloseController` → `SettlementCloseUseCase` → `SettlementCloseService`가 실제 마감 진입점입니다. 구매 선별·연결은 `PurchaseSettlementUseCase`, 마감·조정 기록은 `SettlementPersistencePort`와 `CreatorSettlementJpaRepository`가 담당합니다. 자동 마감도 같은 서비스와 구매 선별·연결 포트를 사용합니다.
 
 **선별·마감.** 설정된 월 경계에서 168시간이 경과한 승인·활성·미연결 구매를 구매 ID 오름차순으로 잠그고 다시 검증합니다. 환불 신청 없음과 `REJECTED`는 기존 조건에 따라 포함합니다. `REQUESTED`·`PROCESSING`·`CANCEL_UNKNOWN`·`COMPLETED` 및 `REFUNDED` 구매는 제외합니다. 결제는 읽기만 해 결제 → 구매 → 환불 쓰기 순서와 역순 잠금을 피합니다. 저장된 판매액과 수수료로 만든 마감·구매의 조건부 연결·감사 로그를 한 트랜잭션에 저장합니다. 판매자·월 UNIQUE와 재실행 시 기존 결과 반환으로 중복 집계를 막습니다. 최소액 미달 및 뒤늦게 적격이 된 미연결 구매는 다음 마감으로 넘기며 기존 마감과 구매 연결을 유지합니다.
+
+**월별 자동 마감.** 기본 cron은 `0 0 * * * *`입니다. 설정 시간대(기본 서울)의 매시 정각에 확인하고, 매월 1일 00:00부터 직전 월을 마감합니다. 그 달 완료 행이 있으면 바로 돌아가므로, 중단 후에도 당월의 다음 정각에 다시 시도합니다. 판매자를 ID 순으로 나눠 읽고 각 판매자를 독립 트랜잭션으로 처리합니다. 판매자별 트랜잭션 advisory lock으로 자동·수동 및 여러 서버의 처리를 직렬화합니다. 빈 실행과 최소액 미달도 정상 완료입니다. 실패가 있으면 완료 행을 남기지 않으며 다음 실행에서 커밋된 정산은 재사용합니다. 이미 더 최근 월을 마감한 판매자는 스킵합니다. 시스템 마감은 정산 이력의 관리자 ID가 null입니다.
+
+**조회와 상태 전이.** 읽기 어댑터는 정산 스냅샷·구매·환불을 조회합니다. 관리자의 판매 기간 집계는 collection의 `SalesQueryUseCase`를 사용합니다. 계좌를 읽는 관리자 상세는 creator의 `PayoutAccountUseCase`에만 의존하며 끝 4자리 마스킹과 `updatedAt`을 사용합니다. 회원은 본인 활성 승인 여부를 공개 자격 포트로 확인하고, 본인 구매 연결·누적·정산만 읽습니다. 활성 금융 쓰기 권한과 CSRF가 있는 관리자는 정산 행 잠금과 조건부 갱신을 통해 `PENDING`·`CONFIRMED`를 `HELD`로 바꾸고 수동 보류를 직전 상태로 복원할 수 있습니다. 외부 취소 보류와 이전 상태가 확인되지 않는 보류는 해제할 수 없습니다. 정산 이력과 `admin_action_logs`를 같은 트랜잭션에 기록하며 상태 변경 실패나 롤백 시 이력도 남지 않습니다. 이력의 UPDATE·DELETE는 DB 트리거가 거부합니다.
 
 **외부 전액 취소.** 구매 잠금 아래 권한을 회수합니다. 미연결 건은 정산 후보에서 제외됩니다. 연결된 건은 동기 `LinkedPurchaseRefunded` 이벤트로 `SettlementCancellationService`가 정산을 잠급니다. 지급 전은 `HELD`와 `PAYOUT_HELD`를 기록하고, 지급 후는 `PAID`·지급 시각·금액·연결을 보존하면서 `PAID_REVIEW_REQUIRED`를 기록합니다. 조정 테이블의 구매 PK로 중복 기록을 막습니다. 자동 차감·조정액 이월·회수 및 보류 자동 해제는 후속입니다.
 
@@ -1769,8 +1786,11 @@ POST /payments/confirm { orderId, paymentKey, amount }
 | --- | --- |
 | `V202612071200__create_refunds.sql` | `refunds`의 결제 FK·UNIQUE, 회원·관리자 FK, 사유·상태·반려·완료 CHECK, `PROCESSING`·`CANCEL_UNKNOWN` 복구 부분 인덱스 |
 | `V202612071300__create_creator_settlements.sql` | `creator_settlements`의 판매자·연·월 UNIQUE, 금액·수수료·순액 및 지급 상태 CHECK, 구매의 정산 ID·판매자 복합 FK와 미정산 부분 인덱스. `settlement_cancellation_adjustments`는 구매 PK, 구매·정산 FK, 조정 유형 CHECK 보유 |
+| `V202612071822__create_settlement_events_and_auto_runs.sql` | 추가 전용 정산 이벤트와 월별 자동 실행 완료 표식 |
+| `V202612072205__index_settlement_reads.sql` | 정산 상태·기간과 판매 조회 인덱스 |
+| `V202612072210__protect_settlement_events.sql` | 정산 이력 UPDATE·DELETE 차단 트리거 |
 
-**운영 적용.** 이번 기준은 `pickong.settlement.zone=Asia/Seoul`(환경 변수 `PICKONG_SETTLEMENT_ZONE`), 그 시간대의 다음 달 1일 00:00 및 판매 순액 합계 100,000원입니다. 서버는 설정된 `ZoneId`를 사용하며 기본값이 없어 미설정이면 마감에서 503 `SETTLEMENT_ZONE_REQUIRED`를 반환합니다. 운영 설정 적용 여부와 공유 DB의 기존 `settlement_id` 고아 연결·판매자 불일치는 배포 전에 확인해야 합니다. FK는 기존 데이터를 검증하며 임의 수정하지 않습니다. STEP 8 판정은 이 운영 전 확인이 남아 CONDITIONAL PASS입니다. 실제 지급·송금·계좌·세금 계산과 관리자 정산 페이지 전체의 실제 API 연결은 후속입니다.
+**운영 적용.** `pickong.settlement.zone`(`PICKONG_SETTLEMENT_ZONE`) 기본값은 `Asia/Seoul`입니다. 명시적으로 비우면 자동 마감을 끄고 수동 마감은 503 `SETTLEMENT_ZONE_REQUIRED`를 반환합니다. 공유 DB의 기존 `settlement_id` 고아 연결·판매자 불일치와 배포 시간대는 운영 적용 전에 확인합니다. 마이그레이션은 기존 결제 수수료나 정산 금액을 재계산하지 않습니다. 개인·사업자 원천징수 및 절사 기준, 실지급액, 지급 방식·증빙·최종 권한이 확정되기 전에는 이체 및 지급을 활성화하지 않습니다.
 
 ---
 
@@ -2105,6 +2125,18 @@ WebSocket은 끊긴 동안의 이벤트를 다시 보내 주지 않습니다. �
 
 ## 6. 모듈 간 의존 · 이벤트 · 트랜잭션
 
+### 유료 API 사용량
+
+`V202612071823__create_api_usage.sql`이 호출 정책, 월·일별 집계와 알림 이력을 생성합니다.
+
+Gemini 장소 추출과 카카오 도보 HTTP 요청만 집계합니다. 어댑터에서 재전송할 때마다 새 호출로 기록하며, 호출 경로에 진입하지 않는 캐시 적중·키 미설정·기존 카카오 일일 제한은 집계에서 제외합니다. 관리자가 보는 수치는 호출 시도 횟수입니다.
+
+서울 시간 기준 월·일 키를 사용합니다. 호출 어댑터가 실행 직전에 `PaidApiMeter`를 호출하면 독립 트랜잭션이 API 정책을 잠그고 차단 여부를 판단합니다. 허용된 호출만 같은 트랜잭션에서 월간·일간 집계를 증가시킵니다. HTTP 또는 응답 오류는 호출을 보낸 월에 실패 건으로 따로 기록합니다. 정책 변경은 같은 정책 잠금을 거치고 실제 관리자 ID와 변경 전후 값을 `ADMIN_API_USAGE_LIMIT_CHANGE`로 기록합니다.
+
+호출 집계·한도 변경 트랜잭션이 80%·100% 알림 발송 대기 행을 API·월·임계값별 한 건씩 저장합니다. 별도 작업이 `FOR UPDATE SKIP LOCKED`로 대기 행을 잠그고 다음 시도를 1분 뒤로 미룬 뒤 커밋합니다. Discord 호출은 그 트랜잭션 밖에서 하고, 수락한 뒤에만 짧은 트랜잭션으로 성공을 기록합니다. 전송이 실패한 행은 미룬 시각 뒤에 다시 시도합니다. `DISCORD_WEBHOOK_URL`이 없으면 발송을 건너뜁니다. Discord가 요청을 수락한 뒤 성공 기록 전에 장애가 나면 재시도에서 알림이 중복될 수 있습니다. 성공이 기록된 행은 다시 발송하지 않습니다.
+
+`placeimport`와 `route`는 `monitoring`의 호출 예약 입력 포트를 사용합니다. `monitoring`은 `admin`의 권한·감사 입력 포트를 사용하며, 관리자의 잠금은 admin 모듈에서 담당합니다.
+
 ### 6.1 다른 모듈 참조 기준
 
 | 대상 | 허용 | 위치 |
@@ -2151,11 +2183,12 @@ settlement   ──▶ creator, collection, admin
 collection   ──▶ user, social, place, savedplace, media, creator, payment
 creator      ──▶ user, admin
 plan         ──▶ user, social, place, savedplace, route
-placeimport  ──▶ place, savedplace
+placeimport  ──▶ place, savedplace, monitoring
 conversation ──▶ user, social, media, place, feed
 feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place, media   (저장 장소 사진 연결 확인 · 서명 주소, #292)
-route        ──▶ place
+route        ──▶ place, monitoring
+monitoring   ──▶ admin
 place        ──▶ media, admin, user   (공개 권한·감사 UseCase, 탈퇴 이벤트 구독: 핀 색 설정 정리)
 media        ──▶ admin           (공개 권한 UseCase)
 user         ──▶ media           (프로필 사진 연결 확인 · 공개 주소, #459)
@@ -2339,7 +2372,7 @@ class ArchitectureTest {
 | 8 | `import_extraction_runs.job_id` NULL 허용 | **결정 (#333):** `import_job_id`는 NULL 허용 + `ON DELETE SET NULL`. 끝난 작업을 30일 뒤 지워도 비용 · 프롬프트 비교용 실행 기록은 남깁니다 |
 | 9 | `users.name`, `phone_number` | 어느 API에서 받는지, 필요한 개인정보인지 |
 | 10 | `refresh_tokens.user_agent`, `ip_address` | 로그인 기기 목록 API를 만들지 (없으면 감사용) |
-| 11 | `admins.last_login_at` | 관리자 세션 발급과 분리. 운영 로그인 감사 정책 협의 |
+| 11 | ~~`admins.last_login_at`~~ | #502에서 추가. 로그인 성공 때 기록하고 관리자 계정 목록에 보여 줍니다 |
 | 12 | ~~`notifications.detail`, `link`~~ | 해결(#319): 컬럼을 만들지 않고 프론트가 `type` · 대상으로 문구 · 링크를 만듦 (common 5.16) |
 
 ### 8.3 도메인 책임이 불분명한 데이터

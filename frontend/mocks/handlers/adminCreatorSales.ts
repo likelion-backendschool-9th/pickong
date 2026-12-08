@@ -36,7 +36,7 @@ export function creatorSales(sales: LedgerSale[], unit: string) {
     group.list.push(sale);
     groups.set(range.from, group);
   }
-  const rows = [...groups.values()].sort((a, b) => b.from.localeCompare(a.from)).slice(0, 100)
+  const rows = [...groups.values()].sort((a, b) => b.from.localeCompare(a.from))
     .map(({ from, to, list }) => ({ from, to, ...amounts(list) }));
   return { rows, total: amounts(sales) };
 }

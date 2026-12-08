@@ -5,6 +5,7 @@ import com.pickong.common.domain.Visibility;
 import com.pickong.common.error.BusinessException;
 import com.pickong.place.application.dto.CreateCustomPlaceCommand;
 import com.pickong.place.application.dto.CustomPlaceCreated;
+import com.pickong.place.application.dto.MyCustomPlace;
 import com.pickong.place.application.port.in.CustomPlaceUseCase;
 import com.pickong.place.application.port.out.PlacePersistencePort;
 import com.pickong.place.domain.PlaceErrorCode;
@@ -12,13 +13,14 @@ import com.pickong.place.domain.model.Place;
 import com.pickong.place.domain.vo.PlaceSourceType;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 내 장소 만들기 (#312).
+ * 내 장소 만들기 (#312) · 직접 등록한 장소 목록 (#506).
  * <p><b>공개 범위:</b> 내 장소는 항상 PRIVATE입니다. 회원의 지도는 게시물 장소 · SYSTEM 장소 · 내 저장 장소로만 이루어지고,
  * 공개 지도에 올리는 길은 제보(승인되면 SYSTEM 장소로 편입)뿐이라 내 장소의 공개 · 비공개 구분은 쓰이지 않습니다.
  * places.visibility 컬럼과 PUBLIC 값은 영향 범위가 커서 아직 남겨 둡니다(backend_blueprint 8.1).
@@ -69,6 +71,24 @@ public class CustomPlaceService implements CustomPlaceUseCase {
     public long copyFor(long ownerId, long sourcePlaceId) {
         return places.copyCustomPlace(ownerId, sourcePlaceId, OffsetDateTime.now(clock))
                 .orElseThrow(() -> new IllegalArgumentException("복제할 수 없는 장소입니다: " + sourcePlaceId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MyCustomPlace> listMine(long ownerId) {
+        return places.findCustomPlacesByOwner(ownerId).stream()
+                .map(place -> new MyCustomPlace(
+                        place.getPublicId(),
+                        place.getName(),
+                        place.getAddress(),
+                        place.getRegion(),
+                        place.getLocation().latitude(),
+                        place.getLocation().longitude(),
+                        place.getCategory(),
+                        place.getVisibility().name(),
+                        place.getDescription(),
+                        place.getImageUrl()))
+                .toList();
     }
 
     private static String name(String value) {

@@ -9,7 +9,7 @@ function Content() {
   return createElement("span", null, session?.role);
 }
 
-function render(session: null | { role: "CS"; sessionKey: string }) {
+function render(session: null | { id: string; username: string; role: "STAFF"; sessionKey: string }) {
   const client = new QueryClient();
   client.setQueryData(["adminSession"], session);
   return renderToStaticMarkup(createElement(QueryClientProvider, { client },
@@ -23,5 +23,5 @@ it("실제 세션이 없으면 관리자 콘텐츠 대신 별도 로그인 폼�
 });
 
 it("게이트에서 현재 서버 세션의 역할을 사용합니다", () => {
-  expect(render({ role: "CS", sessionKey: "fixture" })).toBe("<span>CS</span>");
+  expect(render({ id: "3", username: "staff01", role: "STAFF", sessionKey: "fixture" })).toBe("<span>STAFF</span>");
 });

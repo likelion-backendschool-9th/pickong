@@ -15,6 +15,7 @@ import { ButtonLink } from "@/shared/ui/Button";
 import { Tabs } from "@/shared/ui/controls";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { PullToRefresh } from "@/shared/ui/PullToRefresh";
+import { FeedGuide } from "./FeedGuide";
 import { FeedMap } from "./FeedMap";
 import { NotificationBell } from "./NotificationBell";
 import { RegionDropdown } from "./RegionDropdown";
@@ -77,6 +78,7 @@ export function FeedScreen() {
           <div className="ml-auto">
             <button
               type="button"
+              data-guide="feed-map"
               onClick={() => setMode(mode === "map" ? "list" : "map")}
               aria-pressed={mode === "map"}
               className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-[12px] font-bold text-primary-deep active:brightness-95"
@@ -93,6 +95,7 @@ export function FeedScreen() {
       ) : (
         <FeedList tab={tab} region={tab === "recommended" && region ? region : undefined} />
       )}
+      <FeedGuide />
     </div>
   );
 }
