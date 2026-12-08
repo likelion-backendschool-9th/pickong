@@ -5,6 +5,9 @@ import com.pickong.auth.application.port.in.TokenUseCase;
 import com.pickong.auth.application.port.out.RefreshTokenPersistencePort;
 import com.pickong.auth.application.port.out.TokenIssuerPort;
 import com.pickong.auth.domain.AuthErrorCode;
+import com.pickong.auth.domain.event.RefreshTokenReuseObservedEvent;
+import com.pickong.auth.domain.event.RefreshTokenReuseObservedEvent.Outcome;
+import com.pickong.auth.domain.event.RefreshTokenReuseObservedEvent.Reason;
 import com.pickong.auth.domain.model.RefreshToken;
 import com.pickong.auth.domain.vo.RawRefreshToken;
 import com.pickong.common.error.BusinessException;
@@ -16,6 +19,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,14 +37,17 @@ public class TokenService implements TokenUseCase {
     private final UserAccountUseCase userAccount;
     private final RefreshTokenProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public TokenService(RefreshTokenPersistencePort refreshTokens, TokenIssuerPort tokenIssuer,
-            UserAccountUseCase userAccount, RefreshTokenProperties properties, Clock clock) {
+            UserAccountUseCase userAccount, RefreshTokenProperties properties, Clock clock,
+            ApplicationEventPublisher events) {
         this.refreshTokens = refreshTokens;
         this.tokenIssuer = tokenIssuer;
         this.userAccount = userAccount;
         this.properties = properties;
         this.clock = clock;
+        this.events = events;
     }
 
     /**
@@ -69,6 +76,7 @@ public class TokenService implements TokenUseCase {
      * <p>
      * <b>noRollbackFor:</b> 재사용 · 정지로 세션을 폐기한 뒤 401 예외를 던지는데, 기본 설정이면 예외 때문에
      * 폐기까지 롤백됩니다. 폐기는 반드시 남아야 하므로 BusinessException에서는 롤백하지 않습니다.
+     * 그래서 재사용 집계 이벤트(#540)도 401과 함께 커밋 후에 나갑니다.
      */
     @Override
     @Transactional(noRollbackFor = BusinessException.class)
@@ -81,9 +89,9 @@ public class TokenService implements TokenUseCase {
             case EXPIRED -> throw new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN);
             case REUSED -> {
                 if (!token.revokedWithin(now, properties.reuseGrace())) {
-                    throw revokeReusedSession(token, now);
+                    throw revokeReusedSession(token, now, Reason.GRACE_EXPIRED);
                 }
-                return retryRotation(token, now, Duration.between(token.getRevokedAt(), now));
+                return retryRotation(token, now, Reason.WITHIN_GRACE);
             }
             case ACTIVE -> { }
         }
@@ -91,7 +99,7 @@ public class TokenService implements TokenUseCase {
         lockAvailableUser(token.getUserId(), now);
         if (!refreshTokens.revokeIfActive(token.getId(), now)) {
             // 같은 토큰으로 동시에 온 다른 요청이 방금 로테이션했습니다. 같은 클라이언트의 재시도로 봅니다.
-            return retryRotation(token, now, Duration.ZERO);
+            return retryRotation(token, now, Reason.CONCURRENT);
         }
         return issueInFamily(token.getUserId(), token.getFamily(), now);
     }
@@ -103,19 +111,22 @@ public class TokenService implements TokenUseCase {
      * 활성 토큰은 사용자 행을 잠근 뒤 다시 읽습니다. 같은 옛 토큰으로 재시도가 동시에 오면 앞 요청이 그사이
      * 로테이션했을 수 있어서, 잠금 전에 읽은 토큰으로 폐기하면 뒤 요청이 실패해 세션이 끝나 버리기 때문입니다.
      */
-    private IssuedTokens retryRotation(RefreshToken token, OffsetDateTime now, Duration sinceRevoked) {
+    private IssuedTokens retryRotation(RefreshToken token, OffsetDateTime now, Reason reason) {
         // 세션이 이미 끝났으면 계정 상태와 관계없이 재사용으로 처리합니다. (잠그지 않는 읽기라 잠금 순서와 무관)
         if (refreshTokens.findActiveByFamily(token.getFamily()).isEmpty()) {
-            throw revokeReusedSession(token, now);
+            throw revokeReusedSession(token, now, Reason.SESSION_ENDED);
         }
         lockAvailableUser(token.getUserId(), now);
+        // 잠그는 동안 같은 토큰의 다른 재시도가 먼저 바꿨으면 실패합니다.
         RefreshToken current = refreshTokens.findActiveByFamily(token.getFamily())
-                .orElseThrow(() -> revokeReusedSession(token, now));
+                .orElseThrow(() -> revokeReusedSession(token, now, Reason.CONCURRENT));
         if (!refreshTokens.revokeIfActive(current.getId(), now)) {
-            throw revokeReusedSession(token, now);
+            throw revokeReusedSession(token, now, Reason.CONCURRENT);
         }
-        log.info("Refresh Token 재시도 유예로 재발급 userId={} family={} sinceRevokedSeconds={}",
-                token.getUserId(), token.getFamily(), sinceRevoked.toSeconds());
+        long sinceRevoked = sinceRevokedSeconds(token, now);
+        log.info("Refresh Token 재시도 유예로 재발급 reason={} userId={} family={} sinceRevokedSeconds={}",
+                reason, token.getUserId(), token.getFamily(), sinceRevoked);
+        publishReuse(Outcome.GRACE_RETRY, reason, sinceRevoked, now);
         return issueInFamily(token.getUserId(), token.getFamily(), now);
     }
 
@@ -129,14 +140,25 @@ public class TokenService implements TokenUseCase {
 
     /**
      * 재사용(탈취 의심)으로 세션(family) 전체를 폐기하고, 던질 예외를 돌려줍니다(호출하는 쪽에서 throw).
-     * 원인 확인을 위해 폐기 후 경과 시간을 남깁니다(토큰 원문 · 해시는 남기지 않음).
+     * 원인 확인을 위해 원인과 폐기 후 경과 시간을 로그 · 집계 이벤트로 남깁니다(토큰 원문 · 해시는 남기지 않음).
      */
-    private BusinessException revokeReusedSession(RefreshToken token, OffsetDateTime now) {
-        log.warn("Refresh Token 재사용 감지로 세션 폐기 userId={} family={} sinceRevokedSeconds={}",
-                token.getUserId(), token.getFamily(),
-                token.getRevokedAt() == null ? null : Duration.between(token.getRevokedAt(), now).toSeconds());
+    private BusinessException revokeReusedSession(RefreshToken token, OffsetDateTime now, Reason reason) {
+        long sinceRevoked = sinceRevokedSeconds(token, now);
+        log.warn("Refresh Token 재사용 감지로 세션 폐기 reason={} userId={} family={} sinceRevokedSeconds={}",
+                reason, token.getUserId(), token.getFamily(), sinceRevoked);
         refreshTokens.revokeFamily(token.getFamily(), now);
+        publishReuse(Outcome.REVOKED, reason, sinceRevoked, now);
         return new BusinessException(AuthErrorCode.REFRESH_TOKEN_REUSED);
+    }
+
+    /** 다시 온 토큰이 폐기된 뒤 지난 초. 동시에 온 요청이라 폐기 전에 읽은 토큰이면 0 */
+    private static long sinceRevokedSeconds(RefreshToken token, OffsetDateTime now) {
+        return token.getRevokedAt() == null ? 0 : Duration.between(token.getRevokedAt(), now).toSeconds();
+    }
+
+    /** 재사용 집계 이벤트(#540). 커밋 후 monitoring이 받습니다. 집계가 실패해도 재발급 결과에는 영향이 없습니다. */
+    private void publishReuse(Outcome outcome, Reason reason, long sinceRevokedSeconds, OffsetDateTime now) {
+        events.publishEvent(new RefreshTokenReuseObservedEvent(outcome, reason, sinceRevokedSeconds, now.toInstant()));
     }
 
     /**
