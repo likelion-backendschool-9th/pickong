@@ -26,6 +26,14 @@ public interface CollectionPurchaseJpaRepository extends JpaRepository<Collectio
             """)
     Optional<Long> findActiveId(@Param("userId") long userId, @Param("collectionId") long collectionId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT p FROM CollectionPurchaseJpaEntity p
+            WHERE p.userId = :userId AND p.collectionId = :collectionId AND p.status = 'ACTIVE'
+            """)
+    Optional<CollectionPurchaseJpaEntity> findActiveForUpdate(@Param("userId") long userId,
+            @Param("collectionId") long collectionId);
+
     Optional<CollectionPurchaseJpaEntity> findByIdAndUserId(long id, long userId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

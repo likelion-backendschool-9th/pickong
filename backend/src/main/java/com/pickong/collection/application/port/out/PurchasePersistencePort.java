@@ -23,6 +23,9 @@ public interface PurchasePersistencePort {
     /** 이 사용자의 해당 컬렉션 ACTIVE 구매 ID. 없거나 환불된 기록만 있으면 비어 있습니다. */
     Optional<Long> findActivePurchaseId(long userId, long collectionId);
 
+    /** 별점과 환불이 같은 구매 행을 잠그도록 ACTIVE 구매를 행 잠금으로 읽습니다. */
+    Optional<CollectionPurchase> findActiveForUpdate(long userId, long collectionId);
+
     CollectionPurchase insert(CollectionPurchase purchase);
 
     CollectionPurchase refund(CollectionPurchase purchase, OffsetDateTime refundedAt);

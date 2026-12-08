@@ -12,6 +12,7 @@ import static com.pickong.collection.domain.CollectionErrorCode.SELF_COLLECTION_
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -22,6 +23,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.pickong.collection.application.dto.GrantPurchaseCommand;
 import com.pickong.collection.application.port.in.PurchaseGrantUseCase.Preparation;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
+import com.pickong.collection.application.port.out.CollectionRatingPort;
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
 import com.pickong.collection.domain.model.Collection;
 import com.pickong.collection.domain.model.CollectionPurchase;
@@ -68,13 +70,14 @@ class PurchaseGrantServiceTest {
     @Mock Collection collection;
 
     @Mock ApplicationEventPublisher events;
+    @Mock CollectionRatingPort ratings;
 
     private PurchaseGrantService service;
 
     @BeforeEach
     void setUp() {
         service = new PurchaseGrantService(purchases, collections, versions, sellers, users,
-                Clock.fixed(Instant.parse("2026-12-04T12:00:00Z"), ZoneOffset.UTC), events);
+                Clock.fixed(Instant.parse("2026-12-04T12:00:00Z"), ZoneOffset.UTC), events, ratings);
     }
 
     @Test
@@ -253,6 +256,7 @@ class PurchaseGrantServiceTest {
         assertThat(refunded.getStatus()).isEqualTo(PurchaseStatus.REFUNDED);
         assertThat(refunded.getFeeAmount()).isEqualTo(500);
         assertThat(refunded.getCollectionVersionId()).isEqualTo(77L);
+        verify(ratings).delete(COLLECTION, BUYER);
     }
 
     @Test
@@ -263,12 +267,14 @@ class PurchaseGrantServiceTest {
 
         assertThat(service.refundByPayment(PAYMENT)).isSameAs(refunded);
         verify(purchases, never()).refund(any(), any());
+        verify(ratings).delete(COLLECTION, BUYER);
     }
 
     @Test
     void reportsAMissingPurchaseOnRefund() {
         given(purchases.findByPaymentIdForUpdate(PAYMENT)).willReturn(Optional.empty());
         assertCode(PURCHASE_NOT_FOUND, () -> service.refundByPayment(PAYMENT));
+        verify(ratings, never()).delete(anyLong(), anyLong());
     }
 
     private void saleReady(BigDecimal feeRate, boolean canSell) {

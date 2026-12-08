@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -63,7 +64,10 @@ class AdminCollectionIntegrationTest {
         mvc.perform(get(PATH).servletPath(BASE).param("filter", "PAID").param("q", "홍길동").with(authentication(asAdmin(staff))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(paid.toString()))
-                .andExpect(jsonPath("$.items[0].purchaseCount").value(0));
+                .andExpect(jsonPath("$.items[0].purchaseCount").value(0))
+                .andExpect(jsonPath("$.items[0].salesCount").value(0))
+                .andExpect(jsonPath("$.items[0].ratingCount").value(0))
+                .andExpect(jsonPath("$.items[0].ratingAverage").value(nullValue()));
         mvc.perform(get(PATH + "/{id}", paid).servletPath(BASE).with(authentication(asAdmin(staff))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.netSales").isEmpty())
                 .andExpect(jsonPath("$.places").isEmpty()).andExpect(jsonPath("$.reports").isEmpty());

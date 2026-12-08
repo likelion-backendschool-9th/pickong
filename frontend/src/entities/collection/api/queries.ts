@@ -138,6 +138,15 @@ export function useDeleteCollection() {
   });
 }
 
+/** 유료 컬렉션 별점을 남기거나 바꿉니다. 목록과 상세의 평균 · 판매 수를 다시 불러옵니다. */
+export function useRateCollection(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (score: number) => collectionApi.rate(id, score),
+    onSuccess: () => qc.invalidateQueries({ queryKey: collectionKeys.all }),
+  });
+}
+
 /** Checkout is currently unavailable; never replace cached access rights from a purchase response. */
 export function usePurchaseCollection(id: string) {
   return useMutation({

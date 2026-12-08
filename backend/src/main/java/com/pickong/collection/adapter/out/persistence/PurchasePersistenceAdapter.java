@@ -65,6 +65,11 @@ public class PurchasePersistenceAdapter implements PurchasePersistencePort {
     }
 
     @Override
+    public Optional<CollectionPurchase> findActiveForUpdate(long userId, long collectionId) {
+        return purchases.findActiveForUpdate(userId, collectionId).map(this::refreshLockedPurchase);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public CollectionPurchase insert(CollectionPurchase purchase) {
         if (purchase.getId() != null) {
