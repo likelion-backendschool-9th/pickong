@@ -5,7 +5,7 @@ Spring Boot 4.1 · Java 21 · Gradle · PostgreSQL 16(PostGIS) · Flyway.
 ## 실행
 
 ```bash
-docker compose up -d db   # 저장소 루트에서. 로컬 PostgreSQL(PostGIS) 실행 (compose.override.yml의 db 서비스)
+docker compose up -d db   # 저장소 루트에서. 로컬 PostgreSQL(PostGIS + pgvector) 실행. 처음에는 deploy/db/Dockerfile로 이미지를 빌드합니다
 ./gradlew bootRun         # http://localhost:8080 — 시작할 때 Flyway 마이그레이션이 자동 적용됩니다
 ./gradlew test            # Docker Desktop이 켜져 있어야 합니다 (아래 '테스트')
 ./gradlew build           # 컴파일 + 테스트 + jar 생성 (build/libs/)
@@ -64,6 +64,7 @@ docker compose -f compose.yml -f compose.override.yml -f compose.backend.yml up 
 | 백엔드 코드, `build.gradle` | `docker compose restart backend` |
 | `backend/.env`, compose 파일의 백엔드 설정 | `docker compose up -d backend` (`restart`는 바뀐 값을 읽지 않습니다) |
 | `backend/Dockerfile` | `docker compose up -d --build backend` |
+| `deploy/db/Dockerfile` | `docker compose up -d --build db` (데이터는 그대로) |
 | 실행용(`runner`) 이미지 | 아래 '실행용 이미지 확인'을 다시 실행 |
 
 **실행용 이미지 확인**

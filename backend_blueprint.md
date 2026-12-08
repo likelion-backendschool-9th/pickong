@@ -2333,7 +2333,7 @@ class ArchitectureTest {
 | --- | --- | --- | --- | --- |
 | **Domain 단위** | `domain/model`, `vo`, `policy` | JUnit만 (Spring 없음, ms 단위) | 상태 전이, 가격 · 수수료 · 정산 계산, 환불 판정, 순서 최적화, 충돌 검증, 일치도 | DB, 트랜잭션 |
 | **Application** | `application/service` | **Fake Port**(메모리 구현, `test/support/fake/`) + 고정 `Clock` | 유스케이스 흐름, 권한 확인, 어떤 포트를 어떤 순서로 부르는지, 실패 시 상태 | SQL, JSON 형식 |
-| **Persistence 통합** | `*PersistenceAdapter`, `*QueryAdapter` | Testcontainers `postgis/postgis:16-*` + Flyway 전체 적용 | 매핑, 조회 쿼리, 공개 범위 · 차단 · soft delete 필터, UNIQUE · CHECK 제약, 잠금 · 조건부 UPDATE, PostGIS 범위 조회 | 업무 규칙 |
+| **Persistence 통합** | `*PersistenceAdapter`, `*QueryAdapter` | Testcontainers DB 이미지(`deploy/db/Dockerfile`, PostGIS 16 + pgvector. 테스트는 `PostgisImage`로 씀) + Flyway 전체 적용 | 매핑, 조회 쿼리, 공개 범위 · 차단 · soft delete 필터, UNIQUE · CHECK 제약, 잠금 · 조건부 UPDATE, PostGIS 범위 조회 | 업무 규칙 |
 | **API 통합** | HTTP · STOMP 전체 경로 | `@SpringBootTest` + MockMvc / `WebSocketStompClient` + Testcontainers(PostGIS, Redis는 중계 테스트만), 외부 Port는 테스트 어댑터 | 인증 쿠키, 오류 응답 형식, 경로 · 요청 검증, 권한별 응답, 결제 · 환불 · 정산 같은 핵심 시나리오, STOMP 핸드셰이크 거절(Origin · 쿠키) · 보내기 → 다른 참여자 수신 · 오류 큐 | 모든 분기 (그건 Application 테스트) |
 | **아키텍처** | 전체 | ArchUnit | 7.1 | |
 

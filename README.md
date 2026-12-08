@@ -58,7 +58,7 @@ pickong/
 ```
 호스트 프록시(443) → proxy(nginx, 3015) ─┬─ /api/v1/ws (채팅 WebSocket) → backend:8080
                                           └─ 나머지 (화면 · /api/*)      → frontend:3000 → (rewrites) backend:8080
-backend → db(PostGIS) · redis      ※ 바깥에 포트를 여는 건 proxy뿐
+backend → db(PostGIS + pgvector) · redis      ※ 바깥에 포트를 여는 건 proxy뿐
 ```
 
 **자동 배포:** `dev → main` PR을 병합하면 GitHub Actions(`.github/workflows/deploy.yml`)가 배포합니다. 순서는 백엔드 테스트 → 이미지 빌드 → GHCR(`ghcr.io/likelion-backendschool-9th/pickong-{frontend,backend}:<커밋 SHA>`) → 서버에 SSH 접속 → `deploy/deploy.sh`(pull → up → healthy 확인 → nginx 다시 읽기)입니다. 서버에서는 빌드하지 않습니다. 되돌릴 때는 Actions에서 예전 Deploy 실행을 **Re-run** 합니다. 단, Flyway 마이그레이션은 되돌아가지 않으므로 스키마가 바뀐 릴리스는 이미지만 되돌리면 옛 코드와 DB가 맞지 않을 수 있습니다. 이때는 되돌리는 대신 고친 커밋으로 다시 배포합니다. 수동 배포는 Actions의 Deploy → Run workflow(main)로 합니다.
@@ -80,6 +80,22 @@ docker compose -f compose.prod.yml ps                 # 전부 running, backend 
 docker compose -f compose.prod.yml logs -f backend
 curl -fsS http://127.0.0.1:3015/api/v1/actuator/health
 ```
+
+**DB 이미지 갱신:** DB는 `deploy/db/Dockerfile`(PostGIS 16-3.5 + pgvector)로 만든 `ghcr.io/likelion-backendschool-9th/pickong-db` 이미지를 씁니다. 다른 이미지와 달리 태그가 커밋 SHA가 아니라 고정 버전(예: `16-3.5-pgvector0.8.6`)이라, 바뀌지 않으면 배포해도 DB 컨테이너가 다시 만들어지지 않습니다. 바꾸는 순서는 다음과 같습니다.
+
+1. `deploy/db/Dockerfile`을 고치고, `compose.prod.yml`의 `db.image` 태그를 새 버전으로 올립니다. 태그를 그대로 두면 배포가 새로 빌드하지 않습니다.
+2. 로컬(`docker compose up -d --build db`)과 PR 테스트(같은 Dockerfile로 빌드)로 확인합니다.
+3. 릴리스 전에 서버에서 DB를 백업합니다. 배포 중 DB 컨테이너가 한 번 다시 만들어지고(짧은 중단) 백엔드도 다시 시작합니다.
+4. `dev → main` 병합하면 Deploy의 `DB 이미지` 잡이 새 태그를 빌드해 올리고, 서버가 받아 다시 띄웁니다.
+5. 반영 뒤 확인합니다.
+
+```bash
+cd ~/app/pickong
+docker exec pickong-db-1 pg_dump -U pickong -d pickong -Fc > ~/pickong-$(date +%Y%m%d).dump   # 3. 백업
+docker exec pickong-db-1 psql -U pickong -d pickong -c "SELECT name, default_version FROM pg_available_extensions WHERE name = 'vector'"   # 5. 확인
+```
+
+되돌릴 때는 `compose.prod.yml`의 태그를 예전 값으로 되돌려 배포합니다. 서버는 옛 DB 이미지를 지우지 않습니다.
 
 `compose.prod.yml`은 이것 하나만 씁니다. `compose.yml`과 합치거나 `-f` 없이 `docker compose`를 부르면 로컬 개발 구성(mock · bootRun)이 뜹니다.
 
