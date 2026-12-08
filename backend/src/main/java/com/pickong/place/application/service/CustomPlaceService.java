@@ -10,18 +10,20 @@ import com.pickong.place.application.dto.UpdateCustomPlaceCommand;
 import com.pickong.place.application.port.in.CustomPlaceUseCase;
 import com.pickong.place.application.port.out.PlacePersistencePort;
 import com.pickong.place.domain.PlaceErrorCode;
+import com.pickong.place.domain.event.CustomPlaceDeletingEvent;
 import com.pickong.place.domain.model.Place;
 import com.pickong.place.domain.vo.PlaceSourceType;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 내 장소 만들기 (#312) · 직접 등록한 장소 목록 (#506) · 수정 (#507).
+ * 내 장소 만들기 (#312) · 직접 등록한 장소 목록 (#506) · 수정 (#507) · 삭제 (#508).
  * <p><b>공개 범위:</b> 내 장소는 항상 PRIVATE입니다. 회원의 지도는 게시물 장소 · SYSTEM 장소 · 내 저장 장소로만 이루어지고,
  * 공개 지도에 올리는 길은 제보(승인되면 SYSTEM 장소로 편입)뿐이라 내 장소의 공개 · 비공개 구분은 쓰이지 않습니다.
  * places.visibility 컬럼과 PUBLIC 값은 영향 범위가 커서 아직 남겨 둡니다(backend_blueprint 8.1).
@@ -35,10 +37,12 @@ public class CustomPlaceService implements CustomPlaceUseCase {
     public static final int DESCRIPTION_MAX = 200;
 
     private final PlacePersistencePort places;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    public CustomPlaceService(PlacePersistencePort places, Clock clock) {
+    public CustomPlaceService(PlacePersistencePort places, ApplicationEventPublisher events, Clock clock) {
         this.places = places;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -92,6 +96,20 @@ public class CustomPlaceService implements CustomPlaceUseCase {
         String description = command.description() == null ? place.getDescription() : description(command.description());
         places.updateCustomPlace(place.getId(), name, category, description, OffsetDateTime.now(clock));
         return toMyCustomPlace(place.toBuilder().name(name).category(category).description(description).build());
+    }
+
+    /**
+     * 1. 내 장소를 잠가 읽기(없으면 404) → 2. 게시물 · 일정에서 빼도록 알림(동기 이벤트) → 3. 소프트 삭제.
+     * 저장 장소 삭제와 한 트랜잭션이어야 해서 부르는 쪽(savedplace) 트랜잭션 안에서만 부릅니다.
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long delete(long ownerId, UUID publicId) {
+        Place place = places.findOwnCustomPlaceForUpdate(ownerId, publicId)
+                .orElseThrow(() -> new BusinessException(PlaceErrorCode.PLACE_NOT_FOUND));
+        events.publishEvent(new CustomPlaceDeletingEvent(ownerId, place.getId()));
+        places.softDeleteCustomPlace(place.getId(), OffsetDateTime.now(clock));
+        return place.getId();
     }
 
     private static MyCustomPlace toMyCustomPlace(Place place) {

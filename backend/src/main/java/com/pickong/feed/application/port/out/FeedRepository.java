@@ -50,6 +50,9 @@ public interface FeedRepository {
     // ownerUserId의 모든 게시물에서 사진 연결(feed_photos, 한마디 포함)을 지움. 사진 파일은 정리 작업이 지움 (#103)
     void deletePhotoLinksOf(Long ownerUserId);
 
+    // 장소 삭제 (#508): 모든 게시물에서 이 장소 연결을 뺌. feed_places 행은 지우고, feed_photos · feed_notes의 place_id는 NULL로
+    void unlinkPlace(long placeId);
+
     // 사진 중 하나라도 다른 게시물(exceptFeedId 제외, 새 게시물이면 null)에 이미 연결됐는지
     boolean existsPhotoInOtherFeed(java.util.Collection<Long> mediaFileIds, Long exceptFeedId);
 

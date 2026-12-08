@@ -48,6 +48,9 @@ public interface PlacePersistencePort {
     /** 장소의 이름 · 카테고리 · 설명과 updated_at을 바꿉니다. 공개 범위 · 위치 · 소유자는 바꾸지 않습니다 (#507) */
     void updateCustomPlace(long placeId, String name, String category, String description, OffsetDateTime now);
 
+    /** 장소를 소프트 삭제(deleted_at · updated_at)합니다. 행은 남아 다른 모듈의 FK가 그대로입니다 (#508) */
+    void softDeleteCustomPlace(long placeId, OffsetDateTime now);
+
     /** 공개 장소 전체. 비공개 · 삭제된 장소는 제외합니다. 대기 · 반려 제보는 이 테이블에 없습니다. */
     List<Place> findAll();
 }

@@ -18,6 +18,7 @@ import com.pickong.plan.application.port.out.PlanRouteLegPort;
 import com.pickong.plan.application.port.out.PlanRouteUsagePort;
 import com.pickong.plan.domain.PlanErrorCode;
 import com.pickong.plan.domain.model.Plan;
+import com.pickong.plan.domain.model.PlanItem;
 import com.pickong.plan.domain.vo.PlanItemDraft;
 import com.pickong.plan.domain.vo.PlanStatus;
 import com.pickong.plan.domain.vo.VisitDraft;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -151,6 +153,20 @@ public class PlanCommandService implements PlanCommandUseCase {
         planPersistencePort.update(plan);
         savedPlaceCommandUseCase.markVisited(command.userId(), newlyVisited);
         return reload(command.userId(), plan.getPublicId());
+    }
+
+    /** 일정마다 잠그고 읽기 → 그 장소 항목 빼기(순서 다시 매김) → 반영. 도보 구간은 항목 FK CASCADE로 함께 지워집니다 */
+    @Override
+    public void removePlace(long placeId) {
+        for (UUID planId : planPersistencePort.findPlanIdsWithPlace(placeId)) {
+            planPersistencePort.findForUpdate(planId).ifPresent(plan -> {
+                plan.dropItems(plan.getItems().stream()
+                        .filter(item -> item.getPlaceId() == placeId)
+                        .map(PlanItem::getId)
+                        .collect(Collectors.toSet()));
+                planPersistencePort.update(plan);
+            });
+        }
     }
 
     @Override

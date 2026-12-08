@@ -62,4 +62,11 @@ public interface FeedUseCase {
      * 사진 연결은 끊어서 게시물 사진 정리 작업이 파일을 지우게 함 (처리 대기 신고의 증거 사진은 남음)
      */
     void deleteAllOf(Long userId);
+
+    /**
+     * 장소가 지워질 때(#508, CustomPlaceDeletingEvent) 게시물에서 그 장소 연결을 뺌. 장소 삭제 트랜잭션 안에서 부름.
+     * 게시물 장소(feed_places)는 지우고, 사진 · 텍스트 항목의 장소(place_id)는 비워서 장소를 고르지 않은 게시물과 같게 함.
+     * 게시물 · 사진 · 한마디는 그대로 남김
+     */
+    void unlinkPlace(long placeId);
 }

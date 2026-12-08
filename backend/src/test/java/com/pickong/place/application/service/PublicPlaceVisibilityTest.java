@@ -102,6 +102,11 @@ class PublicPlaceVisibilityTest {
         }
 
         @Override
+        public void softDeleteCustomPlace(long placeId, OffsetDateTime now) {
+            throw new UnsupportedOperationException("이 테스트는 내 장소 삭제를 쓰지 않음");
+        }
+
+        @Override
         public Place save(Place place) {
             Place saved = Place.builder()
                     .id(nextId++)
