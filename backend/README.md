@@ -148,6 +148,17 @@ Gradle을 따로 설치하지 않아도 `./gradlew`가 필요한 버전(9.8.2)�
 - 서버 간 중계를 써 보려면 저장소 루트에서 `docker compose --profile redis up -d redis`를 실행하고 `backend/.env`에 `REDIS_HOST=localhost`(Docker로 띄운 백엔드는 `redis`)를 넣습니다. 서버가 여러 대인 운영에서는 반드시 켭니다.
 - 테스트에서는 Redis 중계 테스트(`RedisUserPushRelayIntegrationTest`)만 Redis 컨테이너를 따로 띄웁니다.
 
+### 게시물 의미검색 (임베딩 서버)
+
+- **임베딩 서버는 선택입니다.** `EMBEDDING_BASE_URL`이 없으면 의미검색을 끄고 키워드 검색만 씁니다. `bootRun`과 테스트에 임베딩 서버가 필요 없습니다.
+- 써 보려면 저장소 루트에서 `docker compose --profile embedding up -d embedding`을 실행하고 `backend/.env`에 `EMBEDDING_BASE_URL=http://localhost:8081`(Docker로 띄운 백엔드는 `http://embedding:80`)을 넣습니다. 처음에는 이미지와 모델을 받아 1~2분 걸립니다.
+- **Apple Silicon(M 시리즈) Mac:** 기본 이미지는 amd64 전용이라 `no matching manifest`로 뜨지 않습니다. 저장소 루트 `.env`에 `EMBEDDING_IMAGE_TAG=cpu-arm64-1.10.1`을 넣고 실행합니다.
+- 동작 확인:
+
+  ```bash
+  curl -s -X POST localhost:8081/embed -H 'Content-Type: application/json' -d '{"inputs":"query: 조용한 데이트"}'   # 384개 숫자 배열
+  ```
+
 ### 관리자 지도 검증과 배포 점검
 
 관리자 목록은 지도 핀을 보존하기 위해 활성 PUBLIC 배열 계약을 유지합니다. 데이터가 커지면 목록용 서버 검색·커서와 지도용 bbox 조회를 분리합니다. USER 장소는 읽기 전용입니다.

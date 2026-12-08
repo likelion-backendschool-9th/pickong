@@ -58,7 +58,7 @@ pickong/
 ```
 호스트 프록시(443) → proxy(nginx, 3015) ─┬─ /api/v1/ws (채팅 WebSocket) → backend:8080
                                           └─ 나머지 (화면 · /api/*)      → frontend:3000 → (rewrites) backend:8080
-backend → db(PostGIS) · redis      ※ 바깥에 포트를 여는 건 proxy뿐
+backend → db(PostGIS) · redis · embedding(임베딩 서버)      ※ 바깥에 포트를 여는 건 proxy뿐
 ```
 
 **자동 배포:** `dev → main` PR을 병합하면 GitHub Actions(`.github/workflows/deploy.yml`)가 배포합니다. 순서는 백엔드 테스트 → 이미지 빌드 → GHCR(`ghcr.io/likelion-backendschool-9th/pickong-{frontend,backend}:<커밋 SHA>`) → 서버에 SSH 접속 → `deploy/deploy.sh`(pull → up → healthy 확인 → nginx 다시 읽기)입니다. 서버에서는 빌드하지 않습니다. 되돌릴 때는 Actions에서 예전 Deploy 실행을 **Re-run** 합니다. 단, Flyway 마이그레이션은 되돌아가지 않으므로 스키마가 바뀐 릴리스는 이미지만 되돌리면 옛 코드와 DB가 맞지 않을 수 있습니다. 이때는 되돌리는 대신 고친 커밋으로 다시 배포합니다. 수동 배포는 Actions의 Deploy → Run workflow(main)로 합니다.
@@ -80,6 +80,13 @@ docker compose -f compose.prod.yml ps                 # 전부 running, backend 
 docker compose -f compose.prod.yml logs -f backend
 curl -fsS http://127.0.0.1:3015/api/v1/actuator/health
 ```
+
+**임베딩 서버 (게시물 의미검색, #373):** `embedding` 서비스는 HuggingFace `text-embeddings-inference`(CPU) 이미지로 `intfloat/multilingual-e5-small` 모델을 돌립니다. 백엔드만 `http://embedding:80`으로 부르고 포트는 열지 않습니다. 메모리 상한은 `mem_limit: 1g`(실측 약 0.8~0.9GB)이고, 공용 서버 메모리가 그만큼 늘어납니다.
+
+- 처음 뜰 때 HuggingFace에서 모델(약 470MB)을 받아 `embedding_data` 볼륨에 둡니다. 그래서 서버에서 `huggingface.co`로 나가는 통신이 되어야 합니다. 다음부터는 볼륨에서 읽어 몇 초 만에 뜹니다.
+- 배포(`compose up --wait`)는 이 서비스가 healthy가 될 때까지 최대 300초 기다립니다. 첫 배포에서 모델 다운로드가 늦으면 배포가 실패할 수 있습니다. 그때는 서버에서 `docker compose -f compose.prod.yml logs embedding`으로 다운로드 상태를 보고 다시 배포합니다.
+- 백엔드는 이 서비스를 기다리지 않습니다. 꺼져 있거나 응답하지 않으면 의미검색 없이 키워드 검색만 씁니다.
+- 모델이나 버전을 바꾸려면 `compose.prod.yml`의 `--model-id` · `--revision`과 이미지 태그를 고칩니다. 모델을 바꾸면 저장된 벡터를 모두 다시 만들어야 합니다.
 
 `compose.prod.yml`은 이것 하나만 씁니다. `compose.yml`과 합치거나 `-f` 없이 `docker compose`를 부르면 로컬 개발 구성(mock · bootRun)이 뜹니다.
 
