@@ -91,7 +91,7 @@ class SessionHintCookieIntegrationTest {
 
         assertThat(result.getResponse().getStatus()).isEqualTo(204);
         String hint = setCookie(result, AuthCookies.SESSION_HINT);
-        assertThat(hint).contains("Path=/;", "Max-Age=1209600", "SameSite=Lax", "Secure").doesNotContain("HttpOnly");
+        assertThat(hint).contains("Path=/;", "Max-Age=604800", "SameSite=Lax", "Secure").doesNotContain("HttpOnly");
         String access = cookieValue(setCookie(result, AuthCookies.ACCESS_TOKEN));
         long accessExpiresAt = accessTokenVerifier.expiresAt(access).orElseThrow().getEpochSecond();
         assertThat(cookieValue(hint)).isEqualTo(String.valueOf(accessExpiresAt));
@@ -104,6 +104,15 @@ class SessionHintCookieIntegrationTest {
     @DisplayName("재발급에 실패하면(세션이 끝남) 토큰 쿠키와 함께 로그인 상태 표시도 지운다")
     void refreshFailureClearsSessionHint() throws Exception {
         MvcResult result = send("/api/v1/auth/refresh", "unknown-refresh-token");
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
+        assertThat(setCookie(result, AuthCookies.SESSION_HINT)).contains("Max-Age=0", "Path=/;");
+    }
+
+    @Test
+    @DisplayName("Refresh 쿠키 없이 재발급하면(표시 쿠키만 남은 세션) 401과 함께 로그인 상태 표시를 지운다: 시작 화면이 다시 피드로 보내지 않게 (#552)")
+    void refreshWithoutRefreshCookieClearsSessionHint() throws Exception {
+        MvcResult result = send("/api/v1/auth/refresh", null);
 
         assertThat(result.getResponse().getStatus()).isEqualTo(401);
         assertThat(setCookie(result, AuthCookies.SESSION_HINT)).contains("Max-Age=0", "Path=/;");

@@ -43,7 +43,7 @@ class DeviceCleanupIntegrationTest {
     }
 
     @Test
-    @DisplayName("마지막 사용이 15일보다 오래된 기기만 회원과 상관없이 지움 (로그인 유지 14일 안의 기기는 남김)")
+    @DisplayName("마지막 사용이 15일보다 오래된 기기만 회원과 상관없이 지움 (로그인 유지 7일보다 길게 두어 15일 안의 기기는 남김)")
     void deleteStale() {
         insertDevice(me, "stale-mine", "16 days");
         insertDevice(me, "recent-mine", "14 days");

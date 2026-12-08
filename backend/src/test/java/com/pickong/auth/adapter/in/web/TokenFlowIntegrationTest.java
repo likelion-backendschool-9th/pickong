@@ -124,7 +124,7 @@ class TokenFlowIntegrationTest {
         String accessCookie = setCookie(result, AuthCookies.ACCESS_TOKEN);
         String refreshCookie = setCookie(result, AuthCookies.REFRESH_TOKEN);
         assertThat(accessCookie).contains("Path=/;", "Max-Age=900", "HttpOnly", "SameSite=Lax", "Secure");
-        assertThat(refreshCookie).contains("Path=/api/v1/auth", "Max-Age=1209600", "HttpOnly", "SameSite=Lax", "Secure");
+        assertThat(refreshCookie).contains("Path=/api/v1/auth", "Max-Age=604800", "HttpOnly", "SameSite=Lax", "Secure");
 
         String newRefresh = cookieValue(refreshCookie);
         assertThat(newRefresh).isNotEqualTo(issued.refreshToken());
@@ -132,7 +132,7 @@ class TokenFlowIntegrationTest {
         RefreshToken next = stored(newRefresh);
         assertThat(next.getFamily()).isEqualTo(family);
         assertThat(next.getRevokedAt()).isNull();
-        assertThat(next.getExpiresAt()).isAfter(OffsetDateTime.now().plusDays(13));
+        assertThat(next.getExpiresAt()).isAfter(OffsetDateTime.now().plusDays(6));
         assertThat(accessTokenVerifier.verify(cookieValue(accessCookie))).contains(new LoginUser(userId));
     }
 

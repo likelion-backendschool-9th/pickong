@@ -16,14 +16,14 @@ import org.junit.jupiter.api.Test;
 class RefreshTokenDomainTest {
 
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-11-23T00:00:00Z");
-    private static final Duration TTL = Duration.ofDays(14);
+    private static final Duration TTL = Duration.ofDays(7);
 
     @Test
-    @DisplayName("새 토큰의 만료는 '지금 + 14일'이다 (재발급 때마다 연장되는 슬라이딩)")
+    @DisplayName("새 토큰의 만료는 '지금 + 7일'이다 (재발급 때마다 연장되는 슬라이딩)")
     void issueSetsExpiry() {
         RefreshToken token = RefreshToken.issue(1L, "hash", "family-1", NOW, TTL);
 
-        assertThat(token.getExpiresAt()).isEqualTo(NOW.plusDays(14));
+        assertThat(token.getExpiresAt()).isEqualTo(NOW.plusDays(7));
         assertThat(token.getRevokedAt()).isNull();
         assertThat(token.getFamily()).isEqualTo("family-1");
     }
@@ -33,8 +33,8 @@ class RefreshTokenDomainTest {
     void activeUntilExpiry() {
         RefreshToken token = RefreshToken.issue(1L, "hash", "family-1", NOW, TTL);
 
-        assertThat(token.stateAt(NOW.plusDays(13))).isEqualTo(RefreshTokenState.ACTIVE);
-        assertThat(token.stateAt(NOW.plusDays(14))).isEqualTo(RefreshTokenState.EXPIRED);
+        assertThat(token.stateAt(NOW.plusDays(6))).isEqualTo(RefreshTokenState.ACTIVE);
+        assertThat(token.stateAt(NOW.plusDays(7))).isEqualTo(RefreshTokenState.EXPIRED);
     }
 
     @Test
@@ -42,7 +42,7 @@ class RefreshTokenDomainTest {
     void revokedIsReusedEvenIfExpired() {
         RefreshToken revoked = RefreshToken.builder()
                 .userId(1L).tokenHash("hash").family("family-1")
-                .expiresAt(NOW.plusDays(14)).revokedAt(NOW).createdAt(NOW)
+                .expiresAt(NOW.plusDays(7)).revokedAt(NOW).createdAt(NOW)
                 .build();
 
         assertThat(revoked.stateAt(NOW.plusMinutes(1))).isEqualTo(RefreshTokenState.REUSED);
@@ -55,7 +55,7 @@ class RefreshTokenDomainTest {
         Duration grace = Duration.ofSeconds(30);
         RefreshToken revoked = RefreshToken.builder()
                 .userId(1L).tokenHash("hash").family("family-1")
-                .expiresAt(NOW.plusDays(14)).revokedAt(NOW).createdAt(NOW)
+                .expiresAt(NOW.plusDays(7)).revokedAt(NOW).createdAt(NOW)
                 .build();
 
         assertThat(revoked.revokedWithin(NOW, grace)).isTrue();
