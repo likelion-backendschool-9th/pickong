@@ -60,6 +60,12 @@ const BACKEND_PATHS = [
   "/api/v1/admin/auth/logout",
   "/api/v1/admin/audit-logs",
   "/api/v1/admin/audit-logs/export",
+  // 관리자 · 스태프 계정 관리 (#502)
+  "/api/v1/admin/accounts",
+  "/api/v1/admin/accounts/:path*",
+  "/api/v1/admin/access-logs",
+  "/api/v1/admin/ip-blocks",
+  "/api/v1/admin/ip-blocks/:path*",
   "/api/v1/admin/stats/:path*",
   "/api/v1/admin/system-status",
   // 백엔드 연결 전. 실제 서버 모드에서 예시 숫자가 진짜처럼 보이지 않게 함
@@ -80,6 +86,7 @@ const BACKEND_PATHS = [
   "/api/v1/creators/apply",
   "/api/v1/me/creator",
   "/api/v1/me/creator/payout-account",
+  "/api/v1/me/creator/earnings",
   "/api/v1/admin/places",
   "/api/v1/admin/media/presigned",
   "/api/v1/admin/media/:mediaId/confirm",

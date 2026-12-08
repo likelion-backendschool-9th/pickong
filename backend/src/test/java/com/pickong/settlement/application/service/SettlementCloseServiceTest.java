@@ -29,7 +29,7 @@ class SettlementCloseServiceTest {
 
     @Test
     void missingConfiguredZonePreventsClosing() {
-        when(admins.lockFinancialWriteAccess(1)).thenReturn(true);
+        when(admins.lockSettlementCloseAccess(1)).thenReturn(true);
         assertThatThrownBy(() -> service("", "2026-12-01T00:00:00Z").close(1, "seller", YearMonth.of(2026, 11)))
                 .isInstanceOfSatisfying(BusinessException.class,
                         exception -> assertThat(exception.getErrorCode()).isEqualTo(SettlementErrorCode.SETTLEMENT_ZONE_REQUIRED));
@@ -38,7 +38,7 @@ class SettlementCloseServiceTest {
 
     @Test
     void usesTheConfiguredZoneAtTheFirstInstantOfTheNextMonth() {
-        when(admins.lockFinancialWriteAccess(1)).thenReturn(true);
+        when(admins.lockSettlementCloseAccess(1)).thenReturn(true);
         when(users.findIdByUsername("seller")).thenReturn(2L);
         var target = YearMonth.of(2026, 11);
         assertThatThrownBy(() -> service("Asia/Seoul", "2026-11-30T14:59:59Z").close(1, "seller", target))

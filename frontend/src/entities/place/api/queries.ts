@@ -3,6 +3,7 @@ import type { LatLng, LatLngBounds } from "@/shared/lib/geo";
 import { isPlaceBoundsQueryAllowed, placeBoundsCacheKey, quantizePlaceBounds } from "../boundsQuery";
 import { FILTER_CATEGORIES } from "../categories";
 import { DEFAULT_PIN_COLORS } from "../pinColors";
+import { isSearchablePlaceQuery } from "../placeSearchQuery";
 import { roundSearchCenter } from "../searchCenter";
 import type { PlaceCategory, PlaceCluster, PlacesInBounds } from "../model";
 import { mapCategoryApi, pinColorApi, placeApi, savedPlaceApi, type SavePlacesInput, type UpdateSavedPlacesInput } from "./placeApi";
@@ -119,7 +120,7 @@ export const usePlaceDetail = (id: string) =>
   useQuery({ queryKey: placeKeys.detail(id), queryFn: ({ signal }) => placeApi.detail(id, signal) });
 
 /**
- * 장소 이름 검색. center(지도 중심)를 주면 가까운 순을 섞어 정렬합니다(#430).
+ * 장소 이름 검색. center(지도 중심)를 주면 가까운 곳이 먼저입니다(#430 · #521).
  * 중심은 약 100m 단위로 반올림해 캐시 키와 요청에 씁니다(searchCenter.ts).
  */
 export const usePlaceSearch = (q: string, center: LatLng | null = null) => {
@@ -127,7 +128,8 @@ export const usePlaceSearch = (q: string, center: LatLng | null = null) => {
   return useQuery({
     queryKey: placeKeys.search(q, rounded),
     queryFn: ({ signal }) => placeApi.search(q, rounded, signal),
-    enabled: q.trim().length > 0,
+    // 비었거나 자음 한 글자(ㅂ)면 보내지 않습니다 (#432). 화면은 isSingleInitialConsonant로 안내를 보여 줍니다
+    enabled: isSearchablePlaceQuery(q),
     staleTime: 60_000,
   });
 };

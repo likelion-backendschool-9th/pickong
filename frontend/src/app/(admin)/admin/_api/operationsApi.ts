@@ -30,7 +30,8 @@ export interface AuditLog {
   id: number;
   createdAt: string;
   adminUsername: string;
-  adminRole: "SUPER_ADMIN" | "OPERATOR" | "CS";
+  /** 지금 역할 (SUPER_ADMIN · OPERATOR · STAFF) */
+  adminRole: string;
   actionType: string;
   targetType: string | null;
   targetId: number | null;

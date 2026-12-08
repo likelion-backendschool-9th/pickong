@@ -5,8 +5,10 @@ import { createContext, useContext, useRef, useState, type FormEvent, type React
 import { ApiError, errorMessage } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
 import { ErrorState, Skeleton } from "@/shared/ui/display";
+import type { AdminRole } from "./permissions";
 
-type Session = { role: "SUPER_ADMIN" | "OPERATOR" | "CS"; sessionKey: string };
+/** id · username은 관리자 계정 화면에서 본인을 구분하는 데 씀 (#502) */
+type Session = { id: string; username: string; role: AdminRole; sessionKey: string };
 const SessionContext = createContext<Session | null>(null);
 const sessionKey = ["adminSession"] as const;
 

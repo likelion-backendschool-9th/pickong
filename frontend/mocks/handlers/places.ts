@@ -21,10 +21,10 @@ import {
 import type { CollectionRow, PlaceRow, SavedPlaceRow } from "../fixtures/types.ts";
 import { PLACE_CATEGORIES } from "../lib/placeCategories.ts";
 import { currentUserId, requireUser } from "./auth.ts";
-import { canSubmitPlace } from "./placeSubmissions.ts";
+import { canSubmitPlace, latestSubmission } from "./placeSubmissions.ts";
 import { deleteSavedPlaceMedia, ensureSavedPlacePhoto } from "./media.ts";
 import { clusterPlaces, inBounds, listPlaces } from "../lib/placeMap.ts";
-import { searchPlaces } from "../lib/placeSearch.ts";
+import { isSingleInitialConsonant, PLACE_SEARCH_LIMIT, searchPlaces } from "../lib/placeSearch.ts";
 import { rejectCollectionPurchase } from "../lib/collectionPurchase.ts";
 import { HttpError, notFound, RawResponse, type Route } from "../router.ts";
 
@@ -162,6 +162,17 @@ const assertMyCollections = (ids: string[], viewerId = ME_ID) => {
   for (const id of ids) myCollectionOr404(id, viewerId);
 };
 
+
+/** 저장 목록 · 장소 상세의 저장 기록에 붙이는 제보 정보 (#519, #524). 백엔드처럼 제보한 적이 없거나 반려가 아니면 해당 필드를 넣지 않습니다 */
+function submissionFields(place: PlaceRow | undefined, userId: string | null) {
+  const submission = latestSubmission(place, userId);
+  return {
+    canSubmitPlace: canSubmitPlace(place, userId),
+    ...(submission && { submissionStatus: submission.status }),
+    ...(submission?.rejectReason && { submissionRejectReason: submission.rejectReason }),
+  };
+}
+
 export const placeRoutes: Route[] = [
   {
     /**
@@ -195,19 +206,26 @@ export const placeRoutes: Route[] = [
     delay: 250,
     handler: ({ query }) => {
       const q = (query.get("q") ?? "").trim().replace(/\s+/g, "");
-      if (!q) return [];
+      // 지도 중심(lat · lng)이 있으면 가까운 곳 먼저 (백엔드와 같음, #521)
+      const lat = Number(query.get("lat") ?? NaN);
+      const lng = Number(query.get("lng") ?? NaN);
+      const center = query.has("lat") && query.has("lng") && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+      // 비었거나 자음 한 글자(ㅂ)면 검색하지 않음 (백엔드와 같음, #432)
+      if (!q || isSingleInitialConsonant(q)) return [];
       const candidates = db.places
         .filter((p) => p.category !== "STATION" || q.includes("역"))
         .filter((p) => canView(p.ownerId ?? "", p.visibility));
-      return searchPlaces(candidates, q, 20).map(placeDto);
+      return searchPlaces(candidates, q, PLACE_SEARCH_LIMIT, center ? (p) => distanceMeters(p, center) : undefined).map(placeDto);
     },
   },
   {
     method: "GET",
     path: "/api/v1/places/:id",
-    handler: ({ params }) => {
-      const place = placeOr404(params.id);
-      const saved = mySavedOf(place.id) ?? null;
+    handler: (ctx) => {
+      const place = placeOr404(ctx.params.id);
+      const userId = currentUserId(ctx);
+      // 저장 목록과 같이 로그인한 회원의 저장 기록을 봅니다(로그인 없으면 기본 회원)
+      const saved = mySavedOf(place.id, userId ?? ME_ID) ?? null;
       const sourcePost =
         (saved?.source.refId && db.posts.find((p) => p.id === saved.source.refId)) ||
         db.posts.find((p) => p.visibility === "PUBLIC" && p.photos.some((ph) => ph.placeId === place.id));
@@ -220,7 +238,8 @@ export const placeRoutes: Route[] = [
         weeklyHours: weeklyHours(place.businessHours ?? null),
         hoursExceptions: [],
         hasPersonalRecords: true,
-        saved: saved ? savedPlaceDto(saved) : null,
+        // 저장 목록과 같은 제보 정보를 저장 기록에 붙입니다 (#524)
+        saved: saved ? { ...savedPlaceDto(saved), ...submissionFields(place, userId) } : null,
         discoveredFrom:
           sourcePost && author
             ? {
@@ -303,7 +322,7 @@ export const placeRoutes: Route[] = [
       return mySaved(userId ?? ME_ID)
         .filter((saved) => findPlace(saved.placeId))
         .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
-        .map((saved) => ({ ...savedPlaceDto(saved), canSubmitPlace: canSubmitPlace(findPlace(saved.placeId), userId) }));
+        .map((saved) => ({ ...savedPlaceDto(saved), ...submissionFields(findPlace(saved.placeId), userId) }));
     },
   },
   {

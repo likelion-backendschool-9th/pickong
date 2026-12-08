@@ -37,7 +37,7 @@ class ContentPerformanceApiIntegrationTest {
     void setUp() {
         adminId = jdbc.queryForObject("""
                 INSERT INTO admins (username, password_hash, role, status)
-                VALUES (?, 'test-only', 'CS', 'ACTIVE') RETURNING id
+                VALUES (?, 'test-only', 'OPERATOR', 'ACTIVE') RETURNING id
                 """, Long.class, "perf-" + UUID.randomUUID().toString().substring(0, 8));
     }
 

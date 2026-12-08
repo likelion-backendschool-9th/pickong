@@ -63,7 +63,7 @@ beforeEach(() => {
 
 describe("관리자 장소 목록 화면", () => {
   it("CS에게 등록·수정·삭제를 표시하지 않습니다", () => {
-    const html = render("CS");
+    const html = render("STAFF");
     expect(html).toContain("찜콩 카페");
     expect(html).not.toContain("장소 추가");
     expect(html).not.toContain("mode=edit");

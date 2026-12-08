@@ -7,7 +7,7 @@ import com.pickong.admin.application.port.in.AdminActionLogUseCase;
 import com.pickong.admin.application.port.in.AdminAuditLogQueryUseCase;
 import com.pickong.admin.application.port.out.AdminAccountPort;
 import com.pickong.admin.application.port.out.AdminAuditLogQueryPort;
-import com.pickong.admin.domain.vo.AdminRole;
+import com.pickong.admin.domain.vo.AdminPermission;
 import com.pickong.common.error.BusinessException;
 import com.pickong.common.error.CommonErrorCode;
 import java.time.Clock;
@@ -65,7 +65,7 @@ public class AdminAuditLogService implements AdminAuditLogQueryUseCase {
 
     private void requireSuperAdmin(long adminId) {
         boolean superAdmin = accounts.findActiveAccount(adminId)
-                .map(account -> account.role() == AdminRole.SUPER_ADMIN).orElse(false);
+                .map(account -> account.role().can(AdminPermission.VIEW_AUDIT_LOGS)).orElse(false);
         if (!superAdmin) {
             throw new BusinessException(CommonErrorCode.FORBIDDEN);
         }

@@ -39,8 +39,20 @@ public class MemberPlaceDetailController {
         return new Detail(
                 new Place(summary.id(), summary.name(), summary.address(), summary.category(), summary.sourceType(),
                         summary.imageUrl(), place.visibility(), place.lat(), place.lng(), "CUSTOM".equals(summary.sourceType())),
-                detail.saved() == null ? null : SavedPlaceResponse.from(detail.saved()),
+                saved(detail),
                 place.businessHours(), place.hoursExceptions());
+    }
+
+    /** 저장 기록과 제보 정보. 제보 정보는 저장 목록과 같은 필드입니다 (#524) */
+    private static SavedPlaceResponse saved(MemberPlaceDetailUseCase.Detail detail) {
+        if (detail.saved() == null) {
+            return null;
+        }
+        var submission = detail.submission();
+        return submission == null
+                ? SavedPlaceResponse.from(detail.saved())
+                : SavedPlaceResponse.from(detail.saved(), submission.canSubmitPlace(), submission.status(),
+                        submission.rejectReason());
     }
 
     public record Detail(Place place, SavedPlaceResponse saved, List<BusinessHours> weeklyHours,

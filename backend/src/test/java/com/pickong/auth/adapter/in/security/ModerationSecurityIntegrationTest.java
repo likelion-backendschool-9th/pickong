@@ -232,7 +232,7 @@ class ModerationSecurityIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"SUPER_ADMIN", "OPERATOR", "CS"})
+    @ValueSource(strings = {"SUPER_ADMIN", "OPERATOR", "STAFF"})
     void activeAdminRolesCanReadAllExistingAdminLists(String role) throws Exception {
         jdbc.update("UPDATE admins SET role=? WHERE id=?", role, adminId);
         for (String path : List.of("users", "feeds", "reports", "place-submissions")) {

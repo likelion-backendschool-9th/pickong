@@ -5,13 +5,15 @@ import { ToastProvider } from "@/shared/ui/Toast";
 import { ApiError } from "@/shared/api/errors";
 import type { AdminContent, AdminUser } from "../_lib/models";
 import { AdminUsersScreen } from "../users/AdminUsersScreen";
-import { actionLabel, targetLabel } from "../audit-logs/AuditLogScreen";
+import { actionLabel, targetLabel } from "../_lib/auditLabels";
 import { ContentsScreen } from "../contents/ContentsScreen";
 import { daysLeft, SuspendedUsersScreen } from "../users/suspended/SuspendedUsersScreen";
 
 const state = vi.hoisted(() => ({
   search: "", users: [] as AdminUser[], contents: [] as AdminContent[], pending: false, error: null as unknown,
+  role: "OPERATOR" as string,
 }));
+vi.mock("../_lib/adminSession", () => ({ useAdminSession: () => ({ id: "1", username: "ops", role: state.role, sessionKey: "s" }) }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.search), useRouter: () => ({ back: vi.fn(), push: vi.fn() }),
 }));
@@ -31,7 +33,7 @@ function user(patch: Partial<AdminUser> = {}): AdminUser {
 function render(component: typeof AdminUsersScreen | typeof ContentsScreen | typeof SuspendedUsersScreen) {
   return renderToStaticMarkup(createElement(ToastProvider, null, createElement(component)));
 }
-beforeEach(() => { state.search = ""; state.users = []; state.contents = []; state.pending = false; state.error = null; });
+beforeEach(() => { state.search = ""; state.users = []; state.contents = []; state.pending = false; state.error = null; state.role = "OPERATOR"; });
 
 describe("실제 응답을 표시하는 관리자 화면", () => {
   it("탈퇴 상태와 확인 불가를 표시하고 신규 제재를 막는다", () => {
@@ -54,6 +56,15 @@ describe("실제 응답을 표시하는 관리자 화면", () => {
     expect(html).toContain("정지 사유");
     expect(html).toContain('aria-label="회원 경고 해제"');
     expect(html).toContain('aria-label="회원 영구 정지 해제"');
+  });
+
+  it("스태프에게는 제재 해제 버튼을 보여 주지 않는다 (#502)", () => {
+    const ban = { id: "4", type: "BAN" as const, reason: "정지 사유", startedAt: "2026-11-25T00:00:00Z", until: null };
+    state.role = "STAFF";
+    state.users = [user({ status: "BANNED", sanction: ban, sanctions: [ban] })];
+    const html = render(AdminUsersScreen);
+    expect(html).toContain("정지 사유");
+    expect(html).not.toContain("해제</button>");
   });
 
   it("정지 회원 화면은 이용이 막힌 회원만 보여 주고 경고만 받은 회원은 뺀다", () => {

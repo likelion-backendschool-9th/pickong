@@ -2,7 +2,9 @@ package com.pickong.moderation.application.service;
 
 import com.pickong.admin.application.dto.AdminActionLogEntry;
 import com.pickong.admin.application.port.in.AdminActionLogUseCase;
+import com.pickong.admin.application.port.in.AdminModerationAccessUseCase;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.moderation.application.dto.SanctionCommand;
 import com.pickong.moderation.application.port.in.SanctionUseCase;
 import com.pickong.moderation.application.port.out.SanctionPersistencePort;
@@ -15,20 +17,25 @@ import java.time.OffsetDateTime;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 회원 잠금 → 제재 이력 → 계정 상태 → 작업 로그 순서로 같은 트랜잭션에서 처리합니다. */
+/**
+ * 회원 잠금 → 제재 이력 → 계정 상태 → 작업 로그 순서로 같은 트랜잭션에서 처리합니다.
+ * 영구 정지와 제재 해제는 관리자 이상만 합니다(#502). 스태프는 경고 · 기간 정지까지입니다.
+ */
 @Service
 @Transactional
 public class SanctionService implements SanctionUseCase {
     private final SanctionPersistencePort sanctions;
     private final UserStatusUseCase users;
     private final AdminActionLogUseCase logs;
+    private final AdminModerationAccessUseCase admins;
     private final Clock clock;
 
     public SanctionService(SanctionPersistencePort sanctions, UserStatusUseCase users,
-            AdminActionLogUseCase logs, Clock clock) {
+            AdminActionLogUseCase logs, AdminModerationAccessUseCase admins, Clock clock) {
         this.sanctions = sanctions;
         this.users = users;
         this.logs = logs;
+        this.admins = admins;
         this.clock = clock;
     }
 
@@ -38,6 +45,9 @@ public class SanctionService implements SanctionUseCase {
         OffsetDateTime now = OffsetDateTime.now(clock);
         Sanction pending = Sanction.create(command.userId(), command.type(), command.reason(), command.suspensionDuration(),
                 command.adminId(), command.sourceReportId(), now);
+        if (pending.getType() == SanctionType.BAN) {
+            requireSevereSanctionAccess(command.adminId());
+        }
         if (command.sourceReportId() != null && sanctions.findBySourceReportId(command.sourceReportId()).isPresent()) {
             throw new BusinessException(ModerationErrorCode.DUPLICATE_SANCTION_SOURCE);
         }
@@ -69,6 +79,7 @@ public class SanctionService implements SanctionUseCase {
     @Override
     public Sanction revoke(long userId, long sanctionId, long adminId, String reason) {
         users.lock(userId);
+        requireSevereSanctionAccess(adminId);
         OffsetDateTime now = OffsetDateTime.now(clock);
         Sanction target = sanctions.findById(sanctionId).filter(value -> value.getUserId() == userId)
                 .orElseThrow(() -> new BusinessException(ModerationErrorCode.SANCTION_NOT_FOUND));
@@ -105,6 +116,13 @@ public class SanctionService implements SanctionUseCase {
 
     private boolean hasRestriction(long userId, OffsetDateTime now) {
         return sanctions.findOpenByUserId(userId).stream().anyMatch(value -> value.isRestrictionEffectiveAt(now));
+    }
+
+    /** 회원 잠금 뒤에 관리자 행을 공유 잠금해, 처리 중에 역할이 바뀌지 않게 합니다 */
+    private void requireSevereSanctionAccess(long adminId) {
+        if (!admins.lockSevereSanctionAccess(adminId)) {
+            throw new BusinessException(CommonErrorCode.FORBIDDEN);
+        }
     }
 
     private void end(Sanction ended) {

@@ -1,5 +1,6 @@
 import type { Report, ReportAction, ReportTarget } from "../_api/adminApi";
 import type { Sanction, SanctionType } from "./models";
+import { can } from "./permissions";
 
 export const REPORT_TARGET: Record<ReportTarget, string> = { POST: "게시물", COMMENT: "댓글", USER: "사용자", COLLECTION: "컬렉션" };
 
@@ -25,6 +26,7 @@ export const reportVisibilityLabel = (visibility: Report["target"]["visibility"]
 
 export const REPORT_ACTION: Record<ReportAction, string> = { DISMISS: "기각", HIDE_CONTENT: "콘텐츠 숨김", SANCTION_USER: "작성자 제재" };
 
+/** 영구 정지는 관리자 이상만 고를 수 있음 (#502). 화면은 sanctionTypesFor(role)로 거름 */
 export const SANCTION_TYPES: { value: SanctionType; label: string; desc: string }[] = [
   { value: "WARNING", label: "경고", desc: "경고 이력을 남기고 이용은 그대로 유지해요" },
   { value: "SUSPEND_7", label: "7일 정지", desc: "168시간 동안 로그인과 회원 기능을 제한해요" },
@@ -40,4 +42,9 @@ export function sanctionSummary(s: Pick<Sanction, "type" | "until">): string {
   if (!s.until) return label;
   const d = new Date(s.until);
   return `${label} · ${pad(d.getMonth() + 1)}.${pad(d.getDate())}까지`;
+}
+
+/** 그 역할이 고를 수 있는 제재 종류. 스태프는 경고 · 기간 정지까지 (#502) */
+export function sanctionTypesFor(role: string | null | undefined) {
+  return SANCTION_TYPES.filter((t) => t.value !== "BAN" || can(role, "SEVERE_SANCTION"));
 }
