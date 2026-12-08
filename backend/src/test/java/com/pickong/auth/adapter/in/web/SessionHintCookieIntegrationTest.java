@@ -110,6 +110,15 @@ class SessionHintCookieIntegrationTest {
     }
 
     @Test
+    @DisplayName("Refresh 쿠키 없이 재발급하면(표시 쿠키만 남은 세션) 401과 함께 로그인 상태 표시를 지운다: 시작 화면이 다시 피드로 보내지 않게 (#552)")
+    void refreshWithoutRefreshCookieClearsSessionHint() throws Exception {
+        MvcResult result = send("/api/v1/auth/refresh", null);
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
+        assertThat(setCookie(result, AuthCookies.SESSION_HINT)).contains("Max-Age=0", "Path=/;");
+    }
+
+    @Test
     @DisplayName("로그아웃하면 로그인 상태 표시도 지운다")
     void logoutClearsSessionHint() throws Exception {
         IssuedTokens issued = tokenUseCase.issue(userId);
