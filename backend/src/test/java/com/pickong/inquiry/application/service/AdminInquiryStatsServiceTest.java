@@ -63,7 +63,8 @@ class AdminInquiryStatsServiceTest {
 
     private static AdminInquiryStatsPort.Bucket bucket(String date, InquiryType type, InquiryStatus status,
             String admin, long count, double seconds) {
-        return new AdminInquiryStatsPort.Bucket(LocalDate.parse(date), type, status, admin, count, seconds);
+        return new AdminInquiryStatsPort.Bucket(LocalDate.parse(date), LocalDate.parse(date).getDayOfWeek().getValue(),
+                12, type, status, admin, count, seconds, count == 0 ? 0 : seconds / count);
     }
 
     @Test
@@ -127,6 +128,21 @@ class AdminInquiryStatsServiceTest {
         assertThat(stats.byAdmin()).isEmpty();
         assertThat(stats.oldestPendingAt()).isNull();
         assertThat(stats.daily()).hasSize(30);
+        assertThat(stats.resolveTimes()).isEqualTo(new InquiryStats.ResolveTimes(0, 0, 0, 0));
+        assertThat(stats.heatmap()).hasSize(7).allSatisfy(row -> assertThat(row).hasSize(24));
+        assertThat(stats.heatmap().stream().flatMap(List::stream).mapToLong(Long::longValue).sum()).isEqualTo(stats.total());
+    }
+
+    @Test
+    void classifiesExactResolveTimeBoundariesAndOneSecondOver() {
+        var rows = List.of(3600, 3601, 86400, 86401, 259200, 259201).stream()
+                .map(seconds -> bucket("2026-12-08", InquiryType.OTHER, InquiryStatus.RESOLVED, "관리자", 1, seconds))
+                .toList();
+        var result = service(rows, 0, new AdminInquiryStatsPort.Pending(null, 0)).stats(7);
+        assertThat(result.resolveTimes()).isEqualTo(new InquiryStats.ResolveTimes(1, 2, 2, 1));
+        assertThat(result.resolveTimes().within1h() + result.resolveTimes().within1d()
+                + result.resolveTimes().within3d() + result.resolveTimes().over3d()).isEqualTo(result.status().resolved());
+        assertThat(result.heatmap().stream().flatMap(List::stream).mapToLong(Long::longValue).sum()).isEqualTo(result.total());
     }
 
     @Test

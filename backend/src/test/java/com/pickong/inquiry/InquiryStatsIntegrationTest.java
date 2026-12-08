@@ -92,6 +92,26 @@ class InquiryStatsIntegrationTest {
     }
 
     @Test
+    void placesKoreanSundayNightAndMondayMidnightInDifferentHeatmapRows() {
+        long member = user();
+        LocalDate today = OffsetDateTime.now().atZoneSameInstant(KOREA).toLocalDate();
+        LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1L);
+        LocalDate sundayDate = today.minusDays(today.getDayOfWeek().getValue() % 7);
+        InquiryView sunday = inquiries.create(member, InquiryType.OTHER, "일요일 밤");
+        InquiryView earlyMonday = inquiries.create(member, InquiryType.OTHER, "월요일 자정");
+        jdbc.update("UPDATE user_inquiries SET created_at = ?::timestamptz WHERE public_id = ?",
+                sundayDate.atTime(23, 30).atZone(KOREA).toOffsetDateTime(), sunday.id());
+        jdbc.update("UPDATE user_inquiries SET created_at = ?::timestamptz WHERE public_id = ?",
+                monday.atTime(0, 30).atZone(KOREA).toOffsetDateTime(), earlyMonday.id());
+
+        InquiryStats result = stats.stats(7);
+        assertThat(result.heatmap().get(6).get(23)).isEqualTo(1);
+        assertThat(result.heatmap().get(0).get(0)).isEqualTo(1);
+        assertThat(result.heatmap().stream().flatMap(java.util.List::stream).mapToLong(Long::longValue).sum())
+                .isEqualTo(result.total());
+    }
+
+    @Test
     void emptyPeriodReturnsZerosAndNulls() {
         InquiryStats result = stats.stats(30);
 

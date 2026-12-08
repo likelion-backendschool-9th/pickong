@@ -15,8 +15,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AdminInquiryStatsQueryAdapter implements AdminInquiryStatsPort {
 
-    private static final String ZONE = "Asia/Seoul";
-
     private final JdbcTemplate jdbc;
 
     public AdminInquiryStatsQueryAdapter(JdbcTemplate jdbc) {
@@ -26,18 +24,24 @@ public class AdminInquiryStatsQueryAdapter implements AdminInquiryStatsPort {
     @Override
     public List<Bucket> buckets(OffsetDateTime from, OffsetDateTime to) {
         return jdbc.query("""
-                SELECT (i.created_at AT TIME ZONE ?)::date AS day, i.type, i.status, a.username AS admin_name,
-                       count(*) AS cnt,
+                SELECT (i.created_at AT TIME ZONE 'Asia/Seoul')::date AS day,
+                       EXTRACT(ISODOW FROM (i.created_at AT TIME ZONE 'Asia/Seoul'))::int AS weekday,
+                       EXTRACT(HOUR FROM (i.created_at AT TIME ZONE 'Asia/Seoul'))::int AS hour,
+                       i.type, i.status, a.username AS admin_name, count(*) AS cnt,
                        COALESCE(sum(EXTRACT(EPOCH FROM (i.processed_at - i.created_at)))
-                                FILTER (WHERE i.status = 'RESOLVED'), 0) AS resolve_seconds
+                                FILTER (WHERE i.status = 'RESOLVED'), 0) AS resolve_seconds,
+                       CASE WHEN i.status = 'RESOLVED'
+                            THEN EXTRACT(EPOCH FROM (i.processed_at - i.created_at))
+                            ELSE NULL END AS duration_seconds
                   FROM user_inquiries i
                   LEFT JOIN admins a ON a.id = i.processed_by
                  WHERE i.created_at >= ? AND i.created_at < ?
-                 GROUP BY 1, 2, 3, 4
+                 GROUP BY 1, 2, 3, 4, 5, 6, 9
                 """, (rs, row) -> new Bucket(rs.getObject("day", LocalDate.class),
+                        rs.getInt("weekday"), rs.getInt("hour"),
                         InquiryType.valueOf(rs.getString("type")), InquiryStatus.valueOf(rs.getString("status")),
-                        rs.getString("admin_name"), rs.getLong("cnt"), rs.getDouble("resolve_seconds")),
-                ZONE, from, to);
+                        rs.getString("admin_name"), rs.getLong("cnt"), rs.getDouble("resolve_seconds"),
+                        rs.getDouble("duration_seconds")), from, to);
     }
 
     @Override

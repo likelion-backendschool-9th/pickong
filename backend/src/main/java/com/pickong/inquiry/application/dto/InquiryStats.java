@@ -13,7 +13,11 @@ import java.util.Map;
 public record InquiryStats(int days, LocalDate from, LocalDate to, OffsetDateTime generatedAt, long total,
                            long previousTotal, List<TypeStat> byType, List<DailyCount> daily, StatusCount status,
                            Double avgResolveMinutes, OffsetDateTime oldestPendingAt, long staleCount,
-                           List<AdminCount> byAdmin, MemberCount members) {
+                           List<AdminCount> byAdmin, MemberCount members, ResolveTimes resolveTimes,
+                           List<List<Long>> heatmap) {
+
+    public record ResolveTimes(long within1h, long within1d, long within3d, long over3d) {
+    }
 
     /**
      * 유형별 상세. count = resolved + pending + cancelled이고 previousCount는 앞 기간의 같은 유형 접수 수.

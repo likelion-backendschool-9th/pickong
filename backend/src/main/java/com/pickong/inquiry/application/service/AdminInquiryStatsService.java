@@ -7,6 +7,7 @@ import com.pickong.inquiry.application.dto.InquiryStats.AdminCount;
 import com.pickong.inquiry.application.dto.InquiryStats.DailyCount;
 import com.pickong.inquiry.application.dto.InquiryStats.StatusCount;
 import com.pickong.inquiry.application.dto.InquiryStats.MemberCount;
+import com.pickong.inquiry.application.dto.InquiryStats.ResolveTimes;
 import com.pickong.inquiry.application.dto.InquiryStats.TypeStat;
 import com.pickong.inquiry.application.port.in.AdminInquiryStatsUseCase;
 import com.pickong.inquiry.application.port.out.AdminInquiryStatsPort;
@@ -64,7 +65,10 @@ public class AdminInquiryStatsService implements AdminInquiryStatsUseCase {
         long resolved = 0;
         long cancelled = 0;
         double resolveSeconds = 0;
+        long[] times = new long[4];
+        long[][] heatmap = new long[7][24];
         for (Bucket b : stats.buckets(from, to)) {
+            heatmap[b.weekday() - 1][b.hour()] += b.count();
             // 유형별 [처리 완료, 접수 중, 취소, 처리 시간 초 합]
             long[] row = perType.computeIfAbsent(b.type(), t -> new long[4]);
             perDay.computeIfAbsent(b.date(), d -> new EnumMap<>(InquiryType.class)).merge(b.type(), b.count(), Long::sum);
@@ -78,6 +82,9 @@ public class AdminInquiryStatsService implements AdminInquiryStatsUseCase {
                     row[2] += b.count();
                 }
                 case RESOLVED -> {
+                    double seconds = b.durationSeconds();
+                    int band = seconds <= 3600 ? 0 : seconds <= 86400 ? 1 : seconds <= 259200 ? 2 : 3;
+                    times[band] += b.count();
                     resolved += b.count();
                     resolveSeconds += b.resolveSeconds();
                     row[0] += b.count();
@@ -107,9 +114,17 @@ public class AdminInquiryStatsService implements AdminInquiryStatsUseCase {
         Pending waiting = stats.pending(now.minusDays(STALE_DAYS));
         Double average = resolved == 0 ? null : resolveSeconds / 60.0 / resolved;
         var members = stats.members(from, to);
+        List<List<Long>> heatmapRows = new ArrayList<>();
+        for (long[] row : heatmap) {
+            List<Long> cells = new ArrayList<>();
+            for (long cell : row) cells.add(cell);
+            heatmapRows.add(List.copyOf(cells));
+        }
 
         return new InquiryStats(days, fromDate, today, now, pending + resolved + cancelled,
                 previous.values().stream().mapToLong(Long::longValue).sum(), List.copyOf(byType), List.copyOf(daily),
-                new StatusCount(pending, resolved, cancelled), average, waiting.oldest(), waiting.stale(), byAdmin, new MemberCount(members.inquirers(), members.repeat()));
+                new StatusCount(pending, resolved, cancelled), average, waiting.oldest(), waiting.stale(), byAdmin,
+                new MemberCount(members.inquirers(), members.repeat()),
+                new ResolveTimes(times[0], times[1], times[2], times[3]), List.copyOf(heatmapRows));
     }
 }

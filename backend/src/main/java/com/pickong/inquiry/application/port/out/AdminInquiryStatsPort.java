@@ -23,8 +23,8 @@ public interface AdminInquiryStatsPort {
     Pending pending(OffsetDateTime staleBefore);
 
     /** date는 한국 시간 기준 접수일. resolveSeconds는 처리 완료 문의의 (처리 - 접수) 초 합 */
-    record Bucket(LocalDate date, InquiryType type, InquiryStatus status, String adminName, long count,
-                  double resolveSeconds) {
+    record Bucket(LocalDate date, int weekday, int hour, InquiryType type, InquiryStatus status, String adminName,
+                  long count, double resolveSeconds, double durationSeconds) {
     }
 
     /** inquirers는 문의한 서로 다른 회원 수, repeat는 그중 두 번 이상 문의한 회원 수 */
