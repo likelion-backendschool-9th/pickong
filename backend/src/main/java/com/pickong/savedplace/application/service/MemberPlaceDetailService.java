@@ -37,7 +37,12 @@ public class MemberPlaceDetailService implements MemberPlaceDetailUseCase {
                 ? places.getActive(placeId)
                 : places.getVisibleTo(memberId, placeId);
         SavedPlaceResult saved = photoUrls.sign(savedPlaces.findByUserIdAndPlace(memberId, placeId)).orElse(null);
-        return new Detail(place, saved, saved == null ? null : submission(memberId, placeId));
+        return new Detail(place, saved, saved == null ? null : submission(memberId, placeId), isOwner(memberId, place));
+    }
+
+    /** 수정 · 삭제 API(CustomPlaceUseCase)와 같은 기준: 내 소유의 CUSTOM 장소. 삭제된 장소는 위 조회에서 이미 404입니다 */
+    private static boolean isOwner(long memberId, AdminPlaceDetail place) {
+        return "CUSTOM".equals(place.summary().sourceType()) && place.ownerId() != null && place.ownerId() == memberId;
     }
 
     /** 제보 화면이 저장 목록에서 원본을 찾으므로, 저장한 장소에만 제보 정보를 붙입니다 (#524) */
