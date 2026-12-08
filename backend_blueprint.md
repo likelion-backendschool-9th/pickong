@@ -975,6 +975,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/heatmap` | analytics | 요일과 시간대별 활동 (`days`=7, 30, 90) |
 | GET | `/admin/stats/inflow` | analytics | `TrafficQueryUseCase.inflow` (`days`=7, 30, 90. 기본 30) |
 | GET | `/admin/stats/retention` | analytics | `TrafficQueryUseCase.retention` (기준은 어제) |
+| GET | `/admin/stats/returning-engagement` | analytics | `ReturningEngagementUseCase.report` (GA4, 어제까지 30일, 서버당 15분 캐시. 조회 실패는 1분 뒤 재시도) |
 | GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크, 배포 정보, 최근 24시간 요청, 정기 작업) |
 | GET | `/admin/api-usage` | monitoring | `ApiUsageUseCase.list` (활성 관리자, 이번 달 및 최근 7일) |
 | PUT | `/admin/api-usage/{id}/limit` | monitoring | `ApiUsageUseCase.updateLimit` (SUPER_ADMIN, CSRF, 감사 기록) |

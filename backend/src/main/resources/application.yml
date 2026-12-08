@@ -73,6 +73,10 @@ spring:
       ddl-auto: none
 
 pickong:
+  analytics:
+    ga4:
+      property-id: ${GA4_PROPERTY_ID:}
+      credentials-base64: ${GA4_CREDENTIALS_BASE64:}
   frontend:
     # 프론트 기준 주소: 소셜 로그인 콜백 주소와 로그인 후 이동할 화면 주소에 씁니다.
     # WebSocket 핸드셰이크의 허용 Origin도 이 값입니다. (common/websocket/WebSocketConfig)
