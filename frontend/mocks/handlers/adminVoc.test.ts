@@ -13,6 +13,17 @@ describe("VOC 분석 mock", () => {
     expect(sum(report.daily.map((d) => sum(Object.values(d.byType))))).toBe(report.total);
     expect(sum(report.byAdmin.map((a) => a.resolved))).toBe(report.status.resolved);
     expect(report.staleCount).toBeLessThanOrEqual(report.status.pending);
+    expect(sum(report.byType.map((t) => t.previousCount))).toBe(report.previousTotal);
+    expect(sum(report.byType.map((t) => t.resolved))).toBe(report.status.resolved);
+    expect(sum(report.byType.map((t) => t.pending))).toBe(report.status.pending);
+    expect(sum(report.byType.map((t) => t.cancelled))).toBe(report.status.cancelled);
+    for (const t of report.byType) {
+      expect(t.resolved + t.pending + t.cancelled).toBe(t.count);
+      expect(t.resolved).toBeGreaterThanOrEqual(0);
+      expect(t.avgResolveMinutes === null).toBe(t.resolved === 0);
+    }
+    expect(report.members.repeat).toBeLessThanOrEqual(report.members.inquirers);
+    expect(report.members.inquirers).toBeLessThanOrEqual(report.total);
   });
 
   it("유형은 5개를 모두 보내고 처리 완료가 없으면 평균 시간이 null이다", () => {

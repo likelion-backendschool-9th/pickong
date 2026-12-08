@@ -15,6 +15,23 @@ const TYPES = [
 ] as const;
 
 const ADMINS = ["운영 담당", "최고 관리자", "검수 담당"];
+/** 유형별 평균 처리 시간(분). 결제가 가장 오래 걸리게 둠 */
+const RESOLVE_MINUTES: Record<string, number> = { ACCOUNT: 180, PLACE: 480, CONTENT: 300, PAYMENT: 720, OTHER: 120 };
+
+/** 용량(cap)을 넘지 않게 total 을 앞에서부터 하나씩 나눠 줌 */
+function allocate(total: number, caps: number[]): number[] {
+  const parts = caps.map(() => 0);
+  let rest = total;
+  while (rest > 0 && parts.some((p, i) => p < caps[i])) {
+    for (let i = 0; i < parts.length && rest > 0; i++) {
+      if (parts[i] < caps[i]) {
+        parts[i]++;
+        rest--;
+      }
+    }
+  }
+  return parts;
+}
 
 /** 합이 정확히 total 이 되게 비중대로 나눔. 남는 수는 앞에서부터 하나씩 */
 function split(total: number, weights: number[], shift = 0): number[] {
@@ -41,16 +58,31 @@ function build(days: number, now: number) {
 export function inquiryStats(days: number, now = Date.now()) {
   if (![7, 30, 90].includes(days)) throw new HttpError(400, "INVALID_INPUT", "기간을 확인해 주세요.");
   const { dates, daily, total } = build(days, now);
-  const byType = TYPES.map((t) => ({
-    type: t.type,
-    count: daily.reduce((sum, d) => sum + (d.byType[t.type] ?? 0), 0),
-  }));
+  const counts = TYPES.map((t) => daily.reduce((sum, d) => sum + (d.byType[t.type] ?? 0), 0));
 
-  // 취소는 약 8%, 접수 중은 가장 최근 문의 몇 건, 나머지는 처리 완료
+  // 취소는 약 8%, 접수 중은 가장 최근 문의 몇 건, 나머지는 처리 완료. 유형마다 접수 수를 넘지 않게 나눔
   const cancelled = Math.floor(total * 0.08);
   const pending = Math.min(total - cancelled, 4 + Math.floor(days / 30));
   const resolved = total - cancelled - pending;
+  const cancelledBy = allocate(cancelled, counts);
+  const pendingBy = allocate(pending, counts.map((c, i) => c - cancelledBy[i]));
+  const previousTotal = Math.round(total * 0.88);
+  const previousBy = split(previousTotal, [20, 22, 14, 24, 20], 1);
+  const byType = TYPES.map((t, i) => {
+    const resolvedBy = counts[i] - cancelledBy[i] - pendingBy[i];
+    return {
+      type: t.type,
+      count: counts[i],
+      previousCount: previousBy[i],
+      resolved: resolvedBy,
+      pending: pendingBy[i],
+      cancelled: cancelledBy[i],
+      avgResolveMinutes: resolvedBy > 0 ? RESOLVE_MINUTES[t.type] : null,
+    };
+  });
+  const avgResolveMinutes = resolved > 0 ? byType.reduce((sum, t) => sum + (t.avgResolveMinutes ?? 0) * t.resolved, 0) / resolved : null;
   const adminParts = resolved > 0 ? split(resolved, [5, 3, 2]) : [0, 0, 0];
+  const inquirers = total === 0 ? 0 : Math.max(1, Math.round(total * 0.7));
 
   return {
     days,
@@ -58,17 +90,20 @@ export function inquiryStats(days: number, now = Date.now()) {
     to: dates[dates.length - 1],
     generatedAt: new Date(now).toISOString(),
     total,
-    previousTotal: Math.round(total * 0.88),
+    previousTotal,
     byType,
     daily,
     status: { pending, resolved, cancelled },
-    avgResolveMinutes: resolved > 0 ? 5 * 60 + 40 : null,
+    avgResolveMinutes,
     oldestPendingAt: pending > 0 ? new Date(now - 4 * DAY - 3 * 3_600_000).toISOString() : null,
     staleCount: Math.min(pending, 2),
     byAdmin: ADMINS.map((adminName, i) => ({ adminName, resolved: adminParts[i] })).filter((a) => a.resolved > 0),
+    members: { inquirers, repeat: Math.floor(inquirers * 0.18) },
   };
 }
 
-export const adminVocRoutes: Route[] = [
+const routes: Route[] = [
   { method: "GET", path: "/api/v1/admin/stats/inquiries", handler: ({ query }) => inquiryStats(Number(query.get("days") ?? 30)) },
-].map(requireAdmin);
+];
+
+export const adminVocRoutes: Route[] = routes.map(requireAdmin);

@@ -1,5 +1,6 @@
 import type { Series } from "../../_components/charts";
-import type { VocReport, VocType } from "../_api/vocApi";
+import { percentOf } from "../../_lib/charts";
+import type { VocReport, VocType, VocTypeStat } from "../_api/vocApi";
 
 /** 방치로 보는 기준(일). 서버의 staleCount 와 같은 값이어야 하는 임시값 */
 export const STALE_DAYS = 3;
@@ -67,6 +68,9 @@ export function verifyVoc(report: VocReport): string[] {
   if (dailySum !== report.total) failures.push("일별 합계와 접수 수");
   if (adminSum !== report.status.resolved) failures.push("관리자별 처리 합계와 처리 완료 수");
   if (report.daily.length !== report.days) failures.push("일별 날짜 수와 기간");
+  if (report.byType.reduce((sum, t) => sum + t.previousCount, 0) !== report.previousTotal) failures.push("유형별 앞 기간 합계와 앞 기간 접수 수");
+  if (report.byType.some((t) => t.resolved + t.pending + t.cancelled !== t.count)) failures.push("유형별 처리 상태 합계와 접수 수");
+  if (report.members.repeat > report.members.inquirers || report.members.inquirers > report.total) failures.push("문의한 회원 수");
   return failures;
 }
 
@@ -75,4 +79,61 @@ export function waitingDays(oldestPendingAt: string | null, generatedAt: string)
   if (!oldestPendingAt) return 0;
   const diff = Date.parse(generatedAt) - Date.parse(oldestPendingAt);
   return Number.isFinite(diff) && diff > 0 ? Math.floor(diff / 86_400_000) : 0;
+}
+
+/** 문의한 회원 중 두 번 이상 문의한 회원의 비율. 문의한 회원이 없으면 null */
+export const repeatRate = (members: VocReport["members"]): number | null => percentOf(members.repeat, members.inquirers);
+
+/** 문의한 회원 한 명당 평균 문의 수(소수 첫째 자리). 문의한 회원이 없으면 null */
+export function perMember(total: number, inquirers: number): number | null {
+  return inquirers === 0 ? null : Math.round((total / inquirers) * 10) / 10;
+}
+
+/** 접수 중 취소된 비율. 접수가 없으면 null */
+export const cancelRate = (status: VocReport["status"]): number | null =>
+  percentOf(status.cancelled, status.pending + status.resolved + status.cancelled);
+
+/** 유형별 처리율: 처리 완료 ÷ (접수 - 취소). 처리할 문의가 없으면 null */
+export const typeResolveRate = (t: Pick<VocTypeStat, "resolved" | "pending">): number | null => resolveRate({ pending: t.pending, resolved: t.resolved, cancelled: 0 });
+
+/** 비율 비교에 필요한 최소 표본. 이보다 적으면 우연일 수 있어 문장으로 단정하지 않음 */
+export const MIN_SAMPLE = 3;
+/** 회원 수가 이보다 적으면 재문의 비율은 참고만 하라고 덧붙임 */
+export const SMALL_MEMBERS = 10;
+
+/** 한눈에 보기 문장. 데이터가 말해 주는 것만 쓰고, 표본이 적으면 비교하지 않음 */
+export function summarize(report: VocReport): string[] {
+  if (report.total === 0) return [];
+  const lines: string[] = [];
+  const ranked = rankedTypes(report.byType);
+  const top = ranked[0];
+  if (top && top.count > 0) {
+    lines.push(`${typeLabel(top.type)} 문의가 가장 많아요. 전체의 ${percentOf(top.count, report.total)}%, ${top.count.toLocaleString()}건이에요.`);
+  }
+
+  // 앞 기간보다 가장 많이 늘어난 유형
+  if (report.previousTotal > 0) {
+    const rising = [...report.byType].filter((t) => t.count > t.previousCount).sort((a, b) => b.count - b.previousCount - (a.count - a.previousCount))[0];
+    if (rising) {
+      const added = rising.count - rising.previousCount;
+      const rate = rising.previousCount >= MIN_SAMPLE ? ` (${percentOf(added, rising.previousCount)}%)` : "";
+      lines.push(`${typeLabel(rising.type)} 문의가 앞 기간보다 ${added.toLocaleString()}건 늘었어요${rate}.`);
+    } else {
+      lines.push("앞 기간보다 늘어난 유형이 없어요.");
+    }
+  }
+
+  // 처리가 가장 오래 걸리는 유형. 비교할 유형이 둘 이상일 때만
+  const comparable = report.byType.filter((t) => t.resolved >= MIN_SAMPLE && t.avgResolveMinutes !== null);
+  if (comparable.length >= 2) {
+    const slowest = [...comparable].sort((a, b) => (b.avgResolveMinutes ?? 0) - (a.avgResolveMinutes ?? 0))[0];
+    lines.push(`처리 시간이 가장 긴 유형은 ${typeLabel(slowest.type)} 문의예요. 평균 ${formatMinutes(slowest.avgResolveMinutes)}이 걸려요.`);
+  }
+
+  const { inquirers, repeat } = report.members;
+  if (inquirers > 0) {
+    const note = inquirers < SMALL_MEMBERS ? " 회원 수가 적어 참고만 하세요." : "";
+    lines.push(`문의한 회원 ${inquirers.toLocaleString()}명 중 ${repeat.toLocaleString()}명(${repeatRate(report.members)}%)이 두 번 이상 문의했어요.${note}`);
+  }
+  return lines;
 }
