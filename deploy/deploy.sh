@@ -26,7 +26,7 @@ fi
 docker login ghcr.io -u "$actor" --password-stdin >/dev/null
 trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
 
-compose pull frontend backend
+compose pull frontend backend embedding
 # backend가 healthy가 될 때까지 기다리고, 실패하면 배포를 실패로 끝냅니다(Flyway 마이그레이션도 이때 적용).
 compose up -d --remove-orphans --wait --wait-timeout 300
 

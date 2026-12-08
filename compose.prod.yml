@@ -36,6 +36,7 @@ services:
       DB_USERNAME: pickong
       DB_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in the root .env}"
       REDIS_HOST: redis
+      EMBEDDING_BASE_URL: http://embedding:80
       FRONTEND_BASE_URL: https://pickong.newlecture.com
       COOKIE_SECURE: "true"
       # 여러 팀이 같이 쓰는 서버라 메모리 상한을 두고, 힙은 그 안에서 잡습니다.
@@ -78,5 +79,31 @@ services:
       timeout: 3s
       retries: 10
 
+  # 게시물 의미검색의 임베딩 서버 (#373). 백엔드만 http://embedding:80으로 부르고 바깥에 포트를 열지 않습니다.
+  # 백엔드는 이 서비스를 기다리지 않습니다(depends_on 없음). 꺼져 있으면 의미검색 없이 키워드 검색만 씁니다.
+  embedding:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1
+    restart: unless-stopped
+    # 모델은 0단계(#541)에서 정했습니다. 리비전(커밋)까지 고정해 모델 저장소가 바뀌어도 벡터가 달라지지 않게 합니다.
+    # TEI 기본값(배치 토큰 16384, 토큰화 작업자 = CPU 수)은 유휴 메모리가 2.4GB라 아래 값으로 줄입니다(약 870MB).
+    command:
+      - --model-id=intfloat/multilingual-e5-small
+      - --revision=614241f622f53c4eeff9890bdc4f31cfecc418b3
+      - --max-batch-tokens=1024
+      - --tokenization-workers=1
+    # 처음 뜰 때 HuggingFace에서 받은 모델 파일을 볼륨에 두고 다음부터 다시 받지 않습니다.
+    volumes:
+      - embedding_data:/data
+    # 여러 팀이 같이 쓰는 서버라 메모리 상한을 둡니다(측정 최대 약 870MB + 여유).
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      # 처음에는 모델(약 470MB)을 내려받습니다.
+      start_period: 240s
+
 volumes:
   db_data:
+  embedding_data:
