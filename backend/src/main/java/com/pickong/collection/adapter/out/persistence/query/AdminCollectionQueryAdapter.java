@@ -95,7 +95,9 @@ class AdminCollectionQueryAdapter implements AdminCollectionPort {
     @Override
     public void change(long id, Action action, OffsetDateTime at) {
         switch (action) {
-            case HIDE -> jdbc.update("UPDATE collections SET hidden_at = ?, updated_at = ? WHERE id = ?", at, at, id);
+            case HIDE -> jdbc.update("""
+                    UPDATE collections SET hidden_at = ?, sale_enabled = FALSE, updated_at = ? WHERE id = ?
+                    """, at, at, id);
             case RESTORE -> jdbc.update("UPDATE collections SET hidden_at = NULL, updated_at = ? WHERE id = ?", at, id);
             case BLOCK_SALE -> jdbc.update("""
                     UPDATE collections SET sale_blocked_at = ?, sale_enabled = FALSE, updated_at = ? WHERE id = ?

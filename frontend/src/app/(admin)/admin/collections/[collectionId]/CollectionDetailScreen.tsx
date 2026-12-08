@@ -61,7 +61,7 @@ export function CollectionDetailScreen({ collectionId }: { collectionId: string 
             <div><dt className="text-ink-sub">가격</dt><dd className="mt-1 font-medium">{collection.price === null ? "무료" : won(collection.price)}</dd></div>
             <div><dt className="text-ink-sub">구매</dt><dd className="mt-1 font-medium">{collection.purchaseCount.toLocaleString()}건</dd></div>
             <div><dt className="text-ink-sub">처리 중인 환불</dt><dd className="mt-1 font-medium">{data.pendingRefundCount.toLocaleString()}건</dd></div>
-            {data.netSales !== null && <div><dt className="text-ink-sub">순매출</dt><dd className="mt-1 font-medium">{won(data.netSales)}</dd></div>}
+            {data.netSales !== null && <div><dt className="text-ink-sub">환불 제외 판매액</dt><dd className="mt-1 font-medium">{won(data.netSales)}</dd></div>}
           </dl>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => ask(collection.hidden ? "RESTORE" : "HIDE")}>
