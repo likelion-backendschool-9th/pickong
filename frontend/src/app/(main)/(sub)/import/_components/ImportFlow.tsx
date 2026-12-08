@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useSavePlaces, type Place, type SaveResult } from "@/entities/place";
+import { useAddToCollections } from "@/features/save-place";
 import { useSavedPlaces } from "@/entities/place";
 import { importApi } from "../_api/importApi";
 import type { ImportCandidate, ImportJob } from "../_api/mapper";
@@ -33,6 +34,9 @@ export function ImportFlow() {
   const [job, setJob] = useState<ImportJob | null>(null);
   const { data: saved = [] } = useSavedPlaces();
   const save = useSavePlaces();
+  const addToCollections = useAddToCollections();
+  // 저장은 됐는데 컬렉션 담기만 실패했을 때 다시 눌러도 저장 결과(새로 저장 · 기존)를 그대로 보여 주려고 남겨 둡니다
+  const [savedResult, setSavedResult] = useState<SaveResult | null>(null);
 
   useImportPolling(step.name === "progress" ? jobId : null, {
     onProgress: setJob,
@@ -125,15 +129,20 @@ export function ImportFlow() {
       return (
         <CollectionStep
           targets={targets}
-          saving={save.isPending}
-          error={save.error}
+          saving={save.isPending || addToCollections.isPending}
+          error={save.error ?? addToCollections.error}
           onBack={() => setStep({ name: "review" })}
-          onSave={(collectionIds) =>
-            save.mutate(
-              { placeIds: targets.placeIds, collectionIds, source: saveSource(job) },
-              { onSuccess: (result) => setStep({ name: "done", result, collectionIds }) },
-            )
-          }
+          onSave={async (collectionIds) => {
+            // 내 지도에 저장한 뒤 고른 컬렉션에 담습니다 (#548). 저장 API는 컬렉션을 받지 않습니다.
+            try {
+              const result = savedResult ?? (await save.mutateAsync({ placeIds: targets.placeIds, collectionIds: [], source: saveSource(job) }));
+              setSavedResult(result);
+              if (collectionIds.length) await addToCollections.mutateAsync({ placeIds: targets.placeIds, collectionIds });
+              setStep({ name: "done", result, collectionIds });
+            } catch {
+              // 오류는 각 mutation의 error로 화면에 보여 줍니다
+            }
+          }}
         />
       );
     }
