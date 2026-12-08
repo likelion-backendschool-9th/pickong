@@ -2,9 +2,11 @@ package com.pickong.place.application.port.in;
 
 import com.pickong.place.application.dto.CreateCustomPlaceCommand;
 import com.pickong.place.application.dto.CustomPlaceCreated;
+import com.pickong.place.application.dto.MyCustomPlace;
+import java.util.List;
 
 /**
- * 내 장소 만들기 (#312): 회원이 지도에서 지정한 위치에 CUSTOM 장소를 만듭니다.
+ * 내 장소 만들기 (#312): 회원이 지도에서 지정한 위치에 CUSTOM 장소를 만듭니다. 내가 만든 장소 목록(#506)도 봅니다.
  * 내 지도에 저장하는 일은 savedplace가 같은 트랜잭션에서 합니다(place는 savedplace에 의존하지 않음).
  */
 public interface CustomPlaceUseCase {
@@ -28,4 +30,10 @@ public interface CustomPlaceUseCase {
      * @throws IllegalArgumentException 원본이 없거나, 삭제됐거나, CUSTOM이 아닐 때
      */
     long copyFor(long ownerId, long sourcePlaceId);
+
+    /**
+     * 내가 직접 등록한 장소 목록 (#506): 내 소유 · CUSTOM · 삭제되지 않은 장소를 최신순(만든 시각, 같으면 나중 id 먼저)으로.
+     * 남의 장소 · SYSTEM 장소 · 삭제된 장소는 빠집니다. 가져와 만든 복제본(#509)도 내 소유라 나옵니다.
+     */
+    List<MyCustomPlace> listMine(long ownerId);
 }

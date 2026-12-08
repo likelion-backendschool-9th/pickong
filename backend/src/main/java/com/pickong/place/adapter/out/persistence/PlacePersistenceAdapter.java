@@ -150,13 +150,24 @@ public class PlacePersistenceAdapter implements PlacePersistencePort {
         return jdbc.query(SELECT_PUBLIC + " ORDER BY id", (rs, rowNum) -> toPlace(rs));
     }
 
-    /** 공개 조회용. 비공개 · 삭제된 장소는 읽지 않습니다. */
-    private static final String SELECT_PUBLIC = """
+    @Override
+    public List<Place> findCustomPlacesByOwner(long ownerId) {
+        return jdbc.query(SELECT_COLUMNS + """
+                 WHERE owner_id = ? AND source_type = 'CUSTOM' AND deleted_at IS NULL
+                 ORDER BY created_at DESC, id DESC
+                """, (rs, rowNum) -> toPlace(rs), ownerId);
+    }
+
+    private static final String SELECT_COLUMNS = """
             SELECT id, public_id, source_type, visibility, name, address, region, country_code,
                    ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng,
                    category, description, phone, image_url, hours_source, hours_verified_at,
                    created_at, updated_at, deleted_at, owner_id, image_media_id
               FROM places
+            """;
+
+    /** 공개 조회용. 비공개 · 삭제된 장소는 읽지 않습니다. */
+    private static final String SELECT_PUBLIC = SELECT_COLUMNS + """
              WHERE visibility = 'PUBLIC' AND deleted_at IS NULL
             """;
 
