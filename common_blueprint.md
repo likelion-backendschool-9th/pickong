@@ -1342,10 +1342,11 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 활성 관리자는 `GET /admin/inquiries?status=ALL|PENDING|RESOLVED|CANCELLED`로 최근 문의 100건을 조회합니다. `POST /admin/inquiries/{id}/resolve`는 접수된 문의를 처리 완료로 바꾸고 처리 관리자와 시각을 기록합니다. 취소된 문의는 처리할 수 없습니다. 처리하면 관리자 작업 기록(`RESOLVE_INQUIRY`)에 남습니다. 회원이 탈퇴하면 문의 내용을 "탈퇴로 삭제된 문의"로 바꾸고 유형, 상태, 접수와 처리 시각은 통계를 위해 남깁니다. 모든 경로 앞에는 `/api/v1`이 붙습니다.
 
-**VOC 분석 (#558).** 활성 관리자(분석 권한)는 `GET /admin/stats/inquiries?days=`로 문의 통계를 조회합니다. `days`는 7, 30, 90이고 빠지면 30이며 그 밖이면 400 `INVALID_INPUT`입니다. 기간은 접수 시각(`created_at`) 기준이고 `to`는 오늘, `from`은 오늘을 포함한 시작일입니다. 응답은 `{days, from, to, generatedAt, total, previousTotal, byType, daily, status, avgResolveMinutes, oldestPendingAt, staleCount, byAdmin}`입니다.
+**VOC 분석 (#558).** 활성 관리자(분석 권한)는 `GET /admin/stats/inquiries?days=`로 문의 통계를 조회합니다. `days`는 7, 30, 90이고 빠지면 30이며 그 밖이면 400 `INVALID_INPUT`입니다. 기간은 접수 시각(`created_at`) 기준이고 `to`는 오늘, `from`은 오늘을 포함한 시작일입니다. 응답은 `{days, from, to, generatedAt, total, previousTotal, byType, daily, status, avgResolveMinutes, oldestPendingAt, staleCount, byAdmin, members}`입니다.
 - `total`은 취소된 문의를 포함한 접수 수이고 `byType`의 `count` 합, `status`의 `pending + resolved + cancelled`, `daily`의 날짜별 합의 합과 같습니다. `previousTotal`은 바로 앞의 같은 길이 기간입니다.
-- `byType`은 5개 유형(`ACCOUNT`, `PLACE`, `CONTENT`, `PAYMENT`, `OTHER`)을 모두 보내고 0건도 포함합니다. `daily`는 기간의 모든 날짜를 보내며 문의가 없는 날은 `byType`이 빈 객체입니다.
+- `byType`은 5개 유형(`ACCOUNT`, `PLACE`, `CONTENT`, `PAYMENT`, `OTHER`)을 모두 보내고 0건도 포함합니다. 유형마다 `{type, count, previousCount, resolved, pending, cancelled, avgResolveMinutes}`이고 `count = resolved + pending + cancelled`입니다. `previousCount`는 앞 기간의 같은 유형 접수 수이고 합이 `previousTotal`과 같습니다. `avgResolveMinutes`는 그 유형의 처리 완료 평균(분)이며 없으면 `null`입니다. `daily`는 기간의 모든 날짜를 보내며 문의가 없는 날은 `byType`이 빈 객체입니다.
 - `avgResolveMinutes`는 기간 안에 접수되어 처리 완료된 문의의 `processed_at - created_at` 평균(분)이고 없으면 `null`입니다. 취소된 문의는 제외합니다.
 - `oldestPendingAt`은 기간과 관계없이 지금 접수 중인 문의 중 가장 오래된 접수 시각이고 없으면 `null`입니다. `staleCount`는 지금 접수 중이면서 접수 후 3일이 지난 문의 수입니다(임시 기준, 기간과 관계없음).
 - `byAdmin`은 이 기간에 접수되어 처리 완료된 문의를 처리한 관리자별로 센 값이고 `resolved` 합은 `status.resolved`와 같습니다. 관리자 계정을 찾을 수 없으면 `adminName`은 `null`입니다.
+- `members`는 `{inquirers, repeat}`입니다. 기간 안에 문의한 서로 다른 회원 수와 그중 두 번 이상 문의한 회원 수이고, 취소한 문의도 셉니다. `repeat <= inquirers <= total`이며 회원 식별 정보는 응답에 넣지 않습니다.
 - 문의 내용(`content`)은 집계에도 응답에도 넣지 않습니다. 화면의 탈퇴 사유는 기존 `GET /admin/stats/withdrawals`를 따로 불러 함께 보여 줍니다.
