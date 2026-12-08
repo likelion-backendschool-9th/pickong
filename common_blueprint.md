@@ -131,6 +131,7 @@ pickong/
 | 전달 | 둘 다 **httpOnly · Secure · SameSite=Lax 쿠키**. 프론트 JS는 토큰을 읽지 않습니다 |
 | 로그인 상태 표시 | 토큰 쿠키를 쓰거나 지울 때 `pickong_session` 쿠키도 함께 쓰고 지웁니다. 값은 Access Token 만료 시각(epoch 초), 수명은 Refresh와 같고, 프론트가 읽도록 **HttpOnly가 아닙니다**(토큰 값은 없음). 만료된 Access 쿠키는 브라우저가 지워서 서버는 만료된 세션과 비로그인을 구분할 수 없으므로, 프론트가 이 값으로 만료를 알아내 요청 전에 미리 재발급합니다 (#332) |
 | 재발급 | Refresh Token은 쓸 때마다 새로 발급(로테이션). 이미 교체된 토큰이 다시 오면 같은 family 전체를 폐기. 단 교체된 지 30초 안에 다시 오면(응답을 못 받은 재시도) 세션을 유지하고 새로 발급 |
+| 세션 최대 수명 | Refresh Token은 7일이고 쓸 때마다 연장되지만, 첫 로그인부터 **30일**이 지나면 계속 접속해도 재발급이 401 `INVALID_REFRESH_TOKEN`(만료와 같음)이라 다시 로그인합니다. 토큰 · 쿠키 만료도 이 시각을 넘지 않습니다. 탈취된 토큰을 계속 재발급해 세션을 끝없이 늘리지 못하게 하려는 것입니다 (#553) |
 | WebSocket | `/api/v1/ws` 핸드셰이크에 실린 같은 쿠키로 인증하고 Origin을 확인합니다(CONNECT 헤더에 토큰 없음). Access Token이 만료되면 서버가 연결을 닫고, 프론트는 `/auth/refresh` 후 다시 연결합니다 (5.9) |
 | 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.28) |
 | 로그인 수단 | 카카오 · Google만. 회원(`users`)과 로그인 수단(`user_social_accounts`)을 분리하고 `(provider, provider_id)`는 UNIQUE. 이메일이 같다는 이유로 계정을 자동 연결하지 않습니다 |
@@ -1027,6 +1028,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 - `app.paymentMode`는 `TossKeyPolicy`로만 판단합니다. 시크릿이 없으면 `NOT_CONFIGURED`, `test_sk`로 시작하면 `TEST`, `live_sk`로 시작하면 `LIVE`, 그 외에는 `NOT_CONFIGURED`입니다. 키 값은 응답에 넣지 않습니다. 운영인데 `LIVE`가 아니면 화면이 경고합니다.
 - `traffic`은 이 프로세스가 받은 최근 24시간 HTTP 요청입니다. 다시 시작하면 0부터입니다. `serverErrors24h`는 상태 코드 500 이상, `slowRequests24h`는 걸린 시간이 1초 이상입니다. `p95Ms`는 그 요청의 95%가 끝난 구간 상한(밀리초)이고, 10초를 넘는 구간에 들어가면 그중 가장 긴 시간입니다. 요청이 없으면 0입니다. `/actuator` 경로는 세지 않습니다.
 - `jobs`는 `@Scheduled` 작업입니다. 한 번도 실행되지 않았으면 `lastRunAt`, `lastResult`, `lastDurationMs`가 null이고 `nextRunAt`은 다음 예정 시각입니다. 예정 시각이 지난 뒤에야 다음 시각으로 바꿉니다. `fixedDelay`는 끝난 시각에 지연을, `fixedRate`는 이전 예정 시각에 주기를 더한 값이고, 작업이 주기보다 오래 걸려 그 값이 이미 지났으면 지금으로 기록합니다. 예약 작업 스레드 수는 `SCHEDULING_POOL_SIZE`(기본 4)입니다. `failures24h`는 이 프로세스에서 최근 24시간 동안 예외로 끝난 횟수입니다. 다시 시작하면 실행 기록은 비웁니다.
+- `refreshReuse`(#540)는 오늘을 포함한 최근 `days`(7)일(한국 시간) 동안 폐기된 Refresh Token이 다시 온 경우입니다. DB에 일별로 쌓여 재시작 · 배포해도 남고, 90일 지난 날은 매일 지웁니다. 집계를 읽지 못하면 null이고 화면은 그 칸을 그리지 않습니다. `graceRetries`는 재시도 유예(30초) 안이라 로그인을 유지한 수, `revoked`는 재사용(탈취 의심)으로 세션을 끊은 수입니다. `revokedByReason`은 끊은 원인별 `{ reason, count }`(있는 것만): `GRACE_EXPIRED` 유예가 지난 재사용, `SESSION_ENDED` 유예 안이지만 이미 끝난 세션(로그아웃 · 제재 · 앞선 재사용 감지), `CONCURRENT` 동시 재시도 중 앞 요청이 먼저 바꿈. `elapsed`는 폐기 후 다시 오기까지 걸린 시간 구간별 `{ bucket, graceRetries, revoked }`로, 모든 구간을 짧은 순(`UNDER_30S` · `UNDER_5M` · `UNDER_1H` · `UNDER_1D` · `OVER_1D`, 아래 경계 포함)으로 보냅니다. 회원 id · 토큰은 저장하지 않습니다. 기준값 알림(Discord)은 데이터를 본 뒤 후속으로 정합니다.
 
 ### 5.28 관리자 역할과 계정 관리 (#502)
 
@@ -1207,7 +1209,8 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 아이디(`users.username`): 영문으로 시작하는 3~20자(영문 소문자 · 숫자 · `_` · `.`), 중복 불가, 대소문자 무시. 프로필 주소(`/users/{아이디}`)로 쓰이고, 회원 화면에는 아이디만 보임
   - 이름(`users.display_name`): 20자까지, 한글 가능, 중복 가능, 비우면 null. **프로필의 소개 위에만** 보임. API의 표시 이름(`nickname` = 이름 ?? 아이디)은 관리자 화면에서만 씀
   - 소셜 로그인 실패 · 가입 세션 만료 · 세션 만료는 `/login?error={코드}`로 돌아와 사유를 보여 줌 (`OAUTH_CANCELLED` · `OAUTH_FAILED` · `SIGNUP_SESSION_EXPIRED` · `SESSION_EXPIRED` · `ACCOUNT_UNAVAILABLE` · `EMAIL_ALREADY_REGISTERED&provider=` 그 이메일로 가입한 수단)
-  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`
+  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`(이 기기만) · `POST /auth/logout-all`(모든 기기, 아래)
+  - 모든 기기에서 로그아웃(#554): 설정 메뉴 아래 '모든 기기에서 로그아웃' → 확인 창 → `POST /auth/logout-all` → 204, 이 회원의 Refresh Token을 모두 폐기하고 이 기기의 쿠키를 지움 → 시작 화면으로. 로그인 필요(401), CSRF 대상(403). 다른 기기는 다음 재발급부터 401이고, 이미 받은 Access Token은 만료(최대 15분)까지 남음. 확인 창에도 "다른 기기는 최대 15분 안에 로그아웃"이라고 적음. 기기 목록 · 기기별 로그아웃은 나중에(family별 마지막 사용 시각 · 기기 정보 저장 필요)
   - 오류 코드: `SIGNUP_SESSION_EXPIRED`(401) · `ALREADY_REGISTERED`(409) · `USERNAME_TAKEN`(409) · `INVALID_USERNAME` · `INVALID_NAME` · `REQUIRED_TERMS_NOT_AGREED`(400)
   - 전화번호 인증 · 본인확인은 지금 만들지 않음 (나중에 온보딩 단계로 추가할 수 있게 단계 목록을 분리해 둠)
 - [껍데기] 로그인 수단 관리(`/settings/login-methods`): 카카오 · Google 연결 · 해제. 가입할 때 사용한 수단은 '가입한 수단' 배지를 달고 해제 버튼을 보여 주지 않음

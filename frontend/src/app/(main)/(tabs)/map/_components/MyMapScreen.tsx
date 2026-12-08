@@ -14,8 +14,15 @@ import { SearchInput } from "@/shared/ui/form";
 import { PageHeader } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useMapSettings, useSaveMapSettings } from "../_api/mapSettingsApi";
-import { EMPTY_FILTER, filterSavedPlaces, type SavedPlaceFilter } from "../_lib/filterSavedPlaces";
-import { DEFAULT_MAP_SCOPE, MAP_SETTINGS_LOAD_ERROR, mapSettingsReady, mapSettingsSaveErrorToast, searchesMineOnly } from "../_lib/mapScope";
+import { EMPTY_FILTER, filterSavedPlaces, isCollectionSelected, type SavedPlaceFilter } from "../_lib/filterSavedPlaces";
+import {
+  DEFAULT_MAP_SCOPE,
+  MAP_SETTINGS_LOAD_ERROR,
+  mapScopeToDraw,
+  mapSettingsReady,
+  mapSettingsSaveErrorToast,
+  searchesMineOnly,
+} from "../_lib/mapScope";
 import { CategoryChipEditor } from "./CategoryChipEditor";
 import { CollectionChips } from "./CollectionChips";
 import { CollectionPanel } from "./CollectionPanel";
@@ -56,6 +63,8 @@ export function MyMapScreen() {
   }));
   const { data: saved, isPending, isError, error, refetch } = useSavedPlaces();
   const { data: collections = [] } = useMyCollections();
+  // 컬렉션을 고르면 표시 범위와 관계없이 그 컬렉션 장소만 그립니다 (#571)
+  const collectionSelected = isCollectionSelected(filter.collectionId);
   const { data: chipCategories = FILTER_CATEGORIES } = useMapCategories();
   const [editingChips, setEditingChips] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -166,7 +175,7 @@ export function MyMapScreen() {
           ) : isError ? (
             <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
           ) : view === "map" ? (
-            <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} scope={scope} settingsReady={settingsReady} />
+            <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} scope={mapScopeToDraw(scope, collectionSelected)} settingsReady={settingsReady} />
           ) : (
             <SavedListView saved={filtered} total={saved.length} filter={effective} onFilter={set} />
           )}

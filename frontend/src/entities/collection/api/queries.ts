@@ -104,12 +104,19 @@ export function useUpdateCollection(id: string) {
   });
 }
 
-/** 내 저장 장소를 컬렉션에 담습니다. 장소 수 · 표지가 바뀌므로 상세와 목록을 다시 불러옵니다. */
+/**
+ * 내 저장 장소를 컬렉션에 담습니다. 장소 수 · 표지가 바뀌므로 상세와 목록을 다시 불러오고,
+ * 저장 장소의 담긴 컬렉션(collectionIds)도 바뀌므로 저장 목록도 다시 불러옵니다 (#571).
+ */
 export function useAddCollectionPlaces(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (placeIds: string[]) => collectionApi.addPlaces(id, placeIds),
-    onSuccess: () => qc.invalidateQueries({ queryKey: collectionKeys.all }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: collectionKeys.all }),
+        qc.invalidateQueries({ queryKey: ["saved-places"] }),
+      ]),
   });
 }
 
