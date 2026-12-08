@@ -1,0 +1,74 @@
+import { HttpError, type Route } from "../router.ts";
+import { requireAdmin } from "./adminAuth.ts";
+
+/** VOC(회원 문의) 분석 mock (#558). 합계를 날짜별 값 하나에서 나눠 만들어 서로 어긋나지 않게 함 */
+const DAY = 86_400_000;
+const koreaDate = (at: number) => new Date(at + 9 * 3_600_000).toISOString().slice(0, 10);
+
+/** 유형과 접수 비중 */
+const TYPES = [
+  { type: "ACCOUNT", weight: 22 },
+  { type: "PLACE", weight: 20 },
+  { type: "CONTENT", weight: 14 },
+  { type: "PAYMENT", weight: 34 },
+  { type: "OTHER", weight: 10 },
+] as const;
+
+const ADMINS = ["운영 담당", "최고 관리자", "검수 담당"];
+
+/** 합이 정확히 total 이 되게 비중대로 나눔. 남는 수는 앞에서부터 하나씩 */
+function split(total: number, weights: number[], shift = 0): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const parts = weights.map((w) => Math.floor((total * w) / sum));
+  let rest = total - parts.reduce((a, b) => a + b, 0);
+  for (let i = 0; rest > 0; i = (i + 1) % parts.length, rest--) parts[(i + shift) % parts.length]++;
+  return parts;
+}
+
+const perDay = (i: number) => Math.max(0, Math.round(5 + 3 * Math.sin(i / 2.5) + (i % 4 === 0 ? 2 : 0)));
+
+function build(days: number, now: number) {
+  const dates = Array.from({ length: days }, (_, i) => koreaDate(now - (days - i) * DAY));
+  const counts = dates.map((_, i) => perDay(i));
+  const daily = dates.map((date, i) => {
+    const parts = split(counts[i], TYPES.map((t) => t.weight), i);
+    return { date, byType: Object.fromEntries(TYPES.map((t, k) => [t.type, parts[k]]).filter(([, n]) => (n as number) > 0)) as Record<string, number> };
+  });
+  const total = counts.reduce((a, b) => a + b, 0);
+  return { dates, daily, total };
+}
+
+export function inquiryStats(days: number, now = Date.now()) {
+  if (![7, 30, 90].includes(days)) throw new HttpError(400, "INVALID_INPUT", "기간을 확인해 주세요.");
+  const { dates, daily, total } = build(days, now);
+  const byType = TYPES.map((t) => ({
+    type: t.type,
+    count: daily.reduce((sum, d) => sum + (d.byType[t.type] ?? 0), 0),
+  }));
+
+  // 취소는 약 8%, 접수 중은 가장 최근 문의 몇 건, 나머지는 처리 완료
+  const cancelled = Math.floor(total * 0.08);
+  const pending = Math.min(total - cancelled, 4 + Math.floor(days / 30));
+  const resolved = total - cancelled - pending;
+  const adminParts = resolved > 0 ? split(resolved, [5, 3, 2]) : [0, 0, 0];
+
+  return {
+    days,
+    from: dates[0],
+    to: dates[dates.length - 1],
+    generatedAt: new Date(now).toISOString(),
+    total,
+    previousTotal: Math.round(total * 0.88),
+    byType,
+    daily,
+    status: { pending, resolved, cancelled },
+    avgResolveMinutes: resolved > 0 ? 5 * 60 + 40 : null,
+    oldestPendingAt: pending > 0 ? new Date(now - 4 * DAY - 3 * 3_600_000).toISOString() : null,
+    staleCount: Math.min(pending, 2),
+    byAdmin: ADMINS.map((adminName, i) => ({ adminName, resolved: adminParts[i] })).filter((a) => a.resolved > 0),
+  };
+}
+
+export const adminVocRoutes: Route[] = [
+  { method: "GET", path: "/api/v1/admin/stats/inquiries", handler: ({ query }) => inquiryStats(Number(query.get("days") ?? 30)) },
+].map(requireAdmin);

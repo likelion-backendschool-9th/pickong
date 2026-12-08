@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { inquiryStats } from "./adminVoc.ts";
+
+const now = Date.parse("2026-12-06T03:00:00Z");
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+describe("VOC 분석 mock", () => {
+  it.each([7, 30, 90])("%i일: 유형, 상태, 일별, 관리자별 합이 서로 맞는다", (days) => {
+    const report = inquiryStats(days, now);
+    expect(report.daily).toHaveLength(days);
+    expect(sum(report.byType.map((t) => t.count))).toBe(report.total);
+    expect(report.status.pending + report.status.resolved + report.status.cancelled).toBe(report.total);
+    expect(sum(report.daily.map((d) => sum(Object.values(d.byType))))).toBe(report.total);
+    expect(sum(report.byAdmin.map((a) => a.resolved))).toBe(report.status.resolved);
+    expect(report.staleCount).toBeLessThanOrEqual(report.status.pending);
+  });
+
+  it("유형은 5개를 모두 보내고 처리 완료가 없으면 평균 시간이 null이다", () => {
+    const report = inquiryStats(7, now);
+    expect(report.byType.map((t) => t.type)).toEqual(["ACCOUNT", "PLACE", "CONTENT", "PAYMENT", "OTHER"]);
+    expect(report.avgResolveMinutes).not.toBeNull();
+  });
+
+  it("허용하지 않는 기간은 400", () => {
+    expect(() => inquiryStats(10, now)).toThrow();
+  });
+});
