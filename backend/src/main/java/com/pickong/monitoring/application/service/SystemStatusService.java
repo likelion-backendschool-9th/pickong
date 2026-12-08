@@ -3,6 +3,7 @@ package com.pickong.monitoring.application.service;
 import com.pickong.monitoring.application.dto.ComponentStatus;
 import com.pickong.monitoring.application.dto.SystemStatus;
 import com.pickong.monitoring.application.port.in.JobRunUseCase;
+import com.pickong.monitoring.application.port.in.RefreshReuseStatsUseCase;
 import com.pickong.monitoring.application.port.in.SystemStatusUseCase;
 import com.pickong.monitoring.application.port.in.TrafficRecordUseCase;
 import com.pickong.monitoring.application.port.out.AlertPort;
@@ -33,17 +34,19 @@ public class SystemStatusService implements SystemStatusUseCase {
     private final AppInfoPort app;
     private final TrafficRecordUseCase traffic;
     private final JobRunUseCase jobs;
+    private final RefreshReuseStatsUseCase refreshReuse;
     private final Map<String, Integer> failures = new HashMap<>();
     private final Set<String> alerted = new HashSet<>();
 
     public SystemStatusService(HealthProbePort health, AlertPort alerts, Clock clock, AppInfoPort app,
-            TrafficRecordUseCase traffic, JobRunUseCase jobs) {
+            TrafficRecordUseCase traffic, JobRunUseCase jobs, RefreshReuseStatsUseCase refreshReuse) {
         this.health = health;
         this.alerts = alerts;
         this.clock = clock;
         this.app = app;
         this.traffic = traffic;
         this.jobs = jobs;
+        this.refreshReuse = refreshReuse;
     }
 
     @Override
@@ -57,7 +60,16 @@ public class SystemStatusService implements SystemStatusUseCase {
                 (runtime.totalMemory() - runtime.freeMemory()) / MB, runtime.maxMemory() / MB,
                 disk.getUsableSpace() / GB, disk.getTotalSpace() / GB,
                 runs[0], runs[1], alerts.isConfigured(),
-                app.current(), traffic.last24h(now), jobs.current(now));
+                app.current(), traffic.last24h(now), jobs.current(now), refreshReuseOrNull(now));
+    }
+
+    // 집계를 못 읽어도 상태 화면은 떠야 함. null이면 화면이 그 칸을 그리지 않음
+    private SystemStatus.RefreshReuse refreshReuseOrNull(Instant now) {
+        try {
+            return refreshReuse.lastWeek(now);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     // DB가 죽었을 때도 상태 화면은 떠야 함
