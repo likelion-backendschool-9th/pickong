@@ -54,7 +54,7 @@ public class SecurityConfig {
      * 여기에 없는 경로는 모두 로그인이 필요합니다.
      */
     private static final String[] PUBLIC_PATHS = {
-            "/auth/**",                              // 로그인 · 가입 · 재발급 · 로그아웃 (각자 쿠키로 따로 검증)
+            "/auth/**",                              // 로그인 · 가입 · 재발급 · 로그아웃 (각자 쿠키로 따로 검증, logout-all만 인가 규칙에서 먼저 로그인 필요로 막음)
             "/actuator/health", "/actuator/health/**",
             "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**",
             "/payments/toss/webhook",
@@ -182,6 +182,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         // 오류 응답을 만드는 내부 포워드(/error)는 막지 않아야 원래 오류(404 · 500 등)가 그대로 보입니다.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        // 모든 기기에서 로그아웃: 로그인한 회원을 알아야 해서 바로 아래 /auth/** 허용보다 먼저 막습니다.
+                        .requestMatchers(HttpMethod.POST, "/auth/logout-all").authenticated()
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         // 약관 전문: 가입 화면의 '보기'에서 로그인 전에 엽니다. 조회(GET)만 엽니다.
                         .requestMatchers(HttpMethod.GET, "/terms/**").permitAll()

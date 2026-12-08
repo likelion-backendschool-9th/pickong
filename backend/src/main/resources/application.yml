@@ -109,6 +109,11 @@ pickong:
   # 서버 상태 알림: Discord 채널의 웹훅 주소(비밀값). 비우면 알림을 보내지 않음
   monitoring:
     discord-webhook-url: ${DISCORD_WEBHOOK_URL:}
+    # Refresh Token 재사용 · 유예 재발급 일별 집계 (#540). 운영 상태 화면에 최근 7일을 보여 줍니다.
+    refresh-reuse:
+      # 이 기간이 지난 날의 집계를 매일 04:45(한국 시간)에 지웁니다. (RefreshReuseCleanupScheduler)
+      retention: 90d
+      cleanup-cron: "0 45 4 * * *"
   # 운영 상태의 배포 표식. 시각이 없거나 형식이 아니면 프로세스 시작 시각을 씀
   build:
     version: ${APP_VERSION:0.0.1-SNAPSHOT}

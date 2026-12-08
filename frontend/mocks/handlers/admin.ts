@@ -550,6 +550,20 @@ export const adminRoutes: Route[] = [
         { name: "AI 장소 추출 정리", lastRunAt: new Date(Date.now() - 50 * 60_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 2300, nextRunAt: new Date(Date.now() + 10 * 60_000).toISOString(), failures24h: 1 },
         { name: "사진 정리", lastRunAt: new Date(Date.now() - 5 * 3_600_000).toISOString(), lastResult: "SUCCESS", lastDurationMs: 12_400, nextRunAt: new Date(Date.now() + 19 * 3_600_000).toISOString(), failures24h: 0 },
       ],
+      // 최근 7일 Refresh Token 재사용 집계 (#540, 백엔드 SystemStatus.RefreshReuse와 같은 모양)
+      refreshReuse: {
+        days: 7,
+        graceRetries: 18,
+        revoked: 5,
+        revokedByReason: [{ reason: "GRACE_EXPIRED", count: 4 }, { reason: "SESSION_ENDED", count: 1 }],
+        elapsed: [
+          { bucket: "UNDER_30S", graceRetries: 18, revoked: 1 },
+          { bucket: "UNDER_5M", graceRetries: 0, revoked: 3 },
+          { bucket: "UNDER_1H", graceRetries: 0, revoked: 0 },
+          { bucket: "UNDER_1D", graceRetries: 0, revoked: 1 },
+          { bucket: "OVER_1D", graceRetries: 0, revoked: 0 },
+        ],
+      },
     }),
   },
 
