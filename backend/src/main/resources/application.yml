@@ -148,6 +148,9 @@ pickong:
       # 만료 전에는 지우지 않아서, 폐기된 토큰이 다시 오면 탈취로 감지하는 기능은 만료까지 그대로 동작합니다.
       cleanup-retention: 7d
       cleanup-cron: "0 0 4 * * *"
+      # 폐기된 지 30초가 안 된 토큰이 다시 오면 탈취가 아니라 재발급 응답을 못 받은 재시도로 보고 다시 발급합니다(#515).
+      # 모바일에서 응답이 반영되기 전에 연결이 끊기는 경우를 위해서입니다. 지나면 지금처럼 그 기기의 세션 전체를 폐기합니다.
+      reuse-grace: 30s
     cookie:
       # HTTPS에서만 쿠키 전송. 기본 true(운영), 로컬 http://localhost만 backend/.env에서 COOKIE_SECURE=false
       secure: ${COOKIE_SECURE:true}

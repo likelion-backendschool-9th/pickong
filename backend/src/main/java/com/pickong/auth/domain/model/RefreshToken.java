@@ -58,4 +58,12 @@ public class RefreshToken {
         }
         return RefreshTokenState.ACTIVE;
     }
+
+    /**
+     * 폐기된 지 유예 시간이 안 지났는지. 맞으면 재발급 응답을 못 받은 클라이언트의 재시도일 수 있어,
+     * 세션을 바로 폐기하지 않고 같은 family의 최신 토큰으로 다시 로테이션할 수 있습니다.
+     */
+    public boolean revokedWithin(OffsetDateTime now, Duration grace) {
+        return revokedAt != null && now.isBefore(revokedAt.plus(grace));
+    }
 }

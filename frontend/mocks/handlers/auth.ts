@@ -10,6 +10,7 @@ import { HttpError, html, redirect, withCookies, type Ctx, type Route } from "..
  * - state를 쿠키와 서버에 함께 저장하고 콜백에서 비교합니다 (로그인 CSRF 방지).
  * - 처음 온 소셜 계정은 임시 가입 세션 쿠키만 받고, 온보딩을 마쳐야 Access · Refresh Token 쿠키를 받습니다.
  * - Refresh Token은 쓸 때마다 바뀌고, 이미 바뀐 토큰이 다시 오면 같은 family 전체를 폐기합니다.
+ *   단 바뀐 지 30초 안에 다시 오면 응답을 못 받은 재시도로 보고 다시 발급합니다(#515).
  *
  * 내 정보와 컬렉션은 로그인한 계정의 세션을 사용합니다.
  * 피드 · 지도 등 다른 mock API는 지금처럼 로그인 없이도 응답합니다. 로그인 수단 관리와 장소 제보는 mock 세션을 확인합니다.
@@ -32,6 +33,8 @@ type CookieKey = keyof typeof COOKIE;
 
 /** Access Token 수명: 재발급 흐름을 직접 확인할 수 있도록 짧게 둡니다. MOCK_ACCESS_TTL_SEC로 바꿀 수 있습니다. */
 const ACCESS_TTL_SEC = Number(process.env.MOCK_ACCESS_TTL_SEC ?? 120);
+/** 바뀐 지 이 시간이 안 된 Refresh Token은 재시도로 봅니다(백엔드 pickong.auth.refresh-token.reuse-grace와 같은 값). */
+const REFRESH_REUSE_GRACE_MS = 30_000;
 const REFRESH_TTL_SEC = 14 * 24 * 60 * 60;
 const SIGNUP_TTL_SEC = 30 * 60;
 const OAUTH_STATE_TTL_SEC = 10 * 60;
@@ -77,7 +80,7 @@ const socialAccounts: SocialAccountRow[] = [
 ];
 
 const accessTokens = new Map<string, { userId: string; expiresAt: number }>();
-const refreshTokens = new Map<string, { userId: string; family: string; expiresAt: number; rotated: boolean }>();
+const refreshTokens = new Map<string, { userId: string; family: string; expiresAt: number; rotatedAt: number | null }>();
 const pendingSignups = new Map<
   string,
   { provider: Provider; providerUserId: string; name: string | null; profileImageUrl: string | null; email: string | null; expiresAt: number }
@@ -105,7 +108,7 @@ function issueSession(userId: string, family: string = randomUUID()): string[] {
   const refresh = token();
   const accessExpiresAt = now() + ACCESS_TTL_SEC * 1000;
   accessTokens.set(access, { userId, expiresAt: accessExpiresAt });
-  refreshTokens.set(refresh, { userId, family, expiresAt: now() + REFRESH_TTL_SEC * 1000, rotated: false });
+  refreshTokens.set(refresh, { userId, family, expiresAt: now() + REFRESH_TTL_SEC * 1000, rotatedAt: null });
   return [setCookie("access", access, REFRESH_TTL_SEC), setCookie("refresh", refresh, REFRESH_TTL_SEC), setSessionHint(accessExpiresAt)];
 }
 
@@ -372,7 +375,10 @@ export const authRoutes: Route[] = [
 
   // ── 토큰 ──────────────────────────────────────────────
   {
-    /** Access Token 재발급 + Refresh Token 로테이션. 이미 바뀐 토큰이 다시 오면 family 전체를 폐기합니다. */
+    /**
+     * Access Token 재발급 + Refresh Token 로테이션. 이미 바뀐 토큰이 다시 오면 family 전체를 폐기합니다.
+     * 바뀐 지 30초 안이고 그 family에 살아 있는 토큰이 있으면, 응답을 못 받은 재시도로 보고 그 토큰을 바꿔 다시 발급합니다.
+     */
     method: "POST",
     path: "/api/v1/auth/refresh",
     handler: (ctx) => {
@@ -381,11 +387,16 @@ export const authRoutes: Route[] = [
       if (!row || row.expiresAt < now()) {
         throw new HttpError(401, "INVALID_REFRESH_TOKEN", "로그인이 필요해요.", clearSessionCookies());
       }
-      if (row.rotated) {
+      if (row.rotatedAt !== null) {
+        const current = [...refreshTokens.values()].find((t) => t.family === row.family && t.rotatedAt === null);
+        if (current && now() - row.rotatedAt < REFRESH_REUSE_GRACE_MS) {
+          current.rotatedAt = now();
+          return withCookies(undefined, issueSession(row.userId, row.family));
+        }
         revokeFamily(row.family);
         throw new HttpError(401, "REFRESH_TOKEN_REUSED", "보안을 위해 로그아웃됐어요. 다시 로그인해 주세요.", clearSessionCookies());
       }
-      row.rotated = true;
+      row.rotatedAt = now();
       return withCookies(undefined, issueSession(row.userId, row.family));
     },
   },
