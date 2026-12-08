@@ -1,6 +1,7 @@
 package com.pickong.collection.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -184,16 +185,12 @@ class CollectionSearchIntegrationTest {
     }
 
     @Test
-    @DisplayName("POINT EMPTY는 SQL NULL이 아니고 좌표 함수는 NULL을 반환한다")
-    void emptyGeographyHasNoCoordinates() {
-        jdbc.update("""
+    @DisplayName("POINT EMPTY는 NOT NULL을 통과하지만 DB가 거절한다 (ck_places_location_not_empty)")
+    void emptyGeographyIsRejected() {
+        assertThatThrownBy(() -> jdbc.update("""
                 INSERT INTO places (source_type, name, location, category, visibility)
                 VALUES ('SYSTEM', 'empty-point', ST_GeogFromText('POINT EMPTY'), 'CAFE', 'PUBLIC')
-                """);
-        assertThat(jdbc.queryForObject("""
-                SELECT location IS NOT NULL AND ST_X(location::geometry) IS NULL
-                  FROM places WHERE name = 'empty-point'
-                """, Boolean.class)).isTrue();
+                """)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
     @Test

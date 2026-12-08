@@ -234,6 +234,12 @@ public class FeedService implements FeedUseCase {
     }
 
     @Override
+    @Transactional
+    public void unlinkPlace(long placeId) {
+        feedRepository.unlinkPlace(placeId);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<FeedPlaceGroup> getFeedPlaces(String tab, Long userId) {
         // tab 값 검증: recommended·following 외 값은 400 반환

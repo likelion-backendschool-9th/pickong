@@ -96,6 +96,34 @@ class PurchaseHttpIntegrationTest {
     }
 
     @Test
+    void buyerKeepsTheSnapshotThroughSellerAndCollectionChangesExceptAnAdminHide() throws Exception {
+        String snapshot = "/api/v1/me/purchases/" + purchaseId + "/snapshot";
+        // 판매자 영구 정지, 무료 전환, 컬렉션 삭제 뒤에도 산 버전은 계속 열람
+        jdbc.update("UPDATE users SET status = 'BANNED' WHERE id = ?", seller);
+        jdbc.update("""
+                UPDATE collections SET price = NULL, sale_enabled = FALSE, visibility = 'PRIVATE', deleted_at = now()
+                 WHERE public_id = ?
+                """, collectionPublicId);
+        mvc.perform(get(snapshot).servletPath("/api/v1").with(authentication(member(buyer))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("구매 당시 제목"));
+
+        // 관리자 숨김만 막고, 열람 기록도 남기지 않음
+        jdbc.update("UPDATE collections SET hidden_at = now() WHERE public_id = ?", collectionPublicId);
+        mvc.perform(get(snapshot).servletPath("/api/v1").with(authentication(member(buyer))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PURCHASE_SNAPSHOT_HIDDEN"));
+        mvc.perform(post(snapshot + "/open").servletPath("/api/v1").with(csrf()).with(authentication(member(buyer))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PURCHASE_SNAPSHOT_HIDDEN"));
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "SELECT first_viewed_at FROM collection_purchases WHERE id = ?", OffsetDateTime.class, purchaseId)).isNull();
+        // 구매 상세(환불 신청 근거)는 그대로
+        mvc.perform(get("/api/v1/me/purchases/" + purchaseId).servletPath("/api/v1").with(authentication(member(buyer))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void listsAndReadsOnlyTheBuyersPurchase() throws Exception {
         mvc.perform(get("/api/v1/me/purchases").servletPath("/api/v1").with(authentication(member(buyer))))
                 .andExpect(status().isOk())

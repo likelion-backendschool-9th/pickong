@@ -25,6 +25,8 @@ public enum CollectionErrorCode implements ErrorCode {
     COLLECTION_SNAPSHOT_LOCATION_INVALID(409, "장소 좌표가 없어 구매 버전을 만들 수 없어요."),
     COLLECTION_NOT_READY_FOR_SALE(409, "판매할 수 있는 공개 장소가 3곳 이상 필요해요."),
     COLLECTION_SALE_CONFLICT(409, "장소 정보가 변경 중이에요. 다시 시도해 주세요."),
+    COLLECTION_SALE_BLOCKED(409, "관리자가 판매를 중지한 컬렉션이에요."),
+    COLLECTION_MODERATION_CONFLICT(409, "현재 상태에서는 이 작업을 할 수 없어요."),
     /** 핀 아이콘이 Collection.MAX_PIN_ICON_LENGTH(30자, ERD pin_icon 길이)를 넘음 */
     PIN_ICON_TOO_LONG(400, "핀 아이콘을 확인해 주세요."),
     /** 담을 · 순서를 바꿀 장소를 하나도 보내지 않음 */
@@ -51,6 +53,8 @@ public enum CollectionErrorCode implements ErrorCode {
     ALREADY_PURCHASED(409, "이미 구매한 컬렉션이에요."),
     PURCHASE_NOT_FOUND(404, "구매 내역을 찾을 수 없어요."),
     PURCHASE_SNAPSHOT_CLOSED(403, "환불된 구매의 내용은 볼 수 없어요."),
+    /** 관리자가 숨긴 컬렉션은 구매자도 산 버전을 볼 수 없음 (판매자 정지 · 탈퇴, 삭제, 무료 전환은 계속 열람) */
+    PURCHASE_SNAPSHOT_HIDDEN(403, "운영 정책에 따라 지금은 볼 수 없는 컬렉션이에요."),
     REFUND_BLOCKED(409, "현재 구매 상태에서는 이 요청을 처리할 수 없어요.");
 
     private final int status;

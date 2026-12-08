@@ -287,3 +287,31 @@ export interface AdminMediaConfirmationDto {
   contentType: string;
   sizeBytes: number;
 }
+
+/** 판매 버전의 장소 (백엔드 collection_version_places). 구매 당시 값이라 원본 장소가 바뀌어도 그대로입니다. */
+export interface CollectionVersionPlaceRow {
+  placeId: string;
+  name: string;
+  address: string | null;
+  lat: number;
+  lng: number;
+  category: string;
+  phone: string | null;
+  description: string | null;
+  /** 구매 당시 장소 사진. 원본 사진이 바뀌어도 그대로 (#352) */
+  imageUrl: string | null;
+  /** 요일(0~6) 순. 시각은 자정부터의 분 */
+  businessHours: { dayOfWeek: number; openTime: number; closeTime: number; closed: boolean }[];
+}
+
+/** 판매 버전 (백엔드 collection_versions). 구매가 승인될 때 내용이 바뀌었으면 하나씩 생깁니다. */
+export interface CollectionVersionRow {
+  collectionId: string;
+  versionNo: number;
+  title: string;
+  description: string | null;
+  pinColor: "LIME" | "GREEN" | "BROWN";
+  pinIcon: string | null;
+  createdAt: string;
+  places: CollectionVersionPlaceRow[];
+}

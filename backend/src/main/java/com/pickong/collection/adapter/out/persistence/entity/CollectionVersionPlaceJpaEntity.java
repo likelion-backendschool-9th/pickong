@@ -43,6 +43,10 @@ public class CollectionVersionPlaceJpaEntity {
     @Column(name = "detail_snapshot", columnDefinition = "jsonb")
     @ColumnTransformer(read = "CAST(detail_snapshot AS text)", write = "CAST(? AS jsonb)")
     private String detailSnapshot;
+    @Column(name = "image_url", columnDefinition = "text")
+    private String imageUrl;
+    @Column(name = "image_media_id")
+    private Long imageMediaId;
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
@@ -61,6 +65,8 @@ public class CollectionVersionPlaceJpaEntity {
                 .array();
         row.category = place.category();
         row.detailSnapshot = place.details() == null ? null : json.writeValueAsString(place.details());
+        row.imageUrl = place.imageUrl();
+        row.imageMediaId = place.imageMediaId();
         row.createdAt = createdAt;
         return row;
     }
@@ -71,6 +77,6 @@ public class CollectionVersionPlaceJpaEntity {
         double latitude = coordinates.getDouble();
         return new CollectionVersionPlace(placeId, placePublicId, position, name, address,
                 new GeoPoint(latitude, longitude), category,
-                detailSnapshot == null ? null : json.readValue(detailSnapshot, Details.class));
+                detailSnapshot == null ? null : json.readValue(detailSnapshot, Details.class), imageUrl, imageMediaId);
     }
 }

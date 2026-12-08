@@ -43,11 +43,12 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
     static final String PLACE_VISIBLE = "p.deleted_at IS NULL AND (p.visibility = 'PUBLIC' OR p.owner_id = :viewerId)";
 
     private static final String PAID_NON_OWNER = "c.price IS NOT NULL AND c.owner_id IS DISTINCT FROM :viewerId";
-    // Same public qualification as collection_public_place_count in the sale migration.
+    // Same public qualification as collection_public_place_count (V202612040933, empty points excluded since V202612080020).
     private static final String PUBLIC_ORDERED_PLACES = """
             SELECT cp.place_id, cp.sort_order, cp.id
               FROM collection_places cp JOIN places p ON p.id = cp.place_id
              WHERE cp.collection_id = %s AND p.deleted_at IS NULL AND p.visibility = 'PUBLIC'
+               AND NOT ST_IsEmpty(p.location::geometry)
                AND NOT EXISTS (SELECT 1 FROM collection_places earlier
                                 WHERE earlier.collection_id = cp.collection_id AND earlier.place_id = cp.place_id
                                   AND (earlier.sort_order, earlier.id) < (cp.sort_order, cp.id))
@@ -147,6 +148,9 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
     private static final String SELECT_SNAPSHOT_PLACES = """
             SELECT p.id, p.public_id, p.name, p.address, p.category,
                    ST_Y(p.location::geometry) AS lat, ST_X(p.location::geometry) AS lng,
+                   NULLIF(btrim(p.image_url), '') AS image_url,
+                   -- places.image_media_id에는 FK가 없어, 실제로 있는 미디어 행만 연결합니다 (스냅샷 FK는 RESTRICT)
+                   (SELECT m.id FROM media_files m WHERE m.id = p.image_media_id) AS image_media_id,
                    CASE WHEN p.source_type = 'SYSTEM' THEN
                      nullif(jsonb_strip_nulls(jsonb_build_object(
                         'phone', p.phone, 'description', p.description,
@@ -249,7 +253,8 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
             return new CollectionVersionPlace(rs.getLong("id"), rs.getObject("public_id", UUID.class), position,
                     rs.getString("name"), rs.getString("address"),
                     snapshotPoint(rs), rs.getString("category"),
-                    details == null ? null : json.readValue(details, Details.class));
+                    details == null ? null : json.readValue(details, Details.class),
+                    rs.getString("image_url"), rs.getObject("image_media_id", Long.class));
         });
     }
 

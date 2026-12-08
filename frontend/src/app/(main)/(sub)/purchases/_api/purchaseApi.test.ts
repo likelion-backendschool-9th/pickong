@@ -51,7 +51,7 @@ describe("구매 API 매핑", () => {
     });
   });
 
-  it("스냅샷 장소는 순서만 남기고 좌표나 사진은 받지 않는다", () => {
+  it("스냅샷 장소는 순서와 구매 당시 사진만 남기고 좌표는 받지 않는다", () => {
     const snapshot = toSnapshot({
       purchaseId: 3,
       versionId: 8,
@@ -61,13 +61,14 @@ describe("구매 API 매핑", () => {
       firstViewedAt: "2026-12-04T10:00:00Z",
       placeCount: 2,
       places: [
-        { position: 1, name: "공원", address: "부산", category: "PARK" },
-        { position: 0, name: "카페", address: null },
+        { position: 1, name: "공원", address: "부산", category: "PARK", imageUrl: "https://cdn.example/park.jpg" },
+        { position: 0, name: "카페", address: null, imageUrl: "" },
       ],
     });
     expect(snapshot.places.map((place) => place.name)).toEqual(["카페", "공원"]);
-    expect(snapshot.places[0]).toEqual({ position: 0, name: "카페", address: null, category: null });
-    expect(JSON.stringify(snapshot)).not.toMatch(/lat|lng|photo|image/i);
+    expect(snapshot.places[0]).toEqual({ position: 0, name: "카페", address: null, category: null, imageUrl: null });
+    expect(snapshot.places[1].imageUrl).toBe("https://cdn.example/park.jpg");
+    expect(JSON.stringify(snapshot)).not.toMatch(/lat|lng/i);
   });
 });
 

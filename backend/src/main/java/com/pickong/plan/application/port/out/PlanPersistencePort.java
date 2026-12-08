@@ -1,6 +1,7 @@
 package com.pickong.plan.application.port.out;
 
 import com.pickong.plan.domain.model.Plan;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,4 +22,7 @@ public interface PlanPersistencePort {
 
     /** 회원의 일정과 장소를 모두 지웁니다. */
     void deleteAllOf(long userId);
+
+    /** 이 장소(내부 id)가 들어 있는 일정의 공개 id, 일정 id 순서 (#508) */
+    List<UUID> findPlanIdsWithPlace(long placeId);
 }

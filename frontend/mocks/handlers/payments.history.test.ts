@@ -81,6 +81,30 @@ describe("구매 내역 mock", () => {
     expect(read.handler(ctx(id))).toEqual(opened);
   });
 
+  it("관리자가 숨긴 컬렉션만 막고, 열람 장소에는 사진을 담는다", () => {
+    db.purchases.push({
+      id, userId: ME_ID, collectionId: "c-jimin-hidden", amount: 1500,
+      method: "TEST", purchasedAt: "2026-12-04T00:00:00.000Z", status: "PAID",
+    });
+    const collection = db.collections.find((c) => c.id === "c-jimin-hidden")!;
+    const read = route("GET", "/api/v1/me/purchases/:id/snapshot");
+    const open = route("POST", "/api/v1/me/purchases/:id/snapshot/open");
+    try {
+      collection.hiddenAt = "2026-12-05T00:00:00.000Z";
+      for (const request of [read, open]) {
+        expect(() => request.handler(ctx(id))).toThrowError(
+          expect.objectContaining({ status: 403, code: "PURCHASE_SNAPSHOT_HIDDEN" }),
+        );
+      }
+      expect(db.purchases.find((purchase) => purchase.id === id)?.firstViewedAt ?? null).toBeNull();
+    } finally {
+      collection.hiddenAt = null;
+    }
+    const opened = open.handler(ctx(id)) as { places: Array<Record<string, unknown>> };
+    expect(opened.places.length).toBeGreaterThan(0);
+    expect(opened.places.every((place) => "imageUrl" in place)).toBe(true);
+  });
+
   it("환불 신청 상태와 저장 수수료를 실제 구매 상태와 구분해 조회한다", () => {
     db.purchases.push({
       id, userId: ME_ID, collectionId: "missing-collection", amount: 1500, fee: 420,

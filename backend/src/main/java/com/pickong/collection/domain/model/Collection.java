@@ -42,6 +42,7 @@ public class Collection {
     private Long coverMediaId;
     private Integer price;
     private boolean saleEnabled;
+    private OffsetDateTime saleBlockedAt;
     private int placeCount;
     private OffsetDateTime hiddenAt;
     private OffsetDateTime deletedAt;
@@ -85,6 +86,9 @@ public class Collection {
             }
         }
         if (enabled) {
+            if (saleBlockedAt != null) {
+                throw new BusinessException(CollectionErrorCode.COLLECTION_SALE_BLOCKED);
+            }
             if (price == null) {
                 throw new BusinessException(CollectionErrorCode.INVALID_COLLECTION_SALE_STATUS);
             }

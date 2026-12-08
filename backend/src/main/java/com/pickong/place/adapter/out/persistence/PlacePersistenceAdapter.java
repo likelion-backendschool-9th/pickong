@@ -158,6 +158,25 @@ public class PlacePersistenceAdapter implements PlacePersistencePort {
                 """, (rs, rowNum) -> toPlace(rs), ownerId);
     }
 
+    @Override
+    public Optional<Place> findOwnCustomPlaceForUpdate(long ownerId, UUID publicId) {
+        return jdbc.query(SELECT_COLUMNS + """
+                 WHERE public_id = ? AND owner_id = ? AND source_type = 'CUSTOM' AND deleted_at IS NULL
+                 FOR UPDATE
+                """, (rs, rowNum) -> toPlace(rs), publicId, ownerId).stream().findFirst();
+    }
+
+    @Override
+    public void updateCustomPlace(long placeId, String name, String category, String description, OffsetDateTime now) {
+        jdbc.update("UPDATE places SET name = ?, category = ?, description = ?, updated_at = ? WHERE id = ?",
+                name, category, description, now, placeId);
+    }
+
+    @Override
+    public void softDeleteCustomPlace(long placeId, OffsetDateTime now) {
+        jdbc.update("UPDATE places SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", now, now, placeId);
+    }
+
     private static final String SELECT_COLUMNS = """
             SELECT id, public_id, source_type, visibility, name, address, region, country_code,
                    ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng,

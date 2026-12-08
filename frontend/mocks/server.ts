@@ -17,6 +17,7 @@ import { adminTermsRoutes } from "./handlers/adminTerms.ts";
 import { adminTrafficRoutes } from "./handlers/adminTraffic.ts";
 import { adminPlaceRoutes } from "./handlers/adminPlaces.ts";
 import { authRoutes } from "./handlers/auth.ts";
+import { collectionVersionRoutes } from "./handlers/collectionVersions.ts";
 import { creatorRoutes } from "./handlers/creator.ts";
 import { discoverRoutes } from "./handlers/discover.ts";
 import { notificationRoutes } from "./handlers/notifications.ts";
@@ -43,6 +44,7 @@ const handle = createRouter([
   ...postRoutes,
   ...mediaRoutes,
   ...placeRoutes,
+  ...collectionVersionRoutes,
   ...placeSubmissionRoutes,
   ...importRoutes,
   ...planRoutes,

@@ -45,6 +45,11 @@ public class CollectionPersistenceAdapter implements CollectionPersistencePort {
     }
 
     @Override
+    public boolean isHiddenById(long id) {
+        return repository.isHiddenById(id);
+    }
+
+    @Override
     public Optional<Collection> findActiveByIdForUpdate(long id) {
         return repository.findActiveByIdForUpdate(id).map(CollectionJpaEntity::toDomain);
     }

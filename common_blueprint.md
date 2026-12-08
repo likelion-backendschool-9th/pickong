@@ -392,10 +392,11 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 | 필드 | 응답 |
 | --- | --- |
-| `place` | 공개 ID, 이름, 주소, 카테고리, 평평한 `lat`·`lng`, 사진 URL, 공개 범위, `isCustom` |
+| `place` | 공개 ID, 이름, 주소, 카테고리, 평평한 `lat`·`lng`, 사진 URL, 공개 범위, `isCustom`, `description`(없으면 `null`) |
 | `saved` | 요청 회원 본인의 기존 `SavedPlaceDto` 또는 `null` |
 | `weeklyHours` · `hoursExceptions` | 정기·날짜별 영업시간 배열. 정보가 없으면 각각 `[]` |
-| `visits` · `discoveredFrom` · `relatedPostCount` · `isOwner` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
+| `isOwner` | 내가 직접 등록한 장소(CUSTOM · 내 소유)면 `true`. 화면은 이 값으로 수정 · 삭제(`PATCH` · `DELETE /places/{placeId}`)를 보여 줍니다(#505) |
+| `visits` · `discoveredFrom` · `relatedPostCount` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
 
 백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·볼 수 없는 PRIVATE·소프트 삭제 404를 반환합니다. 내가 만든 PRIVATE 장소(내 장소)와, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200입니다(#312). 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
 
@@ -415,19 +416,41 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
 
-**직접 등록한 장소 목록 (#506)**
+**직접 등록한 장소 목록 · 수정 · 삭제 (#506 · #507 · #508)**
 
-설정 > 직접 등록한 장소(`/places/mine`)의 목록입니다. 수정(`PATCH /places/{id}`, #507) · 삭제(`DELETE /places/{id}`, #508)는 아직 백엔드에 없습니다.
+설정 > 직접 등록한 장소(`/places/mine`)의 목록과 수정 · 삭제(`/places/[placeId]/edit`)입니다.
 
-| 요청 | 응답 |
-| --- | --- |
-| `GET /me/places` | 200 `PlaceDto[]` |
+| 요청 | 본문 | 응답 |
+| --- | --- | --- |
+| `GET /me/places` | | 200 `PlaceDto[]` |
+| `PATCH /places/{placeId}` | `{ name?, category?, description? }` | 200 `PlaceDto` |
+| `DELETE /places/{placeId}` | | 204 |
+
+목록:
 
 - 로그인 필수(비로그인 401). 내가 만든(`owner_id` = 나) CUSTOM 장소 중 삭제되지 않은 것만 돌려줍니다. 남의 장소 · SYSTEM 장소(내가 제보해 승인된 장소 포함) · 삭제된 장소는 빠집니다.
 - 남이 공유한 장소를 가져와 만든 복제본(#509)도 내 장소라 나옵니다.
 - **최신순**(만든 시각, 같으면 나중에 만든 장소 먼저)입니다. 페이지 없이 전부 돌려주고, 없으면 빈 배열입니다.
 - 각 항목은 `isCustom: true`, `visibility: "PRIVATE"`, `businessHours: null`입니다. `imageUrl`은 장소 기본 사진이라 내 장소에는 보통 null이고, 개인 사진은 저장 장소 사진입니다.
 - 장소별 태그(`/me/places/{id}/tags`)는 별개 API이고 아직 mock입니다.
+
+수정 (#507):
+- 로그인 필수(비로그인 401). **보낸 값만** 바꿉니다(없거나 `null`이면 그대로). 검사 규칙과 오류 코드는 내 장소 만들기와 같습니다: 이름 1~40자(`SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`), 카테고리(`CATEGORY_REQUIRED` · `INVALID_CATEGORY`), 설명 200자(`DESCRIPTION_TOO_LONG`). 이름 · 설명은 앞뒤 공백을 지웁니다.
+- **설명을 빈 문자열(공백만 포함)로 보내면 지웁니다**(응답 `description: null`). 수정 화면은 세 값을 늘 보내므로 설명 칸을 비우면 지워집니다.
+- 공개 범위는 받지 않습니다(보내도 무시, 항상 `PRIVATE`). 위치는 바꿀 수 없습니다.
+- 내가 만든 삭제되지 않은 CUSTOM 장소만 고칠 수 있고, 남의 장소 · SYSTEM 장소 · 삭제된 장소 · 없는 id · 형식이 틀린 id는 모두 **404 `PLACE_NOT_FOUND`**입니다(장소가 있다는 사실을 숨김). 가져와 만든 복제본(#509)도 고칠 수 있고 원본은 그대로입니다.
+- 장소 행을 잠그고 바꿔, 같은 장소의 수정이 동시에 와도 차례로 처리됩니다.
+- 바꾼 이름 · 카테고리 · 설명은 이 장소를 가리키는 곳(내 지도, 이 장소를 올린 게시물 등)에 그대로 보입니다. 구매한 컬렉션 스냅샷은 값을 복사해 두므로 바뀌지 않습니다.
+
+삭제 (#508):
+- 로그인 필수(비로그인 401). 수정과 같이 내가 만든 삭제되지 않은 CUSTOM 장소만 지울 수 있고, 남의 장소 · SYSTEM 장소 · 이미 지운 장소 · 없는 id · 형식이 틀린 id는 모두 **404 `PLACE_NOT_FOUND`**입니다.
+- 장소는 **소프트 삭제**(`deleted_at`)합니다. 여러 모듈의 FK가 장소를 가리켜 행을 지울 수 없습니다. 지운 장소는 장소 상세 · 지도 · 목록 어디에도 나오지 않습니다.
+- 한 트랜잭션에서 함께 정리합니다.
+  - **내 지도:** 이 장소의 저장 장소를 지웁니다. 그 저장 장소를 담은 내 컬렉션 구성 장소와 저장 장소 사진 연결도 함께 지워집니다(저장 장소 삭제와 같은 흐름).
+  - **게시물:** 이 장소를 올린 게시물은 남고, 장소 연결만 빠집니다(장소를 고르지 않은 게시물과 같음). 사진 · 텍스트 항목의 장소도 비워집니다. 피드 지도 · 프로필 방문 지도에서도 그 장소가 빠집니다.
+  - **일정:** 이 장소가 일정에서 빠지고, 남은 장소의 순서가 0부터 다시 매겨집니다. 그 장소의 방문 기록 · 고정 시간도 함께 사라지고, 다녀온 일정도 같습니다.
+- 내 장소는 게시물 · 일정에 나만 걸 수 있어서(공개 장소 · 내가 만든 장소만), 정리되는 게시물 · 일정은 내 것뿐입니다.
+- 남이 가져가 만든 복제본(#509)은 그 회원의 장소라 그대로 남습니다. 구매한 컬렉션 스냅샷은 값을 복사해 두어 바뀌지 않습니다.
 
 #### 회원 장소 제보 (#311 · #519)
 
@@ -807,7 +830,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - 응답 `saleStatus`: `FREE` · `PAUSED` · `ON_SALE`.
 - 요청 `saleStatus`: `PAUSED` · `ON_SALE`만. 생략하면 유지.
 - 유료 생성 직후 `PAUSED`. 유료 컬렉션은 `PUBLIC`.
-- 판매 시작·재개에는 활동 중 승인 크리에이터와 공개 적격 장소 3곳 이상이 필요합니다. 공개 적격은 삭제되지 않은 `PUBLIC` 장소입니다.
+- 판매 시작·재개에는 활동 중 승인 크리에이터와 공개 적격 장소 3곳 이상이 필요합니다. 공개 적격은 삭제되지 않고 좌표가 비어 있지 않은 `PUBLIC` 장소입니다. 빈 좌표(`POINT EMPTY`)는 DB가 새로 저장하지 못하게 막고, 예전에 저장된 행은 미리보기·판매 장소 수·스냅샷에서 뺍니다(#352).
 - 판매 중지는 가격을 유지합니다. 조건이 깨지면 판매가 멈추고, 조건이 복구돼도 자동으로 재개하지 않습니다.
 - `isListed`는 판매 상태와 별개입니다.
 
@@ -857,7 +880,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 `PurchaseResponse`는 `id`, `collectionId`(공개 UUID), `title`, `sellerId`, `amount`, `feeRate`, `feeAmount`, `status`(`ACTIVE`·`REFUNDED`), `firstViewedAt`, `purchasedAt`, `refundInfo`(아래 `PurchaseRefundResponse`)입니다. 승인 직후 `firstViewedAt`은 null입니다. 승인과 구매 상세 조회는 열람을 기록하지 않습니다.
 
-`PurchaseSnapshotResponse`는 `purchaseId`, `versionId`, `versionNo`, `title`, `description`, `firstViewedAt`, `placeCount` 및 열람한 경우의 `places`(`position`, `name`, `address`, `category`)입니다. 미열람 GET은 `firstViewedAt: null`을 반환하고 `places`를 생략합니다. 두 스냅샷 경로 모두 환불 대기·처리·결과 확인 중에는 409 `REFUND_BLOCKED`, 환불 완료 구매에는 403 `PURCHASE_SNAPSHOT_CLOSED`을 반환합니다. 본인 구매 확인과 최초 열람의 잠금·롤백 규칙은 [backend 5.2.5](backend_blueprint.md#525-버전-스냅샷--첫-열람--환불)를 따릅니다.
+`PurchaseSnapshotResponse`는 `purchaseId`, `versionId`, `versionNo`, `title`, `description`, `firstViewedAt`, `placeCount` 및 열람한 경우의 `places`(`position`, `name`, `address`, `category`, `imageUrl`)입니다. `imageUrl`은 구매 당시 장소 사진이고 항상 키가 있으며 없으면 null입니다. 원본 장소 사진이 바뀌거나 지워져도 그대로입니다. 미열람 GET은 `firstViewedAt: null`을 반환하고 `places`를 생략합니다. 두 스냅샷 경로 모두 환불 대기·처리·결과 확인 중에는 409 `REFUND_BLOCKED`, 환불 완료 구매에는 403 `PURCHASE_SNAPSHOT_CLOSED`, 관리자가 숨긴 컬렉션(`hidden_at`)에는 403 `PURCHASE_SNAPSHOT_HIDDEN`을 반환합니다. 숨김 차단은 환불 검사 뒤에 하며 최초 열람 시각을 기록하지 않습니다. 판매자의 정지·탈퇴, 컬렉션 삭제·비공개·무료 전환 뒤에도 구매자는 계속 열람합니다(#352). 본인 구매 확인과 최초 열람의 잠금·롤백 규칙은 [backend 5.2.5](backend_blueprint.md#525-버전-스냅샷--첫-열람--환불)를 따릅니다.
 
 결제 준비와 권한 부여 시 판매 자격을 각각 검사합니다. 구매 시점의 버전, 판매자, 금액, 수수료율과 수수료액을 저장합니다. 수수료액은 구매액 × 수수료율을 원 단위 HALF_UP으로 계산하며, 이후 가격·등급·수수료율 변경과 무관하게 저장값을 사용합니다.
 
@@ -871,7 +894,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | GET | `/collections/{collectionId}/versions/{versionNo}` | 200 `CollectionVersionDetailResponse` |
 
 - `CollectionVersionResponse`는 `versionNo`, `title`, `description`(null 가능), `placeCount`, `createdAt`입니다.
-- `CollectionVersionDetailResponse`는 위 항목에 `pinColor`, `pinIcon`(null 가능), `places`를 더합니다. `places`는 `position` 순이고 각 항목은 `position`, `placeId`(원본 장소 공개 UUID, 원본이 지워졌을 수 있음), `name`, `address`, `lat`, `lng`, `category`, `phone`, `description`, `businessHours`입니다. 이름부터 영업시간까지 모두 구매 당시 값이라 원본 장소가 바뀌어도 그대로입니다. `phone` · `description`은 null 가능(직접 추가한 장소는 상세를 복사하지 않음), `businessHours`는 없으면 빈 배열이고 각 항목은 `dayOfWeek`(0~6), `openTime` · `closeTime`(자정부터의 분, 1440을 넘는 종료는 다음 날), `closed`입니다. 사진은 저장하지 않아 없습니다.
+- `CollectionVersionDetailResponse`는 위 항목에 `pinColor`, `pinIcon`(null 가능), `places`를 더합니다. `places`는 `position` 순이고 각 항목은 `position`, `placeId`(원본 장소 공개 UUID, 원본이 지워졌을 수 있음), `name`, `address`, `lat`, `lng`, `category`, `phone`, `description`, `businessHours`입니다. 이름부터 영업시간까지 모두 구매 당시 값이라 원본 장소가 바뀌어도 그대로입니다. `phone` · `description`은 null 가능(직접 추가한 장소는 상세를 복사하지 않음), `businessHours`는 없으면 빈 배열이고 각 항목은 `dayOfWeek`(0~6), `openTime` · `closeTime`(자정부터의 분, 1440을 넘는 종료는 다음 날), `closed`입니다. `imageUrl`은 구매 당시 장소 사진이며 null 가능합니다.
 - 오류: 404 `COLLECTION_NOT_FOUND`(없음 · 삭제 · 형식이 틀린 id · 볼 수 없는 남의 컬렉션), 403 `COLLECTION_VERSIONS_OWNER_ONLY`(볼 수 있지만 남의 것. 구매자 포함), 404 `COLLECTION_VERSION_NOT_FOUND`(없는 번호, 1 이상 정수의 표준 표기가 아닌 번호. 예: `01`, `+1`).
 
 **회원·관리자 환불 API (#440 · #446 · #472)**
@@ -932,15 +955,17 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 - `V202612041800__create_collection_purchases.sql`은 구매자·판매자·컬렉션·결제·버전 참조, 구매 금액·수수료율·수수료액, 구매 상태·최초 열람·정산 연결·시각 컬럼을 가진 `collection_purchases`를 생성합니다. `payment_id` UNIQUE, `(user_id, collection_id) WHERE status = 'ACTIVE'` 부분 UNIQUE, 버전과 컬렉션의 복합 FK를 적용합니다. 구매 금액은 500~50,000원이고 수수료율(`NUMERIC(5,2)`)은 0~1, 수수료액은 0 이상입니다.
 - 등급 API는 기존 `creator_grades`와 `creators.grade_id`를 사용합니다. 등급 이름 UNIQUE와 등급 참조 FK는 기존 제약입니다.
+- `V202612080010__add_collection_version_place_images.sql`은 `collection_version_places`에 `image_url`과 `image_media_id`를 추가합니다. `image_media_id`는 `media_files` FK(`ON DELETE RESTRICT`)라 구매 버전이 쓰는 미디어 행은 지울 수 없습니다.
+- `V202612080020__reject_empty_place_locations.sql`은 `places.location`의 빈 좌표를 막는 CHECK를 추가합니다. 빈 좌표 행이 이미 있으면 `NOT VALID`로 두어 배포를 멈추지 않고 새 쓰기만 막으며, 공개 장소 수·판매 잠금 함수에서 빈 좌표를 뺍니다.
 - `V202612041900__constrain_payment_amount.sql`은 `payments.amount > 0` CHECK를 추가합니다. `payments.order_id` UNIQUE는 기존 `V202612041606__create_payments.sql`의 제약입니다. 승인 복구·보상은 기존 결제 컬럼을 재사용합니다. 환불·정산 테이블과 배포 전 FK 점검은 [backend 5.2.6](backend_blueprint.md#526-settlement-상세-트리)을 따릅니다.
 - 실제 프론트는 서버의 `canPurchase`를 사용하며 현재 SDK는 테스트 클라이언트 키로 연결합니다. Mock은 서버 가격으로 `READY` 주문을 만들고 본인 목록을 반환하지만, confirm은 409 `PAYMENT_FAILED`로 처리해 구매 권한을 만들지 않습니다. Mock 상세의 `canPurchase`는 false입니다.
 
 **후속 범위**
 
-- 구매 스냅샷 사진 보존, 실제 정산 지급 및 관리자 정산 페이지 전체의 실제 API 연결, 미확정 환불 수동 종료·재승인.
+- 실제 정산 지급 및 관리자 정산 페이지 전체의 실제 API 연결, 미확정 환불 수동 종료·재승인.
 
 
-DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 사진 참조를 저장하지 않습니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다. 소유자는 위 판매 버전 API로 조회합니다.
+DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 구매 당시 사진 주소와 미디어 id를 함께 저장합니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다. 소유자는 위 판매 버전 API로 조회합니다.
 
 ### 5.23 프로필 사진 (#459)
 
@@ -1072,6 +1097,18 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 - 차단된 IP는 관리자 로그인과 `/admin/**` 전체가 403 `ADMIN_IP_BLOCKED`입니다. 회원 API는 막지 않습니다. IP는 IPv4 · IPv6 주소 하나만 받습니다(대역 차단 없음).
 - 차단 · 해제는 작업 기록에 `BLOCK_ADMIN_IP` · `UNBLOCK_ADMIN_IP`(target_type=`IP_BLOCK`, detail에 IP와 기간)로 남고, 감사 기록의 `targetName`은 IP입니다.
 - **실제 IP:** 운영은 호스트 프록시 → nginx → Next → 백엔드입니다. 백엔드는 상대가 내부 주소일 때만 `X-Forwarded-For`를 보고, 오른쪽부터 내부 주소를 건너뛴 첫 공인 주소를 씁니다(`common.web.ClientIp`). 호스트 프록시가 `X-Forwarded-For`에 실제 주소를 덧붙여야 맞게 동작합니다.
+
+### 5.29 관리자 컬렉션 관리
+
+경로 앞에는 `/api/v1`이 붙습니다. 활성 관리자는 컬렉션을 조회하고 숨김과 숨김 해제를 할 수 있습니다. 판매 중지와 판매 중지 해제는 관리자(OPERATOR) 이상, 환불 제외 판매액은 최고 관리자만 볼 수 있습니다.
+
+| 경로 | 요청 및 응답 |
+| --- | --- |
+| `GET /admin/collections` | `filter=ALL\|PAID\|FREE\|HIDDEN\|SALE_STOPPED`, 제목이나 소유자 아이디 검색 `q`, 0부터 시작하는 `page`. 삭제된 컬렉션은 제외하고 최신 등록순으로 20개씩 `{items, hasMore}` 반환 |
+| `GET /admin/collections/{collectionId}` | 공개 UUID 사용. 목록 요약과 설명, 장소 순서, 최근 신고 20건, 처리 중인 환불 수, 환불 제외 판매액(`netSales`) 반환. 구매 건수는 환불 건도 포함합니다. `netSales`는 `ACTIVE` 구매 금액의 합계로, 환불 완료 건을 제외하지만 수수료는 차감하지 않습니다. 최고 관리자 외에는 `null` |
+| `PATCH /admin/collections/{collectionId}` | CSRF와 함께 `{action, reason}`. `HIDE`, `RESTORE`, `BLOCK_SALE`, `UNBLOCK_SALE` 및 공백이 아닌 사유 200자 이내. 성공 204, 권한 부족 403, 삭제 또는 없는 컬렉션 404, 현재 상태와 충돌 409 |
+
+숨기면 `sale_enabled`를 끄고 신규 판매가 중지되며 구매 버전은 유지됩니다. 관리자가 판매 중지한 컬렉션은 소유자가 다시 판매할 수 없습니다. 숨김 해제와 판매 중지 해제는 판매를 자동으로 시작하지 않습니다. 조치와 감사 기록은 한 트랜잭션에서 반영합니다. 직접 조치는 기존 신고를 자동 종료하지 않습니다. 신고 내역 조회는 저장된 신고를 표시하며 회원의 컬렉션 신규 신고 접수 범위는 그대로입니다.
 
 ## 6. 용어 대응표
 

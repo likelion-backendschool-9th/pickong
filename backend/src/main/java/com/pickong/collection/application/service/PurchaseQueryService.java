@@ -2,6 +2,7 @@ package com.pickong.collection.application.service;
 
 import static com.pickong.collection.domain.CollectionErrorCode.PURCHASE_NOT_FOUND;
 import static com.pickong.collection.domain.CollectionErrorCode.PURCHASE_SNAPSHOT_CLOSED;
+import static com.pickong.collection.domain.CollectionErrorCode.PURCHASE_SNAPSHOT_HIDDEN;
 import static com.pickong.collection.domain.CollectionErrorCode.REFUND_BLOCKED;
 
 import com.pickong.collection.application.dto.PurchaseHistoryItem;
@@ -95,6 +96,10 @@ public class PurchaseQueryService implements PurchaseQueryUseCase {
                 throw new BusinessException(REFUND_BLOCKED);
             }
         });
+        // 구매자는 판매자 정지 · 탈퇴, 컬렉션 삭제 · 무료 전환 뒤에도 산 버전을 계속 봅니다. 관리자 숨김만 막습니다 (#352 후속).
+        if (collections.isHiddenById(purchase.getCollectionId())) {
+            throw new BusinessException(PURCHASE_SNAPSHOT_HIDDEN);
+        }
     }
 
     private CollectionPurchase owned(long userId, long purchaseId) {

@@ -468,6 +468,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/places?bbox=&category=&cluster=` | `PlaceQueryUseCase.findMap` / `findInBounds` | 구현됨. `places` 행만. bbox(서경,남위,동경,북위)는 필수이고, 없으면 400. 대기 · 반려 제보는 없음. 응답은 `{ places, clusters }`. 아래 '지도 장소 묶기' 참고 |
 | POST | `/places` | `CustomPlaceUseCase.create` | 구현됨 (#312). 컨트롤러는 savedplace의 `MyPlaceController`(내 지도 저장과 한 트랜잭션, 아래 savedplace 표). place는 CUSTOM · 만든 사람 · 항상 PRIVATE 장소만 만듦. 제보 접수가 아님 |
 | GET | `/me/places` | `CustomPlaceUseCase.listMine` | 구현됨 (#506, `MyCustomPlaceController`). 직접 등록한 장소 목록: `owner_id` = 나 · CUSTOM · `deleted_at IS NULL`, 최신순(`created_at DESC, id DESC`). 복제본(#509) 포함, SYSTEM · 남의 장소 · 삭제된 장소 제외. 응답은 프론트 `PlaceDto` 배열(`isCustom` true, `businessHours` null). places 테이블만 읽어 JOIN 없음 (`MyCustomPlaceControllerIntegrationTest`) |
+| PATCH | `/places/{placeId}` | `CustomPlaceUseCase.update` | 구현됨 (#507, `MyCustomPlaceController`). 직접 등록한 장소 수정: 본문 `{ name?, category?, description? }` 중 보낸 값만 등록과 같은 규칙 · 오류 코드로 검사해 바꾸고 200 `PlaceDto`. 설명은 빈 문자열이면 지움. 공개 범위는 받지 않음(항상 PRIVATE). `owner_id` = 나 · CUSTOM · `deleted_at IS NULL`인 행을 `FOR UPDATE`로 잠가 읽고, 없으면(남의 장소 · SYSTEM · 삭제됨 · 없는 id · 형식이 틀린 id) 404 `PLACE_NOT_FOUND`. GET 상세(savedplace `MemberPlaceDetailController`)와 경로가 같고 메서드만 다름 (`MyCustomPlaceControllerIntegrationTest`) |
+| DELETE | `/places/{placeId}` | `CustomPlaceUseCase.delete` | 구현됨 (#508). 컨트롤러는 savedplace의 `MyPlaceController`(내 저장 장소 삭제와 한 트랜잭션, 아래 savedplace 표). place는 수정과 같이 내 CUSTOM 장소를 `FOR UPDATE`로 잠가 읽고(없으면 404 `PLACE_NOT_FOUND`), `CustomPlaceDeletingEvent`를 발행해 feed · plan이 게시물 · 일정에서 이 장소를 빼게 한 뒤 소프트 삭제(`deleted_at`). 부르는 쪽 트랜잭션에서만 실행(`MANDATORY`) |
 | GET | `/places/{placeId}` | `PublicPlaceDetailUseCase.getVisibleTo` | 구현됨. 컨트롤러는 savedplace의 `MemberPlaceDetailController`(아래 savedplace 표). place는 활성 공개 장소와 보는 회원이 만든 비공개 장소(#312)의 사진 · 영업시간을 제공 |
 | GET | `/places/{placeId}/summary` | `PlaceQueryUseCase.getSummary` | 이후 설계. 클래스 없음 |
 | GET | `/places/search` | `MapPlaceSearchUseCase.search` | 구현됨(유스케이스 #366, HTTP #430, `MapPlaceSearchController`). 지도 장소 검색(common 5.20). 로그인 필수, `q` · 선택 `lat` · `lng`(둘 다 있을 때만 거리 정렬, 틀리면 400 `INVALID_INPUT`) · 선택 `address` · `bbox`(복합건물 범위 #264, 함께 보냄. 틀리거나 `lat` · `lng`와 함께 오면 400 `INVALID_INPUT`), 응답은 프론트 `PlaceDto` 배열(`isCustom` = 출처 `CUSTOM`, `businessHours` null), 최대 20곳(`MAX_RESULTS`, #432에서 8곳 → #521에서 되돌림). 검색어가 한글 자음 한 글자뿐이면(`HangulQueryPolicy.isSingleInitialConsonant`, 겹자음 제외) 조회하지 않고 빈 목록(#432). 고정 경로라 savedplace의 `GET /places/{placeId}`보다 먼저 선택됨 (`MapPlaceSearchControllerIntegrationTest`). 링크 가져오기의 `PlaceSearchUseCase`와 별개 |
@@ -579,6 +581,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/saved-places` | `SavedPlaceQueryUseCase.myList` | 구현됨. 항목별 `canSubmitPlace`를 일괄 계산. 인증 회원 소유의 활성 CUSTOM · PRIVATE 장소이고 대기 · 승인 이력이 없으면 `true`. 원본 소유자 id와 타인의 제보 상태는 반환하지 않음. 남의 장소를 가져온 복제본이면 `copiedFromPlaceId`(원본 공개 id, 아니면 null, #509) |
 | GET | `/places/{placeId}` | `MemberPlaceDetailUseCase.get` | 구현됨. 회원 장소 상세(common_blueprint.md 회원 공개 상세). 장소는 place의 `PublicPlaceDetailUseCase`, `saved`는 본인 저장 기록 또는 `null`(남의 장소를 복제본으로 가져왔으면 원본 id로 열어도 그 기록, #509). 비인증 401, 잘못된 UUID 400, 미존재 · 볼 수 없는 PRIVATE · 소프트 삭제 404. 내가 만든 PRIVATE 장소, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200(#312, 8.3 #6) (`MemberPlaceDetailControllerIntegrationTest`, #149) |
 | POST | `/places` | `MyPlaceUseCase.create` | 구현됨 (#312). 내 장소 만들기: place의 `CustomPlaceUseCase`로 CUSTOM · 비공개 장소를 만들고 같은 트랜잭션에서 내 지도에 저장(`source_type` CUSTOM). 본문 `{ name, lat, lng, category, description }`(visibility · imageUrl은 받지 않음) → 201 `PlaceDto` + `savedPlaceId`. 400 `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY`(place_categories) · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`. 장소 직접 추가 · 게시물 작성의 장소 연결 · 링크 가져오기의 위치 바로잡기가 함께 씀 (`MyPlaceIntegrationTest`) |
+| DELETE | `/places/{placeId}` | `MyPlaceUseCase.delete` | 구현됨 (#508). 직접 등록한 장소 삭제 → 204. ① place `CustomPlaceUseCase.delete`(잠금 · 게시물과 일정 정리 이벤트 · 소프트 삭제, 내 장소가 아니거나 형식이 틀린 id면 404 `PLACE_NOT_FOUND`) ② 그 장소의 내 저장 장소를 `SavedPlaceCommandUseCase.delete`(잠금 → `SavedPlaceDeletingEvent`로 컬렉션 구성 장소 정리 → 삭제, 사진 연결은 FK CASCADE)로 지움. 한 트랜잭션. 남이 가져간 복제본(#509)은 남음 (`MyPlaceDeleteIntegrationTest`) |
 | GET | `/saved-places?bbox=` | `SavedPlaceQueryUseCase.myInBounds` | 이후 설계. 프론트는 전체 목록을 받아 화면에서 거름 |
 | POST | `/saved-places` | `SavedPlaceCommandUseCase.save` | 구현됨 (#145). 게시물 찜 · 링크 추출 결과 저장 모두 이 API |
 | PATCH | `/saved-places` | `SavedPlaceCommandUseCase.update` | 구현됨 (#145). 방문 상태 · 메모 |
@@ -772,10 +775,10 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 - 판매 자격은 creator 공개 포트 `SellerQueryUseCase.lockEligibility`입니다. 회원 ACTIVE와 크리에이터 APPROVED를 회원 → 크리에이터 순으로 잠그고, 그 다음 컬렉션을 잠급니다. 프론트는 `GET /me/creator`의 `status === APPROVED`로 가격·판매 버튼을 엽니다.
 - 가격은 null(무료) 또는 500~50,000원, 100원 단위 정수입니다. 유료 컬렉션은 PUBLIC입니다(`ck_collections_paid_public`). `sale_enabled`는 판매 의사와 조건 충족을 저장하고, 응답 `saleStatus`는 위 표의 계산값입니다. `isListed`와는 별개입니다.
-- 판매 시작·재개는 자격과 공개 적격 장소 3곳 이상이 필요합니다. 공개 적격은 삭제되지 않은 PUBLIC 장소입니다. 회원 비활성, 크리에이터 승인 상실, 장소 비공개·삭제, 숨김·컬렉션 삭제로 조건이 깨지면 DB 트리거 또는 같은 트랜잭션에서 `sale_enabled=false`가 됩니다. 조건이 복구돼도 자동으로 다시 켜지 않습니다.
-- Flyway: `V202612040933__add_collection_sale_enabled.sql`, `V202612041000__add_collection_version_snapshots.sql`. ERDCloud 원본은 이 변경에 대해 확인하지 않았고, 기준은 이 DDL과 JPA 매핑입니다.
-- `collection_versions` · `collection_version_places`는 추가만 가능합니다(UPDATE·DELETE 트리거). 장소 행은 이름·주소·좌표·카테고리와 `detail_snapshot`(phone·description·businessHours만)을 복사합니다. 사진 URL·미디어 id는 저장하지 않습니다(사진 보존 DEFERRED). fingerprint는 SHA-256 v1이고, 최신 버전과 같으면 행을 재사용합니다.
-- `CollectionVersionService.createOrReuse`는 구매 확정 트랜잭션용입니다. HTTP·스케줄러는 호출하지 않습니다. 판매 중이 아니면 내부 오류 `COLLECTION_NOT_ON_SALE`입니다. 좌표가 SQL NULL이면 `COLLECTION_SNAPSHOT_LOCATION_INVALID`로 실패하고 버전 행은 남지 않습니다. `(0, 0)`은 정상 좌표입니다. 저장된 버전은 소유자 전용 목록·상세 API(#290·#291, `CollectionVersionQueryService`)로 읽기만 합니다.
+- 판매 시작·재개는 자격과 공개 적격 장소 3곳 이상이 필요합니다. 공개 적격은 삭제되지 않고 좌표가 비어 있지 않은 PUBLIC 장소입니다(`collection_public_place_count` · `collection_lock_public_places` · `CollectionQueryAdapter.PUBLIC_ORDERED_PLACES`). 회원 비활성, 크리에이터 승인 상실, 장소 비공개·삭제, 숨김·컬렉션 삭제로 조건이 깨지면 DB 트리거 또는 같은 트랜잭션에서 `sale_enabled=false`가 됩니다. 조건이 복구돼도 자동으로 다시 켜지 않습니다.
+- Flyway: `V202612040933__add_collection_sale_enabled.sql`, `V202612041000__add_collection_version_snapshots.sql`, `V202612080010__add_collection_version_place_images.sql`(사진), `V202612080020__reject_empty_place_locations.sql`(빈 좌표). ERDCloud 원본은 이 변경에 대해 확인하지 않았고, 기준은 이 DDL과 JPA 매핑입니다.
+- `collection_versions` · `collection_version_places`는 추가만 가능합니다(UPDATE·DELETE 트리거). 장소 행은 이름·주소·좌표·카테고리, `detail_snapshot`(phone·description·businessHours만), 사진 `image_url`과 `image_media_id`를 복사합니다(#352). `image_media_id`는 `media_files` FK `ON DELETE RESTRICT`라 구매 버전이 쓰는 미디어 행은 지워지지 않습니다. 원본 장소의 미디어 행이 이미 없으면 id는 null로, 사진이 없으면 둘 다 null로 저장합니다. fingerprint는 SHA-256 v2(사진 주소 포함)이고, 최신 버전과 같으면 행을 재사용합니다. v1으로 만든 버전은 v2와 맞지 않으므로 배포 뒤 첫 구매는 사진이 담긴 새 버전을 만듭니다.
+- `CollectionVersionService.createOrReuse`는 구매 확정 트랜잭션용입니다. HTTP·스케줄러는 호출하지 않습니다. 판매 중이 아니면 내부 오류 `COLLECTION_NOT_ON_SALE`입니다. 좌표가 SQL NULL이면 `COLLECTION_SNAPSHOT_LOCATION_INVALID`로 실패하고 버전 행은 남지 않습니다. `(0, 0)`은 정상 좌표입니다. 빈 좌표(`POINT EMPTY`)는 `ck_places_location_not_empty`가 새로 저장하지 못하게 막고, 예전 행은 공개 적격에서 빠져 스냅샷에 들어가지 않습니다. 그 CHECK는 빈 좌표 행이 이미 있는 DB에서는 `NOT VALID`로 남아 배포를 멈추지 않습니다. 저장된 버전은 소유자 전용 목록·상세 API(#290·#291, `CollectionVersionQueryService`)로 읽기만 합니다.
 - 저장 장소 출처는 컬렉션에서 장소를 빼거나 컬렉션을 지워도 `saved_places` 행을 지우지 않습니다. 삭제된 컬렉션 출처는 기존 `deleted_at` 조건으로 가립니다.
 - **탈퇴 정리 (#357):** 익명화(`UserWithdrawnEvent`)를 `adapter/in/event/CollectionWithdrawalListener`가 같은 트랜잭션에서 받아 `CollectionCommandUseCase.deleteAllOf`로 그 회원의 삭제되지 않은 컬렉션을 id 순으로 잠그고(`findAllActiveByOwnerForUpdate`) 모두 소프트 삭제 · 판매 중지합니다(`DELETE`와 같은 `Collection.delete`). 판매한 컬렉션도 같고, 구매 행은 그대로라 구매자는 스냅샷을 계속 봅니다(위 '회원 탈퇴 결정'). 이미 지운 컬렉션은 건너뜁니다. 구성 장소는 savedplace가 저장 장소를 지울 때 `SavedPlaceDeletingListener`가 정리하므로 두 리스너의 순서는 상관없습니다(`CollectionWithdrawalIntegrationTest`).
 
@@ -975,6 +978,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/heatmap` | analytics | 요일과 시간대별 활동 (`days`=7, 30, 90) |
 | GET | `/admin/stats/inflow` | analytics | `TrafficQueryUseCase.inflow` (`days`=7, 30, 90. 기본 30) |
 | GET | `/admin/stats/retention` | analytics | `TrafficQueryUseCase.retention` (기준은 어제) |
+| GET, PATCH | `/admin/collections`, `/admin/collections/{collectionId}` | collection | `AdminCollectionUseCase` (목록, 상세, 숨김과 판매 관리) |
 | GET | `/admin/stats/returning-engagement` | analytics | `ReturningEngagementUseCase.report` (GA4, 어제까지 30일, 서버당 15분 캐시. 조회 실패는 1분 뒤 재시도) |
 | GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크, 배포 정보, 최근 24시간 요청, 정기 작업) |
 | GET | `/admin/api-usage` | monitoring | `ApiUsageUseCase.list` (활성 관리자, 이번 달 및 최근 7일) |
@@ -1586,7 +1590,7 @@ collection ──▶ LinkedPurchaseRefunded (동기 이벤트) ──▶ settlem
 | 환불 신청 | collection → `RefundRecordUseCase.recordRequest` (동기) | 자격 재검증과 신청 저장을 한 트랜잭션에서 처리 |
 | 환불 완료 후 구매 회수 | payment → `PaymentPurposeHandler.onRefunded` (SPI, 같은 트랜잭션) | 위와 같음 |
 | 정산 연결 구매의 권한 회수 | `LinkedPurchaseRefunded` → settlement (동기, 같은 트랜잭션) | 구매 회수와 보류·조정 기록이 함께 성공해야 함 |
-| 크리에이터 박탈 시 판매 처리 | `CreatorSuspendedEvent` → collection (정책 미정, 8.5 #5) | creator가 collection을 부르면 순환 |
+| 크리에이터 박탈 시 판매 처리 | 이벤트 대신 DB 트리거 `collection_pause_unapproved_creator` · `collection_pause_inactive_member` (8.5 #5) | creator가 collection을 부르면 순환하므로 상태 변경과 같은 트랜잭션에서 DB가 판매를 멈춤 |
 
 **SPI(`PaymentPurposeHandler`)로 순환을 끊는 방법:** 인터페이스는 `payment/application/port/out`에 있고(payment가 "결제 목적별 처리"를 바깥에 요구), 구현은 `collection/adapter/in/payment`에 있습니다. 결제 승인과 전액 취소의 권한 변경은 SPI로 위임합니다. 관리자 환불은 구매 자격·잠금에 `PurchaseRefundUseCase`를 사용합니다. 정산 모듈은 `PurchaseSettlementUseCase`와 구매 회수 이벤트를 사용합니다.
 
@@ -1755,7 +1759,9 @@ POST /payments/confirm { orderId, paymentKey, amount }
 
 #### 5.2.5 버전 스냅샷 · 첫 열람 · 환불
 
-**버전과 열람.** 승인 트랜잭션의 `PurchaseGrantService`가 `CollectionVersionService.createOrReuse`로 구매 버전을 확보하고, 판매자·수수료율·원 단위 HALF_UP 수수료액을 구매에 저장합니다. 승인 직후 `first_viewed_at`은 null입니다. GET은 읽기 전용이며 미열람 응답은 장소 수와 메타데이터를 반환합니다. POST `…/snapshot/open`만 본인 활성 구매 행을 잠근 뒤 최초 시각을 기록하고 같은 트랜잭션에서 콘텐츠를 조회합니다. 조회가 실패하면 기록도 롤백됩니다. 반복·동시 열람은 최초 시각을 보존합니다. 환불 신청과 열람은 같은 구매 잠금으로 선후관계를 결정합니다. 사진과 미디어 보존은 후속입니다(8.4 #1).
+**버전과 열람.** 승인 트랜잭션의 `PurchaseGrantService`가 `CollectionVersionService.createOrReuse`로 구매 버전을 확보하고, 판매자·수수료율·원 단위 HALF_UP 수수료액을 구매에 저장합니다. 승인 직후 `first_viewed_at`은 null입니다. GET은 읽기 전용이며 미열람 응답은 장소 수와 메타데이터를 반환합니다. POST `…/snapshot/open`만 본인 활성 구매 행을 잠근 뒤 최초 시각을 기록하고 같은 트랜잭션에서 콘텐츠를 조회합니다. 조회가 실패하면 기록도 롤백됩니다. 반복·동시 열람은 최초 시각을 보존합니다. 환불 신청과 열람은 같은 구매 잠금으로 선후관계를 결정합니다. 장소마다 구매 당시 사진 주소(`imageUrl`)를 함께 돌려줍니다.
+
+**구매 뒤 열람 범위 (#352, 8.5 #5).** `PurchaseQueryService.requireSnapshotAccess`는 본인·환불 검사 뒤 컬렉션의 `hidden_at`만 확인해, 관리자가 숨긴 컬렉션이면 GET·POST 모두 403 `PURCHASE_SNAPSHOT_HIDDEN`을 반환합니다(최초 열람 기록 없음). 판매자의 정지·탈퇴, 크리에이터 승인 상실, 컬렉션 삭제·비공개·무료 전환 뒤에도 구매자는 저장된 버전을 계속 봅니다. 판매는 DB 트리거가 같은 트랜잭션에서 멈추고(`collection_pause_inactive_member` · `collection_pause_unapproved_creator` · `collection_disable_hidden_or_deleted_sale`), 조건이 복구돼도 자동으로 다시 켜지 않습니다.
 
 **신청과 관리자 처리.** `PurchaseRefundService`는 서버 시각을 기준으로 승인된 활성 구매의 미열람·미정산·168시간 미만 조건을 확인합니다. 결제 → 구매 → 환불 순으로 잠그고 자격을 다시 확인합니다. 신청 건은 `REQUESTED`로 저장하고 결제당 UNIQUE로 중복 신청을 막습니다. 회원·관리자 DTO와 오류는 [common 5.22](common_blueprint.md#522-유료-컬렉션-판매와-결제-및-구매)를 따릅니다.
 
@@ -2226,6 +2232,7 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | `UserFollowedEvent` | social | 팔로우 저장 후 | notification | 커밋 후 (#319 구현) |
 | `FeedLikedEvent`, `CommentCreatedEvent`, `CommentLikedEvent` | feed | 저장 후 | notification | 커밋 후 (#319 구현). 댓글 이벤트에 답글이면 원래 댓글 작성자 id |
 | `SavedPlaceDeletingEvent` | savedplace | **삭제 직전** (FK 때문에 구성 장소를 먼저 지움) | collection | 동기, 같은 트랜잭션 |
+| `CustomPlaceDeletingEvent` | place | 직접 등록한 장소 **소프트 삭제 직전** (#508) | feed (게시물 장소 연결 해제: `feed_places` 삭제, 사진 · 텍스트 항목 `place_id` NULL), plan (일정에서 빼고 순서 다시 매김) | 동기, 같은 트랜잭션 |
 | `SavedPlaceCollectionsChangedEvent` | savedplace | 저장 · 수정 직후 (요청에 컬렉션 필드가 있을 때) | collection | 동기, 같은 트랜잭션. 컬렉션 소유자 검증 실패면 저장도 롤백 (8.1 #13) |
 | `LinkedPurchaseRefunded` | collection | 정산 연결 구매 회수 | settlement | 동기 · 같은 트랜잭션 |
 | `CreatorApprovedEvent`, `CreatorRejectedEvent` | creator | 상태 변경 후 | notification | 커밋 후 |
@@ -2393,7 +2400,7 @@ class ArchitectureTest {
 
 | # | 내용 | 제안 |
 | --- | --- | --- |
-| 1 ★ | **구매 스냅샷의 사진:** `V202612041000`은 제목·설명·핀·장소 id·순서·이름·주소·좌표·카테고리와 `detail_snapshot`(phone·description·businessHours)을 복사합니다. 사진 URL·미디어 id·표지 미디어는 없습니다. 구매자는 5.2.5의 스냅샷 API에서 버전에 저장된 응답 필드를 열람합니다 | 구매자 API는 구현. 구매 버전의 사진·미디어 보존은 후속 |
+| 1 ★ | **구매 스냅샷의 사진:** `V202612041000`은 제목·설명·핀·장소 id·순서·이름·주소·좌표·카테고리와 `detail_snapshot`(phone·description·businessHours)만 복사했습니다 | **해결 (#352):** `V202612080010`이 장소 사진 주소와 미디어 id(FK `RESTRICT`)를 추가하고, 구매자 스냅샷 · 소유자 버전 상세가 `imageUrl`을 돌려줍니다. 표지 미디어는 저장하지 않습니다 |
 | 2 | 구매자는 구매 버전과 최신 버전 중 무엇을 보나? ("이 버전을 언제든 볼 수 있음" vs "가격 변경 시 기존 구매자 추가 금액 없음") | 상세는 현재 공개·미리보기, 구매 스냅샷 API는 저장된 구매 버전. 버전 목록·상세 API는 소유자 전용으로 결정(#290 · #291) |
 | 3 | ERD 내보내기 SQL이 MySQL 문법(백틱), FK가 10개만 있음, PK에 IDENTITY 없음 | Flyway 초기 스크립트를 PostgreSQL 문법으로 작성하고 모든 FK · 주석에 적힌 UNIQUE · CHECK · 부분 UNIQUE 인덱스를 포함 |
 | 4 | `UNIQUE(plan_id, position)`, `UNIQUE(user_id, position)`(지도 카테고리), `UNIQUE(feed_id, position)` — 일괄 재배치 중간에 위반 | `DEFERRABLE INITIALLY DEFERRED` 또는 임시 음수 위치로 두 단계 갱신 |
@@ -2412,7 +2419,7 @@ class ArchitectureTest {
 | 2 ★ | 예약 시간 · 이동 시간 · 체류 시간 충돌 검증(이번 요청, PlanRoute 미완료) ↔ 일정 자동 점검 보류(common 부록 A.7) · 체류 시간 제거(프론트 9.3). 또 고정 시각이 `plan_items.fixed_time`과 예약 `start_time` 두 곳에 있음 | 검증 범위, 고정 시각의 기준 컬럼 |
 | 3 | prepare ~ confirm 사이 가격 변경 | 구현됨. confirm 시작에서 `PAYMENT_PRICE_CHANGED`, 권한 부여 시 가격 불일치는 롤백 후 보상 (5.2.4) |
 | 4 ★ | 최초 열람 기록 | 구현됨. GET은 읽기 전용, POST `…/snapshot/open`에서 최초 시각 기록 (5.2.5) |
-| 5 | 크리에이터 박탈(SUSPENDED) · 유료 컬렉션을 PRIVATE으로 바꿀 때(가격은 PUBLIC만) 판매 · 기존 구매자 열람 | 판매 중지, 기존 구매자는 계속 열람 등 |
+| 5 | 크리에이터 박탈(SUSPENDED) · 유료 컬렉션을 PRIVATE으로 바꿀 때(가격은 PUBLIC만) 판매 · 기존 구매자 열람 | **결정 (#352):** 판매는 DB 트리거로 중지하고 자동 재개하지 않음. 기존 구매자는 관리자 숨김만 403 `PURCHASE_SNAPSHOT_HIDDEN`, 그 밖(판매자 정지·탈퇴, 컬렉션 삭제·비공개·무료 전환)은 계속 열람 (5.2.5) |
 | 6 | 환불 기한 · 수수료 · 정산 월 | 168시간 미만, 판매 시점 HALF_UP 수수료, Asia/Seoul 월 경계 기준(5.2.5~5.2.6). 원천징수 계산은 후속 |
 | 7 | 정지(SUSPENDED) 회원이 할 수 있는 일 (로그인 · 조회 · DM) | 정책. DM은 HTTP와 같이 계정 상태로 제한합니다(5.4.3, common 5.8) |
 | 8 | 관리자 승인과 외부 PG 전액 취소 | 관리자도 미열람·미정산·기한 내 신청을 재검증. 외부 취소는 지급 여부에 따라 보류·조정 기록(5.2.5~5.2.6) |

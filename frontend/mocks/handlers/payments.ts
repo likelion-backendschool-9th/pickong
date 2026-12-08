@@ -141,10 +141,14 @@ function snapshotDto(p: PurchaseRow, open = false) {
   }
   if (blocksPurchaseAccess(p)) throw new HttpError(409, "REFUND_BLOCKED", "환불을 확인하는 동안 콘텐츠를 열 수 없어요.");
   const c = db.collections.find((x) => x.id === p.collectionId);
+  // 관리자 숨김만 막음. 판매자 정지 · 탈퇴, 컬렉션 삭제 · 무료 전환 뒤에는 계속 열람 (#352)
+  if (c?.hiddenAt) throw new HttpError(403, "PURCHASE_SNAPSHOT_HIDDEN", "운영 정책에 따라 지금은 볼 수 없는 컬렉션이에요.");
   const places = c
     ? collectionPlaceIds(c).flatMap((id, position) => {
         const place = findPlace(id);
-        return place ? [{ position, name: place.name, address: place.address, category: place.category }] : [];
+        return place
+          ? [{ position, name: place.name, address: place.address, category: place.category, imageUrl: place.imageUrl }]
+          : [];
       })
     : [];
   if (open && !p.firstViewedAt) p.firstViewedAt = new Date().toISOString();

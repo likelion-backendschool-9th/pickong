@@ -17,9 +17,11 @@ public record CollectionVersionDetailResponse(int versionNo, String title, Strin
      * @param placeId     원본 장소의 공개 id (원본이 지워졌을 수 있음)
      * @param description 장소 설명. 직접 추가한 장소는 상세를 복사하지 않아 null
      * @param businessHours 요일(0~6) 순. 시각은 자정부터의 분, 1440을 넘는 종료는 다음 날
+     * @param imageUrl    구매 당시 대표 사진. 없으면 null (사진 보존 전에 만든 버전도 null)
      */
     public record PlaceResponse(int position, UUID placeId, String name, String address, double lat, double lng,
-            String category, String phone, String description, List<BusinessHoursResponse> businessHours) {
+            String category, String phone, String description, List<BusinessHoursResponse> businessHours,
+            String imageUrl) {
 
         static PlaceResponse from(CollectionVersionPlace place) {
             var details = place.details();
@@ -28,7 +30,8 @@ public record CollectionVersionDetailResponse(int versionNo, String title, Strin
                     details == null ? null : details.phone(),
                     details == null ? null : details.description(),
                     details == null ? List.of() : details.businessHours().stream()
-                            .map(BusinessHoursResponse::from).toList());
+                            .map(BusinessHoursResponse::from).toList(),
+                    place.imageUrl());
         }
     }
 

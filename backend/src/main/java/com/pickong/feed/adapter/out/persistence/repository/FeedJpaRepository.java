@@ -50,6 +50,19 @@ public interface FeedJpaRepository extends JpaRepository<FeedJpaEntity, Long> {
     @Query(value = "DELETE FROM feed_photos WHERE feed_id IN (SELECT id FROM feeds WHERE user_id = :userId)", nativeQuery = true)
     void deletePhotoLinksByUserId(@Param("userId") Long userId);
 
+    // 장소 삭제 (#508): 게시물 장소 연결을 지우고, 사진 · 텍스트 항목의 장소는 비움. 게시물 · 항목은 남음
+    @Modifying(flushAutomatically = true)
+    @Query(value = "DELETE FROM feed_places WHERE place_id = :placeId", nativeQuery = true)
+    void deleteFeedPlacesOf(@Param("placeId") long placeId);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE feed_photos SET place_id = NULL WHERE place_id = :placeId", nativeQuery = true)
+    void clearPhotoPlace(@Param("placeId") long placeId);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE feed_notes SET place_id = NULL WHERE place_id = :placeId", nativeQuery = true)
+    void clearNotePlace(@Param("placeId") long placeId);
+
     List<FeedJpaEntity> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
     // 추천 탭: 다른 사람의 PUBLIC 게시물 최신순 (내 글 제외, 차단 사이인 회원 글 제외, 삭제·숨김 제외, cursor 없으면 첫 페이지)

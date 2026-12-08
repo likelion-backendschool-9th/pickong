@@ -21,4 +21,10 @@ public interface PlanCommandUseCase {
 
     /** 만료된 저장 도보 구간(#418)을 모두 지우고 지운 수를 돌려줍니다. 매일 정리 작업이 부릅니다 */
     int deleteExpiredRouteLegs();
+
+    /**
+     * 장소가 지워질 때(#508, CustomPlaceDeletingEvent) 그 장소를 들어 있는 모든 일정에서 뺍니다.
+     * 일정을 하나씩 잠그고 빼며, 남은 장소의 순서는 0부터 다시 매깁니다. 방문 기록 · 고정 시간도 함께 사라지고, 다녀온 일정도 같습니다.
+     */
+    void removePlace(long placeId);
 }
