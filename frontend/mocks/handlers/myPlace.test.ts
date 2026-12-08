@@ -112,6 +112,60 @@ describe("내 장소 만들기 mock", () => {
     expect((await call("PATCH", "/api/v1/places/no-such-place", { name: "바꾼 이름" })).status).toBe(404);
   });
 
+  it("삭제(#508): 204. 내 지도 · 컬렉션 순서에서 빠지고, 게시물은 남은 채 장소만 비워지며, 일정에서 빠진다", async () => {
+    const created = await call("POST", "/api/v1/places", valid);
+    const placeId: string = created.json.id;
+    const kept = db.places.find((p) => !p.isCustom)!.id;
+    const post: PostRow = {
+      id: "post-508", authorId: ME_ID, photos: [{ url: "/x.jpg", placeId }], content: "산책", visibility: "PUBLIC",
+      items: [{ type: "PHOTO", url: "/x.jpg", placeId, caption: null }, { type: "NOTE", placeId, text: "노을" }],
+      likeCount: 0, likedByMe: false, bookmarkedByMe: false, createdAt: new Date().toISOString(),
+    };
+    db.posts.push(post);
+    const plan = { id: "plan-508", ownerId: ME_ID, title: "산책", date: "2026-12-08", region: "", memo: "", status: "DONE" as const,
+      items: [{ id: "i1", placeId: kept, fixedTime: null, visited: true }, { id: "i2", placeId, fixedTime: null, visited: true }] };
+    db.plans.push(plan);
+    const collection = db.collections[0];
+    const order = collection.placeOrder;
+    collection.placeOrder = [placeId, kept];
+    try {
+      expect((await call("DELETE", `/api/v1/places/${placeId}`)).status).toBe(204);
+
+      expect(db.places.some((p) => p.id === placeId)).toBe(false);
+      expect(db.savedPlaces.some((s) => s.placeId === placeId)).toBe(false);
+      expect(collection.placeOrder).toEqual([kept]);
+      expect(db.posts.find((p) => p.id === post.id)).toMatchObject({
+        content: "산책",
+        photos: [{ placeId: null }],
+        items: [{ type: "PHOTO", placeId: null }, { type: "NOTE", placeId: null, text: "노을" }],
+      });
+      expect(plan.items.map((item) => item.placeId)).toEqual([kept]);
+      expect((await call("DELETE", `/api/v1/places/${placeId}`)).status).toBe(404);
+    } finally {
+      db.posts = db.posts.filter((p) => p.id !== post.id);
+      db.plans = db.plans.filter((p) => p.id !== plan.id);
+      collection.placeOrder = order;
+    }
+  });
+
+  it("삭제(#508): 남의 장소 · SYSTEM 장소 · 없는 id는 404이고, 남이 가져간 복제본은 남는다", async () => {
+    const system = db.places.find((p) => !p.isCustom)!;
+    expect((await call("DELETE", `/api/v1/places/${system.id}`)).status).toBe(404);
+    expect((await call("DELETE", "/api/v1/places/no-such-place")).status).toBe(404);
+
+    const created = await call("POST", "/api/v1/places", valid);
+    const other = db.users.find((u) => u.id !== ME_ID)!.id;
+    const copy = { ...db.places.find((p) => p.id === created.json.id)!, id: "p-copy-508", ownerId: other, copiedFromPlaceId: created.json.id };
+    db.places.push(copy);
+    try {
+      expect((await call("DELETE", `/api/v1/places/${copy.id}`)).status).toBe(404);
+      expect((await call("DELETE", `/api/v1/places/${created.json.id}`)).status).toBe(204);
+      expect(db.places.some((p) => p.id === copy.id)).toBe(true);
+    } finally {
+      db.places = db.places.filter((p) => p.id !== copy.id);
+    }
+  });
+
   it("만든 사람은 비공개 장소 상세를 연다", async () => {
     const created = await call("POST", "/api/v1/places", valid);
 

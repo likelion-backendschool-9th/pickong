@@ -128,13 +128,28 @@ export const myPlaceRoutes: Route[] = [
     },
   },
   {
-    /** 직접 등록한 장소 삭제: 내 지도 저장(과 저장 장소 사진 연결) · 태그도 함께 지웁니다. */
+    /**
+     * 직접 등록한 장소 삭제 (#508, 백엔드와 같은 결과). 204
+     * - 내 지도 저장(저장 장소 사진 포함) · 컬렉션 구성 · 태그가 함께 지워집니다.
+     * - 이 장소를 올린 게시물은 남고 사진 · 텍스트 항목의 장소만 비워집니다.
+     * - 일정에서는 이 장소가 빠지고 남은 순서가 그대로 당겨집니다(다녀온 일정도 같음).
+     * - 남이 가져가 만든 복제본(#509)은 그 회원의 장소라 남습니다.
+     * 백엔드는 장소를 소프트 삭제하지만, mock은 행을 지워도 보이는 결과가 같아 행을 지웁니다.
+     */
     method: "DELETE",
     path: "/api/v1/places/:id",
     handler: ({ params }) => {
       const place = myCustomPlaceOr404(params.id);
       db.places = db.places.filter((p) => p.id !== place.id);
       db.savedPlaces = db.savedPlaces.filter((s) => s.placeId !== place.id);
+      for (const collection of db.collections) {
+        if (collection.placeOrder) collection.placeOrder = collection.placeOrder.filter((id) => id !== place.id);
+      }
+      for (const post of db.posts) {
+        for (const photo of post.photos) if (photo.placeId === place.id) photo.placeId = null;
+        for (const item of post.items ?? []) if (item.placeId === place.id) item.placeId = null;
+      }
+      for (const plan of db.plans) plan.items = plan.items.filter((item) => item.placeId !== place.id);
       delete tagsByPlace[place.id];
       return undefined;
     },
