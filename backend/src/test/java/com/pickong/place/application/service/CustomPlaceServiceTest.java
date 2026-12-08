@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -18,6 +19,7 @@ import com.pickong.place.application.dto.MyCustomPlace;
 import com.pickong.place.application.dto.UpdateCustomPlaceCommand;
 import com.pickong.place.application.port.out.PlacePersistencePort;
 import com.pickong.place.domain.PlaceErrorCode;
+import com.pickong.place.domain.event.CustomPlaceDeletingEvent;
 import com.pickong.place.domain.model.Place;
 import com.pickong.place.domain.vo.PlaceSourceType;
 import java.time.Clock;
@@ -30,18 +32,22 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 
 /**
  * 내 장소 만들기 (#312): 항상 CUSTOM · 비공개 · 만든 사람, 입력 검증. 실제 SQL은 MyPlaceIntegrationTest.
  * 내 장소 수정 (#507): 보낸 값만 바꿈, 등록과 같은 검증. 실제 SQL · HTTP는 MyCustomPlaceControllerIntegrationTest
+ * 내 장소 삭제 (#508): 잠금 → 이벤트 → 소프트 삭제 순서와 404. 게시물 · 일정 · 저장 장소까지 실제 SQL은 MyPlaceDeleteIntegrationTest
  */
 class CustomPlaceServiceTest {
 
     private static final long ME = 7L;
 
     private final PlacePersistencePort places = mock(PlacePersistencePort.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final CustomPlaceService service =
-            new CustomPlaceService(places, Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC));
+            new CustomPlaceService(places, events, Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC));
 
     @BeforeEach
     void setUp() {
@@ -195,6 +201,30 @@ class CustomPlaceServiceTest {
         assertThat(service.update(update(null, null, null)).name()).isEqualTo("노을 벤치");
         assertThat(service.update(update(" 노을 벤치 ", "CAFE", "산책길 끝")).description()).isEqualTo("산책길 끝");
         verify(places, never()).updateCustomPlace(anyLong(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("삭제: 내 장소를 잠가 읽은 뒤 게시물 · 일정 정리 이벤트를 발행하고 소프트 삭제, 내부 id를 돌려줌")
+    void deletesAfterLockAndEvent() {
+        givenMyPlace();
+
+        assertThat(service.delete(ME, PLACE)).isEqualTo(5L);
+
+        InOrder order = inOrder(places, events);
+        order.verify(places).findOwnCustomPlaceForUpdate(ME, PLACE);
+        order.verify(events).publishEvent(new CustomPlaceDeletingEvent(ME, 5L));
+        order.verify(places).softDeleteCustomPlace(5L, NOW);
+    }
+
+    @Test
+    @DisplayName("삭제: 내 CUSTOM 장소가 아니면(남의 장소 · SYSTEM · 이미 지움 · 없음) 404, 이벤트도 삭제도 없음")
+    void deleteNotMineIsNotFound() {
+        given(places.findOwnCustomPlaceForUpdate(ME, PLACE)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.delete(ME, PLACE))
+                .extracting("errorCode").isEqualTo(PlaceErrorCode.PLACE_NOT_FOUND);
+        verify(events, never()).publishEvent(any(Object.class));
+        verify(places, never()).softDeleteCustomPlace(anyLong(), any());
     }
 
     private void assertUpdateError(UpdateCustomPlaceCommand command, PlaceErrorCode expected) {

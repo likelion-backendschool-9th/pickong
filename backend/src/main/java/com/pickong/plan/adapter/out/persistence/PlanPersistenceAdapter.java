@@ -79,4 +79,9 @@ public class PlanPersistenceAdapter implements PlanPersistencePort {
     public void deleteAllOf(long userId) {
         plans.deleteAllByUser(userId);
     }
+
+    @Override
+    public List<UUID> findPlanIdsWithPlace(long placeId) {
+        return plans.findPublicIdsWithPlace(placeId);
+    }
 }

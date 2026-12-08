@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { collectionKeys } from "@/entities/collection";
 import { placeKeys, toPlace, type Place, type PlaceCategory, type PlaceDto } from "@/entities/place";
+import { planKeys } from "@/entities/plan";
+import { postKeys } from "@/entities/post";
 import { http } from "@/shared/api/http";
 
 /* 직접 등록한 장소 관리: 목록 · 수정 · 삭제 */
@@ -33,13 +36,15 @@ export function useUpdatePlace(id: string) {
   });
 }
 
+/** 장소 삭제 (#508): 내 지도 · 컬렉션에서 빠지고, 게시물은 장소만 비워지며, 일정에서도 빠져서 그 화면들을 다시 불러옵니다 */
 export function useDeletePlace() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => http.delete<void>(`/places/${id}`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: myPlacesKey });
-      qc.invalidateQueries({ queryKey: placeKeys.all });
+      for (const queryKey of [myPlacesKey, placeKeys.all, placeKeys.saved(), collectionKeys.all, postKeys.all, planKeys.all]) {
+        qc.invalidateQueries({ queryKey });
+      }
     },
   });
 }

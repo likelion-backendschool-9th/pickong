@@ -189,6 +189,14 @@ public class JpaFeedAdapter implements FeedRepository {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void unlinkPlace(long placeId) {
+        feedJpaRepository.deleteFeedPlacesOf(placeId);
+        feedJpaRepository.clearPhotoPlace(placeId);
+        feedJpaRepository.clearNotePlace(placeId);
+    }
+
+    @Override
     public void incrementLikeCount(Long feedId) {
         feedJpaRepository.incrementLikeCount(feedId);
     }

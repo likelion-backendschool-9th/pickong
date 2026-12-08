@@ -172,6 +172,11 @@ public class PlacePersistenceAdapter implements PlacePersistencePort {
                 name, category, description, now, placeId);
     }
 
+    @Override
+    public void softDeleteCustomPlace(long placeId, OffsetDateTime now) {
+        jdbc.update("UPDATE places SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", now, now, placeId);
+    }
+
     private static final String SELECT_COLUMNS = """
             SELECT id, public_id, source_type, visibility, name, address, region, country_code,
                    ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng,

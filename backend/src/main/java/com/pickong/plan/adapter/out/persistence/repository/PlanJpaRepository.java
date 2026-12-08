@@ -2,6 +2,7 @@ package com.pickong.plan.adapter.out.persistence.repository;
 
 import com.pickong.plan.adapter.out.persistence.entity.PlanJpaEntity;
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -26,4 +27,12 @@ public interface PlanJpaRepository extends JpaRepository<PlanJpaEntity, Long> {
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM PlanJpaEntity p WHERE p.userId = :userId")
     int deleteAllByUser(@Param("userId") Long userId);
+
+    /** 이 장소가 들어 있는 일정의 공개 id. 잠글 때 순서가 같도록 id 순서입니다 (#508) */
+    @Query("""
+            SELECT p.publicId FROM PlanJpaEntity p
+             WHERE EXISTS (SELECT 1 FROM PlanItemJpaEntity i WHERE i.planId = p.id AND i.placeId = :placeId)
+             ORDER BY p.id
+            """)
+    List<UUID> findPublicIdsWithPlace(@Param("placeId") Long placeId);
 }
