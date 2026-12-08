@@ -8,7 +8,7 @@ import { importApi } from "../_api/importApi";
 import type { ImportCandidate, ImportJob } from "../_api/mapper";
 import { useImportPolling, useStartImport } from "../_api/queries";
 import { applyFix, excludeCandidate, initialSelection, saveTargets } from "../_lib/candidateSelection";
-import { afterFailure, afterPollingError, saveSource } from "../_lib/importJob";
+import { afterFailure, afterPollingError, reusableSaveResult, saveSource, type SavedBatch } from "../_lib/importJob";
 import { CollectionStep } from "./CollectionStep";
 import { DoneStep } from "./DoneStep";
 import { FixLocationStep } from "./FixLocationStep";
@@ -35,8 +35,9 @@ export function ImportFlow() {
   const { data: saved = [] } = useSavedPlaces();
   const save = useSavePlaces();
   const addToCollections = useAddToCollections();
-  // 저장은 됐는데 컬렉션 담기만 실패했을 때 다시 눌러도 저장 결과(새로 저장 · 기존)를 그대로 보여 주려고 남겨 둡니다
-  const [savedResult, setSavedResult] = useState<SaveResult | null>(null);
+  // 저장은 됐는데 컬렉션 담기만 실패했을 때 다시 눌러도 저장 결과(새로 저장 · 기존)를 그대로 보여 주려고 남겨 둡니다.
+  // 저장한 장소와 함께 두어, 이전 단계에서 선택을 바꿨으면 다시 쓰지 않고 새로 저장합니다
+  const [savedBatch, setSavedBatch] = useState<SavedBatch<SaveResult> | null>(null);
 
   useImportPolling(step.name === "progress" ? jobId : null, {
     onProgress: setJob,
@@ -135,8 +136,10 @@ export function ImportFlow() {
           onSave={async (collectionIds) => {
             // 내 지도에 저장한 뒤 고른 컬렉션에 담습니다 (#548). 저장 API는 컬렉션을 받지 않습니다.
             try {
-              const result = savedResult ?? (await save.mutateAsync({ placeIds: targets.placeIds, collectionIds: [], source: saveSource(job) }));
-              setSavedResult(result);
+              const result =
+                reusableSaveResult(savedBatch, targets.placeIds) ??
+                (await save.mutateAsync({ placeIds: targets.placeIds, collectionIds: [], source: saveSource(job) }));
+              setSavedBatch({ placeIds: targets.placeIds, result });
               if (collectionIds.length) await addToCollections.mutateAsync({ placeIds: targets.placeIds, collectionIds });
               setStep({ name: "done", result, collectionIds });
             } catch {
