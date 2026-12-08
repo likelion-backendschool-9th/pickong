@@ -22,6 +22,12 @@ public interface RefreshTokenPersistencePort {
      */
     boolean revokeIfActive(Long tokenId, OffsetDateTime now);
 
+    /**
+     * 같은 family에서 아직 폐기되지 않은 토큰을 찾습니다. 로테이션으로 이어지므로 보통 하나뿐이고,
+     * 로그아웃 · 재사용 감지 · 제재로 세션이 폐기됐으면 없습니다.
+     */
+    Optional<RefreshToken> findActiveByFamily(String family);
+
     /** 같은 family(그 기기의 로그인 세션)에서 아직 살아 있는 토큰을 모두 폐기합니다. */
     void revokeFamily(String family, OffsetDateTime now);
 

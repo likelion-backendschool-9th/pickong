@@ -12,6 +12,9 @@ public interface RefreshTokenJpaRepository extends JpaRepository<RefreshTokenJpa
 
     Optional<RefreshTokenJpaEntity> findByTokenHash(String tokenHash);
 
+    /** family에서 아직 폐기되지 않은 토큰. 혹시 여럿이면 가장 최근 것 */
+    Optional<RefreshTokenJpaEntity> findFirstByFamilyAndRevokedAtIsNullOrderByIdDesc(String family);
+
     /** 아직 살아 있을 때만 폐기. 바뀐 행 수(0 또는 1)를 돌려줍니다. */
     @Modifying(clearAutomatically = true)
     @Query("update RefreshTokenJpaEntity t set t.revokedAt = :now where t.id = :id and t.revokedAt is null")

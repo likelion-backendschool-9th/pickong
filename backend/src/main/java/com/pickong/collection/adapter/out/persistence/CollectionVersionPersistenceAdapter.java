@@ -4,8 +4,10 @@ import com.pickong.collection.adapter.out.persistence.entity.CollectionVersionJp
 import com.pickong.collection.adapter.out.persistence.entity.CollectionVersionPlaceJpaEntity;
 import com.pickong.collection.adapter.out.persistence.repository.CollectionVersionJpaRepository;
 import com.pickong.collection.adapter.out.persistence.repository.CollectionVersionPlaceJpaRepository;
+import com.pickong.collection.application.dto.CollectionVersionSummary;
 import com.pickong.collection.application.port.out.CollectionVersionPersistencePort;
 import com.pickong.collection.domain.model.CollectionVersion;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -28,6 +30,19 @@ public class CollectionVersionPersistenceAdapter implements CollectionVersionPer
     @Override
     public Optional<CollectionVersion> findById(long versionId) {
         return versions.findById(versionId).map(this::withPlaces);
+    }
+
+    @Override
+    public List<CollectionVersionSummary> findSummaries(long collectionId) {
+        return versions.findByCollectionIdOrderByVersionNoDesc(collectionId).stream()
+                .map(version -> new CollectionVersionSummary(version.getVersionNo(), version.getTitle(),
+                        version.getDescription(), version.getPlaceCount(), version.getCreatedAt()))
+                .toList();
+    }
+
+    @Override
+    public Optional<CollectionVersion> findByVersionNo(long collectionId, int versionNo) {
+        return versions.findByCollectionIdAndVersionNo(collectionId, versionNo).map(this::withPlaces);
     }
 
     private CollectionVersion withPlaces(CollectionVersionJpaEntity version) {

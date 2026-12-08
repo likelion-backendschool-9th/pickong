@@ -87,6 +87,11 @@ class PublicPlaceVisibilityTest {
         }
 
         @Override
+        public List<Place> findCustomPlacesByOwner(long ownerId) {
+            throw new UnsupportedOperationException("이 테스트는 내 장소 목록을 쓰지 않음");
+        }
+
+        @Override
         public Place save(Place place) {
             Place saved = Place.builder()
                     .id(nextId++)

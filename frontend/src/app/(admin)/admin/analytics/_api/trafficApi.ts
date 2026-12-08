@@ -73,3 +73,19 @@ export const useRetention = () =>
     queryFn: () => http.get<RetentionReport>("/admin/stats/retention"),
     retry: false,
   });
+
+export interface ReturningEngagementReport {
+  from: string;
+  to: string;
+  status: "AVAILABLE" | "NOT_CONFIGURED" | "UNAVAILABLE";
+  limited: boolean;
+  pages: { path: string; activeUsers: number; averageEngagementSeconds: number; engagementSeconds: number }[];
+}
+
+export const useReturningEngagement = () =>
+  useQuery({
+    queryKey: ["admin", "stats", "returning-engagement"],
+    queryFn: () => http.get<ReturningEngagementReport>("/admin/stats/returning-engagement"),
+    staleTime: 60_000,
+    retry: false,
+  });

@@ -129,7 +129,8 @@ pickong/
 | --- | --- |
 | 방식 | Access Token(JWT, 짧은 만료) + Refresh Token(임의 문자열, DB에는 SHA-256 해시만 저장) |
 | 전달 | 둘 다 **httpOnly · Secure · SameSite=Lax 쿠키**. 프론트 JS는 토큰을 읽지 않습니다 |
-| 재발급 | Refresh Token은 쓸 때마다 새로 발급(로테이션). 이미 교체된 토큰이 다시 오면 같은 family 전체를 폐기 |
+| 로그인 상태 표시 | 토큰 쿠키를 쓰거나 지울 때 `pickong_session` 쿠키도 함께 쓰고 지웁니다. 값은 Access Token 만료 시각(epoch 초), 수명은 Refresh와 같고, 프론트가 읽도록 **HttpOnly가 아닙니다**(토큰 값은 없음). 만료된 Access 쿠키는 브라우저가 지워서 서버는 만료된 세션과 비로그인을 구분할 수 없으므로, 프론트가 이 값으로 만료를 알아내 요청 전에 미리 재발급합니다 (#332) |
+| 재발급 | Refresh Token은 쓸 때마다 새로 발급(로테이션). 이미 교체된 토큰이 다시 오면 같은 family 전체를 폐기. 단 교체된 지 30초 안에 다시 오면(응답을 못 받은 재시도) 세션을 유지하고 새로 발급 |
 | WebSocket | `/api/v1/ws` 핸드셰이크에 실린 같은 쿠키로 인증하고 Origin을 확인합니다(CONNECT 헤더에 토큰 없음). Access Token이 만료되면 서버가 연결을 닫고, 프론트는 `/auth/refresh` 후 다시 연결합니다 (5.9) |
 | 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.28) |
 | 로그인 수단 | 카카오 · Google만. 회원(`users`)과 로그인 수단(`user_social_accounts`)을 분리하고 `(provider, provider_id)`는 UNIQUE. 이메일이 같다는 이유로 계정을 자동 연결하지 않습니다 |
@@ -138,7 +139,7 @@ pickong/
 | 계정 연결 | 로그인한 상태에서 `POST /me/social-accounts/{provider}`로 1회용 연결 주소를 받아 제공자 인증을 한 번 더 거칩니다. 다른 찜콩 계정에 연결된 소셜 계정은 거절하고, 가입할 때 사용한 로그인 수단(가장 먼저 연결된 것)은 해제할 수 없습니다 |
 | 동시 재발급 | 프론트는 한 탭 안에서 재발급 요청을 하나로 묶습니다. 여러 탭이 동시에 재발급할 때의 유예 시간은 백엔드 구현 시 정합니다 |
 
-쿠키 이름, 만료 시간, CSRF 대책(SameSite + Origin 검사 등)은 백엔드 구현 시 확정해서 이 표에 추가합니다. (mock 쿠키 이름: `pickong_at` · `pickong_rt` · `pickong_signup` · `pickong_oauth_state`)
+쿠키 이름, 만료 시간, CSRF 대책(SameSite + Origin 검사 등)은 백엔드 구현 시 확정해서 이 표에 추가합니다. (mock 쿠키 이름: `pickong_at` · `pickong_rt` · `pickong_session` · `pickong_signup` · `pickong_oauth_state`)
 
 ### 5.4 식별자
 
@@ -413,6 +414,20 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - 사진은 `imageUrl`로 받지 않고, 만든 뒤 저장 장소 사진(`POST /saved-places/{savedPlaceId}/photos`)으로 올립니다.
 - 400: `SUBMISSION_NAME_REQUIRED` · `NAME_TOO_LONG`(40자) · `CATEGORY_REQUIRED` · `INVALID_CATEGORY` · `DESCRIPTION_TOO_LONG`(200자) · `INVALID_COORDINATES`
 - 게시물 작성의 장소 연결과 링크 가져오기의 위치 바로잡기도 같은 API를 써서, 거기서 만든 장소도 내 지도에 저장됩니다.
+
+**직접 등록한 장소 목록 (#506)**
+
+설정 > 직접 등록한 장소(`/places/mine`)의 목록입니다. 수정(`PATCH /places/{id}`, #507) · 삭제(`DELETE /places/{id}`, #508)는 아직 백엔드에 없습니다.
+
+| 요청 | 응답 |
+| --- | --- |
+| `GET /me/places` | 200 `PlaceDto[]` |
+
+- 로그인 필수(비로그인 401). 내가 만든(`owner_id` = 나) CUSTOM 장소 중 삭제되지 않은 것만 돌려줍니다. 남의 장소 · SYSTEM 장소(내가 제보해 승인된 장소 포함) · 삭제된 장소는 빠집니다.
+- 남이 공유한 장소를 가져와 만든 복제본(#509)도 내 장소라 나옵니다.
+- **최신순**(만든 시각, 같으면 나중에 만든 장소 먼저)입니다. 페이지 없이 전부 돌려주고, 없으면 빈 배열입니다.
+- 각 항목은 `isCustom: true`, `visibility: "PRIVATE"`, `businessHours: null`입니다. `imageUrl`은 장소 기본 사진이라 내 장소에는 보통 null이고, 개인 사진은 저장 장소 사진입니다.
+- 장소별 태그(`/me/places/{id}/tags`)는 별개 API이고 아직 mock입니다.
 
 #### 회원 장소 제보 (#311 · #519)
 
@@ -846,6 +861,19 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 결제 준비와 권한 부여 시 판매 자격을 각각 검사합니다. 구매 시점의 버전, 판매자, 금액, 수수료율과 수수료액을 저장합니다. 수수료액은 구매액 × 수수료율을 원 단위 HALF_UP으로 계산하며, 이후 가격·등급·수수료율 변경과 무관하게 저장값을 사용합니다.
 
+**판매 버전 API (#290 · #291)**
+
+소유자가 "어떤 내용으로 팔렸는지" 보는 읽기 전용 API입니다. 로그인 필수이고 **소유자 전용**입니다. 구매자는 위 스냅샷 API로 자기가 산 버전만 봅니다. 버전은 구매가 승인될 때 내용이 바뀌었으면 하나씩 생기므로(backend 5.2.5) 판매된 적 없는 컬렉션은 빈 배열입니다. 지금 무료로 바꿨거나 관리자가 숨긴 컬렉션도 소유자는 예전 버전을 봅니다.
+
+| 메서드 | 경로 | 응답 |
+| --- | --- | --- |
+| GET | `/collections/{collectionId}/versions` | 200 `CollectionVersionResponse[]`. 최신 버전(번호 큰 것)부터, 페이지 없음 |
+| GET | `/collections/{collectionId}/versions/{versionNo}` | 200 `CollectionVersionDetailResponse` |
+
+- `CollectionVersionResponse`는 `versionNo`, `title`, `description`(null 가능), `placeCount`, `createdAt`입니다.
+- `CollectionVersionDetailResponse`는 위 항목에 `pinColor`, `pinIcon`(null 가능), `places`를 더합니다. `places`는 `position` 순이고 각 항목은 `position`, `placeId`(원본 장소 공개 UUID, 원본이 지워졌을 수 있음), `name`, `address`, `lat`, `lng`, `category`, `phone`, `description`, `businessHours`입니다. 이름부터 영업시간까지 모두 구매 당시 값이라 원본 장소가 바뀌어도 그대로입니다. `phone` · `description`은 null 가능(직접 추가한 장소는 상세를 복사하지 않음), `businessHours`는 없으면 빈 배열이고 각 항목은 `dayOfWeek`(0~6), `openTime` · `closeTime`(자정부터의 분, 1440을 넘는 종료는 다음 날), `closed`입니다. 사진은 저장하지 않아 없습니다.
+- 오류: 404 `COLLECTION_NOT_FOUND`(없음 · 삭제 · 형식이 틀린 id · 볼 수 없는 남의 컬렉션), 403 `COLLECTION_VERSIONS_OWNER_ONLY`(볼 수 있지만 남의 것. 구매자 포함), 404 `COLLECTION_VERSION_NOT_FOUND`(없는 번호, 1 이상 정수의 표준 표기가 아닌 번호. 예: `01`, `+1`).
+
 **회원·관리자 환불 API (#440 · #446 · #472)**
 
 아래 경로는 `/api/v1` 아래에 있습니다. 회원은 본인 구매만 조회·신청할 수 있고 POST에는 회원 CSRF를 적용합니다. 관리자 조회에는 활성 관리자 세션을, 승인·반려에는 활성 `SUPER_ADMIN` 또는 `OPERATOR`와 관리자 CSRF를 적용합니다. 관리자 요청 경로도 구매 ID를 사용합니다.
@@ -909,10 +937,10 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 **후속 범위**
 
-- `GET /collections/{collectionId}/versions` 및 `GET …/versions/{versionNo}`, 구매 스냅샷 사진 보존, 실제 정산 지급 및 관리자 정산 페이지 전체의 실제 API 연결, 미확정 환불 수동 종료·재승인.
+- 구매 스냅샷 사진 보존, 실제 정산 지급 및 관리자 정산 페이지 전체의 실제 API 연결, 미확정 환불 수동 종료·재승인.
 
 
-DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 사진 참조를 저장하지 않습니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다.
+DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version_places`입니다. 스냅샷은 추가만 가능하고 사진 참조를 저장하지 않습니다. 저장 구현은 구매 확정용 내부 서비스이며, 컬렉션 수정 API가 버전 행을 만들지 않습니다. 소유자는 위 판매 버전 API로 조회합니다.
 
 ### 5.23 프로필 사진 (#459)
 
@@ -945,6 +973,10 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 `visitors`는 기간 안의 서로 다른 `visitor_id`이고, 한 사람은 그 기간에 처음 남은 출처 하나에만 셉니다. 같은 시각이면 비로그인 행을 먼저 봅니다. `sources`의 `visitors` 합과 같습니다. `signups`는 그 기간에 가입한 회원 수이고 `sources`의 `signups` 합과 같습니다. 가입 출처는 기간 밖을 포함한 첫 방문이며, 같은 `visitor_id`의 비로그인 행만 함께 봅니다. 그 브라우저로 로그인한 다른 회원의 방문은 넣지 않습니다. 방문이 없으면 출처는 null입니다. 일별 `bySource`는 그날 처음 남은 출처이고 값의 합은 그날 `visitors`와 같습니다. 직접 방문은 `source`가 null이고 `bySource`의 키는 빈 문자열입니다. 기록이 없는 날도 0으로 채웁니다.
 
 `GET /admin/stats/retention`의 `asOf`는 어제입니다. `dau`는 그날, `wau`는 그날까지 7일, `mau`는 그날까지 30일에 방문한 `user_id` 수입니다. `daily`는 `asOf`까지 30일이고 빈 날은 0입니다. `members`는 그날 로그인한 서로 다른 `visitor_id`이고 `guests`는 로그인하지 않은 `visitor_id`입니다. 같은 날 둘 다 있으면 회원으로만 셉니다. `cohorts`는 이번 주 월요일까지 8주이고 오래된 순입니다. `size`는 그 주 월요일부터 일요일까지 가입한 회원 수입니다. `retained[k]`는 가입 다음 주부터 k+1주째에 한 번이라도 방문한 회원 수입니다. 일요일이 `asOf` 이전인 주만 넣고, 방문이 없어도 0을 넣습니다. 아직 끝나지 않은 주는 배열에 없습니다.
+
+`GET /admin/stats/returning-engagement`는 같은 관리자 권한으로 GA4의 페이지별 재방문 참여 시간을 조회합니다. 기간은 한국 시간 기준 어제까지 30일입니다. 운영 프론트 호스트와 공개 식별자 또는 고정 경로로 표시할 수 있는 주요 페이지를 대상으로, GA4의 `newVsReturning=returning`과 페이지별 활성 사용자 집계를 사용합니다. Pickong 회원 ID나 가입 주차와 대조하지 않습니다.
+
+응답은 `{from, to, status, limited, pages}`입니다. `pages`는 `{path, activeUsers, averageEngagementSeconds, engagementSeconds}` 형식으로, 총 참여 시간(`engagementSeconds`) 내림차순 상위 10개입니다. 총 참여 시간이 같으면 활성 사용자 수 내림차순, 페이지 경로 오름차순으로 정렬합니다. 평균 참여 시간은 화면이 활성 상태였던 시간의 합 ÷ 재방문 활성 사용자 수로 계산합니다. 화면의 참여 시간 비중은 각 페이지의 총 참여 시간(`engagementSeconds`)을 표시된 페이지들의 총 참여 시간 합계로 나눕니다. 도넛은 최대 5개 페이지를 개별 표시하고 나머지는 기타로 묶습니다. GA4 제한 또는 샘플링 정보가 있으면 `limited`에 표시합니다. 데이터 없음은 `AVAILABLE`과 빈 목록, 설정 없음은 `NOT_CONFIGURED`, 설정 오류나 외부 조회 실패는 `UNAVAILABLE`로 구분합니다. 개발용 Mock은 `NOT_CONFIGURED`와 빈 목록을 반환합니다.
 
 ### 5.26 관리자 매출 (#442)
 

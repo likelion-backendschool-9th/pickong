@@ -1,10 +1,12 @@
 package com.pickong.auth.adapter.in.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import com.pickong.auth.adapter.out.external.jwt.JwtCodec;
 import com.pickong.auth.adapter.out.external.jwt.JwtProperties;
 import com.pickong.auth.application.service.RefreshTokenProperties;
+import com.pickong.common.security.AccessTokenVerifier;
 import jakarta.servlet.http.Cookie;
 import java.time.Clock;
 import java.time.Duration;
@@ -25,7 +27,8 @@ class SignedCookieAuthorizationRequestRepositoryTest {
     private static final Instant NOW = Instant.parse("2026-11-23T00:00:00Z");
 
     private static SignedCookieAuthorizationRequestRepository repositoryAt(Instant now) {
-        TokenCookieWriter cookieWriter = new TokenCookieWriter(new AuthCookieProperties(true, null), JWT, new RefreshTokenProperties(null, null));
+        TokenCookieWriter cookieWriter = new TokenCookieWriter(new AuthCookieProperties(true, null), JWT, new RefreshTokenProperties(null, null, null),
+                mock(AccessTokenVerifier.class));
         return new SignedCookieAuthorizationRequestRepository(new JwtCodec(JWT, Clock.fixed(now, ZoneOffset.UTC)), cookieWriter);
     }
 

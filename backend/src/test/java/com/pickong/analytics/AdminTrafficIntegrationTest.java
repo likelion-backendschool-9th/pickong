@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -39,7 +40,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /** 유입과 재방문 (#472). 시계는 2026-12-07 12:00 한국 시간 */
-@SpringBootTest
+@SpringBootTest(properties = {"pickong.analytics.ga4.property-id=", "pickong.analytics.ga4.credentials-base64="})
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, AdminTrafficIntegrationTest.FixedClock.class})
 @Transactional
@@ -205,6 +206,22 @@ class AdminTrafficIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat((String) JsonPath.read(retention, "$.asOf")).isEqualTo("2026-12-06");
         assertThat((List<?>) JsonPath.read(retention, "$.cohorts")).hasSize(8);
+    }
+
+    @Test
+    void ga4ReportUsesAnalyticsPermissionsAndShowsMissingConfiguration() throws Exception {
+        String path = "/api/v1/admin/stats/returning-engagement";
+        mvc.perform(get(path).servletPath("/api/v1").with(authentication(admin())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NOT_CONFIGURED"))
+                .andExpect(jsonPath("$.from").value("2026-11-07"))
+                .andExpect(jsonPath("$.to").value("2026-12-06"))
+                .andExpect(jsonPath("$.pages").isEmpty());
+
+        mvc.perform(asUser(get(path).servletPath("/api/v1"))).andExpect(status().isForbidden());
+        jdbc.update("UPDATE admins SET role = 'STAFF' WHERE id = ?", adminId);
+        mvc.perform(get(path).servletPath("/api/v1").with(authentication(admin())))
+                .andExpect(status().isForbidden());
     }
 
     private static long[] source(InflowReport report, String name) {
