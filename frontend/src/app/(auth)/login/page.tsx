@@ -21,7 +21,7 @@ export const instant = false;
  * 로그인한 채로 오면 피드로 보냅니다(#552). 실패 안내가 붙어 왔으면 그 안내를 보여 주려고 보내지 않습니다.
  */
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
-  if ((await searchParams).error === undefined) await redirectIfSignedIn();
+  await redirectIfSignedIn((await searchParams).error);
   return (
     <div className="flex min-h-dvh flex-col">
       <TopBar title="" backHref={routes.start()} />
