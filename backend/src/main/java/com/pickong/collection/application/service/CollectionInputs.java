@@ -47,6 +47,11 @@ final class CollectionInputs {
      * 컬렉션에서 뺄 장소 공개 id. 중복은 한 번만 남기고, 형식이 틀린 값은 컬렉션에 없는 장소와 같게 버립니다
      * (없는 장소를 빼는 것은 오류가 아님). null이면 빈 집합입니다.
      */
+    /** 컬렉션 공개 id (#584). 장소 id와 같이 형식이 틀린 값 · 중복은 건너뜁니다 */
+    static Set<UUID> collectionPublicIds(List<String> raw) {
+        return placePublicIds(raw);
+    }
+
     static Set<UUID> placePublicIds(List<String> raw) {
         Set<UUID> ids = new LinkedHashSet<>();
         if (raw == null) {
