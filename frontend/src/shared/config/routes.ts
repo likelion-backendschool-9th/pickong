@@ -100,6 +100,7 @@ export const routes = {
   adminWithdrawals: () => "/admin/withdrawals",
   adminComments: () => "/admin/comments",
   adminInflow: () => "/admin/analytics/inflow",
+  adminVoc: () => "/admin/analytics/voc",
   adminActivity: () => "/admin/analytics/activity",
   adminPerformance: () => "/admin/analytics/contents",
   adminSales: () => "/admin/sales",

@@ -1,0 +1,166 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { errorMessage } from "@/shared/api/errors";
+import { routes } from "@/shared/config/routes";
+import { cn } from "@/shared/lib/cn";
+import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
+import { useWithdrawalStats } from "../../_api/operationsApi";
+import { BackendPending } from "../../_components/BackendPending";
+import { Donut, StackedArea, SWATCH } from "../../_components/charts";
+import { ReportCard, ReportPage } from "../../_components/Report";
+import { StatRow, StatTile } from "../../_components/StatTile";
+import { Delta, PeriodTabs } from "../../_components/Usage";
+import { isBackendMissing } from "../../_lib/backendMissing";
+import { foldSlices, percentOf } from "../../_lib/charts";
+import { WITHDRAWAL_REASONS } from "../../_lib/withdrawalReasons";
+import { useVoc } from "../_api/vocApi";
+import { formatPercent } from "../_lib/traffic";
+import { formatMinutes, rankedTypes, resolveRate, STALE_DAYS, typeLabel, typeSeries, verifyVoc, waitingDays } from "../_lib/voc";
+
+/** 색을 주는 유형 수. 유형이 5개라 모두 색을 가짐 */
+const COLORED = 5;
+
+export function VocScreen() {
+  const [days, setDays] = useState(30);
+  const { data, isPending, isError, error, refetch, isPlaceholderData } = useVoc(days);
+  const failures = data ? verifyVoc(data) : [];
+  const types = data ? rankedTypes(data.byType) : [];
+  const top = types[0] && types[0].count > 0 ? types[0] : undefined;
+  const slices = foldSlices(types.map((t) => ({ label: typeLabel(t.type), value: t.count })), COLORED);
+  const rate = data ? resolveRate(data.status) : null;
+  const waited = data ? waitingDays(data.oldestPendingAt, data.generatedAt) : 0;
+  const admins = data ? [...data.byAdmin].sort((a, b) => b.resolved - a.resolved) : [];
+  const maxResolved = Math.max(1, admins[0]?.resolved ?? 0);
+
+  return (
+    <ReportPage
+      title="VOC 분석"
+      description={data ? `${data.from} ~ ${data.to}, 한국 시간. 접수한 날 기준이고 문의 내용은 집계에 쓰지 않아요.` : "회원이 어떤 문제를 겪고, 얼마나 빨리 해결되는지 봐요."}
+      aside={<PeriodTabs value={days} onChange={setDays} />}
+    >
+      {isPending ? (
+        <Skeleton className="h-96" />
+      ) : isError ? (
+        isBackendMissing(error) ? <BackendPending /> : <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
+      ) : (
+        <div className={cn("space-y-4", isPlaceholderData && "opacity-50")} aria-busy={isPlaceholderData}>
+          {failures.length > 0 && (
+            <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-2.5 text-[13px] text-danger">
+              서버 숫자가 서로 맞지 않아요: {failures.join(", ")}. 개발팀에 알려 주세요.
+            </p>
+          )}
+          <StatRow>
+            <StatTile label="접수" value={data.total.toLocaleString()} unit="건" delta={<Delta value={data.total} before={data.previousTotal} goodWhenDown />}
+              note={data.status.cancelled > 0 ? `취소 ${data.status.cancelled.toLocaleString()}건 포함` : "취소 없음"} />
+            <StatTile label="처리율" value={String(rate ?? "-")} unit="%" note="처리 완료 ÷ (접수 - 취소)" />
+            <StatTile label="평균 처리 시간" value={formatMinutes(data.avgResolveMinutes)} note="접수부터 처리 완료까지" text />
+            <StatTile label="접수 중" value={data.status.pending.toLocaleString()} unit="건"
+              note={data.staleCount > 0 ? `${STALE_DAYS}일 넘게 밀린 문의 ${data.staleCount.toLocaleString()}건` : "밀린 문의 없음"} />
+          </StatRow>
+
+          {data.staleCount > 0 && (
+            <p className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/30 bg-danger-soft px-4 py-2.5 text-[13px] text-danger">
+              <span>{STALE_DAYS}일 넘게 처리되지 않은 문의가 {data.staleCount.toLocaleString()}건 있어요. 가장 오래된 문의는 {waited}일째 기다리고 있어요.</span>
+              <Link href={routes.adminInquiries()} className="font-bold underline">문의 처리 열기</Link>
+            </p>
+          )}
+
+          {data.total === 0 ? (
+            <EmptyState title="이 기간에 접수된 문의가 없어요" description="더 긴 기간을 골라 보세요." />
+          ) : (
+            <>
+              {top && (
+                <p className="rounded-lg bg-fill px-4 py-2.5 text-[13px] text-ink-sub">
+                  <b className="text-ink">{typeLabel(top.type)}</b> 문의가 가장 많아요. 전체의 {formatPercent(percentOf(top.count, data.total))}, {top.count.toLocaleString()}건이에요
+                </p>
+              )}
+              <div className="grid gap-4 lg:grid-cols-5">
+                <div className="lg:col-span-3">
+                  <ReportCard title="일별 접수" note="유형별로 쌓아서, 접수한 날 기준">
+                    <div className="py-4">
+                      <StackedArea dates={data.daily.map((d) => d.date)} series={typeSeries(data.daily, data.byType, COLORED)} unit="건" />
+                    </div>
+                  </ReportCard>
+                </div>
+                <div className="lg:col-span-2">
+                  <ReportCard title="유형 비중" note="취소한 문의 포함">
+                    <Donut stacked slices={slices} unit="건" totalLabel="접수" />
+                  </ReportCard>
+                </div>
+              </div>
+
+              <ReportCard title="처리한 관리자" note="이 기간에 접수되어 처리 완료된 문의, 많은 순">
+                {admins.length === 0 ? (
+                  <EmptyState title="처리 완료된 문의가 아직 없어요" />
+                ) : (
+                  <div className="admin-scroll">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>관리자</th>
+                          <th className="w-[55%]">처리</th>
+                          <th className="text-right">비율</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {admins.map((a, i) => (
+                          <tr key={a.adminName ?? `unknown-${i}`}>
+                            <td className="font-medium">{a.adminName ?? "알 수 없음"}</td>
+                            <td>
+                              <div className="flex items-center gap-2">
+                                <div className="h-1.5 flex-1 rounded-full bg-fill"><div className="h-full rounded-full bg-admin-gauge" style={{ width: `${(a.resolved / maxResolved) * 100}%` }} /></div>
+                                <span className="w-12 text-right tabular-nums">{a.resolved.toLocaleString()}</span>
+                              </div>
+                            </td>
+                            <td className="text-right tabular-nums">{formatPercent(percentOf(a.resolved, data.status.resolved))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </ReportCard>
+            </>
+          )}
+        </div>
+      )}
+
+      <WithdrawalReasons />
+    </ReportPage>
+  );
+}
+
+/** 탈퇴할 때 고른 사유. 문의와 따로 불러와서 한쪽이 실패해도 다른 쪽은 보임 */
+function WithdrawalReasons() {
+  const { data, isPending, isError, error, refetch } = useWithdrawalStats();
+  const slices = data ? foldSlices(data.reasons.map((r) => ({ label: WITHDRAWAL_REASONS[r.reason] ?? r.reason, value: r.count })), COLORED) : [];
+  const answered = data ? data.reasons.reduce((sum, r) => sum + r.count, 0) : 0;
+
+  return (
+    <ReportCard title="탈퇴 사유" note="문의하지 않고 떠난 회원이 남긴 말, 전체 기간">
+      {isPending ? (
+        <Skeleton className="h-48" />
+      ) : isError ? (
+        isBackendMissing(error) ? <BackendPending /> : <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
+      ) : answered === 0 ? (
+        <EmptyState title="사유를 고른 탈퇴가 아직 없어요" />
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Donut stacked slices={slices} unit="건" totalLabel="사유" />
+          <ul className="space-y-2 py-4 text-[13px]">
+            {slices.map((s, i) => (
+              <li key={s.label} className="flex items-center gap-2">
+                <span className={cn("size-2.5 shrink-0 rounded-sm", s.other ? "bg-chart-other" : SWATCH[i])} aria-hidden />
+                <span className="flex-1">{s.label}</span>
+                <span className="tabular-nums">{s.value.toLocaleString()}건</span>
+                <span className="w-12 text-right tabular-nums text-ink-sub">{formatPercent(percentOf(s.value, answered))}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </ReportCard>
+  );
+}
