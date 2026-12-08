@@ -1189,7 +1189,8 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 아이디(`users.username`): 영문으로 시작하는 3~20자(영문 소문자 · 숫자 · `_` · `.`), 중복 불가, 대소문자 무시. 프로필 주소(`/users/{아이디}`)로 쓰이고, 회원 화면에는 아이디만 보임
   - 이름(`users.display_name`): 20자까지, 한글 가능, 중복 가능, 비우면 null. **프로필의 소개 위에만** 보임. API의 표시 이름(`nickname` = 이름 ?? 아이디)은 관리자 화면에서만 씀
   - 소셜 로그인 실패 · 가입 세션 만료 · 세션 만료는 `/login?error={코드}`로 돌아와 사유를 보여 줌 (`OAUTH_CANCELLED` · `OAUTH_FAILED` · `SIGNUP_SESSION_EXPIRED` · `SESSION_EXPIRED` · `ACCOUNT_UNAVAILABLE` · `EMAIL_ALREADY_REGISTERED&provider=` 그 이메일로 가입한 수단)
-  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`
+  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`(이 기기만) · `POST /auth/logout-all`(모든 기기, 아래)
+  - 모든 기기에서 로그아웃(#554): 설정 메뉴 아래 '모든 기기에서 로그아웃' → 확인 창 → `POST /auth/logout-all` → 204, 이 회원의 Refresh Token을 모두 폐기하고 이 기기의 쿠키를 지움 → 시작 화면으로. 로그인 필요(401), CSRF 대상(403). 다른 기기는 다음 재발급부터 401이고, 이미 받은 Access Token은 만료(최대 15분)까지 남음. 확인 창에도 "다른 기기는 최대 15분 안에 로그아웃"이라고 적음. 기기 목록 · 기기별 로그아웃은 나중에(family별 마지막 사용 시각 · 기기 정보 저장 필요)
   - 오류 코드: `SIGNUP_SESSION_EXPIRED`(401) · `ALREADY_REGISTERED`(409) · `USERNAME_TAKEN`(409) · `INVALID_USERNAME` · `INVALID_NAME` · `REQUIRED_TERMS_NOT_AGREED`(400)
   - 전화번호 인증 · 본인확인은 지금 만들지 않음 (나중에 온보딩 단계로 추가할 수 있게 단계 목록을 분리해 둠)
 - [껍데기] 로그인 수단 관리(`/settings/login-methods`): 카카오 · Google 연결 · 해제. 가입할 때 사용한 수단은 '가입한 수단' 배지를 달고 해제 버튼을 보여 주지 않음
