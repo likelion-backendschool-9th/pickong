@@ -53,6 +53,7 @@ const sections: { title: string; rows: Row[] }[] = [
   {
     title: "기타",
     rows: [
+      { label: "문의하기", desc: "문의 접수 · 처리 상태 확인", href: routes.inquiries() },
       { label: "기본 공개 범위", desc: "새 게시물 · 컬렉션을 만들 때 처음 선택되는 값", href: routes.defaultVisibility() },
       { label: "위치 권한", desc: "권한 상태 · 지도를 열 때 내 위치로 이동", href: routes.locationSettings() },
     ],

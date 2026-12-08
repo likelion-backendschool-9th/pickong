@@ -23,7 +23,7 @@ import {
   type SavedPlace,
 } from "@/entities/place";
 import { useFeedPlacesInBounds } from "@/entities/post";
-import { PlaceSaveToggle, SavePlaceButton } from "@/features/save-place";
+import { CollectionAddSheet, PlaceSaveToggle, SavePlaceButton, SavePlaceSheet } from "@/features/save-place";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { getCurrentPosition, type LatLng, type LatLngBounds } from "@/shared/lib/geo";
@@ -52,13 +52,13 @@ import { readAutoLocate } from "../../../_lib/locationPreference";
 import { findBuilding, markerToHighlight, toBuildingMarker } from "../_lib/buildingMarker";
 import { buildingOf, COMPLEX_BUILDING_LABEL, groupComplexBuildings, type ComplexBuilding } from "../_lib/complexBuildings";
 import { layerLoadErrorMessage, mapLayers, type MapScope } from "../_lib/mapScope";
+import { POI, selectionAfterSave } from "../_lib/mapSelection";
 import { nearbyToShow, systemPlaceView, type PickedPlace } from "../_lib/nearbyToShow";
 import { findSavedCluster, layoutSavedPins, toSavedClusterMarker, type SavedPinCluster } from "../_lib/savedPinClusters";
 import { ComplexBuildingSheet } from "./ComplexBuildingSheet";
 import { PinColorSheet } from "./PinColorSheet";
 import { SavedClusterSheet } from "./SavedClusterSheet";
 
-const POI = "poi:";
 /** 게시물 장소 핀 (#300): 사진 아이콘 원. 내 장소(카테고리 아이콘 핀) · SYSTEM 장소(카테고리 색)와 구분합니다 */
 const FEED_PLACE_PIN = { colorToken: "--color-ink-sub", icon: Images } as const;
 
@@ -119,6 +119,9 @@ export const MyMapView = memo(function MyMapView({
   const [pinColorOpen, setPinColorOpen] = useState(false);
   const { data: pinColors = DEFAULT_PIN_COLORS } = usePinColors();
   const [addOpen, setAddOpen] = useState(false);
+  // 찜콩 시트 · 컬렉션 담기 시트는 카드 밖에서 엽니다. 찜콩한 장소는 공개 핀에서 빠져 카드가 바뀌므로, 카드 안에 두면 저장 직후 사라집니다 (#548)
+  const [saveSheetFor, setSaveSheetFor] = useState<Place | null>(null);
+  const [collectionFor, setCollectionFor] = useState<{ id: string; name: string } | null>(null);
   const [mapFocus, setMapFocus] = useState<FocusRequest>(null);
   const [locating, setLocating] = useState(false);
   /**
@@ -290,6 +293,9 @@ export const MyMapView = memo(function MyMapView({
     [nearby.clusters, nearby.systemIds, complex, savedLayout, pinColors],
   );
 
+  // 공개 장소를 찜콩하면 공개 핀에서 빠지고 내 찜콩 핀이 되므로, 선택도 내 찜콩 장소로 옮겨 카드를 닫지 않습니다 (#548)
+  const movedSelection = selectionAfterSave(selectedId, saved);
+  if (movedSelection) setSelectedId(movedSelection);
   const selectedSaved = saved.find((s) => s.id === selectedId) ?? null;
   const selectedPoi = selectedId?.startsWith(POI) ? (pois.find((p) => POI + p.id === selectedId) ?? null) : null;
   /** 지도에서 강조할 마커. 고른 장소가 복합 건물 안에 있으면 그 건물 마커입니다. */
@@ -533,7 +539,13 @@ export const MyMapView = memo(function MyMapView({
           place={selectedPoi}
           expanded={expanded}
           onToggle={() => setExpanded((v) => !v)}
-          action={isPublicMapPlace(selectedPoi) ? <PlaceSaveToggle place={selectedPoi} /> : <SavePlaceButton place={selectedPoi} source={{ type: "SEARCH", refId: null, label: "내 지도에서 발견" }} />}
+          action={
+            isPublicMapPlace(selectedPoi) ? (
+              <PlaceSaveToggle place={selectedPoi} onSaved={() => setCollectionFor(selectedPoi)} />
+            ) : (
+              <SavePlaceButton place={selectedPoi} onOpen={() => setSaveSheetFor(selectedPoi)} />
+            )
+          }
         >
           {isPublicMapPlace(selectedPoi) ? (
             <Link href={routes.place(selectedPoi.id)} className="mt-2 block py-1 text-center text-[13px] font-bold text-primary-deep">장소 상세 보기 →</Link>
@@ -544,6 +556,16 @@ export const MyMapView = memo(function MyMapView({
             </>
           )}
         </PlaceCard>
+      )}
+
+      <SavePlaceSheet
+        open={!!saveSheetFor}
+        onClose={() => setSaveSheetFor(null)}
+        places={saveSheetFor ? [saveSheetFor] : []}
+        source={{ type: "SEARCH", refId: null, label: "내 지도에서 발견" }}
+      />
+      {collectionFor && (
+        <CollectionAddSheet open onClose={() => setCollectionFor(null)} place={collectionFor} title="내 지도에 저장했어요" />
       )}
 
       <PinColorSheet open={pinColorOpen} onClose={() => setPinColorOpen(false)} current={pinColors} />

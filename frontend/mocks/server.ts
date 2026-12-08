@@ -15,6 +15,7 @@ import { adminRoutes } from "./handlers/admin.ts";
 import { adminSalesRoutes } from "./handlers/adminSales.ts";
 import { adminTermsRoutes } from "./handlers/adminTerms.ts";
 import { adminTrafficRoutes } from "./handlers/adminTraffic.ts";
+import { adminVocRoutes } from "./handlers/adminVoc.ts";
 import { adminPlaceRoutes } from "./handlers/adminPlaces.ts";
 import { authRoutes } from "./handlers/auth.ts";
 import { collectionVersionRoutes } from "./handlers/collectionVersions.ts";
@@ -26,6 +27,7 @@ import { importRoutes } from "./handlers/imports.ts";
 import { mediaRoutes } from "./handlers/media.ts";
 import { messageRoutes } from "./handlers/messages.ts";
 import { myPlaceRoutes } from "./handlers/myPlaces.ts";
+import { inquiryRoutes } from "./handlers/inquiries.ts";
 import { paymentRoutes } from "./handlers/payments.ts";
 import { placeSubmissionRoutes } from "./handlers/placeSubmissions.ts";
 import { placeRoutes } from "./handlers/places.ts";
@@ -53,6 +55,7 @@ const handle = createRouter([
   ...messageRoutes,
   ...accountRoutes,
   ...myPlaceRoutes,
+  ...inquiryRoutes,
   ...creatorRoutes,
   ...paymentRoutes,
   ...adminAuthRoutes,
@@ -64,6 +67,7 @@ const handle = createRouter([
   ...adminSalesRoutes,
   ...adminTermsRoutes,
   ...adminTrafficRoutes,
+  ...adminVocRoutes,
 ]);
 
 // 관리자 지도 관리의 mock 사진 업로드(이진 본문)는 라우터보다 먼저 처리함 (#215)

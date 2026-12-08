@@ -119,6 +119,23 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    @DisplayName("관리자 문의 목록은 비로그인과 일반 회원에게 공개하지 않는다")
+    void inquiryAdminListRequiresAdmin() throws Exception {
+        mvc.perform(api(get("/api/v1/admin/inquiries")))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(get("/api/v1/admin/inquiries")).cookie(accessCookie(42L)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("일반 회원은 문의 처리 완료 API를 호출할 수 없다")
+    void inquiryResolveRequiresAdmin() throws Exception {
+        mvc.perform(api(post("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/resolve"))
+                        .cookie(accessCookie(42L)).with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("유효한 Access Token 쿠키가 있으면 @CurrentUser로 회원 id를 받는다")
     void authenticatedWithCookie() throws Exception {
         mvc.perform(api(get("/api/v1/test-security/me")).cookie(accessCookie(42L)))

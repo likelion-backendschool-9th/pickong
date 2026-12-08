@@ -71,6 +71,7 @@ const MENU: [string, AdminPermission][] = [
   [routes.adminInflow(), "VIEW_ANALYTICS"],
   [routes.adminActivity(), "VIEW_ANALYTICS"],
   [routes.adminPerformance(), "VIEW_ANALYTICS"],
+  [routes.adminVoc(), "VIEW_ANALYTICS"],
   [routes.adminCreators(), "REVIEW_CREATORS"],
   [routes.adminSales(), "VIEW_SALES"],
   [routes.adminRefunds(), "MANAGE_REFUNDS"],

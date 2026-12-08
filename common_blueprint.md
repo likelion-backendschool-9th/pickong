@@ -131,6 +131,7 @@ pickong/
 | 전달 | 둘 다 **httpOnly · Secure · SameSite=Lax 쿠키**. 프론트 JS는 토큰을 읽지 않습니다 |
 | 로그인 상태 표시 | 토큰 쿠키를 쓰거나 지울 때 `pickong_session` 쿠키도 함께 쓰고 지웁니다. 값은 Access Token 만료 시각(epoch 초), 수명은 Refresh와 같고, 프론트가 읽도록 **HttpOnly가 아닙니다**(토큰 값은 없음). 만료된 Access 쿠키는 브라우저가 지워서 서버는 만료된 세션과 비로그인을 구분할 수 없으므로, 프론트가 이 값으로 만료를 알아내 요청 전에 미리 재발급합니다 (#332) |
 | 재발급 | Refresh Token은 쓸 때마다 새로 발급(로테이션). 이미 교체된 토큰이 다시 오면 같은 family 전체를 폐기. 단 교체된 지 30초 안에 다시 오면(응답을 못 받은 재시도) 세션을 유지하고 새로 발급 |
+| 세션 최대 수명 | Refresh Token은 7일이고 쓸 때마다 연장되지만, 첫 로그인부터 **30일**이 지나면 계속 접속해도 재발급이 401 `INVALID_REFRESH_TOKEN`(만료와 같음)이라 다시 로그인합니다. 토큰 · 쿠키 만료도 이 시각을 넘지 않습니다. 탈취된 토큰을 계속 재발급해 세션을 끝없이 늘리지 못하게 하려는 것입니다 (#553) |
 | WebSocket | `/api/v1/ws` 핸드셰이크에 실린 같은 쿠키로 인증하고 Origin을 확인합니다(CONNECT 헤더에 토큰 없음). Access Token이 만료되면 서버가 연결을 닫고, 프론트는 `/auth/refresh` 후 다시 연결합니다 (5.9) |
 | 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.28) |
 | 로그인 수단 | 카카오 · Google만. 회원(`users`)과 로그인 수단(`user_social_accounts`)을 분리하고 `(provider, provider_id)`는 UNIQUE. 이메일이 같다는 이유로 계정을 자동 연결하지 않습니다 |
@@ -775,7 +776,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - `name`은 프론트가 만든 기기 이름(예: `Chrome · macOS`)입니다. 앞뒤 공백을 지우고 50자까지 자르며, 비어 있으면 플랫폼 이름(`웹 브라우저` · `iOS 앱` · `Android 앱`)을 씁니다.
 - **'이 기기' 표시는 프론트가 합니다.** 서버는 어느 기기가 요청했는지 모르므로, 프론트가 등록 응답의 `id`를 이 브라우저에 기억해 목록과 비교합니다.
 - **로그아웃:** 프론트가 로그아웃하기 전에 이 기기를 등록 해제합니다. 실패해도 로그아웃은 계속합니다.
-- **오래 쓰지 않은 기기:** 마지막 사용(`lastActiveAt`)이 15일보다 오래된 기기는 서버가 매일 지웁니다. 로그인이 저절로 풀린 브라우저(14일, 로그아웃 때의 해제를 거치지 않음)에 이전 계정의 푸시가 가지 않게 하려는 것입니다. 그래서 프론트는 회원 화면 어디서 열든(푸시를 눌러 바로 여는 대화방 · 게시물 포함) 앱을 열 때와, 켜 둔 탭으로 돌아오거나 창에 다시 포커스가 올 때(하루에 한 번) 다시 등록해 마지막 사용을 갱신합니다.
+- **오래 쓰지 않은 기기:** 마지막 사용(`lastActiveAt`)이 15일보다 오래된 기기는 서버가 매일 지웁니다. 로그인이 저절로 풀린 브라우저(7일, 로그아웃 때의 해제를 거치지 않음)에 이전 계정의 푸시가 가지 않게 하려는 것입니다. 그래서 프론트는 회원 화면 어디서 열든(푸시를 눌러 바로 여는 대화방 · 게시물 포함) 앱을 열 때와, 켜 둔 탭으로 돌아오거나 창에 다시 포커스가 올 때(하루에 한 번) 다시 등록해 마지막 사용을 갱신합니다.
   - 정리된 기기가 다시 등록되면 새 기기처럼 기기별 푸시가 켜진 상태입니다(다른 기기 목록에서 꺼 둔 값은 남지 않음). 15일 넘게 쓰지 않다가 다시 쓰기 시작한 기기라 의도한 동작입니다. 이 브라우저에서 목록에서 뺀 경우는 브라우저가 기억해(`pickong.pushOptedOut`) 자동으로 다시 등록하지 않습니다.
 - 오류: 400 `INVALID_DEVICE_TOKEN`(빠짐 · 빈 값 · 1,024자 초과) · `INVALID_DEVICE_PLATFORM` · `INVALID_INPUT`(`pushEnabled`가 true · false가 아님), 404 `DEVICE_NOT_FOUND`(내 기기가 아님).
 
@@ -1110,6 +1111,23 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 숨기면 `sale_enabled`를 끄고 신규 판매가 중지되며 구매 버전은 유지됩니다. 관리자가 판매 중지한 컬렉션은 소유자가 다시 판매할 수 없습니다. 숨김 해제와 판매 중지 해제는 판매를 자동으로 시작하지 않습니다. 조치와 감사 기록은 한 트랜잭션에서 반영합니다. 직접 조치는 기존 신고를 자동 종료하지 않습니다. 신고 내역 조회는 저장된 신고를 표시하며 회원의 컬렉션 신규 신고 접수 범위는 그대로입니다.
 
+### 5.30 회원 문의 (#556)
+
+로그인 회원은 `POST /inquiries`로 문의를 접수합니다. 본문은 `{type, content}`이고 유형은 `ACCOUNT`, `PLACE`, `CONTENT`, `PAYMENT`, `OTHER` 중 필수 선택입니다. 내용은 공백만 입력할 수 없고 최대 2,000자입니다. 성공 시 201과 문의를 반환합니다. `GET /inquiries?page=0`은 본인의 문의를 최신순으로 20건씩 `{items, hasNext}`로 반환합니다. `GET /inquiries/{inquiryId}`는 본인 문의 상세만 조회하며 타인의 ID는 404입니다. `DELETE /inquiries/{inquiryId}`는 접수 중인 본인 문의만 취소하고 204를 반환합니다. 취소된 문의는 기록으로 남고 재취소나 처리 완료된 문의 취소는 409입니다.
+
+활성 관리자는 `GET /admin/inquiries?status=ALL|PENDING|RESOLVED|CANCELLED`로 최근 문의 100건을 조회합니다. `POST /admin/inquiries/{id}/resolve`는 접수된 문의를 처리 완료로 바꾸고 처리 관리자와 시각을 기록합니다. 취소된 문의는 처리할 수 없습니다. 처리하면 관리자 작업 기록(`RESOLVE_INQUIRY`)에 남습니다. 회원이 탈퇴하면 문의 내용을 "탈퇴로 삭제된 문의"로 바꾸고 유형, 상태, 접수와 처리 시각은 통계를 위해 남깁니다. 모든 경로 앞에는 `/api/v1`이 붙습니다.
+
+**VOC 분석 (#558).** 활성 관리자(분석 권한)는 `GET /admin/stats/inquiries?days=`로 문의 통계를 조회합니다. `days`는 7, 30, 90이고 빠지면 30이며 그 밖이면 400 `INVALID_INPUT`입니다. 기간은 접수 시각(`created_at`) 기준이고 `to`는 오늘, `from`은 오늘을 포함한 시작일입니다. 응답은 `{days, from, to, generatedAt, total, previousTotal, byType, daily, status, avgResolveMinutes, oldestPendingAt, staleCount, byAdmin, members, resolveTimes, heatmap}`입니다.
+- `total`은 취소된 문의를 포함한 접수 수이고 `byType`의 `count` 합, `status`의 `pending + resolved + cancelled`, `daily`의 날짜별 합의 합과 같습니다. `previousTotal`은 바로 앞의 같은 길이 기간입니다.
+- `byType`은 5개 유형(`ACCOUNT`, `PLACE`, `CONTENT`, `PAYMENT`, `OTHER`)을 모두 보내고 0건도 포함합니다. 유형마다 `{type, count, previousCount, resolved, pending, cancelled, avgResolveMinutes}`이고 `count = resolved + pending + cancelled`입니다. `previousCount`는 앞 기간의 같은 유형 접수 수이고 합이 `previousTotal`과 같습니다. `avgResolveMinutes`는 그 유형의 처리 완료 평균(분)이며 없으면 `null`입니다. `daily`는 기간의 모든 날짜를 보내며 문의가 없는 날은 `byType`이 빈 객체입니다.
+- `avgResolveMinutes`는 기간 안에 접수되어 처리 완료된 문의의 `processed_at - created_at` 평균(분)이고 없으면 `null`입니다. 취소된 문의는 제외합니다.
+- `oldestPendingAt`은 기간과 관계없이 지금 접수 중인 문의 중 가장 오래된 접수 시각이고 없으면 `null`입니다. `staleCount`는 지금 접수 중이면서 접수 후 3일이 지난 문의 수입니다(임시 기준, 기간과 관계없음).
+- `byAdmin`은 이 기간에 접수되어 처리 완료된 문의를 처리한 관리자별로 센 값이고 `resolved` 합은 `status.resolved`와 같습니다. 관리자 계정을 찾을 수 없으면 `adminName`은 `null`입니다.
+- `resolveTimes`는 `{within1h, within1d, within3d, over3d}`입니다. 기간 안에 접수되어 처리 완료된 문의를 처리 시각에서 접수 시각을 뺀 시간으로 나눕니다. 경계는 1시간 이하, 1시간 초과 24시간 이하, 24시간 초과 72시간 이하, 72시간 초과이고 네 값의 합은 `status.resolved`와 같습니다.
+- `heatmap`은 한국 시간 기준 월요일부터 일요일까지 7행, 0시부터 23시까지 24열의 접수 건수입니다. 취소된 문의도 포함하며 전체 합은 `total`과 같습니다.
+- `members`는 `{inquirers, repeat}`입니다. 기간 안에 문의한 서로 다른 회원 수와 그중 두 번 이상 문의한 회원 수이고, 취소한 문의도 셉니다. `repeat <= inquirers <= total`이며 회원 식별 정보는 응답에 넣지 않습니다.
+- 문의 내용(`content`)은 집계에도 응답에도 넣지 않습니다. 화면의 탈퇴 사유는 기존 `GET /admin/stats/withdrawals`를 따로 불러 함께 보여 줍니다.
+
 ## 6. 용어 대응표
 
 같은 개념이 화면·URL·DB·코드에서 다른 이름을 쓰는 경우가 있어 한곳에 정리합니다.
@@ -1128,6 +1146,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | 결제 · 환불 | `/payments`, `/purchases/{id}/refunds` | `payments`, `refunds` | `payment` | |
 | 약관 현황 | `/admin/terms` | `terms`, `user_terms_agreements` | `terms` | `admin/notices` |
 | 유입, 재방문 | `/admin/stats/inflow`, `/admin/stats/retention` | `daily_visits` | `analytics` | `admin/analytics` |
+| VOC 분석 | `/admin/stats/inquiries` | `user_inquiries`, `admins` | `inquiry` | `admin/analytics/voc` |
 | 회사 매출 | `/admin/sales` | `collection_purchases` | `collection`, `settlement` | `admin/sales` |
 | 운영 상태 | `/admin/system-status` | (없음) | `monitoring` | `admin/status` |
 
@@ -1336,3 +1355,4 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - Plus 구독 화면
 - 알림: 앱 안 알림(팔로우 · 좋아요 · 댓글) 백엔드 · 화면 연동 (#319, 5.16), 푸시(팔로우 · 좋아요 · 댓글 · 메시지, FCM, #383, 5.21). 일정 · 구매 알림은 남음
 - 모바일 네이티브 앱, 다국어, 해외 지도
+- 회원 문의 접수와 관리자 처리, VOC 분석은 [5.30](#530-회원-문의-556)을 따릅니다.

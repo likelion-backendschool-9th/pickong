@@ -16,6 +16,7 @@ import com.pickong.auth.domain.vo.RawRefreshToken;
 import com.pickong.common.security.AccessTokenVerifier;
 import com.pickong.common.security.LoginUser;
 import jakarta.servlet.http.Cookie;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -124,7 +127,7 @@ class TokenFlowIntegrationTest {
         String accessCookie = setCookie(result, AuthCookies.ACCESS_TOKEN);
         String refreshCookie = setCookie(result, AuthCookies.REFRESH_TOKEN);
         assertThat(accessCookie).contains("Path=/;", "Max-Age=900", "HttpOnly", "SameSite=Lax", "Secure");
-        assertThat(refreshCookie).contains("Path=/api/v1/auth", "Max-Age=1209600", "HttpOnly", "SameSite=Lax", "Secure");
+        assertThat(refreshCookie).contains("Path=/api/v1/auth", "Max-Age=604800", "HttpOnly", "SameSite=Lax", "Secure");
 
         String newRefresh = cookieValue(refreshCookie);
         assertThat(newRefresh).isNotEqualTo(issued.refreshToken());
@@ -132,7 +135,7 @@ class TokenFlowIntegrationTest {
         RefreshToken next = stored(newRefresh);
         assertThat(next.getFamily()).isEqualTo(family);
         assertThat(next.getRevokedAt()).isNull();
-        assertThat(next.getExpiresAt()).isAfter(OffsetDateTime.now().plusDays(13));
+        assertThat(next.getExpiresAt()).isAfter(OffsetDateTime.now().plusDays(6));
         assertThat(accessTokenVerifier.verify(cookieValue(accessCookie))).contains(new LoginUser(userId));
     }
 
@@ -216,6 +219,87 @@ class TokenFlowIntegrationTest {
         assertThat(result.getResponse().getStatus()).isEqualTo(401);
         assertThat(result.getResponse().getContentAsString()).contains("\"code\":\"ACCOUNT_UNAVAILABLE\"");
         assertThat(activeTokenHashes(family)).isEmpty();
+    }
+
+    /** family가 이만큼 전에 시작된 것으로 바꿉니다. (세션 최대 수명 30일, #553) */
+    private void familyStartedAgo(String family, Duration ago) {
+        jdbc.update("UPDATE refresh_tokens SET family_started_at = now() - make_interval(secs => ?) WHERE family = ?",
+                (double) ago.toSeconds(), family);
+    }
+
+    private OffsetDateTime familyStartedAt(String rawRefreshToken) {
+        return stored(rawRefreshToken).getFamilyStartedAt();
+    }
+
+    private static long maxAgeSeconds(String setCookieHeader) {
+        Matcher matcher = Pattern.compile("Max-Age=(\\d+)").matcher(setCookieHeader);
+        assertThat(matcher.find()).as("Max-Age").isTrue();
+        return Long.parseLong(matcher.group(1));
+    }
+
+    @Test
+    @DisplayName("세션 최대 수명(30일)이 지난 family는 계속 접속해도 재발급이 401 INVALID_REFRESH_TOKEN, 쿠키 삭제 (#553)")
+    void refreshRejectedAfterSessionLifetime() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        familyStartedAgo(stored(issued.refreshToken()).getFamily(), Duration.ofDays(30).plusMinutes(1));
+
+        MvcResult result = refresh(issued.refreshToken());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
+        assertThat(result.getResponse().getContentAsString()).contains("\"code\":\"INVALID_REFRESH_TOKEN\"");
+        assertCookiesCleared(result);
+    }
+
+    @Test
+    @DisplayName("상한 직전에 재발급하면 새 토큰 · 쿠키 만료가 상한을 넘지 않고, 시작 시각은 이어받는다 (#553)")
+    void refreshNearLimitIsCapped() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        familyStartedAgo(stored(issued.refreshToken()).getFamily(), Duration.ofDays(28));
+        OffsetDateTime startedAt = familyStartedAt(issued.refreshToken());
+
+        MvcResult result = refresh(issued.refreshToken());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(204);
+        String next = cookieValue(setCookie(result, AuthCookies.REFRESH_TOKEN));
+        assertThat(familyStartedAt(next)).isEqualTo(startedAt);
+        assertThat(stored(next).getExpiresAt()).as("7일이 아니라 상한까지").isEqualTo(startedAt.plusDays(30));
+        long twoDays = Duration.ofDays(2).toSeconds();
+        assertThat(maxAgeSeconds(setCookie(result, AuthCookies.REFRESH_TOKEN))).isBetween(twoDays - 60, twoDays);
+        assertThat(maxAgeSeconds(setCookie(result, AuthCookies.SESSION_HINT))).isBetween(twoDays - 60, twoDays);
+    }
+
+    @Test
+    @DisplayName("유예 재시도로 받은 토큰도 만료가 상한을 넘지 않는다 (#553)")
+    void graceRetryIsCapped() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        String family = stored(issued.refreshToken()).getFamily();
+        refresh(issued.refreshToken());
+        revokedAgo(issued.refreshToken(), 10);
+        familyStartedAgo(family, Duration.ofDays(29));
+        OffsetDateTime startedAt = familyStartedAt(issued.refreshToken());
+
+        MvcResult retried = refresh(issued.refreshToken());
+
+        assertThat(retried.getResponse().getStatus()).isEqualTo(204);
+        String next = cookieValue(setCookie(retried, AuthCookies.REFRESH_TOKEN));
+        assertThat(stored(next).getExpiresAt()).isEqualTo(startedAt.plusDays(30));
+        assertThat(maxAgeSeconds(setCookie(retried, AuthCookies.REFRESH_TOKEN))).isLessThanOrEqualTo(Duration.ofDays(1).toSeconds());
+    }
+
+    @Test
+    @DisplayName("상한이 지난 뒤에는 유예 재시도도 401 INVALID_REFRESH_TOKEN (#553)")
+    void graceRetryRejectedAfterSessionLifetime() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        String family = stored(issued.refreshToken()).getFamily();
+        refresh(issued.refreshToken());
+        revokedAgo(issued.refreshToken(), 10);
+        familyStartedAgo(family, Duration.ofDays(31));
+
+        MvcResult retried = refresh(issued.refreshToken());
+
+        assertThat(retried.getResponse().getStatus()).isEqualTo(401);
+        assertThat(retried.getResponse().getContentAsString()).contains("\"code\":\"INVALID_REFRESH_TOKEN\"");
+        assertCookiesCleared(retried);
     }
 
     @ParameterizedTest(name = "{0}")

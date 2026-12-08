@@ -213,16 +213,17 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **`@CurrentUser LoginUser`**(common/security) + `CurrentUserArgumentResolver`(common/web). `required = false`면 비로그인 시 null.
 
 > **Refresh Token 결정 (3단계)**
-> - 랜덤 256비트 문자열(JWT 아님), DB에는 SHA-256 해시만. 수명 14일, 재발급할 때마다 '지금 + 14일'로 연장(슬라이딩).
+> - 랜덤 256비트 문자열(JWT 아님), DB에는 SHA-256 해시만. 수명 7일, 재발급할 때마다 '지금 + 7일'로 연장(슬라이딩).
+> - **세션 최대 수명(#553):** family 시작 시각(`refresh_tokens.family_started_at`, 첫 로그인 때 정하고 로테이션 때 이어받음)부터 `absolute-ttl`(30일)이 지나면 재발급을 401 `INVALID_REFRESH_TOKEN`으로 거절하고 쿠키를 지웁니다(세션은 따로 폐기하지 않음). 새 토큰의 만료는 `min(지금 + 7일, 시작 + 30일)`이고 쿠키 Max-Age도 같은 남은 수명(`IssuedTokens.refreshMaxAge`)입니다. 유예 재시도(`retryRotation`)도 같은 상한을 따르며, 유예를 넘긴 재사용 감지는 상한 확인보다 먼저입니다. 피해자가 7일 넘게 접속하지 않아 재사용 감지가 일어나지 않아도, 탈취된 세션은 길어야 30일에 끝납니다. 시작 시각을 따로 둔 이유: 만료 후 7일이 지난 행은 정리 작업이 지워 `MIN(created_at)`으로는 알 수 없습니다.
 > - **로테이션 · 재사용 감지:** 재발급하면 쓴 토큰을 폐기(`revoked_at`)하고 같은 family로 새 토큰 발급. 폐기된 토큰이 다시 오면 family 전체 폐기. 폐기는 조건부 UPDATE(`WHERE revoked_at IS NULL`)라 같은 토큰을 두 요청이 함께 폐기할 수 없습니다. 별도 '로테이션됨' 컬럼 없이 `revoked_at` 하나로 판단합니다.
 > - **재시도 유예(#515):** 폐기된 지 `reuse-grace`(30초)가 안 지난 토큰이 다시 오고 그 family에 살아 있는 토큰이 있으면, 재발급 응답(Set-Cookie)을 못 받은 클라이언트의 재시도로 봅니다(모바일 앱 전환 · 새로고침 · 네트워크 전환). 살아 있는 토큰을 폐기하고 새 토큰을 발급하며 세션은 유지됩니다. 같은 토큰으로 동시에 온 두 번째 요청도 같은 방식으로 처리합니다. 유예가 지났거나 family에 살아 있는 토큰이 없으면(로그아웃 · 재사용 감지 · 제재) 지금처럼 family 전체를 폐기합니다. 정지 · 탈퇴 회원은 유예 안이어도 `ACCOUNT_UNAVAILABLE`. 살아 있는 토큰은 사용자 행을 잠근 뒤 다시 읽어, 재시도가 동시에 와도 세션이 끝나지 않습니다.
 > - **재발급 로그:** 재사용 감지로 세션을 폐기하면 WARN, 유예로 재발급하면 INFO를 남깁니다(회원 id, family, 폐기 후 경과 초). 토큰 원문 · 해시는 남기지 않습니다.
 > - 세션 폐기 후 401을 던질 때 폐기가 롤백되지 않도록 `refresh`는 `@Transactional(noRollbackFor = BusinessException.class)`.
-> - **동시 재발급:** 같은 브라우저는 재발급을 한 번에 하나만 보냅니다. 탭 안에서는 진행 중인 재발급 하나를 함께 기다리고, 여러 탭 사이는 Web Locks로 줄을 세웁니다. 잠금은 응답(Set-Cookie)을 받은 뒤 풀리므로 다음 탭은 새 토큰으로 요청합니다. 서버의 동시 처리(위 재시도 유예)는 그래도 겹쳤을 때(Web Locks 미지원 브라우저, 재발급 중 탭을 닫아 잠금이 먼저 풀린 경우)의 대비입니다. 이때 두 응답이 거꾸로 도착하면 브라우저에 먼저 폐기된 토큰이 남아, 다음 재발급이 유예 시간 안에 오지 않으면 세션이 끝납니다. 두 토큰을 모두 살려 두면 막을 수 있지만, 쓰이지 않는 토큰이 14일 동안 남고 재사용 감지가 약해져 택하지 않았습니다.
+> - **동시 재발급:** 같은 브라우저는 재발급을 한 번에 하나만 보냅니다. 탭 안에서는 진행 중인 재발급 하나를 함께 기다리고, 여러 탭 사이는 Web Locks로 줄을 세웁니다. 잠금은 응답(Set-Cookie)을 받은 뒤 풀리므로 다음 탭은 새 토큰으로 요청합니다. 서버의 동시 처리(위 재시도 유예)는 그래도 겹쳤을 때(Web Locks 미지원 브라우저, 재발급 중 탭을 닫아 잠금이 먼저 풀린 경우)의 대비입니다. 이때 두 응답이 거꾸로 도착하면 브라우저에 먼저 폐기된 토큰이 남아, 다음 재발급이 유예 시간 안에 오지 않으면 세션이 끝납니다. 두 토큰을 모두 살려 두면 막을 수 있지만, 쓰이지 않는 토큰이 7일 동안 남고 재사용 감지가 약해져 택하지 않았습니다.
 > - **발급·재발급 시 회원 상태 확인:** `UserAccountUseCase.canLoginForUpdate`로 사용자 행을 먼저 잠그고 만료 정지를 정리합니다. ACTIVE가 아니면 발급을 거절하며 재발급 시 남은 모든 기기의 토큰을 폐기하고 401을 반환합니다.
 > - **로그아웃:** `POST /auth/logout`은 이 기기(family)만 폐기. `POST /auth/logout-all`(#554)은 이 회원의 살아 있는 Refresh Token을 모두 폐기합니다(탈퇴 · 정지와 같은 `revokeAllSessions`). Access Token은 서버에 저장하지 않는 서명 토큰이라 다른 기기는 만료(최대 15분)까지 남습니다.
-> - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 14일), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
-> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같은 14일, SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
+> - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 7일, 세션 최대 수명이 가까우면 그때까지), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
+> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같음(보통 7일), SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
 > - **만료 토큰 정리:** `auth/adapter/in/scheduler/ExpiredTokenCleanupScheduler`가 매일 04:00(한국 시간)에 `TokenUseCase.deleteExpiredTokens`를 호출해, 만료된 지 7일(`cleanup-retention`)이 지난 행을 폐기 여부와 관계없이 지웁니다. 만료 전의 폐기된 토큰은 남기므로 재사용 감지는 만료까지 동작합니다. 같은 결과가 나오는 작업이라 분산 잠금은 쓰지 않습니다. `@EnableScheduling`은 `common/config/SchedulingConfig`.
 
 > **소셜 로그인 결정 (4단계)**
@@ -952,7 +953,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 > - **보낼지 정하기 (`PushService`):** 트랜잭션 없이 ① 받는 사람의 보낼 기기(`PushTargetQueryAdapter`: 기기별 푸시 켬 + 회원 ACTIVE, users를 읽기만 함)를 먼저 찾아 없으면 끝내고 ② 알림 설정(`pushEnabled` + 종류) ③ 앱 안 알림은 목록과 같은 조건(`FROM_VISIBLE`)으로 그 한 줄을 다시 읽어 보이지 않으면 보내지 않습니다. 메시지는 회원마다 설정을 한 번만 읽습니다. 문구는 `PushTexts`(프론트 `notificationText.ts`와 같은 문구, 바뀌면 함께 고침).
 > - **실패:** FCM 호출 동안 DB 연결을 잡지 않으려고 읽기 · 보내기 · 지우기를 따로 합니다. `UNREGISTERED` · `SENDER_ID_MISMATCH`인 기기는 지우고(`deleteByIds`, 이 메서드만 저장소에서 트랜잭션을 엶), `INVALID_ARGUMENT` 등은 메시지 문제일 수 있어 로그만 남깁니다. 다시 보내지 않으며 예외를 밖으로 던지지 않습니다(푸시는 유실 허용, 6.4).
 > - **탈퇴:** `NotificationWithdrawalListener`가 익명화 때 그 회원의 기기도 지웁니다. 탈퇴 유예 · 정지 중에는 ACTIVE가 아니라 보내지 않습니다.
-> - **오래 쓰지 않은 기기:** `StaleDeviceCleanupScheduler`(`adapter/in/scheduler`, 매일 04:20)가 `DeviceUseCase.deleteStale`로 마지막 사용이 `pickong.push.device.stale-after`(15일)보다 오래된 기기를 회원과 상관없이 지웁니다. 로그인이 저절로 풀린 브라우저는 로그아웃 때의 해제를 거치지 않아서입니다. 로그인 유지 기간(`refresh-token.ttl` 14일)보다 길게 두어, 앱을 열 때마다 다시 등록하는 아직 로그인된 기기는 지우지 않습니다.
+> - **오래 쓰지 않은 기기:** `StaleDeviceCleanupScheduler`(`adapter/in/scheduler`, 매일 04:20)가 `DeviceUseCase.deleteStale`로 마지막 사용이 `pickong.push.device.stale-after`(15일)보다 오래된 기기를 회원과 상관없이 지웁니다. 로그인이 저절로 풀린 브라우저는 로그아웃 때의 해제를 거치지 않아서입니다. 로그인 유지 기간(`refresh-token.ttl` 7일)보다 길게 두어, 앱을 열 때마다 다시 등록하는 아직 로그인된 기기는 지우지 않습니다.
 > - **테스트:** 문구(`PushTextsTest`), 보내는 조건(`PushServiceTest`), FCM 응답별 기기 지우기(`FcmPushSenderTest`), HTTP(`DeviceIntegrationTest`: 등록 · 다시 등록 · 옮기기 · 10대 · 오래 쓰지 않은 기기 정리 · 이름 · 오류 · 404 · 401), 실제 커밋 후 발송(`PushEventIntegrationTest`: 팔로우 · 설정 · 비정상 회원 · 1:1 메시지 · 대화방 알림 끔), 이벤트 발행(`MessageServiceTest`).
 
 ### moderation · creator · settlement · payment (관리자 API 포함)
@@ -2198,6 +2199,7 @@ feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place, media   (저장 장소 사진 연결 확인 · 서명 주소, #292)
 route        ──▶ place, monitoring
 monitoring   ──▶ admin
+inquiry      ──▶ user, admin   (탈퇴 이벤트 구독: 문의 내용 삭제, 관리자 작업 기록 UseCase, VOC 집계에서 admins 이름 JOIN)
 place        ──▶ media, admin, user   (공개 권한·감사 UseCase, 탈퇴 이벤트 구독: 핀 색 설정 정리)
 media        ──▶ admin           (공개 권한 UseCase)
 user         ──▶ media           (프로필 사진 연결 확인 · 공개 주소, #459)
