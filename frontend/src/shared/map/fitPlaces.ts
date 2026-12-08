@@ -9,7 +9,8 @@ export interface FitPlacesView {
 
 /**
  * 장소들이 모두 보이게 MapView의 center · focus를 정합니다 (#573).
- * 처음 중심은 첫 장소이고, 2곳 이상이면 모두 담는 범위에 맞춥니다. 1곳이면 넓이가 0인 범위라 최대로 확대되므로 그곳으로만 옮깁니다.
+ * 처음 중심은 첫 장소이고, 위치가 2곳 이상이면 모두 담는 범위에 맞춥니다.
+ * 장소가 1곳이거나 여러 곳이 모두 같은 위치(같은 건물 등)면 넓이가 0인 범위라 최대로 확대되므로 그곳으로만 옮깁니다.
  * key는 장소 id를 정렬해 이은 값이라, 장소를 넣거나 빼면 다시 맞추고 순서만 바꾸면 그대로 둡니다.
  */
 export function fitPlaces(places: { id: string; location: LatLng }[]): FitPlacesView {
@@ -19,6 +20,7 @@ export function fitPlaces(places: { id: string; location: LatLng }[]): FitPlaces
     .map((p) => p.id)
     .sort()
     .join(",");
-  const bounds = points.length > 1 ? (boundsOf(points) ?? undefined) : undefined;
+  const spread = points.some((p) => p.lat !== points[0].lat || p.lng !== points[0].lng);
+  const bounds = spread ? (boundsOf(points) ?? undefined) : undefined;
   return { center: points[0], focus: { key, position: points[0], bounds } };
 }

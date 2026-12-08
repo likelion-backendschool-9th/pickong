@@ -14,6 +14,14 @@ describe("fitPlaces", () => {
     expect(view.focus).toEqual({ key: "a", position: dunsan, bounds: undefined });
   });
 
+  it("여러 곳이 모두 같은 위치면 1곳일 때처럼 범위는 맞추지 않는다", () => {
+    const view = fitPlaces([
+      { id: "a", location: seongsu },
+      { id: "b", location: { ...seongsu } },
+    ]);
+    expect(view.focus).toEqual({ key: "a,b", position: seongsu, bounds: undefined });
+  });
+
   it("2곳 이상이면 첫 장소에서 시작해 모두 담는 범위에 맞춘다", () => {
     const view = fitPlaces([
       { id: "b", location: dunsan },
