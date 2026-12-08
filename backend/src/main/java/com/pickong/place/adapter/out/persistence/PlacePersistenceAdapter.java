@@ -57,14 +57,16 @@ public class PlacePersistenceAdapter implements PlacePersistencePort {
         return place.toBuilder().id(id).build();
     }
 
-    // 게시물에 연결할 수 있는 장소: 회원 지도 목록 · 상세와 같은 기준 (삭제 제외, 공개이거나 본인 장소)
+    // 게시물 · 일정에 연결할 수 있는 장소: 회원 지도 목록 · 상세와 같은 기준 (삭제 제외, 공개이거나 본인 장소)
+    // FOR SHARE: 삭제(FOR UPDATE)와 겹치면 서로 기다립니다(#538). 공유 잠금끼리는 막지 않아 연결끼리는 기다리지 않습니다.
+    // 삭제를 기다린 뒤에는 PostgreSQL이 바뀐 행으로 조건을 다시 확인하므로, 삭제된 장소는 결과에서 빠집니다.
     @Override
     public Map<UUID, Long> findLinkableIds(Long userId, Collection<UUID> publicIds) {
         if (publicIds == null || publicIds.isEmpty()) {
             return Map.of();
         }
         String sql = "SELECT id, public_id FROM places WHERE public_id IN (" + JdbcIn.placeholders(publicIds.size()) + ")"
-                + " AND deleted_at IS NULL AND (visibility = 'PUBLIC' OR owner_id = ?)";
+                + " AND deleted_at IS NULL AND (visibility = 'PUBLIC' OR owner_id = ?) FOR SHARE";
         Object[] args = new Object[publicIds.size() + 1];
         int i = 0;
         for (UUID publicId : publicIds) {

@@ -55,7 +55,7 @@ class TokenServiceReuseEventTest {
 
     @BeforeEach
     void setUp() {
-        service = new TokenService(refreshTokens, tokenIssuer, userAccount, new RefreshTokenProperties(null, null, null),
+        service = new TokenService(refreshTokens, tokenIssuer, userAccount, new RefreshTokenProperties(null, null, null, null),
                 Clock.fixed(NOW, ZoneOffset.UTC), events);
         lenient().when(tokenIssuer.issueAccessToken(any())).thenReturn("access");
         lenient().when(userAccount.canLoginForUpdate(any())).thenReturn(true);
@@ -64,7 +64,7 @@ class TokenServiceReuseEventTest {
     /** 요청에 실려 온 토큰. revokedSecondsAgo가 null이면 아직 폐기되지 않은 토큰 */
     private RefreshToken sent(Integer revokedSecondsAgo) {
         RefreshToken token = RefreshToken.builder().id(1L).userId(7L).tokenHash(new RawRefreshToken(RAW).hash())
-                .family("family-1").expiresAt(NOW_ODT.plusDays(7)).createdAt(NOW_ODT.minusDays(1))
+                .family("family-1").familyStartedAt(NOW_ODT.minusDays(1)).expiresAt(NOW_ODT.plusDays(7)).createdAt(NOW_ODT.minusDays(1))
                 .revokedAt(revokedSecondsAgo == null ? null : NOW_ODT.minusSeconds(revokedSecondsAgo))
                 .build();
         given(refreshTokens.findByTokenHash(token.getTokenHash())).willReturn(Optional.of(token));
@@ -72,7 +72,7 @@ class TokenServiceReuseEventTest {
     }
 
     private static RefreshToken active() {
-        return RefreshToken.builder().id(2L).userId(7L).tokenHash("latest").family("family-1")
+        return RefreshToken.builder().id(2L).userId(7L).tokenHash("latest").family("family-1").familyStartedAt(NOW_ODT.minusDays(1))
                 .expiresAt(NOW_ODT.plusDays(7)).createdAt(NOW_ODT).build();
     }
 

@@ -30,7 +30,7 @@ export function CollectionStep({
         <h2 className="text-[22px] font-bold">선택한 장소 {total}곳</h2>
         <p className="mt-1.5 text-[13px] text-ink-sub">{targets.candidates.map((c) => c.matchedPlace!.name).join(" · ")}</p>
         <Notice className="mt-4" icon={false}>
-          새 장소 {targets.newCount}곳 저장{targets.existingCount ? ` + 기존 장소 ${targets.existingCount}곳 컬렉션 연결` : ""}
+          새 장소 {targets.newCount}곳 저장{targets.existingCount ? ` · 이미 저장된 장소 ${targets.existingCount}곳` : ""}
         </Notice>
         <SectionTitle className="mt-6 mb-2">컬렉션 선택</SectionTitle>
         <CollectionPicker selected={collectionIds} onChange={setCollectionIds} />
@@ -39,7 +39,7 @@ export function CollectionStep({
       </div>
       <BottomCta>
         <Button block loading={saving} onClick={() => onSave(collectionIds)}>
-          {total}곳 저장{collectionIds.length ? " 및 연결" : ""}
+          {total}곳 저장{collectionIds.length ? " 후 컬렉션에 담기" : ""}
         </Button>
       </BottomCta>
     </Screen>

@@ -19,16 +19,14 @@ export interface CreateCustomPlaceInput {
 
 export interface SavePlacesInput {
   placeIds: string[];
-  collectionIds: string[];
+  /** 백엔드가 아직 받지 않아 늘 빈 목록입니다(값이 있으면 400). 컬렉션 담기는 저장 뒤 POST /collections/{id}/items로 합니다 (#548) */
+  collectionIds: [];
   source?: { type: SavedPlaceSourceType; refId: string | null; label: string };
 }
 
 export interface UpdateSavedPlacesInput {
   ids: string[];
   visitStatus?: VisitStatus;
-  addCollectionIds?: string[];
-  removeCollectionIds?: string[];
-  setCollectionIds?: string[];
 }
 
 /**
