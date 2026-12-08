@@ -27,6 +27,9 @@ export function PlaceMapSheet({
         <div className="pb-[env(safe-area-inset-bottom)]">
           <MapView
             className="-mx-5 h-56"
+            // 장소를 가운데에 둡니다 (#573)
+            center={place.location}
+            metersPerPixel={2.4}
             markers={[{ id: place.id, position: place.location, title: place.name }]}
             selectedId={place.id}
           />

@@ -32,6 +32,10 @@ public class RefreshTokenJpaEntity {
     @Column(name = "family", nullable = false)
     private String family;
 
+    /** family 시작 시각(첫 로그인). 로테이션 때 이어받습니다. 세션 최대 수명의 기준 */
+    @Column(name = "family_started_at", nullable = false, updatable = false)
+    private OffsetDateTime familyStartedAt;
+
     @Column(name = "expires_at", nullable = false)
     private OffsetDateTime expiresAt;
 
@@ -48,6 +52,7 @@ public class RefreshTokenJpaEntity {
         entity.userId = token.getUserId();
         entity.tokenHash = token.getTokenHash();
         entity.family = token.getFamily();
+        entity.familyStartedAt = token.getFamilyStartedAt();
         entity.expiresAt = token.getExpiresAt();
         entity.revokedAt = token.getRevokedAt();
         entity.createdAt = token.getCreatedAt();
@@ -61,6 +66,7 @@ public class RefreshTokenJpaEntity {
                 .userId(userId)
                 .tokenHash(tokenHash)
                 .family(family)
+                .familyStartedAt(familyStartedAt)
                 .expiresAt(expiresAt)
                 .revokedAt(revokedAt)
                 .createdAt(createdAt)

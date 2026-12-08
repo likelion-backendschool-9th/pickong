@@ -132,7 +132,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `settlement` | 월 정산 마감 · 관리자 및 회원 조회 · 보류·이력 | `creator_settlements`, `settlement_cancellation_adjustments`, `settlement_events`, `settlement_auto_runs` | 구매 판정·매출(`collection`), 계좌·자격(`creator`), 인가·감사(`admin`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
-| `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록, 유료 API 월 한도 및 호출 집계 | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts` | 서버가 멈춘 것의 감지 (외부 감시) |
+| `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록, 유료 API 월 한도 및 호출 집계, Refresh Token 재사용 일별 집계(#540) | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts`, `refresh_reuse_days` | 서버가 멈춘 것의 감지 (외부 감시) |
 | `admin` | 관리자 계정 · 로그인 · 역할(최고 관리자 · 관리자 · 스태프)과 계정 관리, 접속 기록 · IP 차단, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs`, `admin_access_logs`, `admin_ip_blocks` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
@@ -187,6 +187,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/auth/oauth2/authorization/{kakao\|google}` → 콜백 `/auth/oauth2/callback/{provider}` | Spring Security → `OAuth2LoginSuccessHandler` → `LoginUseCase.loginWithSocial` + `TokenUseCase.issue` | 컨트롤러 없음 |
 | POST | `/auth/refresh` | `TokenUseCase.refresh` | 로테이션 · 재사용 감지 |
 | POST | `/auth/logout` | `TokenUseCase.logout` | |
+| POST | `/auth/logout-all` | `TokenUseCase.revokeAllSessions` | 모든 기기에서 로그아웃(#554). 로그인 필요(`/auth/**` 공개보다 먼저 `authenticated()`), 쿠키 삭제, 204 |
 | GET | `/me/social-accounts` | `SocialAccountUseCase.list` | 연결 순서대로, 가입 수단은 `canUnlink=false` |
 | POST | `/me/social-accounts/{kakao\|google}` | `SocialAccountUseCase.startLink` | 연결 토큰(5분)이 붙은 시작 주소 `{authorizationUrl}` |
 | (콜백) | `/auth/oauth2/authorization/{provider}?link=` → 콜백 | `LinkAwareAuthorizationRequestResolver` → `OAuth2LoginSuccessHandler` → `SocialAccountUseCase.link` | 결과는 `/settings/login-methods?linked=` · `?error=` |
@@ -215,15 +216,16 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 
 > **Refresh Token 결정 (3단계)**
 > - 랜덤 256비트 문자열(JWT 아님), DB에는 SHA-256 해시만. 수명 7일, 재발급할 때마다 '지금 + 7일'로 연장(슬라이딩).
+> - **세션 최대 수명(#553):** family 시작 시각(`refresh_tokens.family_started_at`, 첫 로그인 때 정하고 로테이션 때 이어받음)부터 `absolute-ttl`(30일)이 지나면 재발급을 401 `INVALID_REFRESH_TOKEN`으로 거절하고 쿠키를 지웁니다(세션은 따로 폐기하지 않음). 새 토큰의 만료는 `min(지금 + 7일, 시작 + 30일)`이고 쿠키 Max-Age도 같은 남은 수명(`IssuedTokens.refreshMaxAge`)입니다. 유예 재시도(`retryRotation`)도 같은 상한을 따르며, 유예를 넘긴 재사용 감지는 상한 확인보다 먼저입니다. 피해자가 7일 넘게 접속하지 않아 재사용 감지가 일어나지 않아도, 탈취된 세션은 길어야 30일에 끝납니다. 시작 시각을 따로 둔 이유: 만료 후 7일이 지난 행은 정리 작업이 지워 `MIN(created_at)`으로는 알 수 없습니다.
 > - **로테이션 · 재사용 감지:** 재발급하면 쓴 토큰을 폐기(`revoked_at`)하고 같은 family로 새 토큰 발급. 폐기된 토큰이 다시 오면 family 전체 폐기. 폐기는 조건부 UPDATE(`WHERE revoked_at IS NULL`)라 같은 토큰을 두 요청이 함께 폐기할 수 없습니다. 별도 '로테이션됨' 컬럼 없이 `revoked_at` 하나로 판단합니다.
 > - **재시도 유예(#515):** 폐기된 지 `reuse-grace`(30초)가 안 지난 토큰이 다시 오고 그 family에 살아 있는 토큰이 있으면, 재발급 응답(Set-Cookie)을 못 받은 클라이언트의 재시도로 봅니다(모바일 앱 전환 · 새로고침 · 네트워크 전환). 살아 있는 토큰을 폐기하고 새 토큰을 발급하며 세션은 유지됩니다. 같은 토큰으로 동시에 온 두 번째 요청도 같은 방식으로 처리합니다. 유예가 지났거나 family에 살아 있는 토큰이 없으면(로그아웃 · 재사용 감지 · 제재) 지금처럼 family 전체를 폐기합니다. 정지 · 탈퇴 회원은 유예 안이어도 `ACCOUNT_UNAVAILABLE`. 살아 있는 토큰은 사용자 행을 잠근 뒤 다시 읽어, 재시도가 동시에 와도 세션이 끝나지 않습니다.
-> - **재발급 로그:** 재사용 감지로 세션을 폐기하면 WARN, 유예로 재발급하면 INFO를 남깁니다(회원 id, family, 폐기 후 경과 초). 토큰 원문 · 해시는 남기지 않습니다.
+> - **재발급 로그 · 집계:** 재사용 감지로 세션을 폐기하면 WARN, 유예로 재발급하면 INFO를 남깁니다(원인, 회원 id, family, 폐기 후 경과 초). 토큰 원문 · 해시는 남기지 않습니다. 같은 때 `RefreshTokenReuseObservedEvent`(결과 · 원인 · 경과 초)를 발행해 monitoring이 일별로 셉니다(#540, 운영 상태 화면). 원인: 유예 초과 재사용 `GRACE_EXPIRED`, 유예 안이지만 살아 있는 토큰 없음 `SESSION_ENDED`, 잠그는 사이 다른 재시도가 먼저 바꿈 `CONCURRENT`(유예 재발급은 `WITHIN_GRACE` · `CONCURRENT`).
 > - 세션 폐기 후 401을 던질 때 폐기가 롤백되지 않도록 `refresh`는 `@Transactional(noRollbackFor = BusinessException.class)`.
 > - **동시 재발급:** 같은 브라우저는 재발급을 한 번에 하나만 보냅니다. 탭 안에서는 진행 중인 재발급 하나를 함께 기다리고, 여러 탭 사이는 Web Locks로 줄을 세웁니다. 잠금은 응답(Set-Cookie)을 받은 뒤 풀리므로 다음 탭은 새 토큰으로 요청합니다. 서버의 동시 처리(위 재시도 유예)는 그래도 겹쳤을 때(Web Locks 미지원 브라우저, 재발급 중 탭을 닫아 잠금이 먼저 풀린 경우)의 대비입니다. 이때 두 응답이 거꾸로 도착하면 브라우저에 먼저 폐기된 토큰이 남아, 다음 재발급이 유예 시간 안에 오지 않으면 세션이 끝납니다. 두 토큰을 모두 살려 두면 막을 수 있지만, 쓰이지 않는 토큰이 7일 동안 남고 재사용 감지가 약해져 택하지 않았습니다.
 > - **발급·재발급 시 회원 상태 확인:** `UserAccountUseCase.canLoginForUpdate`로 사용자 행을 먼저 잠그고 만료 정지를 정리합니다. ACTIVE가 아니면 발급을 거절하며 재발급 시 남은 모든 기기의 토큰을 폐기하고 401을 반환합니다.
-> - **로그아웃:** 이 기기(family)만 폐기. 모든 기기 로그아웃은 필요해지면 추가.
-> - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 7일), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
-> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같은 7일, SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
+> - **로그아웃:** `POST /auth/logout`은 이 기기(family)만 폐기. `POST /auth/logout-all`(#554)은 이 회원의 살아 있는 Refresh Token을 모두 폐기합니다(탈퇴 · 정지와 같은 `revokeAllSessions`). Access Token은 서버에 저장하지 않는 서명 토큰이라 다른 기기는 만료(최대 15분)까지 남습니다.
+> - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 7일, 세션 최대 수명이 가까우면 그때까지), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
+> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같음(보통 7일), SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
 > - **만료 토큰 정리:** `auth/adapter/in/scheduler/ExpiredTokenCleanupScheduler`가 매일 04:00(한국 시간)에 `TokenUseCase.deleteExpiredTokens`를 호출해, 만료된 지 7일(`cleanup-retention`)이 지난 행을 폐기 여부와 관계없이 지웁니다. 만료 전의 폐기된 토큰은 남기므로 재사용 감지는 만료까지 동작합니다. 같은 결과가 나오는 작업이라 분산 잠금은 쓰지 않습니다. `@EnableScheduling`은 `common/config/SchedulingConfig`.
 
 > **소셜 로그인 결정 (4단계)**
@@ -600,6 +602,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 장소는 공개 id(`places.public_id`), 저장 장소는 DB `id`를 문자열로 주고받습니다 (common 5.4).
 - 본인의 저장 장소만 다룹니다. 요청한 `ids` 중 본인 것이 아닌 id와 없는 id는 **오류 없이 건너뜁니다** (mock과 같음).
 - 응답의 저장 장소 한 건은 `GET /saved-places`의 항목(`SavedPlaceResponse`)과 같은 형식입니다.
+- 응답의 `collectionIds`는 그 저장 장소를 담은 **내 컬렉션의 공개 id**입니다(#571). 내 컬렉션 목록(`GET /collections`)과 같은 기준으로 삭제 · 관리자 숨김 컬렉션은 빼고, 최근에 만든 순서입니다. 담긴 곳이 없으면 빈 목록입니다. `SavedPlaceQueryAdapter`가 `collection_places` · `collections`를 읽기 전용 SQL로 읽습니다(6.1 조회 예외, 출처 컬렉션을 읽던 것과 같음). collection 코드는 import하지 않으므로 6.2 그래프에 화살표를 더하지 않습니다. 통합 테스트는 `SavedPlaceCollectionIdsIntegrationTest`입니다. 응답 필드만 채운 것이고, 요청의 `collectionIds`(저장하면서 담기)는 아래와 같이 아직 받지 않습니다.
 
 **POST `/saved-places` — 저장 (찜콩)**
 
@@ -982,7 +985,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/retention` | analytics | `TrafficQueryUseCase.retention` (기준은 어제) |
 | GET, PATCH | `/admin/collections`, `/admin/collections/{collectionId}` | collection | `AdminCollectionUseCase` (목록, 상세, 숨김과 판매 관리) |
 | GET | `/admin/stats/returning-engagement` | analytics | `ReturningEngagementUseCase.report` (GA4, 어제까지 30일, 서버당 15분 캐시. 조회 실패는 1분 뒤 재시도) |
-| GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크, 배포 정보, 최근 24시간 요청, 정기 작업) |
+| GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크, 배포 정보, 최근 24시간 요청, 정기 작업, 최근 7일 Refresh Token 재사용 `RefreshReuseStatsUseCase.lastWeek`) |
 | GET | `/admin/api-usage` | monitoring | `ApiUsageUseCase.list` (활성 관리자, 이번 달 및 최근 7일) |
 | PUT | `/admin/api-usage/{id}/limit` | monitoring | `ApiUsageUseCase.updateLimit` (SUPER_ADMIN, CSRF, 감사 기록) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
@@ -2199,6 +2202,8 @@ feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place, media   (저장 장소 사진 연결 확인 · 서명 주소, #292)
 route        ──▶ place, monitoring
 monitoring   ──▶ admin
+monitoring   ──▶ auth    (Refresh Token 재사용 이벤트 구독만, #540)
+inquiry      ──▶ user, admin   (탈퇴 이벤트 구독: 문의 내용 삭제, 관리자 작업 기록 UseCase, VOC 집계에서 admins 이름 JOIN)
 place        ──▶ media, admin, user   (공개 권한·감사 UseCase, 탈퇴 이벤트 구독: 핀 색 설정 정리)
 media        ──▶ admin           (공개 권한 UseCase)
 user         ──▶ media           (프로필 사진 연결 확인 · 공개 주소, #459)
@@ -2240,6 +2245,7 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | `CreatorSuspendedEvent` | creator | 박탈 후 | collection (정책 미정), notification | 커밋 후 |
 | `MessageSentEvent` | conversation | 회원이 보낸 메시지 저장 후 (받을 사람이 있을 때) | notification (푸시만, 알림 목록에는 넣지 않음) | 커밋 후 + 푸시 스레드 (#383 구현) |
 | `NotificationCreatedEvent` | notification | 앱 안 알림을 새로 저장한 뒤 | notification 자신 (푸시) | 커밋 후 + 푸시 스레드 (#383) |
+| `RefreshTokenReuseObservedEvent` | auth | 재사용으로 세션을 폐기하거나 유예로 재발급한 뒤 (#540). 결과 · 원인 · 폐기 후 경과 초 · 발생 시각만, 회원 id · 토큰 없음 | monitoring (일별 집계 `refresh_reuse_days`) | 커밋 후 + 새 트랜잭션. 세션 폐기는 401을 던져도 `noRollbackFor`라 커밋돼 나감. 집계 실패는 로그만 |
 | `ImportJobRequestedEvent` | placeimport | 작업 저장 후 | placeimport 자신 | 커밋 후 + `@Async` |
 | `MediaUploadedEvent` | media | 업로드 확인 후 | media 자신 | 커밋 후 + `@Async` |
 

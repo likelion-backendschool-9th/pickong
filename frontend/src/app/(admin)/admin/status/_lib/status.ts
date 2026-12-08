@@ -1,4 +1,4 @@
-import type { SystemStatus } from "../../_api/operationsApi";
+import type { RefreshReuse, SystemStatus } from "../../_api/operationsApi";
 
 /** 운영 상태 화면의 계산. 서버 숫자를 다시 만들지 않고 비율, 경고 단계, 문제 문구만 다룸 */
 
@@ -50,6 +50,24 @@ export function jobState(job: Job, now: number): JobState {
   if (job.nextRunAt && Date.parse(job.nextRunAt) + OVERDUE_MS < now) return "LATE";
   if (!job.lastRunAt) return "NEVER";
   return "OK";
+}
+
+/** 세션을 끊은 원인 이름(#540). 서버가 모르는 원인을 보내면 코드 그대로 보임 */
+export const REUSE_REASONS: Record<string, string> = {
+  GRACE_EXPIRED: "유예 시간이 지난 재사용",
+  SESSION_ENDED: "이미 끝난 세션",
+  CONCURRENT: "동시 요청",
+};
+
+/** 아는 원인은 항상 이 순서로(없으면 0), 모르는 원인은 뒤에 붙임 */
+export function revokedReasons(reuse: Pick<RefreshReuse, "revokedByReason">): { reason: string; label: string; count: number }[] {
+  const counts = new Map(reuse.revokedByReason.map((r) => [r.reason, r.count]));
+  const known = Object.keys(REUSE_REASONS);
+  return [...known, ...[...counts.keys()].filter((reason) => !known.includes(reason))].map((reason) => ({
+    reason,
+    label: REUSE_REASONS[reason] ?? reason,
+    count: counts.get(reason) ?? 0,
+  }));
 }
 
 /** 서버가 아직 보내지 않은 운영 지표 이름. 비어 있지 않으면 "모두 정상"이라고 말할 수 없음 */

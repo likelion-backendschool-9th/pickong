@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { useSavePlaces, type Place, type SaveResult } from "@/entities/place";
+import { useAddToCollections } from "@/features/save-place";
 import { useSavedPlaces } from "@/entities/place";
 import { importApi } from "../_api/importApi";
 import type { ImportCandidate, ImportJob } from "../_api/mapper";
 import { useImportPolling, useStartImport } from "../_api/queries";
 import { applyFix, excludeCandidate, initialSelection, saveTargets } from "../_lib/candidateSelection";
-import { afterFailure, afterPollingError, saveSource } from "../_lib/importJob";
+import { afterFailure, afterPollingError, saveSource, saveThenAddToCollections, type SavedBatch } from "../_lib/importJob";
 import { CollectionStep } from "./CollectionStep";
 import { DoneStep } from "./DoneStep";
 import { FixLocationStep } from "./FixLocationStep";
@@ -33,6 +34,10 @@ export function ImportFlow() {
   const [job, setJob] = useState<ImportJob | null>(null);
   const { data: saved = [] } = useSavedPlaces();
   const save = useSavePlaces();
+  const addToCollections = useAddToCollections();
+  // 저장은 됐는데 컬렉션 담기만 실패했을 때 다시 눌러도 저장 결과(새로 저장 · 기존)를 그대로 보여 주려고 남겨 둡니다.
+  // 저장한 장소와 함께 두어, 이전 단계에서 선택을 바꿨으면 다시 쓰지 않고 새로 저장합니다
+  const [savedBatch, setSavedBatch] = useState<SavedBatch<SaveResult> | null>(null);
 
   useImportPolling(step.name === "progress" ? jobId : null, {
     onProgress: setJob,
@@ -125,15 +130,25 @@ export function ImportFlow() {
       return (
         <CollectionStep
           targets={targets}
-          saving={save.isPending}
-          error={save.error}
+          saving={save.isPending || addToCollections.isPending}
+          error={save.error ?? addToCollections.error}
           onBack={() => setStep({ name: "review" })}
-          onSave={(collectionIds) =>
-            save.mutate(
-              { placeIds: targets.placeIds, collectionIds, source: saveSource(job) },
-              { onSuccess: (result) => setStep({ name: "done", result, collectionIds }) },
-            )
-          }
+          onSave={async (collectionIds) => {
+            // 내 지도에 저장한 뒤 고른 컬렉션에 담습니다 (#548). 저장 API는 컬렉션을 받지 않습니다.
+            try {
+              const result = await saveThenAddToCollections({
+                savedBatch,
+                placeIds: targets.placeIds,
+                collectionIds,
+                save: () => save.mutateAsync({ placeIds: targets.placeIds, collectionIds: [], source: saveSource(job) }),
+                addToCollections: () => addToCollections.mutateAsync({ placeIds: targets.placeIds, collectionIds }),
+                onSaved: setSavedBatch,
+              });
+              setStep({ name: "done", result, collectionIds });
+            } catch {
+              // 오류는 각 mutation의 error로 화면에 보여 줍니다
+            }
+          }}
         />
       );
     }

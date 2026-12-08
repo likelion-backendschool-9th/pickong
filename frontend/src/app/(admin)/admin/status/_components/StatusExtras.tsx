@@ -3,8 +3,9 @@ import { cn } from "@/shared/lib/cn";
 import { Badge } from "@/shared/ui/display";
 import type { SystemStatus } from "../../_api/operationsApi";
 import { ago, errorRate, jobState, ERROR_RATE_LIMIT, type JobState } from "../_lib/status";
+import { RefreshReuseSection } from "./RefreshReuseSection";
 
-/** 서버가 보낼 때만 나오는 칸(환경과 결제 모드, 요청 통계, 정기 작업). 보내지 않으면 아무것도 그리지 않음 */
+/** 서버가 보낼 때만 나오는 칸(환경과 결제 모드, 요청 통계, 정기 작업, 로그인 세션 끊김). 보내지 않으면 아무것도 그리지 않음 */
 
 const PAYMENT: Record<NonNullable<SystemStatus["app"]>["paymentMode"], string> = { LIVE: "실제 결제", TEST: "테스트 결제", NOT_CONFIGURED: "설정 안 됨" };
 
@@ -28,7 +29,7 @@ function Tile({ label, value, note, danger }: { label: string; value: ReactNode;
 }
 
 export function StatusExtras({ data, now }: { data: SystemStatus; now: number }) {
-  const { app, traffic, jobs } = data;
+  const { app, traffic, jobs, refreshReuse } = data;
   const rate = traffic ? errorRate(traffic) : null;
   const wrongPayment = app?.environment === "PROD" && app.paymentMode !== "LIVE";
 
@@ -94,6 +95,8 @@ export function StatusExtras({ data, now }: { data: SystemStatus; now: number })
           )}
         </section>
       )}
+
+      {refreshReuse && <RefreshReuseSection reuse={refreshReuse} />}
     </>
   );
 }

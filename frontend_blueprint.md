@@ -342,7 +342,7 @@ pickong/
     │   │       └── FeedCard.tsx            # FeedCardView + LikeButton + SavePlaceButton 조합
     │   │
     │   ├── features/                       # ── 여러 페이지에서 재사용하는 사용자 행동
-    │   │   ├── save-place/                 # "찜" → 컬렉션 선택 → 저장
+    │   │   ├── save-place/                 # "찜" → 내 지도에 저장 → 컬렉션 담기(선택, #548)
     │   │   │   ├── index.ts
     │   │   │   ├── SavePlaceButton.tsx
     │   │   │   ├── SaveToCollectionSheet.tsx
@@ -605,7 +605,7 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | `requestBlockChange` · `withBlocked` · `isAlreadyBlockState` (차단 · 해제), `useBlockUser` · `BlockUserSheet` · `UnblockUserSheet` · `UnblockButton` (확인 창 · 버튼, #256) | 프로필 ⋯ 메뉴 · 차단 해제 버튼, 설정 차단 목록, 1:1 대화방 | `features/block-user` |
 | `LikeButton` | FeedCard, 게시물 상세 | `features/like-feed` |
 | `ReportSheet` (게시물 · 댓글 신고) | 댓글 시트의 남의 댓글 ⋯ 메뉴 (피드 · 프로필 · 게시물 상세 등 PostCard를 쓰는 모든 화면) | `features/report-content` |
-| 이 기기에서 푸시 받기 · 등록 해제 (`ThisDevicePushCard` · `PushDeviceSync` · `unregisterThisDevice`, #383) | 푸시 알림 설정 · 디바이스 관리, 회원 화면 공통 레이아웃(`(main)/layout.tsx`), 로그아웃(설정 메뉴 · 약관 재동의) | `features/push-device` |
+| 이 기기에서 푸시 받기 · 등록 해제 (`ThisDevicePushCard` · `PushDeviceSync` · `unregisterThisDevice`, #383) | 푸시 알림 설정 · 디바이스 관리, 회원 화면 공통 레이아웃(`(main)/layout.tsx`), 로그아웃(설정 메뉴의 로그아웃 · 모든 기기에서 로그아웃, 약관 재동의) | `features/push-device` |
 | 웹 푸시(Firebase SDK) · 기기 이름 | `features/push-device` | `shared/push` (8.11) |
 | 장소 검색 | 게시물 작성(장소 태그), 지도, 링크 추출 후보 수정 | `features/place-search` |
 | 영업시간 판정 | 장소 상세, 일정 점검 | `entities/place/businessHours.ts` |
@@ -803,7 +803,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 - `shared/api/http.ts`가 이 차이를 숨깁니다. `entities/*/api`는 어느 쪽에서 실행되는지 신경 쓰지 않습니다.
 - 백엔드 오류 응답은 `ApiError(status, code, message)`로 바꿔서 던집니다.
   - 페이지(Server): 404 → `notFound()`, 401 → `redirect('/login')`, 그 외 → `error.tsx`
-  - Client: `http.ts`가 401을 받으면 `/auth/refresh`를 한 번 보내고(동시에 받은 401은 재발급 하나를 함께 기다리고, 여러 탭 사이는 Web Locks로 한 번에 한 탭만 재발급) 다시 요청합니다. 재발급도 실패하면 `SESSION_EXPIRED`를 던지고, QueryClient 전역 설정이 `/login?error=SESSION_EXPIRED`로 보냅니다. `/auth/*` 경로의 401은 재발급 없이 그대로 돌려줍니다. 나머지 오류는 컴포넌트·토스트에서 처리
+  - Client: `http.ts`가 401을 받으면 `/auth/refresh`를 한 번 보내고(동시에 받은 401은 재발급 하나를 함께 기다리고, 여러 탭 사이는 Web Locks로 한 번에 한 탭만 재발급) 다시 요청합니다. 재발급도 실패하면 `SESSION_EXPIRED`를 던지고, QueryClient 전역 설정이 `/login?error=SESSION_EXPIRED`로 보냅니다. `/auth/*` 경로의 401은 재발급 없이 그대로 돌려줍니다. 단, 로그인이 필요한 `/auth/logout-all`(모든 기기에서 로그아웃, #554)은 회원 경로처럼 재발급합니다(`MEMBER_AUTH_PATHS`). 나머지 오류는 컴포넌트·토스트에서 처리
   - 요청 전 재발급(#332): Access 쿠키는 만료되면 브라우저가 지워서 공개 경로(게시물 · 프로필 등)는 401 대신 404를 줍니다. 그래서 `http.ts`는 회원 경로(`/auth/*` · `/admin/*` 제외) 요청 전에 로그인 상태 표시 쿠키 `pickong_session`(Access 만료 시각)을 읽어, 만료 30초 전부터는 `/auth/refresh`를 먼저 보냅니다(판단은 `shared/api/sessionHint.ts`). 재발급에 실패해도 요청은 그대로 보내고(백엔드가 표시 쿠키를 지워 비로그인으로 이어짐), 기기 시계가 빨라도 요청마다 재발급하지 않도록 같은 탭에서는 60초에 한 번만 시도합니다. 다른 요청이 이미 재발급 중이면 그 결과를 기다렸다가 보내고, 미리 재발급이 실패한 요청은 401을 받아도 다시 재발급하지 않고 `SESSION_EXPIRED`를 던집니다
 
 ### 8.6 Mock → 실제 API 전환
@@ -955,6 +955,14 @@ export async function getFeed(id: Id): Promise<Feed> {
 **남의 내 장소 가져오기 (#509, common '남의 내 장소 가져오기'):**
 - 게시물에 올라온 남의 내 장소를 저장하면 서버가 내 복제본을 저장하므로, 저장 목록의 `place.id`는 원래 게시물의 장소 id와 다릅니다. "저장됨" 판단은 장소 id를 직접 비교하지 않고 `entities/place`의 `findSavedPlace` · `savedPlacesByPlaceId`(순수 함수, `savedLookup.ts`)로 `place.id` 또는 `copiedFromPlaceId`가 같은 저장 기록을 찾습니다(`SavePlaceButton` · `PlaceSaveToggle` · `SavePlaceSheet`). 지도 · 검색처럼 공개 장소나 내 장소만 다루는 곳은 장소 id 비교 그대로입니다.
 
+**찜콩 → 컬렉션 담기 (#548):**
+- 찜콩은 내 지도에 바로 저장하고(`POST /saved-places`, `collectionIds: []`), 이어서 "컬렉션에도 담을까요?" 단계를 보여 줍니다. 고르고 [컬렉션에 담기]를 누르면 컬렉션마다 `POST /collections/{id}/items`를 부르고, [건너뛰기]면 내 지도에만 남습니다. 저장 API는 컬렉션을 받지 않습니다(값이 있으면 400 `COLLECTION_LINK_NOT_SUPPORTED`).
+- 담기는 `features/save-place`의 `useAddToCollections` 하나로 합니다. 저장 목록을 새로 받아 원래 장소 id를 내 복제본 id로 바꿉니다(`collectionPlaceIds`, 순수 함수 + 테스트). 컬렉션 API는 내가 저장한 장소 id만 받기 때문입니다(#509).
+- 쓰는 곳: `SavePlaceSheet`(게시물 · 검색 · 피드 지도 · 컬렉션 상세 · 방문 지도 · 장소 직접 추가. 장소 하나면 시트를 열 때 바로 저장), `PlaceSaveToggle`(지도 카드 · 장소 상세, 저장 뒤 `CollectionAddSheet`), 장소 상세의 "컬렉션에 담기"(이미 찜콩한 장소), AI 링크 가져오기의 컬렉션 단계, 내 지도 "선택 관리 → 컬렉션"(담기만. 컬렉션에서 빼는 API가 없어 "이동"은 두지 않음).
+- 지도 탭은 찜콩한 장소를 공개 핀에서 빼고 내 찜콩 핀으로 그리므로, 저장하면 선택한 공개 장소 카드가 사라집니다. 그래서 `MyMapView`가 찜콩 시트 · 컬렉션 담기 시트를 카드 밖에서 직접 열고(`PlaceSaveToggle`의 `onSaved`, `SavePlaceButton`의 `onOpen`), 선택을 내 찜콩 장소로 옮겨 카드를 유지합니다(판단은 `map/_lib/mapSelection.ts`의 `selectionAfterSave`, + 테스트).
+- AI 링크 가져오기는 저장 → 담기 순서를 `import/_lib/importJob.ts`의 `saveThenAddToCollections`(+ 테스트)로 합니다. 담기만 실패해 다시 누르면 같은 장소일 때 저장 API를 다시 부르지 않고 앞의 저장 결과(`reusableSaveResult`)를 씁니다.
+- 테스트 (#564): 시트 단계 이동 · 담기 요청 · 건너뛰기 · 일부 실패 후 재시도 · 복제본 id는 `features/save-place/saveToCollectionFlow.test.tsx`에서 확인합니다. `fetch`만 가짜 서버로 바꾸고 시트 · 훅 · API 클라이언트는 실제 코드를 씁니다. 클릭이 필요한 컴포넌트 테스트는 파일 맨 위에 `// @vitest-environment happy-dom`을 적고 `@testing-library/react`로 그립니다. 기본 환경은 `node`입니다.
+
 **저장 장소 사진 (#301, 백엔드 #292 · #293, common '저장 장소 사진'):**
 - 저장한 장소마다 내 사진 1장(장소당 1장, 여러 장 한꺼번에 올리기는 보류). SYSTEM 장소처럼 기본 사진(`place.imageUrl`)이 있어도 내 사진을 따로 둡니다. 화면은 `displayPhoto`(`entities/place/savedPhoto.ts`, 순수 함수)로 **내 사진 → 기본 사진** 순서로 고르고, 사진 자리를 쓰는 컴포넌트에는 `placeWithDisplayPhoto`로 사진만 바꾼 장소를 넘깁니다(내 지도 핀 카드 · 저장 목록 · 장소 상세 맨 위 사진).
 - 데이터: 저장 장소 응답의 `photo: { id, url, createdAt } | null`(`SavedPlace.photo`). 별도 목록 API는 없고, `url`은 서명 주소라 저장 장소 목록을 다시 받을 때마다 새로 씁니다.
@@ -1032,7 +1040,7 @@ app/(main)/feed/
 
 widgets/feed-card/FeedCard.tsx      # 'use client' FeedCardView + LikeButton + SavePlaceButton
 features/like-feed/                 # useMutation + 낙관적 업데이트, feedKeys 무효화
-features/save-place/                # 컬렉션 선택 시트, savedPlaceKeys·collectionKeys 무효화
+features/save-place/                # 찜콩 시트(저장 → 컬렉션 담기), savedPlaceKeys·collectionKeys 무효화
 entities/feed/api/queries.ts        # feedQueries.feed() — 피드·프로필·장소 상세가 같은 key 체계 사용
 entities/feed/ui/FeedCardView.tsx   # 표시 전용, actions slot
 ```
@@ -1381,6 +1389,9 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/messages/[conversationId]/shared` | 대화방에서 공유한 이미지 · 장소 모아 보기 (`?tab=images\|places`) | 로그인 | Client (무한 스크롤) | 백엔드 연동 |
 | `/notifications` | 알림: 최근 순 20개씩 무한 스크롤, 종류별 문구 · 이동(팔로우 → 프로필, 게시물 좋아요 → 게시물, 댓글 종류 → `routes.postComment`로 게시물 + 댓글 시트 맨 위에 그 댓글 강조, 일정 알림 → 일정. 일정 알림은 한 사람이 없어 프로필 사진 대신 달력 아이콘이고 "내일 “제목” 일정이 있어요." 한 문장, #479), 누르면 읽음, '모두 읽음'. 홈 종 아이콘 점은 안 읽은 수 + 실시간(8.8) | 로그인 | Client | 백엔드 연동 (#319, common 5.16) |
 | `/settings`, `/settings/profile` | 설정 · 프로필 편집 (프로필 사진 · 아이디 변경 · 이름 · 소개 · 활동 지역) | 로그인 | 폼(Client) | 1차 |
+| `/settings/inquiries` | 문의 접수: 유형 필수 선택과 내용 입력 | 로그인 | 폼(Client) | 연동 (#556) |
+| `/settings/inquiries/mine` | 내 문의 20건씩 페이지 조회와 취소 | 로그인 | Server + 목록(Client) | 연동 (#556) |
+| `/settings/inquiries/mine/[inquiryId]` | 본인 문의 상세와 접수 중 문의 취소 | 로그인 · 작성자 | Server + 상세(Client) | 연동 (#556) |
 | `/settings/blocks` | 차단한 계정: 최근 차단순 20명씩 무한 스크롤(`GET /me/blocks`), 회원마다 [차단 해제]. 차단 · 해제 요청과 "이미 원하는 상태면 성공" 판단은 프로필 ⋯ 메뉴와 같은 `features/block-user`(#179) | 로그인 | Client | 1차 |
 | `/settings/visibility` | 기본 공개 범위(#482): 새 게시물 · 새 컬렉션의 처음 공개 범위를 따로 고르면 바로 저장(`GET · PUT /me/default-visibility`). 게시물 작성 · 컬렉션 만들기 · 장소 저장 중 바로 만드는 컬렉션이 이 값으로 시작하고, 불러오는 동안은 게시 · 만들기를 막음(실패하면 둘 다 비공개로 시작하고, 게시물은 공개 범위 아래에 안내). 장소 저장 중 컬렉션을 만들 때는 무엇으로 만들어지는지 입력칸 아래에 보여 줌 | 로그인 | Client | 1차 |
 | `/settings/location` | 위치 권한(#482): 브라우저 권한 상태(Permissions API, 바뀌면 따라감) · 요청 버튼(아직 묻지 않았을 때) · 거부했을 때 브라우저별 바꾸는 방법 · '지도를 열 때 내 위치로 이동'(이 기기 localStorage, 끄면 지도 첫 진입에 위치를 읽지 않고 '내 위치' 버튼으로만 읽음). 위치는 서버에 저장하지 않음 | 로그인 | Client | 1차 |
@@ -1400,6 +1411,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/purchases/[purchaseId]/refund` | 본인 환불 신청·상태 조회 | 로그인 | Server + Client | 실제·Mock API (8.6) |
 | `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(팔로잉 · 사람 검색에서 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
 | `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다. 크리에이터 대기 건수는 count API. Mock-only만 summary 합계를 쓰고 Mixed·Real은 미연동 | 관리자 세션 | Client | count 연동 (8.10) |
+| `/admin/inquiries` | 최근 문의 100건 조회와 처리 완료 | 관리자 세션 | Client | 연동 (#556) |
 | `/admin/refunds` | 환불 대기·완료 목록, 승인·반려, 결제 취소 진행 상태 | 관리자 세션 | Client | 실제·Mock API (8.6) |
 | `/admin/creators` | 크리에이터 심사. 대기·완료 탭, 공개 UUID 카드, 승인·반려 | 관리자 세션 | Client | 실제 API (8.10) |
 | `/admin/places` | 지도 관리 목록. 이름·주소 검색과 카테고리·출처 필터(`q` · `category` · `source`)는 화면에서 거르고 URL에 둡니다 | 관리자 세션 | Client | 껍데기 |

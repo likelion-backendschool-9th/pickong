@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { useMyCollections } from "@/entities/collection";
 import { PlaceListItem, placeWithDisplayPhoto, useDeleteSavedPlaces, useUpdateSavedPlaces, type SavedPlace } from "@/entities/place";
-import { CollectionPicker } from "@/features/save-place";
+import { CollectionPicker, useAddToCollections } from "@/features/save-place";
 import { SavedPlacePhotoEditor } from "@/features/saved-place-photo";
+import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
@@ -22,7 +23,7 @@ const managementButtonClass =
   "h-12! w-full min-w-0 flex-col gap-1! px-0.5! text-[11px]! leading-none whitespace-nowrap " +
   "disabled:bg-fill disabled:text-ink-faint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-deep sm:text-xs!";
 
-/** 저장 장소 목록: 지도와 같은 데이터. 선택 관리로 컬렉션 변경 · 방문 상태 변경 · 사진(한 곳만, #301) · 삭제. 장소 제보는 지도 카드에서 시작합니다(#517) */
+/** 저장 장소 목록: 지도와 같은 데이터. 선택 관리로 컬렉션 담기 · 방문 상태 변경 · 사진(한 곳만, #301) · 삭제. 장소 제보는 지도 카드에서 시작합니다(#517) */
 export function SavedListView({
   saved,
   total,
@@ -156,8 +157,10 @@ export function SavedListView({
         </div>
       )}
 
-      <BottomSheet open={action === "collection"} onClose={() => setAction(null)} title={`${selected.length}곳을 컬렉션에 추가`}>
-        {action === "collection" && <MoveToCollection ids={selected} onDone={finish} />}
+      <BottomSheet open={action === "collection"} onClose={() => setAction(null)} title={`${selected.length}곳을 컬렉션에 담기`}>
+        {action === "collection" && (
+          <AddToCollection placeIds={saved.filter((s) => selected.includes(s.id)).map((s) => s.place.id)} onDone={finish} />
+        )}
       </BottomSheet>
       <BottomSheet open={action === "photo" && !!photoTarget} onClose={() => setAction(null)} title={photoTarget ? `${photoTarget.place.name} · 내 사진` : "내 사진"}>
         {/* 사진을 바꿔도 선택 관리는 그대로 두어, 다른 장소를 이어서 고를 수 있습니다 */}
@@ -174,37 +177,35 @@ export function SavedListView({
   );
 }
 
-function MoveToCollection({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+/**
+ * 고른 장소를 컬렉션에 담습니다 (#548). 컬렉션 상세의 장소 담기와 같은 API이고, 이미 담긴 장소는 서버가 건너뜁니다.
+ * 다른 컬렉션에서 빼는 "이동"은 컬렉션에서 장소를 빼는 API가 없어 두지 않습니다.
+ */
+function AddToCollection({ placeIds, onDone }: { placeIds: string[]; onDone: () => void }) {
   const [collectionIds, setCollectionIds] = useState<string[]>([]);
-  const [mode, setMode] = useState<"add" | "move">("add");
-  const update = useUpdateSavedPlaces();
+  const add = useAddToCollections();
   const toast = useToast();
   return (
     <div className="pb-[env(safe-area-inset-bottom)]">
-      <Tabs
-        size="sm"
-        className="mb-3"
-        items={[
-          { value: "add", label: "기존 컬렉션 유지 + 추가" },
-          { value: "move", label: "선택한 컬렉션으로 이동" },
-        ]}
-        value={mode}
-        onChange={setMode}
-      />
       <CollectionPicker selected={collectionIds} onChange={setCollectionIds} />
+      {add.isError && (
+        <Notice tone="danger" className="mt-3">
+          {errorMessage(add.error)}
+        </Notice>
+      )}
       <Button
         block
         className="mt-4 mb-3"
         disabled={collectionIds.length === 0}
-        loading={update.isPending}
+        loading={add.isPending}
         onClick={() =>
-          update.mutate(
-            mode === "add" ? { ids, addCollectionIds: collectionIds } : { ids, setCollectionIds: collectionIds },
-            { onSuccess: () => { toast({ message: mode === "add" ? "컬렉션에 추가했어요" : "컬렉션을 옮겼어요" }); onDone(); } },
+          add.mutate(
+            { placeIds, collectionIds },
+            { onSuccess: () => { toast({ message: "컬렉션에 담았어요" }); onDone(); } },
           )
         }
       >
-        {mode === "add" ? "컬렉션에 추가" : "컬렉션 이동"}
+        컬렉션에 담기
       </Button>
     </div>
   );

@@ -18,6 +18,8 @@ export const API_BASE = "/api/v1";
 
 /** 인증 경로(재발급 · 로그아웃 · 온보딩 등)는 401이 와도 재발급을 시도하지 않고 그대로 오류를 돌려줍니다. */
 const AUTH_PATH_PREFIX = "/auth/";
+/** 인증 경로 중 로그인이 필요한 것. 회원 경로처럼 Access Token을 재발급하며 보냅니다. */
+const MEMBER_AUTH_PATHS = ["/auth/logout-all"];
 
 /**
  * CSRF 이중 제출: 서버가 내려준 XSRF-TOKEN 쿠키 값을 쓰기 요청의 X-XSRF-TOKEN 헤더로 보냅니다.
@@ -121,7 +123,7 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
   }
   const url = `${API_BASE}${path}${search.size ? `?${search}` : ""}`;
 
-  const memberPath = !path.startsWith(AUTH_PATH_PREFIX) && !path.startsWith("/admin/");
+  const memberPath = MEMBER_AUTH_PATHS.includes(path) || (!path.startsWith(AUTH_PATH_PREFIX) && !path.startsWith("/admin/"));
   const preRefreshed = memberPath && !retried ? await refreshIfExpiring() : null;
 
   let response: Response;

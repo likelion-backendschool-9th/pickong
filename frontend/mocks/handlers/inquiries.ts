@@ -1,0 +1,50 @@
+import { ME_ID } from "../db.ts";
+import { HttpError, RawResponse, type Route } from "../router.ts";
+import { requireAdmin } from "./adminAuth.ts";
+
+type Inquiry = { id: string; type: string; content: string; status: "PENDING" | "RESOLVED" | "CANCELLED"; username: string; userId: string; createdAt: string; processedAt: string | null };
+const inquiries: Inquiry[] = [];
+const types = ["ACCOUNT", "PLACE", "CONTENT", "PAYMENT", "OTHER"];
+
+export const inquiryRoutes: Route[] = [
+  { method: "POST", path: "/api/v1/inquiries", handler: ({ body }) => {
+    const type = body?.type;
+    const content = typeof body?.content === "string" ? body.content.trim() : "";
+    if (!types.includes(type) || !content || [...content].length > 2000)
+      throw new HttpError(400, "INVALID_INPUT", "문의 유형과 내용을 확인해 주세요.");
+    const item: Inquiry = { id: crypto.randomUUID(), type, content, status: "PENDING", username: "홍길동", userId: ME_ID,
+      createdAt: new Date().toISOString(), processedAt: null };
+    inquiries.unshift(item);
+    return new RawResponse(201, { "Content-Type": "application/json" }, JSON.stringify(item));
+  } },
+  { method: "GET", path: "/api/v1/inquiries", handler: ({ query }) => {
+    const page = Number(query.get("page") ?? "0");
+    if (!Number.isInteger(page) || page < 0 || page > 10_000) throw new HttpError(400, "INVALID_INPUT", "페이지를 확인해 주세요.");
+    const rows = inquiries.filter((item) => item.userId === ME_ID);
+    return { items: rows.slice(page * 20, page * 20 + 20), hasNext: rows.length > (page + 1) * 20 };
+  } },
+  { method: "GET", path: "/api/v1/inquiries/:id", handler: ({ params }) => {
+    const item = inquiries.find((candidate) => candidate.id === params.id && candidate.userId === ME_ID);
+    if (!item) throw new HttpError(404, "NOT_FOUND", "문의를 찾을 수 없어요.");
+    return item;
+  } },
+  { method: "DELETE", path: "/api/v1/inquiries/:id", handler: ({ params }) => {
+    const item = inquiries.find((candidate) => candidate.id === params.id && candidate.userId === ME_ID);
+    if (!item) throw new HttpError(404, "NOT_FOUND", "문의를 찾을 수 없어요.");
+    if (item.status !== "PENDING") throw new HttpError(409, "NOT_CANCELLABLE", "접수 중인 문의만 취소할 수 있어요.");
+    item.status = "CANCELLED";
+  } },
+  ...([
+    { method: "GET", path: "/api/v1/admin/inquiries", handler: ({ query }) => {
+      const status = query.get("status") ?? "ALL";
+      if (!["ALL", "PENDING", "RESOLVED", "CANCELLED"].includes(status)) throw new HttpError(400, "INVALID_INPUT", "상태를 확인해 주세요.");
+      return inquiries.filter((item) => status === "ALL" || item.status === status);
+    } },
+    { method: "POST", path: "/api/v1/admin/inquiries/:id/resolve", handler: ({ params }) => {
+      const item = inquiries.find((candidate) => candidate.id === params.id && candidate.status === "PENDING");
+      if (!item) throw new HttpError(409, "NOT_RESOLVABLE", "접수 중인 문의만 처리할 수 있어요.");
+      item.status = "RESOLVED";
+      item.processedAt = new Date().toISOString();
+    } },
+  ] satisfies Route[]).map(requireAdmin),
+];

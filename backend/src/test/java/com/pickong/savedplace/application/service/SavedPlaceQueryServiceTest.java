@@ -50,6 +50,6 @@ class SavedPlaceQueryServiceTest {
         var place = new SavedPlaceInfo(placeId, "저장한 장소", null, null, 37.5, 127, "SHOP", "CUSTOM",
                 "PRIVATE", null, null, null);
         return new SavedPlaceResult(id, place, "VISITED", null, "CUSTOM", null, null,
-                OffsetDateTime.parse("2026-12-02T06:00:00Z"), null);
+                OffsetDateTime.parse("2026-12-02T06:00:00Z"), null, List.of());
     }
 }
