@@ -600,7 +600,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 장소는 공개 id(`places.public_id`), 저장 장소는 DB `id`를 문자열로 주고받습니다 (common 5.4).
 - 본인의 저장 장소만 다룹니다. 요청한 `ids` 중 본인 것이 아닌 id와 없는 id는 **오류 없이 건너뜁니다** (mock과 같음).
 - 응답의 저장 장소 한 건은 `GET /saved-places`의 항목(`SavedPlaceResponse`)과 같은 형식입니다.
-- 응답의 `collectionIds`는 그 저장 장소를 담은 **내 컬렉션의 공개 id**입니다(#571). 내 컬렉션 목록(`GET /collections`)과 같은 기준으로 삭제 · 관리자 숨김 컬렉션은 빼고, 최근에 만든 순서입니다. 담긴 곳이 없으면 빈 목록입니다. `SavedPlaceQueryAdapter`가 `collection_places` · `collections`를 읽기 전용 SQL로 읽습니다(6.1 조회 예외, 출처 컬렉션을 읽던 것과 같음). collection 코드는 import하지 않으므로 6.2 그래프에 화살표를 더하지 않습니다. 통합 테스트는 `SavedPlaceCollectionIdsIntegrationTest`입니다. 응답 필드만 채운 것이고, 요청의 `collectionIds`(저장하면서 담기)는 아래와 같이 아직 받지 않습니다.
+- 응답의 `collectionIds`는 그 저장 장소를 담은 **내 컬렉션의 공개 id**입니다(#571). 내 컬렉션 목록(`GET /collections`)과 같은 기준으로 삭제 · 관리자 숨김 컬렉션은 빼고, 내 목록과 같은 순서(`sort_order, id`, #584)입니다. 담긴 곳이 없으면 빈 목록입니다. `SavedPlaceQueryAdapter`가 `collection_places` · `collections`를 읽기 전용 SQL로 읽습니다(6.1 조회 예외, 출처 컬렉션을 읽던 것과 같음). collection 코드는 import하지 않으므로 6.2 그래프에 화살표를 더하지 않습니다. 통합 테스트는 `SavedPlaceCollectionIdsIntegrationTest`입니다. 응답 필드만 채운 것이고, 요청의 `collectionIds`(저장하면서 담기)는 아래와 같이 아직 받지 않습니다.
 
 **POST `/saved-places` — 저장 (찜콩)**
 
