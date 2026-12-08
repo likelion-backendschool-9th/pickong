@@ -13,7 +13,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class AdminInquiryStatsServiceTest {
@@ -27,6 +29,12 @@ class AdminInquiryStatsServiceTest {
 
     private AdminInquiryStatsService service(List<AdminInquiryStatsPort.Bucket> buckets, long previous,
             AdminInquiryStatsPort.Pending pending) {
+        return service(buckets, Map.of(InquiryType.OTHER, previous), pending, new AdminInquiryStatsPort.Members(0, 0));
+    }
+
+    private AdminInquiryStatsService service(List<AdminInquiryStatsPort.Bucket> buckets,
+            Map<InquiryType, Long> previous, AdminInquiryStatsPort.Pending pending,
+            AdminInquiryStatsPort.Members members) {
         return new AdminInquiryStatsService(new AdminInquiryStatsPort() {
             @Override
             public List<Bucket> buckets(OffsetDateTime from, OffsetDateTime to) {
@@ -36,8 +44,13 @@ class AdminInquiryStatsServiceTest {
             }
 
             @Override
-            public long count(OffsetDateTime from, OffsetDateTime to) {
+            public Map<InquiryType, Long> countsByType(OffsetDateTime from, OffsetDateTime to) {
                 return previous;
+            }
+
+            @Override
+            public Members members(OffsetDateTime from, OffsetDateTime to) {
+                return members;
             }
 
             @Override
@@ -90,11 +103,11 @@ class AdminInquiryStatsServiceTest {
         assertThat(stats.total()).isEqualTo(5);
         assertThat(stats.previousTotal()).isEqualTo(3);
         assertThat(stats.status()).isEqualTo(new InquiryStats.StatusCount(1, 3, 1));
-        assertThat(stats.byType()).extracting(InquiryStats.TypeCount::type).containsExactly(InquiryType.values());
-        assertThat(stats.byType()).extracting(InquiryStats.TypeCount::count).containsExactly(1L, 0L, 0L, 3L, 1L);
+        assertThat(stats.byType()).extracting(InquiryStats.TypeStat::type).containsExactly(InquiryType.values());
+        assertThat(stats.byType()).extracting(InquiryStats.TypeStat::count).containsExactly(1L, 0L, 0L, 3L, 1L);
         long dailySum = stats.daily().stream().flatMap(d -> d.byType().values().stream()).mapToLong(Long::longValue).sum();
         assertThat(dailySum).isEqualTo(stats.total());
-        assertThat(stats.byType().stream().mapToLong(InquiryStats.TypeCount::count).sum()).isEqualTo(stats.total());
+        assertThat(stats.byType().stream().mapToLong(InquiryStats.TypeStat::count).sum()).isEqualTo(stats.total());
         // 처리 완료 3건의 처리 시간 합 10,800초는 평균 60분
         assertThat(stats.avgResolveMinutes()).isEqualTo(60.0);
         assertThat(stats.byAdmin()).containsExactly(new InquiryStats.AdminCount("관리자A", 2),
@@ -125,5 +138,37 @@ class AdminInquiryStatsServiceTest {
                 new AdminInquiryStatsPort.Pending(null, 0)).stats(7);
 
         assertThat(stats.byAdmin()).extracting(InquiryStats.AdminCount::adminName).containsExactly("가", "나", null);
+    }
+
+    @Test
+    void buildsPerTypeDetailsAndMemberCounts() {
+        Map<InquiryType, Long> previous = new EnumMap<>(InquiryType.class);
+        previous.put(InquiryType.PAYMENT, 1L);
+        previous.put(InquiryType.PLACE, 4L);
+        var stats = service(List.of(
+                bucket("2026-12-07", InquiryType.PAYMENT, InquiryStatus.RESOLVED, "관리자A", 2, 7200),
+                bucket("2026-12-07", InquiryType.PAYMENT, InquiryStatus.PENDING, null, 1, 0),
+                bucket("2026-12-08", InquiryType.PAYMENT, InquiryStatus.CANCELLED, null, 1, 0),
+                bucket("2026-12-08", InquiryType.ACCOUNT, InquiryStatus.RESOLVED, "관리자B", 1, 600)),
+                previous, new AdminInquiryStatsPort.Pending(null, 0), new AdminInquiryStatsPort.Members(4, 1)).stats(7);
+
+        assertThat(stats.previousTotal()).isEqualTo(5);
+        var payment = stats.byType().stream().filter(t -> t.type() == InquiryType.PAYMENT).findFirst().orElseThrow();
+        assertThat(payment.count()).isEqualTo(4);
+        assertThat(payment.previousCount()).isEqualTo(1);
+        assertThat(payment.resolved()).isEqualTo(2);
+        assertThat(payment.pending()).isEqualTo(1);
+        assertThat(payment.cancelled()).isEqualTo(1);
+        // 결제 2건의 처리 시간 합 7,200초는 평균 60분
+        assertThat(payment.avgResolveMinutes()).isEqualTo(60.0);
+        var account = stats.byType().stream().filter(t -> t.type() == InquiryType.ACCOUNT).findFirst().orElseThrow();
+        assertThat(account.avgResolveMinutes()).isEqualTo(10.0);
+        var place = stats.byType().stream().filter(t -> t.type() == InquiryType.PLACE).findFirst().orElseThrow();
+        assertThat(place.count()).isZero();
+        assertThat(place.previousCount()).isEqualTo(4);
+        assertThat(place.avgResolveMinutes()).isNull();
+        // 유형마다 처리 완료 + 접수 중 + 취소가 그 유형의 접수 수와 같음
+        assertThat(stats.byType()).allSatisfy(t -> assertThat(t.resolved() + t.pending() + t.cancelled()).isEqualTo(t.count()));
+        assertThat(stats.members()).isEqualTo(new InquiryStats.MemberCount(4, 1));
     }
 }

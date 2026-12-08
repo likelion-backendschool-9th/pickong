@@ -5,7 +5,9 @@ import com.pickong.inquiry.domain.vo.InquiryStatus;
 import com.pickong.inquiry.domain.vo.InquiryType;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -39,10 +41,26 @@ public class AdminInquiryStatsQueryAdapter implements AdminInquiryStatsPort {
     }
 
     @Override
-    public long count(OffsetDateTime from, OffsetDateTime to) {
-        Long count = jdbc.queryForObject(
-                "SELECT count(*) FROM user_inquiries WHERE created_at >= ? AND created_at < ?", Long.class, from, to);
-        return count == null ? 0 : count;
+    public Map<InquiryType, Long> countsByType(OffsetDateTime from, OffsetDateTime to) {
+        Map<InquiryType, Long> counts = new EnumMap<>(InquiryType.class);
+        jdbc.query("""
+                SELECT type, count(*) AS cnt FROM user_inquiries
+                 WHERE created_at >= ? AND created_at < ?
+                 GROUP BY type
+                """, rs -> {
+                    counts.put(InquiryType.valueOf(rs.getString("type")), rs.getLong("cnt"));
+                }, from, to);
+        return counts;
+    }
+
+    @Override
+    public Members members(OffsetDateTime from, OffsetDateTime to) {
+        return jdbc.queryForObject("""
+                SELECT count(*) AS inquirers, count(*) FILTER (WHERE n >= 2) AS repeat
+                  FROM (SELECT user_id, count(*) AS n FROM user_inquiries
+                         WHERE created_at >= ? AND created_at < ?
+                         GROUP BY user_id) per_member
+                """, (rs, row) -> new Members(rs.getLong("inquirers"), rs.getLong("repeat")), from, to);
     }
 
     @Override

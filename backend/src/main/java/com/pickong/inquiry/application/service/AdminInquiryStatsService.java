@@ -6,7 +6,8 @@ import com.pickong.inquiry.application.dto.InquiryStats;
 import com.pickong.inquiry.application.dto.InquiryStats.AdminCount;
 import com.pickong.inquiry.application.dto.InquiryStats.DailyCount;
 import com.pickong.inquiry.application.dto.InquiryStats.StatusCount;
-import com.pickong.inquiry.application.dto.InquiryStats.TypeCount;
+import com.pickong.inquiry.application.dto.InquiryStats.MemberCount;
+import com.pickong.inquiry.application.dto.InquiryStats.TypeStat;
 import com.pickong.inquiry.application.port.in.AdminInquiryStatsUseCase;
 import com.pickong.inquiry.application.port.out.AdminInquiryStatsPort;
 import com.pickong.inquiry.application.port.out.AdminInquiryStatsPort.Bucket;
@@ -56,7 +57,7 @@ public class AdminInquiryStatsService implements AdminInquiryStatsUseCase {
         OffsetDateTime previousFrom = fromDate.minusDays(days).atStartOfDay(KOREA).toOffsetDateTime();
 
         // 총합, 유형, 상태, 일별, 관리자별을 같은 쿼리 결과에서 만들어 서로 어긋나지 않게 함
-        Map<InquiryType, Long> typeTotals = new EnumMap<>(InquiryType.class);
+        Map<InquiryType, long[]> perType = new EnumMap<>(InquiryType.class);
         Map<LocalDate, Map<InquiryType, Long>> perDay = new HashMap<>();
         Map<String, Long> perAdmin = new HashMap<>();
         long pending = 0;
@@ -64,22 +65,35 @@ public class AdminInquiryStatsService implements AdminInquiryStatsUseCase {
         long cancelled = 0;
         double resolveSeconds = 0;
         for (Bucket b : stats.buckets(from, to)) {
-            typeTotals.merge(b.type(), b.count(), Long::sum);
+            // 유형별 [처리 완료, 접수 중, 취소, 처리 시간 초 합]
+            long[] row = perType.computeIfAbsent(b.type(), t -> new long[4]);
             perDay.computeIfAbsent(b.date(), d -> new EnumMap<>(InquiryType.class)).merge(b.type(), b.count(), Long::sum);
             switch (b.status()) {
-                case PENDING -> pending += b.count();
-                case CANCELLED -> cancelled += b.count();
+                case PENDING -> {
+                    pending += b.count();
+                    row[1] += b.count();
+                }
+                case CANCELLED -> {
+                    cancelled += b.count();
+                    row[2] += b.count();
+                }
                 case RESOLVED -> {
                     resolved += b.count();
                     resolveSeconds += b.resolveSeconds();
+                    row[0] += b.count();
+                    row[3] += Math.round(b.resolveSeconds());
                     perAdmin.merge(b.adminName(), b.count(), Long::sum);
                 }
             }
         }
 
-        List<TypeCount> byType = new ArrayList<>();
+        Map<InquiryType, Long> previous = stats.countsByType(previousFrom, from);
+        List<TypeStat> byType = new ArrayList<>();
         for (InquiryType type : InquiryType.values()) {
-            byType.add(new TypeCount(type, typeTotals.getOrDefault(type, 0L)));
+            long[] row = perType.getOrDefault(type, new long[4]);
+            Double average = row[0] == 0 ? null : row[3] / 60.0 / row[0];
+            byType.add(new TypeStat(type, row[0] + row[1] + row[2], previous.getOrDefault(type, 0L), row[0], row[1],
+                    row[2], average));
         }
         List<DailyCount> daily = new ArrayList<>();
         for (LocalDate date = fromDate; !date.isAfter(today); date = date.plusDays(1)) {
@@ -92,9 +106,10 @@ public class AdminInquiryStatsService implements AdminInquiryStatsUseCase {
                 .toList();
         Pending waiting = stats.pending(now.minusDays(STALE_DAYS));
         Double average = resolved == 0 ? null : resolveSeconds / 60.0 / resolved;
+        var members = stats.members(from, to);
 
         return new InquiryStats(days, fromDate, today, now, pending + resolved + cancelled,
-                stats.count(previousFrom, from), List.copyOf(byType), List.copyOf(daily),
-                new StatusCount(pending, resolved, cancelled), average, waiting.oldest(), waiting.stale(), byAdmin);
+                previous.values().stream().mapToLong(Long::longValue).sum(), List.copyOf(byType), List.copyOf(daily),
+                new StatusCount(pending, resolved, cancelled), average, waiting.oldest(), waiting.stale(), byAdmin, new MemberCount(members.inquirers(), members.repeat()));
     }
 }

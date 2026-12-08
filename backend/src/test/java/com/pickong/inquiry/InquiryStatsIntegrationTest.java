@@ -49,11 +49,17 @@ class InquiryStatsIntegrationTest {
 
         assertThat(result.total()).isEqualTo(3);
         assertThat(result.status()).isEqualTo(new InquiryStats.StatusCount(1, 1, 1));
-        assertThat(result.byType()).extracting(InquiryStats.TypeCount::count).containsExactly(1L, 0L, 0L, 2L, 0L);
+        assertThat(result.byType()).extracting(InquiryStats.TypeStat::count).containsExactly(1L, 0L, 0L, 2L, 0L);
         assertThat(result.avgResolveMinutes()).isBetween(119.0, 121.5);
         assertThat(result.byAdmin()).containsExactly(new InquiryStats.AdminCount("stats-admin-a", 1));
         assertThat(result.staleCount()).isEqualTo(1);
         assertThat(result.oldestPendingAt()).isNotNull();
+        // 한 회원이 세 번 문의했으므로 문의한 회원 1명, 그중 재문의 1명
+        assertThat(result.members()).isEqualTo(new InquiryStats.MemberCount(1, 1));
+        var payment = result.byType().stream().filter(t -> t.type() == InquiryType.PAYMENT).findFirst().orElseThrow();
+        assertThat(payment.resolved()).isEqualTo(1);
+        assertThat(payment.pending()).isEqualTo(1);
+        assertThat(payment.avgResolveMinutes()).isBetween(119.0, 121.5);
         assertThat(result.daily()).hasSize(7);
         long dailySum = result.daily().stream().flatMap(d -> d.byType().values().stream()).mapToLong(Long::longValue).sum();
         assertThat(dailySum).isEqualTo(result.total());
@@ -90,6 +96,7 @@ class InquiryStatsIntegrationTest {
         InquiryStats result = stats.stats(30);
 
         assertThat(result.total()).isZero();
+        assertThat(result.members()).isEqualTo(new InquiryStats.MemberCount(0, 0));
         assertThat(result.byType()).hasSize(5).allSatisfy(t -> assertThat(t.count()).isZero());
         assertThat(result.avgResolveMinutes()).isNull();
         assertThat(result.byAdmin()).isEmpty();
