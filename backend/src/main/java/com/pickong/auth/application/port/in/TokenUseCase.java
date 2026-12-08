@@ -8,6 +8,7 @@ import com.pickong.auth.application.dto.IssuedTokens;
  *   <li>{@link #issue}: 로그인 · 가입 완료 때 새 세션 발급 (4~5단계의 OAuth2 성공 처리 · 온보딩이 호출)</li>
  *   <li>{@link #refresh}: Access Token 재발급 + Refresh Token 로테이션 (POST /auth/refresh)</li>
  *   <li>{@link #logout}: 이 기기의 세션 폐기 (POST /auth/logout)</li>
+ *   <li>{@link #revokeAllSessions}: 모든 기기의 세션 폐기 (POST /auth/logout-all · 탈퇴 · 정지)</li>
  *   <li>{@link #deleteExpiredTokens}: 오래전에 만료된 토큰 행 정리 (매일 정리 작업이 호출)</li>
  * </ul>
  */
@@ -35,7 +36,7 @@ public interface TokenUseCase {
      */
     int deleteExpiredTokens();
 
-    /** 한 회원의 살아 있는 세션(Refresh Token)을 모두 폐기합니다. 탈퇴 신청 직후 부릅니다(모든 기기에서 로그아웃). */
+    /** 한 회원의 살아 있는 세션(Refresh Token)을 모두 폐기합니다. 모든 기기에서 로그아웃 · 탈퇴 신청 · 정지 때 부릅니다. */
     void revokeAllSessions(Long userId);
 
     /**

@@ -430,6 +430,54 @@ class TokenFlowIntegrationTest {
                 .andExpect(status().isNoContent());
     }
 
+    private MvcResult logoutAll(IssuedTokens tokens) throws Exception {
+        return mvc.perform(api(post("/api/v1/auth/logout-all")).with(csrf())
+                        .cookie(new Cookie(AuthCookies.ACCESS_TOKEN, tokens.accessToken()),
+                                new Cookie(AuthCookies.REFRESH_TOKEN, tokens.refreshToken())))
+                .andReturn();
+    }
+
+    @Test
+    @DisplayName("모든 기기에서 로그아웃: 204 + 이 기기 쿠키 삭제, 다른 기기의 재발급도 401")
+    void logoutAllRevokesEveryDevice() throws Exception {
+        IssuedTokens phone = tokenUseCase.issue(userId);
+        IssuedTokens laptop = tokenUseCase.issue(userId);
+
+        MvcResult result = logoutAll(phone);
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(204);
+        assertCookiesCleared(result);
+        assertThat(refresh(phone.refreshToken()).getResponse().getStatus()).as("요청한 기기").isEqualTo(401);
+        assertThat(refresh(laptop.refreshToken()).getResponse().getStatus()).as("다른 기기").isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("모든 기기에서 로그아웃은 다른 회원의 세션을 건드리지 않는다")
+    void logoutAllKeepsOtherUsers() throws Exception {
+        long otherId = jdbc.queryForObject("INSERT INTO users (username) VALUES ('minjun') RETURNING id", Long.class);
+        IssuedTokens mine = tokenUseCase.issue(userId);
+        IssuedTokens others = tokenUseCase.issue(otherId);
+
+        assertThat(logoutAll(mine).getResponse().getStatus()).isEqualTo(204);
+
+        assertThat(refresh(others.refreshToken()).getResponse().getStatus()).isEqualTo(204);
+    }
+
+    @Test
+    @DisplayName("모든 기기에서 로그아웃: 비로그인은 401, CSRF 헤더가 없으면 403")
+    void logoutAllRequiresLoginAndCsrf() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+
+        mvc.perform(api(post("/api/v1/auth/logout-all")).with(csrf())
+                        .cookie(new Cookie(AuthCookies.REFRESH_TOKEN, issued.refreshToken())))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(post("/api/v1/auth/logout-all"))
+                        .cookie(new Cookie(AuthCookies.ACCESS_TOKEN, issued.accessToken())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
+        assertThat(refresh(issued.refreshToken()).getResponse().getStatus()).as("세션은 그대로").isEqualTo(204);
+    }
+
     @Test
     @DisplayName("재발급도 CSRF 헤더가 없으면 403 INVALID_CSRF_TOKEN")
     void refreshRequiresCsrf() throws Exception {
