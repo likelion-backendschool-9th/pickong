@@ -174,8 +174,8 @@ ORDER BY installed_rank;
 ## 인증 · 보안
 
 - **인증:** 쿠키 `pickong_at`의 Access Token(JWT, HS256, 15분)을 매 요청 검증합니다. 세션은 쓰지 않습니다.
-- **로그인 유지:** 쿠키 `pickong_rt`의 Refresh Token(랜덤 문자열, 14일, DB에는 SHA-256 해시만)으로 재발급합니다.
-  - `POST /api/v1/auth/refresh`: 204 + 새 쿠키 두 개. 쓴 Refresh Token은 폐기되고 만료는 다시 14일로 연장됩니다.
+- **로그인 유지:** 쿠키 `pickong_rt`의 Refresh Token(랜덤 문자열, 7일, DB에는 SHA-256 해시만)으로 재발급합니다.
+  - `POST /api/v1/auth/refresh`: 204 + 새 쿠키 두 개. 쓴 Refresh Token은 폐기되고 만료는 다시 7일로 연장됩니다.
   - 이미 폐기된 토큰이 다시 오면(탈취 의심) 그 로그인 세션 전체를 폐기하고 401 `REFRESH_TOKEN_REUSED`. 정지 · 탈퇴 회원은 401 `ACCOUNT_UNAVAILABLE`. 실패하면 쿠키도 지웁니다.
   - `POST /api/v1/auth/logout`: 이 기기의 세션만 폐기하고 쿠키 삭제, 항상 204.
   - 쿠키: 모두 HttpOnly · SameSite=Lax · Secure(`COOKIE_SECURE`). Access는 `Path=/`, Refresh는 `Path=/api/v1/auth`.
