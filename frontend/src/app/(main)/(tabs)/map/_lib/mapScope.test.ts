@@ -5,6 +5,7 @@ import {
   MAP_SCOPE_OPTIONS,
   MAP_SETTINGS_LOAD_ERROR,
   mapLayers,
+  mapScopeToDraw,
   mapSettingsReady,
   mapSettingsSaveErrorToast,
   searchesMineOnly,
@@ -87,5 +88,14 @@ describe("toMapScope", () => {
 
   it("선택지는 세 값을 하나씩, 기본값이 맨 앞", () => {
     expect(MAP_SCOPE_OPTIONS.map((o) => o.value)).toEqual(["MINE_AND_FEED", "ALL", "MINE_ONLY"]);
+  });
+});
+
+describe("mapScopeToDraw", () => {
+  it("컬렉션을 고르면 저장한 표시 범위와 관계없이 내 장소만 그린다 (#571)", () => {
+    for (const scope of ["MINE_AND_FEED", "ALL", "MINE_ONLY"] as const) expect(mapScopeToDraw(scope, true)).toBe("MINE_ONLY");
+  });
+  it("컬렉션을 고르지 않으면 저장한 표시 범위 그대로", () => {
+    for (const scope of ["MINE_AND_FEED", "ALL", "MINE_ONLY"] as const) expect(mapScopeToDraw(scope, false)).toBe(scope);
   });
 });

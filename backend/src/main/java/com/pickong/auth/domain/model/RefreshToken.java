@@ -26,23 +26,38 @@ public class RefreshToken {
     /** 원문이 아닌 SHA-256 해시 */
     private String tokenHash;
     private String family;
+    /** family가 시작된 시각(첫 로그인). 로테이션해도 이어받아서, 세션 최대 수명(#553)의 기준이 됩니다 */
+    private OffsetDateTime familyStartedAt;
     private OffsetDateTime expiresAt;
     /** 폐기 시각. 로테이션으로 바뀌었거나 로그아웃 · 재사용 감지로 폐기되면 값이 있음 */
     private OffsetDateTime revokedAt;
     private OffsetDateTime createdAt;
 
     /**
-     * 새 토큰을 만듭니다. 로그인할 때는 새 family로, 재발급할 때는 이전 토큰의 family를 이어받아 만듭니다.
-     * 만료는 항상 '지금 + 수명'이라, 재발급할 때마다 만료가 연장됩니다(슬라이딩).
+     * 새 토큰을 만듭니다. 로그인할 때는 새 family로(시작 = 지금), 재발급할 때는 이전 토큰의 family와 시작 시각을 이어받아 만듭니다.
+     * 만료는 '지금 + 수명'이라 재발급할 때마다 연장되지만(슬라이딩), 'family 시작 + 최대 수명'을 넘지 않습니다(#553).
+     * 그래서 탈취된 토큰을 계속 재발급해도 세션을 끝없이 늘릴 수 없고, 쿠키도 그때 함께 만료됩니다.
      */
-    public static RefreshToken issue(Long userId, String tokenHash, String family, OffsetDateTime now, Duration ttl) {
+    public static RefreshToken issue(Long userId, String tokenHash, String family, OffsetDateTime familyStartedAt,
+                                     OffsetDateTime now, Duration ttl, Duration absoluteTtl) {
+        OffsetDateTime sliding = now.plus(ttl);
+        OffsetDateTime deadline = familyStartedAt.plus(absoluteTtl);
         return RefreshToken.builder()
                 .userId(userId)
                 .tokenHash(tokenHash)
                 .family(family)
-                .expiresAt(now.plus(ttl))
+                .familyStartedAt(familyStartedAt)
+                .expiresAt(sliding.isBefore(deadline) ? sliding : deadline)
                 .createdAt(now)
                 .build();
+    }
+
+    /**
+     * 세션 최대 수명이 지났는지(#553). 지났으면 재발급하지 않고 다시 로그인하게 합니다.
+     * 새 토큰은 만료가 이 시각을 넘지 않지만, 이 규칙 전에 발급된 토큰은 넘을 수 있어 재발급할 때 따로 확인합니다.
+     */
+    public boolean sessionEndedAt(OffsetDateTime now, Duration absoluteTtl) {
+        return !now.isBefore(familyStartedAt.plus(absoluteTtl));
     }
 
     /**
