@@ -71,6 +71,7 @@ class TokenFlowIntegrationTest {
     void setUp() {
         // 테스트마다 깨끗한 상태에서 시작합니다. (요청 처리 트랜잭션을 실제처럼 커밋해야 해서 롤백 방식을 쓰지 않음)
         // 외래 키 순서대로 지웁니다. (같은 DB를 쓰는 다른 테스트 클래스와 섞이지 않게)
+        jdbc.update("DELETE FROM refresh_reuse_days");
         jdbc.update("DELETE FROM user_terms_agreements");
         jdbc.update("DELETE FROM user_social_accounts");
         jdbc.update("DELETE FROM refresh_tokens");
@@ -189,6 +190,38 @@ class TokenFlowIntegrationTest {
 
         // 세션이 그대로 이어집니다.
         assertThat(refresh(next).getResponse().getStatus()).isEqualTo(204);
+    }
+
+    /** 재사용 일별 집계(#540) 행: "결과/원인/경과 구간=건수" */
+    private List<String> reuseStats() {
+        return jdbc.queryForList(
+                "SELECT outcome || '/' || reason || '/' || elapsed_bucket || '=' || count FROM refresh_reuse_days ORDER BY 1",
+                String.class);
+    }
+
+    @Test
+    @DisplayName("재사용으로 세션을 폐기해 401이어도 커밋 뒤 집계된다 (#540)")
+    void reuseIsCountedAfterCommit() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        refresh(issued.refreshToken());
+        revokedAgo(issued.refreshToken(), 31);
+
+        assertThat(refresh(issued.refreshToken()).getResponse().getStatus()).isEqualTo(401);
+        assertThat(refresh(issued.refreshToken()).getResponse().getStatus()).isEqualTo(401);
+
+        assertThat(reuseStats()).containsExactly("REVOKED/GRACE_EXPIRED/UNDER_5M=2");
+    }
+
+    @Test
+    @DisplayName("유예 재발급도 집계된다 (#540)")
+    void graceRetryIsCounted() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        refresh(issued.refreshToken());
+        revokedAgo(issued.refreshToken(), 5);
+
+        assertThat(refresh(issued.refreshToken()).getResponse().getStatus()).isEqualTo(204);
+
+        assertThat(reuseStats()).containsExactly("GRACE_RETRY/WITHIN_GRACE/UNDER_30S=1");
     }
 
     @Test
