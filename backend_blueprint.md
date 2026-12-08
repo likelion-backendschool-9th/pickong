@@ -208,6 +208,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **인증 필터:** `JwtCookieAuthenticationFilter`가 쿠키 서명·만료와 `UserAccountUseCase.canLogin`의 현재 ACTIVE 상태를 검사하고, 실패하면 비로그인으로 통과시킵니다. 로그인이 필요한 경로는 인가 단계가 401로 막고, 공개 경로(재발급 등)는 만료된 쿠키가 있어도 동작해야 하기 때문입니다. (Resource Server 필터는 잘못된 토큰이면 공개 경로에서도 401을 내서 쓰지 않음)
 > - **세션 없음(STATELESS)**, 폼 로그인 · Basic · 기본 로그아웃 끔. 401 · 403은 공통 오류 형식 JSON.
 > - **CSRF:** 쿠키 SameSite=Lax + Spring CSRF 토큰(SPA 방식: `XSRF-TOKEN` 쿠키 → `X-XSRF-TOKEN` 헤더). 토큰 오류는 403 `INVALID_CSRF_TOKEN`으로 권한 오류와 구분합니다. GET으로 상태를 바꾸지 않습니다.
+> - **신뢰 프록시 (#449):** 호스트 HTTPS 프록시가 외부 `X-Forwarded-For`와 `X-Forwarded-Proto`를 검증된 클라이언트 IP와 실제 스킴으로 덮어씁니다. 별도 앞단 프록시가 있으면 검증된 앞단에서 온 주소만 사용합니다. 컨테이너 nginx는 이 두 값을 REST는 Next, WebSocket은 백엔드로 전달합니다. Tomcat은 전용 네트워크의 nginx·Next 고정 주소 두 개만 신뢰하며 forwarded host·port 재매핑은 끕니다. 백엔드 포트는 호스트에 게시하지 않습니다.
+> - **운영 활성화:** 호스트 프록시와 앞단 여부, Docker 대역 충돌 여부를 확인한 뒤 운영 Compose의 `SERVER_FORWARD_HEADERS_STRATEGY`를 `NATIVE`로 설정합니다. 기본값 `NONE`에서는 관리자 IP에 직접 연결한 피어 주소가 사용됩니다. 호스트 경계를 확인하기 전에는 이 변경의 운영 릴리스를 보류합니다. 활성화된 HTTPS 요청은 관리자 IP 판정에 Tomcat이 확정한 주소를 사용하고 `XSRF-TOKEN`에 `Secure`가 붙습니다. 로컬 `http://localhost`에서는 전달 헤더 처리를 켜지 않으며 로그인과 CSRF 검사를 그대로 적용합니다.
 > - **경로 기준:** DispatcherServlet이 `/api/v1`이라 Spring Boot가 보안 경로 패턴의 basePath를 `/api/v1`로 잡습니다. 보안 설정의 경로는 `/api/v1`을 빼고 적습니다.
 > - **`@CurrentUser LoginUser`**(common/security) + `CurrentUserArgumentResolver`(common/web). `required = false`면 비로그인 시 null.
 
