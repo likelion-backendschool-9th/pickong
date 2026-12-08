@@ -1,26 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { http } from "@/shared/api/http";
 import { formatDotDate } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/Button";
 import { Badge, ErrorState, Notice, Skeleton } from "@/shared/ui/display";
 import { ReportCard, ReportPage } from "../_components/Report";
+import { type AdminInquiryFilter, useAdminInquiries, useResolveInquiry } from "./_api/inquiriesApi";
 
-type Inquiry = { id: string; username: string; type: string; content: string; status: "PENDING" | "RESOLVED" | "CANCELLED"; createdAt: string };
 const labels: Record<string, string> = { ACCOUNT: "계정", PLACE: "장소", CONTENT: "콘텐츠", PAYMENT: "결제", OTHER: "기타" };
 
 export function AdminInquiriesScreen() {
-  const client = useQueryClient();
-  const [status, setStatus] = useState("PENDING");
-  const { data = [], isPending, isError, error, refetch } = useQuery({ queryKey: ["admin-inquiries", status],
-    queryFn: () => http.get<Inquiry[]>("/admin/inquiries", { query: { status } }) });
-  const resolve = useMutation({ mutationFn: (id: string) => http.post<void>(`/admin/inquiries/${id}/resolve`, {}),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["admin-inquiries"] }) });
+  const [status, setStatus] = useState<AdminInquiryFilter>("PENDING");
+  const { data = [], isPending, isError, error, refetch } = useAdminInquiries(status);
+  const resolve = useResolveInquiry();
   return <ReportPage title="문의 처리" description="회원이 보낸 문의를 확인하고 처리 상태를 변경합니다."
     aside={<label className="text-[13px] text-ink-sub" htmlFor="inquiry-status">상태 <select id="inquiry-status" value={status}
-      onChange={(event) => setStatus(event.target.value)} className="ml-2 rounded-control border border-line bg-bg px-3 py-2 text-ink">
+      onChange={(event) => setStatus(event.target.value as AdminInquiryFilter)} className="ml-2 rounded-control border border-line bg-bg px-3 py-2 text-ink">
       <option value="PENDING">접수됨</option><option value="RESOLVED">처리 완료</option><option value="CANCELLED">취소됨</option><option value="ALL">전체</option>
     </select></label>}>
     <ReportCard title="문의 목록" note="최근 100건">
