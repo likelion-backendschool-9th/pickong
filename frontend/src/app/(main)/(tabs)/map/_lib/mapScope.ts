@@ -38,6 +38,13 @@ export function mapLayers(scope: MapScope, settingsReady = true): MapLayers {
 export const mapSettingsReady = (query: { isPlaceholderData: boolean; isError: boolean }) =>
   !query.isPlaceholderData || query.isError;
 
+/**
+ * 지도에 그릴 때 쓰는 표시 범위. 컬렉션을 고르면 저장한 표시 범위와 관계없이 그 컬렉션 장소만 그리므로
+ * 게시물 장소 · SYSTEM 장소 층을 끕니다(‘내 장소만’과 같음, #571). 계정에 저장한 값과 검색 범위는 바꾸지 않습니다.
+ */
+export const mapScopeToDraw = (scope: MapScope, collectionSelected: boolean): MapScope =>
+  collectionSelected ? "MINE_ONLY" : scope;
+
 /** 내 장소만 볼 때는 검색도 내 장소 안에서만 (예전 '저장한 곳만 보기'와 같음) */
 export const searchesMineOnly = (scope: MapScope) => scope === "MINE_ONLY";
 
