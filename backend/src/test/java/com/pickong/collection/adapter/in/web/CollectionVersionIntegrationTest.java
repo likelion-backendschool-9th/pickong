@@ -90,10 +90,12 @@ class CollectionVersionIntegrationTest {
         Ref c = insertCollection(owner, "PUBLIC", 1900);
         long first = insertPlace("성수 카페");
         long second = insertPlace("서울숲 빵집");
+        jdbc.update("UPDATE places SET image_url = 'https://cdn.example/admin-places/a.jpg' WHERE id = ?", first);
         insertVersion(c.id(), 1, "판매 제목", "판매 설명", first, second);
         // 상세(전화 · 설명 · 영업시간)가 있는 장소는 2번 버전으로 따로 넣습니다
         insertVersionWithDetails(c.id(), 2, first);
-        jdbc.update("UPDATE places SET name = '이름 바뀜' WHERE id = ?", first);
+        jdbc.update("UPDATE places SET name = '이름 바뀜', image_url = 'https://cdn.example/admin-places/b.jpg' WHERE id = ?",
+                first);
 
         version(owner, c.publicId(), "1")
                 .andExpect(status().isOk())
@@ -112,7 +114,9 @@ class CollectionVersionIntegrationTest {
                 .andExpect(jsonPath("$.places[0].category").value("CAFE"))
                 .andExpect(jsonPath("$.places[0].phone").isEmpty())
                 .andExpect(jsonPath("$.places[0].businessHours.length()").value(0))
+                .andExpect(jsonPath("$.places[0].imageUrl").value("https://cdn.example/admin-places/a.jpg"))
                 .andExpect(jsonPath("$.places[1].name").value("서울숲 빵집"))
+                .andExpect(jsonPath("$.places[1].imageUrl").isEmpty())
                 .andExpect(jsonPath("$.id").doesNotExist())
                 .andExpect(jsonPath("$.contentFingerprint").doesNotExist());
 
@@ -287,9 +291,9 @@ class CollectionVersionIntegrationTest {
         jdbc.update("""
                 INSERT INTO collection_version_places (
                     version_id, place_id, place_public_id, position, place_name, address, location, category,
-                    detail_snapshot
+                    detail_snapshot, image_url
                 )
-                SELECT ?, p.id, p.public_id, ?, p.name, p.address, p.location, p.category, CAST(? AS jsonb)
+                SELECT ?, p.id, p.public_id, ?, p.name, p.address, p.location, p.category, CAST(? AS jsonb), p.image_url
                   FROM places p WHERE p.id = ?
                 """, versionId, position, details, placeId);
     }

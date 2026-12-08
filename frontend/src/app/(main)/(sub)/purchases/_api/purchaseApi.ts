@@ -53,6 +53,8 @@ export interface PurchaseSnapshotPlace {
   name: string;
   address: string | null;
   category: string | null;
+  /** 구매 당시 장소 사진. 원본 장소 사진이 바뀌거나 지워져도 그대로입니다 (#352). */
+  imageUrl: string | null;
 }
 
 export interface PurchaseSnapshot {
@@ -79,6 +81,7 @@ interface PurchaseSnapshotResponse {
     name: string;
     address?: string | null;
     category?: string | null;
+    imageUrl?: string | null;
   }>;
 }
 
@@ -115,6 +118,7 @@ export function toSnapshot(raw: PurchaseSnapshotResponse): PurchaseSnapshot {
         name: place.name,
         address: place.address ?? null,
         category: place.category ?? null,
+        imageUrl: place.imageUrl || null,
       }))
       .sort((a, b) => a.position - b.position),
   };
@@ -211,7 +215,7 @@ export function useOpenPurchaseSnapshot(id: string) {
       return snapshot;
     },
     onError: (error) => {
-      if (isPurchaseMissing(error) || isSnapshotClosed(error) || isRefundBlocked(error)) {
+      if (isPurchaseMissing(error) || isSnapshotClosed(error) || isSnapshotHidden(error) || isRefundBlocked(error)) {
         return qc.invalidateQueries({ queryKey: purchasesKey });
       }
     },
@@ -220,6 +224,11 @@ export function useOpenPurchaseSnapshot(id: string) {
 
 export function isSnapshotClosed(error: unknown) {
   return error instanceof ApiError && error.code === "PURCHASE_SNAPSHOT_CLOSED";
+}
+
+/** 관리자가 숨긴 컬렉션의 구매 콘텐츠 (403). 판매자 정지 · 탈퇴, 컬렉션 삭제 · 무료 전환 뒤에는 계속 열립니다. */
+export function isSnapshotHidden(error: unknown) {
+  return error instanceof ApiError && error.code === "PURCHASE_SNAPSHOT_HIDDEN";
 }
 
 export interface MemberRefund extends RefundInfo {

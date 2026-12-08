@@ -2,6 +2,7 @@ package com.pickong.collection.application.service;
 
 import static com.pickong.collection.domain.CollectionErrorCode.PURCHASE_NOT_FOUND;
 import static com.pickong.collection.domain.CollectionErrorCode.PURCHASE_SNAPSHOT_CLOSED;
+import static com.pickong.collection.domain.CollectionErrorCode.PURCHASE_SNAPSHOT_HIDDEN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -122,6 +123,31 @@ class PurchaseQueryServiceTest {
     }
 
     @Test
+    void blocksOnlyAnAdminHiddenCollectionBeforeRecordingTheFirstOpen() {
+        given(purchases.findOwned(BUYER, 1L)).willReturn(Optional.of(active(null)));
+        given(purchases.findOwnedForUpdate(BUYER, 1L)).willReturn(Optional.of(active(null)));
+        given(collections.isHiddenById(20L)).willReturn(true);
+
+        assertThatThrownBy(() -> service.snapshot(BUYER, 1L)).isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode()).isEqualTo(PURCHASE_SNAPSHOT_HIDDEN);
+        assertThatThrownBy(() -> service.openSnapshot(BUYER, 1L)).isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode()).isEqualTo(PURCHASE_SNAPSHOT_HIDDEN);
+        verify(purchases, never()).recordFirstView(any());
+        // 구매 상세는 숨김과 관계없이 볼 수 있음 (환불 신청 · 내역 확인)
+        given(versions.findById(77L)).willReturn(Optional.of(version()));
+        assertThat(service.getPurchase(BUYER, 1L).id()).isEqualTo(1L);
+    }
+
+    @Test
+    void openedSnapshotCarriesThePurchaseTimePhoto() {
+        given(purchases.findOwned(BUYER, 1L)).willReturn(Optional.of(active(OffsetDateTime.parse("2026-12-04T11:00:00Z"))));
+        given(versions.findById(77L)).willReturn(Optional.of(version()));
+
+        assertThat(service.snapshot(BUYER, 1L).places()).singleElement()
+                .satisfies(place -> assertThat(place.imageUrl()).isEqualTo("https://cdn.example/admin-places/a.jpg"));
+    }
+
+    @Test
     void hidesARefundedSnapshot() {
         CollectionPurchase refunded = active(null).refund(BOUGHT.plusDays(1));
         given(purchases.findOwned(BUYER, 1L)).willReturn(Optional.of(refunded));
@@ -158,7 +184,7 @@ class PurchaseQueryServiceTest {
 
     private static CollectionVersion version() {
         var place = new CollectionVersionPlace(5L, UUID.randomUUID(), 0, "카페", "서울", new GeoPoint(37.5, 127.0),
-                "CAFE", null);
+                "CAFE", null, "https://cdn.example/admin-places/a.jpg", 40L);
         return new CollectionVersion(77L, 20L, 1, "구매 버전", null, PinColor.GREEN, null, (short) 1, new byte[32],
                 BOUGHT, List.of(place));
     }

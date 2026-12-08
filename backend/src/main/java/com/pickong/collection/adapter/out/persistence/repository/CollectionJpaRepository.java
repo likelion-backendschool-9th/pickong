@@ -28,6 +28,10 @@ public interface CollectionJpaRepository extends JpaRepository<CollectionJpaEnti
     @Query("SELECT c.publicId FROM CollectionJpaEntity c WHERE c.id = :id")
     Optional<UUID> findPublicIdById(@Param("id") long id);
 
+    /** 삭제 여부와 관계없이 관리자 숨김인지. 행이 없으면 false */
+    @Query("SELECT COUNT(c) > 0 FROM CollectionJpaEntity c WHERE c.id = :id AND c.hiddenAt IS NOT NULL")
+    boolean isHiddenById(@Param("id") long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM CollectionJpaEntity c WHERE c.id = :id AND c.deletedAt IS NULL")
     Optional<CollectionJpaEntity> findActiveByIdForUpdate(@Param("id") long id);

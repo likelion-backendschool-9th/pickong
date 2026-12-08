@@ -1,6 +1,7 @@
 package com.pickong.place.adapter.in.web.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -202,13 +203,12 @@ class AdminPlaceQueryIntegrationTest {
         }
 
         @Test
-        void anEmptyPostgisPointDoesNotBecomeZeroCoordinates() throws Exception {
+        void anEmptyPostgisPointCannotBeStored() {
+            // 빈 점은 (0, 0)으로 바뀌어 보일 위험이 있어 DB가 거절합니다 (V202612080020)
             UUID id = insertPlace(UUID.randomUUID(), "SYSTEM", "PUBLIC", false);
-            jdbc.update("UPDATE places SET location = 'SRID=4326;POINT EMPTY'::geography WHERE public_id = ?", id);
-
-            asAdmin(PATH + "/" + id, insertAdmin("OPERATOR", "ACTIVE"))
-                    .andExpect(status().isInternalServerError())
-                    .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+            assertThatThrownBy(() -> jdbc.update(
+                    "UPDATE places SET location = 'SRID=4326;POINT EMPTY'::geography WHERE public_id = ?", id))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         }
 
         @ParameterizedTest

@@ -60,7 +60,7 @@ describe("판매 버전 mock", () => {
     expect(await get("/collections/c-cafe/versions", owner)).toEqual({ status: 200, json: [] });
   });
 
-  it("상세: 핀과 순서대로 장소(position · 좌표 · 전화 · 영업시간)", async () => {
+  it("상세: 핀과 순서대로 장소(position · 좌표 · 전화 · 사진 · 영업시간)", async () => {
     const { status, json } = await get("/collections/c-photo/versions/1", owner);
 
     expect(status).toBe(200);
@@ -69,12 +69,15 @@ describe("판매 버전 mock", () => {
     expect(json.places[1]).toMatchObject({
       placeId: "p-onyu",
       phone: "02-000-0000",
+      imageUrl: "/images/photos/cafe.jpg",
       businessHours: [
         { dayOfWeek: 0, openTime: 0, closeTime: 0, closed: true },
         { dayOfWeek: 1, openTime: 600, closeTime: 1320, closed: false },
         { dayOfWeek: 5, openTime: 660, closeTime: 1500, closed: false },
       ],
     });
+    // 판매 뒤에 올라온 사진은 구매 당시 버전에 없음
+    expect(json.places[2]).toMatchObject({ placeId: "p-momo", imageUrl: null });
   });
 
   it.each(["3", "0", "01", "+1", "abc"])("상세: 없는 번호 · 형식이 틀린 번호 %s는 404", async (versionNo) => {

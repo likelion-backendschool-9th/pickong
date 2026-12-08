@@ -4,10 +4,17 @@ import { CATEGORY_LABEL, categoryLabel, type PlaceCategory } from "@/entities/pl
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { ButtonLink } from "@/shared/ui/Button";
-import { ErrorState, Skeleton } from "@/shared/ui/display";
+import { ErrorState, Skeleton, Thumb } from "@/shared/ui/display";
 import { Screen, TopBar } from "@/shared/ui/layout";
 import { refundInProgress } from "../../_lib/refund";
-import { isRefundBlocked, isPurchaseMissing, isSnapshotClosed, usePurchase, usePurchaseSnapshot } from "../../_api/purchaseApi";
+import {
+  isPurchaseMissing,
+  isRefundBlocked,
+  isSnapshotClosed,
+  isSnapshotHidden,
+  usePurchase,
+  usePurchaseSnapshot,
+} from "../../_api/purchaseApi";
 
 export function PurchaseSnapshotScreen({ purchaseId }: { purchaseId: string }) {
   const purchase = usePurchase(purchaseId);
@@ -47,6 +54,15 @@ export function PurchaseSnapshotScreen({ purchaseId }: { purchaseId: string }) {
     );
   }
 
+  if (snapshot.isError && isSnapshotHidden(snapshot.error)) {
+    return (
+      <Screen>
+        <TopBar title="구매 콘텐츠" backHref={routes.purchase(purchaseId)} />
+        <ErrorState message="운영 정책에 따라 지금은 볼 수 없는 컬렉션이에요." />
+      </Screen>
+    );
+  }
+
   if (snapshot.isError) {
     return (
       <Screen>
@@ -79,11 +95,14 @@ export function PurchaseSnapshotScreen({ purchaseId }: { purchaseId: string }) {
         ) : (
           <ol className="mt-6 space-y-3">
             {data.places.map((place) => (
-              <li key={place.position} className="rounded-card border border-line px-4 py-3">
-                <p className="text-[12px] text-ink-faint">{place.position + 1}</p>
-                <p className="mt-1 text-[15px] font-bold">{place.name}</p>
-                {place.address && <p className="mt-1 text-[13px] text-ink-sub">{place.address}</p>}
-                {place.category && <p className="mt-1 text-[12px] text-ink-faint">{placeCategory(place.category)}</p>}
+              <li key={place.position} className="flex gap-3 rounded-card border border-line px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] text-ink-faint">{place.position + 1}</p>
+                  <p className="mt-1 text-[15px] font-bold">{place.name}</p>
+                  {place.address && <p className="mt-1 text-[13px] text-ink-sub">{place.address}</p>}
+                  {place.category && <p className="mt-1 text-[12px] text-ink-faint">{placeCategory(place.category)}</p>}
+                </div>
+                {place.imageUrl && <Thumb src={place.imageUrl} alt={place.name} className="size-16" />}
               </li>
             ))}
           </ol>

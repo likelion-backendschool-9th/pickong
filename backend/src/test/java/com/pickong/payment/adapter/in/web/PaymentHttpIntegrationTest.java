@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -40,6 +41,7 @@ import com.pickong.payment.application.port.in.RefundRecoveryUseCase;
 import com.pickong.payment.application.port.out.GatewayApproval;
 import com.pickong.payment.application.port.out.GatewayCancellation;
 import com.pickong.payment.application.port.out.GatewayInquiry;
+import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.payment.application.port.out.PaymentGatewayPort;
 import com.pickong.payment.application.port.out.PaymentPersistencePort;
 import com.pickong.payment.application.port.out.RefundPersistencePort;
@@ -327,11 +329,10 @@ class PaymentHttpIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ?", String.class, orderId)).isEqualTo("READY");
         verify(gateway, times(0)).approve(anyString(), anyString(), anyInt());
 
-        long place = jdbc.queryForObject("""
-                SELECT place_id FROM collection_places cp JOIN collections c ON c.id = cp.collection_id
-                 WHERE c.public_id = ?::uuid ORDER BY cp.sort_order LIMIT 1
-                """, Long.class, collectionId);
-        jdbc.update("UPDATE places SET location = ST_GeogFromText('POINT EMPTY') WHERE id = ?", place);
+        // 승인 뒤 권한 부여(버전 저장)가 실패하는 경우. 빈 좌표는 이제 DB가 거절하므로(V202612080020) 저장 실패를 직접 일으킵니다.
+        doThrow(new BusinessException(CollectionErrorCode.COLLECTION_SNAPSHOT_LOCATION_INVALID))
+                .when(AopTestUtils.<CollectionVersionPersistencePort>getUltimateTargetObject(versions))
+                .insert(org.mockito.ArgumentMatchers.any());
         mvc.perform(post("/api/v1/payments/confirm").servletPath("/api/v1").with(csrf())
                         .with(authentication(member(buyer))).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"orderId\":\"" + orderId + "\",\"paymentKey\":\"pay-key\",\"amount\":500}"))

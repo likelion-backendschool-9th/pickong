@@ -517,7 +517,7 @@ class CollectionIntegrationTest {
 
 
     @Test
-    void emptySnapshotLocationRollsBackWithoutPersistingZero() throws Exception {
+    void emptyPlaceLocationIsRejectedBeforeItCanReachASnapshot() throws Exception {
         approve(creatorApplication());
         String id = paidAssembledCollection();
         long place = jdbc.queryForObject("""
@@ -525,14 +525,50 @@ class CollectionIntegrationTest {
                   JOIN collections c ON c.id = cp.collection_id
                  WHERE c.public_id = ?::uuid ORDER BY cp.sort_order LIMIT 1
                 """, Long.class, id);
-        jdbc.update("UPDATE places SET location = ST_GeogFromText('POINT EMPTY') WHERE id = ?", place);
+        // 빈 점은 (0, 0)으로 저장될 수 있어 DB가 거절합니다 (V202612080020). 옛 행은 공개 적격 · 스냅샷 조회가 뺍니다.
+        assertThatThrownBy(() -> jdbc.update("UPDATE places SET location = ST_GeogFromText('POINT EMPTY') WHERE id = ?", place))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void versionKeepsThePurchaseTimePhotoAndProtectsItsMediaRow() throws Exception {
+        approve(creatorApplication());
+        String id = paidAssembledCollection();
+        Long collection = collectionInternalId(id);
+        List<Long> places = jdbc.queryForList("""
+                SELECT place_id FROM collection_places WHERE collection_id = ? ORDER BY sort_order
+                """, Long.class, collection);
+        long admin = jdbc.queryForObject("""
+                INSERT INTO admins (username, password_hash, role, status)
+                VALUES (?, 'fixture', 'OPERATOR', 'ACTIVE') RETURNING id
+                """, Long.class, randomUsername());
+        long media = jdbc.queryForObject("""
+                INSERT INTO media_files (admin_id, status, storage_key, url, purpose)
+                VALUES (?, 'UPLOADED', ?, 'https://cdn.example/admin-places/a.jpg', 'ADMIN_PLACE_IMAGE') RETURNING id
+                """, Long.class, admin, "admin-places/" + UUID.randomUUID() + ".jpg");
+        jdbc.update("UPDATE places SET image_url = 'https://cdn.example/admin-places/a.jpg', image_media_id = ? WHERE id = ?",
+                media, places.get(0));
+        // 미디어 행이 없는 id(FK 없음)는 사진 주소만 남기고 연결하지 않습니다
+        jdbc.update("UPDATE places SET image_url = 'https://img/external.jpg', image_media_id = 999999999 WHERE id = ?",
+                places.get(1));
         update(id, "{\"saleStatus\":\"ON_SALE\"}").andExpect(status().isOk());
 
-        assertThatThrownBy(() -> versionService.createOrReuse(me, UUID.fromString(id)))
-                .isInstanceOf(BusinessException.class)
-                .extracting(error -> ((BusinessException) error).getErrorCode())
-                .isEqualTo(CollectionErrorCode.COLLECTION_SNAPSHOT_LOCATION_INVALID);
-        assertThat(versionCount(id)).isZero();
+        long version = versionService.createOrReuse(me, UUID.fromString(id));
+        entities.clear();
+        var snapshot = versions.findLatest(collection).orElseThrow();
+        assertThat(snapshot.places()).extracting(CollectionVersionPlace::imageUrl)
+                .containsExactly("https://cdn.example/admin-places/a.jpg", "https://img/external.jpg", null);
+        assertThat(snapshot.places()).extracting(CollectionVersionPlace::imageMediaId).containsExactly(media, null, null);
+
+        // 관리자가 사진을 바꿔도 구매 버전은 그대로이고, 다음 구매는 새 버전
+        jdbc.update("UPDATE places SET image_url = 'https://cdn.example/admin-places/b.jpg', image_media_id = NULL WHERE id = ?",
+                places.get(0));
+        assertThat(versionService.createOrReuse(me, UUID.fromString(id))).isNotEqualTo(version);
+        assertThat(jdbc.queryForObject("SELECT image_url FROM collection_version_places WHERE version_id = ? AND position = 0",
+                String.class, version)).isEqualTo("https://cdn.example/admin-places/a.jpg");
+        // 구매 버전이 가리키는 미디어 행은 지울 수 없음
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM media_files WHERE id = ?", media))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
     @Test
@@ -547,7 +583,7 @@ class CollectionIntegrationTest {
         long deletedPlace = addPlace(id, "PUBLIC", true);
         jdbc.update("""
                 UPDATE places SET name = 'Original visible name', address = 'Original visible address',
-                    phone = 'PUBLIC_PHONE', description = 'PUBLIC_DESCRIPTION', image_url = 'https://img/excluded-photo',
+                    phone = 'PUBLIC_PHONE', description = 'PUBLIC_DESCRIPTION', image_url = 'https://img/place-photo',
                     location = ST_SetSRID(ST_MakePoint(127.12345678901234, 0.000000000000000001), 4326)::geography
                 WHERE id = ?
                 """, first);
@@ -569,7 +605,9 @@ class CollectionIntegrationTest {
         assertThat(original.details().phone()).isEqualTo("PUBLIC_PHONE");
         assertThat(original.details().businessHours()).hasSize(1);
         assertThat(jdbc.queryForObject("SELECT detail_snapshot::text FROM collection_version_places WHERE version_id = ? AND position = 0",
-                String.class, a)).doesNotContain("PRIVATE_MEMO_SENTINEL", "excluded-photo", "storageKey", "mediaId");
+                String.class, a)).doesNotContain("PRIVATE_MEMO_SENTINEL", "place-photo", "storageKey", "mediaId");
+        // 사진은 상세 JSON이 아니라 별도 열(image_url)에 남음 (#352 후속)
+        assertThat(original.imageUrl()).isEqualTo("https://img/place-photo");
         assertThat(versionService.createOrReuse(me, UUID.fromString(id))).isEqualTo(a);
 
         update(id, "{\"price\":700,\"isListed\":false}").andExpect(status().isOk());

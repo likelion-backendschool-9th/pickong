@@ -53,6 +53,8 @@ public enum CollectionErrorCode implements ErrorCode {
     ALREADY_PURCHASED(409, "이미 구매한 컬렉션이에요."),
     PURCHASE_NOT_FOUND(404, "구매 내역을 찾을 수 없어요."),
     PURCHASE_SNAPSHOT_CLOSED(403, "환불된 구매의 내용은 볼 수 없어요."),
+    /** 관리자가 숨긴 컬렉션은 구매자도 산 버전을 볼 수 없음 (판매자 정지 · 탈퇴, 삭제, 무료 전환은 계속 열람) */
+    PURCHASE_SNAPSHOT_HIDDEN(403, "운영 정책에 따라 지금은 볼 수 없는 컬렉션이에요."),
     REFUND_BLOCKED(409, "현재 구매 상태에서는 이 요청을 처리할 수 없어요.");
 
     private final int status;

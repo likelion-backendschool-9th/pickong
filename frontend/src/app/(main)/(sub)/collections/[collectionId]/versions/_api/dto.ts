@@ -18,6 +18,7 @@ export interface CollectionVersionPlaceDto {
   category: string;
   phone?: string | null;
   description?: string | null;
+  imageUrl?: string | null;
   businessHours?: Array<{ dayOfWeek: number; openTime: number; closeTime: number; closed: boolean }> | null;
 }
 

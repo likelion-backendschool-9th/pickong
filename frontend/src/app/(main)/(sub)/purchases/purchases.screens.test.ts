@@ -40,6 +40,7 @@ vi.mock("./_api/purchaseApi", () => ({
   isRefundBlocked: (error: unknown) => error instanceof ApiError && error.code === "REFUND_BLOCKED",
   isPurchaseMissing: (error: unknown) => error instanceof ApiError && error.code === "PURCHASE_NOT_FOUND",
   isSnapshotClosed: (error: unknown) => error instanceof ApiError && error.code === "PURCHASE_SNAPSHOT_CLOSED",
+  isSnapshotHidden: (error: unknown) => error instanceof ApiError && error.code === "PURCHASE_SNAPSHOT_HIDDEN",
 }));
 
 const active: Purchase = {
@@ -142,7 +143,7 @@ describe("구매 상세와 스냅샷", () => {
     expect(markup(createElement(PurchaseDetailScreen, { purchaseId: "9" }))).toContain("구매 내역을 찾을 수 없어요");
   });
 
-  it("스냅샷의 장소 이름과 주소만 보여 준다", () => {
+  it("스냅샷의 장소 이름 · 주소와 구매 당시 사진을 보여 준다", () => {
     state.detail = { ...state.detail, isPending: false, data: active };
     state.snapshot = {
       ...state.snapshot,
@@ -154,7 +155,10 @@ describe("구매 상세와 스냅샷", () => {
         description: "당시 설명",
         firstViewedAt: "2026-12-04T02:00:00Z",
         placeCount: 1,
-        places: [{ position: 0, name: "카페", address: "서울", category: "CAFE" }],
+        places: [
+          { position: 0, name: "카페", address: "서울", category: "CAFE", imageUrl: "https://cdn.example/cafe.jpg" },
+          { position: 1, name: "공원", address: null, category: "PARK", imageUrl: null },
+        ],
       },
     };
     const html = markup(createElement(PurchaseSnapshotScreen, { purchaseId: "15" }));
@@ -162,8 +166,9 @@ describe("구매 상세와 스냅샷", () => {
     expect(html).toContain("당시 설명");
     expect(html).toContain("카페");
     expect(html).toContain("서울");
-    expect(html).toContain("카페");
-    expect(html).not.toContain("lat");
+    expect(html).toContain("cdn.example");
+    expect(html.match(/<img/g)).toHaveLength(1);
+    expect(html).not.toMatch(/\b(lat|lng)\b/);
   });
 
   it("미열람 스냅샷은 장소 수와 상세 링크만 보여 준다", () => {
@@ -173,7 +178,7 @@ describe("구매 상세와 스냅샷", () => {
       data: {
         purchaseId: "15", versionId: "8", versionNo: 1, title: "구매 당시 제목", description: "당시 설명",
         firstViewedAt: null, placeCount: 1,
-        places: [{ position: 0, name: "잠긴 장소", address: null, category: "CAFE" }],
+        places: [{ position: 0, name: "잠긴 장소", address: null, category: "CAFE", imageUrl: null }],
       },
     };
     const html = markup(createElement(PurchaseSnapshotScreen, { purchaseId: "15" }));
@@ -189,6 +194,18 @@ describe("구매 상세와 스냅샷", () => {
     expect(state.snapshotEnabled).toBe(false);
     expect(html).toContain("환불된 구매는 콘텐츠를 볼 수 없어요");
   });
+  it("관리자가 숨긴 컬렉션은 다시 시도 없이 안내만 보여 준다", () => {
+    state.detail = { ...state.detail, isPending: false, data: active };
+    state.snapshot = {
+      ...state.snapshot,
+      isError: true,
+      error: new ApiError(403, "PURCHASE_SNAPSHOT_HIDDEN", "숨김"),
+    };
+    const html = markup(createElement(PurchaseSnapshotScreen, { purchaseId: "15" }));
+    expect(html).toContain("운영 정책에 따라 지금은 볼 수 없는 컬렉션이에요");
+    expect(html).not.toContain("다시 시도");
+  });
+
   it("취소 결과 확인 중에는 상세와 스냅샷에서 콘텐츠를 제공하지 않는다", () => {
     state.detail = { ...state.detail, isPending: false, data: { ...active, refundInfo: {
       status: "REFUND_REQUESTED", processingStatus: "CANCEL_UNKNOWN", refundable: false,
