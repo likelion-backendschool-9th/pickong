@@ -121,8 +121,8 @@ pickong:
       # 비밀값이라 backend/.env 또는 배포 환경변수로만 넣고 커밋하지 않습니다.
       credentials: ${FIREBASE_CREDENTIALS:}
     # 오래 쓰지 않은 기기 정리 (StaleDeviceCleanupScheduler). 로그인이 저절로 풀린 브라우저(로그아웃을 누르지 않아 등록이 남음)에
-    # 이전 계정의 푸시가 계속 가지 않게 합니다. 앱을 열 때마다 마지막 사용이 갱신되므로, 로그인 유지 기간(refresh-token.ttl 14일)보다
-    # 하루 길게 두어 아직 로그인된 기기는 지우지 않습니다.
+    # 이전 계정의 푸시가 계속 가지 않게 합니다. 앱을 열 때마다 마지막 사용이 갱신되므로, 로그인 유지 기간(refresh-token.ttl 7일)보다
+    # 길게 두어 아직 로그인된 기기는 지우지 않습니다.
     device:
       stale-after: 15d
       # 매일 04:20(한국 시간). 04:15 게시물 사진 정리와 04:30 탈퇴 익명화 사이
@@ -146,8 +146,8 @@ pickong:
       secret: ${JWT_SECRET:}
       access-token-ttl: 15m
     refresh-token:
-      # 재발급할 때마다 '지금 + 14일'로 연장됩니다(슬라이딩).
-      ttl: 14d
+      # 재발급할 때마다 '지금 + 7일'로 연장됩니다(슬라이딩).
+      ttl: 7d
       # 만료된 지 7일이 지난 토큰 행을 매일 04:00(한국 시간)에 지웁니다. (ExpiredTokenCleanupScheduler)
       # 만료 전에는 지우지 않아서, 폐기된 토큰이 다시 오면 탈취로 감지하는 기능은 만료까지 그대로 동작합니다.
       cleanup-retention: 7d
