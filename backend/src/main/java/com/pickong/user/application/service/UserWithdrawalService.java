@@ -3,6 +3,7 @@ package com.pickong.user.application.service;
 import com.pickong.common.error.BusinessException;
 import com.pickong.user.application.dto.WithdrawalStatus;
 import com.pickong.user.application.port.in.UserWithdrawalUseCase;
+import com.pickong.user.application.port.out.UserInterestPersistencePort;
 import com.pickong.user.application.port.out.UserPersistencePort;
 import com.pickong.user.application.port.out.WithdrawalReasonPersistencePort;
 import com.pickong.user.domain.UserErrorCode;
@@ -30,13 +31,15 @@ public class UserWithdrawalService implements UserWithdrawalUseCase {
 
     private final UserPersistencePort users;
     private final WithdrawalReasonPersistencePort reasons;
+    private final UserInterestPersistencePort interests;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public UserWithdrawalService(UserPersistencePort users, WithdrawalReasonPersistencePort reasons,
-                                 ApplicationEventPublisher events, Clock clock) {
+                                 UserInterestPersistencePort interests, ApplicationEventPublisher events, Clock clock) {
         this.users = users;
         this.reasons = reasons;
+        this.interests = interests;
         this.events = events;
         this.clock = clock;
     }
@@ -92,6 +95,8 @@ public class UserWithdrawalService implements UserWithdrawalUseCase {
             return false;
         }
         events.publishEvent(new UserWithdrawnEvent(userId));
+        // 관심사는 취향 정보라 익명화된 회원에게 남기지 않음 (#595)
+        interests.deleteAll(userId);
         users.updateAnonymized(user.get().anonymize(now));
         return true;
     }

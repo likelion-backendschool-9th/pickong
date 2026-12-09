@@ -77,12 +77,17 @@ class SignupFlowIntegrationTest {
         return new Cookie(AuthCookies.SIGNUP_TOKEN, signupTokens.issue(profile));
     }
 
+    /** 관심사는 필수라 기본으로 장소 취향 하나(CAFE_TOUR)를 넣음 (#595) */
     private static String body(String username, String name, boolean useSocialImage, List<String> agreed) {
+        return body(username, name, useSocialImage, agreed, "[\"CAFE_TOUR\"]");
+    }
+
+    private static String body(String username, String name, boolean useSocialImage, List<String> agreed, String interestsJson) {
         String terms = String.join(",", agreed.stream().map(t -> "\"" + t + "\"").toList());
         String nameJson = name == null ? "null" : "\"" + name + "\"";
         return """
-                {"username": "%s", "name": %s, "useSocialProfileImage": %s, "agreedTerms": [%s]}
-                """.formatted(username, nameJson, useSocialImage, terms);
+                {"username": "%s", "name": %s, "useSocialProfileImage": %s, "agreedTerms": [%s], "interests": %s}
+                """.formatted(username, nameJson, useSocialImage, terms, interestsJson);
     }
 
     private ResultActions signUp(String body, Cookie... cookies) throws Exception {
@@ -225,7 +230,38 @@ class SignupFlowIntegrationTest {
         assertThat(count("SELECT count(*) FROM user_terms_agreements")).isEqualTo(2);
     }
 
+    @Test
+    @DisplayName("관심사: 고른 코드가 user_interests에 저장된다 (#595)")
+    void signUpStoresInterests() throws Exception {
+        signUp(body("kong_01", null, false, List.of("SERVICE", "PRIVACY"), "[\"CAFE_TOUR\",\"PARK_NATURE\",\"SOLO\"]"),
+                signupCookie(KAKAO)).andExpect(status().isOk());
+
+        assertThat(jdbc.queryForList("SELECT code FROM user_interests", String.class))
+                .containsExactlyInAnyOrder("CAFE_TOUR", "PARK_NATURE", "SOLO");
+    }
+
     // ── POST /auth/signup: 실패 ────────────────────────────
+
+    @Test
+    @DisplayName("관심사 오류: 빠짐 · 장소 취향 0개 · 4개는 INTEREST_COUNT_OUT_OF_RANGE, 모르는 코드 · 중복은 INVALID_INTEREST이고 회원이 남지 않는다 (#595)")
+    void interestErrors() throws Exception {
+        List<String> required = List.of("SERVICE", "PRIVACY");
+        Map<String, String> cases = Map.of(
+                "null", "INTEREST_COUNT_OUT_OF_RANGE",
+                "[\"SOLO\"]", "INTEREST_COUNT_OUT_OF_RANGE",
+                "[\"CAFE_TOUR\",\"SHOP\",\"DRINKS\",\"ATTRACTION\"]", "INTEREST_COUNT_OUT_OF_RANGE",
+                "[\"CAFE_TOUR\",\"UNKNOWN\"]", "INVALID_INTEREST",
+                "[\"CAFE_TOUR\",\"CAFE_TOUR\"]", "INVALID_INTEREST");
+        for (Map.Entry<String, String> c : cases.entrySet()) {
+            signUp(body("kong_01", null, false, required, c.getKey()), signupCookie(KAKAO))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(c.getValue()));
+        }
+
+        assertThat(count("SELECT count(*) FROM users")).isZero();
+        assertThat(count("SELECT count(*) FROM user_social_accounts")).isZero();
+        assertThat(count("SELECT count(*) FROM user_terms_agreements")).isZero();
+    }
 
     @Test
     @DisplayName("필수 약관 미동의: 400 REQUIRED_TERMS_NOT_AGREED이고 회원 · 소셜 계정이 남지 않는다 (한 트랜잭션)")

@@ -114,7 +114,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 모듈 | 책임 | 소유 테이블 | 하지 않는 것 |
 | --- | --- | --- | --- |
 | `auth` | 회원 인증, 토큰 발급·로테이션, 소셜 계정 연결, 비밀번호 재설정, Spring Security 설정, WebSocket 인증 | `refresh_tokens`, `user_social_accounts` | 회원 정보 저장 (`users`는 `user` 소유) |
-| `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
+| `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings`, `user_interests` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
 | `social` | 팔로우 · 차단, 관계 판정(팔로워인가, 차단했는가) | `follows`, `user_blocks` | 팔로워 수 저장 (`users.follower_count`는 `user`가 갱신) |
 | `terms` | 약관 버전 · 현재 약관 판정 · 약관 본문 · 동의 · 철회 | `terms`, `terms_sections`, `user_terms_agreements` | |
 | `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files`, `media_upload_issues` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
@@ -319,6 +319,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
 | GET | `/search?type=user` | `UserSearchUseCase.search` | 통합 검색 중 사용자(#367, common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정 + 일정 알림 시각(#479). 마케팅 수신은 없음(terms가 기준) |
+| GET | `/interests` | `UserInterestUseCase.catalog` | 관심사 목록(#595, 로그인 불필요). 목록은 `Interest` · `InterestGroup` enum(user `domain/vo`)이 정하고 DB 테이블이 없음. 코드는 DB에 저장되므로 이름을 바꾸지 않음 |
+| GET · PUT | `/me/interests` | `UserInterestUseCase.getInterests / replaceInterests` | 내 관심사(#595). 검증은 `InterestSelection`(모르는 코드 · 중복 → `INVALID_INTEREST`, 묶음별 개수 → `INTEREST_COUNT_OUT_OF_RANGE`). 저장은 `user_interests`(V202612091000, `(user_id, code)` UNIQUE, ON DELETE CASCADE): 회원 행 `FOR UPDATE` → 지우고 다시 넣기라 같은 회원의 동시 수정도 UNIQUE 오류가 없음. 가입 완료(auth `SignUpService`)가 같은 트랜잭션에서 부르고, 탈퇴 익명화(`UserWithdrawalService.anonymize`)가 지움 |
 | GET · PUT | `/me/default-visibility` | `UserSettingsUseCase.getDefaultVisibility / updateDefaultVisibility` | 새 게시물 · 컬렉션의 기본 공개 범위(#482) `{ post, collection }`. `user_settings.default_feed_visibility`(기본 `PUBLIC`) · `default_collection_visibility`(기본 `PRIVATE`), CHECK 세 값. 지도 설정과 같이 저장한 적이 없으면 GET은 기본값을 주고 행을 만들지 않으며, PUT은 두 컬럼 · `updated_at`만 바꾸는 `INSERT … ON CONFLICT` 한 문장. 요청은 `JsonNode`로 받아 정확히 세 값인지 봄. 서버는 값만 저장하고 만들기 API는 바꾸지 않음 |
 | GET · PATCH | `/me/map-settings` | `UserSettingsUseCase.getMapSettings / updateMapSettings` | 지도 표시 범위(#300) `{ mapScope }`: `MINE_AND_FEED`(기본) · `ALL` · `MINE_ONLY`. 정확한 값이 아니면 400 `INVALID_INPUT` |
 
@@ -1173,7 +1175,7 @@ API 계약은 common_blueprint 5.20입니다.
 | 단계 | 기준 | 구조 | 해당 테이블 |
 | --- | --- | --- | --- |
 | **1. 분리** | 상태 전이 · 금액 계산 · 권한 규칙이 있음 | `domain/model` + `persistence/entity` + 변환 | users, feeds, comments, places, saved_places, collections(+places·versions), collection_purchases, plans(+items·reservations), payments, refunds, creator_settlements, creators, creator_payout_accounts, import_jobs, conversations(+members), messages, media_files, reports, user_sanctions, refresh_tokens, terms, user_map_category_settings(도메인 모델 `MapCategoryChips`, 영속은 JdbcTemplate) |
-| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs, collection_ratings(JdbcTemplate. 컬렉션당 회원 하나, 환불 완료 시 삭제. 도메인 모델 없음) |
+| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_interests, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs, collection_ratings(JdbcTemplate. 컬렉션당 회원 하나, 환불 완료 시 삭제. 도메인 모델 없음) |
 | **3. 금지** | — | JPA 엔티티를 application이나 domain에서 쓰는 것 | 전부 |
 
 - 2단계 테이블에도 규칙이 생기면(예: 알림 묶음 처리) 그때 1단계로 올립니다.

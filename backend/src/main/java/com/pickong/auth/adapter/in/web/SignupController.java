@@ -96,7 +96,9 @@ public class SignupController {
 
     private static SignUpCommand toCommand(SignUpRequest request) {
         List<String> agreed = request.agreedTerms() == null ? List.of() : request.agreedTerms();
-        return new SignUpCommand(request.username(), request.name(), request.useSocialProfileImage(), new LinkedHashSet<>(agreed));
+        List<String> interests = request.interests() == null ? List.of() : request.interests();
+        return new SignUpCommand(request.username(), request.name(), request.useSocialProfileImage(), new LinkedHashSet<>(agreed),
+                interests);
     }
 
     /** 만료된 가입 쿠키는 남겨 둬도 쓸 수 없으니 지웁니다. (다른 오류일 때는 다시 시도할 수 있게 그대로 둠) */
