@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.inquiry.application.dto.InquiryView;
 import com.pickong.inquiry.application.port.in.AdminInquiryUseCase;
 import com.pickong.inquiry.application.port.in.InquiryUseCase;
@@ -55,6 +56,37 @@ class InquiryIntegrationTest {
         assertThat(changed.issueKind()).isEqualTo(InquiryIssueKind.BUG);
         assertThat(changed.rootCause()).isEqualTo(InquiryRootCause.PRODUCT);
         assertThat(changed.status()).isEqualTo(InquiryStatus.RESOLVED);
+    }
+
+    @Test
+    void classifyRejectsUnknownInquiryAndMissingValuesWithoutSavingAnything() {
+        long admin = admin();
+        InquiryView inquiry = inquiries.create(user(), InquiryType.OTHER, "분류 전 문의");
+
+        // 없는 문의 id면 404 코드, 분류 값이 빠지면 400 코드
+        assertCode(() -> adminInquiries.classify(admin, UUID.randomUUID(), InquiryIssueKind.BUG, InquiryRootCause.PRODUCT),
+                InquiryErrorCode.INQUIRY_NOT_FOUND);
+        assertThatThrownBy(() -> adminInquiries.classify(admin, inquiry.id(), null, InquiryRootCause.PRODUCT))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT));
+        assertThatThrownBy(() -> adminInquiries.classify(admin, inquiry.id(), InquiryIssueKind.BUG, null))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT));
+
+        // 실패한 요청은 분류 값과 관리자 작업 기록을 남기지 않아야 됨
+        var untouched = adminInquiries.list(null).stream().filter(item -> item.id().equals(inquiry.id()))
+                .findFirst().orElseThrow();
+        assertThat(untouched.issueKind()).isNull();
+        assertThat(untouched.rootCause()).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE admin_id = ? AND action_type = 'CLASSIFY_INQUIRY'",
+                Long.class, admin)).isZero();
+    }
+
+    @Test
+    void memberInquiryResponseDoesNotExposeClassification() {
+        // 회원 응답 DTO에는 관리자 분류 필드가 없어야 됨
+        assertThat(java.util.Arrays.stream(InquiryView.class.getRecordComponents()).map(java.lang.reflect.RecordComponent::getName))
+                .doesNotContain("issueKind", "rootCause", "classifiedBy", "classifiedAt");
     }
 
     @Test
