@@ -818,6 +818,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | GET · PUT · DELETE | `/collections/{collectionId}` | 상세는 비로그인 PUBLIC 허용. 수정·삭제·판매 상태·가격은 소유자 |
 | POST | `/collections/{collectionId}/items` | 저장 장소에서 담기. 기존 계약 유지 |
 | PUT | `/collections/{collectionId}/items/reorder` | 순서 변경. 기존 계약 유지 |
+| PUT | `/collections/{collectionId}/rating` | 유료 컬렉션 별점. 로그인 · CSRF. 본문 `{score}`는 1~5 정수 |
 | GET | `/users/{username}/collections` | 프로필 카드. 로그인 필요 |
 | GET | `/me/creator` | 기존 크리에이터 상태. 프론트는 `APPROVED`일 때만 유료 가격·판매 조작 |
 
@@ -838,18 +839,26 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 **상세 권한**
 
-- 카드: `isMine`, `isPurchased`, `isLocked`, `price`, `saleStatus`. 현재 목록·프로필 카드의 `isPurchased`는 false 고정이며, 활성 구매 판정은 상세에 반영합니다.
-- 상세 추가: `canPurchase`, `places`, `lockedPlaceCount`, nullable `coverImageUrl`.
+- 카드: `isMine`, `isPurchased`, `isLocked`, `price`, `saleStatus`, `ratingAverage`, `ratingCount`, `salesCount`. 현재 목록·프로필 카드의 `isPurchased`는 false 고정이며, 활성 구매 판정은 상세에 반영합니다. `ratingAverage`는 별점이 없으면 null이고 있으면 소수 한 자리입니다. `ratingCount`는 별점을 남긴 사람 수, `salesCount`는 상태가 `ACTIVE`인 구매 수입니다. 평균과 판매 수는 저장 카운터가 아니라 그 자리에서 셉니다. 무료 컬렉션도 필드는 오지만 화면은 별점·판매 수를 보여 주지 않습니다.
+- 상세 추가: `canPurchase`, `places`, `lockedPlaceCount`, nullable `coverImageUrl`, `myRating`. `myRating`은 요청자가 환불되지 않은 구매를 유지하고 별점을 남겼을 때만 1~5이고, 아니면 null입니다.
 - 소유자는 기존과 같이 볼 수 있는 장소를 모두 받습니다.
 - 유료 비소유자는 공개 적격 장소 최대 2곳만 받습니다. 잠긴 장소는 `lockedPlaceCount`만 있고 UUID·이름·주소·좌표·사진·지도 마커를 넣지 않습니다.
 - 표지는 그 미리보기 장소의 사진이거나 null입니다.
 - 상세의 `isPurchased`와 nullable `purchaseId`는 요청자의 활성 구매를 나타냅니다. 컬렉션 상세의 공개·미리보기 규칙은 그대로 적용되고, 구매 시점의 내용은 별도 구매 스냅샷으로 열람합니다.
 - `canPurchase`는 현재 로그인 사용자의 구매 가능 여부입니다. 활동 중인 비소유자, 활성 구매 없음, 관리자 숨김이 아닌 `PUBLIC`·`ON_SALE` 컬렉션과 유효 가격, 활동 중인 승인 판매자와 등급 수수료율이 필요합니다. `saleStatus`는 컬렉션의 판매 상태입니다.
 
+**별점**
+
+- `PUT /collections/{collectionId}/rating` 본문은 `{score}`입니다. 1~5 정수만 받고 `4.0`은 허용하며 `4.5`는 400 `INVALID_RATING`입니다.
+- 그 컬렉션의 환불되지 않은 구매(`ACTIVE`)를 유지한 회원만 남깁니다. 없으면 403 `RATING_REQUIRES_PURCHASE`, 무료 컬렉션은 400 `RATING_PAID_ONLY`입니다. 소유자는 구매할 수 없으므로 별점도 남기지 못합니다.
+- 컬렉션당 회원 하나이고 다시 보내면 점수를 바꿉니다. 별도 삭제 API는 없습니다. 환불이 끝나면 그 회원의 별점을 지웁니다.
+- 없거나 삭제된 컬렉션, 그리고 숨김인데 구매가 없는 회원은 404 `COLLECTION_NOT_FOUND`입니다.
+- 응답은 `{score, ratingAverage, ratingCount, salesCount}`입니다.
+
 **오류**
 
-- 400 `INVALID_COLLECTION_PRICE` · `PAID_COLLECTION_REQUIRES_PUBLIC` · `INVALID_COLLECTION_SALE_STATUS`
-- 403 `CREATOR_SELLING_NOT_ALLOWED`
+- 400 `INVALID_COLLECTION_PRICE` · `PAID_COLLECTION_REQUIRES_PUBLIC` · `INVALID_COLLECTION_SALE_STATUS` · `INVALID_RATING` · `RATING_PAID_ONLY`
+- 403 `CREATOR_SELLING_NOT_ALLOWED` · `RATING_REQUIRES_PURCHASE`
 - 409 `COLLECTION_NOT_READY_FOR_SALE` · `COLLECTION_SALE_CONFLICT`
 - 기존 인증·인가·CSRF·404 `COLLECTION_NOT_FOUND`는 유지합니다.
 - 결제 준비·승인 중 판매가 중지되면 409 `COLLECTION_NOT_ON_SALE`을 반환할 수 있습니다.
@@ -1107,8 +1116,8 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 | 경로 | 요청 및 응답 |
 | --- | --- |
-| `GET /admin/collections` | `filter=ALL\|PAID\|FREE\|HIDDEN\|SALE_STOPPED`, 제목이나 소유자 아이디 검색 `q`, 0부터 시작하는 `page`. 삭제된 컬렉션은 제외하고 최신 등록순으로 20개씩 `{items, hasMore}` 반환 |
-| `GET /admin/collections/{collectionId}` | 공개 UUID 사용. 목록 요약과 설명, 장소 순서, 최근 신고 20건, 처리 중인 환불 수, 환불 제외 판매액(`netSales`) 반환. 구매 건수는 환불 건도 포함합니다. `netSales`는 `ACTIVE` 구매 금액의 합계로, 환불 완료 건을 제외하지만 수수료는 차감하지 않습니다. 최고 관리자 외에는 `null` |
+| `GET /admin/collections` | `filter=ALL\|PAID\|FREE\|HIDDEN\|SALE_STOPPED`, 제목이나 소유자 아이디 검색 `q`, 0부터 시작하는 `page`. 삭제된 컬렉션은 제외하고 최신 등록순으로 20개씩 `{items, hasMore}` 반환. 항목에 `salesCount`, `ratingAverage`, `ratingCount`를 포함 |
+| `GET /admin/collections/{collectionId}` | 공개 UUID 사용. 목록 요약과 설명, 장소 순서, 최근 신고 20건, 처리 중인 환불 수, 환불 제외 판매액(`netSales`) 반환. 구매 건수(`purchaseCount`)는 환불 건도 포함합니다. `salesCount`는 `ACTIVE` 구매만 셉니다. `ratingAverage`는 별점 평균(없으면 null, 소수 한 자리)이고 `ratingCount`는 별점을 남긴 사람 수입니다. `netSales`는 `ACTIVE` 구매 금액의 합계로, 환불 완료 건을 제외하지만 수수료는 차감하지 않습니다. 최고 관리자 외에는 `null` |
 | `PATCH /admin/collections/{collectionId}` | CSRF와 함께 `{action, reason}`. `HIDE`, `RESTORE`, `BLOCK_SALE`, `UNBLOCK_SALE` 및 공백이 아닌 사유 200자 이내. 성공 204, 권한 부족 403, 삭제 또는 없는 컬렉션 404, 현재 상태와 충돌 409 |
 
 숨기면 `sale_enabled`를 끄고 신규 판매가 중지되며 구매 버전은 유지됩니다. 관리자가 판매 중지한 컬렉션은 소유자가 다시 판매할 수 없습니다. 숨김 해제와 판매 중지 해제는 판매를 자동으로 시작하지 않습니다. 조치와 감사 기록은 한 트랜잭션에서 반영합니다. 직접 조치는 기존 신고를 자동 종료하지 않습니다. 신고 내역 조회는 저장된 신고를 표시하며 회원의 컬렉션 신규 신고 접수 범위는 그대로입니다.
@@ -1118,6 +1127,10 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 로그인 회원은 `POST /inquiries`로 문의를 접수합니다. 본문은 `{type, content}`이고 유형은 `ACCOUNT`, `PLACE`, `CONTENT`, `PAYMENT`, `OTHER` 중 필수 선택입니다. 내용은 공백만 입력할 수 없고 최대 2,000자입니다. 성공 시 201과 문의를 반환합니다. `GET /inquiries?page=0`은 본인의 문의를 최신순으로 20건씩 `{items, hasNext}`로 반환합니다. `GET /inquiries/{inquiryId}`는 본인 문의 상세만 조회하며 타인의 ID는 404입니다. `DELETE /inquiries/{inquiryId}`는 접수 중인 본인 문의만 취소하고 204를 반환합니다. 취소된 문의는 기록으로 남고 재취소나 처리 완료된 문의 취소는 409입니다.
 
 활성 관리자는 `GET /admin/inquiries?status=ALL|PENDING|RESOLVED|CANCELLED`로 최근 문의 100건을 조회합니다. `POST /admin/inquiries/{id}/resolve`는 접수된 문의를 처리 완료로 바꾸고 처리 관리자와 시각을 기록합니다. 취소된 문의는 처리할 수 없습니다. 처리하면 관리자 작업 기록(`RESOLVE_INQUIRY`)에 남습니다. 회원이 탈퇴하면 문의 내용을 "탈퇴로 삭제된 문의"로 바꾸고 유형, 상태, 접수와 처리 시각은 통계를 위해 남깁니다. 모든 경로 앞에는 `/api/v1`이 붙습니다.
+
+활성 관리자는 `PATCH /admin/inquiries/{id}/analysis`에 `{issueKind, rootCause}`를 보내 문의의 문제 종류와 원인을 기록하거나 수정합니다. 문제 종류는 `BUG`, `USABILITY`, `POLICY`, `FEATURE_REQUEST`, `OTHER`이고 원인은 `PRODUCT`, `INFORMATION`, `POLICY`, `EXTERNAL`, `UNKNOWN`입니다. 두 값 모두 필수이며, 값이 빠졌거나 목록에 없는 값이거나 JSON이 깨졌으면 400 `INVALID_INPUT`, 없는 문의는 404 `INQUIRY_NOT_FOUND`입니다. 문의가 접수 중이거나 처리 완료 또는 취소된 상태여도 분류할 수 있으며, 분류가 문의 처리 상태를 바꾸지는 않습니다. 관리자 목록에는 `issueKind`와 `rootCause`가 없으면 `null`로 포함됩니다. 분류 변경은 관리자 작업 기록(`CLASSIFY_INQUIRY`)에 남깁니다. 회원 문의 응답에는 분석 필드를 넣지 않습니다.
+
+**VOC 개선 과제.** 활성 관리자는 `GET /admin/voc/improvements`로 `{id, title, status, releasedAt, linkedInquiries}` 목록을 조회하고(만들거나 상태를 저장한 시각의 내림차순이라 상태를 저장한 과제가 맨 위로 올라갑니다) `POST`에 `{title}`을 보내 과제를 만듭니다(201, `{id}`). 제목은 공백 제거 후 1~160자입니다. `PATCH /admin/voc/improvements/{id}`에 `{status}`를 보내 `OPEN`, `IN_PROGRESS`, `RELEASED`로 변경합니다(204). 상태가 빠졌거나 목록에 없는 값, 제목이 빈 값이나 160자 초과, 연결 본문의 잘못된 UUID, 깨진 JSON은 400 `INVALID_INPUT`입니다. 적용 완료 시각은 `RELEASED`로 전환할 때 기록하고 같은 상태를 다시 보내면 유지합니다. 다른 상태로 돌아가면 적용 시각을 비웁니다. `PUT /admin/inquiries/{id}/improvement`에 `{improvementId}`를 보내 연결하며 `null`이면 연결을 해제합니다(204). 없는 문의는 404 `INQUIRY_NOT_FOUND`, 없는 과제는 404 `VOC_IMPROVEMENT_NOT_FOUND`입니다. 문의 처리 상태는 바꾸지 않습니다. 관리자 문의 목록에만 `improvementId`를 추가하고 회원 응답에는 노출하지 않습니다. 생성, 상태 변경, 연결은 관리자 작업 기록과 같은 트랜잭션으로 저장합니다. 과제 제목에는 회원 정보나 문의 원문을 옮기지 않습니다.
 
 **VOC 분석 (#558).** 활성 관리자(분석 권한)는 `GET /admin/stats/inquiries?days=`로 문의 통계를 조회합니다. `days`는 7, 30, 90이고 빠지면 30이며 그 밖이면 400 `INVALID_INPUT`입니다. 기간은 접수 시각(`created_at`) 기준이고 `to`는 오늘, `from`은 오늘을 포함한 시작일입니다. 응답은 `{days, from, to, generatedAt, total, previousTotal, byType, daily, status, avgResolveMinutes, oldestPendingAt, staleCount, byAdmin, members, resolveTimes, heatmap}`입니다.
 - `total`은 취소된 문의를 포함한 접수 수이고 `byType`의 `count` 합, `status`의 `pending + resolved + cancelled`, `daily`의 날짜별 합의 합과 같습니다. `previousTotal`은 바로 앞의 같은 길이 기간입니다.
@@ -1353,7 +1366,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 승인된 활동 크리에이터만 전체 공개 컬렉션에 가격을 정할 수 있음 (500~50,000원, 100원 단위)
   - 사지 않은 사람에게는 공개 적격 장소 최대 2곳만 미리보기하고, 나머지는 개수만 보여 줌. 구매 버튼과 checkout은 서버의 `canPurchase` 판정을 따름
   - Toss 테스트 카드 결제창을 준비·승인 API로 연결. 레거시 `POST /collections/{id}/purchase`는 차단
-  - 컬렉션 응답에 `price` · `saleStatus` · `isPurchased` · `isLocked`, 상세에 `canPurchase` · `lockedPlaceCount`
+  - 컬렉션 응답에 `price` · `saleStatus` · `isPurchased` · `isLocked` · `ratingAverage` · `ratingCount` · `salesCount`, 상세에 `canPurchase` · `lockedPlaceCount` · `myRating`
 - Plus 구독 화면
 - 알림: 앱 안 알림(팔로우 · 좋아요 · 댓글) 백엔드 · 화면 연동 (#319, 5.16), 푸시(팔로우 · 좋아요 · 댓글 · 메시지, FCM, #383, 5.21). 일정 · 구매 알림은 남음
 - 모바일 네이티브 앱, 다국어, 해외 지도

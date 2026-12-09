@@ -4,7 +4,7 @@ import { Pencil, Plus, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useCollection, useReorderCollectionPlaces } from "@/entities/collection";
+import { paidRatingText, paidSalesText, useCollection, useReorderCollectionPlaces } from "@/entities/collection";
 import { PlaceListItem } from "@/entities/place";
 import { SavePlaceButton } from "@/features/save-place";
 import { errorMessage } from "@/shared/api/errors";
@@ -21,6 +21,7 @@ import { SortableList } from "@/shared/ui/SortableList";
 import { ClosedLock } from "@/shared/ui/VisibilityIcon";
 import { useToast } from "@/shared/ui/Toast";
 import { AddPlacesSheet } from "./AddPlacesSheet";
+import { CollectionRatingPicker } from "./CollectionRatingPicker";
 import { CollectionSaleControls } from "./CollectionSaleControls";
 
 /**
@@ -134,6 +135,12 @@ export function CollectionDetailScreen({ id }: { id: string }) {
           >{c.owner.username}</Link> · {c.placeCount}곳 ·{" "}
           {c.price !== null ? "유료 컬렉션 · 전체 공개" : visibilityLabel(c.visibility)}
         </p>
+        {c.price !== null && (
+          <p className="mt-1 text-[12px] text-ink-sub">
+            {paidRatingText(c.ratingAverage, c.ratingCount)} · {paidSalesText(c.salesCount)}
+          </p>
+        )}
+        {c.price !== null && c.isPurchased && <CollectionRatingPicker collectionId={c.id} myRating={c.myRating} />}
         {c.description && <p className="mt-3 text-[14px] leading-relaxed text-ink-sub">{c.description}</p>}
 
         {c.isMine && (c.saleStatus === "PAUSED" || c.saleStatus === "ON_SALE") && <CollectionSaleControls collection={c} />}

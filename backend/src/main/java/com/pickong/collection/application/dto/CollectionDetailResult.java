@@ -19,5 +19,6 @@ public record CollectionDetailResult(
         List<CollectionPlaceItem> places,
         int lockedPlaceCount,
         Long activePurchaseId,
-        boolean canPurchase) {
+        boolean canPurchase,
+        Integer myRating) {
 }

@@ -56,6 +56,7 @@ const BACKEND_PATHS = [
   "/api/v1/admin/comments/:path*",
   "/api/v1/admin/reports/:path*",
   "/api/v1/admin/inquiries",
+  "/api/v1/admin/voc/:path*",
   "/api/v1/admin/inquiries/:path*",
   "/api/v1/inquiries",
   "/api/v1/inquiries/:inquiryId",
@@ -110,6 +111,7 @@ const BACKEND_PATHS = [
   "/api/v1/collections/:id",
   "/api/v1/collections/:id/items",
   "/api/v1/collections/:id/items/reorder",
+  "/api/v1/collections/:id/rating",
   // 판매 버전 목록 · 상세 (소유자 전용, #290 · #291)
   "/api/v1/collections/:id/versions",
   "/api/v1/collections/:id/versions/:versionNo",

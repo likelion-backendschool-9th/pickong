@@ -280,6 +280,37 @@ describe("컬렉션 장소 담기 · 순서 바꾸기 mock", () => {
 
     expect(await placesOf(id)).toEqual([b, a]);
   });
+
+  it("유료 컬렉션 별점은 구매를 유지한 사람만 남기고, 카드에 평균과 판매 수를 넣는다", async () => {
+    const id = "c-jimin-hidden";
+    const purchaseId = "pur-rating-test";
+    const before = await call("GET", `/api/v1/collections/${id}`);
+    expect(before.json).toMatchObject({ salesCount: 3, ratingCount: 0, ratingAverage: null, myRating: null });
+
+    const denied = await call("PUT", `/api/v1/collections/${id}/rating`, { score: 4 });
+    const fraction = await call("PUT", `/api/v1/collections/${id}/rating`, { score: 4.5 });
+    const freeId = (await call("POST", "/api/v1/collections", { title: "무료 별점" })).json.id as string;
+    const free = await call("PUT", `/api/v1/collections/${freeId}/rating`, { score: 5 });
+    expect([denied.status, denied.json.code]).toEqual([403, "RATING_REQUIRES_PURCHASE"]);
+    expect([fraction.status, fraction.json.code]).toEqual([400, "INVALID_RATING"]);
+    expect([free.status, free.json.code]).toEqual([400, "RATING_PAID_ONLY"]);
+
+    db.purchases.push({
+      id: purchaseId, userId: ME_ID, collectionId: id, amount: 1900, method: "CARD",
+      purchasedAt: new Date().toISOString(), status: "PAID",
+    });
+    try {
+      const first = await call("PUT", `/api/v1/collections/${id}/rating`, { score: 4 });
+      const second = await call("PUT", `/api/v1/collections/${id}/rating`, { score: 2 });
+      const detail = await call("GET", `/api/v1/collections/${id}`);
+      expect(first.json).toMatchObject({ score: 4, ratingCount: 1, ratingAverage: 4, salesCount: 4 });
+      expect(second.json).toMatchObject({ score: 2, ratingCount: 1, ratingAverage: 2, salesCount: 4 });
+      expect(detail.json.myRating).toBe(2);
+    } finally {
+      db.purchases = db.purchases.filter((p) => p.id !== purchaseId);
+      db.ratings = db.ratings.filter((r) => !(r.collectionId === id && r.userId === ME_ID));
+    }
+  });
 });
 
 /** 내 컬렉션 순서 mock (#585)이 백엔드 PUT /collections/reorder (#584)와 같은 규칙 · 오류 코드인지 확인합니다. */

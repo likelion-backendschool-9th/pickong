@@ -1,9 +1,12 @@
 package com.pickong.collection.adapter.in.web.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.pickong.collection.application.dto.CollectionStats;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.common.domain.Visibility;
 import com.pickong.user.application.dto.UserSummary;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
@@ -31,7 +34,10 @@ public record CollectionResponse(
         Integer price,
         boolean isPurchased,
         CollectionSaleStatus saleStatus,
-        boolean isLocked) {
+        boolean isLocked,
+        @JsonInclude(JsonInclude.Include.ALWAYS) BigDecimal ratingAverage,
+        int ratingCount,
+        long salesCount) {
 
     /**
      * 프론트 UserSummaryDto. 화면은 아이디만 보여 주지만, nickname은 프론트 모양을 맞추려고 이름(없으면 아이디)을 넣습니다.
@@ -46,8 +52,9 @@ public record CollectionResponse(
 
     public static CollectionResponse of(CollectionSummary c, UserSummary owner, boolean mine) {
         boolean purchased = false;
+        CollectionStats stats = c.stats();
         return new CollectionResponse(c.publicId(), Owner.from(owner), c.title(), c.description(), c.coverImageUrl(),
                 c.visibility(), c.pinColor(), c.pinIcon(), c.listed(), c.placeCount(), mine, c.price(), purchased, c.saleStatus(),
-                c.price() != null && !mine && !purchased);
+                c.price() != null && !mine && !purchased, stats.ratingAverage(), stats.ratingCount(), stats.salesCount());
     }
 }

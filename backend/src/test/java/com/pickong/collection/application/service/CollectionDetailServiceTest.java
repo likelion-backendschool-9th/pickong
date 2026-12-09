@@ -12,10 +12,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.pickong.collection.application.dto.CollectionDetailResult;
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
+import com.pickong.collection.application.dto.CollectionStats;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CollectionPreview;
 import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
+import com.pickong.collection.application.port.out.CollectionRatingPort;
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.common.domain.ViewerRelation;
@@ -62,6 +64,9 @@ class CollectionDetailServiceTest {
     PurchasePersistencePort purchases;
 
     @Mock
+    CollectionRatingPort ratings;
+
+    @Mock
     UserStatusUseCase userStatusUseCase;
 
     @Mock
@@ -72,7 +77,7 @@ class CollectionDetailServiceTest {
 
     private static CollectionDetailSource source(Visibility visibility, boolean hidden, Integer price) {
         return new CollectionDetailSource(COLLECTION_ID, hidden, OWNER, new CollectionSummary(PUBLIC_ID, "성수 카페", null,
-                null, visibility, "GREEN", 5, price, true, null, price == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED));
+                null, visibility, "GREEN", 5, price, true, null, price == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED, CollectionStats.none()));
     }
 
     private static List<CollectionPlaceItem> places(int count) {
@@ -205,10 +210,12 @@ class CollectionDetailServiceTest {
         given(collectionQueryPort.findPreview(COLLECTION_ID, VIEWER_ID))
                 .willReturn(new CollectionPreview(places(2), 1));
         given(purchases.findActivePurchaseId(VIEWER_ID, COLLECTION_ID)).willReturn(Optional.of(44L));
+        given(ratings.findScore(COLLECTION_ID, VIEWER_ID)).willReturn(Optional.of(4));
 
         CollectionDetailResult result = service.getDetail(VIEWER_ID, PUBLIC_ID.toString());
 
         assertThat(result.activePurchaseId()).isEqualTo(44L);
+        assertThat(result.myRating()).isEqualTo(4);
         assertThat(result.places()).hasSize(2);
         assertThat(result.lockedPlaceCount()).isEqualTo(1);
         assertThat(result.canPurchase()).isFalse();
@@ -259,7 +266,7 @@ class CollectionDetailServiceTest {
 
     private static CollectionDetailSource onSale(int price) {
         return new CollectionDetailSource(COLLECTION_ID, false, OWNER, new CollectionSummary(PUBLIC_ID, "성수 카페", null,
-                null, Visibility.PUBLIC, "GREEN", 3, price, true, null, CollectionSaleStatus.ON_SALE));
+                null, Visibility.PUBLIC, "GREEN", 3, price, true, null, CollectionSaleStatus.ON_SALE, CollectionStats.none()));
     }
 
     private static SellerEligibility seller(CreatorStatus status, java.math.BigDecimal feeRate) {

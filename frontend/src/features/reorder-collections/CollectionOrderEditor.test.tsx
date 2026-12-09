@@ -59,6 +59,9 @@ const dto = (id: string, visibility = "PRIVATE") => ({
   price: null,
   isPurchased: false,
   isLocked: false,
+  ratingAverage: null,
+  ratingCount: 0,
+  salesCount: 0,
 });
 
 /** 화면이 받는 도메인 모델 (응답 DTO와 같은 값) */

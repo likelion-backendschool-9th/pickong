@@ -52,4 +52,6 @@ export const collectionApi = {
   /** 유료 컬렉션 단건 구매. amount는 화면에 보여 준 가격 (서버 가격과 다르면 거절) */
   purchase: async (id: string, input: { method: PaymentMethod; amount: number }) =>
     toCollectionDetail(await http.post<CollectionDetailDto>(`/collections/${id}/purchase`, input)),
+  /** 구매를 유지한 사람의 별점. 1~5 정수이고, 다시 보내면 바뀝니다. */
+  rate: (id: string, score: number) => http.put<void>(`/collections/${id}/rating`, { score }),
 };

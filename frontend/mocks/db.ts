@@ -43,6 +43,8 @@ export const db = {
   messages: clone(messages),
   /** 유료 컬렉션 구매 기록 */
   purchases: [] as PurchaseRow[],
+  /** 유료 컬렉션 별점. 컬렉션당 회원 하나. 환불이 끝나면 그 행을 지움 */
+  ratings: [] as { collectionId: string; userId: string; score: number }[],
   /** 판매 버전 (구매 시점 스냅샷, 추가만) */
   collectionVersions: clone(collectionVersions),
   /** 사용자별 내 지도 카테고리 칩 설정 (보이는 것만, 순서대로). 없으면 기본값 */
@@ -221,6 +223,27 @@ export const hasPurchased = (collectionId: string, userId = ME_ID) =>
   // 환불이 끝난 구매는 열람 권한이 없어집니다.
   db.purchases.some((p) => p.userId === userId && p.collectionId === collectionId && p.status !== "REFUNDED");
 
+/** 환불이 끝나지 않은 구매. 별점·판매 수 기준입니다. */
+export function activePurchase(collectionId: string, userId: string) {
+  return db.purchases.find((p) => p.userId === userId && p.collectionId === collectionId && p.status !== "REFUNDED");
+}
+
+/** 별점 평균(소수 한 자리)·인원과 환불되지 않은 구매 수. 저장 카운터를 두지 않습니다. */
+export function collectionCommerce(collectionId: string) {
+  const scores = db.ratings.filter((r) => r.collectionId === collectionId).map((r) => r.score);
+  const ratingCount = scores.length;
+  const ratingAverage = ratingCount === 0
+    ? null
+    : Math.round((scores.reduce((sum, score) => sum + score, 0) * 10) / ratingCount) / 10;
+  const salesCount = db.purchases.filter((p) => p.collectionId === collectionId && p.status !== "REFUNDED").length;
+  return { ratingAverage, ratingCount, salesCount };
+}
+
+/** 환불이 끝난 회원의 별점을 지웁니다. */
+export function removeRating(collectionId: string, userId: string) {
+  db.ratings = db.ratings.filter((r) => !(r.collectionId === collectionId && r.userId === userId));
+}
+
 export const isLockedCollection = (c: CollectionRow, viewerId: string | null) =>
   c.price != null && c.ownerId !== viewerId;
 
@@ -297,6 +320,7 @@ export function collectionDto(c: CollectionRow, viewerId: string | null = null) 
     saleStatus: c.price == null ? "FREE" : c.saleEnabled ? "ON_SALE" : "PAUSED",
     ...buyerPurchase(c.id, viewerId),
     isLocked: locked,
+    ...collectionCommerce(c.id),
   };
 }
 

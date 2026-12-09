@@ -8,6 +8,7 @@ import com.pickong.collection.application.dto.UserCollectionsResult;
 import com.pickong.collection.application.policy.PurchaseAvailability;
 import com.pickong.collection.application.port.in.CollectionQueryUseCase;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
+import com.pickong.collection.application.port.out.CollectionRatingPort;
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
 import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.collection.domain.policy.CollectionAccessPolicy;
@@ -41,16 +42,18 @@ public class CollectionQueryService implements CollectionQueryUseCase {
     private final RelationQueryUseCase relationQueryUseCase;
     private final CollectionQueryPort collectionQueryPort;
     private final PurchasePersistencePort purchases;
+    private final CollectionRatingPort ratings;
     private final UserStatusUseCase userStatusUseCase;
     private final SellerQueryUseCase sellers;
 
     public CollectionQueryService(UserQueryUseCase userQueryUseCase, RelationQueryUseCase relationQueryUseCase,
-            CollectionQueryPort collectionQueryPort, PurchasePersistencePort purchases,
+            CollectionQueryPort collectionQueryPort, PurchasePersistencePort purchases, CollectionRatingPort ratings,
             UserStatusUseCase userStatusUseCase, SellerQueryUseCase sellers) {
         this.userQueryUseCase = userQueryUseCase;
         this.relationQueryUseCase = relationQueryUseCase;
         this.collectionQueryPort = collectionQueryPort;
         this.purchases = purchases;
+        this.ratings = ratings;
         this.userStatusUseCase = userStatusUseCase;
         this.sellers = sellers;
     }
@@ -72,13 +75,22 @@ public class CollectionQueryService implements CollectionQueryUseCase {
         Long purchaseId = activePurchaseId(viewerId, source.id());
         boolean ownerView = relation == ViewerRelation.OWNER;
         boolean canPurchase = canPurchase(viewerId, ownerView, purchaseId != null, source);
+        Integer myRating = myRating(viewerId, source.id(), purchaseId);
         if (access == AccessLevel.PREVIEW) {
             CollectionPreview preview = collectionQueryPort.findPreview(source.id(), viewerId);
             return new CollectionDetailResult(owner, false, source.summary().withPreview(preview),
-                    preview.places(), preview.lockedPlaceCount(), purchaseId, canPurchase);
+                    preview.places(), preview.lockedPlaceCount(), purchaseId, canPurchase, myRating);
         }
         return new CollectionDetailResult(owner, ownerView, source.summary(),
-                collectionQueryPort.findPlaces(source.id(), viewerId), 0, purchaseId, canPurchase);
+                collectionQueryPort.findPlaces(source.id(), viewerId), 0, purchaseId, canPurchase, myRating);
+    }
+
+    /** 활성 구매가 있을 때만 내 점수를 붙임. 환불되면 행이 없어 null */
+    private Integer myRating(Long viewerId, long collectionId, Long purchaseId) {
+        if (viewerId == null || viewerId <= 0 || purchaseId == null) {
+            return null;
+        }
+        return ratings.findScore(collectionId, viewerId).orElse(null);
     }
 
     /** 판매 중이어도 비로그인, 소유자, 기존 구매자, 수수료가 없는 판매자는 구매할 수 없습니다. */
