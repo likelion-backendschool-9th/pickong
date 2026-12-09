@@ -1,14 +1,15 @@
 "use client";
 
-import { Crosshair } from "lucide-react";
+import { Crosshair, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { CATEGORY_LABEL, FILTER_CATEGORIES, useCreateCustomPlace, type Place, type PlaceCategory } from "@/entities/place";
+import { CATEGORY_LABEL, FILTER_CATEGORIES, useCreateCustomPlace, type AddressMatch, type Place, type PlaceCategory } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { MapView, type LatLng } from "@/shared/map";
 import { Button } from "@/shared/ui/Button";
 import { Chip } from "@/shared/ui/controls";
 import { Notice } from "@/shared/ui/display";
 import { Field, Input, Textarea } from "@/shared/ui/form";
+import { AddressSearchPanel } from "./AddressSearchPanel";
 
 const DEFAULT_CENTER: LatLng = { lat: 37.5446, lng: 127.0525 };
 
@@ -39,15 +40,44 @@ export function CustomPlaceFlow({
   const [step, setStep] = useState<"pick" | "form">(location ? "form" : "pick");
   const [center, setCenter] = useState<LatLng>(location ?? DEFAULT_CENTER);
   const [confirmed, setConfirmed] = useState<LatLng | null>(location ?? null);
+  // 주소로 위치 찾기 (#629): 검색 패널을 열었는지, 찾은 위치. 지도는 처음 위치만 받으므로 key를 바꿔 그 위치에서 다시 그립니다
+  const [searching, setSearching] = useState(false);
+  const [found, setFound] = useState<{ center: LatLng; address: AddressMatch; key: number } | null>(null);
 
   if (step === "pick" || !confirmed) {
+    if (searching) {
+      return (
+        <div>
+          <h2 className="text-[18px] font-bold">주소로 찾기</h2>
+          <p className="mt-1 mb-4 text-[13px] text-ink-sub">고른 주소로 지도를 옮겨요. 핀은 그다음에 맞춰 주세요.</p>
+          <AddressSearchPanel
+            onLocate={(point, address) => {
+              setFound((prev) => ({ center: point, address, key: (prev?.key ?? 0) + 1 }));
+              setCenter(point);
+              setSearching(false);
+            }}
+            onClose={() => setSearching(false)}
+          />
+        </div>
+      );
+    }
     return (
       <div>
-        <h2 className="text-[18px] font-bold">지도를 움직여 위치를 맞춰 주세요</h2>
-        <p className="mt-1 text-[13px] text-ink-sub">가운데 핀이 가리키는 곳으로 저장돼요.</p>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="text-[18px] font-bold">지도를 움직여 위치를 맞춰 주세요</h2>
+          <Button variant="secondary" size="sm" icon={<Search size={15} />} className="shrink-0" onClick={() => setSearching(true)}>
+            주소로 찾기
+          </Button>
+        </div>
+        <p className="mt-1 text-[13px] text-ink-sub">
+          {found
+            ? `‘${found.address.buildingName ?? found.address.roadAddress}’ 근처로 옮겼어요. 가운데 핀을 정확한 곳에 맞춰 주세요.`
+            : "가운데 핀이 가리키는 곳으로 저장돼요."}
+        </p>
         <MapView
+          key={found?.key ?? 0}
           className="-mx-5 mt-4 h-[46dvh] min-h-72"
-          center={confirmed ?? DEFAULT_CENTER}
+          center={found?.center ?? confirmed ?? DEFAULT_CENTER}
           metersPerPixel={2.4}
           crosshair
           onCenterChange={setCenter}
@@ -65,6 +95,8 @@ export function CustomPlaceFlow({
           className="mt-4"
           onClick={() => {
             setConfirmed(center);
+            // 좌표를 다시 고르러 오면 찾은 위치가 아니라 확정한 위치에서 시작합니다
+            setFound(null);
             setStep("form");
           }}
         >
