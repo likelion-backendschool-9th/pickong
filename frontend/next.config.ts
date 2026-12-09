@@ -105,6 +105,9 @@ const BACKEND_PATHS = [
   "/api/v1/payments/confirm",
   "/api/v1/me/payments",
   "/api/v1/collections",
+  // 내 컬렉션 순서 (#584). 아래 :id 경로도 잡지만, 같은 모양의 경로가 백엔드에 따로 있다는 걸 보이려고 적어 둡니다.
+  // 백엔드에 이 API가 없을 때 BACKEND_URL을 켜면 PUT /collections/{collectionId}로 가므로 백엔드(#590)를 먼저 받습니다.
+  "/api/v1/collections/reorder",
   "/api/v1/collections/:id",
   "/api/v1/collections/:id/items",
   "/api/v1/collections/:id/items/reorder",

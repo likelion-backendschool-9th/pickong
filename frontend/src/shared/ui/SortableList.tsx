@@ -16,19 +16,22 @@ import { GripVertical } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 
-interface SortablePlaceListProps<T extends { id: string; name: string }> {
-  places: T[];
-  /** 한 장소를 다른 장소 자리로 옮김 (저장은 화면이 '위치 변경 완료'에서) */
+interface SortableListProps<T extends { id: string }> {
+  items: T[];
+  /** 한 항목을 다른 항목 자리로 옮김 (저장은 화면이 따로 함). 순서 계산은 shared/lib/order의 moveId */
   onMove: (activeId: string, overId: string) => void;
-  /** 장소 한 줄 (핸들 왼쪽에 그림) */
-  renderItem: (place: T) => ReactNode;
+  /** 항목 한 줄 (핸들 왼쪽에 그림) */
+  renderItem: (item: T) => ReactNode;
+  /** 핸들의 접근성 이름에 쓰는 항목 이름 ("{이름} 순서 옮기기") */
+  itemLabel: (item: T) => string;
+  className?: string;
 }
 
 /**
- * 컬렉션 상세에서 소유자가 핸들을 끌어 장소 순서를 바꾸는 목록 (#146).
+ * 핸들을 끌어 순서를 바꾸는 목록. 컬렉션 상세의 장소 순서(#146)와 내 컬렉션 순서(#585)에서 씁니다.
  * 드래그는 일정 화면(PlanList)과 같은 @dnd-kit/sortable 설정입니다(손가락은 꾹 눌러서, 키보드는 스페이스 · 화살표).
  */
-export function SortablePlaceList<T extends { id: string; name: string }>({ places, onMove, renderItem }: SortablePlaceListProps<T>) {
+export function SortableList<T extends { id: string }>({ items, onMove, renderItem, itemLabel, className }: SortableListProps<T>) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 6 } }),
@@ -47,11 +50,11 @@ export function SortablePlaceList<T extends { id: string; name: string }>({ plac
       onDragEnd={onDragEnd}
       accessibility={{ screenReaderInstructions: { draggable: "스페이스로 들어 올리고 화살표로 옮긴 뒤 스페이스로 놓아요." } }}
     >
-      <SortableContext items={places.map((p) => p.id)} strategy={verticalListSortingStrategy}>
-        <ul className="mt-3 divide-y divide-line">
-          {places.map((place) => (
-            <SortableRow key={place.id} id={place.id} name={place.name}>
-              {renderItem(place)}
+      <SortableContext items={items.map((item) => item.id)} strategy={verticalListSortingStrategy}>
+        <ul className={cn("divide-y divide-line", className)}>
+          {items.map((item) => (
+            <SortableRow key={item.id} id={item.id} name={itemLabel(item)}>
+              {renderItem(item)}
             </SortableRow>
           ))}
         </ul>

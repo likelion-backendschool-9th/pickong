@@ -11,18 +11,18 @@ import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { visibilityLabel } from "@/shared/config/visibility";
 import { formatWon } from "@/shared/lib/money";
+import { applyOrder, isSameOrder, moveId } from "@/shared/lib/order";
 import { fitPlaces, MapView } from "@/shared/map";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Badge, EmptyState, ErrorState, Notice, Photo, Skeleton } from "@/shared/ui/display";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
+import { SortableList } from "@/shared/ui/SortableList";
 import { ClosedLock } from "@/shared/ui/VisibilityIcon";
 import { useToast } from "@/shared/ui/Toast";
-import { applyOrder, isSameOrder, moveId } from "../_lib/placeOrder";
 import { AddPlacesSheet } from "./AddPlacesSheet";
 import { CollectionRatingPicker } from "./CollectionRatingPicker";
 import { CollectionSaleControls } from "./CollectionSaleControls";
-import { SortablePlaceList } from "./SortablePlaceList";
 
 /**
  * 컬렉션 상세 (공유 링크). 다른 사람의 공개 컬렉션에서도 장소를 내 지도에 저장할 수 있습니다.
@@ -183,7 +183,7 @@ export function CollectionDetailScreen({ id }: { id: string }) {
               <p className="mt-3 text-[12px] text-ink-faint">오른쪽 손잡이를 끌어 장소 순서를 바꿀 수 있어요.</p>
             )}
             {c.isMine ? (
-              <SortablePlaceList places={places} onMove={move} renderItem={renderPlace} />
+              <SortableList items={places} onMove={move} renderItem={renderPlace} itemLabel={(p) => p.name} className="mt-3" />
             ) : (
               <ul className="mt-3 divide-y divide-line">
                 {places.map((p) => (

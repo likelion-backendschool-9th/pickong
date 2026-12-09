@@ -40,6 +40,12 @@ export const collectionApi = {
   /** 내 저장 장소(장소 id)를 보낸 순서대로 맨 뒤에 담습니다. 이미 담긴 장소는 건너뛰고, 저장하지 않은 장소가 섞이면 아무것도 담지 않습니다(400 PLACE_NOT_SAVED). */
   addPlaces: async (id: string, placeIds: string[]) =>
     toCollection(await http.post<CollectionDto>(`/collections/${id}/items`, { placeIds })),
+  /**
+   * 내 컬렉션 순서 (#584). 보낸 컬렉션을 보낸 순서대로 앞에 두고, 보내지 않은 컬렉션은 기존 순서대로 뒤에 둡니다.
+   * 새 순서의 내 컬렉션 목록(GET /collections와 같음)을 돌려줍니다. 빈 목록은 400 NO_COLLECTION_SELECTED.
+   */
+  reorder: async (collectionIds: string[]) =>
+    (await http.put<CollectionDto[]>("/collections/reorder", { collectionIds })).map(toCollection),
   /** 장소(장소 id)를 보낸 순서대로 앞에 두고, 보내지 않은 장소는 기존 순서대로 뒤에 둡니다. */
   reorderPlaces: async (id: string, placeIds: string[]) =>
     toCollection(await http.put<CollectionDto>(`/collections/${id}/items/reorder`, { placeIds })),

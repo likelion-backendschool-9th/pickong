@@ -132,6 +132,18 @@ export function useReorderCollectionPlaces(id: string) {
   });
 }
 
+/**
+ * 내 컬렉션 순서를 저장합니다 (#585). 컬렉션 캐시를 모두 새로고침해
+ * 컬렉션 탭 · 프로필 컬렉션 탭 · 지도 탭 컬렉션 칩이 같은 순서가 됩니다.
+ */
+export function useReorderCollections() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (collectionIds: string[]) => collectionApi.reorder(collectionIds),
+    onSuccess: () => qc.invalidateQueries({ queryKey: collectionKeys.all }),
+  });
+}
+
 /** 컬렉션만 삭제합니다. 저장한 장소는 내 지도에 남습니다. */
 export function useDeleteCollection() {
   const qc = useQueryClient();

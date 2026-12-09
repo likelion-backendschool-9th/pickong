@@ -11,6 +11,7 @@ export {
   usePurchaseCollection,
   useRateCollection,
   useReorderCollectionPlaces,
+  useReorderCollections,
   useUpdateCollection,
   useUserCollections,
 } from "./api/queries";

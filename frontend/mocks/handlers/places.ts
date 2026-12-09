@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  byCollectionOrder,
   canView,
   canReadCollection,
   canSellCollections,
@@ -17,6 +18,7 @@ import {
   isBlocking,
   isLockedCollection,
   ME_ID,
+  nextCollectionOrder,
   nextId,
   placeDto,
   savedPlaceDto,
@@ -122,8 +124,12 @@ const VISIBILITIES: unknown[] = ["PUBLIC", "FOLLOWERS", "PRIVATE"];
 /** 백엔드 PinColor와 같은 값. 정하지 않으면 GREEN (ERD 기본값) */
 const PIN_COLORS: unknown[] = ["LIME", "GREEN", "BROWN"];
 
-/** 백엔드 컬렉션 목록과 같은 순서: 만든 시각 최신순 */
-const newestFirst = (rows: CollectionRow[]) => [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+/** 내 컬렉션 목록: 백엔드처럼 공개 범위와 관계없이 내가 정한 순서 (관리자 숨김은 뺌) */
+const myCollectionList = (userId: string) =>
+  db.collections
+    .filter((c) => c.ownerId === userId && !c.hiddenAt)
+    .sort(byCollectionOrder)
+    .map((c) => collectionDto(c, userId));
 
 function parsePrice(raw: unknown): number | null {
   if (raw === undefined || raw === null) return null;
@@ -485,13 +491,29 @@ export const placeRoutes: Route[] = [
 
   // ── 컬렉션 ──────────────────────────────────────────
   {
-    /** 내 컬렉션: 백엔드처럼 공개 범위와 관계없이 최신순 */
+    /** 내 컬렉션: 백엔드처럼 공개 범위와 관계없이 내가 정한 순서 (#584) */
     method: "GET",
     path: "/api/v1/collections",
     includeErrorStatus: true,
+    handler: (ctx) => myCollectionList(requireUser(ctx)),
+  },
+  {
+    /**
+     * 내 컬렉션 순서 바꾸기 (#584): 백엔드 PUT /collections/reorder와 같은 규칙, 200 새 순서의 내 컬렉션 목록.
+     * 보낸 컬렉션을 보낸 순서대로 앞에, 보내지 않은 컬렉션(관리자 숨김 포함)은 기존 순서대로 뒤에 두고 0부터 다시 번호를 매깁니다.
+     * 내 것이 아닌 컬렉션 · 없는 id · 중복은 건너뜁니다. PUT /collections/:id보다 먼저 둡니다.
+     */
+    method: "PUT",
+    path: "/api/v1/collections/reorder",
+    includeErrorStatus: true,
     handler: (ctx) => {
       const userId = requireUser(ctx);
-      return newestFirst(db.collections.filter((c) => c.ownerId === userId && !c.hiddenAt)).map((c) => collectionDto(c, userId));
+      const ids = distinctStrings(ctx.body?.collectionIds);
+      if (ids.length === 0) throw new HttpError(400, "NO_COLLECTION_SELECTED", "순서를 바꿀 컬렉션을 선택해 주세요.");
+      const mine = db.collections.filter((c) => c.ownerId === userId).sort(byCollectionOrder);
+      const front = ids.flatMap((id) => mine.filter((c) => c.id === id));
+      [...front, ...mine.filter((c) => !front.includes(c))].forEach((c, i) => (c.sortOrder = i));
+      return myCollectionList(userId);
     },
   },
   {
@@ -528,6 +550,8 @@ export const placeRoutes: Route[] = [
         createdAt: new Date().toISOString(),
         price,
         saleEnabled: false,
+        // 새 컬렉션은 맨 아래 (#584)
+        sortOrder: nextCollectionOrder(userId),
       };
       db.collections.push(row);
       return new RawResponse(201, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(collectionDto(row, userId)));

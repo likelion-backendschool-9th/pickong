@@ -7,6 +7,8 @@ import { placeRoutes } from "./places.ts";
 import { authRoutes } from "./auth.ts";
 import { paymentRoutes } from "./payments.ts";
 import { creatorRoutes } from "./creator.ts";
+import { userRoutes } from "./users.ts";
+import { collections as collectionFixtures } from "../fixtures/collections.ts";
 
 async function signIn(base: string, account: "seoyeon" | "jimin") {
   const provider = account === "seoyeon" ? "kakao" : "google";
@@ -99,16 +101,16 @@ describe("컬렉션 만들기 · 내 목록 mock", () => {
     expect(res.status).toBe(201);
   });
 
-  it("내 목록: 내 것만 최신순, 방금 만든 것이 맨 앞", async () => {
-    const created = await call("POST", "/api/v1/collections", { title: "맨 앞" });
+  it("내 목록: 내 것만 내가 정한 순서, 방금 만든 것이 맨 아래 (#584)", async () => {
+    const created = await call("POST", "/api/v1/collections", { title: "맨 아래" });
 
     const list = (await call("GET", "/api/v1/collections")).json as { id: string; isMine: boolean }[];
 
-    expect(list[0].id).toBe(created.json.id);
+    expect(list.at(-1)!.id).toBe(created.json.id);
     expect(list.every((c) => c.isMine)).toBe(true);
     const mine = db.collections.filter((c) => c.ownerId === ME_ID);
-    const times = list.map((c) => mine.find((m) => m.id === c.id)!.createdAt);
-    expect(times).toEqual([...times].sort().reverse());
+    const orders = list.map((c) => mine.find((m) => m.id === c.id)!.sortOrder!);
+    expect(orders).toEqual([...orders].sort((a, b) => a - b));
   });
   it("판매 상태·가격 누락·미리보기·Mock 결제 계약", async () => {
     const seller = await signIn(base, "jimin");
@@ -308,5 +310,93 @@ describe("컬렉션 장소 담기 · 순서 바꾸기 mock", () => {
       db.purchases = db.purchases.filter((p) => p.id !== purchaseId);
       db.ratings = db.ratings.filter((r) => !(r.collectionId === id && r.userId === ME_ID));
     }
+  });
+});
+
+/** 내 컬렉션 순서 mock (#585)이 백엔드 PUT /collections/reorder (#584)와 같은 규칙 · 오류 코드인지 확인합니다. */
+describe("내 컬렉션 순서 mock", () => {
+  let server: Server;
+  let base: string;
+  let cookie: string;
+
+  beforeAll(async () => {
+    const router = createRouter([...placeRoutes, ...authRoutes, ...paymentRoutes, ...creatorRoutes, ...userRoutes]);
+    server = createServer((req, res) => router(req, res));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    cookie = await signIn(base, "seoyeon");
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  });
+
+  const call = async (method: string, path: string, body?: unknown) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: { cookie, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    return { status: response.status, json: text ? JSON.parse(text) : undefined };
+  };
+  const ids = (list: { id: string }[]) => list.map((c) => c.id);
+  const myList = async () => ids((await call("GET", "/api/v1/collections")).json);
+
+  it("예시 컬렉션은 최근에 만든 순서이고, 새 컬렉션은 맨 아래에 붙는다", async () => {
+    const before = await myList();
+    // 앞 테스트에서 만든 컬렉션은 맨 아래에 붙어 있으므로 예시 데이터(seed)만 비교
+    const seeds = collectionFixtures.filter((c) => c.ownerId === ME_ID && !c.hiddenAt);
+    const newest = [...seeds].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    expect(before.slice(0, seeds.length)).toEqual(ids(newest));
+
+    const created = await call("POST", "/api/v1/collections", { title: "맨 아래" });
+
+    expect(await myList()).toEqual([...before, created.json.id]);
+  });
+
+  it("보낸 컬렉션을 앞에, 보내지 않은 컬렉션은 기존 순서대로 뒤에. 남의 것 · 없는 id · 중복은 건너뜀", async () => {
+    const before = await myList();
+    const [a, b, c] = before;
+    const others = db.collections.find((col) => col.ownerId !== ME_ID)!;
+
+    const res = await call("PUT", "/api/v1/collections/reorder", { collectionIds: [c, others.id, "none", c, a] });
+
+    const expected = [c, a, ...before.filter((id) => id !== c && id !== a)];
+    expect(res.status).toBe(200);
+    expect(ids(res.json)).toEqual(expected);
+    expect(b).toBe(expected[2]);
+    expect(await myList()).toEqual(expected);
+  });
+
+  it("프로필 컬렉션 탭도 같은 순서", async () => {
+    const [first, ...rest] = await myList();
+    await call("PUT", "/api/v1/collections/reorder", { collectionIds: [...rest, first] });
+
+    const profile = await call("GET", "/api/v1/users/seoyeon/collections");
+
+    expect(ids(profile.json)).toEqual([...rest, first]);
+  });
+
+  it("관리자 숨김 컬렉션은 목록에 없고, 순서를 저장하면 뒤로 간다", async () => {
+    const hidden = db.collections.find((c) => c.ownerId === ME_ID && !c.hiddenAt)!;
+    hidden.hiddenAt = new Date().toISOString();
+    try {
+      const visible = await myList();
+      expect(visible).not.toContain(hidden.id);
+
+      await call("PUT", "/api/v1/collections/reorder", { collectionIds: visible });
+
+      const mine = db.collections.filter((c) => c.ownerId === ME_ID);
+      expect(hidden.sortOrder).toBe(mine.length - 1);
+    } finally {
+      hidden.hiddenAt = null;
+    }
+  });
+
+  it("빈 목록은 400 NO_COLLECTION_SELECTED", async () => {
+    const res = await call("PUT", "/api/v1/collections/reorder", { collectionIds: [] });
+
+    expect([res.status, res.json.code]).toEqual([400, "NO_COLLECTION_SELECTED"]);
   });
 });
