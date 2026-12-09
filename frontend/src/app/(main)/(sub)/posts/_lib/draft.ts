@@ -6,9 +6,9 @@ import { DEFAULT_VIEW, sameView, type CropView } from "@/shared/lib/crop";
 /** 고른 사진 한 장 */
 export interface DraftPhoto {
   key: string;
-  /** 화면 미리보기 주소. 자른 뒤에는 자른 사진(blob:), 자르기 전에는 원본(기기 사진 blob:, 예시 사진 /images/...) */
+  /** 화면 미리보기 주소. 자른 뒤에는 자른 사진(blob:), 자르기 전에는 기기 원본(blob:). 수정의 원래 사진은 서버 주소 */
   url: string;
-  /** 올릴 파일. 자른 뒤에는 자른 사진, 자르기 전에는 기기 원본. 예시 사진은 자르기 전엔 없음 (url에서 읽음) */
+  /** 올릴 파일. 자른 뒤에는 자른 사진, 자르기 전에는 기기 원본. 수정의 원래 사진은 없음 (이미 올림) */
   file?: File;
   /** 이미 올린 사진의 id (수정할 때 원래 있던 사진, #327). 있으면 다시 올리지 않고 이 id로 보냄 */
   mediaFileId?: number;
@@ -210,7 +210,7 @@ export function summarizeItems(items: DraftItem[]): string {
 /**
  * 게시 전 미리보기 (#324): 작성 중인 내용을 피드 게시물 모양으로 바꿈. 피드 카드(PostCard)를 그대로 써서 실제 피드처럼 보여 줌
  * 게시할 때 보낼 값과 같은 규칙: 한마디는 [사진마다 한마디 쓰기]를 켰을 때만, 빈 글은 없음, 게시물 장소는 항목 장소를 중복 없이
- * 사진 주소는 아직 올리기 전이라 기기 미리보기 주소(blob:)나 예시 사진 주소를 씀
+ * 사진 주소는 아직 올리기 전이라 기기 미리보기 주소(blob:)를 씀 (수정의 원래 사진은 서버 주소)
  */
 export function toPreviewPost(
   draft: { items: DraftItem[]; content: string; split: boolean; visibility: Visibility },
