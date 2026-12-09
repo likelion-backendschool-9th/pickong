@@ -4,7 +4,7 @@ import { Folder, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useMyCollections } from "@/entities/collection";
+import { CollectionChips, useMyCollections } from "@/entities/collection";
 import { FILTER_CATEGORIES, useMapCategories, useSavedPlaces, type Place, type PlaceCategory } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
@@ -24,7 +24,6 @@ import {
   searchesMineOnly,
 } from "../_lib/mapScope";
 import { CategoryChipEditor } from "./CategoryChipEditor";
-import { CollectionChips } from "./CollectionChips";
 import { CollectionPanel } from "./CollectionPanel";
 import { activeFilterCount, MapFilterSheet } from "./MapFilterSheet";
 import { MyMapView } from "./MyMapView";

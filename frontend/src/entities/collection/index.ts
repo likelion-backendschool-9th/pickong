@@ -16,4 +16,5 @@ export {
   useUserCollections,
 } from "./api/queries";
 export { CollectionCard } from "./ui/CollectionCard";
+export { CollectionChips } from "./ui/CollectionChips";
 export { adminRatingText, adminSalesText, paidRatingText, paidSalesText } from "./ui/collectionCommerce";
