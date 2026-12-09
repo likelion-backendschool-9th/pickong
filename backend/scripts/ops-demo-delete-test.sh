@@ -3,7 +3,7 @@
 #
 #   bash backend/scripts/ops-demo-delete-test.sh
 #
-# 흐름: 임시 DB → 마이그레이션 → 관리자 1명 → 데모 시드 → 상황 추가 → 삭제 실행 → 결과 확인
+# 흐름: 임시 DB → 마이그레이션 → 관리자 1명 → 데모 시드 → 추가 시드 → 상황 추가 → 삭제 실행 → 결과 확인
 # 상황마다 시드 직후 덤프로 되돌린 뒤 시작함. 끝나면 컨테이너를 지움
 set -euo pipefail
 
@@ -36,6 +36,8 @@ SQL
 }
 count_rows > "$work/before-seed.txt"
 sql < "$here/ops-demo-seed.sql" >/dev/null
+# 추가 시드까지 넣은 상태에서 삭제를 검증함
+sql < "$here/ops-demo-seed-extra.sql" >/dev/null
 docker exec "$name" pg_dump -U pickong -Fc pickong > "$work/seeded.dump"
 
 reset() {
@@ -55,7 +57,7 @@ demo_user() { val "SELECT user_id FROM user_social_accounts WHERE provider_id LI
 # 1. 실제 회원 참조 없음: 전부 지우고 시드 전과 행 수가 같아야됨
 reset
 run_delete 1 0 || fail "참조 없음 삭제"
-count_rows | diff "$work/before-seed.txt" - >/dev/null || fail "참조 없음: 시드 전과 행 수가 다름"
+count_rows | diff "$work/before-seed.txt" - > "$work/diff.txt" || { cat "$work/diff.txt"; fail "참조 없음: 시드 전과 행 수가 다름"; }
 ok "참조 없음이면 전부 지우고 시드 전 행 수로 돌아감"
 
 # 2. 실제 회원이 데모 장소를 저장하고 자기 컬렉션과 버전 스냅샷에 담음
