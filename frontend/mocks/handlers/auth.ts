@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db, ME_ID, pauseIneligibleSales } from "../db.ts";
+import { INTEREST_CATALOG, validateInterests } from "../lib/interests.ts";
 import { HttpError, html, redirect, withCookies, type Ctx, type Route } from "../router.ts";
 
 /*
@@ -294,6 +295,8 @@ export const authRoutes: Route[] = [
   },
 
   // ── 최초 가입 온보딩 ──────────────────────────────────
+  /** 관심사 목록(#595). 가입 화면이 로그인 전에 부름 */
+  { method: "GET", path: "/api/v1/interests", handler: () => ({ groups: INTEREST_CATALOG }) },
   {
     method: "GET",
     path: "/api/v1/auth/signup",
@@ -328,6 +331,8 @@ export const authRoutes: Route[] = [
       if (!agreed.includes("SERVICE") || !agreed.includes("PRIVACY")) {
         throw new HttpError(400, "REQUIRED_TERMS_NOT_AGREED", "필수 약관에 동의해 주세요.");
       }
+      // 관심사(#595): 백엔드처럼 약관 다음에 검사함. 가입한 mock 회원은 내 관심사(ME)와 따로라 저장하지 않음
+      validateInterests(ctx.body?.interests);
       if (isUsernameTaken(username)) throw new HttpError(409, "USERNAME_TAKEN", "이미 사용 중인 아이디예요.");
       if (socialAccounts.some((a) => a.provider === pending.provider && a.providerUserId === pending.providerUserId)) {
         throw new HttpError(409, "SOCIAL_ACCOUNT_ALREADY_LINKED", "이미 가입된 소셜 계정이에요. 다시 로그인해 주세요.");
