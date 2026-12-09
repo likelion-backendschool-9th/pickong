@@ -5,6 +5,8 @@ import com.pickong.auth.adapter.in.security.TokenCookieWriter;
 import com.pickong.auth.application.port.in.TokenUseCase;
 import com.pickong.auth.domain.AuthErrorCode;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.security.CurrentUser;
+import com.pickong.common.security.LoginUser;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -14,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 토큰 재발급 · 로그아웃 API. 토큰은 응답 본문이 아니라 httpOnly 쿠키로만 주고받습니다.
- * 두 API 모두 POST라 CSRF 헤더(X-XSRF-TOKEN)가 필요합니다.
+ * 모두 POST라 CSRF 헤더(X-XSRF-TOKEN)가 필요합니다.
  */
 @RestController
 @RequestMapping("/auth")
@@ -61,6 +63,20 @@ public class AuthController {
             @CookieValue(name = AuthCookies.REFRESH_TOKEN, required = false) String refreshToken,
             HttpServletResponse response) {
         tokenUseCase.logout(refreshToken);
+        cookieWriter.clear(response);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * POST /api/v1/auth/logout-all — 모든 기기에서 로그아웃. 이 회원의 살아 있는 세션(Refresh Token)을 모두 폐기하고
+     * 이 기기의 쿠키를 지운 뒤 204. 로그인이 필요합니다(비로그인 401).
+     * <p>
+     * 다른 기기는 다음 재발급부터 401이 됩니다. 이미 받은 Access Token은 서버에 저장하지 않는 서명 토큰이라
+     * 만료(최대 15분)까지는 그대로 쓰입니다.
+     */
+    @PostMapping("/logout-all")
+    public ResponseEntity<Void> logoutAll(@CurrentUser LoginUser user, HttpServletResponse response) {
+        tokenUseCase.revokeAllSessions(user.userId());
         cookieWriter.clear(response);
         return ResponseEntity.noContent().build();
     }

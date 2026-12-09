@@ -2,8 +2,7 @@
 
 import { Clock3 } from "lucide-react";
 import { planRoute, type PlanItem, type RouteLeg } from "@/entities/plan";
-import { boundsOf } from "@/shared/lib/geo";
-import { MapView } from "@/shared/map";
+import { fitPlaces, MapView } from "@/shared/map";
 
 /**
  * 일정 지도: 번호 핀이 목록 순서와 같고, 고정 시간이 있는 곳은 진한 핀으로 표시합니다.
@@ -11,20 +10,14 @@ import { MapView } from "@/shared/map";
  * 저장한 실제 도보 구간(#418)이 있으면 그 길로 그리고, 모든 구간이 도보면 반투명 실선, 아니면 순서를 이은 점선입니다.
  */
 export function PlanMap({ items, routeLegs }: { items: PlanItem[]; routeLegs: RouteLeg[] }) {
-  const points = items.map((i) => i.place.location);
   const route = planRoute(items, routeLegs);
-  const bounds = boundsOf(points);
-  const placesKey = items
-    .map((i) => i.place.id)
-    .sort()
-    .join(",");
+  const view = fitPlaces(items.map((i) => i.place));
   return (
     <div>
       <MapView
         className="-mx-5 h-[46dvh] min-h-72"
-        center={points[0]}
-        // 장소가 1곳이면 넓이가 0인 범위라 최대로 확대되므로 그 곳으로만 옮깁니다.
-        focus={bounds ? { key: placesKey, position: points[0], bounds: points.length > 1 ? bounds : undefined } : null}
+        center={view.center}
+        focus={view.focus}
         markers={items.map((it, i) => ({
           id: it.id,
           position: it.place.location,

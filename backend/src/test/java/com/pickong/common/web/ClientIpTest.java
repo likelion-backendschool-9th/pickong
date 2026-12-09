@@ -18,26 +18,12 @@ class ClientIpTest {
     }
 
     @Test
-    @DisplayName("내부 프록시를 거치면 X-Forwarded-For의 오른쪽부터 처음 나오는 공인 주소를 쓴다")
-    void usesRightmostPublicHop() {
-        assertThat(ClientIp.of(request("172.18.0.5", "203.0.113.7, 172.18.0.1"))).isEqualTo("203.0.113.7");
-        // 사용자가 앞에 넣은 가짜 값은 쓰지 않는다
-        assertThat(ClientIp.of(request("172.18.0.5", "8.8.8.8, 203.0.113.7, 10.0.0.2"))).isEqualTo("203.0.113.7");
-        assertThat(ClientIp.of(request("172.18.0.5", "10.0.0.9, 203.0.113.7, 172.18.0.1"))).isEqualTo("203.0.113.7");
-    }
-
-    @Test
-    @DisplayName("상대가 공인 주소면 헤더를 믿지 않고, 모두 내부 주소면 가장 왼쪽을 쓴다")
-    void trustsOnlyInternalProxies() {
-        assertThat(ClientIp.of(request("198.51.100.4", "1.2.3.4"))).isEqualTo("198.51.100.4");
-        assertThat(ClientIp.of(request("127.0.0.1", "192.168.0.10, 127.0.0.1"))).isEqualTo("192.168.0.10");
-        assertThat(ClientIp.of(request("127.0.0.1", null))).isEqualTo("127.0.0.1");
-    }
-
-    @Test
-    @DisplayName("형식이 틀린 값을 만나면 그보다 왼쪽은 믿지 않는다")
-    void stopsAtGarbage() {
-        assertThat(ClientIp.of(request("172.18.0.5", "203.0.113.7, unknown, 172.18.0.1"))).isEqualTo("172.18.0.1");
+    @DisplayName("Tomcat이 제공한 주소를 사용하고 요청 헤더는 다시 해석하지 않는다")
+    void usesServletRemoteAddress() {
+        assertThat(ClientIp.of(request("198.51.100.4", "203.0.113.7"))).isEqualTo("198.51.100.4");
+        assertThat(ClientIp.of(request("172.18.0.5", "203.0.113.7"))).isEqualTo("172.18.0.5");
+        assertThat(ClientIp.of(request("127.0.0.1", "192.168.0.10"))).isEqualTo("127.0.0.1");
+        assertThat(ClientIp.of(request("2001:DB8::1", null))).isEqualTo("2001:db8:0:0:0:0:0:1");
     }
 
     @Test

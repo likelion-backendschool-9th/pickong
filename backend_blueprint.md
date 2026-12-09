@@ -122,7 +122,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `route` | 외부 길찾기 호출, 이동 시간 · 거리 · 행렬, 캐시 | 없음 | 방문 순서 최적화 (`plan`) |
 | `savedplace` | 저장 장소(찜), 방문 상태, 메모, 저장 출처, 개인 사진 | `saved_places`, `saved_place_photos` (V48, 8.1 #4) | 컬렉션 구성 (`collection`) |
 | `feed` | 게시물 · 사진 · 장소 태그, 댓글, 좋아요, 북마크, 피드 | `feeds`, `feed_photos`, `feed_places`, `feed_likes`, `feed_bookmarks`, `comments`, `comment_likes` | |
-| `collection` | 컬렉션 · 구성 장소, 유료 가격, 버전 스냅샷, 구매 권한, 열람 기록, 환불 가능 판정, 정산 대상 판정 | `collections`, `collection_places`, `collection_versions`, `collection_version_places`, `collection_purchases` | PG 호출, 결제·환불 기록 (`payment`) |
+| `collection` | 컬렉션 · 구성 장소, 유료 가격, 버전 스냅샷, 구매 권한, 열람 기록, 별점, 환불 가능 판정, 정산 대상 판정 | `collections`, `collection_places`, `collection_versions`, `collection_version_places`, `collection_purchases`, `collection_ratings` | PG 호출, 결제·환불 기록 (`payment`) |
 | `plan` | 일정 · 일정 장소 · 예약, 방문 처리, **방문 순서 최적화 · 일정 충돌 검증**, 동선 추천 회원별 하루 제한, 날씨 | `plans`, `plan_items`, `plan_item_reservations`, `plan_route_walking_uses`, `plan_route_legs` | 외부 길찾기 호출 (`route`) |
 | `placeimport` | 링크 수집 → 본문 분석 → LLM 추출 → 장소 검증 작업, 진행 상태, 비용 기록 | `import_jobs`, `import_extraction_runs` | 장소 저장 (`savedplace` 일괄 저장 API) |
 | `conversation` | 1:1 · 그룹 대화방, 참여자, 메시지, 읽음, 실시간 전달 | `conversations`, `conversation_members`, `messages` | |
@@ -132,7 +132,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `settlement` | 월 정산 마감 · 관리자 및 회원 조회 · 보류·이력 | `creator_settlements`, `settlement_cancellation_adjustments`, `settlement_events`, `settlement_auto_runs` | 구매 판정·매출(`collection`), 계좌·자격(`creator`), 인가·감사(`admin`) |
 | `payment` | 결제 준비 · 승인 · 실패, PG 연동, 환불 실행 · 기록, 결제 대사 | `payments`, `refunds` | 구매 권한 부여, 환불 가능 판정 (`collection`) |
 | `analytics` | 방문 기록 수집, 관리자 통계 (#428) | `daily_visits` | 다른 모듈 데이터 변경 (개수만 읽음) |
-| `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록, 유료 API 월 한도 및 호출 집계 | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts` | 서버가 멈춘 것의 감지 (외부 감시) |
+| `monitoring` | 서버 상태 확인, 장애 알림, 배포 정보와 최근 요청, 정기 작업 실행 기록, 유료 API 월 한도 및 호출 집계, Refresh Token 재사용 일별 집계(#540) | `api_usage_policies`, `api_usage_months`, `api_usage_days`, `api_usage_alerts`, `refresh_reuse_days` | 서버가 멈춘 것의 감지 (외부 감시) |
 | `admin` | 관리자 계정 · 로그인 · 역할(최고 관리자 · 관리자 · 스태프)과 계정 관리, 접속 기록 · IP 차단, 관리자 필터 체인, 관리자 작업 기록 | `admins`, `admin_action_logs`, `admin_access_logs`, `admin_ip_blocks` | 신고 처리 · 승인 · 정산 확정 같은 업무 규칙 (담당 모듈) |
 
 ### 2.2 경계 결정
@@ -187,6 +187,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/auth/oauth2/authorization/{kakao\|google}` → 콜백 `/auth/oauth2/callback/{provider}` | Spring Security → `OAuth2LoginSuccessHandler` → `LoginUseCase.loginWithSocial` + `TokenUseCase.issue` | 컨트롤러 없음 |
 | POST | `/auth/refresh` | `TokenUseCase.refresh` | 로테이션 · 재사용 감지 |
 | POST | `/auth/logout` | `TokenUseCase.logout` | |
+| POST | `/auth/logout-all` | `TokenUseCase.revokeAllSessions` | 모든 기기에서 로그아웃(#554). 로그인 필요(`/auth/**` 공개보다 먼저 `authenticated()`), 쿠키 삭제, 204 |
 | GET | `/me/social-accounts` | `SocialAccountUseCase.list` | 연결 순서대로, 가입 수단은 `canUnlink=false` |
 | POST | `/me/social-accounts/{kakao\|google}` | `SocialAccountUseCase.startLink` | 연결 토큰(5분)이 붙은 시작 주소 `{authorizationUrl}` |
 | (콜백) | `/auth/oauth2/authorization/{provider}?link=` → 콜백 | `LinkAwareAuthorizationRequestResolver` → `OAuth2LoginSuccessHandler` → `SocialAccountUseCase.link` | 결과는 `/settings/login-methods?linked=` · `?error=` |
@@ -208,20 +209,23 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **인증 필터:** `JwtCookieAuthenticationFilter`가 쿠키 서명·만료와 `UserAccountUseCase.canLogin`의 현재 ACTIVE 상태를 검사하고, 실패하면 비로그인으로 통과시킵니다. 로그인이 필요한 경로는 인가 단계가 401로 막고, 공개 경로(재발급 등)는 만료된 쿠키가 있어도 동작해야 하기 때문입니다. (Resource Server 필터는 잘못된 토큰이면 공개 경로에서도 401을 내서 쓰지 않음)
 > - **세션 없음(STATELESS)**, 폼 로그인 · Basic · 기본 로그아웃 끔. 401 · 403은 공통 오류 형식 JSON.
 > - **CSRF:** 쿠키 SameSite=Lax + Spring CSRF 토큰(SPA 방식: `XSRF-TOKEN` 쿠키 → `X-XSRF-TOKEN` 헤더). 토큰 오류는 403 `INVALID_CSRF_TOKEN`으로 권한 오류와 구분합니다. GET으로 상태를 바꾸지 않습니다.
+> - **신뢰 프록시 (#449):** 호스트 HTTPS 프록시가 외부 `X-Forwarded-For`와 `X-Forwarded-Proto`를 검증된 클라이언트 IP와 실제 스킴으로 덮어씁니다. 별도 앞단 프록시가 있으면 검증된 앞단에서 온 주소만 사용합니다. 컨테이너 nginx는 이 두 값을 REST는 Next, WebSocket은 백엔드로 전달합니다. Tomcat은 전용 네트워크의 nginx·Next 고정 주소 두 개만 신뢰하며 forwarded host·port 재매핑은 끕니다. 백엔드 포트는 호스트에 게시하지 않습니다.
+> - **운영 활성화:** 호스트 프록시와 앞단 여부, Docker 대역 충돌 여부를 확인한 뒤 운영 Compose의 `SERVER_FORWARD_HEADERS_STRATEGY`를 `NATIVE`로 설정합니다. 기본값 `NONE`에서는 관리자 IP에 직접 연결한 피어 주소가 사용됩니다. 호스트 경계를 확인하기 전에는 이 변경의 운영 릴리스를 보류합니다. 활성화된 HTTPS 요청은 관리자 IP 판정에 Tomcat이 확정한 주소를 사용하고 `XSRF-TOKEN`에 `Secure`가 붙습니다. 로컬 `http://localhost`에서는 전달 헤더 처리를 켜지 않으며 로그인과 CSRF 검사를 그대로 적용합니다.
 > - **경로 기준:** DispatcherServlet이 `/api/v1`이라 Spring Boot가 보안 경로 패턴의 basePath를 `/api/v1`로 잡습니다. 보안 설정의 경로는 `/api/v1`을 빼고 적습니다.
 > - **`@CurrentUser LoginUser`**(common/security) + `CurrentUserArgumentResolver`(common/web). `required = false`면 비로그인 시 null.
 
 > **Refresh Token 결정 (3단계)**
 > - 랜덤 256비트 문자열(JWT 아님), DB에는 SHA-256 해시만. 수명 7일, 재발급할 때마다 '지금 + 7일'로 연장(슬라이딩).
+> - **세션 최대 수명(#553):** family 시작 시각(`refresh_tokens.family_started_at`, 첫 로그인 때 정하고 로테이션 때 이어받음)부터 `absolute-ttl`(30일)이 지나면 재발급을 401 `INVALID_REFRESH_TOKEN`으로 거절하고 쿠키를 지웁니다(세션은 따로 폐기하지 않음). 새 토큰의 만료는 `min(지금 + 7일, 시작 + 30일)`이고 쿠키 Max-Age도 같은 남은 수명(`IssuedTokens.refreshMaxAge`)입니다. 유예 재시도(`retryRotation`)도 같은 상한을 따르며, 유예를 넘긴 재사용 감지는 상한 확인보다 먼저입니다. 피해자가 7일 넘게 접속하지 않아 재사용 감지가 일어나지 않아도, 탈취된 세션은 길어야 30일에 끝납니다. 시작 시각을 따로 둔 이유: 만료 후 7일이 지난 행은 정리 작업이 지워 `MIN(created_at)`으로는 알 수 없습니다.
 > - **로테이션 · 재사용 감지:** 재발급하면 쓴 토큰을 폐기(`revoked_at`)하고 같은 family로 새 토큰 발급. 폐기된 토큰이 다시 오면 family 전체 폐기. 폐기는 조건부 UPDATE(`WHERE revoked_at IS NULL`)라 같은 토큰을 두 요청이 함께 폐기할 수 없습니다. 별도 '로테이션됨' 컬럼 없이 `revoked_at` 하나로 판단합니다.
 > - **재시도 유예(#515):** 폐기된 지 `reuse-grace`(30초)가 안 지난 토큰이 다시 오고 그 family에 살아 있는 토큰이 있으면, 재발급 응답(Set-Cookie)을 못 받은 클라이언트의 재시도로 봅니다(모바일 앱 전환 · 새로고침 · 네트워크 전환). 살아 있는 토큰을 폐기하고 새 토큰을 발급하며 세션은 유지됩니다. 같은 토큰으로 동시에 온 두 번째 요청도 같은 방식으로 처리합니다. 유예가 지났거나 family에 살아 있는 토큰이 없으면(로그아웃 · 재사용 감지 · 제재) 지금처럼 family 전체를 폐기합니다. 정지 · 탈퇴 회원은 유예 안이어도 `ACCOUNT_UNAVAILABLE`. 살아 있는 토큰은 사용자 행을 잠근 뒤 다시 읽어, 재시도가 동시에 와도 세션이 끝나지 않습니다.
-> - **재발급 로그:** 재사용 감지로 세션을 폐기하면 WARN, 유예로 재발급하면 INFO를 남깁니다(회원 id, family, 폐기 후 경과 초). 토큰 원문 · 해시는 남기지 않습니다.
+> - **재발급 로그 · 집계:** 재사용 감지로 세션을 폐기하면 WARN, 유예로 재발급하면 INFO를 남깁니다(원인, 회원 id, family, 폐기 후 경과 초). 토큰 원문 · 해시는 남기지 않습니다. 같은 때 `RefreshTokenReuseObservedEvent`(결과 · 원인 · 경과 초)를 발행해 monitoring이 일별로 셉니다(#540, 운영 상태 화면). 원인: 유예 초과 재사용 `GRACE_EXPIRED`, 유예 안이지만 살아 있는 토큰 없음 `SESSION_ENDED`, 잠그는 사이 다른 재시도가 먼저 바꿈 `CONCURRENT`(유예 재발급은 `WITHIN_GRACE` · `CONCURRENT`).
 > - 세션 폐기 후 401을 던질 때 폐기가 롤백되지 않도록 `refresh`는 `@Transactional(noRollbackFor = BusinessException.class)`.
 > - **동시 재발급:** 같은 브라우저는 재발급을 한 번에 하나만 보냅니다. 탭 안에서는 진행 중인 재발급 하나를 함께 기다리고, 여러 탭 사이는 Web Locks로 줄을 세웁니다. 잠금은 응답(Set-Cookie)을 받은 뒤 풀리므로 다음 탭은 새 토큰으로 요청합니다. 서버의 동시 처리(위 재시도 유예)는 그래도 겹쳤을 때(Web Locks 미지원 브라우저, 재발급 중 탭을 닫아 잠금이 먼저 풀린 경우)의 대비입니다. 이때 두 응답이 거꾸로 도착하면 브라우저에 먼저 폐기된 토큰이 남아, 다음 재발급이 유예 시간 안에 오지 않으면 세션이 끝납니다. 두 토큰을 모두 살려 두면 막을 수 있지만, 쓰이지 않는 토큰이 7일 동안 남고 재사용 감지가 약해져 택하지 않았습니다.
 > - **발급·재발급 시 회원 상태 확인:** `UserAccountUseCase.canLoginForUpdate`로 사용자 행을 먼저 잠그고 만료 정지를 정리합니다. ACTIVE가 아니면 발급을 거절하며 재발급 시 남은 모든 기기의 토큰을 폐기하고 401을 반환합니다.
-> - **로그아웃:** 이 기기(family)만 폐기. 모든 기기 로그아웃은 필요해지면 추가.
-> - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 7일), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
-> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같은 7일, SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
+> - **로그아웃:** `POST /auth/logout`은 이 기기(family)만 폐기. `POST /auth/logout-all`(#554)은 이 회원의 살아 있는 Refresh Token을 모두 폐기합니다(탈퇴 · 정지와 같은 `revokeAllSessions`). Access Token은 서버에 저장하지 않는 서명 토큰이라 다른 기기는 만료(최대 15분)까지 남습니다.
+> - **쿠키:** `pickong_at`(Path=/, Max-Age 15분), `pickong_rt`(Path=/api/v1/auth, Max-Age 7일, 세션 최대 수명이 가까우면 그때까지), 모두 HttpOnly · SameSite=Lax. Secure(`COOKIE_SECURE`, 기본 true) · Domain(`COOKIE_DOMAIN`, 기본 비움)은 설정값.
+> - **로그인 상태 표시 쿠키(#332):** `TokenCookieWriter`가 토큰을 쓸 때 `pickong_session`(Path=/, Max-Age는 Refresh와 같음(보통 7일), SameSite=Lax, **HttpOnly 아님**)도 씁니다. 값은 새 Access Token의 만료 시각(epoch 초)이고, 토큰을 지울 때(재발급 실패 · 로그아웃 · 탈퇴 등) 함께 지웁니다. 만료된 `pickong_at`은 브라우저가 지워 공개 경로가 비로그인 결과(404)를 주므로, 프론트가 이 값으로 요청 전에 미리 재발급합니다. 인증 판단에는 쓰지 않으며 토큰 값도 담지 않습니다.
 > - **만료 토큰 정리:** `auth/adapter/in/scheduler/ExpiredTokenCleanupScheduler`가 매일 04:00(한국 시간)에 `TokenUseCase.deleteExpiredTokens`를 호출해, 만료된 지 7일(`cleanup-retention`)이 지난 행을 폐기 여부와 관계없이 지웁니다. 만료 전의 폐기된 토큰은 남기므로 재사용 감지는 만료까지 동작합니다. 같은 결과가 나오는 작업이라 분산 잠금은 쓰지 않습니다. `@EnableScheduling`은 `common/config/SchedulingConfig`.
 
 > **소셜 로그인 결정 (4단계)**
@@ -598,6 +602,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 - 장소는 공개 id(`places.public_id`), 저장 장소는 DB `id`를 문자열로 주고받습니다 (common 5.4).
 - 본인의 저장 장소만 다룹니다. 요청한 `ids` 중 본인 것이 아닌 id와 없는 id는 **오류 없이 건너뜁니다** (mock과 같음).
 - 응답의 저장 장소 한 건은 `GET /saved-places`의 항목(`SavedPlaceResponse`)과 같은 형식입니다.
+- 응답의 `collectionIds`는 그 저장 장소를 담은 **내 컬렉션의 공개 id**입니다(#571). 내 컬렉션 목록(`GET /collections`)과 같은 기준으로 삭제 · 관리자 숨김 컬렉션은 빼고, 최근에 만든 순서입니다. 담긴 곳이 없으면 빈 목록입니다. `SavedPlaceQueryAdapter`가 `collection_places` · `collections`를 읽기 전용 SQL로 읽습니다(6.1 조회 예외, 출처 컬렉션을 읽던 것과 같음). collection 코드는 import하지 않으므로 6.2 그래프에 화살표를 더하지 않습니다. 통합 테스트는 `SavedPlaceCollectionIdsIntegrationTest`입니다. 응답 필드만 채운 것이고, 요청의 `collectionIds`(저장하면서 담기)는 아래와 같이 아직 받지 않습니다.
 
 **POST `/saved-places` — 저장 (찜콩)**
 
@@ -749,6 +754,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | POST | `/collections/{collectionId}/items` | `CollectionCommandUseCase.addPlaces` | 구현됨(#287). 컬렉션 상세의 "장소 추가" 버튼용(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(PUT과 같음), 로그인 필요. 소유자가 내 지도에 저장한 장소(삭제된 장소 제외)만 담고, 하나라도 아니면(형식이 틀린 id 포함) 아무것도 담지 않고 400 `PLACE_NOT_SAVED`. 이미 담긴 장소는 건너뜀(다시 보내도 결과 같음). 새 장소는 보낸 순서대로 맨 뒤 `sort_order`, 넣은 수만큼 `place_count` 증가. 빈 목록 400 `NO_PLACE_SELECTED`, 중복 제외 100곳 초과 400 `TOO_MANY_PLACES`(저장 장소 API와 같은 상한). 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 저장 장소 조회(`saved_places` · `places`)는 `CollectionQueryAdapter.findSavedPlaces`에서 읽기만 하고 잠그지 않음(6.1). **동시성(#348):** 읽은 저장 장소 행을 savedplace in-port `SavedPlaceCommandUseCase.lockMineForShare`(`ORDER BY id FOR SHARE`, 부르는 쪽 트랜잭션 필수 `MANDATORY`)로 먼저 잠근 뒤 컬렉션을 잠금. 다른 모듈 테이블을 collection이 직접 잠그지 않으려고 테이블 주인인 savedplace에 맡김(6.1 · 6.2). 읽은 뒤 잠그기 전에 지워진 저장 장소는 잠금이 돌려주지 않으므로 저장하지 않은 장소로 봄. 저장 장소 삭제와 같은 순서(저장 장소 → 컬렉션)라 교착이 없고, 삭제가 먼저면 담기는 기다렸다가 400 `PLACE_NOT_SAVED`, 담기가 먼저면 삭제가 기다렸다가 방금 담긴 구성 행까지 정리함(FK 위반 500 없음). 오류 우선순위는 그대로(컬렉션 404 · 403 · 숨김 → `PLACE_NOT_SAVED`). `CollectionAddSavedPlaceDeleteConcurrencyIntegrationTest`로 확인. API 통합 테스트는 `CollectionPlaceItemsIntegrationTest`(순서 바꾸기 포함, #146). 저장 장소 API의 `collectionIds`(찜콩하면서 담기, 8.1 #13)는 별도 작업이라 여전히 400 `COLLECTION_LINK_NOT_SUPPORTED` |
 | PUT · DELETE | `/collections/{collectionId}/items/{itemId}` | `CollectionCommandUseCase.updateItem / removeItem` | 수정할 컬럼 없음 (8.1 #6) |
 | PUT | `/collections/{collectionId}/items/reorder` | `CollectionCommandUseCase.reorderPlaces` | 구현됨(#289). 컬렉션 상세에서 소유자가 끌어서 순서를 바꾼 뒤 "위치 변경 완료"로 저장(#146 화면 작업). 본문 `{"placeIds":["<장소 공개 id>"]}`, 200 `CollectionDto`(표지는 순서상 첫 사진이라 바뀔 수 있음). 순서 계산은 `CollectionPlaceOrder`(순수 함수): 보낸 장소를 보낸 순서대로 앞에, **보내지 않은 장소는 기존 순서대로 뒤에** 붙임(상세에 안 보이는 삭제된 장소 · 남의 비공개 장소는 요청에 들어올 수 없어서). 컬렉션에 없는 장소 · 형식이 틀린 id · 중복은 건너뜀. `sort_order`를 0부터 다시 매기고 순서가 그대로면 저장하지 않음, `place_count`는 그대로. 빈 목록 400 `NO_PLACE_SELECTED`. 권한 · 잠금은 PUT과 같음(남의 것 403/404, 숨김 400 `COLLECTION_HIDDEN`). 유료 컬렉션은 앞쪽 공개 적격 장소가 미리보기라 미리보기 장소도 바뀜. 이 HTTP 경로는 버전 스냅샷을 만들지 않음(스냅샷 저장은 아래 `CollectionVersionService`, 조회는 #290·#291) |
+| PUT | `/collections/{collectionId}/rating` | `CollectionRatingUseCase.rate` | 구현됨. 로그인 · CSRF(`GET /collections/*`만 공개라 이 경로는 로그인 필요). 본문 `{score}`는 1~5 정수(`4.0` 허용, `4.5`는 400 `INVALID_RATING`). 환불되지 않은 활성 구매만(403 `RATING_REQUIRES_PURCHASE`), 무료는 400 `RATING_PAID_ONLY`. 없거나 삭제됐거나, 숨김인데 구매가 없으면 404 `COLLECTION_NOT_FOUND`. 컬렉션당 회원 하나(`collection_ratings`)이고 다시 보내면 점수와 `updated_at`만 바꿈. 응답 `{score, ratingAverage, ratingCount, salesCount}`. 평균 · 인원 · 판매 수는 저장 카운터가 아니라 `collection_ratings`와 `collection_purchases.status = 'ACTIVE'`를 그 자리에서 셈. 카드 · 검색 · 프로필 · 상세 · 관리자 목록이 같은 값을 씀. 상세 `myRating`은 활성 구매가 있을 때만 그 회원의 점수. 환불 완료(`PurchaseGrantService.refundByPayment`, 이미 환불된 재요청 포함)가 그 회원의 별점을 지움. 별점 쓰기는 컬렉션 행을 잠근 뒤 활성 구매 행을 잠그고, 환불은 구매 행만 잠근 뒤 별점을 지움 |
 | GET | `/collections/{collectionId}/versions`, `/{versionNo}` | `CollectionVersionQueryUseCase.versions / version` | 구현됨(#290 · #291, `CollectionVersionController`). **소유자 전용**, 로그인 필수(`/collections/*` 한 단계만 공개라 하위 경로는 401). 목록은 `collection_versions`만 읽어 최신 번호부터(페이지 없음), 상세는 `(collection_id, version_no)`로 찾아 장소를 `position` 순으로. 컬렉션은 상세와 같은 `findDetail`(삭제 · 소유자 비활성 → 404)로 찾고, 남의 것이면 `CollectionAccessPolicy`로 볼 수 있을 때만 403 `COLLECTION_VERSIONS_OWNER_ONLY`, 아니면 404(수정 API와 같은 기준). 구매자도 소유자가 아니면 403이고 자기 구매 버전은 `/me/purchases/{id}/snapshot`으로 봄. 관리자 숨김 · 무료 전환이어도 소유자는 예전 버전을 봄. 번호는 1 이상 정수의 표준 표기만(아니면 없는 번호와 같게 404 `COLLECTION_VERSION_NOT_FOUND`). 응답은 common 5.22 |
 | GET | `/users/{username}/collections` | `CollectionQueryUseCase.collectionsOf` | 구현됨. 프론트 `CollectionDto` 배열, 최신순. 본인은 모든 공개 범위, 다른 회원은 `RelationQueryUseCase.relationOf`로 구한 관계에서 `Visibility.allows`가 허용하는 것만(팔로워는 PUBLIC · FOLLOWERS, 그 외 PUBLIC). 차단 사이(양방향)면 `BLOCKED`라 오류 없이 빈 목록(프로필 게시물 탭과 같음, #179). 삭제 · 관리자 숨김은 본인에게도 숨김. 표지가 없으면 보는 사람이 볼 수 있는 첫 장소 사진. 소유자는 프로필과 같은 기준(ACTIVE만, 그 외 404 `USER_NOT_FOUND`), 로그인 필요(이유는 `/users/{username}`과 같음). 프로필·목록 카드의 `isPurchased`는 현재 false 고정. 본인 활성 구매 여부는 상세에서 제공합니다. `isLocked`는 유료·남의 것·미구매. 유료 비소유자 카드의 `placeCount`·표지는 공개 적격 장소 기준이고 표지 사진이 없으면 null (#352) |
 | GET | `/search?type=collection` | `CollectionSearchUseCase.search` | 통합 검색 중 컬렉션(#368, common 5.20, 3장 '통합 검색 · 장소 검색'). 제목 오타 · 자동완성 · 초성 · 입력 도중 받침(#410), `collectionsOf`와 같은 공개 범위 + 탐색 비노출(`is_listed = false`) 제외. 카드의 가격·판매 상태·유료 미리보기 표지는 컬렉션 카드와 같음 (#352) |
@@ -980,10 +986,11 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 | GET | `/admin/stats/retention` | analytics | `TrafficQueryUseCase.retention` (기준은 어제) |
 | GET, PATCH | `/admin/collections`, `/admin/collections/{collectionId}` | collection | `AdminCollectionUseCase` (목록, 상세, 숨김과 판매 관리) |
 | GET | `/admin/stats/returning-engagement` | analytics | `ReturningEngagementUseCase.report` (GA4, 어제까지 30일, 서버당 15분 캐시. 조회 실패는 1분 뒤 재시도) |
-| GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크, 배포 정보, 최근 24시간 요청, 정기 작업) |
+| GET | `/admin/system-status` | monitoring | `SystemStatusUseCase.getStatus` (DB, Redis, 사진 저장소, 메모리, 디스크, 배포 정보, 최근 24시간 요청, 정기 작업, 최근 7일 Refresh Token 재사용 `RefreshReuseStatsUseCase.lastWeek`) |
 | GET | `/admin/api-usage` | monitoring | `ApiUsageUseCase.list` (활성 관리자, 이번 달 및 최근 7일) |
 | PUT | `/admin/api-usage/{id}/limit` | monitoring | `ApiUsageUseCase.updateLimit` (SUPER_ADMIN, CSRF, 감사 기록) |
 | GET | `/admin/feeds` | feed | `FeedAdminQueryUseCase.list` (`q`, 배열 응답) |
+| GET | `/admin/feeds/{feedId}` | feed | `FeedAdminQueryUseCase.detail` (#578). 공개 범위 · 숨김 검사 없이 `FeedViewUseCase.viewOf(feed, 작성자 id)`로 조립하고 본인 전용 값은 응답에서 뺌 |
 | PATCH | `/admin/feeds/{feedId}` | feed | `FeedModerationUseCase.setHidden`, UUID, 200 |
 | POST | `/creators/apply` | creator | `CreatorUseCase.apply` (현재 구현, 201. 본문에 userId 없음) |
 | GET | `/me/creator` | creator | `CreatorUseCase.myStatus` (마스킹 `account` 또는 null, 등급 `feeRate` 또는 null) |
@@ -1165,7 +1172,7 @@ API 계약은 common_blueprint 5.20입니다.
 | 단계 | 기준 | 구조 | 해당 테이블 |
 | --- | --- | --- | --- |
 | **1. 분리** | 상태 전이 · 금액 계산 · 권한 규칙이 있음 | `domain/model` + `persistence/entity` + 변환 | users, feeds, comments, places, saved_places, collections(+places·versions), collection_purchases, plans(+items·reservations), payments, refunds, creator_settlements, creators, creator_payout_accounts, import_jobs, conversations(+members), messages, media_files, reports, user_sanctions, refresh_tokens, terms, user_map_category_settings(도메인 모델 `MapCategoryChips`, 영속은 JdbcTemplate) |
-| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs |
+| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs, collection_ratings(JdbcTemplate. 컬렉션당 회원 하나, 환불 완료 시 삭제. 도메인 모델 없음) |
 | **3. 금지** | — | JPA 엔티티를 application이나 domain에서 쓰는 것 | 전부 |
 
 - 2단계 테이블에도 규칙이 생기면(예: 알림 묶음 처리) 그때 1단계로 올립니다.
@@ -2197,6 +2204,7 @@ feed         ──▶ user, social, place, media
 savedplace   ──▶ user, social, place, media   (저장 장소 사진 연결 확인 · 서명 주소, #292)
 route        ──▶ place, monitoring
 monitoring   ──▶ admin
+monitoring   ──▶ auth    (Refresh Token 재사용 이벤트 구독만, #540)
 inquiry      ──▶ user, admin   (탈퇴 이벤트 구독: 문의 내용 삭제, 관리자 작업 기록 UseCase, VOC 집계에서 admins 이름 JOIN)
 place        ──▶ media, admin, user   (공개 권한·감사 UseCase, 탈퇴 이벤트 구독: 핀 색 설정 정리)
 media        ──▶ admin           (공개 권한 UseCase)
@@ -2239,6 +2247,7 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | `CreatorSuspendedEvent` | creator | 박탈 후 | collection (정책 미정), notification | 커밋 후 |
 | `MessageSentEvent` | conversation | 회원이 보낸 메시지 저장 후 (받을 사람이 있을 때) | notification (푸시만, 알림 목록에는 넣지 않음) | 커밋 후 + 푸시 스레드 (#383 구현) |
 | `NotificationCreatedEvent` | notification | 앱 안 알림을 새로 저장한 뒤 | notification 자신 (푸시) | 커밋 후 + 푸시 스레드 (#383) |
+| `RefreshTokenReuseObservedEvent` | auth | 재사용으로 세션을 폐기하거나 유예로 재발급한 뒤 (#540). 결과 · 원인 · 폐기 후 경과 초 · 발생 시각만, 회원 id · 토큰 없음 | monitoring (일별 집계 `refresh_reuse_days`) | 커밋 후 + 새 트랜잭션. 세션 폐기는 401을 던져도 `noRollbackFor`라 커밋돼 나감. 집계 실패는 로그만 |
 | `ImportJobRequestedEvent` | placeimport | 작업 저장 후 | placeimport 자신 | 커밋 후 + `@Async` |
 | `MediaUploadedEvent` | media | 업로드 확인 후 | media 자신 | 커밋 후 + `@Async` |
 

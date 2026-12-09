@@ -53,6 +53,32 @@ describe("확정된 관리자 API 계약", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/admin/feeds");
   });
 
+  it("게시물 상세는 feeds/{id}를 GET하고, 항목의 장소 id를 이름으로 바꾸며 광고는 광고주 이름 하나로 둔다 (#578)", async () => {
+    const detail = {
+      id: feed.id, author: { id: "42", username: "seoyeon", nickname: "서연", profileImageUrl: null },
+      visibility: "PRIVATE", hidden: true, reportCount: 2, content: null,
+      items: [
+        { type: "PHOTO", url: "https://img.example/1.jpg", placeId: "p1", caption: "한마디", text: null },
+        { type: "NOTE", url: null, placeId: "gone", caption: null, text: "텍스트 글" },
+      ],
+      places: [{ id: "p1", name: "망원 카페", address: "서울 마포구", lat: 37.5, lng: 126.9 }],
+      likeCount: 3, commentCount: 1, sponsored: true, sponsorName: null,
+      createdAt: "2026-11-25T00:00:00Z", updatedAt: "2026-11-26T00:00:00Z",
+    };
+    const fetchMock = mockResponse(200, detail);
+    expect(await moderationApi.feed(feed.id)).toEqual({
+      id: feed.id, author: detail.author, visibility: "PRIVATE", hidden: true, reportCount: 2, content: null,
+      items: [
+        { type: "PHOTO", url: "https://img.example/1.jpg", caption: "한마디", placeName: "망원 카페" },
+        { type: "NOTE", text: "텍스트 글", placeName: null },
+      ],
+      places: [{ id: "p1", name: "망원 카페", address: "서울 마포구" }],
+      likeCount: 3, commentCount: 1, sponsorName: "광고",
+      createdAt: "2026-11-25T00:00:00Z", updatedAt: "2026-11-26T00:00:00Z",
+    });
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/admin/feeds/${feed.id}`, expect.objectContaining({ method: "GET" }));
+  });
+
   it("숨김 사유와 UUID를 PATCH에 전달하고 visibility를 보내지 않는다", async () => {
     const fetchMock = mockResponse(200, feed);
     expect(await moderationApi.setHidden({ id: feed.id, hidden: true, reason: "확인" })).toEqual(feed);

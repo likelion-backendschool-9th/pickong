@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 관리자 게시물 목록. 기존 ROLE_ADMIN 인가와 AdminPrincipal 검증을 그대로 사용합니다. */
+/** 관리자 게시물 목록 · 상세 · 숨김. 기존 ROLE_ADMIN 인가와 AdminPrincipal 검증을 그대로 사용합니다. */
 @RestController
 @RequestMapping("/admin/feeds")
 public class AdminFeedController {
@@ -38,18 +38,31 @@ public class AdminFeedController {
         return feeds.list(q).stream().map(AdminFeedResponse::from).toList();
     }
 
+    /**
+     * GET /api/v1/admin/feeds/{feedId} — 관리자 게시물 상세(#578). 공개 범위 · 숨김과 관계없이 내용을 봅니다.
+     * 잘못된 id 400 INVALID_INPUT, 없거나 삭제된 게시물 404 FEED_NOT_FOUND.
+     */
+    @GetMapping("/{feedId}")
+    public AdminFeedDetailResponse detail(@CurrentAdmin AdminPrincipal admin, @PathVariable String feedId) {
+        return AdminFeedDetailResponse.from(feeds.detail(parseId(feedId)));
+    }
+
     @PatchMapping("/{feedId}")
     public AdminFeedResponse setHidden(@CurrentAdmin AdminPrincipal admin, @PathVariable String feedId,
             @RequestBody(required = false) SetFeedHiddenRequest body) {
         if (body == null) throw new BusinessException(CommonErrorCode.INVALID_INPUT);
-        UUID id;
+        return AdminFeedResponse.from(moderation.setHidden(parseId(feedId), body.hiddenValue(), body.reasonValue(), admin.adminId()));
+    }
+
+    /** 게시물 공개 id(UUID). 표준 모양이 아니면 400 INVALID_INPUT */
+    private static UUID parseId(String feedId) {
         try {
-            id = UUID.fromString(feedId);
+            UUID id = UUID.fromString(feedId);
             if (!id.toString().equalsIgnoreCase(feedId)) throw new IllegalArgumentException();
+            return id;
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT);
         }
-        return AdminFeedResponse.from(moderation.setHidden(id, body.hiddenValue(), body.reasonValue(), admin.adminId()));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

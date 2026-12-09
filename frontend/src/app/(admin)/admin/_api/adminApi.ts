@@ -195,6 +195,10 @@ export const useAdminContents = (type: AdminContent["type"], q: string) =>
     enabled: type === "POST",
   });
 
+/** 관리자 게시물 상세 (#578). 숨김 처리 뒤에는 adminKey 전체를 무효화하므로 함께 새로 받음 */
+export const useAdminFeed = (id: string) =>
+  useQuery({ queryKey: [...adminKey, "contents", "POST", "detail", id], queryFn: () => moderationApi.feed(id) });
+
 export const useSetContentHidden = () =>
   useAdminMutation(moderationApi.setHidden, true);
 

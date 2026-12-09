@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.pickong.collection.application.dto.CollectionSearchItem;
+import com.pickong.collection.application.dto.CollectionStats;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.port.in.CollectionSearchUseCase;
 import com.pickong.collection.domain.vo.CollectionSaleStatus;
@@ -107,7 +108,7 @@ class CollectionSearchControllerTest {
 
     private static CollectionSummary card(UUID id, String title, Integer price) {
         return new CollectionSummary(id, title, null, null, Visibility.PUBLIC, "GREEN", 2, price, true, null,
-                price == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED);
+                price == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED, CollectionStats.none());
     }
 
     private static void login() {

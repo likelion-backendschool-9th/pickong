@@ -6,6 +6,7 @@ import { ApiError, errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { Button } from "@/shared/ui/Button";
 import { Badge, EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
+import { adminRatingText, adminSalesText } from "@/entities/collection";
 import { BackendPending } from "../../_components/BackendPending";
 import { ReasonSheet } from "../../_components/ReasonSheet";
 import { ReportCard, ReportPage } from "../../_components/Report";
@@ -60,6 +61,8 @@ export function CollectionDetailScreen({ collectionId }: { collectionId: string 
             <div><dt className="text-ink-sub">공개 범위</dt><dd className="mt-1 font-medium">{visibilityLabel[collection.visibility]}</dd></div>
             <div><dt className="text-ink-sub">가격</dt><dd className="mt-1 font-medium">{collection.price === null ? "무료" : won(collection.price)}</dd></div>
             <div><dt className="text-ink-sub">구매</dt><dd className="mt-1 font-medium">{collection.purchaseCount.toLocaleString()}건</dd></div>
+            <div><dt className="text-ink-sub">판매</dt><dd className="mt-1 font-medium">{adminSalesText(collection.price, collection.salesCount)}</dd></div>
+            <div><dt className="text-ink-sub">별점</dt><dd className="mt-1 font-medium">{adminRatingText(collection.price, collection.ratingAverage, collection.ratingCount)}</dd></div>
             <div><dt className="text-ink-sub">처리 중인 환불</dt><dd className="mt-1 font-medium">{data.pendingRefundCount.toLocaleString()}건</dd></div>
             {data.netSales !== null && <div><dt className="text-ink-sub">환불 제외 판매액</dt><dd className="mt-1 font-medium">{won(data.netSales)}</dd></div>}
           </dl>

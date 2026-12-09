@@ -14,7 +14,12 @@ export interface AdminCollection {
   saleEnabled: boolean;
   saleBlocked: boolean;
   placeCount: number;
+  /** 환불된 구매를 포함한 구매 건수 */
   purchaseCount: number;
+  /** 환불되지 않은 판매 수 */
+  salesCount: number;
+  ratingAverage: number | null;
+  ratingCount: number;
   createdAt: string;
 }
 

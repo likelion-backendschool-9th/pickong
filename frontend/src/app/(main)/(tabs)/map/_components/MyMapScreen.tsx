@@ -1,6 +1,6 @@
 "use client";
 
-import { Folder, List, Map as MapIcon, SlidersHorizontal } from "lucide-react";
+import { Folder, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -14,14 +14,23 @@ import { SearchInput } from "@/shared/ui/form";
 import { PageHeader } from "@/shared/ui/layout";
 import { useToast } from "@/shared/ui/Toast";
 import { useMapSettings, useSaveMapSettings } from "../_api/mapSettingsApi";
-import { EMPTY_FILTER, filterSavedPlaces, type SavedPlaceFilter } from "../_lib/filterSavedPlaces";
-import { DEFAULT_MAP_SCOPE, MAP_SETTINGS_LOAD_ERROR, mapSettingsReady, mapSettingsSaveErrorToast, searchesMineOnly } from "../_lib/mapScope";
+import { EMPTY_FILTER, filterSavedPlaces, isCollectionSelected, type SavedPlaceFilter } from "../_lib/filterSavedPlaces";
+import {
+  DEFAULT_MAP_SCOPE,
+  MAP_SETTINGS_LOAD_ERROR,
+  mapScopeToDraw,
+  mapSettingsReady,
+  mapSettingsSaveErrorToast,
+  searchesMineOnly,
+} from "../_lib/mapScope";
 import { CategoryChipEditor } from "./CategoryChipEditor";
 import { CollectionChips } from "./CollectionChips";
+import { CollectionPanel } from "./CollectionPanel";
 import { activeFilterCount, MapFilterSheet } from "./MapFilterSheet";
 import { MyMapView } from "./MyMapView";
 import { PlaceSearchResults } from "./PlaceSearchResults";
 import { SavedListView } from "./SavedListView";
+import { ViewSpeedDial } from "./ViewSpeedDial";
 
 /**
  * 내 지도: 일반 지도처럼 주변 장소가 보이고, 내가 저장한 곳은 초록 핀으로 따로 표시합니다.
@@ -54,9 +63,13 @@ export function MyMapScreen() {
   }));
   const { data: saved, isPending, isError, error, refetch } = useSavedPlaces();
   const { data: collections = [] } = useMyCollections();
+  // 컬렉션을 고르면 표시 범위와 관계없이 그 컬렉션 장소만 그립니다 (#571)
+  const collectionSelected = isCollectionSelected(filter.collectionId);
   const { data: chipCategories = FILTER_CATEGORIES } = useMapCategories();
   const [editingChips, setEditingChips] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
+  /** 컬렉션 펼침 패널 (#576) */
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [query, setQuery] = useState("");
   // 지도 표시 범위 (#300, 계정에 저장). 예전 ‘저장한 곳만 보기’는 MINE_ONLY가 대신합니다
   const mapSettingsQuery = useMapSettings();
@@ -88,7 +101,7 @@ export function MyMapScreen() {
 
   return (
     <div>
-      {/* 지도 우선형 상단 3줄: 제목 + 컬렉션 링크 / 검색 + 필터 / 컬렉션 칩 + 목록·지도 전환 */}
+      {/* 지도 우선형 상단 3줄: 제목 + 컬렉션 링크 / 검색 + 필터 / 컬렉션 칩 + 보기 메뉴(목록·지도 전환 · 컬렉션 펼치기, #576) */}
       <header className="sticky top-0 z-30 bg-bg">
         <PageHeader
           compact
@@ -128,15 +141,20 @@ export function MyMapScreen() {
         </div>
         <div className="flex items-center gap-2 py-2.5 pr-3 pl-5">
           <CollectionChips collections={collections} selectedId={filter.collectionId} total={saved?.length} onSelect={selectCollection} />
-          <button
-            type="button"
-            onClick={() => setView(view === "map" ? "list" : "map")}
-            aria-label={view === "map" ? "목록으로 보기" : "지도로 보기"}
-            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-primary-deep active:brightness-95"
-          >
-            {view === "map" ? <List size={17} /> : <MapIcon size={17} />}
-          </button>
+          <ViewSpeedDial
+            view={view}
+            onToggleView={() => setView(view === "map" ? "list" : "map")}
+            onOpenCollections={() => setCollectionsOpen(true)}
+          />
         </div>
+        <CollectionPanel
+          open={collectionsOpen}
+          onClose={() => setCollectionsOpen(false)}
+          collections={collections}
+          selectedId={filter.collectionId}
+          total={saved?.length}
+          onSelect={selectCollection}
+        />
       </header>
 
       {/*
@@ -147,13 +165,17 @@ export function MyMapScreen() {
         지도 높이만큼 내리면 sticky 헤더가 화면이 끝난 줄 알고 함께 밀려 올라갑니다.
       */}
       <div className="grid grid-cols-1">
-        <div className="relative z-0 col-start-1 row-start-1 self-start" inert={searchingAll} aria-hidden={searchingAll || undefined}>
+        <div
+          className="relative z-0 col-start-1 row-start-1 self-start"
+          inert={searchingAll || collectionsOpen}
+          aria-hidden={searchingAll || collectionsOpen || undefined}
+        >
           {isPending ? (
             <Skeleton className="h-[calc(100dvh-250px)] rounded-none" />
           ) : isError ? (
             <ErrorState message={errorMessage(error)} onRetry={() => refetch()} />
           ) : view === "map" ? (
-            <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} scope={scope} settingsReady={settingsReady} />
+            <MyMapView saved={filtered} savedPlaceIds={savedPlaceIds} category={filter.category} focus={picked} scope={mapScopeToDraw(scope, collectionSelected)} settingsReady={settingsReady} />
           ) : (
             <SavedListView saved={filtered} total={saved.length} filter={effective} onFilter={set} />
           )}
