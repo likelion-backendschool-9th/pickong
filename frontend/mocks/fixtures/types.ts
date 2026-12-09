@@ -132,6 +132,8 @@ export interface CollectionRow {
    * 담긴 장소(저장 장소의 collectionIds)만 이 순서로 보이고, 여기에 없는 장소는 저장한 순서대로 뒤에 붙습니다.
    */
   placeOrder?: string[];
+  /** 회원별 컬렉션 순서 (백엔드 collections.sort_order, #584). 없으면 db가 최근에 만든 순서로 채움 */
+  sortOrder?: number;
 }
 
 /** 유료 컬렉션 구매 기록 (단건 구매 · 한 번 사면 계속 열람) */

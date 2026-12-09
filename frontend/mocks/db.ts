@@ -55,6 +55,25 @@ export const db = {
 
 export { ME_ID };
 
+/**
+ * 컬렉션 순서 (백엔드 collections.sort_order, #584). 회원별로 0부터 작은 번호가 위입니다.
+ * 예시 데이터는 번호가 없어 백엔드 마이그레이션처럼 최근에 만든 순서대로 채웁니다.
+ */
+for (const ownerId of new Set(db.collections.map((c) => c.ownerId))) {
+  db.collections
+    .filter((c) => c.ownerId === ownerId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .forEach((c, i) => (c.sortOrder ??= i));
+}
+
+/** 컬렉션 목록 정렬 (백엔드 ORDER BY sort_order, id) */
+export const byCollectionOrder = (a: CollectionRow, b: CollectionRow) =>
+  (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id.localeCompare(b.id);
+
+/** 새 컬렉션 번호: 그 회원의 마지막 번호 + 1 (맨 아래) */
+export const nextCollectionOrder = (ownerId: string) =>
+  Math.max(-1, ...db.collections.filter((c) => c.ownerId === ownerId).map((c) => c.sortOrder ?? 0)) + 1;
+
 let seq = 1000;
 export const nextId = (prefix: string) => `${prefix}-${++seq}`;
 
@@ -179,7 +198,12 @@ export function savedPlaceDto(s: SavedPlaceRow) {
   return {
     id: s.id,
     place: placeDto(findPlace(s.placeId)!),
-    collectionIds: s.collectionIds,
+    // 백엔드처럼 내가 정한 컬렉션 순서 (#584)
+    collectionIds: [...s.collectionIds].sort((a, b) => {
+      const ca = db.collections.find((c) => c.id === a);
+      const cb = db.collections.find((c) => c.id === b);
+      return ca && cb ? byCollectionOrder(ca, cb) : 0;
+    }),
     visitStatus: s.visitStatus,
     memo: s.memo,
     savedAt: s.savedAt,
