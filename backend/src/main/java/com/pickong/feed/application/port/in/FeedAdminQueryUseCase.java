@@ -7,6 +7,8 @@ import java.util.UUID;
 
 /** 관리자 게시물 목록 · 상세. 숨김 처리는 FeedModerationUseCase입니다. */
 public interface FeedAdminQueryUseCase {
+    long countHiddenContent();
+
     List<AdminFeedView> list(String query);
 
     /**

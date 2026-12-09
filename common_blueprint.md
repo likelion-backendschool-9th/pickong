@@ -212,6 +212,7 @@ pickong/
 
 | 기능 | Method · 경로 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
+| 관리자 처리 건수 | `GET /admin/stats` | 관리자 이상 | 기존 응답에 `pendingRefunds`(요청·처리 중·결과 확인 중), `scheduledSettlements`(PENDING·CONFIRMED), `sanctionedUsers`(유효 제재 회원, 경고 포함), `hiddenContents`(삭제되지 않은 관리자 숨김 게시물·댓글) 추가 |
 | 콘텐츠 통계 | `GET /admin/stats/contents` | `days=0·7·30·90`, `limit=10·100` | 200 `{feeds, places, regions, authors, applied:{days, limit}}` |
 | 감사 CSV 내보내기 요청 | `POST /admin/audit-logs/export` | 선택 필터 `action`, `adminUsername`, `from`, `to`와 `rowCount`, `truncated` | 204 |
 

@@ -19,10 +19,22 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class AdminUserQueryAdapter implements AdminUserQueryPort {
+    private static final String ACTIVE_SANCTION = """
+            s.ended_at IS NULL AND s.created_at <= ?
+            AND (s.type <> 'SUSPEND' OR s.suspended_until > ?)
+            """;
+
     private final JdbcTemplate jdbc;
 
     public AdminUserQueryAdapter(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Override
+    public long countSanctionedUsers(OffsetDateTime now) {
+        return jdbc.queryForObject(
+                "SELECT count(DISTINCT s.user_id) FROM user_sanctions s WHERE " + ACTIVE_SANCTION,
+                Long.class, now, now);
     }
 
     @Override
@@ -80,12 +92,11 @@ public class AdminUserQueryAdapter implements AdminUserQueryPort {
         jdbc.query("""
                 SELECT s.id, s.user_id, s.type, s.reason, s.created_at, s.suspended_until
                   FROM user_sanctions s JOIN users u ON u.id = s.user_id
-                 WHERE s.ended_at IS NULL AND s.created_at <= ?
-                   AND (s.type <> 'SUSPEND' OR s.suspended_until > ?)
+                 WHERE %s
                    AND strpos(lower(COALESCE(u.display_name, '') || u.username), lower(?)) > 0
                  ORDER BY s.user_id, CASE WHEN s.type = 'WARNING' THEN 1 ELSE 0 END,
                           s.created_at DESC, s.id DESC
-                """, rs -> {
+                """.formatted(ACTIVE_SANCTION), rs -> {
             ActiveSanction sanction = new ActiveSanction(rs.getLong("id"), SanctionType.valueOf(rs.getString("type")),
                     rs.getString("reason"), rs.getObject("created_at", OffsetDateTime.class),
                     rs.getObject("suspended_until", OffsetDateTime.class));

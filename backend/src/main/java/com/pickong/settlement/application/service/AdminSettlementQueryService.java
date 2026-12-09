@@ -53,6 +53,13 @@ public class AdminSettlementQueryService implements AdminSettlementQueryUseCase 
 
     @Override
     @Transactional(readOnly = true)
+    public long countAwaitingPayout(long adminId) {
+        requireAdmin(adminId);
+        return queries.countAwaitingPayout();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Page<Entry> list(long adminId, String status, String keyword, int page) {
         requireAdmin(adminId);
         List<String> statuses = switch (status) {

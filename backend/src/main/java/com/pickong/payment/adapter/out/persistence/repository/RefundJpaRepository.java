@@ -20,6 +20,8 @@ public interface RefundJpaRepository extends JpaRepository<RefundJpaEntity, Long
     @Query("SELECT r FROM RefundJpaEntity r WHERE r.paymentId = :paymentId")
     Optional<RefundJpaEntity> findByPaymentIdForUpdate(@Param("paymentId") long paymentId);
 
+    long countByStatusIn(List<RefundStatus> statuses);
+
     List<RefundJpaEntity> findByStatusInOrderByCreatedAtDescIdDesc(List<RefundStatus> statuses);
 
     @Query(value = """

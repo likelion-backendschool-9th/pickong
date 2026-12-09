@@ -25,6 +25,15 @@ public class AdminFeedQueryAdapter implements AdminFeedQueryPort {
     }
 
     @Override
+    public long countHiddenContent() {
+        return jdbc.queryForObject("""
+                SELECT (SELECT count(*) FROM feeds WHERE hidden_at IS NOT NULL AND deleted_at IS NULL)
+                     + (SELECT count(*) FROM comments c JOIN feeds f ON f.id = c.feed_id
+                         WHERE c.hidden_at IS NOT NULL AND c.deleted_at IS NULL AND f.deleted_at IS NULL)
+                """, Long.class);
+    }
+
+    @Override
     public List<AdminFeedView> findAll() {
         return find("", new Object[0]);
     }

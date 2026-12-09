@@ -8,5 +8,7 @@ public interface AdminRefundUseCase {
 
     List<AdminRefund> list(long adminId, Group group);
 
+    long countPending(long adminId);
+
     AdminRefund review(long adminId, long purchaseId, boolean approve, String rejectReason);
 }

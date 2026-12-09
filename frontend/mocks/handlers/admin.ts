@@ -471,6 +471,20 @@ function apiUsageSnapshot() {
   };
 }
 
+function workloadCounts() {
+  const postIds = new Set(db.posts.map((post) => post.id));
+  const existing = new Set([
+    ...db.posts.map((post) => "POST:" + post.id),
+    ...db.comments.filter((comment) => !comment.deleted && postIds.has(comment.postId)).map((comment) => "COMMENT:" + comment.id),
+  ]);
+  return {
+    pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
+    scheduledSettlements: settlementRows.filter((s) => s.status === "PENDING" || s.status === "CONFIRMED").length,
+    sanctionedUsers: db.users.filter((u) => sanctionOf(u.id)).length,
+    hiddenContents: [...hidden].filter((key) => existing.has(key)).length,
+  };
+}
+
 export const adminRoutes: Route[] = [
   {
     method: "GET",
@@ -478,14 +492,11 @@ export const adminRoutes: Route[] = [
     handler: () => ({
       pendingReports: reports.filter((r) => r.status === "PENDING").length,
       pendingCreatorApplications: pendingCreatorCount(),
-      pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
-      scheduledSettlements: settlementRows.filter((s) => s.status === "PENDING").length,
-      sanctionedUsers: db.users.filter((u) => sanctionOf(u.id)).length,
-      hiddenContents: hidden.size,
+      ...workloadCounts(),
     }),
   },
 
-  {
+  requireAdmin({
     method: "GET",
     path: "/api/v1/admin/stats",
     handler: () => {
@@ -506,8 +517,7 @@ export const adminRoutes: Route[] = [
         dailyFeeds: series([12, 15, 11, 18, 22, 31, 27, 16, 19, 21, 20, 25, 34, 29]),
         activeUsers7d: Math.ceil(db.users.length * 0.7),
         todayMemberVisitors: 151,
-        pendingRefunds: db.purchases.filter((p) => p.status === "REFUND_REQUESTED").length,
-        scheduledSettlements: settlementRows.filter((s) => s.status === "PENDING").length,
+        ...workloadCounts(),
         publicFeeds: db.posts.filter((p) => p.visibility === "PUBLIC").length,
         feedsWithPlace: Math.ceil(db.posts.length * 0.8),
         sources: [
@@ -519,7 +529,7 @@ export const adminRoutes: Route[] = [
         ],
       };
     },
-  },
+  }),
 
   // 방문 기록은 mock에 남기지 않음
   { method: "POST", path: "/api/v1/visits", handler: () => undefined },

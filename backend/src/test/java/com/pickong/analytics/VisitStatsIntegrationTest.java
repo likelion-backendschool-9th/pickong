@@ -174,6 +174,9 @@ class VisitStatsIntegrationTest {
         assertThat(((Number) JsonPath.read(body, "$.todayVisitors")).intValue()).isEqualTo(2);
         assertThat((List<?>) JsonPath.read(body, "$.dailyVisitors")).hasSize(14);
         assertThat(((Number) JsonPath.read(body, "$.dailyVisitors[0].count")).intValue()).isZero();
+        for (String field : List.of("pendingRefunds", "scheduledSettlements", "sanctionedUsers", "hiddenContents")) {
+            assertThat(((Number) JsonPath.read(body, "$." + field)).longValue()).isZero();
+        }
 
         mvc.perform(asUser(user(), get("/api/v1/admin/stats").servletPath("/api/v1"))).andExpect(status().isForbidden());
     }

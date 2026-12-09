@@ -45,6 +45,11 @@ public class RefundPersistenceAdapter implements RefundPersistencePort {
     }
 
     @Override
+    public long countByStatuses(List<RefundStatus> statuses) {
+        return refunds.countByStatusIn(statuses);
+    }
+
+    @Override
     public List<Refund> findByStatuses(List<RefundStatus> statuses) {
         return refunds.findByStatusInOrderByCreatedAtDescIdDesc(statuses).stream()
                 .map(RefundJpaEntity::toDomain).toList();
