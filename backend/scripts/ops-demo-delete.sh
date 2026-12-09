@@ -3,7 +3,10 @@
 #
 #   bash backend/scripts/ops-demo-delete.sh                              (미리 보기, 아무것도 지우지 않음)
 #   CONFIRM=ops-demo-delete bash backend/scripts/ops-demo-delete.sh      (실제 삭제)
-#   API_USAGE=remove CONFIRM=ops-demo-delete bash backend/scripts/ops-demo-delete.sh   (API 사용량도 뺌)
+#   REAL_LINKS=detach CONFIRM=ops-demo-delete bash backend/scripts/ops-demo-delete.sh  (실제 데이터가 담은 데모 장소는 남김)
+#
+# 실제 회원이 데모 데이터를 참조하면 목록을 보여 주고 멈춥니다. 정리한 뒤 미리 보기부터 다시 실행합니다.
+# 종류별 처리는 ops-demo-delete.sql 머리말을 봅니다.
 #
 # 기본 compose 파일은 compose.prod.yml 입니다. 다른 파일이면 COMPOSE_FILE 로 바꿉니다.
 # DB 이름과 사용자는 DB_NAME, DB_USER 로 바꿉니다. 기본은 pickong / pickong 입니다.
@@ -16,9 +19,9 @@ if [ "${CONFIRM:-}" = "ops-demo-delete" ]; then
 else
   echo "미리 보기로 실행합니다. 실제로 지우려면 CONFIRM=ops-demo-delete 를 붙여 주세요." >&2
 fi
-api=0
-if [ "${API_USAGE:-}" = "remove" ]; then
-  api=1
+detach=0
+if [ "${REAL_LINKS:-}" = "detach" ]; then
+  detach=1
 fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -29,5 +32,5 @@ db_name="${DB_NAME:-pickong}"
 
 cd "$root"
 docker compose -f "$compose_file" exec -T db \
-  psql -X -q -v ON_ERROR_STOP=1 -v apply="$apply" -v api="$api" -U "$db_user" -d "$db_name" -f - \
+  psql -X -q -v ON_ERROR_STOP=1 -v apply="$apply" -v detach="$detach" -U "$db_user" -d "$db_name" -f - \
   < "$here/ops-demo-delete.sql"
