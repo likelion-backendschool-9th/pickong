@@ -83,3 +83,13 @@ export function validateInterests(value: unknown): string[] {
   }
   return ORDER.filter((code) => seen.has(code));
 }
+
+/** 내 관심사(#595). 기존 회원처럼 고른 적 없는 빈 목록으로 시작함. 추천 탭(#602)이 읽음 */
+export const myInterests: { codes: string[] } = { codes: [] };
+
+/** 고른 관심사 중 장소 취향(PLACE)과 짝이 되는 장소 카테고리 (중복 없음). 백엔드 getPlaceCategories와 같음 */
+export function placeCategoriesOf(codes: readonly string[]): string[] {
+  const place = INTEREST_CATALOG.find((g) => g.group === "PLACE");
+  const categories = (place?.items ?? []).filter((item) => codes.includes(item.code)).map((item) => item.category);
+  return [...new Set(categories)];
+}

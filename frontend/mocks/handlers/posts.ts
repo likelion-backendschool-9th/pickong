@@ -1,5 +1,7 @@
 import { canView, db, findPlace, findUser, isFollowing, ME_ID, nextId, placeDto, postDto, postPlaceIds, userDto } from "../db.ts";
+import { myInterests, placeCategoriesOf } from "../lib/interests.ts";
 import { inBounds } from "../lib/placeMap.ts";
+import { mixTasteAndExplore } from "../lib/recommendationMix.ts";
 import { HttpError, notFound, redirect, type Route } from "../router.ts";
 import type { PostRow } from "../fixtures/types.ts";
 import { attachablePhotoUrls } from "./media.ts";
@@ -13,7 +15,7 @@ const postOr404 = (id: string) => {
 /**
  * 피드에 보이는 게시물 (최신순). 목록과 지도가 같은 기준을 씁니다.
  * - following: 나와 내가 팔로우하는 사람의 게시물 (볼 수 있는 것만)
- * - recommended: 다른 사람의 전체 공개 게시물
+ * - recommended: 다른 사람의 전체 공개 게시물. 내 장소 취향(관심사 #595)이 있으면 맞는 글(취향)과 나머지(탐색)를 3 : 2로 섞음 (#602)
  * - region: 게시물에 연결된 장소 중 하나라도 해당 지역이면 포함 (없거나 "전국"이면 전체)
  */
 const feedPosts = (tab: string, region?: string | null) => {
@@ -26,18 +28,25 @@ const feedPosts = (tab: string, region?: string | null) => {
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  if (!region) return posts;
-
   // 쉼표 구분 다중 지역. 게시물 장소가 선택된 지역 중 하나라도 startsWith이면 포함
-  const regions = region.split(",").filter(Boolean);
-  if (regions.length === 0) return posts;
+  const regions = (region ?? "").split(",").filter(Boolean);
+  const inRegion =
+    regions.length === 0
+      ? posts
+      : posts.filter((p) =>
+          postPlaceIds(p).some((placeId) => {
+            const place = findPlace(placeId);
+            return place && regions.some((r) => place.region?.startsWith(r));
+          }),
+        );
+  if (tab !== "recommended") return inRegion;
 
-  return posts.filter((p) =>
-    postPlaceIds(p).some((placeId) => {
-      const place = findPlace(placeId);
-      return place && regions.some((r) => place.region?.startsWith(r));
-    }),
-  );
+  // 취향 줄기: 게시물 장소 중 하나라도 내 장소 취향의 카테고리면. 취향을 고른 적 없으면 지금처럼 최신순
+  const categories = placeCategoriesOf(myInterests.codes);
+  if (categories.length === 0) return inRegion;
+  const isTaste = (p: PostRow) =>
+    postPlaceIds(p).some((placeId) => categories.includes(String(findPlace(placeId)?.category)));
+  return mixTasteAndExplore(inRegion.filter(isTaste), inRegion.filter((p) => !isTaste(p)));
 };
 
 /** 백엔드 BoundingBox.isTooLarge와 같은 한도: 가로 · 세로 중 긴 변이 16km를 넘으면 거절 */

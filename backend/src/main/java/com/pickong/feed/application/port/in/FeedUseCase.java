@@ -6,6 +6,7 @@ import com.pickong.common.domain.BoundingBox;
 import com.pickong.feed.domain.model.Feed;
 import com.pickong.feed.application.dto.CreateFeedCommand;
 import com.pickong.feed.application.dto.FeedCursor;
+import com.pickong.feed.application.dto.RecommendedCursor;
 import com.pickong.feed.application.dto.FeedPlaceGroup;
 import com.pickong.feed.application.dto.UpdateFeedCommand;
 import com.pickong.feed.application.dto.FeedPage;
@@ -31,8 +32,8 @@ public interface FeedUseCase {
     // 피드 지도용: 탭 기준 장소 목록 (장소별로 연결된 피드 ID 묶음)
     List<FeedPlaceGroup> getFeedPlaces(String tab, Long userId);
 
-    // 추천 탭 지역 필터 (#122): 고른 지역의 장소가 태그된 게시물과 그 장소. regions가 비면 필터 없는 추천과 같음
-    FeedPage getRecommendedFeedsInRegions(Long viewerId, RegionFilter regions, FeedCursor cursor, int limit);
+    // 추천 탭 (#602 취향 · 탐색 섞기, #122 지역 필터): regions가 비면 지역 조건 없음. 취향을 고른 적 없으면 최신순과 같음
+    FeedPage getRecommendedFeedsInRegions(Long viewerId, RegionFilter regions, RecommendedCursor cursor, int limit);
 
     List<FeedPlaceGroup> getRecommendedFeedPlacesInRegions(Long viewerId, RegionFilter regions);
 

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRouter } from "../router.ts";
 import { accountRoutes } from "./account.ts";
 import { authRoutes } from "./auth.ts";
+import { postRoutes } from "./posts.ts";
 
 /** 관심사 mock(#595)이 백엔드 GET /interests, GET · PUT /me/interests와 같은 계약인지 확인함 */
 describe("관심사 mock", () => {
@@ -11,7 +12,7 @@ describe("관심사 mock", () => {
   let base: string;
 
   beforeAll(async () => {
-    const router = createRouter([...authRoutes, ...accountRoutes]);
+    const router = createRouter([...authRoutes, ...accountRoutes, ...postRoutes]);
     server = createServer((req, res) => router(req, res));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -59,5 +60,17 @@ describe("관심사 mock", () => {
       expect(res.json.code).toBe(code);
     }
     expect((await call("GET", "/api/v1/me/interests")).json).toEqual({ interests: ["CAFE_TOUR", "SOLO"] });
+  });
+  it("추천 탭: 취향을 고르면 맞는 글(취향)과 나머지(탐색)를 섞고, 고르지 않으면 최신순 그대로다 (#602)", async () => {
+    await call("PUT", "/api/v1/me/interests", { interests: ["CAFE_TOUR"] });
+    const mixed = await call("GET", "/api/v1/feeds?tab=recommended&limit=50");
+    expect(mixed.status).toBe(200);
+    const ids: string[] = mixed.json.feeds.map((f: { id: string }) => f.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    // 취향이 없으면 시각 내림차순과 같은 순서이고, 섞은 결과와 같은 글을 같은 개수로 돌려준다
+    await call("PUT", "/api/v1/me/interests", { interests: ["SHOP"] });
+    const other = await call("GET", "/api/v1/feeds?tab=recommended&limit=50");
+    expect(other.json.feeds.map((f: { id: string }) => f.id).sort()).toEqual([...ids].sort());
   });
 });

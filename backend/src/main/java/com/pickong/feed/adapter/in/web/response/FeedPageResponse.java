@@ -1,6 +1,6 @@
 package com.pickong.feed.adapter.in.web.response;
 
-import com.pickong.feed.application.dto.FeedCursor;
+import com.pickong.feed.application.dto.PageCursor;
 import lombok.Getter;
 
 import java.util.List;
@@ -16,7 +16,7 @@ public class FeedPageResponse {
     // 다음 페이지 존재 여부
     private boolean hasNext;
 
-    public static FeedPageResponse of(List<FeedResponse> feeds, FeedCursor nextCursor, boolean hasNext) {
+    public static FeedPageResponse of(List<FeedResponse> feeds, PageCursor nextCursor, boolean hasNext) {
         FeedPageResponse response = new FeedPageResponse();
         response.feeds = feeds;
         response.nextCursor = nextCursor == null ? null : nextCursor.encode();

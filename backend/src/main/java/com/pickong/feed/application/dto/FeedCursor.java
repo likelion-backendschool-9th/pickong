@@ -19,7 +19,7 @@ import java.util.UUID;
  * @param createdAt 마지막으로 받은 글의 작성 시각 (DB와 같은 마이크로초 단위)
  * @param publicId  마지막으로 받은 글의 공개 id. 작성 시각이 같은 글끼리 순서를 정함
  */
-public record FeedCursor(OffsetDateTime createdAt, UUID publicId) {
+public record FeedCursor(OffsetDateTime createdAt, UUID publicId) implements PageCursor {
 
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
@@ -31,6 +31,7 @@ public record FeedCursor(OffsetDateTime createdAt, UUID publicId) {
     }
 
     /** "마이크로초_공개id"를 base64url로 */
+    @Override
     public String encode() {
         Instant instant = createdAt.toInstant();
         long micros = Math.addExact(Math.multiplyExact(instant.getEpochSecond(), 1_000_000L), instant.getNano() / 1_000);
