@@ -2,8 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Collection } from "@/entities/collection";
-import { CollectionChips } from "./CollectionChips";
+import { CollectionChips, type Collection } from "@/entities/collection";
 import { CollectionPanel } from "./CollectionPanel";
 
 afterEach(cleanup);

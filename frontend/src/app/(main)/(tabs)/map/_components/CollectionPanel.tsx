@@ -2,8 +2,7 @@
 
 import { X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef } from "react";
-import type { Collection } from "@/entities/collection";
-import { CollectionChips } from "./CollectionChips";
+import { CollectionChips, type Collection } from "@/entities/collection";
 
 /**
  * 컬렉션 펼침 패널 (#576): 상단 헤더 바로 아래로 화면 절반만큼 내려와 내 컬렉션을 모두 보여 줍니다. 넘치면 패널 안에서 스크롤합니다.
