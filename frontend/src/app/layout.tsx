@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_KR, Inter, Noto_Sans_KR } from "next/font/google";
 import { SplashScreen } from "./_components/splash/SplashScreen";
 import "./globals.css";
+import { IOS_VIEWPORT_SCRIPT } from "./iosViewport";
 import { Providers } from "./providers";
 
 const noto = Noto_Sans_KR({
@@ -35,6 +36,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "찜콩", statusBarStyle: "default" },
 };
 
+// maximumScale은 넣지 않음: 안드로이드에서 핀치 확대까지 막힘. iOS에만 붙이는 건 iosViewport.ts (#607)
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
@@ -47,6 +49,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     // suppressHydrationWarning: 스플래시 인라인 스크립트가 하이드레이션 전에 data-splash를 붙입니다
     <html lang="ko" className={`${noto.variable} ${plex.variable} ${inter.variable} antialiased`} suppressHydrationWarning>
       <body className="bg-fill">
+        {/* iOS에서만 입력칸 자동 확대를 막음 (#607). 서버 컴포넌트라 서버 HTML에서 한 번만 실행됩니다 */}
+        <script dangerouslySetInnerHTML={{ __html: IOS_VIEWPORT_SCRIPT }} />
         {/* 첫 진입 스플래시: 페이지보다 먼저 그려져야 기존 화면이 비치지 않습니다 */}
         <SplashScreen />
         <Providers>
