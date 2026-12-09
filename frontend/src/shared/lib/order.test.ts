@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOrder, isSameOrder, moveId } from "./placeOrder";
+import { applyOrder, isSameOrder, moveId } from "./order";
 
 const items = (...ids: string[]) => ids.map((id) => ({ id }));
 const ids = (list: { id: string }[]) => list.map((item) => item.id);
@@ -14,7 +14,7 @@ describe("applyOrder", () => {
     expect(ids(applyOrder(items("a", "b", "c"), ["c", "a", "b"]))).toEqual(["c", "a", "b"]);
   });
 
-  it("서버에서 빠진 장소는 빼고, 새로 담긴 장소는 서버 순서대로 뒤에 붙인다", () => {
+  it("서버에서 빠진 항목은 빼고, 새로 생긴 항목은 서버 순서대로 뒤에 붙인다", () => {
     expect(ids(applyOrder(items("a", "b", "d", "e"), ["b", "c", "a"]))).toEqual(["b", "a", "d", "e"]);
   });
 });
@@ -29,7 +29,7 @@ describe("isSameOrder", () => {
     expect(isSameOrder(items("a", "b"), ["b", "a"])).toBe(false);
   });
 
-  it("빠진 장소만 다르면(나머지 순서가 같으면) true", () => {
+  it("빠진 항목만 다르면(나머지 순서가 같으면) true", () => {
     expect(isSameOrder(items("a", "b"), ["a", "x", "b"])).toBe(true);
   });
 });
