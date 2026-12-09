@@ -120,7 +120,8 @@ SELECT id FROM reports
  WHERE reporter_id IN (SELECT id FROM del_user)
     OR (target_type = 'FEED'    AND target_id IN (SELECT id FROM del_feed))
     OR (target_type = 'COMMENT' AND target_id IN (SELECT id FROM del_comment))
-    OR (target_type = 'USER'    AND target_id IN (SELECT id FROM del_user));
+    OR (target_type = 'USER'    AND target_id IN (SELECT id FROM del_user))
+    OR (target_type = 'COLLECTION' AND target_id IN (SELECT id FROM del_collection));
 
 -- 3. 실제 회원 참조 확인. 데모가 아닌 행이 데모 행을 가리키면 여기 모읍니다.
 CREATE TEMP TABLE real_ref (kind text, tbl text, row_id bigint, user_id bigint, demo_place_id bigint) ON COMMIT DROP;
@@ -259,6 +260,14 @@ WITH d AS (
         OR (target_type = 'FEED'       AND target_id IN (SELECT id FROM del_feed))
         OR (target_type = 'COMMENT'    AND target_id IN (SELECT id FROM del_comment))
         OR (target_type = 'USER'       AND target_id IN (SELECT id FROM del_user))
+        OR (target_type = 'COLLECTION' AND target_id IN (SELECT id FROM del_collection))
+        OR (target_type = 'PLACE'      AND target_id IN (SELECT id FROM del_place))
+        OR (target_type = 'REPORT'     AND target_id IN (SELECT id FROM del_report))
+        OR (target_type = 'CREATOR'    AND target_id IN (SELECT id FROM del_creator))
+        OR (target_type = 'CREATOR_APPLICATION'
+            AND target_id IN (SELECT id FROM creator_applications WHERE user_id IN (SELECT id FROM del_user)))
+        OR (target_type = 'INQUIRY'
+            AND target_id IN (SELECT id FROM user_inquiries WHERE user_id IN (SELECT id FROM del_user)))
     RETURNING 1
 ) INSERT INTO del_log (tbl, n) SELECT 'admin_action_logs', count(*) FROM d;
 WITH d AS (
