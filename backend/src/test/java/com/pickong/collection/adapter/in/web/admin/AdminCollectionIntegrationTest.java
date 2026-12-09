@@ -79,6 +79,28 @@ class AdminCollectionIntegrationTest {
     }
 
     @Test
+    void separatesRefundedPurchasesAndRoundsTheAverageToOneDecimal() throws Exception {
+        // 구매 3건(별점 4, 5, 5)과 환불 1건 → 전체 구매 4, 판매 3, 평균 4.7이어야 됨
+        long collectionId = jdbc.queryForObject("SELECT id FROM collections WHERE public_id = ?", Long.class, paid);
+        long versionId = jdbc.queryForObject("""
+                INSERT INTO collection_versions (
+                    collection_id, version_no, title, place_count, pin_color, fingerprint_version, content_fingerprint
+                ) VALUES (?, 1, '판매', 3, 'GREEN', 1, decode(repeat('ab', 32), 'hex')) RETURNING id
+                """, Long.class, collectionId);
+        purchase(collectionId, versionId, "ACTIVE", 4);
+        purchase(collectionId, versionId, "ACTIVE", 5);
+        purchase(collectionId, versionId, "ACTIVE", 5);
+        purchase(collectionId, versionId, "REFUNDED", null);
+
+        mvc.perform(get(PATH).servletPath(BASE).param("filter", "PAID").param("q", "홍길동").with(authentication(asAdmin(staff))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].purchaseCount").value(4))
+                .andExpect(jsonPath("$.items[0].salesCount").value(3))
+                .andExpect(jsonPath("$.items[0].ratingCount").value(3))
+                .andExpect(jsonPath("$.items[0].ratingAverage").value(4.7));
+    }
+
+    @Test
     void hidesRestoresAndAuditsWithoutRestartingSales() throws Exception {
         change(staff, "HIDE", " ").andExpect(status().isBadRequest());
         change(staff, "HIDE", "운영 검토").andExpect(status().isNoContent());
@@ -114,6 +136,27 @@ class AdminCollectionIntegrationTest {
                 .content("""
                         {"action":"%s","reason":"%s"}
                         """.formatted(action, reason)));
+    }
+
+    // 구매자 한 명의 결제와 구매를 넣고, score가 있으면 별점도 넣음
+    private void purchase(long collectionId, long versionId, String status, Integer score) {
+        long buyer = jdbc.queryForObject("INSERT INTO users (username, status) VALUES (?, 'ACTIVE') RETURNING id",
+                Long.class, username());
+        long paymentId = jdbc.queryForObject("""
+                INSERT INTO payments (order_id, user_id, purpose, target_id, amount, status, created_at, updated_at)
+                VALUES (?, ?, 'COLLECTION', ?, 500, 'APPROVED', now(), now()) RETURNING id
+                """, Long.class, "order-" + UUID.randomUUID(), buyer, collectionId);
+        jdbc.update("""
+                INSERT INTO collection_purchases (
+                    collection_id, user_id, seller_id, payment_id, collection_version_id, amount, fee_rate, fee_amount, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 500, 0.10, 50, ?, now(), now())
+                """, collectionId, buyer, owner, paymentId, versionId, status);
+        if (score != null) {
+            jdbc.update("""
+                    INSERT INTO collection_ratings (collection_id, user_id, score, created_at, updated_at)
+                    VALUES (?, ?, ?, now(), now())
+                    """, collectionId, buyer, score);
+        }
     }
 
     private long admin(String role) {
