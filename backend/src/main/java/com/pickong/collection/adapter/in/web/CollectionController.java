@@ -2,15 +2,18 @@ package com.pickong.collection.adapter.in.web;
 
 import com.pickong.collection.adapter.in.web.request.AddCollectionPlacesRequest;
 import com.pickong.collection.adapter.in.web.request.CreateCollectionRequest;
+import com.pickong.collection.adapter.in.web.request.RateCollectionRequest;
 import com.pickong.collection.adapter.in.web.request.ReorderCollectionPlacesRequest;
 import com.pickong.collection.adapter.in.web.request.ReorderCollectionsRequest;
 import com.pickong.collection.adapter.in.web.request.UpdateCollectionRequest;
 import com.pickong.collection.adapter.in.web.response.CollectionDetailResponse;
+import com.pickong.collection.adapter.in.web.response.CollectionRatingResponse;
 import com.pickong.collection.adapter.in.web.response.CollectionResponse;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.UserCollectionsResult;
 import com.pickong.collection.application.port.in.CollectionCommandUseCase;
 import com.pickong.collection.application.port.in.CollectionQueryUseCase;
+import com.pickong.collection.application.port.in.CollectionRatingUseCase;
 import com.pickong.common.security.CurrentUser;
 import com.pickong.common.security.LoginUser;
 import java.util.List;
@@ -34,11 +37,30 @@ public class CollectionController {
 
     private final CollectionQueryUseCase collectionQueryUseCase;
     private final CollectionCommandUseCase collectionCommandUseCase;
+    private final CollectionRatingUseCase collectionRatingUseCase;
 
     public CollectionController(CollectionQueryUseCase collectionQueryUseCase,
-            CollectionCommandUseCase collectionCommandUseCase) {
+            CollectionCommandUseCase collectionCommandUseCase, CollectionRatingUseCase collectionRatingUseCase) {
         this.collectionQueryUseCase = collectionQueryUseCase;
         this.collectionCommandUseCase = collectionCommandUseCase;
+        this.collectionRatingUseCase = collectionRatingUseCase;
+    }
+
+    /**
+     * PUT /api/v1/collections/{collectionId}/rating — 유료 컬렉션 별점. 환불되지 않은 구매가 있어야 하고, 한 사람당 하나.
+     * 다시 보내면 점수를 바꿉니다. 지우기 API는 없고, 환불이 끝나면 그 점수는 빠집니다.
+     * <ul>
+     *   <li>400 INVALID_RATING — 1~5 정수가 아님</li>
+     *   <li>400 RATING_PAID_ONLY — 무료 컬렉션</li>
+     *   <li>403 RATING_REQUIRES_PURCHASE — 구매를 유지하지 않음</li>
+     *   <li>404 COLLECTION_NOT_FOUND — 없음 · 삭제 · 숨김인데 구매하지 않음</li>
+     * </ul>
+     */
+    @PutMapping("/collections/{collectionId}/rating")
+    public CollectionRatingResponse rate(@CurrentUser LoginUser user, @PathVariable String collectionId,
+            @RequestBody RateCollectionRequest request) {
+        return CollectionRatingResponse.from(collectionRatingUseCase.rate(user.userId(), collectionId,
+                request == null ? null : request.score()));
     }
 
     /** GET /api/v1/collections — 내가 만든 컬렉션. 공개 범위와 관계없이 모두, 내가 정한 순서(새 컬렉션은 맨 아래, #584). 프론트 CollectionDto 배열 */

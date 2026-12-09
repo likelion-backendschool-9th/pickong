@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.pickong.TestcontainersConfiguration;
+import com.pickong.collection.application.port.in.PurchaseGrantUseCase;
 import com.pickong.common.security.LoginUser;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +57,9 @@ class CollectionDetailIntegrationTest {
 
     @Autowired
     EntityManager entities;
+
+    @Autowired
+    PurchaseGrantUseCase grants;
 
     private long owner;
     private String ownerName;
@@ -641,6 +645,58 @@ class CollectionDetailIntegrationTest {
     }
 
     @Test
+    @DisplayName("구매를 유지한 사람만 별점을 남기고, 환불하면 그 점수와 판매 수에서 빠진다")
+    void activeBuyerRatesAndRefundRemovesIt() throws Exception {
+        Ref c = insertCollection(owner, "별점", "PUBLIC");
+        jdbc.update("UPDATE collections SET price = 500 WHERE id = ?", c.id());
+        long versionId = jdbc.queryForObject("""
+                INSERT INTO collection_versions (
+                    collection_id, version_no, title, place_count, pin_color, fingerprint_version, content_fingerprint
+                ) VALUES (?, 1, '별점', 0, 'GREEN', 1, decode(repeat('ab', 32), 'hex')) RETURNING id
+                """, Long.class, c.id());
+        long paymentId = jdbc.queryForObject("""
+                INSERT INTO payments (order_id, user_id, purpose, target_id, amount, status, created_at, updated_at)
+                VALUES (?, ?, 'COLLECTION', ?, 500, 'APPROVED', now(), now()) RETURNING id
+                """, Long.class, "order-" + UUID.randomUUID(), viewer, c.id());
+        jdbc.update("""
+                INSERT INTO collection_purchases (
+                    collection_id, user_id, seller_id, payment_id, collection_version_id, amount, fee_rate, fee_amount, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 500, 0.10, 50, 'ACTIVE', now(), now())
+                """, c.id(), viewer, owner, paymentId, versionId);
+        entities.clear();
+
+        detail(viewer, c.publicId()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.salesCount").value(1))
+                .andExpect(jsonPath("$.ratingCount").value(0))
+                .andExpect(jsonPath("$.ratingAverage").value(nullValue()))
+                .andExpect(jsonPath("$.myRating").value(nullValue()));
+        rate(owner, c.publicId(), "{\"score\":5}").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("RATING_REQUIRES_PURCHASE"));
+        rate(viewer, c.publicId(), "{\"score\":4.5}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_RATING"));
+        rate(viewer, c.publicId(), "{\"score\":4}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.score").value(4))
+                .andExpect(jsonPath("$.ratingCount").value(1))
+                .andExpect(jsonPath("$.salesCount").value(1));
+        detail(viewer, c.publicId()).andExpect(jsonPath("$.myRating").value(4))
+                .andExpect(jsonPath("$.ratingAverage").value(4.0));
+        rate(viewer, c.publicId(), "{\"score\":2}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.score").value(2));
+        detail(viewer, c.publicId()).andExpect(jsonPath("$.myRating").value(2))
+                .andExpect(jsonPath("$.ratingCount").value(1));
+
+        grants.refundByPayment(paymentId);
+        entities.clear();
+        detail(viewer, c.publicId()).andExpect(jsonPath("$.isPurchased").value(false))
+                .andExpect(jsonPath("$.salesCount").value(0))
+                .andExpect(jsonPath("$.ratingCount").value(0))
+                .andExpect(jsonPath("$.ratingAverage").value(nullValue()))
+                .andExpect(jsonPath("$.myRating").value(nullValue()));
+        rate(viewer, c.publicId(), "{\"score\":3}").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("RATING_REQUIRES_PURCHASE"));
+    }
+
+    @Test
     @DisplayName("공개는 GET /collections/{id} 한 단계만: 내 목록 · 하위 경로는 비로그인 401")
     void onlyDetailIsPublic() throws Exception {
         Ref c = insertCollection(owner, "공개", "PUBLIC");
@@ -662,6 +718,12 @@ class CollectionDetailIntegrationTest {
     private ResultActions detail(Long userId, String publicId) throws Exception {
         var request = get("/api/v1/collections/" + publicId).servletPath("/api/v1");
         return mvc.perform(userId == null ? request : request.with(authentication(member(userId))));
+    }
+
+    private ResultActions rate(long userId, String publicId, String body) throws Exception {
+        return mvc.perform(put("/api/v1/collections/" + publicId + "/rating").servletPath("/api/v1")
+                .with(csrf()).with(authentication(member(userId)))
+                .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private ResultActions update(long userId, String publicId, String body) throws Exception {

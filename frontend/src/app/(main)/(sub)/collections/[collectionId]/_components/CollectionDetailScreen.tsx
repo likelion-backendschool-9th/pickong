@@ -4,14 +4,14 @@ import { Pencil, Plus, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useCollection, useReorderCollectionPlaces } from "@/entities/collection";
+import { paidRatingText, paidSalesText, useCollection, useReorderCollectionPlaces } from "@/entities/collection";
 import { PlaceListItem } from "@/entities/place";
 import { SavePlaceButton } from "@/features/save-place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { visibilityLabel } from "@/shared/config/visibility";
 import { formatWon } from "@/shared/lib/money";
-import { MapView } from "@/shared/map";
+import { fitPlaces, MapView } from "@/shared/map";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Badge, EmptyState, ErrorState, Notice, Photo, Skeleton } from "@/shared/ui/display";
@@ -20,6 +20,7 @@ import { ClosedLock } from "@/shared/ui/VisibilityIcon";
 import { useToast } from "@/shared/ui/Toast";
 import { applyOrder, isSameOrder, moveId } from "../_lib/placeOrder";
 import { AddPlacesSheet } from "./AddPlacesSheet";
+import { CollectionRatingPicker } from "./CollectionRatingPicker";
 import { CollectionSaleControls } from "./CollectionSaleControls";
 import { SortablePlaceList } from "./SortablePlaceList";
 
@@ -134,6 +135,12 @@ export function CollectionDetailScreen({ id }: { id: string }) {
           >{c.owner.username}</Link> · {c.placeCount}곳 ·{" "}
           {c.price !== null ? "유료 컬렉션 · 전체 공개" : visibilityLabel(c.visibility)}
         </p>
+        {c.price !== null && (
+          <p className="mt-1 text-[12px] text-ink-sub">
+            {paidRatingText(c.ratingAverage, c.ratingCount)} · {paidSalesText(c.salesCount)}
+          </p>
+        )}
+        {c.price !== null && c.isPurchased && <CollectionRatingPicker collectionId={c.id} myRating={c.myRating} />}
         {c.description && <p className="mt-3 text-[14px] leading-relaxed text-ink-sub">{c.description}</p>}
 
         {c.isMine && (c.saleStatus === "PAUSED" || c.saleStatus === "ON_SALE") && <CollectionSaleControls collection={c} />}
@@ -159,6 +166,8 @@ export function CollectionDetailScreen({ id }: { id: string }) {
         {mapOpen && (
           <MapView
             className="-mx-5 mt-3 h-64"
+            // 담긴 장소가 모두 보이게 맞춥니다. 없으면 기본 지역에서 시작해 어느 지역 장소인지 알 수 없습니다 (#573)
+            {...fitPlaces(places)}
             markers={places.map((p, i) => ({ id: p.id, position: p.location, label: String(i + 1), title: p.name }))}
           />
         )}

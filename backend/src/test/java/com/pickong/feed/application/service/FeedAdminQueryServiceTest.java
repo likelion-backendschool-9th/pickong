@@ -7,7 +7,9 @@ import static org.mockito.Mockito.verify;
 import com.pickong.common.domain.Visibility;
 import com.pickong.feed.application.dto.AdminFeedView;
 import com.pickong.feed.application.dto.AdminFeedView.Author;
+import com.pickong.feed.application.port.in.FeedViewUseCase;
 import com.pickong.feed.application.port.out.AdminFeedQueryPort;
+import com.pickong.feed.application.port.out.FeedRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -23,11 +25,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class FeedAdminQueryServiceTest {
     @Mock AdminFeedQueryPort port;
+    @Mock FeedRepository feedRepository;
+    @Mock FeedViewUseCase feedViews;
     private FeedAdminQueryService service;
 
     @BeforeEach
     void setUp() {
-        service = new FeedAdminQueryService(port);
+        service = new FeedAdminQueryService(port, feedRepository, feedViews);
     }
 
     @ParameterizedTest

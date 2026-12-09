@@ -27,6 +27,12 @@ export interface Collection {
   saleStatus?: CollectionSaleStatus;
   /** 유료인데 내 것도 아니고 사지 않아서 미리보기만 볼 수 있음 */
   isLocked: boolean;
+  /** 별점 평균. 유료이고 점수가 있을 때만 소수 한 자리. 없으면 null */
+  ratingAverage: number | null;
+  /** 별점을 남긴 사람 수 */
+  ratingCount: number;
+  /** 환불되지 않은 구매 수 */
+  salesCount: number;
 }
 
 export interface CollectionDetail extends Collection {
@@ -37,6 +43,8 @@ export interface CollectionDetail extends Collection {
   /** 내 ACTIVE 구매 ID. 없으면 null */
   purchaseId: string | null;
   canPurchase: boolean;
+  /** 내가 남긴 별점. 구매를 유지할 때만 1~5, 아니면 null */
+  myRating: number | null;
 }
 
 export const PIN_COLORS: { value: PinColor; label: string }[] = [

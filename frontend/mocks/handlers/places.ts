@@ -5,7 +5,10 @@ import {
   canSellCollections,
   pauseIneligibleSales,
   publicCollectionPlaceIds,
+  activePurchase,
+  collectionCommerce,
   collectionDto,
+  collectionMemberActive,
   collectionPlaceIds,
   db,
   distanceMeters,
@@ -142,6 +145,14 @@ function requireSeller(userId: string) {
 
 function invalidSaleStatus(): never {
   throw new HttpError(400, "INVALID_COLLECTION_SALE_STATUS", "판매 상태를 확인해 주세요.");
+}
+
+/** 1~5 정수만 받습니다. 4.0은 되고 4.5는 안 됩니다. */
+function parseRating(raw: unknown): number {
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > 5) {
+    throw new HttpError(400, "INVALID_RATING", "별점은 1점부터 5점까지 정수로 입력해 주세요.");
+  }
+  return raw;
 }
 
 /** 한 번에 담을 수 있는 장소 수 (백엔드 CollectionCommandService.MAX_PLACES_PER_ADD와 같음) */
@@ -536,11 +547,14 @@ export const placeRoutes: Route[] = [
         return p && (p.visibility === "PUBLIC" || (viewer !== null && p.ownerId === viewer));
       });
       const visible = preview ? ids.slice(0, PREVIEW_COUNT) : ids;
+      const kept = viewer ? activePurchase(c.id, viewer) : undefined;
+      const myRating = kept ? db.ratings.find((r) => r.collectionId === c.id && r.userId === viewer)?.score ?? null : null;
       return {
         ...collectionDto(c, viewer),
         canPurchase: false,
         places: visible.map((id) => ({ ...placeDto(findPlace(id)!), savedByMe: mine.has(id) })),
         lockedPlaceCount: ids.length - visible.length,
+        myRating,
       };
     },
   },
@@ -635,6 +649,37 @@ export const placeRoutes: Route[] = [
       const front = placeIds.filter((id) => current.includes(id));
       c.placeOrder = [...front, ...current.filter((id) => !front.includes(id))];
       return collectionDto(c, userId);
+    },
+  },
+  {
+    /**
+     * 유료 컬렉션 별점. 환불되지 않은 구매가 있어야 하고 한 사람당 하나입니다.
+     * 다시 보내면 점수를 바꿉니다. 환불이 끝나면 그 점수는 빠집니다.
+     */
+    method: "PUT",
+    path: "/api/v1/collections/:id/rating",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = requireUser(ctx);
+      const score = parseRating(ctx.body?.score);
+      const c = db.collections.find((col) => col.id === ctx.params.id);
+      if (!c || !collectionMemberActive(c.ownerId)) {
+        throw new HttpError(404, "COLLECTION_NOT_FOUND", "컬렉션을 찾을 수 없어요.");
+      }
+      const purchased = activePurchase(c.id, userId) != null;
+      if (!purchased && c.hiddenAt && c.ownerId !== userId) {
+        throw new HttpError(404, "COLLECTION_NOT_FOUND", "컬렉션을 찾을 수 없어요.");
+      }
+      if (c.price == null) {
+        throw new HttpError(400, "RATING_PAID_ONLY", "유료 컬렉션에만 별점을 남길 수 있어요.");
+      }
+      if (!purchased) {
+        throw new HttpError(403, "RATING_REQUIRES_PURCHASE", "구매를 유지한 사람만 별점을 남길 수 있어요.");
+      }
+      const existing = db.ratings.find((r) => r.collectionId === c.id && r.userId === userId);
+      if (existing) existing.score = score;
+      else db.ratings.push({ collectionId: c.id, userId, score });
+      return { score, ...collectionCommerce(c.id) };
     },
   },
   { method: "POST", path: "/api/v1/collections/:id/purchase", handler: rejectCollectionPurchase, includeErrorStatus: true },

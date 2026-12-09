@@ -4,6 +4,7 @@ import com.pickong.collection.application.dto.AddCollectionPlacesCommand;
 import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionResult;
+import com.pickong.collection.application.dto.CollectionStats;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
 import com.pickong.collection.application.dto.CollectionPriceUpdate.Action;
@@ -294,6 +295,6 @@ public class CollectionCommandService implements CollectionCommandUseCase {
     private static CollectionSummary created(Collection c) {
         return new CollectionSummary(c.getPublicId(), c.getTitle(), c.getDescription(), null,
                 c.getVisibility(), c.getPinColor().name(), c.getPlaceCount(), c.getPrice(), c.isListed(), c.getPinIcon(),
-                c.getPrice() == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED);
+                c.getPrice() == null ? CollectionSaleStatus.FREE : CollectionSaleStatus.PAUSED, CollectionStats.none());
     }
 }

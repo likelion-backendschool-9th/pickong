@@ -3,7 +3,7 @@ import { accrual, creatorIds, processSettlement, publicRow, saleDto, salesOf, se
 import { normalizeReason, reasonError } from "../lib/reason.ts";
 import { excerpt } from "../lib/reportContentComparison.ts";
 import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
-import { collectionDto, db, findUser, pauseIneligibleSales, postDto } from "../db.ts";
+import { collectionDto, db, findUser, pauseIneligibleSales, postDto, removeRating } from "../db.ts";
 import { HttpError, RawResponse, notFound, type Route } from "../router.ts";
 import { requireAdmin, requireSuperAdmin } from "./adminAuth.ts";
 import seoulDistricts from "../data/seoulDistricts.json" with { type: "json" };
@@ -901,6 +901,33 @@ export const adminRoutes: Route[] = [
     handler: ({ query }) => contentList("POST", query.get("q") ?? ""),
   },
   {
+    /** 관리자 게시물 상세 (#578, 백엔드 AdminFeedDetailResponse와 같은 모양). 공개 범위 · 숨김과 관계없이 보여 줌 */
+    method: "GET",
+    path: "/api/v1/admin/feeds/:id",
+    handler: ({ params }) => {
+      const p = db.posts.find((post) => post.id === params.id);
+      if (!p) throw new HttpError(404, "FEED_NOT_FOUND", "피드를 찾을 수 없습니다");
+      const dto = postDto(p);
+      return {
+        id: p.id,
+        author: userSummary(p.authorId),
+        visibility: p.visibility,
+        hidden: hidden.has(`POST:${p.id}`),
+        reportCount: reports.filter((r) => r.targetType === "POST" && r.targetId === p.id).length,
+        content: dto.content,
+        // 본인 전용 값(사진 id)은 넣지 않음
+        items: dto.items.map((it) => ({ type: it.type, url: it.url, placeId: it.placeId, caption: it.caption, text: it.text })),
+        places: dto.places,
+        likeCount: dto.likeCount,
+        commentCount: dto.commentCount,
+        sponsored: false,
+        sponsorName: null,
+        createdAt: p.createdAt,
+        updatedAt: p.createdAt,
+      };
+    },
+  },
+  {
     method: "PATCH",
     path: "/api/v1/admin/feeds/:id",
     handler: ({ params, body }) => {
@@ -999,6 +1026,7 @@ export const adminRoutes: Route[] = [
       if (processing !== "REQUESTED") throw new HttpError(409, "REFUND_BLOCKED", "환불 신청 상태가 아니에요.");
       if (!approve && !rejectReason) throw new HttpError(400, "INVALID_INPUT", "거절 사유를 입력해 주세요.");
       if (approve && adminRefund(p).blockedReason) throw new HttpError(409, "REFUND_BLOCKED", "환불할 수 없는 구매예요. 거절해 주세요.");
+      if (approve) removeRating(p.collectionId, p.userId);
       p.status = approve ? "REFUNDED" : "REFUND_REJECTED";
       p.refund = { ...p.refund, processedAt: new Date().toISOString(), rejectReason: approve ? null : rejectReason, processedBy: adminAccountId ?? "mock", processingStatus: approve ? "COMPLETED" : "REJECTED" };
       return adminRefund(p);

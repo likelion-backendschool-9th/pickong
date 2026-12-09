@@ -39,7 +39,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class AdminAccessHttpIntegrationTest {
 
-    private static final String PROXY = "172.18.0.5";
     private static final String PASSWORD = "abcd1234";
 
     @Autowired
@@ -229,11 +228,10 @@ class AdminAccessHttpIntegrationTest {
         return request.servletPath("/api/v1").session(session).with(from(ip));
     }
 
-    /** 내부 프록시(Next)를 거쳐 그 IP에서 온 요청 */
+    /** MockMvc에는 Tomcat Valve가 적용된 뒤의 주소를 전달합니다. */
     private static org.springframework.test.web.servlet.request.RequestPostProcessor from(String ip) {
         return request -> {
-            request.setRemoteAddr(PROXY);
-            request.addHeader("X-Forwarded-For", ip + ", 172.18.0.1");
+            request.setRemoteAddr(ip);
             return request;
         };
     }
