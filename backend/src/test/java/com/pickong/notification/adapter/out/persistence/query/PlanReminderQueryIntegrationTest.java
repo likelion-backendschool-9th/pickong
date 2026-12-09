@@ -91,6 +91,17 @@ class PlanReminderQueryIntegrationTest {
     }
 
     @Test
+    @DisplayName("날짜를 옮긴 일정(#495): 알릴 시각 전에 옮겼으면 알리고, 뒤에 옮겼으면 만든 시각과 같이 알리지 않음")
+    void dateChangedAfterRemindTime() {
+        long movedBefore = insertPlan(me, "2026-12-08", "PLANNING", LONG_AGO, place);
+        long movedAfter = insertPlan(me, "2026-12-08", "PLANNING", LONG_AGO, place);
+        jdbc.update("UPDATE plans SET date_changed_at = CAST(? AS timestamptz) WHERE id = ?", "2026-12-07T19:59:00+09:00", movedBefore);
+        jdbc.update("UPDATE plans SET date_changed_at = CAST(? AS timestamptz) WHERE id = ?", "2026-12-07T20:30:00+09:00", movedAfter);
+
+        assertThat(due()).contains(target(movedBefore)).doesNotContain(target(movedAfter));
+    }
+
+    @Test
     @DisplayName("회원이 고른 시각: 당일 18시는 따라잡는 범위 안이라 알리고, 당일 8시는 이미 지나 알리지 않음")
     void chosenTime() {
         long sameDay18 = insertUser("ACTIVE");

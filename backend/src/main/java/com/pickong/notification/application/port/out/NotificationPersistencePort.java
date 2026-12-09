@@ -14,5 +14,8 @@ public interface NotificationPersistencePort {
 
     void markAllRead(long userId);
 
+    /** 이 일정의 일정 알림(PLAN_REMINDER)을 지웁니다 */
+    void deletePlanReminder(long userId, long planId);
+
     void deleteAllOf(long userId);
 }
