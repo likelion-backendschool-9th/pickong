@@ -50,6 +50,8 @@ public class Plan {
     private PlanStatus status;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
+    /** 날짜를 마지막으로 바꾼 시각 (#495). 바꾼 적이 없으면 null */
+    private OffsetDateTime dateChangedAt;
     @Builder.Default
     private List<PlanItem> items = new ArrayList<>();
 
@@ -85,6 +87,25 @@ public class Plan {
     public void rename(String title, OffsetDateTime now) {
         this.title = validTitle(title);
         this.updatedAt = now;
+    }
+
+    /**
+     * 날짜를 바꿉니다 (#495). 다녀온 일정(DONE)은 다녀온 날이 기록이라 바꿀 수 없습니다.
+     *
+     * @return 날짜가 실제로 바뀌었으면 true (같은 날짜면 아무것도 바꾸지 않고 false)
+     */
+    public boolean changeDate(LocalDate date, OffsetDateTime now) {
+        if (date == null) {
+            throw new BusinessException(PlanErrorCode.INVALID_PLAN_DATE);
+        }
+        ensureNotDone();
+        if (date.equals(planDate)) {
+            return false;
+        }
+        this.planDate = date;
+        this.dateChangedAt = now;
+        this.updatedAt = now;
+        return true;
     }
 
     /**

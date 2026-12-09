@@ -57,6 +57,9 @@ public class PlanJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    @Column(name = "date_changed_at")
+    private OffsetDateTime dateChangedAt;
+
     public static PlanJpaEntity from(Plan plan) {
         PlanJpaEntity entity = new PlanJpaEntity();
         entity.id = plan.getId();
@@ -75,6 +78,7 @@ public class PlanJpaEntity {
         memo = plan.getMemo();
         status = plan.getStatus().name();
         updatedAt = plan.getUpdatedAt();
+        dateChangedAt = plan.getDateChangedAt();
     }
 
     public Plan toDomain(List<PlanItem> items) {
@@ -89,6 +93,7 @@ public class PlanJpaEntity {
                 .status(PlanStatus.valueOf(status))
                 .createdAt(createdAt)
                 .updatedAt(updatedAt)
+                .dateChangedAt(dateChangedAt)
                 .items(new ArrayList<>(items))
                 .build();
     }

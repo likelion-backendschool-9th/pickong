@@ -41,6 +41,13 @@ public interface NotificationJpaRepository extends JpaRepository<NotificationJpa
     int markAllRead(@Param("userId") long userId);
 
     @Modifying
+    @Query(value = """
+            DELETE FROM notifications
+             WHERE user_id = :userId AND type = 'PLAN_REMINDER' AND target_type = 'PLAN' AND target_id = :planId
+            """, nativeQuery = true)
+    int deletePlanReminder(@Param("userId") long userId, @Param("planId") long planId);
+
+    @Modifying
     @Query(value = "DELETE FROM notifications WHERE user_id = :userId OR actor_id = :userId", nativeQuery = true)
     int deleteAllOf(@Param("userId") long userId);
 }
