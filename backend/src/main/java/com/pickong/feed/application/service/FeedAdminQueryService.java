@@ -29,6 +29,11 @@ public class FeedAdminQueryService implements FeedAdminQueryUseCase {
     }
 
     @Override
+    public long countHiddenContent() {
+        return feeds.countHiddenContent();
+    }
+
+    @Override
     public List<AdminFeedView> list(String query) {
         String search = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
         // 현재 계약은 페이지 없는 전체 목록입니다. mock과 동일하게 제목·닉네임을 문자 그대로 검색합니다.

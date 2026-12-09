@@ -1,16 +1,65 @@
 import type { Place } from "@/entities/place";
 import type { CreatePostItem, Post, PostAuthor, PostItem } from "@/entities/post";
 import type { Visibility } from "@/shared/config/visibility";
+import { DEFAULT_VIEW, sameView, type CropView } from "@/shared/lib/crop";
 
 /** 고른 사진 한 장 */
 export interface DraftPhoto {
   key: string;
-  /** 화면 미리보기 주소 (기기 사진은 blob:, 예시 사진은 /images/...) */
+  /** 화면 미리보기 주소. 자른 뒤에는 자른 사진(blob:), 자르기 전에는 원본(기기 사진 blob:, 예시 사진 /images/...) */
   url: string;
-  /** 기기에서 고른 원본 파일. 예시 사진은 없음 (게시할 때 url에서 읽음) */
+  /** 올릴 파일. 자른 뒤에는 자른 사진, 자르기 전에는 기기 원본. 예시 사진은 자르기 전엔 없음 (url에서 읽음) */
   file?: File;
   /** 이미 올린 사진의 id (수정할 때 원래 있던 사진, #327). 있으면 다시 올리지 않고 이 id로 보냄 */
   mediaFileId?: number;
+  /**
+   * 자르기 전 원본과 고른 위치. 사진 선택에서 [다음]을 누를 때 1:1로 잘라 채움 (applyCrops)
+   * 사진 선택으로 돌아오면 원본으로 위치를 다시 맞춤. 수정의 원래 사진(이미 올린 사진)은 없음
+   */
+  source?: { url: string; file?: File; view: CropView };
+}
+
+/** 게시물 사진 비율 (가로/세로). 피드 · 미리보기 · 프로필 격자 모두 정사각형 */
+export const POST_PHOTO_ASPECT = 1;
+
+/** 사진 선택 화면에서 보여 줄 원본 주소 (자른 사진이면 자르기 전 원본) */
+export function sourceUrlOf(photo: DraftPhoto): string {
+  return photo.source?.url ?? photo.url;
+}
+
+/** 위치를 맞출 수 있는 사진인지. 이미 올린 사진(수정의 원래 사진)은 원본이 없어 그대로 씀 */
+export function isCroppable(photo: DraftPhoto): boolean {
+  return photo.mediaFileId == null;
+}
+
+/** 지금 고른 위치: 사진 선택에서 바꾼 값 → 지난번에 자른 위치 → 가운데 */
+export function viewOf(photo: DraftPhoto, views: ReadonlyMap<string, CropView>): CropView {
+  return views.get(photo.key) ?? photo.source?.view ?? DEFAULT_VIEW;
+}
+
+/**
+ * 사진 선택의 [다음]: 고른 위치대로 1:1로 잘라 미리보기 · 올릴 파일을 자른 사진으로 바꿈
+ * - 이미 올린 사진과, 지난번과 같은 위치로 자른 사진은 그대로 둠 (다시 자르지 않음)
+ * - 한 장씩 차례로 자름 (큰 사진 여러 장을 한꺼번에 읽으면 휴대폰 메모리가 모자람)
+ * 자르기 · 미리보기 주소 만들기는 받아서 씀 (브라우저 없이 테스트)
+ */
+export async function applyCrops(
+  photos: DraftPhoto[],
+  views: ReadonlyMap<string, CropView>,
+  deps: { crop: (source: { url: string; file?: File }, view: CropView) => Promise<File>; toUrl: (file: File) => string },
+): Promise<DraftPhoto[]> {
+  const result: DraftPhoto[] = [];
+  for (const photo of photos) {
+    const view = viewOf(photo, views);
+    if (!isCroppable(photo) || (photo.source && sameView(photo.source.view, view))) {
+      result.push(photo);
+      continue;
+    }
+    const source = photo.source ?? { url: photo.url, file: photo.file };
+    const file = await deps.crop(source, view);
+    result.push({ key: photo.key, url: deps.toUrl(file), file, source: { url: source.url, file: source.file, view } });
+  }
+  return result;
 }
 
 /**
@@ -57,8 +106,13 @@ export function countOf(items: DraftItem[], kind: DraftItem["kind"]): number {
  * 텍스트는 그대로 둠
  */
 export function syncPhotos(items: DraftItem[], photos: DraftPhoto[]): DraftItem[] {
-  const keep = new Set(photos.map((p) => p.key));
-  const kept = items.filter((i) => i.kind === "note" || keep.has(i.key));
+  const byKey = new Map(photos.map((p) => [p.key, p]));
+  // 남긴 사진도 위치를 다시 맞췄으면 자른 사진이 바뀌므로 새 사진으로 바꿔 끼움
+  const kept = items.flatMap((i): DraftItem[] => {
+    if (i.kind === "note") return [i];
+    const photo = byKey.get(i.key);
+    return photo ? [{ ...i, photo }] : [];
+  });
   const existing = new Set(kept.map((i) => i.key));
   return [...kept, ...photos.filter((p) => !existing.has(p.key)).map(photoItem)];
 }

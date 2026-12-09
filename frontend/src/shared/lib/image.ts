@@ -1,4 +1,5 @@
 import { ApiError } from "@/shared/api/errors";
+import { cropRect, type CropView } from "./crop";
 
 /** 업로드 전 사진의 긴 변 최대 길이(px). 피드 최대 폭 480px × 고해상도 화면 3배 = 1440px이면 충분함 */
 export const MAX_IMAGE_EDGE = 1440;
@@ -85,13 +86,7 @@ export async function encodeWithinTarget(
  * 브라우저 전용 (createImageBitmap, canvas)
  */
 export async function prepareImage(source: Blob): Promise<Blob> {
-  let bitmap: ImageBitmap;
-  try {
-    // from-image: 사진의 회전 정보(EXIF Orientation)를 먼저 적용해 그려서, 정보를 지워도 사진이 눕지 않게 함
-    bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
-  } catch {
-    throw new ImagePrepareError("이 사진 형식은 올릴 수 없어요. JPG · PNG · WEBP 사진을 골라 주세요.");
-  }
+  const bitmap = await readBitmap(source);
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) {
@@ -112,6 +107,45 @@ export async function prepareImage(source: Blob): Promise<Blob> {
 
   try {
     return await encodeWithinTarget(encode, MAX_IMAGE_EDGE);
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** 사진 읽기. from-image: 회전 정보(EXIF Orientation)를 먼저 적용해 그려서, 정보를 지워도 사진이 눕지 않게 함 */
+async function readBitmap(source: Blob): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(source, { imageOrientation: "from-image" });
+  } catch {
+    throw new ImagePrepareError("이 사진 형식은 올릴 수 없어요. JPG · PNG · WEBP 사진을 골라 주세요.");
+  }
+}
+
+/** 자른 사진의 중간 저장 품질. 올릴 때 prepareImage가 한 번 더 압축하므로 화질이 거의 줄지 않게 높게 둠 */
+const CROP_QUALITY = 0.92;
+
+/**
+ * 사진 자르기: 틀(가로/세로 = aspect)에서 고른 영역(view, shared/lib/crop)만 새 사진으로 만듦
+ * - 결과는 긴 변 1440px 이하 JPEG 파일이라 기존 업로드(prepareImage → uploadPhoto)를 그대로 거침
+ * - 다시 그리므로 EXIF(촬영 위치 등)도 빠짐
+ * 브라우저 전용 (createImageBitmap, canvas)
+ */
+export async function cropImage(source: Blob, view: CropView, aspect = 1): Promise<File> {
+  const bitmap = await readBitmap(source);
+  try {
+    const rect = cropRect({ width: bitmap.width, height: bitmap.height }, aspect, view);
+    const { width, height } = fitWithin(Math.round(rect.width), Math.round(rect.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new ImagePrepareError("사진을 준비하지 못했어요. 다시 시도해 주세요.");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(bitmap, rect.x, rect.y, rect.width, rect.height, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", CROP_QUALITY));
+    if (!blob) throw new ImagePrepareError("사진을 준비하지 못했어요. 다시 시도해 주세요.");
+    return new File([blob], "photo.jpg", { type: blob.type });
   } finally {
     bitmap.close();
   }

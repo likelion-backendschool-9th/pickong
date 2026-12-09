@@ -19,7 +19,7 @@ export function PostDetailScreen({ id }: { id: string }) {
     <div>
       <TopBar title="게시물" backHref={routes.feed()} />
       {isPending ? (
-        <Skeleton className="aspect-[13/10] w-full rounded-none" />
+        <Skeleton className="aspect-square w-full rounded-none" />
       ) : isError ? (
         <ErrorState message={errorMessage(error)} />
       ) : (

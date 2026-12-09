@@ -3,7 +3,7 @@
 import { List, Map as MapIcon, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFeed, postKeys, type FeedTab } from "@/entities/post";
 import { useQueryClient } from "@tanstack/react-query";
 import { PostCard } from "@/widgets/post-card";
@@ -18,12 +18,26 @@ import { PullToRefresh } from "@/shared/ui/PullToRefresh";
 import { FeedMap } from "./FeedMap";
 import { NotificationBell } from "./NotificationBell";
 import { RegionDropdown } from "./RegionDropdown";
+import {
+  feedViewKey,
+  getFeedScroll,
+  getLastFeedTab,
+  restoredScroll,
+  saveFeedScroll,
+  setLastFeedTab,
+} from "../_lib/feedViewMemory";
+import { homeReselectAction } from "../_lib/homeReselect";
 
 /**
  * 홈 피드. 목록 · 지도 전환은 주소(?view=map)에 남기므로, 하단바 홈(/feed)을 누르면 언제나 피드 목록으로 돌아옵니다.
  */
 export function FeedScreen() {
-  const [tab, setTab] = useState<FeedTab>("following");
+  // 다른 탭에 갔다 돌아오면 보던 탭(팔로잉 · 추천)으로 시작함 (#612)
+  const [tab, setTabState] = useState<FeedTab>(getLastFeedTab);
+  const setTab = (next: FeedTab) => {
+    setLastFeedTab(next);
+    setTabState(next);
+  };
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -118,25 +132,64 @@ function FeedList({ tab, region }: { tab: FeedTab; region?: string }) {
   // 무한 스크롤: 목록 맨 아래 감지 요소가 보이면 다음 페이지 요청 (다음 페이지가 없거나 불러오는 중이면 부르지 않음)
   const loadMoreRef = useLoadMore({ fetchNextPage, hasNextPage, isFetchingNextPage });
 
-  // 피드에서 홈 버튼을 다시 누르면: 맨 위로 올라간 뒤 당겨서 새로고침한 것처럼 새로고침
+  const viewKey = feedViewKey(tab, regionParam);
+  const refreshingRef = useRef(false);
+
+  // 위치 기억 (#612): 목록이 보이는 동안만 저장함. 스켈레톤으로 바뀌며 페이지가 줄어 생기는 스크롤 값은 저장하지 않음
+  const trackedKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    trackedKey.current = isPending ? null : viewKey;
+  });
+  useEffect(() => {
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (trackedKey.current) saveFeedScroll(trackedKey.current, window.scrollY);
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  // 목록이 처음 보일 때(다른 탭에서 돌아옴 · 팔로잉/추천 전환) 그 탭에서 보던 위치로 이동함
+  const restoredFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (isPending) {
+      restoredFor.current = null;
+      return;
+    }
+    if (restoredFor.current === viewKey) return;
+    restoredFor.current = viewKey;
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    window.scrollTo(0, restoredScroll(getFeedScroll(viewKey), maxScroll));
+  });
+
+  // 피드에서 홈 버튼을 다시 누르면: 스크롤돼 있으면 맨 위로만, 이미 맨 위면 새로고침 한 번 (#612)
   useEffect(() => {
     const onReselect = () => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      const started = Date.now();
-      const wait = () => {
-        if (window.scrollY <= 1 || Date.now() - started > 800) setRefreshSignal((n) => n + 1);
-        else requestAnimationFrame(wait);
-      };
-      requestAnimationFrame(wait);
+      const action = homeReselectAction({ scrollY: window.scrollY, refreshing: refreshingRef.current });
+      if (action === "scroll-top") window.scrollTo({ top: 0, behavior: "smooth" });
+      else if (action === "refresh") setRefreshSignal((n) => n + 1);
     };
     window.addEventListener(HOME_RESELECT_EVENT, onReselect);
     return () => window.removeEventListener(HOME_RESELECT_EVENT, onReselect);
   }, []);
 
   // pull-to-refresh: 캐시를 초기화하고 1페이지부터 다시 불러옴
-  // resetQueries는 Promise를 반환해 스피너가 데이터 로드 완료까지 유지됨
-  const handleRefresh = () =>
-    qc.resetQueries({ queryKey: postKeys.feed(tab, regionParam), exact: true });
+  // resetQueries는 Promise를 반환해 스피너가 데이터 로드 완료까지 유지됨. 끝날 때까지 홈 재탭은 무시함
+  const handleRefresh = () => {
+    refreshingRef.current = true;
+    return qc
+      .resetQueries({ queryKey: postKeys.feed(tab, regionParam), exact: true })
+      .finally(() => {
+        refreshingRef.current = false;
+      });
+  };
 
   if (isPending) {
     return (
@@ -145,7 +198,7 @@ function FeedList({ tab, region }: { tab: FeedTab; region?: string }) {
           <Skeleton className="size-9 rounded-full" />
           <Skeleton className="h-4 w-24" />
         </div>
-        <Skeleton className="aspect-[13/10] w-full rounded-none" />
+        <Skeleton className="aspect-square w-full rounded-none" />
         <Skeleton className="mx-4 h-4 w-2/3" />
       </div>
     );
@@ -171,7 +224,7 @@ function FeedList({ tab, region }: { tab: FeedTab; region?: string }) {
           {/* 다음 페이지 로딩 스피너 */}
           {isFetchingNextPage && (
             <div className="space-y-3 py-3">
-              <Skeleton className="aspect-[13/10] w-full rounded-none" />
+              <Skeleton className="aspect-square w-full rounded-none" />
             </div>
           )}
           {/* 이 div가 화면에 들어오면 다음 페이지 요청 (useLoadMore) */}

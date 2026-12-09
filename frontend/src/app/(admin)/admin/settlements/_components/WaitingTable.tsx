@@ -1,9 +1,15 @@
+import { Button } from "@/shared/ui/Button";
+import type { AdminUserSummary } from "../../_lib/models";
 import { formatWon } from "@/shared/lib/money";
 import type { Accrual } from "../../_api/adminApi";
 import { CreatorButton, type CreatorRef } from "./CreatorButton";
 
 /** 마감 전 크리에이터별 누적 금액 */
-export function WaitingTable({ rows, onOpen }: { rows: Accrual[]; onOpen: (creator: CreatorRef) => void }) {
+export function WaitingTable({ rows, onOpen, onCloseSettlement }: {
+  rows: Accrual[];
+  onOpen: (creator: CreatorRef) => void;
+  onCloseSettlement?: (creator: AdminUserSummary) => void;
+}) {
   return (
     <div className="admin-scroll">
       <table className="admin-table">
@@ -14,6 +20,7 @@ export function WaitingTable({ rows, onOpen }: { rows: Accrual[]; onOpen: (creat
             <th className="text-right">세전 누적액</th>
             <th>최소 금액까지</th>
             <th className="text-right">환불 가능 기간 · 처리 대기</th>
+            {onCloseSettlement && <th>마감</th>}
           </tr>
         </thead>
         <tbody>
@@ -34,6 +41,9 @@ export function WaitingTable({ rows, onOpen }: { rows: Accrual[]; onOpen: (creat
                   <span className="text-[12px] text-ink-faint tabular-nums">{a.eligible ? "최소 금액 충족" : formatWon(a.minAmount - a.share) + " 부족"}</span>
                 </td>
                 <td className="text-right tabular-nums">{formatWon(a.pendingShare)}</td>
+                {onCloseSettlement && <td>{a.creator && (
+                  <Button size="sm" variant="outline" onClick={() => a.creator && onCloseSettlement(a.creator)}>수동 마감</Button>
+                )}</td>}
               </tr>
             );
           })}

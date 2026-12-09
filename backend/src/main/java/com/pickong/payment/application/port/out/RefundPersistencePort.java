@@ -13,6 +13,8 @@ public interface RefundPersistencePort {
 
     Optional<Refund> findByPaymentIdForUpdate(long paymentId);
 
+    long countByStatuses(List<RefundStatus> statuses);
+
     List<Refund> findByStatuses(List<RefundStatus> statuses);
 
     List<Long> findRecoveryPaymentIds(OffsetDateTime before, int limit);

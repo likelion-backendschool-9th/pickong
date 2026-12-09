@@ -10,9 +10,9 @@ import { can } from "./_lib/permissions";
 import { usePendingReportCount } from "./_lib/useAdminBadges";
 
 /** 관리자 홈. 통계를 볼 수 없는 스태프는 처리할 일만 봄 (#502) */
-export function AdminHome({ unifiedSummary }: { unifiedSummary?: boolean }) {
+export function AdminHome() {
   const role = useAdminSession()?.role;
-  return can(role, "VIEW_ANALYTICS") ? <AdminDashboard unifiedSummary={unifiedSummary} /> : <StaffHome />;
+  return can(role, "VIEW_ANALYTICS") ? <AdminDashboard /> : <StaffHome />;
 }
 
 function StaffHome() {

@@ -9,6 +9,7 @@ import java.util.UUID;
 public interface SettlementReadPort {
     record DetailRow(long sellerId, Entry entry) {}
 
+    long countAwaitingPayout();
     List<Entry> list(List<String> statuses, String keyword, int offset);
     Optional<DetailRow> detail(long id);
     List<Event> events(long id, int offset);

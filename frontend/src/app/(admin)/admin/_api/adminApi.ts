@@ -103,15 +103,6 @@ export interface SettlementDetail extends Settlement {
   }>;
 }
 
-export interface AdminSummary {
-  pendingReports: number;
-  pendingCreatorApplications: number;
-  pendingRefunds: number;
-  scheduledSettlements: number;
-  sanctionedUsers: number;
-  hiddenContents: number;
-}
-
 /** 처리하면 대시보드 숫자와 목록이 함께 바뀌므로 관리자 데이터 전체를 다시 받습니다. */
 function useAdminMutation<T, R>(fn: (input: T) => Promise<R>, moderation = false) {
   const qc = useQueryClient();
@@ -139,18 +130,14 @@ export interface AdminStats {
   todayMemberVisitors?: number;
   publicFeeds?: number;
   feedsWithPlace?: number;
-  /** 환불 대기와 지급 예정 정산. 백엔드에 결제가 생기기 전에는 없음 */
+  /** 관리자 처리 현황. 이전 버전 백엔드에서는 필드가 없을 수 있음 */
   pendingRefunds?: number;
   scheduledSettlements?: number;
+  sanctionedUsers?: number;
+  hiddenContents?: number;
   /** 최근 14일 상위 5개. source가 null이면 직접 방문 */
   sources?: { source: string | null; count: number }[];
 }
-
-export const useAdminSummary = (enabled = true) => useQuery({
-  queryKey: [...adminKey, "summary"],
-  queryFn: () => http.get<AdminSummary>("/admin/summary"),
-  enabled,
-});
 
 /** 방문자와 전체 수치 (#428) */
 export const useAdminStats = (enabled = true) => useQuery({
@@ -246,8 +233,8 @@ export function reviewCreatorMutation(client: QueryClient) {
   };
 }
 
-export const useCreatorApplications = (status: "PENDING" | "REVIEWED") =>
-  useQuery(creatorApplicationsQuery(status));
+export const useCreatorApplications = (status: "PENDING" | "REVIEWED", enabled = true) =>
+  useQuery({ ...creatorApplicationsQuery(status), enabled });
 
 export const usePendingCreatorApplicationCount = (enabled = true) =>
   useQuery({ ...creatorApplicationCountQuery(), enabled });
@@ -312,7 +299,10 @@ export const useSettlementDetail = (id: string, salePage: number, eventPage: num
 
 export function useSettlementAction() {
   const qc = useQueryClient();
-  const refresh = () => qc.invalidateQueries({ queryKey: [...adminKey, "settlements"] });
+  const refresh = () => Promise.all([
+    qc.invalidateQueries({ queryKey: [...adminKey, "settlements"] }),
+    qc.invalidateQueries({ queryKey: [...adminKey, "stats"] }),
+  ]);
   return useMutation({
     mutationFn: ({ id, ...body }: { id: string; action: "HOLD" | "RELEASE"; reason?: string }) =>
       http.post<{ id: string; status: SettlementStatus }>(`/admin/settlements/${encodeURIComponent(id)}`, body),

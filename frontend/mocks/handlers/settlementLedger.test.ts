@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { db, ME_ID } from "../db.ts";
-import { accrual, closeMonth, processSettlement } from "./settlementLedger.ts";
+import { accrual, closeMonth, closeSellerMonth, processSettlement } from "./settlementLedger.ts";
 
 describe("월 정산 mock", () => {
   it("최소 금액을 넘긴 크리에이터만 정산을 만들고 같은 판매는 다시 담지 않는다", () => {
@@ -24,6 +24,13 @@ describe("월 정산 mock", () => {
     } finally {
       db.purchases.splice(db.purchases.findIndex((p) => p.id === row.id), 1);
     }
+  });
+
+  it("수동 마감은 시작하지 않은 월과 형식 오류를 거절하고, 대상 판매가 없으면 빈 응답을 준다", () => {
+    const now = Date.parse("2027-01-01T00:00:00+09:00");
+    expect(() => closeSellerMonth("u-no-sales", "2027-01", "admin", now)).toThrow("아직 마감");
+    expect(() => closeSellerMonth("u-no-sales", "2026-13", "admin", now)).toThrow("대상 월");
+    expect(closeSellerMonth("u-no-sales", "2026-12", "admin", now)).toBeUndefined();
   });
 
   it("보류는 사유가 있어야 하고 처리할 때마다 기록이 남는다", () => {

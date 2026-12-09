@@ -839,6 +839,8 @@ class PaymentHttpIntegrationTest {
                 .andExpect(jsonPath("$[0].processingStatus").value("REQUESTED"))
                 .andExpect(jsonPath("$[0].paymentKey").doesNotHaveJsonPath());
         listRefunds("DONE").andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/v1/admin/stats").servletPath("/api/v1").session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pendingRefunds").value(1));
     }
 
     @Test
@@ -1291,6 +1293,11 @@ class PaymentHttpIntegrationTest {
                 .andExpect(jsonPath("$.total.fee").value(10000));
         assertThat(linkedTo(first)).isEqualTo(id);
         assertThat(linkedTo(pending)).isNull();
+        mvc.perform(get("/api/v1/admin/stats").servletPath("/api/v1").session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scheduledSettlements").value(1));
+        jdbc.update("UPDATE creator_settlements SET status = 'HELD' WHERE id = ?", id);
+        mvc.perform(get("/api/v1/admin/stats").servletPath("/api/v1").session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.scheduledSettlements").value(0));
     }
 
     @Test

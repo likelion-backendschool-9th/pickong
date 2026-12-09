@@ -48,6 +48,12 @@ public class SettlementReadAdapter implements SettlementReadPort {
     }
 
     @Override
+    public long countAwaitingPayout() {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM creator_settlements WHERE status IN ('PENDING', 'CONFIRMED')", Long.class);
+    }
+
+    @Override
     public List<Entry> list(List<String> statuses, String keyword, int offset) {
         var placeholders = String.join(",", java.util.Collections.nCopies(statuses.size(), "?"));
         var args = new ArrayList<Object>(statuses);
