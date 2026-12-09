@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.inquiry.application.dto.InquiryView;
 import com.pickong.inquiry.application.port.in.AdminInquiryUseCase;
 import com.pickong.inquiry.application.port.in.InquiryUseCase;
@@ -13,6 +14,8 @@ import com.pickong.inquiry.domain.InquiryErrorCode;
 import com.pickong.inquiry.domain.policy.InquiryContentPolicy;
 import com.pickong.inquiry.domain.vo.InquiryStatus;
 import com.pickong.inquiry.domain.vo.InquiryType;
+import com.pickong.inquiry.domain.vo.InquiryIssueKind;
+import com.pickong.inquiry.domain.vo.InquiryRootCause;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +33,78 @@ class InquiryIntegrationTest {
     @Autowired AdminInquiryUseCase adminInquiries;
     @Autowired InquiryWithdrawalUseCase withdrawal;
     @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void classifiesInquiryWithoutChangingResolutionState() {
+        long member = user();
+        long admin = admin();
+        InquiryView inquiry = inquiries.create(member, InquiryType.PAYMENT, "결제 화면을 찾기 어려워요");
+
+        adminInquiries.classify(admin, inquiry.id(), InquiryIssueKind.USABILITY, InquiryRootCause.INFORMATION);
+        var classified = adminInquiries.list(null).stream().filter(item -> item.id().equals(inquiry.id()))
+                .findFirst().orElseThrow();
+        assertThat(classified.status()).isEqualTo(InquiryStatus.PENDING);
+        assertThat(classified.issueKind()).isEqualTo(InquiryIssueKind.USABILITY);
+        assertThat(classified.rootCause()).isEqualTo(InquiryRootCause.INFORMATION);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE admin_id = ? AND action_type = 'CLASSIFY_INQUIRY'",
+                Long.class, admin)).isEqualTo(1L);
+
+        adminInquiries.resolve(admin, inquiry.id());
+        adminInquiries.classify(admin, inquiry.id(), InquiryIssueKind.BUG, InquiryRootCause.PRODUCT);
+        var changed = adminInquiries.list(InquiryStatus.RESOLVED).stream()
+                .filter(item -> item.id().equals(inquiry.id())).findFirst().orElseThrow();
+        assertThat(changed.issueKind()).isEqualTo(InquiryIssueKind.BUG);
+        assertThat(changed.rootCause()).isEqualTo(InquiryRootCause.PRODUCT);
+        assertThat(changed.status()).isEqualTo(InquiryStatus.RESOLVED);
+    }
+
+    @Test
+    void classifiesCancelledInquiryWithoutChangingItsStatus() {
+        long member = user();
+        long admin = admin();
+        InquiryView inquiry = inquiries.create(member, InquiryType.OTHER, "취소한 문의");
+        inquiries.cancel(member, inquiry.id());
+
+        adminInquiries.classify(admin, inquiry.id(), InquiryIssueKind.POLICY, InquiryRootCause.POLICY);
+
+        // 취소 상태는 그대로 두고 분류만 남아야됨
+        var classified = adminInquiries.list(InquiryStatus.CANCELLED).stream()
+                .filter(item -> item.id().equals(inquiry.id())).findFirst().orElseThrow();
+        assertThat(classified.status()).isEqualTo(InquiryStatus.CANCELLED);
+        assertThat(classified.issueKind()).isEqualTo(InquiryIssueKind.POLICY);
+        assertThat(classified.rootCause()).isEqualTo(InquiryRootCause.POLICY);
+    }
+
+    @Test
+    void classifyRejectsUnknownInquiryAndMissingValuesWithoutSavingAnything() {
+        long admin = admin();
+        InquiryView inquiry = inquiries.create(user(), InquiryType.OTHER, "분류 전 문의");
+
+        // 없는 문의 id면 404 코드, 분류 값이 빠지면 400 코드
+        assertCode(() -> adminInquiries.classify(admin, UUID.randomUUID(), InquiryIssueKind.BUG, InquiryRootCause.PRODUCT),
+                InquiryErrorCode.INQUIRY_NOT_FOUND);
+        assertThatThrownBy(() -> adminInquiries.classify(admin, inquiry.id(), null, InquiryRootCause.PRODUCT))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT));
+        assertThatThrownBy(() -> adminInquiries.classify(admin, inquiry.id(), InquiryIssueKind.BUG, null))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT));
+
+        // 실패한 요청은 분류 값과 관리자 작업 기록을 남기지 않아야 됨
+        var untouched = adminInquiries.list(null).stream().filter(item -> item.id().equals(inquiry.id()))
+                .findFirst().orElseThrow();
+        assertThat(untouched.issueKind()).isNull();
+        assertThat(untouched.rootCause()).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE admin_id = ? AND action_type = 'CLASSIFY_INQUIRY'",
+                Long.class, admin)).isZero();
+    }
+
+    @Test
+    void memberInquiryResponseDoesNotExposeClassification() {
+        // 회원 응답 DTO에는 관리자 분류 필드가 없어야 됨
+        assertThat(java.util.Arrays.stream(InquiryView.class.getRecordComponents()).map(java.lang.reflect.RecordComponent::getName))
+                .doesNotContain("issueKind", "rootCause", "classifiedBy", "classifiedAt");
+    }
 
     @Test
     void createsOwnInquiryAndAdminResolvesItWithAuditRecord() {

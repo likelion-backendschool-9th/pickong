@@ -3,6 +3,7 @@ package com.pickong.auth.adapter.in.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -132,6 +133,21 @@ class SecurityIntegrationTest {
     void inquiryResolveRequiresAdmin() throws Exception {
         mvc.perform(api(post("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/resolve"))
                         .cookie(accessCookie(42L)).with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("비로그인과 일반 회원은 문의 분류 API를 호출할 수 없다")
+    void inquiryClassificationRequiresAdmin() throws Exception {
+        mvc.perform(api(patch("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/analysis"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"issueKind\":\"BUG\",\"rootCause\":\"PRODUCT\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(patch("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/analysis"))
+                        .cookie(accessCookie(42L)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"issueKind\":\"BUG\",\"rootCause\":\"PRODUCT\"}"))
                 .andExpect(status().isForbidden());
     }
 

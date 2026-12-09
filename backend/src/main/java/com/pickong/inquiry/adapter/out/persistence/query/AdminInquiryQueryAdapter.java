@@ -3,6 +3,8 @@ package com.pickong.inquiry.adapter.out.persistence.query;
 import com.pickong.inquiry.application.dto.AdminInquiryView;
 import com.pickong.inquiry.application.port.out.AdminInquiryQueryPort;
 import com.pickong.inquiry.domain.vo.InquiryStatus;
+import com.pickong.inquiry.domain.vo.InquiryIssueKind;
+import com.pickong.inquiry.domain.vo.InquiryRootCause;
 import com.pickong.inquiry.domain.vo.InquiryType;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -25,7 +27,8 @@ public class AdminInquiryQueryAdapter implements AdminInquiryQueryPort {
         // status가 null이면 전체
         String filter = status == null ? null : status.name();
         return jdbc.query("""
-                SELECT i.public_id, i.type, i.content, i.status, u.username, i.created_at, i.processed_at
+                SELECT i.public_id, i.type, i.content, i.status, u.username, i.created_at, i.processed_at,
+                       i.issue_kind, i.root_cause
                   FROM user_inquiries i
                   JOIN users u ON u.id = i.user_id
                  WHERE (?::text IS NULL OR i.status = ?)
@@ -35,6 +38,9 @@ public class AdminInquiryQueryAdapter implements AdminInquiryQueryPort {
                         InquiryType.valueOf(rs.getString("type")), rs.getString("content"),
                         InquiryStatus.valueOf(rs.getString("status")), rs.getString("username"),
                         rs.getObject("created_at", OffsetDateTime.class),
-                        rs.getObject("processed_at", OffsetDateTime.class)), filter, filter, limit);
+                        rs.getObject("processed_at", OffsetDateTime.class),
+                        rs.getString("issue_kind") == null ? null : InquiryIssueKind.valueOf(rs.getString("issue_kind")),
+                        rs.getString("root_cause") == null ? null : InquiryRootCause.valueOf(rs.getString("root_cause"))),
+                filter, filter, limit);
     }
 }
