@@ -16,6 +16,7 @@ import com.pickong.auth.domain.vo.RawRefreshToken;
 import com.pickong.common.security.AccessTokenVerifier;
 import com.pickong.common.security.LoginUser;
 import jakarta.servlet.http.Cookie;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,6 +71,7 @@ class TokenFlowIntegrationTest {
     void setUp() {
         // 테스트마다 깨끗한 상태에서 시작합니다. (요청 처리 트랜잭션을 실제처럼 커밋해야 해서 롤백 방식을 쓰지 않음)
         // 외래 키 순서대로 지웁니다. (같은 DB를 쓰는 다른 테스트 클래스와 섞이지 않게)
+        jdbc.update("DELETE FROM refresh_reuse_days");
         jdbc.update("DELETE FROM user_terms_agreements");
         jdbc.update("DELETE FROM user_social_accounts");
         jdbc.update("DELETE FROM refresh_tokens");
@@ -188,6 +192,38 @@ class TokenFlowIntegrationTest {
         assertThat(refresh(next).getResponse().getStatus()).isEqualTo(204);
     }
 
+    /** 재사용 일별 집계(#540) 행: "결과/원인/경과 구간=건수" */
+    private List<String> reuseStats() {
+        return jdbc.queryForList(
+                "SELECT outcome || '/' || reason || '/' || elapsed_bucket || '=' || count FROM refresh_reuse_days ORDER BY 1",
+                String.class);
+    }
+
+    @Test
+    @DisplayName("재사용으로 세션을 폐기해 401이어도 커밋 뒤 집계된다 (#540)")
+    void reuseIsCountedAfterCommit() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        refresh(issued.refreshToken());
+        revokedAgo(issued.refreshToken(), 31);
+
+        assertThat(refresh(issued.refreshToken()).getResponse().getStatus()).isEqualTo(401);
+        assertThat(refresh(issued.refreshToken()).getResponse().getStatus()).isEqualTo(401);
+
+        assertThat(reuseStats()).containsExactly("REVOKED/GRACE_EXPIRED/UNDER_5M=2");
+    }
+
+    @Test
+    @DisplayName("유예 재발급도 집계된다 (#540)")
+    void graceRetryIsCounted() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        refresh(issued.refreshToken());
+        revokedAgo(issued.refreshToken(), 5);
+
+        assertThat(refresh(issued.refreshToken()).getResponse().getStatus()).isEqualTo(204);
+
+        assertThat(reuseStats()).containsExactly("GRACE_RETRY/WITHIN_GRACE/UNDER_30S=1");
+    }
+
     @Test
     @DisplayName("로그아웃 직후에는 유예 시간 안이어도 옛 토큰으로 재발급할 수 없다 (401 REFRESH_TOKEN_REUSED)")
     void retryAfterLogoutIsRejected() throws Exception {
@@ -216,6 +252,87 @@ class TokenFlowIntegrationTest {
         assertThat(result.getResponse().getStatus()).isEqualTo(401);
         assertThat(result.getResponse().getContentAsString()).contains("\"code\":\"ACCOUNT_UNAVAILABLE\"");
         assertThat(activeTokenHashes(family)).isEmpty();
+    }
+
+    /** family가 이만큼 전에 시작된 것으로 바꿉니다. (세션 최대 수명 30일, #553) */
+    private void familyStartedAgo(String family, Duration ago) {
+        jdbc.update("UPDATE refresh_tokens SET family_started_at = now() - make_interval(secs => ?) WHERE family = ?",
+                (double) ago.toSeconds(), family);
+    }
+
+    private OffsetDateTime familyStartedAt(String rawRefreshToken) {
+        return stored(rawRefreshToken).getFamilyStartedAt();
+    }
+
+    private static long maxAgeSeconds(String setCookieHeader) {
+        Matcher matcher = Pattern.compile("Max-Age=(\\d+)").matcher(setCookieHeader);
+        assertThat(matcher.find()).as("Max-Age").isTrue();
+        return Long.parseLong(matcher.group(1));
+    }
+
+    @Test
+    @DisplayName("세션 최대 수명(30일)이 지난 family는 계속 접속해도 재발급이 401 INVALID_REFRESH_TOKEN, 쿠키 삭제 (#553)")
+    void refreshRejectedAfterSessionLifetime() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        familyStartedAgo(stored(issued.refreshToken()).getFamily(), Duration.ofDays(30).plusMinutes(1));
+
+        MvcResult result = refresh(issued.refreshToken());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
+        assertThat(result.getResponse().getContentAsString()).contains("\"code\":\"INVALID_REFRESH_TOKEN\"");
+        assertCookiesCleared(result);
+    }
+
+    @Test
+    @DisplayName("상한 직전에 재발급하면 새 토큰 · 쿠키 만료가 상한을 넘지 않고, 시작 시각은 이어받는다 (#553)")
+    void refreshNearLimitIsCapped() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        familyStartedAgo(stored(issued.refreshToken()).getFamily(), Duration.ofDays(28));
+        OffsetDateTime startedAt = familyStartedAt(issued.refreshToken());
+
+        MvcResult result = refresh(issued.refreshToken());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(204);
+        String next = cookieValue(setCookie(result, AuthCookies.REFRESH_TOKEN));
+        assertThat(familyStartedAt(next)).isEqualTo(startedAt);
+        assertThat(stored(next).getExpiresAt()).as("7일이 아니라 상한까지").isEqualTo(startedAt.plusDays(30));
+        long twoDays = Duration.ofDays(2).toSeconds();
+        assertThat(maxAgeSeconds(setCookie(result, AuthCookies.REFRESH_TOKEN))).isBetween(twoDays - 60, twoDays);
+        assertThat(maxAgeSeconds(setCookie(result, AuthCookies.SESSION_HINT))).isBetween(twoDays - 60, twoDays);
+    }
+
+    @Test
+    @DisplayName("유예 재시도로 받은 토큰도 만료가 상한을 넘지 않는다 (#553)")
+    void graceRetryIsCapped() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        String family = stored(issued.refreshToken()).getFamily();
+        refresh(issued.refreshToken());
+        revokedAgo(issued.refreshToken(), 10);
+        familyStartedAgo(family, Duration.ofDays(29));
+        OffsetDateTime startedAt = familyStartedAt(issued.refreshToken());
+
+        MvcResult retried = refresh(issued.refreshToken());
+
+        assertThat(retried.getResponse().getStatus()).isEqualTo(204);
+        String next = cookieValue(setCookie(retried, AuthCookies.REFRESH_TOKEN));
+        assertThat(stored(next).getExpiresAt()).isEqualTo(startedAt.plusDays(30));
+        assertThat(maxAgeSeconds(setCookie(retried, AuthCookies.REFRESH_TOKEN))).isLessThanOrEqualTo(Duration.ofDays(1).toSeconds());
+    }
+
+    @Test
+    @DisplayName("상한이 지난 뒤에는 유예 재시도도 401 INVALID_REFRESH_TOKEN (#553)")
+    void graceRetryRejectedAfterSessionLifetime() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+        String family = stored(issued.refreshToken()).getFamily();
+        refresh(issued.refreshToken());
+        revokedAgo(issued.refreshToken(), 10);
+        familyStartedAgo(family, Duration.ofDays(31));
+
+        MvcResult retried = refresh(issued.refreshToken());
+
+        assertThat(retried.getResponse().getStatus()).isEqualTo(401);
+        assertThat(retried.getResponse().getContentAsString()).contains("\"code\":\"INVALID_REFRESH_TOKEN\"");
+        assertCookiesCleared(retried);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -311,6 +428,54 @@ class TokenFlowIntegrationTest {
     void logoutWithoutCookie() throws Exception {
         mvc.perform(api(post("/api/v1/auth/logout")).with(csrf()))
                 .andExpect(status().isNoContent());
+    }
+
+    private MvcResult logoutAll(IssuedTokens tokens) throws Exception {
+        return mvc.perform(api(post("/api/v1/auth/logout-all")).with(csrf())
+                        .cookie(new Cookie(AuthCookies.ACCESS_TOKEN, tokens.accessToken()),
+                                new Cookie(AuthCookies.REFRESH_TOKEN, tokens.refreshToken())))
+                .andReturn();
+    }
+
+    @Test
+    @DisplayName("모든 기기에서 로그아웃: 204 + 이 기기 쿠키 삭제, 다른 기기의 재발급도 401")
+    void logoutAllRevokesEveryDevice() throws Exception {
+        IssuedTokens phone = tokenUseCase.issue(userId);
+        IssuedTokens laptop = tokenUseCase.issue(userId);
+
+        MvcResult result = logoutAll(phone);
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(204);
+        assertCookiesCleared(result);
+        assertThat(refresh(phone.refreshToken()).getResponse().getStatus()).as("요청한 기기").isEqualTo(401);
+        assertThat(refresh(laptop.refreshToken()).getResponse().getStatus()).as("다른 기기").isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("모든 기기에서 로그아웃은 다른 회원의 세션을 건드리지 않는다")
+    void logoutAllKeepsOtherUsers() throws Exception {
+        long otherId = jdbc.queryForObject("INSERT INTO users (username) VALUES ('minjun') RETURNING id", Long.class);
+        IssuedTokens mine = tokenUseCase.issue(userId);
+        IssuedTokens others = tokenUseCase.issue(otherId);
+
+        assertThat(logoutAll(mine).getResponse().getStatus()).isEqualTo(204);
+
+        assertThat(refresh(others.refreshToken()).getResponse().getStatus()).isEqualTo(204);
+    }
+
+    @Test
+    @DisplayName("모든 기기에서 로그아웃: 비로그인은 401, CSRF 헤더가 없으면 403")
+    void logoutAllRequiresLoginAndCsrf() throws Exception {
+        IssuedTokens issued = tokenUseCase.issue(userId);
+
+        mvc.perform(api(post("/api/v1/auth/logout-all")).with(csrf())
+                        .cookie(new Cookie(AuthCookies.REFRESH_TOKEN, issued.refreshToken())))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(post("/api/v1/auth/logout-all"))
+                        .cookie(new Cookie(AuthCookies.ACCESS_TOKEN, issued.accessToken())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
+        assertThat(refresh(issued.refreshToken()).getResponse().getStatus()).as("세션은 그대로").isEqualTo(204);
     }
 
     @Test

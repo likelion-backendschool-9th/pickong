@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useMyCollections } from "@/entities/collection";
 import { categoryLabel, displayPhoto, usePlaceDetail } from "@/entities/place";
-import { PlaceSaveToggle, SavePlaceSheet } from "@/features/save-place";
+import { CollectionAddSheet, PlaceSaveToggle } from "@/features/save-place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { formatShortDate } from "@/shared/lib/date";
@@ -27,7 +27,7 @@ function displayedTime(minutes: number) {
 export function PlaceDetailScreen({ id }: { id: string }) {
   const { data, isPending, isError, error } = usePlaceDetail(id);
   const { data: collections = [] } = useMyCollections(data?.hasPersonalRecords === true);
-  const [saveOpen, setSaveOpen] = useState(false);
+  const [collectionOpen, setCollectionOpen] = useState(false);
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
@@ -65,8 +65,9 @@ export function PlaceDetailScreen({ id }: { id: string }) {
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <PlaceSaveToggle place={place} savedId={saved?.id ?? null} />
-          {data.hasPersonalRecords && <Chip onClick={() => setSaveOpen(true)} icon={<MapPin size={14} />}>
-            {saved ? "컬렉션 변경" : "컬렉션에 저장"}
+          {/* 이미 찜콩한 장소도 나중에 컬렉션에 담을 수 있습니다 (#548) */}
+          {saved && <Chip onClick={() => setCollectionOpen(true)} icon={<MapPin size={14} />}>
+            컬렉션에 담기
           </Chip>}
           {saved?.visitStatus === "VISITED" && <Badge tone="neutral" className="h-8 px-2.5">방문 완료</Badge>}
         </div>
@@ -80,7 +81,14 @@ export function PlaceDetailScreen({ id }: { id: string }) {
 
         {saved && data.hasPersonalRecords && <MyRecord placeId={place.id} />}
 
-        <MapView className="-mx-5 mt-5 h-48" markers={[{ id: place.id, position: place.location, title: place.name }]} selectedId={place.id} />
+        <MapView
+          className="-mx-5 mt-5 h-48"
+          // 장소를 가운데에 둡니다. 중심을 주지 않으면 기본 지역으로 열려 다른 지역 장소가 보이지 않습니다 (#573)
+          center={place.location}
+          metersPerPixel={2.4}
+          markers={[{ id: place.id, position: place.location, title: place.name }]}
+          selectedId={place.id}
+        />
         <div className="mt-3 space-y-3">
           <section className="space-y-2">
             <SectionTitle>영업시간</SectionTitle>
@@ -134,7 +142,7 @@ export function PlaceDetailScreen({ id }: { id: string }) {
           일정에 추가
         </ButtonLink>
       </BottomCta>}
-      {data.hasPersonalRecords && <SavePlaceSheet open={saveOpen} onClose={() => setSaveOpen(false)} places={[place]} source={{ type: "SEARCH", refId: null, label: "장소 상세에서 저장" }} />}
+      <CollectionAddSheet open={collectionOpen} onClose={() => setCollectionOpen(false)} place={place} title="컬렉션에 담기" />
     </Screen>
   );
 }

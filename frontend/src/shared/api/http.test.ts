@@ -290,6 +290,17 @@ describe("http: 로그인 상태 표시로 미리 재발급 (#332)", () => {
     expect(urls(calls)).toEqual(["/api/v1/auth/logout", "/api/v1/admin/users"]);
   });
 
+  it("모든 기기에서 로그아웃은 로그인이 필요해 회원 경로처럼 미리 재발급한다 (#554)", async () => {
+    stubCookies(expiredHint());
+    const calls = stubFetch({
+      "/api/v1/auth/refresh": [() => new Response(null, { status: 204 })],
+      "/api/v1/auth/logout-all": [() => new Response(null, { status: 204 })],
+    });
+
+    await http.post("/auth/logout-all");
+    expect(urls(calls)).toEqual(["/api/v1/auth/refresh", "/api/v1/auth/logout-all"]);
+  });
+
   it("동시에 보낸 요청들은 재발급 하나를 함께 기다리고, 60초 안에는 다시 미리 재발급하지 않는다", async () => {
     stubCookies(expiredHint());
     const calls = stubFetch({

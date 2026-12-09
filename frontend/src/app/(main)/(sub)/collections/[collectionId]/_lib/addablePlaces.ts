@@ -7,7 +7,7 @@ interface SavedPlaceLike {
 
 /**
  * 컬렉션에 담을 수 있는 내 저장 장소: 이미 담긴 장소(장소 id)를 빼고, 검색어가 있으면 이름 · 지역으로 거릅니다.
- * 저장 장소의 collectionIds는 백엔드가 아직 채우지 않으므로 담긴 여부는 컬렉션 상세의 장소 목록으로 판단합니다.
+ * 담긴 여부는 지금 보고 있는 컬렉션 상세의 장소 목록으로 판단합니다(화면에 보이는 목록과 어긋나지 않게).
  */
 export function addablePlaces<T extends SavedPlaceLike>(saved: T[], inCollection: ReadonlySet<string>, query: string): T[] {
   const q = query.trim().toLowerCase();

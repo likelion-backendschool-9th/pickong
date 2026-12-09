@@ -14,6 +14,7 @@ import com.pickong.collection.application.dto.GrantPurchaseCommand;
 import com.pickong.collection.application.dto.LinkedPurchaseRefunded;
 import com.pickong.collection.application.port.in.PurchaseGrantUseCase;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
+import com.pickong.collection.application.port.out.CollectionRatingPort;
 import com.pickong.collection.application.port.out.PurchasePersistencePort;
 import com.pickong.collection.domain.model.Collection;
 import com.pickong.collection.domain.model.CollectionPurchase;
@@ -44,9 +45,11 @@ public class PurchaseGrantService implements PurchaseGrantUseCase {
     private final UserStatusUseCase users;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final CollectionRatingPort ratings;
 
     public PurchaseGrantService(PurchasePersistencePort purchases, CollectionPersistencePort collections,
-            CollectionVersionService versions, SellerQueryUseCase sellers, UserStatusUseCase users, Clock clock, ApplicationEventPublisher events) {
+            CollectionVersionService versions, SellerQueryUseCase sellers, UserStatusUseCase users, Clock clock,
+            ApplicationEventPublisher events, CollectionRatingPort ratings) {
         this.purchases = purchases;
         this.collections = collections;
         this.versions = versions;
@@ -54,6 +57,7 @@ public class PurchaseGrantService implements PurchaseGrantUseCase {
         this.users = users;
         this.clock = clock;
         this.events = events;
+        this.ratings = ratings;
     }
 
     @Override
@@ -129,9 +133,11 @@ public class PurchaseGrantService implements PurchaseGrantUseCase {
         }
         CollectionPurchase purchase = purchases.findByPaymentIdForUpdate(paymentId)
                 .orElseThrow(() -> new BusinessException(PURCHASE_NOT_FOUND));
+        // 이미 환불된 구매면 그대로 돌려줌 (재구매 뒤 남긴 별점을 지우지 않게 삭제보다 먼저 확인해야됨)
         if (purchase.getStatus() == PurchaseStatus.REFUNDED) {
             return purchase;
         }
+        ratings.delete(purchase.getCollectionId(), purchase.getUserId());
         CollectionPurchase revoked = purchases.refund(purchase, OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
         if (purchase.getSettlementId() != null) {
             events.publishEvent(new LinkedPurchaseRefunded(purchase.getId(), purchase.getSettlementId()));

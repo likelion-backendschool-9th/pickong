@@ -250,6 +250,106 @@ class AdminFeedIntegrationTest {
         mvc.perform(request(prefix + "no-results")).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
     }
 
+    // ── 상세 GET /admin/feeds/{feedId} (#578) ──────────────────────────────
+
+    private MockHttpServletRequestBuilder detailRequest(String feedId) {
+        return get("/api/v1/admin/feeds/" + feedId).servletPath("/api/v1")
+                .with(authentication(UsernamePasswordAuthenticationToken.authenticated(new AdminPrincipal(adminId), null,
+                        List.of(new SimpleGrantedAuthority("ROLE_ADMIN")))));
+    }
+
+    private JsonNode detail(long feedId) throws Exception {
+        return JSON.readTree(mvc.perform(detailRequest(publicId(feedId).toString())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    private long customPlace(String name, String visibility) {
+        return jdbc.queryForObject("""
+                INSERT INTO places (name, location, source_type, visibility, owner_id)
+                VALUES (?, ST_SetSRID(ST_MakePoint(126.97, 37.56), 4326)::geography, 'CUSTOM', ?, ?) RETURNING id
+                """, Long.class, name, visibility, authorId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PUBLIC", "FOLLOWERS", "PRIVATE"})
+    @org.junit.jupiter.api.DisplayName("상세: 공개 범위 · 숨김과 관계없이 사진 · 텍스트 · 관리 정보를 보여 준다")
+    void detailShowsEveryVisibilityAndHidden(String visibility) throws Exception {
+        long feedId = feed(prefix + "본문", visibility, true, false, NOW);
+        report("FEED", feedId, false);
+        String key = "feeds/" + UUID.randomUUID() + "-photo.jpg";
+        long media = jdbc.queryForObject("INSERT INTO media_files (user_id, status, storage_key, url) VALUES (?, 'UPLOADED', ?, 'https://cdn.example/x.jpg') RETURNING id",
+                Long.class, authorId, key);
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order, caption) VALUES (?, ?, 0, '한마디')", feedId, media);
+        jdbc.update("INSERT INTO feed_notes (feed_id, sort_order, content) VALUES (?, 1, '텍스트 글')", feedId);
+
+        JsonNode body = detail(feedId);
+
+        assertThat(body.get("id").asString()).isEqualTo(publicId(feedId).toString());
+        assertThat(body.get("content").asString()).isEqualTo(prefix + "본문");
+        assertThat(body.get("visibility").asString()).isEqualTo(visibility);
+        assertThat(body.get("hidden").asBoolean()).isTrue();
+        assertThat(body.get("reportCount").asLong()).isEqualTo(1);
+        assertThat(body.get("author").get("id").asString()).isEqualTo(Long.toString(authorId));
+        assertThat(body.get("author").get("username").asString()).isEqualTo(prefix + "author");
+        JsonNode items = body.get("items");
+        assertThat(items.size()).isEqualTo(2);
+        assertThat(items.get(0).get("type").asString()).isEqualTo("PHOTO");
+        assertThat(java.net.URI.create(items.get(0).get("url").asString()).getPath()).endsWith("-photo.jpg");
+        assertThat(items.get(0).get("caption").asString()).isEqualTo("한마디");
+        assertThat(items.get(1).get("type").asString()).isEqualTo("NOTE");
+        assertThat(items.get(1).get("text").asString()).isEqualTo("텍스트 글");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("상세: 작성자 본인만 볼 수 있는 장소도 보이고, 본인 전용 값(사진 id · 좋아요 · 북마크 여부)은 넣지 않는다")
+    void detailUsesAuthorViewWithoutOwnerOnlyFields() throws Exception {
+        long feedId = feed(prefix + "장소 글", "PRIVATE", false, false, NOW);
+        long secret = customPlace(prefix + "나만 아는 곳", "PRIVATE");
+        jdbc.update("INSERT INTO feed_places (feed_id, place_id) VALUES (?, ?)", feedId, secret);
+        long media = jdbc.queryForObject("INSERT INTO media_files (user_id, status, storage_key, url) VALUES (?, 'UPLOADED', ?, 'https://cdn.example/y.jpg') RETURNING id",
+                Long.class, authorId, "feeds/" + UUID.randomUUID() + ".jpg");
+        jdbc.update("INSERT INTO feed_photos (feed_id, media_file_id, sort_order) VALUES (?, ?, 0)", feedId, media);
+
+        JsonNode body = detail(feedId);
+
+        assertThat(body.get("places").valueStream().map(place -> place.get("name").asString()).toList())
+                .containsExactly(prefix + "나만 아는 곳");
+        assertThat(body.get("items").get(0).has("mediaFileId")).isFalse();
+        assertThat(body.has("isLiked")).isFalse();
+        assertThat(body.has("isBookmarked")).isFalse();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("상세: 삭제됐거나 없는 게시물은 404 FEED_NOT_FOUND, 모양이 틀린 id는 400")
+    void detailNotFoundAndInvalidId() throws Exception {
+        long deleted = feed(prefix + "삭제", "PUBLIC", false, true, NOW);
+        mvc.perform(detailRequest(publicId(deleted).toString()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FEED_NOT_FOUND"));
+        mvc.perform(detailRequest(UUID.randomUUID().toString()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FEED_NOT_FOUND"));
+        mvc.perform(detailRequest("not-a-uuid"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("상세: 비로그인 401, 회원 403이고, 조회는 게시물 · 감사 기록을 바꾸지 않는다")
+    void detailRequiresAdminAndIsReadOnly() throws Exception {
+        long feedId = feed(prefix + "읽기", "PRIVATE", true, false, NOW);
+        String path = "/api/v1/admin/feeds/" + publicId(feedId);
+        mvc.perform(get(path).servletPath("/api/v1")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).servletPath("/api/v1")
+                        .with(authentication(UsernamePasswordAuthenticationToken.authenticated(new LoginUser(authorId), null,
+                                List.of(new SimpleGrantedAuthority("ROLE_USER"))))))
+                .andExpect(status().isForbidden());
+        String before = jdbc.queryForObject("SELECT row_to_json(f)::text FROM feeds f WHERE id=?", String.class, feedId);
+        long logs = jdbc.queryForObject("SELECT count(*) FROM admin_action_logs", Long.class);
+
+        detail(feedId);
+
+        assertThat(jdbc.queryForObject("SELECT row_to_json(f)::text FROM feeds f WHERE id=?", String.class, feedId)).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs", Long.class)).isEqualTo(logs);
+    }
+
     private MockHttpServletRequestBuilder adminRequest() {
         return get("/api/v1/admin/feeds").servletPath("/api/v1")
                 .with(authentication(UsernamePasswordAuthenticationToken.authenticated(new AdminPrincipal(adminId), null,

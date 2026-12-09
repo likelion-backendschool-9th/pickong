@@ -17,6 +17,7 @@ import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CollectionPriceUpdate;
 import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.creator.application.port.in.SellerQueryUseCase;
+import com.pickong.collection.application.dto.CollectionStats;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
 import com.pickong.collection.application.dto.ReorderCollectionPlacesCommand;
@@ -104,7 +105,7 @@ class CollectionCommandServiceTest {
     private void detailFound(long viewerId) {
         UserSummary owner = new UserSummary(OWNER_ID, UUID.randomUUID(), "seoyeon", "서연", null);
         CollectionSummary card = new CollectionSummary(PUBLIC_ID, "성수 카페", null, null,
-                Visibility.PUBLIC, "GREEN", 0, null, true, null, CollectionSaleStatus.FREE);
+                Visibility.PUBLIC, "GREEN", 0, null, true, null, CollectionSaleStatus.FREE, CollectionStats.none());
         given(collectionQueryPort.findDetail(PUBLIC_ID, viewerId))
                 .willReturn(Optional.of(new CollectionDetailSource(1L, false, owner, card)));
     }
@@ -225,7 +226,7 @@ class CollectionCommandServiceTest {
             given(collectionPersistencePort.findActiveForUpdate(PUBLIC_ID)).willReturn(Optional.of(collection));
             UserSummary owner = new UserSummary(OWNER_ID, UUID.randomUUID(), "seoyeon", "서연", null);
             CollectionSummary card = new CollectionSummary(PUBLIC_ID, "제주 노을", null, "https://img/1.jpg",
-                    Visibility.PUBLIC, "BROWN", 2, null, false, null, CollectionSaleStatus.FREE);
+                    Visibility.PUBLIC, "BROWN", 2, null, false, null, CollectionSaleStatus.FREE, CollectionStats.none());
             given(collectionQueryPort.findDetail(PUBLIC_ID, OWNER_ID))
                     .willReturn(Optional.of(new CollectionDetailSource(1L, false, owner, card)));
 

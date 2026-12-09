@@ -6,6 +6,7 @@ import com.pickong.monitoring.application.dto.ComponentStatus;
 import com.pickong.monitoring.application.dto.ComponentStatus.State;
 import com.pickong.monitoring.application.dto.SystemStatus;
 import com.pickong.monitoring.application.port.in.JobRunUseCase;
+import com.pickong.monitoring.application.port.in.RefreshReuseStatsUseCase;
 import com.pickong.monitoring.application.port.in.TrafficRecordUseCase;
 import com.pickong.monitoring.application.port.out.AlertPort;
 import com.pickong.monitoring.application.port.out.HealthProbePort;
@@ -71,6 +72,20 @@ class SystemStatusServiceTest {
                 public List<SystemStatus.Job> current(Instant now) {
                     return List.of();
                 }
+            }, new RefreshReuseStatsUseCase() {
+                @Override
+                public void record(String outcome, String reason, long sinceRevokedSeconds, Instant occurredAt) {
+                }
+
+                @Override
+                public SystemStatus.RefreshReuse lastWeek(Instant now) {
+                    throw new IllegalStateException("db down");
+                }
+
+                @Override
+                public int deleteExpired() {
+                    return 0;
+                }
             });
 
     @Test
@@ -114,5 +129,6 @@ class SystemStatusServiceTest {
 
         assertThat(sent).isEmpty();
         assertThat(service.getStatus().importRuns24h()).isZero();
+        assertThat(service.getStatus().refreshReuse()).as("집계를 못 읽으면 칸을 비움").isNull();
     }
 }

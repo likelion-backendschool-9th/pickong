@@ -61,7 +61,7 @@ docker compose down
 
 `compose.yml`은 프론트엔드 빌드 설정과 내부 포트만 정의하는 베이스입니다.
 로컬 포트 공개, 소스 마운트, 개발 서버 명령, mock 서비스는 `compose.override.yml`에 있습니다.
-`compose.prod.yml`은 운영 서버 실행 구성입니다(proxy · frontend · backend · db · redis, [README](../README.md#운영-배포)). 운영 이미지는 GitHub Actions(`.github/workflows/deploy.yml`)가 만들고, 빌드 시 고정되는 값(관리자 사진 PUT 주소, `MEDIA_PUBLIC_HOST`, 네이버 지도, Firebase)은 GitHub `production` Environment 변수에서 빌드 인자로 전달합니다.
+`compose.prod.yml`은 운영 서버 실행 구성입니다(proxy · frontend · backend · db · redis, [README](../README.md#운영-배포)). 운영 이미지는 GitHub Actions(`.github/workflows/deploy.yml`)가 만들고, 빌드 시 고정되는 값(관리자 사진 PUT 주소, `MEDIA_PUBLIC_HOST`, 네이버 지도, Firebase, `NEXT_PUBLIC_TOSS_CLIENT_KEY`)은 GitHub `production` Environment 변수에서 빌드 인자로 전달합니다. `NEXT_PUBLIC_TOSS_CLIENT_KEY`는 테스트용 Toss 공개 클라이언트 키입니다. `next build` 때 반영되므로 값을 변경하면 프론트 이미지를 다시 빌드해야 합니다. 등록 위치는 [루트 README의 운영 배포 절](../README.md#운영-배포)을 참고하세요.
 `runner`는 실행 중에도 `API_BASE_URL`(기본 `http://backend:8080`)을 갖고 있어 `mockOnlyApi()`가 Mock 전용 기능(크리에이터 계좌 · 수익 등)을 막습니다.
 
 배포용 `runner`의 `API_BASE_URL`은 rewrites에 사용되어 **빌드 시 고정**됩니다 (기본 `http://backend:8080`).

@@ -5,7 +5,10 @@ import {
   canSellCollections,
   pauseIneligibleSales,
   publicCollectionPlaceIds,
+  activePurchase,
+  collectionCommerce,
   collectionDto,
+  collectionMemberActive,
   collectionPlaceIds,
   db,
   distanceMeters,
@@ -144,6 +147,14 @@ function invalidSaleStatus(): never {
   throw new HttpError(400, "INVALID_COLLECTION_SALE_STATUS", "판매 상태를 확인해 주세요.");
 }
 
+/** 1~5 정수만 받습니다. 4.0은 되고 4.5는 안 됩니다. */
+function parseRating(raw: unknown): number {
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > 5) {
+    throw new HttpError(400, "INVALID_RATING", "별점은 1점부터 5점까지 정수로 입력해 주세요.");
+  }
+  return raw;
+}
+
 /** 한 번에 담을 수 있는 장소 수 (백엔드 CollectionCommandService.MAX_PLACES_PER_ADD와 같음) */
 const MAX_PLACES_PER_ADD = 100;
 
@@ -158,8 +169,14 @@ const myCollectionOr404 = (id: string, viewerId: string, editable = true) => {
   return c;
 };
 
-const assertMyCollections = (ids: string[], viewerId = ME_ID) => {
-  for (const id of ids) myCollectionOr404(id, viewerId);
+/**
+ * 저장 API(POST · PATCH /saved-places)의 컬렉션 필드. 백엔드처럼 값이 있으면 거절합니다 (#548).
+ * 컬렉션 담기는 POST /collections/{id}/items로 합니다. 빈 목록은 받습니다.
+ */
+const rejectCollectionLink = (...lists: unknown[]) => {
+  if (lists.some((ids) => Array.isArray(ids) && ids.length > 0)) {
+    throw new HttpError(400, "COLLECTION_LINK_NOT_SUPPORTED", "컬렉션에 담기는 아직 지원하지 않아요.");
+  }
 };
 
 
@@ -327,8 +344,8 @@ export const placeRoutes: Route[] = [
   },
   {
     /**
-     * 장소 찜콩. 같은 장소는 한 번만 저장하고(중복 제거),
-     * 이미 저장된 장소는 새로 만들지 않고 선택한 컬렉션에만 연결합니다.
+     * 장소 찜콩. 같은 장소는 한 번만 저장하고(중복 제거), 이미 저장된 장소는 새로 만들지 않고 linkedPlaceIds로 알려 줍니다.
+     * 컬렉션 담기는 저장 뒤 POST /collections/{id}/items로 합니다(백엔드와 같이 collectionIds에 값이 있으면 400, #548).
      */
     method: "POST",
     path: "/api/v1/saved-places",
@@ -337,9 +354,8 @@ export const placeRoutes: Route[] = [
       const userId = currentUserId(ctx) ?? ME_ID;
       const { body } = ctx;
       const placeIds: string[] = [...new Set<string>(body?.placeIds ?? [])];
-      const collectionIds: string[] = body?.collectionIds ?? [];
+      rejectCollectionLink(body?.collectionIds);
       if (placeIds.length === 0) throw new HttpError(400, "NO_PLACE", "저장할 장소를 선택해 주세요.");
-      assertMyCollections(collectionIds, userId);
 
       const created: string[] = [];
       const linked: string[] = [];
@@ -351,14 +367,13 @@ export const placeRoutes: Route[] = [
         const target = placeToSave(place, userId);
         const existing = mySaved(userId).find((s) => s.placeId === target);
         if (existing) {
-          existing.collectionIds = [...new Set([...existing.collectionIds, ...collectionIds])];
           linked.push(placeId);
         } else {
           const row: SavedPlaceRow = {
             id: nextId("sp"),
             ownerId: userId,
             placeId: target,
-            collectionIds: [...collectionIds],
+            collectionIds: [],
             visitStatus: "WANT_TO_GO",
             memo: "",
             savedAt: new Date().toISOString(),
@@ -379,15 +394,10 @@ export const placeRoutes: Route[] = [
       const { body } = ctx;
       const ids: string[] = body?.ids ?? [];
       const targets = mySaved(userId).filter((s) => ids.includes(s.id));
-      assertMyCollections([...(body?.addCollectionIds ?? []), ...(body?.setCollectionIds ?? [])], userId);
+      rejectCollectionLink(body?.addCollectionIds, body?.setCollectionIds, body?.removeCollectionIds);
       for (const s of targets) {
         if (body.visitStatus) s.visitStatus = body.visitStatus;
         if (typeof body.memo === "string") s.memo = body.memo;
-        if (body.setCollectionIds) s.collectionIds = [...body.setCollectionIds];
-        if (body.addCollectionIds) s.collectionIds = [...new Set([...s.collectionIds, ...body.addCollectionIds])];
-        if (body.removeCollectionIds) {
-          s.collectionIds = s.collectionIds.filter((c) => !body.removeCollectionIds.includes(c));
-        }
       }
       pauseIneligibleSales(userId);
       return targets.map(savedPlaceDto);
@@ -537,11 +547,14 @@ export const placeRoutes: Route[] = [
         return p && (p.visibility === "PUBLIC" || (viewer !== null && p.ownerId === viewer));
       });
       const visible = preview ? ids.slice(0, PREVIEW_COUNT) : ids;
+      const kept = viewer ? activePurchase(c.id, viewer) : undefined;
+      const myRating = kept ? db.ratings.find((r) => r.collectionId === c.id && r.userId === viewer)?.score ?? null : null;
       return {
         ...collectionDto(c, viewer),
         canPurchase: false,
         places: visible.map((id) => ({ ...placeDto(findPlace(id)!), savedByMe: mine.has(id) })),
         lockedPlaceCount: ids.length - visible.length,
+        myRating,
       };
     },
   },
@@ -636,6 +649,37 @@ export const placeRoutes: Route[] = [
       const front = placeIds.filter((id) => current.includes(id));
       c.placeOrder = [...front, ...current.filter((id) => !front.includes(id))];
       return collectionDto(c, userId);
+    },
+  },
+  {
+    /**
+     * 유료 컬렉션 별점. 환불되지 않은 구매가 있어야 하고 한 사람당 하나입니다.
+     * 다시 보내면 점수를 바꿉니다. 환불이 끝나면 그 점수는 빠집니다.
+     */
+    method: "PUT",
+    path: "/api/v1/collections/:id/rating",
+    includeErrorStatus: true,
+    handler: (ctx) => {
+      const userId = requireUser(ctx);
+      const score = parseRating(ctx.body?.score);
+      const c = db.collections.find((col) => col.id === ctx.params.id);
+      if (!c || !collectionMemberActive(c.ownerId)) {
+        throw new HttpError(404, "COLLECTION_NOT_FOUND", "컬렉션을 찾을 수 없어요.");
+      }
+      const purchased = activePurchase(c.id, userId) != null;
+      if (!purchased && c.hiddenAt && c.ownerId !== userId) {
+        throw new HttpError(404, "COLLECTION_NOT_FOUND", "컬렉션을 찾을 수 없어요.");
+      }
+      if (c.price == null) {
+        throw new HttpError(400, "RATING_PAID_ONLY", "유료 컬렉션에만 별점을 남길 수 있어요.");
+      }
+      if (!purchased) {
+        throw new HttpError(403, "RATING_REQUIRES_PURCHASE", "구매를 유지한 사람만 별점을 남길 수 있어요.");
+      }
+      const existing = db.ratings.find((r) => r.collectionId === c.id && r.userId === userId);
+      if (existing) existing.score = score;
+      else db.ratings.push({ collectionId: c.id, userId, score });
+      return { score, ...collectionCommerce(c.id) };
     },
   },
   { method: "POST", path: "/api/v1/collections/:id/purchase", handler: rejectCollectionPurchase, includeErrorStatus: true },

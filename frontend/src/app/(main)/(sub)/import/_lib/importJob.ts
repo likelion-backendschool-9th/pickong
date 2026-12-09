@@ -54,3 +54,50 @@ export function saveSource(job: ImportJob | null) {
     label: isUrl ? "링크에서 가져옴" : "직접 입력한 텍스트에서 가져옴",
   };
 }
+
+/** 내 지도에 저장한 결과와 그때 저장한 장소들 (#548) */
+export interface SavedBatch<R> {
+  placeIds: readonly string[];
+  result: R;
+}
+
+/**
+ * 컬렉션 담기만 실패해 다시 누를 때 앞서 저장한 결과를 다시 쓸지 (#548).
+ * 저장한 장소와 지금 저장할 장소가 같을 때만(순서 무관) 다시 쓰고, 이전 단계에서 선택을 바꿨거나
+ * 다른 링크를 가져왔으면 null을 돌려줘 새로 저장하게 합니다.
+ */
+export function reusableSaveResult<R>(saved: SavedBatch<R> | null, placeIds: readonly string[]): R | null {
+  if (!saved) return null;
+  const before = new Set(saved.placeIds);
+  const now = new Set(placeIds);
+  if (before.size !== now.size) return null;
+  for (const id of now) if (!before.has(id)) return null;
+  return saved.result;
+}
+
+/**
+ * 가져온 장소를 내 지도에 저장한 뒤 고른 컬렉션에 담습니다 (#548). 저장 API는 컬렉션을 받지 않아 둘을 따로 부릅니다.
+ * - 저장에 성공하면 담기 전에 onSaved로 저장 결과를 넘겨, 담기만 실패해 다시 눌렀을 때 저장을 되풀이하지 않게 합니다.
+ * - 같은 장소로 저장한 적이 있으면(reusableSaveResult) 저장 API를 부르지 않고 그 결과를 씁니다.
+ * - 저장 · 담기 중 실패하면 그 오류를 그대로 던집니다.
+ */
+export async function saveThenAddToCollections<R>({
+  savedBatch,
+  placeIds,
+  collectionIds,
+  save,
+  addToCollections,
+  onSaved,
+}: {
+  savedBatch: SavedBatch<R> | null;
+  placeIds: readonly string[];
+  collectionIds: readonly string[];
+  save: () => Promise<R>;
+  addToCollections: () => Promise<unknown>;
+  onSaved: (batch: SavedBatch<R>) => void;
+}): Promise<R> {
+  const result = reusableSaveResult(savedBatch, placeIds) ?? (await save());
+  onSaved({ placeIds, result });
+  if (collectionIds.length) await addToCollections();
+  return result;
+}
