@@ -156,6 +156,19 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    @DisplayName("비로그인은 VOC 개선 과제 API를 호출할 수 없다")
+    void vocImprovementRequiresLogin() throws Exception {
+        mvc.perform(api(get("/api/v1/admin/voc/improvements")))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(patch("/api/v1/admin/voc/improvements/00000000-0000-0000-0000-000000000001")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"RELEASED\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(put("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/improvement")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"improvementId\":null}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     @DisplayName("유효한 Access Token 쿠키가 있으면 @CurrentUser로 회원 id를 받는다")
     void authenticatedWithCookie() throws Exception {
         mvc.perform(api(get("/api/v1/test-security/me")).cookie(accessCookie(42L)))

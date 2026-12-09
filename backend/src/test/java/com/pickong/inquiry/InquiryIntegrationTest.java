@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pickong.TestcontainersConfiguration;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.CommonErrorCode;
 import com.pickong.inquiry.application.dto.InquiryView;
 import com.pickong.inquiry.application.port.in.AdminInquiryUseCase;
 import com.pickong.inquiry.application.port.in.InquiryUseCase;
@@ -66,6 +67,31 @@ class InquiryIntegrationTest {
         assertCode(() -> improvements.link(admin, inquiry.id(), UUID.randomUUID()), InquiryErrorCode.VOC_IMPROVEMENT_NOT_FOUND);
         assertThatThrownBy(() -> improvements.create(admin, " ")).isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> improvements.create(admin, "가".repeat(161))).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void improvementRejectsUnknownInquiryUnknownTaskAndMissingStatus() {
+        long admin = admin();
+        UUID taskId = improvements.create(admin, "결제 안내 개선");
+
+        // 없는 문의에 연결하면 404 코드, 연결 건수는 그대로여야 됨
+        assertCode(() -> improvements.link(admin, UUID.randomUUID(), taskId), InquiryErrorCode.INQUIRY_NOT_FOUND);
+        assertThat(improvements.list().stream().filter(item -> item.id().equals(taskId)).findFirst().orElseThrow()
+                .linkedInquiries()).isZero();
+
+        // 없는 과제 상태 변경은 404 코드, 상태가 빠지면 400 코드
+        assertCode(() -> improvements.update(admin, UUID.randomUUID(), com.pickong.inquiry.domain.vo.VocImprovementStatus.RELEASED),
+                InquiryErrorCode.VOC_IMPROVEMENT_NOT_FOUND);
+        assertThatThrownBy(() -> improvements.update(admin, taskId, null))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT));
+
+        // 실패한 요청은 상태와 관리자 작업 기록을 바꾸지 않아야 됨 (생성 기록 1건만 남음)
+        var task = improvements.list().stream().filter(item -> item.id().equals(taskId)).findFirst().orElseThrow();
+        assertThat(task.status()).isEqualTo(com.pickong.inquiry.domain.vo.VocImprovementStatus.OPEN);
+        assertThat(task.releasedAt()).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE admin_id = ? AND action_type LIKE '%VOC_IMPROVEMENT'",
+                Long.class, admin)).isEqualTo(1L);
     }
 
     @Test
