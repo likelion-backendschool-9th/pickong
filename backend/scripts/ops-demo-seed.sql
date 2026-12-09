@@ -646,6 +646,12 @@ BEGIN
     INSERT INTO settlement_cancellation_adjustments (purchase_id, settlement_id, disposition, recorded_at)
     VALUES (v_purchase_seojun, v_settle_paid, 'PAID_REVIEW_REQUIRED', v_refund_at);
 
+    -- 별점은 구매 중인 회원만 남김. 환불한 서준은 별점 없음
+    INSERT INTO collection_ratings (collection_id, user_id, score, created_at, updated_at)
+    SELECT v_paid_col, pay.user_id, t.score, pay.created_at + interval '1 day', pay.created_at + interval '1 day'
+      FROM (VALUES ('seed-ops-jiwon'::varchar, 5::smallint), ('seed-ops-nayeon'::varchar, 3::smallint)) AS t(order_id, score)
+      JOIN payments pay ON pay.order_id = t.order_id;
+
     CREATE TEMP TABLE seed_feed_src ON COMMIT DROP AS
     SELECT f.n, su.id AS user_id, f.content, f.visibility, f.hide,
            v_now - ((f.n % 12) + 1) * interval '1 day' + (f.n * interval '17 minutes') AS ts,
@@ -1114,6 +1120,9 @@ BEGIN
        OR (SELECT count(*) FROM collection_purchases cp JOIN payments p ON p.id = cp.payment_id
             WHERE p.order_id = 'seed-ops-seojun' AND cp.status = 'REFUNDED') <> 1 THEN
         RAISE EXCEPTION '구매 상태가 맞지 않습니다.';
+    END IF;
+    IF (SELECT count(*) FROM collection_ratings WHERE collection_id = v_paid_col) <> 2 THEN
+        RAISE EXCEPTION '별점이 2건이 아닙니다.';
     END IF;
     IF (SELECT count(*) FROM user_sanctions s JOIN seed_user u ON u.id = s.user_id WHERE s.ended_at IS NULL) <> 3 THEN
         RAISE EXCEPTION '열린 정지가 3건이 아닙니다.';
