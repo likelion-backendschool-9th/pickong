@@ -6,6 +6,7 @@ import com.pickong.collection.application.dto.CollectionPlaceItem;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.domain.vo.CollectionSaleStatus;
 import com.pickong.common.domain.Visibility;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -35,7 +36,11 @@ public record CollectionDetailResponse(
         boolean canPurchase,
         boolean isLocked,
         List<PlaceResponse> places,
-        int lockedPlaceCount) {
+        int lockedPlaceCount,
+        @JsonInclude(JsonInclude.Include.ALWAYS) BigDecimal ratingAverage,
+        int ratingCount,
+        long salesCount,
+        @JsonInclude(JsonInclude.Include.ALWAYS) Integer myRating) {
 
     /**
      * 프론트 PlaceDto + savedByMe.
@@ -71,6 +76,7 @@ public record CollectionDetailResponse(
                 c.visibility(), c.pinColor(), c.pinIcon(), c.listed(), c.placeCount(), card.isMine(), c.price(),
                 purchaseId != null, purchaseId, c.saleStatus(), result.canPurchase(), card.isLocked(),
                 result.places().stream().map(PlaceResponse::from).toList(),
-                result.lockedPlaceCount());
+                result.lockedPlaceCount(), card.ratingAverage(), card.ratingCount(), card.salesCount(),
+                result.myRating());
     }
 }

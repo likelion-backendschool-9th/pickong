@@ -55,7 +55,13 @@ public enum CollectionErrorCode implements ErrorCode {
     PURCHASE_SNAPSHOT_CLOSED(403, "환불된 구매의 내용은 볼 수 없어요."),
     /** 관리자가 숨긴 컬렉션은 구매자도 산 버전을 볼 수 없음 (판매자 정지 · 탈퇴, 삭제, 무료 전환은 계속 열람) */
     PURCHASE_SNAPSHOT_HIDDEN(403, "운영 정책에 따라 지금은 볼 수 없는 컬렉션이에요."),
-    REFUND_BLOCKED(409, "현재 구매 상태에서는 이 요청을 처리할 수 없어요.");
+    REFUND_BLOCKED(409, "현재 구매 상태에서는 이 요청을 처리할 수 없어요."),
+    /** 1~5 정수가 아님 */
+    INVALID_RATING(400, "별점은 1점부터 5점까지 정수로 입력해 주세요."),
+    /** 유료가 아님 */
+    RATING_PAID_ONLY(400, "유료 컬렉션에만 별점을 남길 수 있어요."),
+    /** 볼 수 있지만 환불되지 않은 구매가 없음 */
+    RATING_REQUIRES_PURCHASE(403, "구매를 유지한 사람만 별점을 남길 수 있어요.");
 
     private final int status;
     private final String message;

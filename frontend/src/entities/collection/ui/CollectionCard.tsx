@@ -5,6 +5,7 @@ import { formatWon } from "@/shared/lib/money";
 import { Badge, Thumb } from "@/shared/ui/display";
 import { ClosedLock } from "@/shared/ui/VisibilityIcon";
 import type { Collection } from "../model";
+import { paidRatingText, paidSalesText } from "./collectionCommerce";
 
 /** 컬렉션 목록 한 줄: 대표 이미지 · 이름 · 장소 수 · 공개 범위 (유료면 가격 · 잠금 · 구매함 표시) */
 export function CollectionCard({ collection, href }: { collection: Collection; href?: string }) {
@@ -30,6 +31,11 @@ export function CollectionCard({ collection, href }: { collection: Collection; h
             <span> · {c.saleStatus === "ON_SALE" ? "판매 중" : "판매 중지"}</span>
           )}
         </div>
+        {c.price !== null && (
+          <div className="mt-1 text-[12px] text-ink-sub">
+            {paidRatingText(c.ratingAverage, c.ratingCount)} · {paidSalesText(c.salesCount)}
+          </div>
+        )}
         <div className="mt-1.5 text-[12px] font-bold text-primary-deep">{c.isLocked ? "미리보기 →" : "지도 보기 →"}</div>
       </div>
     </Link>

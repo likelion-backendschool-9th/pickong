@@ -23,10 +23,17 @@ export interface CollectionDto {
   purchaseId?: number | string | null;
   saleStatus?: CollectionSaleStatus;
   isLocked: boolean;
+  /** 별점 평균. 없으면 null */
+  ratingAverage?: number | null;
+  ratingCount?: number;
+  /** 환불되지 않은 구매 수 */
+  salesCount?: number;
 }
 
 export interface CollectionDetailDto extends CollectionDto {
   places: (PlaceDto & { savedByMe: boolean })[];
   lockedPlaceCount: number;
   canPurchase?: boolean;
+  /** 내 별점. 상세에만 있고, 구매를 유지할 때만 1~5 */
+  myRating?: number | null;
 }
