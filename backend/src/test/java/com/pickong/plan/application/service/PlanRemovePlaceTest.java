@@ -24,6 +24,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 
 /** 장소 삭제(#508) 때 일정에서 그 장소 빼기. 실제 SQL(plan_items 삭제 · 순서)은 MyPlaceDeleteIntegrationTest */
 class PlanRemovePlaceTest {
@@ -34,7 +35,7 @@ class PlanRemovePlaceTest {
     private final PlanCommandService service = new PlanCommandService(persistence, mock(PlanQueryPort.class),
             mock(PlaceLinkUseCase.class), mock(SavedPlaceCommandUseCase.class), mock(PlanRouteUsagePort.class),
             mock(PlanRouteLegPort.class), mock(TravelTimeQueryUseCase.class), mock(PlanRouteProperties.class),
-            Clock.systemUTC());
+            mock(ApplicationEventPublisher.class), Clock.systemUTC());
 
     @Test
     @DisplayName("그 장소가 들어 있는 일정마다 잠가 읽고, 그 항목을 빼고 남은 순서를 0부터 다시 매겨 반영한다. 다녀온 일정도 같다")

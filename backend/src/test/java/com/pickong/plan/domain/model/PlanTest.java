@@ -117,6 +117,40 @@ class PlanTest {
     }
 
     @Nested
+    @DisplayName("날짜 바꾸기 (#495)")
+    class ChangeDate {
+
+        @ParameterizedTest
+        @EnumSource(value = PlanStatus.class, names = {"PLANNING", "UPCOMING"})
+        @DisplayName("다른 날짜면 바꾸고 바꾼 시각을 남김. 상태는 그대로")
+        void change(PlanStatus status) {
+            Plan plan = saved(status, item(1L, 10L, false));
+            assertThat(plan.changeDate(DATE.plusDays(7), LATER)).isTrue();
+            assertThat(plan.getPlanDate()).isEqualTo(DATE.plusDays(7));
+            assertThat(plan.getDateChangedAt()).isEqualTo(LATER);
+            assertThat(plan.getUpdatedAt()).isEqualTo(LATER);
+            assertThat(plan.getStatus()).isEqualTo(status);
+        }
+
+        @Test
+        @DisplayName("같은 날짜면 아무것도 바꾸지 않음 (알림을 다시 보내지 않도록)")
+        void sameDate() {
+            Plan plan = saved(PlanStatus.UPCOMING, item(1L, 10L, false));
+            assertThat(plan.changeDate(DATE, LATER)).isFalse();
+            assertThat(plan.getDateChangedAt()).isNull();
+            assertThat(plan.getUpdatedAt()).isEqualTo(NOW);
+        }
+
+        @Test
+        @DisplayName("날짜 없음은 INVALID_PLAN_DATE, 다녀온 일정은 PLAN_DONE")
+        void rejected() {
+            assertCode(() -> saved(PlanStatus.PLANNING).changeDate(null, LATER), PlanErrorCode.INVALID_PLAN_DATE);
+            assertCode(() -> saved(PlanStatus.DONE, item(1L, 10L, true)).changeDate(DATE.plusDays(1), LATER),
+                    PlanErrorCode.PLAN_DONE);
+        }
+    }
+
+    @Nested
     @DisplayName("상태")
     class Status {
 
