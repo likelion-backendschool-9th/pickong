@@ -123,7 +123,7 @@ function InterestGroupChips({
               onClick={() => onToggle(group, item.code)}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[14px] font-medium transition-colors",
-                on ? "border-primary bg-primary text-on-primary" : "border-primary/70 text-ink active:bg-fill",
+                on ? "border-primary bg-primary/60 text-on-primary" : "border-primary/70 text-ink active:bg-fill",
               )}
             >
               <InterestIcon code={item.code} className="size-4 shrink-0" />
