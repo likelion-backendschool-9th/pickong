@@ -3,6 +3,7 @@ import { userKeys } from "@/entities/user";
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
 import { parseSocialProvider, type SocialProvider } from "@/shared/auth/socialProviders";
+import { groupTitle, interestEmoji, type InterestGroup } from "../_lib/interests";
 import type { TermsType } from "../_lib/signup";
 
 /*
@@ -33,11 +34,40 @@ export interface CompleteSignupInput {
   /** true면 소셜 계정의 프로필 사진을 쓰고, false면 기본 이미지로 시작합니다. 사진 주소는 서버가 가진 값만 씁니다. */
   useSocialProfileImage: boolean;
   agreedTerms: TermsType[];
+  /** 고른 관심사 코드(#595). 장소 취향 1~3개는 필수, 나머지 묶음은 3개까지 */
+  interests: string[];
+}
+
+interface InterestCatalogDto {
+  groups: {
+    group: string;
+    min: number;
+    max: number;
+    items: { code: string; label: string; category: string | null }[];
+  }[];
 }
 
 const signupKeys = {
   session: ["auth", "signup"] as const,
+  interests: ["interests"] as const,
 };
+
+/** 관심사 목록(#595, 로그인 전에도 부를 수 있음). 서버가 정한 묶음 순서 · 개수 규칙을 그대로 씀 */
+export const useInterestCatalog = () =>
+  useQuery({
+    queryKey: signupKeys.interests,
+    queryFn: async (): Promise<InterestGroup[]> => {
+      const dto = await http.get<InterestCatalogDto>("/interests");
+      return dto.groups.map((g) => ({
+        group: g.group,
+        title: groupTitle(g.group),
+        min: g.min,
+        max: g.max,
+        items: g.items.map((item) => ({ code: item.code, label: item.label, emoji: interestEmoji(item.code) })),
+      }));
+    },
+    staleTime: Infinity,
+  });
 
 /**
  * 진행 중인 가입 정보. 새로고침하거나 나갔다 와도 서버의 가입 세션이 기준이라 상태가 어긋나지 않습니다.

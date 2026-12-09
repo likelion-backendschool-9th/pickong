@@ -21,6 +21,7 @@ import {
   type Agreements,
   type SignupStep,
 } from "../_lib/signup";
+import { InterestStep } from "./InterestStep";
 import { NicknameStep } from "./NicknameStep";
 import { ProfileStep } from "./ProfileStep";
 import { TermsSheet } from "./TermsSheet";
@@ -81,9 +82,11 @@ interface OnboardingValue {
    */
   photo: { file: File; url: string } | null;
   agreements: Agreements;
+  /** 고른 관심사 코드(#595) */
+  interests: readonly string[];
 }
 
-/** 아이디 → 프로필 사진 · 이름(선택, 건너뛰기 가능) → 약관 동의 시트 */
+/** 아이디 → 프로필 사진 · 이름(선택, 건너뛰기 가능) → 관심사(장소 취향 필수) → 약관 동의 시트 */
 function OnboardingSteps({ session }: { session: SignupSession }) {
   const router = useRouter();
   const toast = useToast();
@@ -98,6 +101,7 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
     useSocialImage: session.profileImageUrl !== null,
     photo: null,
     agreements: NO_AGREEMENTS,
+    interests: [],
   }));
   const patch = (next: Partial<OnboardingValue>) => setValue((v) => ({ ...v, ...next }));
   /** 고른 사진 바꾸기 · 빼기. 앞의 미리보기 주소는 더 쓰지 않으므로 풀어 줍니다. */
@@ -133,6 +137,7 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
         // 앨범에서 고른 사진이 있으면 소셜 사진은 쓰지 않고, 가입 뒤 고른 사진으로 바꿉니다.
         useSocialProfileImage: !photo && value.useSocialImage && session.profileImageUrl !== null,
         agreedTerms: agreedTermsTypes(value.agreements),
+        interests: [...value.interests],
       },
       {
         onSuccess: async () => {
@@ -168,6 +173,9 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
     <>
       {step === "nickname" ? (
         <NicknameStep frame={frame} nickname={value.nickname} onChange={(nickname) => patch({ nickname })} onNext={() => go("profile")} />
+      ) : step === "interests" || step === "terms" ? (
+        // 약관 시트는 관심사 화면 위에 올라옴
+        <InterestStep frame={frame} selected={value.interests} onChange={(interests) => patch({ interests })} onNext={() => go("terms")} />
       ) : (
         <ProfileStep
           frame={frame}
@@ -179,12 +187,12 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
           onPickPhoto={setPhoto}
           name={value.name}
           onChange={patch}
-          onNext={() => go("terms")}
+          onNext={() => go("interests")}
           // 건너뛰기: 사진 · 이름 없이 시작합니다. (기본 이미지, 이름 없음)
           onSkip={() => {
             patch({ name: "", useSocialImage: false });
             setPhoto(null);
-            go("terms");
+            go("interests");
           }}
         />
       )}
@@ -194,7 +202,7 @@ function OnboardingSteps({ session }: { session: SignupSession }) {
         agreements={value.agreements}
         onChange={(agreements) => patch({ agreements })}
         onClose={() => {
-          if (!finishing) go("profile");
+          if (!finishing) go("interests");
         }}
         onConfirm={finish}
         pending={finishing}

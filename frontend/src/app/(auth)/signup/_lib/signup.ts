@@ -8,9 +8,9 @@ import { NICKNAME_MAX, nicknameError, normalizeNicknameInput } from "@/entities/
 
 /**
  * nickname(아이디, 실시간 중복 확인) → profile(프로필 사진 · 이름, 선택이라 건너뛸 수 있음)
- * → terms(프로필 화면 위에 올라오는 약관 동의 시트)
+ * → interests(관심사, 장소 취향은 필수 #595) → terms(관심사 화면 위에 올라오는 약관 동의 시트)
  */
-export const SIGNUP_STEPS = ["nickname", "profile", "terms"] as const;
+export const SIGNUP_STEPS = ["nickname", "profile", "interests", "terms"] as const;
 export type SignupStep = (typeof SIGNUP_STEPS)[number];
 
 /** 1부터 시작하는 단계 번호 */
@@ -82,6 +82,9 @@ export function stepForSignupError(code: string): SignupStep | null {
       return "nickname";
     case "INVALID_NAME":
       return "profile";
+    case "INVALID_INTEREST":
+    case "INTEREST_COUNT_OUT_OF_RANGE":
+      return "interests";
     case "REQUIRED_TERMS_NOT_AGREED":
       return "terms";
     default:
