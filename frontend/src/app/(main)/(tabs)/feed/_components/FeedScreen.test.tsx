@@ -81,6 +81,8 @@ describe("피드 보던 곳 기억 (#612)", () => {
     requests.length = 0;
     mount(client);
     await wait(100);
+    // 요청이 0개여도 통과하지 않도록 개수도 확인
+    expect(requests.length).toBeGreaterThan(0);
     expect(requests.every((r) => r.tab === "recommended")).toBe(true);
   });
 
