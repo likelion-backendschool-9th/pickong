@@ -7,6 +7,7 @@ import type { PlanItem } from "@/entities/plan";
 import { PlaceMultiPickerSheet } from "@/features/place-search";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
+import { formatLongDate } from "@/shared/lib/date";
 import { Field, Input } from "@/shared/ui/form";
 
 /* ── 장소 눌렀을 때: 고정 시간 설정 · 일정에서 빼기 ───────── */
@@ -56,6 +57,44 @@ function ItemForm({ initial, onSave, onRemove }: { initial: string | null; onSav
       >
         <MapPinOff size={16} /> 일정에서 빼기
       </button>
+    </div>
+  );
+}
+
+/* ── 날짜 바꾸기 (#495) ─────────────────────────────── */
+
+/** 일정 날짜를 옮깁니다. 상태(계획 중 · 계획 완료)는 그대로이고, 일정 알림은 새 날짜에 맞춰 다시 옵니다. */
+export function DateSheet({
+  open,
+  date,
+  saving,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  date: string;
+  saving: boolean;
+  onClose: () => void;
+  onSave: (date: string) => void;
+}) {
+  return (
+    <BottomSheet open={open} onClose={onClose} title="날짜 바꾸기" description="일정 알림은 새 날짜에 맞춰 다시 와요.">
+      {open && <DateForm key={date} initial={date} saving={saving} onSave={onSave} />}
+    </BottomSheet>
+  );
+}
+
+function DateForm({ initial, saving, onSave }: { initial: string; saving: boolean; onSave: (date: string) => void }) {
+  const [date, setDate] = useState(initial);
+  const changed = !!date && date !== initial;
+  return (
+    <div className="pb-[calc(12px+env(safe-area-inset-bottom))]">
+      <Field label="날짜" htmlFor="plan-date">
+        <Input id="plan-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      </Field>
+      <Button block className="mt-4" loading={saving} disabled={!changed} onClick={() => onSave(date)}>
+        {changed ? `${formatLongDate(date)}로 옮기기` : "새 날짜를 골라 주세요"}
+      </Button>
     </div>
   );
 }

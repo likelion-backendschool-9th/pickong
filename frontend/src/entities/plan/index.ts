@@ -15,6 +15,7 @@ export { planShareText } from "./model/share";
 export { planApi, type CreatePlanInput, type RecordVisitsInput } from "./api/planApi";
 export {
   planKeys,
+  useChangePlanDate,
   useCreatePlan,
   useDeletePlan,
   usePlan,
