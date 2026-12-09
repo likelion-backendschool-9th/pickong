@@ -18,7 +18,7 @@ export interface LedgerSale { id: string; userId: string; collectionId: string; 
 export interface SettlementEvent { at: string; actor: string; action: "CLOSE" | "HOLD" | "RELEASE" | "PAID"; note: string | null }
 
 export interface SettlementRow {
-  holdReason: string | null; events: SettlementEvent[];
+  holdReason: string | null; events: SettlementEvent[]; closedPeriod?: string;
   id: string; userId: string; saleIds: string[]; requestedAt: string; periodFrom: string; periodTo: string;
   salesCount: number; salesAmount: number; fee: number; preTaxAmount: number;
   status: "PENDING" | "HELD" | "CONFIRMED" | "PAID"; paidAt: string | null;
@@ -102,6 +102,32 @@ export function closeMonth(userIds: string[], now = Date.now()) {
   const created = userIds.filter((userId) => accrual(userId, now).eligible).map((userId, i) =>
     row(`st-${settlementRows.length + 1 + i}`, userId, openSales(userId, now).ready, new Date(now).toISOString(), "PENDING"));
   settlementRows.push(...created);
+  return created;
+}
+
+export function closeSellerMonth(userId: string, period: string, actor: string, now = Date.now()) {
+  if (!/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+    throw new HttpError(400, "INVALID_INPUT", "정산 대상 월을 확인해 주세요.");
+  }
+  const [year, month] = period.split("-").map(Number);
+  const cutoff = new Date(period + "-01T00:00:00+09:00");
+  // UTC로 다음 달의 첫 자정을 만든 뒤 한국 시간의 자정으로 맞춘다.
+  cutoff.setUTCFullYear(year, month, 1);
+  cutoff.setUTCHours(-9, 0, 0, 0);
+  if (now < cutoff.getTime()) throw new HttpError(409, "SETTLEMENT_PERIOD_OPEN", "아직 마감할 수 없는 정산 대상 월이에요.");
+  const mine = settlementRows.filter((item) => item.userId === userId);
+  const periodOf = (item: SettlementRow) => item.closedPeriod ?? item.periodTo.slice(0, 7);
+  const existing = mine.find((item) => periodOf(item) === period);
+  if (existing) return existing;
+  if (mine.some((item) => periodOf(item) > period)) {
+    throw new HttpError(409, "SETTLEMENT_PERIOD_OUT_OF_ORDER", "이 판매자의 더 최근 정산이 이미 마감됐어요.");
+  }
+  const ready = openSales(userId, cutoff.getTime()).ready;
+  if (totals(ready).share < MIN_PAYOUT) return undefined;
+  const created = row("st-" + (settlementRows.length + 1), userId, ready, new Date(now).toISOString(), "PENDING");
+  created.closedPeriod = period;
+  created.events[0] = { at: created.requestedAt, actor, action: "CLOSE", note: period };
+  settlementRows.push(created);
   return created;
 }
 
