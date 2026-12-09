@@ -145,7 +145,7 @@ function FeedList({ tab, region }: { tab: FeedTab; region?: string }) {
           <Skeleton className="size-9 rounded-full" />
           <Skeleton className="h-4 w-24" />
         </div>
-        <Skeleton className="aspect-[13/10] w-full rounded-none" />
+        <Skeleton className="aspect-square w-full rounded-none" />
         <Skeleton className="mx-4 h-4 w-2/3" />
       </div>
     );
@@ -171,7 +171,7 @@ function FeedList({ tab, region }: { tab: FeedTab; region?: string }) {
           {/* 다음 페이지 로딩 스피너 */}
           {isFetchingNextPage && (
             <div className="space-y-3 py-3">
-              <Skeleton className="aspect-[13/10] w-full rounded-none" />
+              <Skeleton className="aspect-square w-full rounded-none" />
             </div>
           )}
           {/* 이 div가 화면에 들어오면 다음 페이지 요청 (useLoadMore) */}

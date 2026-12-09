@@ -135,7 +135,7 @@ export function PostCard({
       {post.items.length > 0 && (
         <>
           <Carousel
-            className="aspect-[13/10] w-full bg-fill"
+            className="aspect-square w-full bg-fill"
             count={post.items.length}
             index={index}
             onIndexChange={setIndex}

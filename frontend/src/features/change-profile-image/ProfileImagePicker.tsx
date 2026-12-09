@@ -5,10 +5,12 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Button } from "@/shared/ui/Button";
 import { Avatar } from "@/shared/ui/display";
+import { ImageCropSheet } from "@/shared/ui/ImageCropSheet";
 
 /**
  * 프로필 사진 고르기 (#459). 프로필 편집과 온보딩에서 씁니다.
  * 사진이 없으면 누르자마자 앨범을 열고, 있으면 '앨범에서 고르기 · 기본 이미지로'를 고르는 창을 띄웁니다.
+ * 고른 사진은 원 안에서 위치를 맞춘 뒤 정사각형으로 잘라 onPick으로 넘깁니다(ImageCropSheet).
  *
  * @param src      지금 보여 줄 사진(프로필 사진 주소 또는 고른 사진의 미리보기). 없으면 null(이름 첫 글자)
  * @param name     사진이 없을 때 첫 글자를 보여 줄 이름
@@ -31,11 +33,13 @@ export function ProfileImagePicker({
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // 고른 사진: 위치를 맞춘 뒤(정사각형으로 자름) onPick으로 넘김
+  const [cropping, setCropping] = useState<File | null>(null);
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = ""; // 같은 사진을 다시 골라도 onChange가 오게
-    if (file) onPick(file);
+    if (file) setCropping(file);
   };
   const openFiles = () => fileRef.current?.click();
 
@@ -83,6 +87,14 @@ export function ProfileImagePicker({
           )}
         </div>
       </BottomSheet>
+      <ImageCropSheet
+        file={cropping}
+        onCancel={() => setCropping(null)}
+        onDone={(cropped) => {
+          setCropping(null);
+          onPick(cropped);
+        }}
+      />
     </>
   );
 }

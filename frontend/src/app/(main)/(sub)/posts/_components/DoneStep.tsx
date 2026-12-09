@@ -13,7 +13,7 @@ export function DoneStep({ post }: { post: Post }) {
     <Screen>
       <TopBar title="게시 완료" backHref={routes.feed()} onBack={() => window.location.assign(routes.feed())} />
       {/* 첫 사진, 사진 없이 텍스트만 올렸으면 첫 텍스트 (#324) */}
-      <PostThumb post={post} sizes="480px" priority className="aspect-[13/10] w-full" />
+      <PostThumb post={post} sizes="480px" priority className="aspect-square w-full" />
       <div className="px-5 pt-6">
         <h2 className="text-[20px] font-bold">오늘의 장소를 공유했어요</h2>
         <p className="mt-2 text-[13px] text-ink-sub">
