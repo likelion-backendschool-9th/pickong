@@ -37,6 +37,14 @@ it("연결 건수와 적용 시각이 유지되고 회원 응답에는 내부 �
   expect(task().releasedAt).toBeNull();
 });
 
+it("상태를 저장한 과제가 목록 맨 위로 올라간다", () => {
+  const admin = login();
+  const older = createdId(call(admin, "POST", "/admin/voc/improvements", { title: "먼저 만든 과제" }));
+  createdId(call(admin, "POST", "/admin/voc/improvements", { title: "나중에 만든 과제" }));
+  call(admin, "PATCH", "/admin/voc/improvements/:id", { status: "IN_PROGRESS" }, { id: older });
+  expect((call(admin, "GET", "/admin/voc/improvements") as { id: string }[])[0].id).toBe(older);
+});
+
 it("비로그인 요청과 잘못된 과제 입력을 거절한다", () => {
   expect(() => call(empty, "GET", "/admin/voc/improvements")).toThrow();
   const admin = login();

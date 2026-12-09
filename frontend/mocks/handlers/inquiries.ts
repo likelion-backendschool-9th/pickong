@@ -58,6 +58,9 @@ export const inquiryRoutes: Route[] = [
         item.status = body.status;
         item.releasedAt = item.status === "RELEASED" ? new Date().toISOString() : null;
       }
+      // 백엔드는 상태를 저장할 때마다 updated_at 을 바꾸고 그 내림차순으로 보여 줌. 저장한 과제를 맨 앞으로 옮김
+      improvements.splice(improvements.indexOf(item), 1);
+      improvements.unshift(item);
     } },
     { method: "PUT", path: "/api/v1/admin/inquiries/:id/improvement", handler: ({ params, body }) => {
       const improvementId = body?.improvementId ?? null;
