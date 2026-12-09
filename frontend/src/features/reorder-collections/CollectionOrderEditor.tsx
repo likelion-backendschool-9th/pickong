@@ -4,6 +4,7 @@ import { ArrowUpDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { CollectionCard, useReorderCollections, type Collection } from "@/entities/collection";
 import { errorMessage } from "@/shared/api/errors";
+import { cn } from "@/shared/lib/cn";
 import { applyOrder, isSameOrder, moveId } from "@/shared/lib/order";
 import { Button } from "@/shared/ui/Button";
 import { Notice } from "@/shared/ui/display";
@@ -36,6 +37,9 @@ export function CollectionOrderEditor({ collections, title, toSave = (ids) => id
   const toast = useToast();
 
   const shown = editing ? applyOrder(collections, order) : collections;
+  const canReorder = collections.length > 1;
+  /** 제목도 순서 변경 버튼도 없으면 빈 줄이 생기므로 그리지 않음 (컬렉션 탭에 1개뿐일 때, #593 리뷰) */
+  const showHeader = editing || !!title || canReorder;
   const setMode = (next: boolean) => {
     setEditing(next);
     setOrder(null);
@@ -58,25 +62,27 @@ export function CollectionOrderEditor({ collections, title, toSave = (ids) => id
 
   return (
     <div>
-      <div className="flex min-h-11 items-center justify-between gap-2 pt-2">
-        <div className="min-w-0 text-[13px] font-bold">{title}</div>
-        {editing ? (
-          <div className="flex shrink-0 gap-1.5">
-            <Button variant="outline" size="sm" onClick={() => setMode(false)} disabled={reorder.isPending}>
-              취소
-            </Button>
-            <Button size="sm" onClick={finish} loading={reorder.isPending}>
-              완료
-            </Button>
-          </div>
-        ) : (
-          collections.length > 1 && (
-            <Button variant="ghost" size="sm" onClick={() => setMode(true)} icon={<ArrowUpDown size={15} />}>
-              순서 변경
-            </Button>
-          )
-        )}
-      </div>
+      {showHeader && (
+        <div className="flex min-h-11 items-center justify-between gap-2 pt-2">
+          <div className="min-w-0 text-[13px] font-bold">{title}</div>
+          {editing ? (
+            <div className="flex shrink-0 gap-1.5">
+              <Button variant="outline" size="sm" onClick={() => setMode(false)} disabled={reorder.isPending}>
+                취소
+              </Button>
+              <Button size="sm" onClick={finish} loading={reorder.isPending}>
+                완료
+              </Button>
+            </div>
+          ) : (
+            canReorder && (
+              <Button variant="ghost" size="sm" onClick={() => setMode(true)} icon={<ArrowUpDown size={15} />}>
+                순서 변경
+              </Button>
+            )
+          )}
+        </div>
+      )}
       {editing ? (
         <>
           <p className="text-[12px] text-ink-faint">오른쪽 손잡이를 끌어 순서를 바꾼 뒤 완료를 눌러요.</p>
@@ -89,7 +95,7 @@ export function CollectionOrderEditor({ collections, title, toSave = (ids) => id
           {reorder.isError && <Notice tone="danger" className="mt-3">{errorMessage(reorder.error)}</Notice>}
         </>
       ) : (
-        <div className="divide-y divide-line">
+        <div className={cn("divide-y divide-line", !showHeader && "mt-2")}>
           {collections.map((c) => (
             <CollectionCard key={c.id} collection={c} />
           ))}

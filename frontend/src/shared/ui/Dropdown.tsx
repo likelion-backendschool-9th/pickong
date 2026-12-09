@@ -25,8 +25,9 @@ interface DropdownProps<T extends string> {
 
 /** 작은 선택 메뉴: 버튼을 누르면 오른쪽 정렬 목록이 열리고, 바깥을 누르거나 Esc로 닫힙니다. */
 export function Dropdown<T extends string>({ value, options, onChange, trigger, ariaLabel, disabled = false, className }: DropdownProps<T>) {
-  const [openState, setOpen] = useState(false);
-  const open = openState && !disabled;
+  const [open, setOpen] = useState(false);
+  // 열린 채 막히면 닫아 둠. 가리기만 하면 막기가 풀릴 때 다시 열림 (#593 리뷰)
+  if (disabled && open) setOpen(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const listId = useId();
 

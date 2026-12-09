@@ -140,7 +140,7 @@ describe("CollectionOrderEditor", () => {
 
   it("컬렉션이 하나뿐이면 순서 변경 버튼이 없다", () => {
     const client = new QueryClient();
-    render(
+    const { container } = render(
       <QueryClientProvider client={client}>
         <ToastProvider>
           <CollectionOrderEditor collections={[collection("a")]} />
@@ -149,5 +149,7 @@ describe("CollectionOrderEditor", () => {
     );
 
     expect(screen.queryByRole("button", { name: "순서 변경" })).toBeNull();
+    // 제목도 버튼도 없으면 빈 헤더 줄을 그리지 않음 (#593 리뷰): 목록이 첫 요소
+    expect(container.firstElementChild?.firstElementChild?.className).toContain("divide-y");
   });
 });
