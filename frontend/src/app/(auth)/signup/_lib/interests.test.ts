@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { countHint, groupTitle, interestEmoji, isInterestSelectionComplete, selectedCount, toggleInterest, type InterestGroup } from "./interests";
+import { countHint, groupTitle, isInterestSelectionComplete, selectedCount, toggleInterest, type InterestGroup } from "./interests";
 
-const item = (code: string) => ({ code, label: code, emoji: "" });
+const item = (code: string) => ({ code, label: code });
 const GROUPS: InterestGroup[] = [
   { group: "PLACE", title: "", min: 1, max: 3, items: ["A", "B", "C", "D"].map(item) },
   { group: "MOOD", title: "", min: 0, max: 3, items: ["M1", "M2", "M3", "M4"].map(item) },
@@ -45,11 +45,9 @@ describe("문구", () => {
     expect(countHint(GROUPS[1])).toBe("3개까지 고를 수 있어요");
   });
 
-  it("모르는 묶음 · 코드는 코드 그대로 · 이모지 없이 보여 준다", () => {
+  it("모르는 묶음은 코드 그대로 보여 준다", () => {
     expect(groupTitle("PLACE")).toBe("어떤 곳을 좋아하나요?");
     expect(groupTitle("NEW_GROUP")).toBe("NEW_GROUP");
-    expect(interestEmoji("CAFE_TOUR")).toBe("☕");
-    expect(interestEmoji("NEW_CODE")).toBe("");
     expect(selectedCount(GROUPS[0], ["A", "M1"])).toBe(1);
   });
 });

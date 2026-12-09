@@ -1228,7 +1228,7 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 모든 기기에서 로그아웃(#554): 설정 메뉴 아래 '모든 기기에서 로그아웃' → 확인 창 → `POST /auth/logout-all` → 204, 이 회원의 Refresh Token을 모두 폐기하고 이 기기의 쿠키를 지움 → 시작 화면으로. 로그인 필요(401), CSRF 대상(403). 다른 기기는 다음 재발급부터 401이고, 이미 받은 Access Token은 만료(최대 15분)까지 남음. 확인 창에도 "다른 기기는 최대 15분 안에 로그아웃"이라고 적음. 기기 목록 · 기기별 로그아웃은 나중에(family별 마지막 사용 시각 · 기기 정보 저장 필요)
   - 오류 코드: `SIGNUP_SESSION_EXPIRED`(401) · `ALREADY_REGISTERED`(409) · `USERNAME_TAKEN`(409) · `INVALID_USERNAME` · `INVALID_NAME` · `REQUIRED_TERMS_NOT_AGREED` · `INVALID_INTEREST` · `INTEREST_COUNT_OUT_OF_RANGE`(400)
   - **관심사 (#595):** 피드 추천에 쓸 취향. 서버가 정한 27개 태그를 4묶음으로 나눔: 장소 취향 `PLACE`(10개, **1~3개 필수**, 장소 카테고리와 짝) · 분위기 `MOOD`(8) · 누구와 `COMPANION`(5) · 코스 스타일 `COURSE_STYLE`(4)(선택, 각 3개까지). 선택 묶음은 지금 저장만 함
-    - `GET /interests`(로그인 불필요) → `{ groups: [{ group, min, max, items: [{ code, label, category }] }] }`. 묶음 · 태그 순서대로 그리고, 개수 규칙도 이 값을 씀(서버만 고쳐 바꿀 수 있게). `category`는 `PLACE`만 값이 있고 나머지는 null. 이모지는 화면이 코드로 붙임
+    - `GET /interests`(로그인 불필요) → `{ groups: [{ group, min, max, items: [{ code, label, category }] }] }`. 묶음 · 태그 순서대로 그리고, 개수 규칙도 이 값을 씀(서버만 고쳐 바꿀 수 있게). `category`는 `PLACE`만 값이 있고 나머지는 null. 아이콘은 화면이 코드로 붙임(lucide, 모르는 코드는 기본 태그 아이콘)
     - `GET /me/interests` → `{ interests: [코드] }`(목록 순서, 고른 적 없는 기존 회원은 `[]`) · `PUT /me/interests` `{ interests }` → 통째로 바꾼 값. 가입의 `interests`도 같은 규칙
     - 모르는 코드 · 문자열 아님 · 중복은 400 `INVALID_INTEREST`, 묶음별 개수 밖(빠짐 · null · 장소 취향 0개 포함)은 400 `INTEREST_COUNT_OUT_OF_RANGE`. 실패하면 아무것도 바꾸지 않음(가입이면 회원도 남지 않음)
     - 기존 회원에게 고르는 화면을 강제하지 않음. 추천(아직 만들지 않음)은 관심사로 거르지 않고 맞는 글의 순서만 올리며, 모자라면 인기순으로 채움. 탈퇴 익명화 때 관심사를 지움

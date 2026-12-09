@@ -6,8 +6,6 @@
 export interface InterestItem {
   code: string;
   label: string;
-  /** 화면용 이모지. 서버 목록에 새 코드가 생겨 아직 없으면 빈 문자열 */
-  emoji: string;
 }
 
 export interface InterestGroup {
@@ -27,38 +25,8 @@ const GROUP_TITLE: Record<string, string> = {
   COURSE_STYLE: "어떻게 다니나요?",
 };
 
-const EMOJI: Record<string, string> = {
-  CAFE_TOUR: "☕",
-  DESSERT_BAKERY: "🥐",
-  RESTAURANT_TOUR: "🍜",
-  DRINKS: "🍶",
-  PHOTO_SPOT: "📸",
-  SHOP: "🛍️",
-  EXHIBITION_POPUP: "🎨",
-  STREET_WALK: "🚶",
-  PARK_NATURE: "🌳",
-  ATTRACTION: "🗺️",
-  QUIET_COZY: "🤫",
-  EMOTIONAL: "🕯️",
-  TRENDY: "🔥",
-  OLD_SCHOOL: "🏮",
-  HIDDEN_LOCAL: "🔍",
-  SCENIC_VIEW: "🌅",
-  NIGHT_VIEW: "🌃",
-  RETRO: "📼",
-  SOLO: "🙋",
-  WITH_FRIENDS: "👯",
-  WITH_PARTNER: "💑",
-  WITH_FAMILY: "👨‍👩‍👧",
-  WITH_PET: "🐶",
-  WALKING_COURSE: "👟",
-  HALF_DAY: "☀️",
-  FULL_DAY: "🚗",
-  RAINY_DAY_INDOOR: "☔",
-};
 
 export const groupTitle = (group: string) => GROUP_TITLE[group] ?? group;
-export const interestEmoji = (code: string) => EMOJI[code] ?? "";
 
 /** 이 묶음에서 고른 개수 */
 export function selectedCount(group: InterestGroup, selected: readonly string[]): number {

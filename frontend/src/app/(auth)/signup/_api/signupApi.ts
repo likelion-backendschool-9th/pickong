@@ -3,7 +3,7 @@ import { userKeys } from "@/entities/user";
 import { ApiError } from "@/shared/api/errors";
 import { http } from "@/shared/api/http";
 import { parseSocialProvider, type SocialProvider } from "@/shared/auth/socialProviders";
-import { groupTitle, interestEmoji, type InterestGroup } from "../_lib/interests";
+import { groupTitle, type InterestGroup } from "../_lib/interests";
 import type { TermsType } from "../_lib/signup";
 
 /*
@@ -63,7 +63,7 @@ export const useInterestCatalog = () =>
         title: groupTitle(g.group),
         min: g.min,
         max: g.max,
-        items: g.items.map((item) => ({ code: item.code, label: item.label, emoji: interestEmoji(item.code) })),
+        items: g.items.map((item) => ({ code: item.code, label: item.label })),
       }));
     },
     staleTime: Infinity,

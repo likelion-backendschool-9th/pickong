@@ -7,6 +7,7 @@ import { ErrorState, Spinner } from "@/shared/ui/display";
 import { pillButtonClass } from "../../_components/AuthUi";
 import { useInterestCatalog } from "../_api/signupApi";
 import { countHint, isInterestSelectionComplete, selectedCount, toggleInterest, type InterestGroup } from "../_lib/interests";
+import { InterestIcon } from "./InterestIcon";
 import { SignupScreen, type StepFrame } from "./SignupUi";
 
 /**
@@ -121,15 +122,11 @@ function InterestGroupChips({
               aria-pressed={on}
               onClick={() => onToggle(group, item.code)}
               className={cn(
-                "rounded-full border px-3.5 py-2 text-[14px] font-medium transition-colors",
+                "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[14px] font-medium transition-colors",
                 on ? "border-primary bg-primary text-on-primary" : "border-line text-ink active:bg-fill",
               )}
             >
-              {item.emoji && (
-                <span aria-hidden className="mr-1">
-                  {item.emoji}
-                </span>
-              )}
+              <InterestIcon code={item.code} className="size-4 shrink-0" />
               {item.label}
             </button>
           );
