@@ -116,6 +116,31 @@ class AdminOperationsSecurityIntegrationTest {
         assertThat((String) JsonPath.read(body, "$.items[0].reason")).isEqualTo("광고 댓글");
     }
 
+    @Test
+    void statsCountActiveMembersAndOnlyExistingHiddenContent() throws Exception {
+        long author = user();
+        long admin = admin("OPERATOR");
+        long feed = jdbc.queryForObject("""
+                INSERT INTO feeds (user_id, content, hidden_at) VALUES (?, '숨김', now()) RETURNING id
+                """, Long.class, author);
+        jdbc.update("INSERT INTO comments (feed_id, user_id, content, hidden_at) VALUES (?, ?, '숨김 댓글', now())",
+                feed, author);
+        jdbc.update("INSERT INTO comments (feed_id, user_id, content, hidden_at, deleted_at) VALUES (?, ?, '삭제 댓글', now(), now())",
+                feed, author);
+        jdbc.update("""
+                INSERT INTO user_sanctions(user_id,type,reason,admin_id,created_at)
+                VALUES (?, 'WARNING', '첫 경고', ?, now() - interval '1 day'), (?, 'WARNING', '다시 경고', ?, now())
+                """, author, admin, author, admin);
+        jdbc.update("""
+                INSERT INTO user_sanctions(user_id,type,reason,admin_id,created_at,suspended_until)
+                VALUES (?, 'SUSPEND', '만료됨', ?, now() - interval '8 days', now() - interval '1 day')
+                """, user(), admin);
+        String body = mvc.perform(as(admin, api("/admin/stats"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(((Number) JsonPath.read(body, "$.sanctionedUsers")).longValue()).isEqualTo(1);
+        assertThat(((Number) JsonPath.read(body, "$.hiddenContents")).longValue()).isEqualTo(2);
+    }
+
     private static List<String> paths() {
         return java.util.stream.Stream.concat(ADMIN_APIS.stream(), java.util.stream.Stream.of("/admin/audit-logs")).toList();
     }

@@ -46,6 +46,11 @@ public class UserAdminQueryService implements UserAdminQueryUseCase {
     }
 
     @Override
+    public long countSanctionedUsers() {
+        return users.countSanctionedUsers(OffsetDateTime.now(clock));
+    }
+
+    @Override
     public List<AdminUserView> list(String query, String filter) {
         String selected = filter == null || filter.isBlank() ? "ALL" : filter.strip();
         if (!List.of("ALL", "REPORTED", "SANCTIONED").contains(selected)) {

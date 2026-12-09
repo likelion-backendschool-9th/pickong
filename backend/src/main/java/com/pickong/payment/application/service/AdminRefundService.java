@@ -35,6 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AdminRefundService implements AdminRefundUseCase, RefundRecoveryUseCase {
     private static final Logger log = LoggerFactory.getLogger(AdminRefundService.class);
+    private static final List<RefundStatus> PENDING_STATUSES =
+            List.of(RefundStatus.REQUESTED, RefundStatus.PROCESSING, RefundStatus.CANCEL_UNKNOWN);
     private static final long MIN_CLAIM_AGE_SECONDS = 60;
     private static final long IDEMPOTENCY_WINDOW_DAYS = 15;
 
@@ -69,13 +71,20 @@ public class AdminRefundService implements AdminRefundUseCase, RefundRecoveryUse
             throw new BusinessException(FORBIDDEN);
         }
         List<RefundStatus> statuses = group == Group.PENDING
-                ? List.of(RefundStatus.REQUESTED, RefundStatus.PROCESSING, RefundStatus.CANCEL_UNKNOWN)
+                ? PENDING_STATUSES
                 : List.of(RefundStatus.REJECTED, RefundStatus.COMPLETED);
         return refunds.findByStatuses(statuses).stream().map(refund -> {
             CollectionPurchase purchase = purchases.findPurchaseByPayment(refund.getPaymentId())
                     .orElseThrow(() -> new BusinessException(PURCHASE_NOT_FOUND));
             return view(purchase, refund);
         }).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countPending(long adminId) {
+        if (!admins.isActive(adminId)) throw new BusinessException(FORBIDDEN);
+        return refunds.countByStatuses(PENDING_STATUSES);
     }
 
     @Override

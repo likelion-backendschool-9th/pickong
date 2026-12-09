@@ -7,7 +7,7 @@ import { usePlaceSubmissions } from "@/entities/place-submission";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
 import { Skeleton } from "@/shared/ui/display";
-import { useAdminStats, useAdminSummary, usePendingCreatorApplicationCount } from "./_api/adminApi";
+import { useAdminStats, usePendingCreatorApplicationCount } from "./_api/adminApi";
 import { useContentPerformance, useUsageTrend, type UsageMetric } from "./_api/operationsApi";
 import { ApiCallsSummary } from "./_components/ApiCallsSummary";
 import { RecentActivity } from "./_components/Activity";
@@ -37,23 +37,24 @@ const REACTION_ITEMS: { key: UsageMetric; label: string; unit: string }[] = [
 ];
 
 /** 관리자 홈: 서비스 통계와 처리할 일. 메뉴는 왼쪽 패널(AdminShell) */
-export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boolean }) {
+export function AdminDashboard() {
   const [days, setDays] = useState(30);
   const [metricId, setMetricId] = useState("visitors");
   const { data: usage, isError: usageFailed } = useUsageTrend(days);
   const { data: ranking, isError: rankingFailed } = useContentPerformance();
-  const { data } = useAdminSummary(unifiedSummary);
   const { data: stats, isError: statsFailed } = useAdminStats();
   const creatorCount = usePendingCreatorApplicationCount();
   const pendingReports = usePendingReportCount();
   const { data: submissions } = usePlaceSubmissions();
   const pendingSubmissions = submissions?.filter((item) => item.status === "PENDING").length;
-  const summaryNote = unifiedSummary ? undefined : "미연동";
+  const workloadNote = statsFailed ? "확인 불가" : stats === undefined ? "불러오는 중" : undefined;
 
   const pendingCreatorApplications = creatorCount.isSuccess ? creatorCount.data.pendingCreatorApplications : undefined;
 
-  const todo = unifiedSummary && data && pendingCreatorApplications !== undefined
-    ? data.pendingReports + pendingCreatorApplications + data.pendingRefunds + data.scheduledSettlements
+  const { pendingRefunds, scheduledSettlements, sanctionedUsers, hiddenContents } = stats ?? {};
+  const todo = !statsFailed && pendingReports !== undefined && pendingCreatorApplications !== undefined
+    && pendingRefunds !== undefined && scheduledSettlements !== undefined
+    ? pendingReports + pendingCreatorApplications + pendingRefunds + scheduledSettlements
     : null;
   const metric = METRICS.find((m) => m.id === metricId) ?? METRICS[0];
   const trend = usage?.daily.map((d) => ({ date: d.date, count: metric.keys.reduce((sum, key) => sum + d[key], 0) }));
@@ -158,11 +159,8 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
           </div>
 
           <div className="space-y-5">
-        <Card title="처리할 일" aside={unifiedSummary && todo !== null ? `${todo}건` : undefined}>
-          {!unifiedSummary && (
-            <p className="border-b border-line bg-fill px-5 py-2.5 text-[12px] leading-relaxed text-ink-sub">크리에이터 심사 건수만 실제 대기 수예요. 환불·정산은 아직 연결되지 않아 합계를 만들지 않아요.</p>
-          )}
-          {unifiedSummary && creatorCount.isError && (
+        <Card title="처리할 일" aside={todo !== null ? `${todo}건` : undefined}>
+          {creatorCount.isError && (
             <p className="border-b border-line px-5 py-2.5 text-[12px] text-ink-sub">크리에이터 대기 건수를 확인하지 못했어요.</p>
           )}
           <ul>
@@ -174,10 +172,10 @@ export function AdminDashboard({ unifiedSummary = true }: { unifiedSummary?: boo
               count={creatorCount.isSuccess ? pendingCreatorApplications : undefined}
               countNote={creatorCount.isError ? "확인 불가" : undefined}
             />
-            <Todo href={routes.adminRefunds()} label="환불" count={data?.pendingRefunds} countNote={summaryNote} />
-            <Todo href={routes.adminSettlements()} label="정산" count={data?.scheduledSettlements} countLabel="지급 대상" countNote={summaryNote} />
-            <Todo href={routes.adminUsers()} label="제재 중인 사용자" count={data?.sanctionedUsers} countLabel="제재 중" countNote={summaryNote} />
-            <Todo href={routes.adminContents()} label="숨긴 콘텐츠" count={data?.hiddenContents} countLabel="숨김" countNote={summaryNote} />
+            <Todo href={routes.adminRefunds()} label="환불" count={pendingRefunds} showZero countNote={workloadNote} />
+            <Todo href={routes.adminSettlements()} label="정산" count={scheduledSettlements} showZero countLabel="지급 대상" countNote={workloadNote} />
+            <Todo href={routes.adminUsers()} label="제재 중인 사용자" count={sanctionedUsers} showZero countLabel="제재 중" countNote={workloadNote} />
+            <Todo href={routes.adminContents()} label="숨긴 콘텐츠" count={hiddenContents} showZero countLabel="숨김" countNote={workloadNote} />
           </ul>
         </Card>
             <Card title="최근 활동" aside="1분마다 갱신">
@@ -248,7 +246,7 @@ function dailyRows(days: Days) {
     .reverse();
 }
 
-function Todo({ href, label, count, countLabel = "대기", countNote, waited }: { href: string; label: string; count?: number; countLabel?: string; countNote?: string; waited?: number | null }) {
+function Todo({ href, label, count, countLabel = "대기", countNote, waited, showZero = false }: { href: string; label: string; count?: number; countLabel?: string; countNote?: string; waited?: number | null; showZero?: boolean }) {
   return (
     <li className="border-b border-line last:border-0">
       <Link href={href} className="flex items-center gap-3 px-5 py-3 text-[13px] hover:bg-fill">
@@ -258,7 +256,7 @@ function Todo({ href, label, count, countLabel = "대기", countNote, waited }: 
         </span>
         {countNote ? (
           <span className="text-[12px] text-ink-faint">{countNote}</span>
-        ) : count !== undefined && count > 0 ? (
+        ) : count !== undefined && (showZero || count > 0) ? (
           <span className={cn("text-[13px] font-bold tabular-nums", countLabel === "대기" ? "text-danger" : "text-ink")}>
             <span className="mr-1 text-[12px] font-normal text-ink-faint">{countLabel}</span> {count}
           </span>

@@ -11,11 +11,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const state = vi.hoisted(() => ({
-  summaryEnabled: false,
   statsFailed: false,
   summary: undefined as {
-    pendingReports: number;
-    pendingCreatorApplications: number;
     pendingRefunds: number;
     scheduledSettlements: number;
     sanctionedUsers: number;
@@ -30,12 +27,8 @@ vi.mock("./_lib/useAdminBadges", () => ({
 }));
 
 vi.mock("./_api/adminApi", () => ({
-  useAdminSummary: (enabled: boolean) => {
-    state.summaryEnabled = enabled;
-    return { data: enabled ? state.summary : undefined };
-  },
   useAdminStats: () => state.statsFailed ? { data: undefined, isError: true } : {
-    data: { todayVisitors: 1234, totalUsers: 5, totalFeeds: 6, totalPlaces: 7, dailyVisitors: [{ date: "2026-12-04", count: 1234 }] },
+    data: { todayVisitors: 1234, totalUsers: 5, totalFeeds: 6, totalPlaces: 7, ...state.summary, dailyVisitors: [{ date: "2026-12-04", count: 1234 }] },
     isError: false,
   },
   usePendingCreatorApplicationCount: () => state.count,
@@ -61,14 +54,13 @@ vi.mock("@/shared/auth/authApi", () => ({
 describe("관리자 대시보드 메뉴", () => {
   beforeEach(() => {
     state.summary = undefined;
-    state.summaryEnabled = false;
     state.statsFailed = false;
     state.count = { data: undefined, isPending: true, isSuccess: false, isError: false };
   });
 
-  function html(unifiedSummary?: boolean) {
+  function html() {
     const client = new QueryClient();
-    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(AdminDashboard, unifiedSummary === undefined ? {} : { unifiedSummary })));
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(AdminDashboard)));
   }
 
   /** 숫자와 단위가 다른 태그에 있어 보이는 글자만 비교 */
@@ -91,16 +83,16 @@ describe("관리자 대시보드 메뉴", () => {
   });
 
   it("방문자 통계를 보여 주고, 불러오지 못하면 숫자를 지어내지 않는다", () => {
-    expect(text(html(false))).toContain("1,234명");
+    expect(text(html())).toContain("1,234명");
     state.statsFailed = true;
-    const failed = html(false);
+    const failed = html();
     expect(failed).not.toContain("1,234");
     expect(failed).toContain("통계를 불러오지 못했어요.");
   });
 
   it("크리에이터 건수는 count API 값만 쓰고 0과 오류를 구분한다", () => {
     state.summary = {
-      pendingReports: 1, pendingCreatorApplications: 99, pendingRefunds: 2, scheduledSettlements: 3, sanctionedUsers: 0, hiddenContents: 0,
+      pendingRefunds: 2, scheduledSettlements: 3, sanctionedUsers: 0, hiddenContents: 0,
     };
     state.count = { data: { pendingCreatorApplications: 4 }, isPending: false, isSuccess: true, isError: false };
     const shown = html();
@@ -116,17 +108,21 @@ describe("관리자 대시보드 메뉴", () => {
     expect(text(failed)).not.toContain("대기 0");
   });
 
-  it("Mixed·Real에서는 summary 건수를 합치지 않고 호출하지 않는다", () => {
-    state.summary = {
-      pendingReports: 1, pendingCreatorApplications: 99, pendingRefunds: 9, scheduledSettlements: 3, sanctionedUsers: 4, hiddenContents: 5,
-    };
+  it("공통 관리자 통계에서 네 건수를 읽고 실제 0과 조회 실패를 구분한다", () => {
+    state.summary = { pendingRefunds: 9, scheduledSettlements: 3, sanctionedUsers: 0, hiddenContents: 5 };
     state.count = { data: { pendingCreatorApplications: 2 }, isPending: false, isSuccess: true, isError: false };
-    const markup = html(false);
-    expect(state.summaryEnabled).toBe(false);
-    expect(markup).toContain("합계를 만들지 않아요");
-    expect(markup).toContain("미연동");
-    expect(text(markup)).toContain("대기 2");
-    expect(text(markup)).not.toContain("대기 9");
+    const markup = html();
+    expect(markup).toContain("15건");
+    expect(text(markup)).toContain("환불대기 9");
+    expect(text(markup)).toContain("정산지급 대상 3");
+    expect(text(markup)).toContain("제재 중인 사용자제재 중 0");
+    expect(text(markup)).toContain("숨긴 콘텐츠숨김 5");
     expect(markup).toContain('href="/admin/refunds"');
+    state.statsFailed = true;
+    const failed = html();
+    for (const label of ["환불", "정산", "제재 중인 사용자", "숨긴 콘텐츠"]) {
+      expect(text(failed)).toContain(label + "확인 불가");
+    }
+    expect(text(failed)).not.toContain("제재 중 0");
   });
 });

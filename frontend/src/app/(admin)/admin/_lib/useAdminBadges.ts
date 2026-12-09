@@ -21,7 +21,6 @@ export function usePendingReportCount() {
 
 /**
  * 메뉴 경로별 처리 대기 건수. 값을 모르면 넣지 않음(배지 없음).
- * 환불과 정산은 백엔드가 아직 없어 /admin/stats가 값을 줄 때만 나옴.
  * 역할로 열 수 없는 메뉴의 값은 묻지 않음 (서버가 403, #502)
  */
 export function useAdminBadges(role?: AdminRole): Record<string, number | undefined> {
