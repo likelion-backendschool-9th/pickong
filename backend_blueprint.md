@@ -163,6 +163,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `users.password_hash`, `last_login_at` | user | auth | `UserAccountUseCase` |
 | `saved_places.visit_status`, `visited_at` | savedplace | plan (방문 기록) | `SavedPlaceCommandUseCase.markVisited` |
 | `collection_places` 행 삭제, `collections.place_count` | collection | savedplace (저장 장소 삭제) | 동기 이벤트 `SavedPlaceDeletingEvent` (6.3) |
+| `notifications`의 일정 알림(`PLAN_REMINDER`) 행 삭제 | notification | plan (날짜 바꾸기, #495) | 동기 이벤트 `PlanDateChangedEvent` → `NotificationUseCase.forgetPlanReminder` (6.4) |
 | `collection_purchases` 생성 · `status` | collection | payment (승인·환불 완료) | `PaymentPurposeHandler` SPI (5.2) |
 | `collection_purchases.settlement_id` | collection | settlement | `PurchaseSettlementUseCase.linkSettlement` |
 | `admin_action_logs` | admin | moderation, creator, settlement | `AdminActionLogUseCase.record` (같은 트랜잭션) |
@@ -795,11 +796,12 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | GET · POST | `/plans` | `PlanQueryUseCase.myPlans` / `PlanCommandUseCase.create` |
-| GET · PUT · DELETE | `/plans/{planId}` | `PlanQueryUseCase.getDetail` / `PlanCommandUseCase.update`(제목 · 장소 목록 · 상태) / `delete` |
+| GET · PUT · DELETE | `/plans/{planId}` | `PlanQueryUseCase.getDetail` / `PlanCommandUseCase.update`(제목 · 날짜 · 장소 목록 · 상태) / `delete` |
 | POST | `/plans/{planId}/visits` | `PlanCommandUseCase.recordVisits` (처음 기록 · 다녀온 일정 고치기. 기록한 뒤의 장소 목록을 순서대로 받음) |
 
 - 저장: `V55__create_plans.sql`(`plans` · `plan_items`). 예약 · 일정 공유 테이블은 만들지 않았고, 그 JPA 엔티티(`PlanItemReservationJpaEntity` · `PlanShareJpaEntity`)는 쓰지 않습니다.
 - 장소 확인은 `PlaceLinkUseCase.resolveLinkable`(plan → place), 내 지도 방문 완료는 `SavedPlaceCommandUseCase.markVisited`(plan → savedplace, 같은 트랜잭션, 저장한 장소만).
+- **날짜 바꾸기 (#495):** `Plan.changeDate`가 다녀온 일정은 막고(409 `PLAN_DONE`), 같은 날짜면 아무것도 바꾸지 않습니다. 바뀌면 `plans.date_changed_at`을 남기고(일정 알림이 '알릴 시각 뒤에 옮긴 일정'을 거름), 저장 뒤 같은 트랜잭션에서 `PlanDateChangedEvent`를 발행해 notification의 `PlanDateChangedListener`가 그 일정의 일정 알림을 지웁니다(6.4). 지워야 `ux_notifications_once`에 막히지 않고 새 날짜에 다시 알립니다.
 - 탈퇴 익명화(`UserWithdrawnEvent`)를 `PlanWithdrawalListener`가 받아 그 회원의 일정 · 장소를 지웁니다(동기 · 같은 트랜잭션, 여러 번 불려도 같음). 일정은 본인만 보는 개인 데이터라 남기지 않습니다.
 - 장소 목록 저장은 `PlanPersistenceAdapter.update`가 ① 빠진 항목 DELETE(바로 실행) ② 남은 항목 수정 ③ 새 항목 INSERT 순서로 합니다. JPA는 flush할 때 INSERT를 DELETE보다 먼저 보내므로, 같은 요청에서 뺐다가 다시 넣은 장소가 `UNIQUE(plan_id, place_id)`에 걸리지 않게 하려는 것입니다.
 - 화면은 `PlanQueryAdapter`가 `places`를 JOIN해 읽습니다(6.1). 장소는 삭제되지 않았고 공개이거나 내가 만든 것만 보여 줍니다(넣을 때와 같은 기준).
@@ -947,7 +949,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 > - **실시간:** 저장한 트랜잭션이 커밋되면 `StompNotificationPushAdapter`가 `UserPushRelay`로 `/user/queue/notifications`에 `NOTIFICATION_CREATED`만 보냅니다. 보일지는 조회 때 정해져서 내용은 싣지 않습니다.
 > - **수신 설정:** `user_settings`(#100)는 푸시용 값이라 앱 안 알림 저장에는 쓰지 않습니다. 푸시 발송(아래)이 `UserSettingsUseCase`로 읽습니다.
 > - **탈퇴:** `NotificationWithdrawalListener`가 `UserWithdrawnEvent`(동기 · 같은 트랜잭션)를 받아 그 회원이 받은 알림 · 한 일의 알림을 지웁니다.
-> - **일정 알림 (#479):** 이벤트가 아니라 시각으로 생기는 알림이라 notification의 `PlanReminderScheduler`(`adapter/in/scheduler`, 매시 정각, `pickong.notification.plan-reminder.cron`)가 `PlanReminderUseCase.sendDue`를 부릅니다. `PlanReminderQueryAdapter`가 plans · plan_items · places · user_settings · users를 읽기만 해(6.1 조회 예외) 알릴 시각(방문할 날 − 전날이면 1일 + 정각, 한국 시간)이 `(지금 − catch-up 3시간, 지금]`에 든 일정을 찾습니다: 주인 ACTIVE, `DONE` 아님, 보이는 장소(일정 화면 `PlanQueryAdapter.SELECT_ITEMS`와 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**) 있음, 알릴 시각 전에 만듦, 아직 알리지 않음. `PlanReminderService`는 트랜잭션 없이 일정마다 `NotificationUseCase.notify`(자기 트랜잭션)를 불러, 한 건이 실패해도 나머지는 저장되고 각 알림은 커밋 뒤 다른 알림과 같은 길로 실시간 소식 · 푸시가 갑니다. catch-up 덕분에 배포 · 재시작으로 정각 실행을 놓쳐도 다음 실행이 보내고, 중복은 `ux_notifications_once`가 막습니다(서버 여러 대여도 하나). 오늘 · 내일 일정만 보도록 `ix_plans_date_not_done`(DONE이 아닌 일정의 `plan_date`)을 둡니다.
+> - **일정 알림 (#479):** 이벤트가 아니라 시각으로 생기는 알림이라 notification의 `PlanReminderScheduler`(`adapter/in/scheduler`, 매시 정각, `pickong.notification.plan-reminder.cron`)가 `PlanReminderUseCase.sendDue`를 부릅니다. `PlanReminderQueryAdapter`가 plans · plan_items · places · user_settings · users를 읽기만 해(6.1 조회 예외) 알릴 시각(방문할 날 − 전날이면 1일 + 정각, 한국 시간)이 `(지금 − catch-up 3시간, 지금]`에 든 일정을 찾습니다: 주인 ACTIVE, `DONE` 아님, 보이는 장소(일정 화면 `PlanQueryAdapter.SELECT_ITEMS`와 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**) 있음, 알릴 시각 전에 만들었거나 날짜를 옮김(`COALESCE(date_changed_at, created_at)`, #495), 아직 알리지 않음(날짜를 옮기면 plan의 `PlanDateChangedEvent`로 그 일정의 알림을 지워 다시 알림). `PlanReminderService`는 트랜잭션 없이 일정마다 `NotificationUseCase.notify`(자기 트랜잭션)를 불러, 한 건이 실패해도 나머지는 저장되고 각 알림은 커밋 뒤 다른 알림과 같은 길로 실시간 소식 · 푸시가 갑니다. catch-up 덕분에 배포 · 재시작으로 정각 실행을 놓쳐도 다음 실행이 보내고, 중복은 `ux_notifications_once`가 막습니다(서버 여러 대여도 하나). 오늘 · 내일 일정만 보도록 `ix_plans_date_not_done`(DONE이 아닌 일정의 `plan_date`)을 둡니다.
 > - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 구매 · 크리에이터 알림, 오래된 알림 정리는 남았습니다.
 > - **테스트:** `NotificationServiceTest`, HTTP(`NotificationIntegrationTest`: 모양 · 커서 · 보이는 조건 · 읽음 · 중복 · 일정 알림), 이벤트 흐름(`NotificationEventIntegrationTest`: 실제 커밋 후 생성 · 탈퇴 정리), 일정 알림(`PlanReminderServiceTest`, `PlanReminderQueryIntegrationTest`: 기본 시각 · 고른 시각 · 상태 · 보이는 장소 · 만든 시각 · 회원 상태 · 한 번만).
 
@@ -2241,6 +2243,7 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | `UserFollowedEvent` | social | 팔로우 저장 후 | notification | 커밋 후 (#319 구현) |
 | `FeedLikedEvent`, `CommentCreatedEvent`, `CommentLikedEvent` | feed | 저장 후 | notification | 커밋 후 (#319 구현). 댓글 이벤트에 답글이면 원래 댓글 작성자 id |
 | `SavedPlaceDeletingEvent` | savedplace | **삭제 직전** (FK 때문에 구성 장소를 먼저 지움) | collection | 동기, 같은 트랜잭션 |
+| `PlanDateChangedEvent` | plan | 일정 날짜를 바꿔 저장한 뒤 (#495) | notification (그 일정의 일정 알림 삭제 → 새 날짜에 다시 알림) | 동기, 같은 트랜잭션 (지우지 못하면 날짜 변경도 되돌아감) |
 | `CustomPlaceDeletingEvent` | place | 직접 등록한 장소 **소프트 삭제 직전** (#508) | feed (게시물 장소 연결 해제: `feed_places` 삭제, 사진 · 텍스트 항목 `place_id` NULL), plan (일정에서 빼고 순서 다시 매김) | 동기, 같은 트랜잭션 |
 | `SavedPlaceCollectionsChangedEvent` | savedplace | 저장 · 수정 직후 (요청에 컬렉션 필드가 있을 때) | collection | 동기, 같은 트랜잭션. 컬렉션 소유자 검증 실패면 저장도 롤백 (8.1 #13) |
 | `LinkedPurchaseRefunded` | collection | 정산 연결 구매 회수 | settlement | 동기 · 같은 트랜잭션 |

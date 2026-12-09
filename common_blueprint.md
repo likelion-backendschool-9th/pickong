@@ -587,8 +587,9 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - 내가 나에게 한 일은 알리지 않습니다. 팔로우 · 좋아요는 같은 사람이 취소했다가 다시 해도 알림이 하나만 남고, 취소해도 알림은 지우지 않습니다. 댓글은 쓸 때마다 하나씩 생깁니다.
 - 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음 표시). 구매 · 크리에이터 알림은 후속입니다.
 - **일정 알림 (#479):** 회원이 고른 시각(알림 설정의 `planReminderTime`, 기본 전날 20시, 한국 시간)에 그 날 방문할 일정을 알립니다.
-  - 대상: 계획 중(`PLANNING`) · 계획 완료(`UPCOMING`) 일정 중 보이는 장소(일정 화면과 같은 기준)가 1곳 이상인 것. 다녀온 일정(`DONE`)과 알릴 시각 뒤에 만든 일정은 알리지 않습니다(저녁에 내일 일정을 만들자마자 알림이 오지 않게).
-  - 일정 하나에 한 번만 알립니다. 알린 뒤 시각을 바꾸거나 일정을 고쳐도 다시 알리지 않습니다.
+  - 대상: 계획 중(`PLANNING`) · 계획 완료(`UPCOMING`) 일정 중 보이는 장소(일정 화면과 같은 기준)가 1곳 이상인 것. 다녀온 일정(`DONE`)과 알릴 시각 뒤에 만들었거나 날짜를 옮긴 일정은 알리지 않습니다(저녁에 내일 일정을 만들거나 내일로 옮기자마자 알림이 오지 않게).
+  - 일정 하나에 한 번만 알립니다. 알린 뒤 알림 시각을 바꾸거나 제목 · 장소 · 상태를 고쳐도 다시 알리지 않습니다.
+  - **날짜를 옮기면 (#495)** 그 일정의 일정 알림을 목록에서 지우고, 새 날짜의 알릴 시각에 다시 알립니다(옛 알림을 남기면 목록이 지금 날짜를 보여 줘 헷갈리므로). 이미 보낸 푸시는 회수하지 않습니다.
   - 서버는 매시 정각에 확인합니다. 배포 · 재시작으로 그 시각을 놓치면 3시간 안의 다음 확인에서 보냅니다.
   - 다른 알림처럼 일정 알림(`planReminder`) 스위치는 푸시에만 적용합니다. 꺼도 목록에는 남습니다.
   - 화면 문구는 알림을 만든 날(한국 시간)과 `plan.date`를 비교해 `내일 “{제목}” 일정이 있어요.` · `오늘 “{제목}” 일정이 있어요.`(그 밖은 `12월 8일 …`)이고, 누르면 `/plans/{plan.id}`로 갑니다.
@@ -675,6 +676,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 상세 | `GET /plans/{planId}` | 200 `PlanDto` |
 | 장소 목록 저장 | `PUT /plans/{planId} { items: [{ id, placeId, fixedTime }] }` | 200 `PlanDto`. 목록 전체를 보냄(순서 · 고정 시간 · 넣기 · 빼기). `id`가 기존 항목이고 장소가 같으면 그 항목을 유지하고, 새로 넣은 곳은 임시 id(`tmp-…`)나 null |
 | 계획 완료 · 다시 수정 | `PUT /plans/{planId} { status: "UPCOMING" \| "PLANNING" }` | 200 `PlanDto`. `title`도 같은 요청으로 바꿀 수 있음 |
+| 날짜 바꾸기 (#495) | `PUT /plans/{planId} { date: "YYYY-MM-DD" }` | 200 `PlanDto`. 상태는 그대로. 다녀온 일정은 409 `PLAN_DONE`. 날짜가 바뀌면 일정 알림을 새 날짜에 다시 보냄(5.16) |
 | 삭제 | `DELETE /plans/{planId}` | 204. 내 지도의 저장 · 방문 표시는 그대로 |
 | 방문 기록 | `POST /plans/{planId}/visits { items: [{ id, placeId, visited }] }` | 200 `PlanDto`, 상태 `DONE` |
 | 동선 추천 (#395) | `GET /plans/{planId}/route-suggestion` | 200 `{ itemIds, currentMinutes, suggestedMinutes, improved, estimated, walkingLimited }`. 일정은 바꾸지 않음 |
@@ -682,7 +684,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 - `PlanDto` = `{ id, title, date(YYYY-MM-DD), region(없으면 ""), memo(없으면 null), status, items: [{ id, place: PlaceDto, fixedTime(HH:mm | null), visited }], routeLegs: [{ fromItemId, toItemId, minutes, meters, path: [{ lat, lng }] }] }`. 항목 `id`는 DB id 문자열입니다. 일정 공개 id(`{planId}`) 아래에서만 쓰고 서버가 일정 주인을 확인하므로 `public_id`를 따로 두지 않습니다(댓글 id와 같은 판단).
 - **방문 기록은 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다.** 기록한 뒤의 장소 목록을 순서대로 보내므로 실제로 다닌 순서로 옮길 수 있습니다. `id`가 있는 줄은 그 항목을 남기고 `visited`로 다녀왔는지를 바꾸며(`false`면 '안 간 곳'으로 남음, 자동으로 빼지 않음), 목록에 없는 기존 항목은 일정에서 빠집니다. `id`가 없는 줄은 일정에 없었지만 들른 곳이고 다녀온 곳으로 넣습니다.
-- 다녀온 일정(`DONE`)의 장소 목록 · 상태는 `PUT`으로 바꿀 수 없습니다(409 `PLAN_DONE`). 순서 · 다녀온 곳은 방문 기록으로 고칩니다.
+- 다녀온 일정(`DONE`)의 장소 목록 · 상태 · 날짜는 `PUT`으로 바꿀 수 없습니다(409 `PLAN_DONE`, 다녀온 날은 기록이므로). 제목은 바꿀 수 있습니다. 순서 · 다녀온 곳은 방문 기록으로 고칩니다.
 - **내 지도 '방문 완료':** 방문 기록으로 처음 다녀온 곳이 된 장소가 내 지도에 저장돼 있으면 `VISITED`로 바꿉니다. 저장하지 않은 장소는 저장하지 않습니다(화면이 "저장할까요?"를 묻고 `POST /saved-places`로 먼저 저장). 기록에서 빼거나 체크를 풀어도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
 - 넣을 수 있는 장소는 삭제되지 않았고 공개이거나 내가 만든 장소입니다(게시물의 장소 태그와 같은 `PlaceLinkUseCase`). 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 응답에서 빠집니다. 이런 보이지 않는 항목은 고칠 때(장소 목록 저장 · 상태 바꾸기 · 방문 기록) 서버가 먼저 빼므로, 계획 완료의 빈 일정 확인 · 30곳 제한에 잡히지 않고 저장하면 함께 지워집니다.
 - 오류: 400 `PLAN_TITLE_REQUIRED` · `PLAN_TITLE_TOO_LONG`(40자) · `INVALID_PLAN_DATE` · `PLAN_REGION_TOO_LONG`(30자) · `PLAN_MEMO_TOO_LONG`(100자) · `PLAN_PLACE_REQUIRED` · `DUPLICATE_PLAN_PLACE` · `TOO_MANY_PLAN_ITEMS`(30곳) · `INVALID_FIXED_TIME` · `INVALID_PLAN_STATUS` · `EMPTY_PLAN`(장소 없이 계획 완료, 방문 기록에서 모두 뺌) · `PLAN_ITEM_NOT_FOUND`(이 일정의 항목이 아니거나 장소가 맞지 않는 id), 404 `PLAN_NOT_FOUND` · `PLACE_NOT_FOUND`, 409 `PLAN_DONE`.
