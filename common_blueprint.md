@@ -135,7 +135,7 @@ pickong/
 | WebSocket | `/api/v1/ws` 핸드셰이크에 실린 같은 쿠키로 인증하고 Origin을 확인합니다(CONNECT 헤더에 토큰 없음). Access Token이 만료되면 서버가 연결을 닫고, 프론트는 `/auth/refresh` 후 다시 연결합니다 (5.9) |
 | 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.28) |
 | 로그인 수단 | 카카오 · Google만. 회원(`users`)과 로그인 수단(`user_social_accounts`)을 분리하고 `(provider, provider_id)`는 UNIQUE. 이메일이 같다는 이유로 계정을 자동 연결하지 않습니다 |
-| 최초 가입 | 처음 온 소셜 계정은 정식 토큰 대신 **임시 가입 세션 쿠키**만 받고 온보딩(`/signup`)으로 갑니다. 이 세션으로는 `/api/v1/auth/signup`, `/auth/username-availability`만 쓸 수 있고, 온보딩을 마쳐야 Access · Refresh Token이 발급됩니다 |
+| 최초 가입 | 처음 온 소셜 계정은 정식 토큰 대신 **임시 가입 세션 쿠키**만 받고 온보딩(`/signup`)으로 갑니다. 이 세션으로는 `/api/v1/auth/signup`, `/auth/username-availability`(그리고 공개 API인 관심사 목록 `/interests`)만 쓸 수 있고, 온보딩을 마쳐야 Access · Refresh Token이 발급됩니다 |
 | 로그인 CSRF | OAuth2 `state`를 서버와 브라우저 쿠키에 함께 두고 콜백에서 비교합니다 |
 | 계정 연결 | 로그인한 상태에서 `POST /me/social-accounts/{provider}`로 1회용 연결 주소를 받아 제공자 인증을 한 번 더 거칩니다. 다른 찜콩 계정에 연결된 소셜 계정은 거절하고, 가입할 때 사용한 로그인 수단(가장 먼저 연결된 것)은 해제할 수 없습니다 |
 | 동시 재발급 | 프론트는 한 탭 안에서 재발급 요청을 하나로 묶습니다. 여러 탭이 동시에 재발급할 때의 유예 시간은 백엔드 구현 시 정합니다 |
@@ -1220,13 +1220,18 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - **안내 메시지:** 바꾸면 `IMAGE_CHANGED`("A님이 채팅방 사진을 바꿨어요"), 빼면 `IMAGE_REMOVED`("A님이 채팅방 사진을 지웠어요"). 같은 사진을 다시 넣거나 없는데 빼면 안내가 없습니다. 만들면서 넣을 때는 `CREATED`만 남습니다.
 ### A.1 인증·프로필 (1차 MVP)
 - [껍데기] 로그인 · 회원가입 / 로그아웃: 카카오 · Google 소셜 로그인만 지원하고, 로그인과 회원가입을 한 화면(`/login`)으로 합침
-  - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진(소셜 사진 · 기본 이미지 · 앨범에서 고르기, 5.23) · 이름(선택, 건너뛰기) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
+  - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진(소셜 사진 · 기본 이미지 · 앨범에서 고르기, 5.23) · 이름(선택, 건너뛰기) → 관심사(아래, #595) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
   - 아이디(`users.username`): 영문으로 시작하는 3~20자(영문 소문자 · 숫자 · `_` · `.`), 중복 불가, 대소문자 무시. 프로필 주소(`/users/{아이디}`)로 쓰이고, 회원 화면에는 아이디만 보임
   - 이름(`users.display_name`): 20자까지, 한글 가능, 중복 가능, 비우면 null. **프로필의 소개 위에만** 보임. API의 표시 이름(`nickname` = 이름 ?? 아이디)은 관리자 화면에서만 씀
   - 소셜 로그인 실패 · 가입 세션 만료 · 세션 만료는 `/login?error={코드}`로 돌아와 사유를 보여 줌 (`OAUTH_CANCELLED` · `OAUTH_FAILED` · `SIGNUP_SESSION_EXPIRED` · `SESSION_EXPIRED` · `ACCOUNT_UNAVAILABLE` · `EMAIL_ALREADY_REGISTERED&provider=` 그 이메일로 가입한 수단)
-  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`(이 기기만) · `POST /auth/logout-all`(모든 기기, 아래)
+  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms, interests }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`(이 기기만) · `POST /auth/logout-all`(모든 기기, 아래)
   - 모든 기기에서 로그아웃(#554): 설정 메뉴 아래 '모든 기기에서 로그아웃' → 확인 창 → `POST /auth/logout-all` → 204, 이 회원의 Refresh Token을 모두 폐기하고 이 기기의 쿠키를 지움 → 시작 화면으로. 로그인 필요(401), CSRF 대상(403). 다른 기기는 다음 재발급부터 401이고, 이미 받은 Access Token은 만료(최대 15분)까지 남음. 확인 창에도 "다른 기기는 최대 15분 안에 로그아웃"이라고 적음. 기기 목록 · 기기별 로그아웃은 나중에(family별 마지막 사용 시각 · 기기 정보 저장 필요)
-  - 오류 코드: `SIGNUP_SESSION_EXPIRED`(401) · `ALREADY_REGISTERED`(409) · `USERNAME_TAKEN`(409) · `INVALID_USERNAME` · `INVALID_NAME` · `REQUIRED_TERMS_NOT_AGREED`(400)
+  - 오류 코드: `SIGNUP_SESSION_EXPIRED`(401) · `ALREADY_REGISTERED`(409) · `USERNAME_TAKEN`(409) · `INVALID_USERNAME` · `INVALID_NAME` · `REQUIRED_TERMS_NOT_AGREED` · `INVALID_INTEREST` · `INTEREST_COUNT_OUT_OF_RANGE`(400)
+  - **관심사 (#595):** 피드 추천에 쓸 취향. 서버가 정한 27개 태그를 4묶음으로 나눔: 장소 취향 `PLACE`(10개, **1~3개 필수**, 장소 카테고리와 짝) · 분위기 `MOOD`(8) · 누구와 `COMPANION`(5) · 코스 스타일 `COURSE_STYLE`(4)(선택, 각 3개까지). 선택 묶음은 지금 저장만 함
+    - `GET /interests`(로그인 불필요) → `{ groups: [{ group, min, max, items: [{ code, label, category }] }] }`. 묶음 · 태그 순서대로 그리고, 개수 규칙도 이 값을 씀(서버만 고쳐 바꿀 수 있게). `category`는 `PLACE`만 값이 있고 나머지는 null. 이모지는 화면이 코드로 붙임
+    - `GET /me/interests` → `{ interests: [코드] }`(목록 순서, 고른 적 없는 기존 회원은 `[]`) · `PUT /me/interests` `{ interests }` → 통째로 바꾼 값. 가입의 `interests`도 같은 규칙
+    - 모르는 코드 · 문자열 아님 · 중복은 400 `INVALID_INTEREST`, 묶음별 개수 밖(빠짐 · null · 장소 취향 0개 포함)은 400 `INTEREST_COUNT_OUT_OF_RANGE`. 실패하면 아무것도 바꾸지 않음(가입이면 회원도 남지 않음)
+    - 기존 회원에게 고르는 화면을 강제하지 않음. 추천(아직 만들지 않음)은 관심사로 거르지 않고 맞는 글의 순서만 올리며, 모자라면 인기순으로 채움. 탈퇴 익명화 때 관심사를 지움
   - 전화번호 인증 · 본인확인은 지금 만들지 않음 (나중에 온보딩 단계로 추가할 수 있게 단계 목록을 분리해 둠)
 - [껍데기] 로그인 수단 관리(`/settings/login-methods`): 카카오 · Google 연결 · 해제. 가입할 때 사용한 수단은 '가입한 수단' 배지를 달고 해제 버튼을 보여 주지 않음
   - API: `GET /me/social-accounts` → `[{ provider, email, connectedAt, canUnlink }]`(연결한 순서, 해제 가능 여부는 서버가 정함) · `POST /me/social-accounts/{provider}` → `{ authorizationUrl }` · `DELETE /me/social-accounts/{provider}` (가입 수단이면 409 `SIGNUP_METHOD_CANNOT_BE_UNLINKED`, 연결 안 됨 404 `SOCIAL_ACCOUNT_NOT_LINKED`)
