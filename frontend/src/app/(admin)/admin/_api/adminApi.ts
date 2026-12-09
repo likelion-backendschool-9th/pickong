@@ -246,8 +246,8 @@ export function reviewCreatorMutation(client: QueryClient) {
   };
 }
 
-export const useCreatorApplications = (status: "PENDING" | "REVIEWED") =>
-  useQuery(creatorApplicationsQuery(status));
+export const useCreatorApplications = (status: "PENDING" | "REVIEWED", enabled = true) =>
+  useQuery({ ...creatorApplicationsQuery(status), enabled });
 
 export const usePendingCreatorApplicationCount = (enabled = true) =>
   useQuery({ ...creatorApplicationCountQuery(), enabled });

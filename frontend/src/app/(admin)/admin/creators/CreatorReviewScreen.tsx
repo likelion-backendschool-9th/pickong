@@ -15,6 +15,8 @@ import { useToast } from "@/shared/ui/Toast";
 import { useCreatorApplications, useReviewCreator, type CreatorApplicationReview } from "../_api/adminApi";
 import { ReasonSheet } from "../_components/ReasonSheet";
 import { useAdminSession } from "../_lib/adminSession";
+import { can } from "../_lib/permissions";
+import { CreatorGradeAssignmentSheet, CreatorGradePanel } from "./CreatorGradeSheets";
 import { oneOf } from "../_lib/urlParams";
 import { useAdminSearch } from "../_lib/useAdminSearch";
 import { claimSubmit } from "@/shared/lib/claimSubmit";
@@ -26,12 +28,16 @@ export function CreatorReviewScreen() {
   const session = useAdminSession();
   const role = session?.role;
   const { params, setParam } = useAdminSearch();
-  const status = oneOf(params.get("status"), ["PENDING", "REVIEWED"] as const, "PENDING");
-  const setStatus = (value: "PENDING" | "REVIEWED") => setParam("status", value, "PENDING");
-  const { data, isPending, isError, error, refetch } = useCreatorApplications(status);
+  const tab = oneOf(params.get("status"), ["PENDING", "REVIEWED", "GRADES"] as const, "PENDING");
+  const canReview = can(role, "REVIEW_CREATORS");
+  const showingGrades = tab === "GRADES" && canReview;
+  const status = tab === "REVIEWED" ? "REVIEWED" : "PENDING";
+  const setStatus = (value: string) => setParam("status", value, "PENDING");
+  const { data, isPending, isError, error, refetch } = useCreatorApplications(status, !showingGrades);
   const review = useReviewCreator();
   const toast = useToast();
   const [rejecting, setRejecting] = useState<CreatorApplicationReview | null>(null);
+  const [assigning, setAssigning] = useState<NonNullable<CreatorApplicationReview["applicant"]> | null>(null);
   const query = params.get("q") ?? "";
   const setQuery = (value: string) => setParam("q", value);
   const category = params.get("category") ?? "";
@@ -56,11 +62,13 @@ export function CreatorReviewScreen() {
           items={[
             { value: "PENDING", label: "심사 대기" },
             { value: "REVIEWED", label: "심사 완료" },
+            ...(canReview ? [{ value: "GRADES", label: "등급 관리" }] : []),
           ]}
-          value={status}
+          value={showingGrades ? "GRADES" : status}
           onChange={setStatus}
         />
       </div>
+      {showingGrades ? <CreatorGradePanel role={role} /> : <>
       <div className="admin-toolbar">
         <SearchInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름, 아이디 검색" aria-label="신청자 검색" />
         <select className="h-9 rounded-md border border-line bg-bg px-3 text-[13px]" aria-label="분야" value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -120,6 +128,8 @@ export function CreatorReviewScreen() {
                   <td>
                     <div className="flex justify-end gap-1.5">
                       {a.status !== "PENDING" && <Badge tone={a.status === "APPROVED" ? "lime" : "danger"}>{a.status === "APPROVED" ? "승인" : "반려"}</Badge>}
+                      {canReview && a.status === "APPROVED" && a.applicant && <Button size="sm" variant="outline"
+                        onClick={() => setAssigning(a.applicant)}>등급 배정</Button>}
                       {a.status === "PENDING" && showActions(a) ? (
                         <>
                           <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => { if (canSubmitCreatorReview(role, a, review.isPending)) setRejecting(a); }}>
@@ -156,7 +166,10 @@ export function CreatorReviewScreen() {
       )}
       {review.isError && !rejecting && <Notice tone="danger" className="mx-5 mt-3">{errorMessage(review.error)}</Notice>}
 
+      </>}
       </div>
+      {canReview && assigning && <CreatorGradeAssignmentSheet username={assigning.username} name={assigning.nickname}
+        onClose={() => setAssigning(null)} />}
       <ReasonSheet
         open={!!rejecting}
         title="신청 반려"

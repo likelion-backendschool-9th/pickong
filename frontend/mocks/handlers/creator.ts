@@ -4,7 +4,7 @@ import { db, findUser, ME_ID } from "../db.ts";
 import { CREATOR_CATEGORIES, normalizeChannelUrl, trimEdges } from "../lib/creator.ts";
 import { HttpError, RawResponse, type Route } from "../router.ts";
 import { accrual, publicRow, saleDto, salesOf, settlementPage, settlementRows } from "./settlementLedger.ts";
-import { CREATOR_FEE_RATE } from "../feeRate.ts";
+import { gradeOf } from "../lib/creatorGrades.ts";
 
 /* 크리에이터 신청 · 심사 · 정산 계좌 · 수익 (관리자 화면과 상태를 함께 씁니다) */
 
@@ -92,7 +92,7 @@ export function reviewApplication(id: string, approve: boolean, rejectReason: st
   return app;
 }
 
-function qualificationOf(userId: string) {
+export function qualificationOf(userId: string) {
   return creatorState.qualifications[userId] ?? (findUser(userId)?.isCreator ? "APPROVED" : null);
 }
 
@@ -104,7 +104,7 @@ function memberOverview(userId: string) {
     application: history[0] ?? null,
     history,
     account: accountDto(userId),
-    feeRate: qualification === "APPROVED" || qualification === "SUSPENDED" ? CREATOR_FEE_RATE : null,
+    feeRate: qualification === "APPROVED" || qualification === "SUSPENDED" ? gradeOf(userId).feeRate : null,
   };
 }
 
@@ -176,7 +176,7 @@ function memberSettlement(row: Parameters<typeof publicRow>[0]) {
 }
 
 function earnings(userId: string, query: URLSearchParams) {
-  const sales = salesOf(userId, CREATOR_FEE_RATE);
+  const sales = salesOf(userId);
   const mine = settlementRows.filter((r) => r.userId === userId).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt) || b.id.localeCompare(a.id));
   const payout = accrual(userId);
   const sum = (paid: boolean) => mine.filter((row) => (row.status === "PAID") === paid).reduce((n, row) => n + row.preTaxAmount, 0);
@@ -186,7 +186,7 @@ function earnings(userId: string, query: URLSearchParams) {
       unsettled: payout.share + payout.pendingShare,
       scheduled: sum(false),
       paidTotal: sum(true),
-      feeRate: CREATOR_FEE_RATE,
+      feeRate: gradeOf(userId).feeRate,
     },
     payout,
     sales: settlementPage(sales.map(memberSale), query.get("page")),
