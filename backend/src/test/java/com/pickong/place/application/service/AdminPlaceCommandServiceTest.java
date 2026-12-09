@@ -203,7 +203,7 @@ class AdminPlaceCommandServiceTest {
         when(mutations.lockActivePublic(id)).thenReturn(Optional.of(
                 new LockedPlace(42, source, fields("Cafe", null, "CAFE", 37, 127))));
         when(queries.findActivePublicPlace(id)).thenReturn(Optional.of(new AdminPlaceDetail(
-                new AdminPlaceSummary(id, "Cafe", null, "CAFE", source, null), "PUBLIC", 37, 127, List.of(), List.of())));
+                new AdminPlaceSummary(id, "Cafe", null, "CAFE", source, null), "PUBLIC", 37, 127, List.of(), List.of(), null, null)));
         return id;
     }
 
@@ -243,7 +243,7 @@ class AdminPlaceCommandServiceTest {
         when(places.save(any())).thenAnswer(call -> call.<Place>getArgument(0).toBuilder().id(42L).build());
         when(queries.findActivePublicPlace(any())).thenAnswer(call -> Optional.of(new AdminPlaceDetail(
                 new AdminPlaceSummary(call.<UUID>getArgument(0), "Cafe", "Address", "CAFE", "SYSTEM", null),
-                "PUBLIC", 0, 0, List.of(), List.of())));
+                "PUBLIC", 0, 0, List.of(), List.of(), null, null)));
     }
 
     private static CreateAdminPlaceCommand command(List<WeeklyHours> weekly, List<ExceptionHours> exceptions) {

@@ -28,7 +28,7 @@ public class AdminPlaceQueryPersistenceAdapter implements AdminPlaceQueryPort {
     private static final String ACTIVE_VISIBLE_TO = "p.deleted_at IS NULL AND (p.visibility = 'PUBLIC' OR p.owner_id = ?)";
 
     private static final String DETAIL_TEMPLATE = """
-            SELECT %s, p.visibility, ST_Y(p.location::geometry) AS lat, ST_X(p.location::geometry) AS lng,
+            SELECT %s, p.visibility, p.description, p.owner_id, ST_Y(p.location::geometry) AS lat, ST_X(p.location::geometry) AS lng,
                    hours.day_of_week, hours.exception_date, hours.open_time, hours.close_time, hours.is_closed, hours.note
               FROM places p
               LEFT JOIN LATERAL (
@@ -96,6 +96,8 @@ public class AdminPlaceQueryPersistenceAdapter implements AdminPlaceQueryPort {
         }
         AdminPlaceSummary place = summary(rs);
         String visibility = rs.getString("visibility");
+        String description = rs.getString("description");
+        Long ownerId = rs.getObject("owner_id", Long.class);
         Double lat = rs.getObject("lat", Double.class);
         Double lng = rs.getObject("lng", Double.class);
         if (lat == null || lng == null || !Double.isFinite(lat) || !Double.isFinite(lng)) {
@@ -114,6 +116,6 @@ public class AdminPlaceQueryPersistenceAdapter implements AdminPlaceQueryPort {
                         rs.getObject("close_time", Integer.class), rs.getString("note")));
             }
         } while (rs.next());
-        return Optional.of(new AdminPlaceDetail(place, visibility, lat, lng, businessHours, exceptions));
+        return Optional.of(new AdminPlaceDetail(place, visibility, lat, lng, businessHours, exceptions, description, ownerId));
     }
 }

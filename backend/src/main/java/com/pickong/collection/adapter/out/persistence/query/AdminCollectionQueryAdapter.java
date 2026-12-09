@@ -7,6 +7,7 @@ import com.pickong.collection.application.dto.AdminCollectionView.Filter;
 import com.pickong.collection.application.dto.AdminCollectionView.Place;
 import com.pickong.collection.application.dto.AdminCollectionView.Report;
 import com.pickong.collection.application.port.out.AdminCollectionPort;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -21,13 +22,21 @@ class AdminCollectionQueryAdapter implements AdminCollectionPort {
     private static final String SUMMARY_COLUMNS = """
             c.public_id, c.title, c.visibility, c.price, c.sale_enabled, c.sale_blocked_at, c.hidden_at,
             c.place_count, c.created_at, CASE WHEN u.status NOT IN ('WITHDRAWN', 'WITHDRAWN_PENDING')
-                THEN u.username END AS owner, sales.purchase_count
+                THEN u.username END AS owner, sales.purchase_count, sales.sales_count,
+                ratings.rating_count, ratings.rating_average
             """;
     private static final String SUMMARY_JOINS = """
             JOIN users u ON u.id = c.owner_id
             CROSS JOIN LATERAL (
-                SELECT COUNT(*) AS purchase_count FROM collection_purchases p WHERE p.collection_id = c.id
+                SELECT COUNT(*) AS purchase_count,
+                       COUNT(*) FILTER (WHERE p.status = 'ACTIVE') AS sales_count
+                  FROM collection_purchases p WHERE p.collection_id = c.id
             ) sales
+            CROSS JOIN LATERAL (
+                SELECT COUNT(*) AS rating_count,
+                       ROUND(AVG(r.score)::numeric, 1) AS rating_average
+                  FROM collection_ratings r WHERE r.collection_id = c.id
+            ) ratings
             """;
 
     private final JdbcTemplate jdbc;
@@ -129,7 +138,12 @@ class AdminCollectionQueryAdapter implements AdminCollectionPort {
                 rs.getString("owner"), rs.getString("visibility"), rs.getObject("price", Integer.class),
                 rs.getBoolean("sale_enabled"), rs.getObject("sale_blocked_at") != null,
                 rs.getObject("hidden_at") != null, rs.getInt("place_count"), rs.getLong("purchase_count"),
+                rs.getLong("sales_count"), ratingAverage(rs), rs.getInt("rating_count"),
                 rs.getObject("created_at", OffsetDateTime.class));
+    }
+
+    private static BigDecimal ratingAverage(ResultSet rs) throws SQLException {
+        return rs.getInt("rating_count") == 0 ? null : rs.getBigDecimal("rating_average");
     }
 
     private record DetailRow(long id, AdminCollectionView summary, String description) {}

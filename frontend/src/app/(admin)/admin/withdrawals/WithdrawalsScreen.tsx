@@ -8,19 +8,12 @@ import { ReportCard, ReportPage } from "../_components/Report";
 import { StatRow, StatTile } from "../_components/StatTile";
 import { Delta } from "../_components/Usage";
 import { fillMonths, foldSlices, monthLabel, percentOf } from "../_lib/charts";
-
-const REASONS: Record<string, string> = {
-  RARELY_USED: "자주 쓰지 않아요",
-  MISSING_FEATURE: "원하는 기능이 없어요",
-  PRIVACY: "개인정보가 걱정돼요",
-  OTHER_SERVICE: "다른 서비스를 써요",
-  ETC: "기타",
-};
+import { WITHDRAWAL_REASONS } from "../_lib/withdrawalReasons";
 
 export function WithdrawalsScreen() {
   const { data, isPending, isError, error, refetch } = useWithdrawalStats();
   const months = data ? fillMonths(data.months) : [];
-  const slices = data ? foldSlices(data.reasons.map((r) => ({ label: REASONS[r.reason] ?? r.reason, value: r.count }))) : [];
+  const slices = data ? foldSlices(data.reasons.map((r) => ({ label: WITHDRAWAL_REASONS[r.reason] ?? r.reason, value: r.count }))) : [];
   const answered = data ? data.reasons.reduce((sum, r) => sum + r.count, 0) : 0;
   const top = slices.find((s) => !s.other);
   // 가장 최근 달과 그 앞 달. 기록이 없는 달은 0명이라는 뜻
@@ -59,7 +52,7 @@ export function WithdrawalsScreen() {
               <ul>
                 {data.recentDetails.map((d, i) => (
                   <li key={i} className="flex items-start gap-3 border-b border-line px-5 py-3 text-[13px] last:border-0">
-                    <Badge tone="neutral">{REASONS[d.reason] ?? d.reason}</Badge>
+                    <Badge tone="neutral">{WITHDRAWAL_REASONS[d.reason] ?? d.reason}</Badge>
                     <div className="min-w-0 flex-1">
                       <p className="break-all">{d.detail}</p>
                       <p className="mt-1 text-[12px] text-ink-faint">{d.requestedOn}</p>

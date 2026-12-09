@@ -4,6 +4,7 @@ import com.pickong.savedplace.application.dto.SavedPlaceInfo;
 import com.pickong.savedplace.application.dto.SavedPlacePhotoResult;
 import com.pickong.savedplace.application.dto.SavedPlaceResult;
 import com.pickong.savedplace.application.port.out.SavedPlaceQueryPort;
+import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -16,7 +17,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 내 저장 장소와 장소 표시 정보를 한 번에 읽습니다. places · feeds · collections · media_files는 읽기만 합니다 (backend_blueprint.md 6.1 조회 예외).
+ * 내 저장 장소와 장소 표시 정보를 한 번에 읽습니다. places · feeds · collections · collection_places · media_files는
+ * 읽기만 합니다 (backend_blueprint.md 6.1 조회 예외).
  * place · feed 모듈의 저장소와 엔티티는 주입하지 않습니다.
  */
 @Component
@@ -28,6 +30,8 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
      * 출처 게시물 · 컬렉션은 지금 이 회원이 열 수 있을 때만 공개 id(refId)를 내보냅니다. 삭제됐거나, 숨김(작성자 제외)이거나,
      * 공개 범위가 바뀌거나 팔로우를 끊어 볼 수 없게 되거나, 남의 컬렉션이 유료로 바뀌면 refId는 null이고
      * 타인의 유료 컬렉션은 출처 문구와 종류도 제거합니다. 저장한 장소와 개인 기록은 유지합니다.
+     * collection_ids는 이 저장 장소를 담은 내 컬렉션(#571)으로, 내 컬렉션 목록(GET /collections)과 같이
+     * 삭제 · 관리자 숨김 컬렉션을 빼고 내가 정한 순서(sort_order, #584)입니다. 컬렉션에는 소유자의 저장 장소만 담기지만 소유자 조건도 둡니다.
      */
     private static final String SELECT_MINE = """
             SELECT s.id, s.visit_status, s.memo,
@@ -38,7 +42,15 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
                    ST_Y(p.location::geometry) AS lat, ST_X(p.location::geometry) AS lng,
                    p.category, p.source_type AS place_source, p.visibility, p.description, p.image_url,
                    origin.public_id AS copied_from_public_id,
-                   ph.id AS photo_id, ph.storage_key AS photo_storage_key, ph.created_at AS photo_created_at
+                   ph.id AS photo_id, ph.storage_key AS photo_storage_key, ph.created_at AS photo_created_at,
+                   ARRAY(SELECT mc.public_id::text
+                           FROM collection_places cp
+                           JOIN collections mc ON mc.id = cp.collection_id
+                          WHERE cp.saved_place_id = s.id
+                            AND mc.owner_id = s.user_id
+                            AND mc.deleted_at IS NULL
+                            AND mc.hidden_at IS NULL
+                          ORDER BY mc.sort_order, mc.id) AS collection_ids
               FROM saved_places s
               JOIN places p ON p.id = s.place_id
               LEFT JOIN places origin ON origin.id = p.copied_from_place_id
@@ -126,7 +138,8 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
                 refId(source, rs.getString("feed_public_id"), rs.getString("collection_public_id"), rs.getString("source_url")),
                 rs.getString("source_label"),
                 rs.getObject("created_at", OffsetDateTime.class),
-                photo(rs));
+                photo(rs),
+                collectionIds(rs));
     }
 
     /** 내가 올린 사진 (#292). 주소는 서비스가 서명해 채웁니다. 지금은 장소당 1장이라 순서가 가장 앞인 한 장만 읽습니다 */
@@ -137,6 +150,12 @@ public class SavedPlaceQueryAdapter implements SavedPlaceQueryPort {
         }
         return new SavedPlacePhotoResult(id, rs.getString("photo_storage_key"), null,
                 rs.getObject("photo_created_at", OffsetDateTime.class));
+    }
+
+    /** 이 저장 장소를 담은 내 컬렉션의 공개 id (#571) */
+    private static List<String> collectionIds(ResultSet rs) throws SQLException {
+        Array array = rs.getArray("collection_ids");
+        return array == null ? List.of() : List.of((String[]) array.getArray());
     }
 
     /** 게시물 출처는 게시물 공개 id, 컬렉션 출처는 컬렉션 공개 id, 링크 가져오기는 원문 URL입니다. */

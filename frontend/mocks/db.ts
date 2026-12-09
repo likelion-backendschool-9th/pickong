@@ -43,6 +43,8 @@ export const db = {
   messages: clone(messages),
   /** 유료 컬렉션 구매 기록 */
   purchases: [] as PurchaseRow[],
+  /** 유료 컬렉션 별점. 컬렉션당 회원 하나. 환불이 끝나면 그 행을 지움 */
+  ratings: [] as { collectionId: string; userId: string; score: number }[],
   /** 판매 버전 (구매 시점 스냅샷, 추가만) */
   collectionVersions: clone(collectionVersions),
   /** 사용자별 내 지도 카테고리 칩 설정 (보이는 것만, 순서대로). 없으면 기본값 */
@@ -54,6 +56,25 @@ export const db = {
 };
 
 export { ME_ID };
+
+/**
+ * 컬렉션 순서 (백엔드 collections.sort_order, #584). 회원별로 0부터 작은 번호가 위입니다.
+ * 예시 데이터는 번호가 없어 백엔드 마이그레이션처럼 최근에 만든 순서대로 채웁니다.
+ */
+for (const ownerId of new Set(db.collections.map((c) => c.ownerId))) {
+  db.collections
+    .filter((c) => c.ownerId === ownerId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .forEach((c, i) => (c.sortOrder ??= i));
+}
+
+/** 컬렉션 목록 정렬 (백엔드 ORDER BY sort_order, id) */
+export const byCollectionOrder = (a: CollectionRow, b: CollectionRow) =>
+  (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id.localeCompare(b.id);
+
+/** 새 컬렉션 번호: 그 회원의 마지막 번호 + 1 (맨 아래) */
+export const nextCollectionOrder = (ownerId: string) =>
+  Math.max(-1, ...db.collections.filter((c) => c.ownerId === ownerId).map((c) => c.sortOrder ?? 0)) + 1;
 
 let seq = 1000;
 export const nextId = (prefix: string) => `${prefix}-${++seq}`;
@@ -179,7 +200,12 @@ export function savedPlaceDto(s: SavedPlaceRow) {
   return {
     id: s.id,
     place: placeDto(findPlace(s.placeId)!),
-    collectionIds: s.collectionIds,
+    // 백엔드처럼 내가 정한 컬렉션 순서 (#584)
+    collectionIds: [...s.collectionIds].sort((a, b) => {
+      const ca = db.collections.find((c) => c.id === a);
+      const cb = db.collections.find((c) => c.id === b);
+      return ca && cb ? byCollectionOrder(ca, cb) : 0;
+    }),
     visitStatus: s.visitStatus,
     memo: s.memo,
     savedAt: s.savedAt,
@@ -196,6 +222,27 @@ export function savedPlaceDto(s: SavedPlaceRow) {
 export const hasPurchased = (collectionId: string, userId = ME_ID) =>
   // 환불이 끝난 구매는 열람 권한이 없어집니다.
   db.purchases.some((p) => p.userId === userId && p.collectionId === collectionId && p.status !== "REFUNDED");
+
+/** 환불이 끝나지 않은 구매. 별점·판매 수 기준입니다. */
+export function activePurchase(collectionId: string, userId: string) {
+  return db.purchases.find((p) => p.userId === userId && p.collectionId === collectionId && p.status !== "REFUNDED");
+}
+
+/** 별점 평균(소수 한 자리)·인원과 환불되지 않은 구매 수. 저장 카운터를 두지 않습니다. */
+export function collectionCommerce(collectionId: string) {
+  const scores = db.ratings.filter((r) => r.collectionId === collectionId).map((r) => r.score);
+  const ratingCount = scores.length;
+  const ratingAverage = ratingCount === 0
+    ? null
+    : Math.round((scores.reduce((sum, score) => sum + score, 0) * 10) / ratingCount) / 10;
+  const salesCount = db.purchases.filter((p) => p.collectionId === collectionId && p.status !== "REFUNDED").length;
+  return { ratingAverage, ratingCount, salesCount };
+}
+
+/** 환불이 끝난 회원의 별점을 지웁니다. */
+export function removeRating(collectionId: string, userId: string) {
+  db.ratings = db.ratings.filter((r) => !(r.collectionId === collectionId && r.userId === userId));
+}
 
 export const isLockedCollection = (c: CollectionRow, viewerId: string | null) =>
   c.price != null && c.ownerId !== viewerId;
@@ -273,6 +320,7 @@ export function collectionDto(c: CollectionRow, viewerId: string | null = null) 
     saleStatus: c.price == null ? "FREE" : c.saleEnabled ? "ON_SALE" : "PAUSED",
     ...buyerPurchase(c.id, viewerId),
     isLocked: locked,
+    ...collectionCommerce(c.id),
   };
 }
 

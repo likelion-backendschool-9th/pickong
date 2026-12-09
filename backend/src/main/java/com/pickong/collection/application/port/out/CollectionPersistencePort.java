@@ -1,6 +1,7 @@
 package com.pickong.collection.application.port.out;
 
 import com.pickong.collection.domain.model.Collection;
+import com.pickong.collection.domain.policy.CollectionOrder;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +39,15 @@ public interface CollectionPersistencePort {
 
     /** {@link #findActiveById}와 같은 컬렉션을 행 잠금과 함께 읽습니다. */
     Optional<Collection> findActiveByIdForUpdate(long id);
+
+    /**
+     * 순서 바꾸기용 (#584): 회원의 삭제되지 않은 컬렉션을 모두 행 잠금과 함께 읽어, 지금 순서(sort_order, id)대로 돌려줍니다.
+     * 관리자 숨김 컬렉션도 포함합니다. 잠금은 다른 여러 행 잠금(탈퇴 정리)과 같이 id 순서로 걸어 교착을 피합니다.
+     */
+    List<CollectionOrder.Entry> findOrderForUpdate(long ownerId);
+
+    /** 컬렉션 id를 이 순서대로 0부터 번호(sort_order)를 매깁니다. {@link #findOrderForUpdate}로 잠근 뒤 부릅니다. */
+    void updateOrder(long ownerId, List<Long> collectionIds);
 
     /** {@link #findActiveForUpdate}로 읽은 컬렉션의 바꿀 수 있는 값(노출 · 제목 · 설명 · 공개 범위 · 핀 · 삭제 시각)을 저장합니다. */
     void update(Collection collection);

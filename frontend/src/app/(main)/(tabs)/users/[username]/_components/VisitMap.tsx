@@ -8,7 +8,7 @@ import { useUserPlaces } from "@/entities/post";
 import type { User } from "@/entities/user";
 import { SavePlaceButton } from "@/features/save-place";
 import { routes } from "@/shared/config/routes";
-import { MapView } from "@/shared/map";
+import { fitPlaces, MapView } from "@/shared/map";
 import { EmptyState, Skeleton, Thumb } from "@/shared/ui/display";
 
 /**
@@ -37,6 +37,8 @@ export function VisitMap({ user }: { user: User }) {
       </div>
       <MapView
         className="h-[440px]"
+        // 게시물에 남긴 장소가 모두 보이게 맞춥니다 (#573)
+        {...fitPlaces(data.map((d) => d.place))}
         markers={data.map((d) => ({
           id: d.place.id,
           position: d.place.location,

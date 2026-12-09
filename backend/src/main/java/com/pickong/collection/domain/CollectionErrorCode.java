@@ -31,6 +31,8 @@ public enum CollectionErrorCode implements ErrorCode {
     PIN_ICON_TOO_LONG(400, "핀 아이콘을 확인해 주세요."),
     /** 담을 · 순서를 바꿀 장소를 하나도 보내지 않음 */
     NO_PLACE_SELECTED(400, "장소를 골라 주세요."),
+    /** 순서를 바꿀 컬렉션을 하나도 보내지 않음 (PUT /collections/reorder, #584) */
+    NO_COLLECTION_SELECTED(400, "컬렉션을 골라 주세요."),
     /** 한 번에 담는 장소가 CollectionCommandService.MAX_PLACES_PER_ADD(100곳)를 넘음 (저장 장소 API와 같은 상한) */
     TOO_MANY_PLACES(400, "한 번에 100곳까지 담을 수 있어요."),
     /** 내 지도에 저장하지 않은 장소(형식이 틀린 id · 삭제된 장소 포함)가 섞임. 하나라도 있으면 아무것도 담지 않음 */
@@ -55,7 +57,13 @@ public enum CollectionErrorCode implements ErrorCode {
     PURCHASE_SNAPSHOT_CLOSED(403, "환불된 구매의 내용은 볼 수 없어요."),
     /** 관리자가 숨긴 컬렉션은 구매자도 산 버전을 볼 수 없음 (판매자 정지 · 탈퇴, 삭제, 무료 전환은 계속 열람) */
     PURCHASE_SNAPSHOT_HIDDEN(403, "운영 정책에 따라 지금은 볼 수 없는 컬렉션이에요."),
-    REFUND_BLOCKED(409, "현재 구매 상태에서는 이 요청을 처리할 수 없어요.");
+    REFUND_BLOCKED(409, "현재 구매 상태에서는 이 요청을 처리할 수 없어요."),
+    /** 1~5 정수가 아님 */
+    INVALID_RATING(400, "별점은 1점부터 5점까지 정수로 입력해 주세요."),
+    /** 유료가 아님 */
+    RATING_PAID_ONLY(400, "유료 컬렉션에만 별점을 남길 수 있어요."),
+    /** 볼 수 있지만 환불되지 않은 구매가 없음 */
+    RATING_REQUIRES_PURCHASE(403, "구매를 유지한 사람만 별점을 남길 수 있어요.");
 
     private final int status;
     private final String message;

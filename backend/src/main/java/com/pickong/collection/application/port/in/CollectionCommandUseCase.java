@@ -4,12 +4,15 @@ import com.pickong.collection.application.dto.AddCollectionPlacesCommand;
 import com.pickong.collection.application.dto.CollectionResult;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
 import com.pickong.collection.application.dto.ReorderCollectionPlacesCommand;
+import com.pickong.collection.application.dto.ReorderCollectionsCommand;
+import com.pickong.collection.application.dto.UserCollectionsResult;
 import com.pickong.collection.application.dto.UpdateCollectionCommand;
 
 /**
  * 컬렉션 변경 유스케이스.
  * (blueprint 3장: POST /collections → create, PUT · DELETE /collections/{collectionId} → update · delete,
- * POST /collections/{collectionId}/items → addPlaces, PUT /collections/{collectionId}/items/reorder → reorderPlaces.
+ * POST /collections/{collectionId}/items → addPlaces, PUT /collections/{collectionId}/items/reorder → reorderPlaces,
+ * PUT /collections/reorder → reorderCollections.
  * 장소 빼기는 update의 removePlaceIds)
  */
 public interface CollectionCommandUseCase {
@@ -65,4 +68,14 @@ public interface CollectionCommandUseCase {
      *         400 COLLECTION_HIDDEN · NO_PLACE_SELECTED
      */
     CollectionResult reorderPlaces(ReorderCollectionPlacesCommand command);
+
+    /**
+     * 내 컬렉션 순서를 한 번에 바꿉니다 (#584). 내 컬렉션 목록 · 프로필 컬렉션 탭이 이 순서로 보입니다.
+     * 보낸 컬렉션을 보낸 순서대로 앞에 두고, 보내지 않은 컬렉션(목록에 안 보여 보통 요청에 없는 관리자 숨김 컬렉션 포함)은 기존 순서대로 뒤에 붙입니다.
+     * 내 것이 아닌 컬렉션 · 삭제된 컬렉션 · 형식이 틀린 id · 중복은 건너뜁니다. 새로 만든 컬렉션은 맨 아래에 붙습니다.
+     *
+     * @return 새 순서의 내 컬렉션 목록 (GET /collections와 같음)
+     * @throws com.pickong.common.error.BusinessException 400 NO_COLLECTION_SELECTED
+     */
+    UserCollectionsResult reorderCollections(ReorderCollectionsCommand command);
 }

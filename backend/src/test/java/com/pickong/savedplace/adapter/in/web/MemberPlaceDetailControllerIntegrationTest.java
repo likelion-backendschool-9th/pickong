@@ -110,6 +110,41 @@ class MemberPlaceDetailControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("내가 직접 등록한 장소면 isOwner=true와 설명을 담아 수정 화면을 채울 수 있다 (#505)")
+    void ownerAndDescription() throws Exception {
+        long me = insertUser();
+        long mine = insertPlace("내 장소", "PRIVATE", me);
+        jdbc.update("UPDATE places SET description = '노을이 예쁜 벤치' WHERE id = ?", mine);
+
+        mvc.perform(detail(me, publicId(mine).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isOwner").value(true))
+                .andExpect(jsonPath("$.place.description").value("노을이 예쁜 벤치"));
+    }
+
+    @Test
+    @DisplayName("SYSTEM 장소와 남이 만든 장소는 isOwner=false, 설명은 있으면 그대로 · 없으면 null (#505)")
+    void notOwner() throws Exception {
+        long me = insertUser();
+        long other = insertUser();
+        long system = insertPlace("공개 장소", "PUBLIC", null);
+        // 남의 CUSTOM 장소를 볼 수 있는 경우(게시물에 올라간 장소 등)를 공개 범위로 대신 만듭니다
+        long othersPlace = insertPlace("남의 장소", "PUBLIC", other);
+        jdbc.update("UPDATE places SET description = '남이 쓴 설명' WHERE id = ?", othersPlace);
+
+        mvc.perform(detail(me, publicId(system).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isOwner").value(false))
+                .andExpect(jsonPath("$.place.description").isEmpty());
+        // 볼 수 있는 남의 장소는 내 장소가 아니어도 설명을 그대로 보여 줍니다
+        mvc.perform(detail(me, publicId(othersPlace).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.place.isCustom").value(true))
+                .andExpect(jsonPath("$.isOwner").value(false))
+                .andExpect(jsonPath("$.place.description").value("남이 쓴 설명"));
+    }
+
+    @Test
     @DisplayName("저장하지 않은 공개 장소는 장소 정보와 saved=null, 영업시간 없으면 빈 배열")
     void publicPlaceNotSaved() throws Exception {
         long me = insertUser();

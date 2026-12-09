@@ -19,6 +19,9 @@ export const toCollection = (dto: CollectionDto): Collection => ({
   isPurchased: false,
   saleStatus: dto.saleStatus,
   isLocked: dto.isLocked ?? false,
+  ratingAverage: dto.ratingAverage ?? null,
+  ratingCount: dto.ratingCount ?? 0,
+  salesCount: dto.salesCount ?? 0,
 });
 
 export const toCollectionDetail = (dto: CollectionDetailDto): CollectionDetail => {
@@ -31,5 +34,6 @@ export const toCollectionDetail = (dto: CollectionDetailDto): CollectionDetail =
     places: dto.places.map((p) => ({ ...toPlace(p), savedByMe: p.savedByMe })),
     lockedPlaceCount: dto.lockedPlaceCount ?? 0,
     canPurchase: dto.canPurchase === true,
+    myRating: dto.myRating ?? null,
   };
 };

@@ -131,6 +131,7 @@ pickong/
 | 전달 | 둘 다 **httpOnly · Secure · SameSite=Lax 쿠키**. 프론트 JS는 토큰을 읽지 않습니다 |
 | 로그인 상태 표시 | 토큰 쿠키를 쓰거나 지울 때 `pickong_session` 쿠키도 함께 쓰고 지웁니다. 값은 Access Token 만료 시각(epoch 초), 수명은 Refresh와 같고, 프론트가 읽도록 **HttpOnly가 아닙니다**(토큰 값은 없음). 만료된 Access 쿠키는 브라우저가 지워서 서버는 만료된 세션과 비로그인을 구분할 수 없으므로, 프론트가 이 값으로 만료를 알아내 요청 전에 미리 재발급합니다 (#332) |
 | 재발급 | Refresh Token은 쓸 때마다 새로 발급(로테이션). 이미 교체된 토큰이 다시 오면 같은 family 전체를 폐기. 단 교체된 지 30초 안에 다시 오면(응답을 못 받은 재시도) 세션을 유지하고 새로 발급 |
+| 세션 최대 수명 | Refresh Token은 7일이고 쓸 때마다 연장되지만, 첫 로그인부터 **30일**이 지나면 계속 접속해도 재발급이 401 `INVALID_REFRESH_TOKEN`(만료와 같음)이라 다시 로그인합니다. 토큰 · 쿠키 만료도 이 시각을 넘지 않습니다. 탈취된 토큰을 계속 재발급해 세션을 끝없이 늘리지 못하게 하려는 것입니다 (#553) |
 | WebSocket | `/api/v1/ws` 핸드셰이크에 실린 같은 쿠키로 인증하고 Origin을 확인합니다(CONNECT 헤더에 토큰 없음). Access Token이 만료되면 서버가 연결을 닫고, 프론트는 `/auth/refresh` 후 다시 연결합니다 (5.9) |
 | 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.28) |
 | 로그인 수단 | 카카오 · Google만. 회원(`users`)과 로그인 수단(`user_social_accounts`)을 분리하고 `(provider, provider_id)`는 UNIQUE. 이메일이 같다는 이유로 계정을 자동 연결하지 않습니다 |
@@ -191,6 +192,7 @@ pickong/
 | 제재 등록 | `POST /admin/users/{userId}/sanctions` | `{type, reason}` | 201 `Sanction` |
 | 특정 제재 해제 | `DELETE /admin/users/{userId}/sanctions/{sanctionId}` | 본문 생략 가능. 선택 본문 `{reason}` | 204, 본문 없음 |
 | 게시물 목록 | `GET /admin/feeds` | `q?` | 200 `AdminContent[]` |
+| 게시물 상세 (#578) | `GET /admin/feeds/{feedId}` | — | 200 `{id, author, visibility, hidden, reportCount, content, items[{type, url, placeId, caption, text}], places[], likeCount, commentCount, sponsored, sponsorName, createdAt, updatedAt}`. 공개 범위 · 숨김과 관계없이 보여 주고, 작성자 본인 기준으로 조립해 작성자만 볼 수 있는 장소도 나옴(사진 id · 좋아요 · 북마크 여부는 없음). 없거나 삭제됨 404 `FEED_NOT_FOUND`, 잘못된 id 400 `INVALID_INPUT` |
 | 게시물 숨김·복구 | `PATCH /admin/feeds/{feedId}` | `{hidden, reason?}`. 숨김은 사유 필수 | 200 변경된 `AdminContent` |
 | 신고 목록 | `GET /admin/reports` | `status=PENDING\|RESOLVED` | 200 기존 신고 배열. `target.images`(#362): 신고 증거 사진 `{url, order}` 배열(`url`은 서명 주소로 받은 시점부터 최소 30분 유효, `order`는 스냅샷 글의 `[사진 n]` 번호, 번호 순, 없으면 `[]`). `target.imageUrl`은 저장된 대표 이미지가 없으면 증거 사진 첫 장의 `url` |
 | 신고 처리 | `POST /admin/reports/{reportId}/resolve` | 기존 `{action, memo, sanctionType?}` | 200 처리된 기존 신고 표현 |
@@ -392,10 +394,11 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 
 | 필드 | 응답 |
 | --- | --- |
-| `place` | 공개 ID, 이름, 주소, 카테고리, 평평한 `lat`·`lng`, 사진 URL, 공개 범위, `isCustom` |
+| `place` | 공개 ID, 이름, 주소, 카테고리, 평평한 `lat`·`lng`, 사진 URL, 공개 범위, `isCustom`, `description`(없으면 `null`) |
 | `saved` | 요청 회원 본인의 기존 `SavedPlaceDto` 또는 `null` |
 | `weeklyHours` · `hoursExceptions` | 정기·날짜별 영업시간 배열. 정보가 없으면 각각 `[]` |
-| `visits` · `discoveredFrom` · `relatedPostCount` · `isOwner` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
+| `isOwner` | 내가 직접 등록한 장소(CUSTOM · 내 소유)면 `true`. 화면은 이 값으로 수정 · 삭제(`PATCH` · `DELETE /places/{placeId}`)를 보여 줍니다(#505) |
+| `visits` · `discoveredFrom` · `relatedPostCount` · `hasPersonalRecords` | 지원하는 환경에서만 제공 |
 
 백엔드 상세는 비인증 401, 잘못된 UUID 400, 미존재·볼 수 없는 PRIVATE·소프트 삭제 404를 반환합니다. 내가 만든 PRIVATE 장소(내 장소)와, 내가 볼 수 있는 게시물에 올라간 PRIVATE 장소는 200입니다(#312). 저장·취소는 기존 `/saved-places`를 사용합니다. 미지원인 개인 기록과 통계는 화면에서 생략합니다.
 
@@ -774,7 +777,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 - `name`은 프론트가 만든 기기 이름(예: `Chrome · macOS`)입니다. 앞뒤 공백을 지우고 50자까지 자르며, 비어 있으면 플랫폼 이름(`웹 브라우저` · `iOS 앱` · `Android 앱`)을 씁니다.
 - **'이 기기' 표시는 프론트가 합니다.** 서버는 어느 기기가 요청했는지 모르므로, 프론트가 등록 응답의 `id`를 이 브라우저에 기억해 목록과 비교합니다.
 - **로그아웃:** 프론트가 로그아웃하기 전에 이 기기를 등록 해제합니다. 실패해도 로그아웃은 계속합니다.
-- **오래 쓰지 않은 기기:** 마지막 사용(`lastActiveAt`)이 15일보다 오래된 기기는 서버가 매일 지웁니다. 로그인이 저절로 풀린 브라우저(14일, 로그아웃 때의 해제를 거치지 않음)에 이전 계정의 푸시가 가지 않게 하려는 것입니다. 그래서 프론트는 회원 화면 어디서 열든(푸시를 눌러 바로 여는 대화방 · 게시물 포함) 앱을 열 때와, 켜 둔 탭으로 돌아오거나 창에 다시 포커스가 올 때(하루에 한 번) 다시 등록해 마지막 사용을 갱신합니다.
+- **오래 쓰지 않은 기기:** 마지막 사용(`lastActiveAt`)이 15일보다 오래된 기기는 서버가 매일 지웁니다. 로그인이 저절로 풀린 브라우저(7일, 로그아웃 때의 해제를 거치지 않음)에 이전 계정의 푸시가 가지 않게 하려는 것입니다. 그래서 프론트는 회원 화면 어디서 열든(푸시를 눌러 바로 여는 대화방 · 게시물 포함) 앱을 열 때와, 켜 둔 탭으로 돌아오거나 창에 다시 포커스가 올 때(하루에 한 번) 다시 등록해 마지막 사용을 갱신합니다.
   - 정리된 기기가 다시 등록되면 새 기기처럼 기기별 푸시가 켜진 상태입니다(다른 기기 목록에서 꺼 둔 값은 남지 않음). 15일 넘게 쓰지 않다가 다시 쓰기 시작한 기기라 의도한 동작입니다. 이 브라우저에서 목록에서 뺀 경우는 브라우저가 기억해(`pickong.pushOptedOut`) 자동으로 다시 등록하지 않습니다.
 - 오류: 400 `INVALID_DEVICE_TOKEN`(빠짐 · 빈 값 · 1,024자 초과) · `INVALID_DEVICE_PLATFORM` · `INVALID_INPUT`(`pushEnabled`가 true · false가 아님), 404 `DEVICE_NOT_FOUND`(내 기기가 아님).
 
@@ -811,11 +814,13 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 | 메서드 | 경로 | 이번 범위 |
 | --- | --- | --- |
-| GET · POST | `/collections` | 내 목록 · 생성. 로그인 필요 |
+| GET · POST | `/collections` | 내 목록 · 생성. 로그인 필요. 목록은 내가 정한 순서이고, 새 컬렉션은 맨 아래 (#584) |
+| PUT | `/collections/reorder` | 내 컬렉션 순서 변경 (#584). 본문 `{"collectionIds":[...]}`, 200 새 순서의 내 목록(`CollectionDto[]`). 보낸 것을 앞에 두고 보내지 않은 것은 기존 순서로 뒤에. 내 것이 아닌 · 형식이 틀린 id · 중복은 건너뜀. 빈 목록 400 `NO_COLLECTION_SELECTED` |
 | GET · PUT · DELETE | `/collections/{collectionId}` | 상세는 비로그인 PUBLIC 허용. 수정·삭제·판매 상태·가격은 소유자 |
 | POST | `/collections/{collectionId}/items` | 저장 장소에서 담기. 기존 계약 유지 |
 | PUT | `/collections/{collectionId}/items/reorder` | 순서 변경. 기존 계약 유지 |
-| GET | `/users/{username}/collections` | 프로필 카드. 로그인 필요 |
+| PUT | `/collections/{collectionId}/rating` | 유료 컬렉션 별점. 로그인 · CSRF. 본문 `{score}`는 1~5 정수 |
+| GET | `/users/{username}/collections` | 프로필 카드. 로그인 필요. 주인이 정한 순서 (#584) |
 | GET | `/me/creator` | 기존 크리에이터 상태. 프론트는 `APPROVED`일 때만 유료 가격·판매 조작 |
 
 **가격**
@@ -835,18 +840,26 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 **상세 권한**
 
-- 카드: `isMine`, `isPurchased`, `isLocked`, `price`, `saleStatus`. 현재 목록·프로필 카드의 `isPurchased`는 false 고정이며, 활성 구매 판정은 상세에 반영합니다.
-- 상세 추가: `canPurchase`, `places`, `lockedPlaceCount`, nullable `coverImageUrl`.
+- 카드: `isMine`, `isPurchased`, `isLocked`, `price`, `saleStatus`, `ratingAverage`, `ratingCount`, `salesCount`. 현재 목록·프로필 카드의 `isPurchased`는 false 고정이며, 활성 구매 판정은 상세에 반영합니다. `ratingAverage`는 별점이 없으면 null이고 있으면 소수 한 자리입니다. `ratingCount`는 별점을 남긴 사람 수, `salesCount`는 상태가 `ACTIVE`인 구매 수입니다. 평균과 판매 수는 저장 카운터가 아니라 그 자리에서 셉니다. 무료 컬렉션도 필드는 오지만 화면은 별점·판매 수를 보여 주지 않습니다.
+- 상세 추가: `canPurchase`, `places`, `lockedPlaceCount`, nullable `coverImageUrl`, `myRating`. `myRating`은 요청자가 환불되지 않은 구매를 유지하고 별점을 남겼을 때만 1~5이고, 아니면 null입니다.
 - 소유자는 기존과 같이 볼 수 있는 장소를 모두 받습니다.
 - 유료 비소유자는 공개 적격 장소 최대 2곳만 받습니다. 잠긴 장소는 `lockedPlaceCount`만 있고 UUID·이름·주소·좌표·사진·지도 마커를 넣지 않습니다.
 - 표지는 그 미리보기 장소의 사진이거나 null입니다.
 - 상세의 `isPurchased`와 nullable `purchaseId`는 요청자의 활성 구매를 나타냅니다. 컬렉션 상세의 공개·미리보기 규칙은 그대로 적용되고, 구매 시점의 내용은 별도 구매 스냅샷으로 열람합니다.
 - `canPurchase`는 현재 로그인 사용자의 구매 가능 여부입니다. 활동 중인 비소유자, 활성 구매 없음, 관리자 숨김이 아닌 `PUBLIC`·`ON_SALE` 컬렉션과 유효 가격, 활동 중인 승인 판매자와 등급 수수료율이 필요합니다. `saleStatus`는 컬렉션의 판매 상태입니다.
 
+**별점**
+
+- `PUT /collections/{collectionId}/rating` 본문은 `{score}`입니다. 1~5 정수만 받고 `4.0`은 허용하며 `4.5`는 400 `INVALID_RATING`입니다.
+- 그 컬렉션의 환불되지 않은 구매(`ACTIVE`)를 유지한 회원만 남깁니다. 없으면 403 `RATING_REQUIRES_PURCHASE`, 무료 컬렉션은 400 `RATING_PAID_ONLY`입니다. 소유자는 구매할 수 없으므로 별점도 남기지 못합니다.
+- 컬렉션당 회원 하나이고 다시 보내면 점수를 바꿉니다. 별도 삭제 API는 없습니다. 환불이 끝나면 그 회원의 별점을 지웁니다.
+- 없거나 삭제된 컬렉션, 그리고 숨김인데 구매가 없는 회원은 404 `COLLECTION_NOT_FOUND`입니다.
+- 응답은 `{score, ratingAverage, ratingCount, salesCount}`입니다.
+
 **오류**
 
-- 400 `INVALID_COLLECTION_PRICE` · `PAID_COLLECTION_REQUIRES_PUBLIC` · `INVALID_COLLECTION_SALE_STATUS`
-- 403 `CREATOR_SELLING_NOT_ALLOWED`
+- 400 `INVALID_COLLECTION_PRICE` · `PAID_COLLECTION_REQUIRES_PUBLIC` · `INVALID_COLLECTION_SALE_STATUS` · `INVALID_RATING` · `RATING_PAID_ONLY`
+- 403 `CREATOR_SELLING_NOT_ALLOWED` · `RATING_REQUIRES_PURCHASE`
 - 409 `COLLECTION_NOT_READY_FOR_SALE` · `COLLECTION_SALE_CONFLICT`
 - 기존 인증·인가·CSRF·404 `COLLECTION_NOT_FOUND`는 유지합니다.
 - 결제 준비·승인 중 판매가 중지되면 409 `COLLECTION_NOT_ON_SALE`을 반환할 수 있습니다.
@@ -1026,6 +1039,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 - `app.paymentMode`는 `TossKeyPolicy`로만 판단합니다. 시크릿이 없으면 `NOT_CONFIGURED`, `test_sk`로 시작하면 `TEST`, `live_sk`로 시작하면 `LIVE`, 그 외에는 `NOT_CONFIGURED`입니다. 키 값은 응답에 넣지 않습니다. 운영인데 `LIVE`가 아니면 화면이 경고합니다.
 - `traffic`은 이 프로세스가 받은 최근 24시간 HTTP 요청입니다. 다시 시작하면 0부터입니다. `serverErrors24h`는 상태 코드 500 이상, `slowRequests24h`는 걸린 시간이 1초 이상입니다. `p95Ms`는 그 요청의 95%가 끝난 구간 상한(밀리초)이고, 10초를 넘는 구간에 들어가면 그중 가장 긴 시간입니다. 요청이 없으면 0입니다. `/actuator` 경로는 세지 않습니다.
 - `jobs`는 `@Scheduled` 작업입니다. 한 번도 실행되지 않았으면 `lastRunAt`, `lastResult`, `lastDurationMs`가 null이고 `nextRunAt`은 다음 예정 시각입니다. 예정 시각이 지난 뒤에야 다음 시각으로 바꿉니다. `fixedDelay`는 끝난 시각에 지연을, `fixedRate`는 이전 예정 시각에 주기를 더한 값이고, 작업이 주기보다 오래 걸려 그 값이 이미 지났으면 지금으로 기록합니다. 예약 작업 스레드 수는 `SCHEDULING_POOL_SIZE`(기본 4)입니다. `failures24h`는 이 프로세스에서 최근 24시간 동안 예외로 끝난 횟수입니다. 다시 시작하면 실행 기록은 비웁니다.
+- `refreshReuse`(#540)는 오늘을 포함한 최근 `days`(7)일(한국 시간) 동안 폐기된 Refresh Token이 다시 온 경우입니다. DB에 일별로 쌓여 재시작 · 배포해도 남고, 90일 지난 날은 매일 지웁니다. 집계를 읽지 못하면 null이고 화면은 그 칸을 그리지 않습니다. `graceRetries`는 재시도 유예(30초) 안이라 로그인을 유지한 수, `revoked`는 재사용(탈취 의심)으로 세션을 끊은 수입니다. `revokedByReason`은 끊은 원인별 `{ reason, count }`(있는 것만): `GRACE_EXPIRED` 유예가 지난 재사용, `SESSION_ENDED` 유예 안이지만 이미 끝난 세션(로그아웃 · 제재 · 앞선 재사용 감지), `CONCURRENT` 동시 재시도 중 앞 요청이 먼저 바꿈. `elapsed`는 폐기 후 다시 오기까지 걸린 시간 구간별 `{ bucket, graceRetries, revoked }`로, 모든 구간을 짧은 순(`UNDER_30S` · `UNDER_5M` · `UNDER_1H` · `UNDER_1D` · `OVER_1D`, 아래 경계 포함)으로 보냅니다. 회원 id · 토큰은 저장하지 않습니다. 기준값 알림(Discord)은 데이터를 본 뒤 후속으로 정합니다.
 
 ### 5.28 관리자 역할과 계정 관리 (#502)
 
@@ -1103,11 +1117,32 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 
 | 경로 | 요청 및 응답 |
 | --- | --- |
-| `GET /admin/collections` | `filter=ALL\|PAID\|FREE\|HIDDEN\|SALE_STOPPED`, 제목이나 소유자 아이디 검색 `q`, 0부터 시작하는 `page`. 삭제된 컬렉션은 제외하고 최신 등록순으로 20개씩 `{items, hasMore}` 반환 |
-| `GET /admin/collections/{collectionId}` | 공개 UUID 사용. 목록 요약과 설명, 장소 순서, 최근 신고 20건, 처리 중인 환불 수, 환불 제외 판매액(`netSales`) 반환. 구매 건수는 환불 건도 포함합니다. `netSales`는 `ACTIVE` 구매 금액의 합계로, 환불 완료 건을 제외하지만 수수료는 차감하지 않습니다. 최고 관리자 외에는 `null` |
+| `GET /admin/collections` | `filter=ALL\|PAID\|FREE\|HIDDEN\|SALE_STOPPED`, 제목이나 소유자 아이디 검색 `q`, 0부터 시작하는 `page`. 삭제된 컬렉션은 제외하고 최신 등록순으로 20개씩 `{items, hasMore}` 반환. 항목에 `salesCount`, `ratingAverage`, `ratingCount`를 포함 |
+| `GET /admin/collections/{collectionId}` | 공개 UUID 사용. 목록 요약과 설명, 장소 순서, 최근 신고 20건, 처리 중인 환불 수, 환불 제외 판매액(`netSales`) 반환. 구매 건수(`purchaseCount`)는 환불 건도 포함합니다. `salesCount`는 `ACTIVE` 구매만 셉니다. `ratingAverage`는 별점 평균(없으면 null, 소수 한 자리)이고 `ratingCount`는 별점을 남긴 사람 수입니다. `netSales`는 `ACTIVE` 구매 금액의 합계로, 환불 완료 건을 제외하지만 수수료는 차감하지 않습니다. 최고 관리자 외에는 `null` |
 | `PATCH /admin/collections/{collectionId}` | CSRF와 함께 `{action, reason}`. `HIDE`, `RESTORE`, `BLOCK_SALE`, `UNBLOCK_SALE` 및 공백이 아닌 사유 200자 이내. 성공 204, 권한 부족 403, 삭제 또는 없는 컬렉션 404, 현재 상태와 충돌 409 |
 
 숨기면 `sale_enabled`를 끄고 신규 판매가 중지되며 구매 버전은 유지됩니다. 관리자가 판매 중지한 컬렉션은 소유자가 다시 판매할 수 없습니다. 숨김 해제와 판매 중지 해제는 판매를 자동으로 시작하지 않습니다. 조치와 감사 기록은 한 트랜잭션에서 반영합니다. 직접 조치는 기존 신고를 자동 종료하지 않습니다. 신고 내역 조회는 저장된 신고를 표시하며 회원의 컬렉션 신규 신고 접수 범위는 그대로입니다.
+
+### 5.30 회원 문의 (#556)
+
+로그인 회원은 `POST /inquiries`로 문의를 접수합니다. 본문은 `{type, content}`이고 유형은 `ACCOUNT`, `PLACE`, `CONTENT`, `PAYMENT`, `OTHER` 중 필수 선택입니다. 내용은 공백만 입력할 수 없고 최대 2,000자입니다. 성공 시 201과 문의를 반환합니다. `GET /inquiries?page=0`은 본인의 문의를 최신순으로 20건씩 `{items, hasNext}`로 반환합니다. `GET /inquiries/{inquiryId}`는 본인 문의 상세만 조회하며 타인의 ID는 404입니다. `DELETE /inquiries/{inquiryId}`는 접수 중인 본인 문의만 취소하고 204를 반환합니다. 취소된 문의는 기록으로 남고 재취소나 처리 완료된 문의 취소는 409입니다.
+
+활성 관리자는 `GET /admin/inquiries?status=ALL|PENDING|RESOLVED|CANCELLED`로 최근 문의 100건을 조회합니다. `POST /admin/inquiries/{id}/resolve`는 접수된 문의를 처리 완료로 바꾸고 처리 관리자와 시각을 기록합니다. 취소된 문의는 처리할 수 없습니다. 처리하면 관리자 작업 기록(`RESOLVE_INQUIRY`)에 남습니다. 회원이 탈퇴하면 문의 내용을 "탈퇴로 삭제된 문의"로 바꾸고 유형, 상태, 접수와 처리 시각은 통계를 위해 남깁니다. 모든 경로 앞에는 `/api/v1`이 붙습니다.
+
+활성 관리자는 `PATCH /admin/inquiries/{id}/analysis`에 `{issueKind, rootCause}`를 보내 문의의 문제 종류와 원인을 기록하거나 수정합니다. 문제 종류는 `BUG`, `USABILITY`, `POLICY`, `FEATURE_REQUEST`, `OTHER`이고 원인은 `PRODUCT`, `INFORMATION`, `POLICY`, `EXTERNAL`, `UNKNOWN`입니다. 두 값 모두 필수이며, 값이 빠졌거나 목록에 없는 값이거나 JSON이 깨졌으면 400 `INVALID_INPUT`, 없는 문의는 404 `INQUIRY_NOT_FOUND`입니다. 문의가 접수 중이거나 처리 완료 또는 취소된 상태여도 분류할 수 있으며, 분류가 문의 처리 상태를 바꾸지는 않습니다. 관리자 목록에는 `issueKind`와 `rootCause`가 없으면 `null`로 포함됩니다. 분류 변경은 관리자 작업 기록(`CLASSIFY_INQUIRY`)에 남깁니다. 회원 문의 응답에는 분석 필드를 넣지 않습니다.
+
+**VOC 개선 과제.** 활성 관리자는 `GET /admin/voc/improvements`로 `{id, title, status, releasedAt, linkedInquiries}` 목록을 조회하고(만들거나 상태를 저장한 시각의 내림차순이라 상태를 저장한 과제가 맨 위로 올라갑니다) `POST`에 `{title}`을 보내 과제를 만듭니다(201, `{id}`). 제목은 공백 제거 후 1~160자입니다. `PATCH /admin/voc/improvements/{id}`에 `{status}`를 보내 `OPEN`, `IN_PROGRESS`, `RELEASED`로 변경합니다(204). 상태가 빠졌거나 목록에 없는 값, 제목이 빈 값이나 160자 초과, 연결 본문의 잘못된 UUID, 깨진 JSON은 400 `INVALID_INPUT`입니다. 적용 완료 시각은 `RELEASED`로 전환할 때 기록하고 같은 상태를 다시 보내면 유지합니다. 다른 상태로 돌아가면 적용 시각을 비웁니다. `PUT /admin/inquiries/{id}/improvement`에 `{improvementId}`를 보내 연결하며 `null`이면 연결을 해제합니다(204). 없는 문의는 404 `INQUIRY_NOT_FOUND`, 없는 과제는 404 `VOC_IMPROVEMENT_NOT_FOUND`입니다. 문의 처리 상태는 바꾸지 않습니다. 관리자 문의 목록에만 `improvementId`를 추가하고 회원 응답에는 노출하지 않습니다. 생성, 상태 변경, 연결은 관리자 작업 기록과 같은 트랜잭션으로 저장합니다. 과제 제목에는 회원 정보나 문의 원문을 옮기지 않습니다.
+
+**VOC 분석 (#558).** 활성 관리자(분석 권한)는 `GET /admin/stats/inquiries?days=`로 문의 통계를 조회합니다. `days`는 7, 30, 90이고 빠지면 30이며 그 밖이면 400 `INVALID_INPUT`입니다. 기간은 접수 시각(`created_at`) 기준이고 `to`는 오늘, `from`은 오늘을 포함한 시작일입니다. 응답은 `{days, from, to, generatedAt, total, previousTotal, byType, daily, status, avgResolveMinutes, oldestPendingAt, staleCount, byAdmin, members, resolveTimes, heatmap}`입니다.
+- `total`은 취소된 문의를 포함한 접수 수이고 `byType`의 `count` 합, `status`의 `pending + resolved + cancelled`, `daily`의 날짜별 합의 합과 같습니다. `previousTotal`은 바로 앞의 같은 길이 기간입니다.
+- `byType`은 5개 유형(`ACCOUNT`, `PLACE`, `CONTENT`, `PAYMENT`, `OTHER`)을 모두 보내고 0건도 포함합니다. 유형마다 `{type, count, previousCount, resolved, pending, cancelled, avgResolveMinutes}`이고 `count = resolved + pending + cancelled`입니다. `previousCount`는 앞 기간의 같은 유형 접수 수이고 합이 `previousTotal`과 같습니다. `avgResolveMinutes`는 그 유형의 처리 완료 평균(분)이며 없으면 `null`입니다. `daily`는 기간의 모든 날짜를 보내며 문의가 없는 날은 `byType`이 빈 객체입니다.
+- `avgResolveMinutes`는 기간 안에 접수되어 처리 완료된 문의의 `processed_at - created_at` 평균(분)이고 없으면 `null`입니다. 취소된 문의는 제외합니다.
+- `oldestPendingAt`은 기간과 관계없이 지금 접수 중인 문의 중 가장 오래된 접수 시각이고 없으면 `null`입니다. `staleCount`는 지금 접수 중이면서 접수 후 3일이 지난 문의 수입니다(임시 기준, 기간과 관계없음).
+- `byAdmin`은 이 기간에 접수되어 처리 완료된 문의를 처리한 관리자별로 센 값이고 `resolved` 합은 `status.resolved`와 같습니다. 관리자 계정을 찾을 수 없으면 `adminName`은 `null`입니다.
+- `resolveTimes`는 `{within1h, within1d, within3d, over3d}`입니다. 기간 안에 접수되어 처리 완료된 문의를 처리 시각에서 접수 시각을 뺀 시간으로 나눕니다. 경계는 1시간 이하, 1시간 초과 24시간 이하, 24시간 초과 72시간 이하, 72시간 초과이고 네 값의 합은 `status.resolved`와 같습니다.
+- `heatmap`은 한국 시간 기준 월요일부터 일요일까지 7행, 0시부터 23시까지 24열의 접수 건수입니다. 취소된 문의도 포함하며 전체 합은 `total`과 같습니다.
+- `members`는 `{inquirers, repeat}`입니다. 기간 안에 문의한 서로 다른 회원 수와 그중 두 번 이상 문의한 회원 수이고, 취소한 문의도 셉니다. `repeat <= inquirers <= total`이며 회원 식별 정보는 응답에 넣지 않습니다.
+- 문의 내용(`content`)은 집계에도 응답에도 넣지 않습니다. 화면의 탈퇴 사유는 기존 `GET /admin/stats/withdrawals`를 따로 불러 함께 보여 줍니다.
 
 ## 6. 용어 대응표
 
@@ -1127,6 +1162,7 @@ DB는 `collections.sale_enabled`와 `collection_versions` · `collection_version
 | 결제 · 환불 | `/payments`, `/purchases/{id}/refunds` | `payments`, `refunds` | `payment` | |
 | 약관 현황 | `/admin/terms` | `terms`, `user_terms_agreements` | `terms` | `admin/notices` |
 | 유입, 재방문 | `/admin/stats/inflow`, `/admin/stats/retention` | `daily_visits` | `analytics` | `admin/analytics` |
+| VOC 분석 | `/admin/stats/inquiries` | `user_inquiries`, `admins` | `inquiry` | `admin/analytics/voc` |
 | 회사 매출 | `/admin/sales` | `collection_purchases` | `collection`, `settlement` | `admin/sales` |
 | 운영 상태 | `/admin/system-status` | (없음) | `monitoring` | `admin/status` |
 
@@ -1188,7 +1224,8 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 아이디(`users.username`): 영문으로 시작하는 3~20자(영문 소문자 · 숫자 · `_` · `.`), 중복 불가, 대소문자 무시. 프로필 주소(`/users/{아이디}`)로 쓰이고, 회원 화면에는 아이디만 보임
   - 이름(`users.display_name`): 20자까지, 한글 가능, 중복 가능, 비우면 null. **프로필의 소개 위에만** 보임. API의 표시 이름(`nickname` = 이름 ?? 아이디)은 관리자 화면에서만 씀
   - 소셜 로그인 실패 · 가입 세션 만료 · 세션 만료는 `/login?error={코드}`로 돌아와 사유를 보여 줌 (`OAUTH_CANCELLED` · `OAUTH_FAILED` · `SIGNUP_SESSION_EXPIRED` · `SESSION_EXPIRED` · `ACCOUNT_UNAVAILABLE` · `EMAIL_ALREADY_REGISTERED&provider=` 그 이메일로 가입한 수단)
-  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`
+  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`(이 기기만) · `POST /auth/logout-all`(모든 기기, 아래)
+  - 모든 기기에서 로그아웃(#554): 설정 메뉴 아래 '모든 기기에서 로그아웃' → 확인 창 → `POST /auth/logout-all` → 204, 이 회원의 Refresh Token을 모두 폐기하고 이 기기의 쿠키를 지움 → 시작 화면으로. 로그인 필요(401), CSRF 대상(403). 다른 기기는 다음 재발급부터 401이고, 이미 받은 Access Token은 만료(최대 15분)까지 남음. 확인 창에도 "다른 기기는 최대 15분 안에 로그아웃"이라고 적음. 기기 목록 · 기기별 로그아웃은 나중에(family별 마지막 사용 시각 · 기기 정보 저장 필요)
   - 오류 코드: `SIGNUP_SESSION_EXPIRED`(401) · `ALREADY_REGISTERED`(409) · `USERNAME_TAKEN`(409) · `INVALID_USERNAME` · `INVALID_NAME` · `REQUIRED_TERMS_NOT_AGREED`(400)
   - 전화번호 인증 · 본인확인은 지금 만들지 않음 (나중에 온보딩 단계로 추가할 수 있게 단계 목록을 분리해 둠)
 - [껍데기] 로그인 수단 관리(`/settings/login-methods`): 카카오 · Google 연결 · 해제. 가입할 때 사용한 수단은 '가입한 수단' 배지를 달고 해제 버튼을 보여 주지 않음
@@ -1330,7 +1367,8 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
   - 승인된 활동 크리에이터만 전체 공개 컬렉션에 가격을 정할 수 있음 (500~50,000원, 100원 단위)
   - 사지 않은 사람에게는 공개 적격 장소 최대 2곳만 미리보기하고, 나머지는 개수만 보여 줌. 구매 버튼과 checkout은 서버의 `canPurchase` 판정을 따름
   - Toss 테스트 카드 결제창을 준비·승인 API로 연결. 레거시 `POST /collections/{id}/purchase`는 차단
-  - 컬렉션 응답에 `price` · `saleStatus` · `isPurchased` · `isLocked`, 상세에 `canPurchase` · `lockedPlaceCount`
+  - 컬렉션 응답에 `price` · `saleStatus` · `isPurchased` · `isLocked` · `ratingAverage` · `ratingCount` · `salesCount`, 상세에 `canPurchase` · `lockedPlaceCount` · `myRating`
 - Plus 구독 화면
 - 알림: 앱 안 알림(팔로우 · 좋아요 · 댓글) 백엔드 · 화면 연동 (#319, 5.16), 푸시(팔로우 · 좋아요 · 댓글 · 메시지, FCM, #383, 5.21). 일정 · 구매 알림은 남음
 - 모바일 네이티브 앱, 다국어, 해외 지도
+- 회원 문의 접수와 관리자 처리, VOC 분석은 [5.30](#530-회원-문의-556)을 따릅니다.

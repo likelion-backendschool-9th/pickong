@@ -4,7 +4,6 @@ import com.pickong.auth.adapter.out.external.jwt.JwtProperties;
 import com.pickong.auth.application.dto.IssuedTokens;
 import com.pickong.auth.application.port.out.RestoreTokenPort;
 import com.pickong.auth.application.port.out.SignupTokenPort;
-import com.pickong.auth.application.service.RefreshTokenProperties;
 import com.pickong.common.security.AccessTokenVerifier;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Duration;
@@ -33,30 +32,29 @@ public class TokenCookieWriter {
 
     private final AuthCookieProperties cookieProperties;
     private final Duration accessTokenTtl;
-    private final Duration refreshTokenTtl;
     private final AccessTokenVerifier accessTokens;
 
     public TokenCookieWriter(AuthCookieProperties cookieProperties, JwtProperties jwtProperties,
-            RefreshTokenProperties refreshTokenProperties, AccessTokenVerifier accessTokens) {
+            AccessTokenVerifier accessTokens) {
         this.cookieProperties = cookieProperties;
         this.accessTokenTtl = jwtProperties.accessTokenTtl();
-        this.refreshTokenTtl = refreshTokenProperties.ttl();
         this.accessTokens = accessTokens;
     }
 
     /**
      * 발급된 두 토큰을 쿠키로 씁니다.
      * 쿠키 수명(Max-Age)을 토큰 수명과 같게 둬서, 토큰이 만료되면 브라우저도 쿠키를 지웁니다.
-     * Refresh 쿠키가 14일 유지되므로 브라우저를 껐다 켜도 로그인 상태가 이어집니다.
+     * Refresh 쿠키는 보통 7일 유지되므로 브라우저를 껐다 켜도 로그인 상태가 이어집니다.
+     * 세션 최대 수명(#553)이 가까우면 토큰의 남은 수명({@link IssuedTokens#refreshMaxAge})만큼만 둡니다.
      * <p>
      * 로그인 상태 표시(pickong_session, #332)도 함께 씁니다. 값은 Access Token 만료 시각(epoch 초)이고 수명은 Refresh와 같아서,
      * Access 쿠키가 지워진 뒤에도 프론트가 "로그인했지만 Access가 만료됨"을 알고 요청 전에 재발급할 수 있습니다.
      */
     public void write(HttpServletResponse response, IssuedTokens tokens) {
         add(response, cookie(AuthCookies.ACCESS_TOKEN, tokens.accessToken(), AuthCookies.ACCESS_TOKEN_PATH, accessTokenTtl));
-        add(response, cookie(AuthCookies.REFRESH_TOKEN, tokens.refreshToken(), AuthCookies.REFRESH_TOKEN_PATH, refreshTokenTtl));
+        add(response, cookie(AuthCookies.REFRESH_TOKEN, tokens.refreshToken(), AuthCookies.REFRESH_TOKEN_PATH, tokens.refreshMaxAge()));
         Instant accessExpiresAt = accessTokens.expiresAt(tokens.accessToken()).orElseGet(() -> Instant.now().plus(accessTokenTtl));
-        add(response, sessionHint(String.valueOf(accessExpiresAt.getEpochSecond()), refreshTokenTtl));
+        add(response, sessionHint(String.valueOf(accessExpiresAt.getEpochSecond()), tokens.refreshMaxAge()));
     }
 
     /**

@@ -1,4 +1,5 @@
 import {
+  byCollectionOrder,
   canView,
   canReadCollection,
   findUser,
@@ -223,7 +224,8 @@ export const userRoutes: Route[] = [
       const user = userOr404(ctx.params.username);
       return db.collections
         .filter((c) => c.ownerId === user.id && !c.hiddenAt && canReadCollection(c, viewer))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        // 백엔드처럼 주인이 정한 순서 (#584)
+        .sort(byCollectionOrder)
         .map((c) => collectionDto(c, viewer));
     },
   },

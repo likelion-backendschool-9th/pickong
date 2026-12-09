@@ -4,6 +4,7 @@ import com.pickong.collection.application.dto.CollectionDetailSource;
 import com.pickong.collection.application.dto.CollectionPlaceItem;
 import com.pickong.collection.application.dto.CollectionPlaceSource;
 import com.pickong.collection.application.dto.CollectionPreview;
+import com.pickong.collection.application.dto.CollectionStats;
 import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.port.out.CollectionQueryPort;
 import com.pickong.collection.domain.CollectionErrorCode;
@@ -17,6 +18,7 @@ import com.pickong.collection.domain.model.CollectionVersionPlace;
 import com.pickong.collection.domain.model.CollectionVersionPlace.Details;
 import tools.jackson.databind.json.JsonMapper;
 import com.pickong.user.application.dto.UserSummary;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -95,7 +97,15 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                           AND %s
                         ORDER BY cp.sort_order, cp.id
                         LIMIT 1) END AS cover_image_url
-            """.formatted(PAID_NON_OWNER, previewCount, PAID_NON_OWNER, previewCover, PLACE_VISIBLE);
+            """.formatted(PAID_NON_OWNER, previewCount, PAID_NON_OWNER, previewCover, PLACE_VISIBLE) + """
+            ,
+                   (SELECT COUNT(*) FROM collection_purchases sale
+                     WHERE sale.collection_id = c.id AND sale.status = 'ACTIVE') AS sales_count,
+                   (SELECT COUNT(*) FROM collection_ratings rating
+                     WHERE rating.collection_id = c.id) AS rating_count,
+                   (SELECT ROUND(AVG(rating.score)::numeric, 1) FROM collection_ratings rating
+                     WHERE rating.collection_id = c.id) AS rating_average
+            """;
     }
 
     private static final String SELECT_BY_OWNER = """
@@ -105,7 +115,7 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                AND c.deleted_at IS NULL
                AND c.hidden_at IS NULL
                AND c.visibility IN (:visibilities)
-             ORDER BY c.created_at DESC, c.id DESC
+             ORDER BY c.sort_order, c.id
             """.formatted(cardColumns("collection_public_place_count(c.id)", PREVIEW_COVER));
 
     /** 상세: 소유자가 정상(ACTIVE) 회원이어야 함 (프로필 · 프로필 컬렉션 탭과 같은 기준). 숨김 · 공개 범위는 서비스가 판단 */
@@ -334,6 +344,13 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                 rs.getObject("price", Integer.class),
                 rs.getBoolean("is_listed"),
                 rs.getString("pin_icon"),
-                CollectionSaleStatus.valueOf(rs.getString("sale_status")));
+                CollectionSaleStatus.valueOf(rs.getString("sale_status")),
+                stats(rs));
+    }
+
+    private static CollectionStats stats(ResultSet rs) throws SQLException {
+        int ratingCount = rs.getInt("rating_count");
+        BigDecimal average = ratingCount == 0 ? null : rs.getBigDecimal("rating_average");
+        return new CollectionStats(average, ratingCount, rs.getLong("sales_count"));
     }
 }

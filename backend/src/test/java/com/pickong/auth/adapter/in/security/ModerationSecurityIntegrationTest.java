@@ -168,7 +168,9 @@ class ModerationSecurityIntegrationTest {
         assertThat(histories.findById(suspension.getId()).orElseThrow().getEndedAt()).isNull();
         if (entry.equals("REFRESH")) {
             // AFTER_COMMIT 폐기 실패로 남아 있는 토큰도 만료 판단을 스케줄러에만 의존하지 않습니다.
-            jdbc.update("UPDATE refresh_tokens SET revoked_at=NULL WHERE user_id=?", userId);
+            // 토큰 수명(7일)이 정지 기간과 같아 경계에서 만료되지 않도록 만료 시각을 뒤로 둡니다.
+            jdbc.update("UPDATE refresh_tokens SET revoked_at=NULL, expires_at=? WHERE user_id=?",
+                    suspension.getSuspendedUntil().plusDays(1), userId);
         }
         at(suspension.getSuspendedUntil());
         switch (entry) {
@@ -235,7 +237,7 @@ class ModerationSecurityIntegrationTest {
     @ValueSource(strings = {"SUPER_ADMIN", "OPERATOR", "STAFF"})
     void activeAdminRolesCanReadAllExistingAdminLists(String role) throws Exception {
         jdbc.update("UPDATE admins SET role=? WHERE id=?", role, adminId);
-        for (String path : List.of("users", "feeds", "reports", "place-submissions")) {
+        for (String path : List.of("users", "feeds", "reports", "place-submissions", "inquiries")) {
             mvc.perform(asAdmin(get("/api/v1/admin/" + path)).param("status", "PENDING")).andExpect(status().isOk());
         }
         mvc.perform(asAdmin(get("/api/v1/feeds/" + FeedTestIds.publicId(jdbc, hiddenFeed)))).andExpect(status().isOk());
@@ -245,7 +247,7 @@ class ModerationSecurityIntegrationTest {
     @Test
     void disabledOrMissingAdminCannotReadMutateOrUseHiddenContentPrivilege() throws Exception {
         jdbc.update("UPDATE admins SET status='DISABLED' WHERE id=?", adminId);
-        for (String path : List.of("users", "feeds", "reports", "place-submissions")) {
+        for (String path : List.of("users", "feeds", "reports", "place-submissions", "inquiries")) {
             mvc.perform(asAdmin(get("/api/v1/admin/" + path))).andExpect(status().isUnauthorized());
         }
         mvc.perform(asAdmin(post("/api/v1/admin/users/" + userId + "/sanctions")).with(csrf())

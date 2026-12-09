@@ -104,12 +104,19 @@ export function useUpdateCollection(id: string) {
   });
 }
 
-/** 내 저장 장소를 컬렉션에 담습니다. 장소 수 · 표지가 바뀌므로 상세와 목록을 다시 불러옵니다. */
+/**
+ * 내 저장 장소를 컬렉션에 담습니다. 장소 수 · 표지가 바뀌므로 상세와 목록을 다시 불러오고,
+ * 저장 장소의 담긴 컬렉션(collectionIds)도 바뀌므로 저장 목록도 다시 불러옵니다 (#571).
+ */
 export function useAddCollectionPlaces(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (placeIds: string[]) => collectionApi.addPlaces(id, placeIds),
-    onSuccess: () => qc.invalidateQueries({ queryKey: collectionKeys.all }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: collectionKeys.all }),
+        qc.invalidateQueries({ queryKey: ["saved-places"] }),
+      ]),
   });
 }
 
@@ -125,6 +132,18 @@ export function useReorderCollectionPlaces(id: string) {
   });
 }
 
+/**
+ * 내 컬렉션 순서를 저장합니다 (#585). 컬렉션 캐시를 모두 새로고침해
+ * 컬렉션 탭 · 프로필 컬렉션 탭 · 지도 탭 컬렉션 칩이 같은 순서가 됩니다.
+ */
+export function useReorderCollections() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (collectionIds: string[]) => collectionApi.reorder(collectionIds),
+    onSuccess: () => qc.invalidateQueries({ queryKey: collectionKeys.all }),
+  });
+}
+
 /** 컬렉션만 삭제합니다. 저장한 장소는 내 지도에 남습니다. */
 export function useDeleteCollection() {
   const qc = useQueryClient();
@@ -135,6 +154,15 @@ export function useDeleteCollection() {
         qc.invalidateQueries({ queryKey: collectionKeys.all }),
         qc.invalidateQueries({ queryKey: ["saved-places"] }),
       ]),
+  });
+}
+
+/** 유료 컬렉션 별점을 남기거나 바꿉니다. 목록과 상세의 평균 · 판매 수를 다시 불러옵니다. */
+export function useRateCollection(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (score: number) => collectionApi.rate(id, score),
+    onSuccess: () => qc.invalidateQueries({ queryKey: collectionKeys.all }),
   });
 }
 

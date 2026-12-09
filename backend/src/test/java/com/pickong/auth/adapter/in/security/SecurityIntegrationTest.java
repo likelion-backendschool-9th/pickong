@@ -3,7 +3,9 @@ package com.pickong.auth.adapter.in.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -116,6 +118,59 @@ class SecurityIntegrationTest {
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
                 .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("관리자 문의 목록은 비로그인과 일반 회원에게 공개하지 않는다")
+    void inquiryAdminListRequiresAdmin() throws Exception {
+        mvc.perform(api(get("/api/v1/admin/inquiries")))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(get("/api/v1/admin/inquiries")).cookie(accessCookie(42L)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("일반 회원은 문의 처리 완료 API를 호출할 수 없다")
+    void inquiryResolveRequiresAdmin() throws Exception {
+        mvc.perform(api(post("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/resolve"))
+                        .cookie(accessCookie(42L)).with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("비로그인과 일반 회원은 문의 분류 API를 호출할 수 없다")
+    void inquiryClassificationRequiresAdmin() throws Exception {
+        mvc.perform(api(get("/api/v1/admin/voc/improvements")).cookie(accessCookie(42L)))
+                .andExpect(status().isForbidden());
+        mvc.perform(api(post("/api/v1/admin/voc/improvements")).cookie(accessCookie(42L)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"개선 과제\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(api(put("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/improvement"))
+                .cookie(accessCookie(42L)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"improvementId\":null}")).andExpect(status().isForbidden());
+        mvc.perform(api(patch("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/analysis"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"issueKind\":\"BUG\",\"rootCause\":\"PRODUCT\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(patch("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/analysis"))
+                        .cookie(accessCookie(42L)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"issueKind\":\"BUG\",\"rootCause\":\"PRODUCT\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("비로그인은 VOC 개선 과제 API를 호출할 수 없다")
+    void vocImprovementRequiresLogin() throws Exception {
+        mvc.perform(api(get("/api/v1/admin/voc/improvements")))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(patch("/api/v1/admin/voc/improvements/00000000-0000-0000-0000-000000000001")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"RELEASED\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(api(put("/api/v1/admin/inquiries/00000000-0000-0000-0000-000000000001/improvement")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"improvementId\":null}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

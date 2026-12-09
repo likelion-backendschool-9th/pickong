@@ -55,6 +55,10 @@ const detail = (patch: Partial<CollectionDetail>): CollectionDetail => ({
   places: [],
   lockedPlaceCount: 2,
   canPurchase: false,
+  ratingAverage: null,
+  ratingCount: 0,
+  salesCount: 0,
+  myRating: null,
   ...patch,
 });
 
@@ -67,6 +71,9 @@ describe("컬렉션 상세의 구매 연결", () => {
     state.collection.data = detail({ isPurchased: true, purchaseId: "15" });
     const html = renderDetail();
     expect(html).toContain("구매함");
+    expect(html).toContain("별점 없음");
+    expect(html).toContain("판매 0");
+    expect(html).toContain("내 별점");
     expect(html).toContain("구매 콘텐츠 보기");
     expect(html).toContain('href="/purchases/15/snapshot"');
     expect(html).toContain("구매한 내용은 구매 당시 스냅샷에서 볼 수 있어요");

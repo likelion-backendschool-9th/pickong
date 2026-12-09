@@ -17,7 +17,10 @@ public interface PlacePersistencePort {
     /** 내부 id에 해당하는 공개 id. 없는 id는 맵에 없습니다. */
     Map<Long, UUID> findPublicIdsByIds(Collection<Long> placeIds);
 
-    /** 공개 id 중 userId가 연결할 수 있는 장소(삭제 안 됨 + 공개이거나 본인 것)만 공개 id → 내부 id로 */
+    /**
+     * 공개 id 중 userId가 연결할 수 있는 장소(삭제 안 됨 + 공개이거나 본인 것)만 공개 id → 내부 id로.
+     * 찾은 장소 행은 공유 잠금(FOR SHARE)으로 읽어, 트랜잭션이 끝날 때까지 삭제 · 수정이 기다리게 합니다(#538).
+     */
     Map<UUID, Long> findLinkableIds(Long userId, Collection<UUID> publicIds);
 
     /** place_categories에 있는 카테고리 코드인지 (places.category FK와 같은 기준, #312) */

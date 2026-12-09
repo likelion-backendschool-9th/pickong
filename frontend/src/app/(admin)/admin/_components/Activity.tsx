@@ -2,9 +2,9 @@
 
 import { Flag, ImagePlus, MessageCircle, UserPlus } from "lucide-react";
 import Link from "next/link";
-import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
-import { useRecentActivity, type ActivityEvent } from "../_api/operationsApi";
+import { useRecentActivity } from "../_api/operationsApi";
+import { activityTarget } from "../_lib/activity";
 
 const KINDS = {
   SIGNUP: { text: "가입했어요", icon: UserPlus, tone: "bg-admin-gauge/10 text-admin-gauge" },
@@ -22,11 +22,6 @@ export function timeAgo(at: string, now = Date.now()) {
   return `${Math.floor(minutes / 1440)}일 전`;
 }
 
-function target(event: ActivityEvent) {
-  if (event.type === "REPORT") return routes.adminReports();
-  return event.feedId ? routes.post(event.feedId) : routes.user(event.username);
-}
-
 export function RecentActivity() {
   const { data, isError } = useRecentActivity();
   if (!data || data.length === 0) {
@@ -39,7 +34,7 @@ export function RecentActivity() {
         return (
           <li key={`${event.type}-${event.at}-${i}`} className="relative">
             {i < data.length - 1 && <span className="absolute top-9 bottom-[-8px] left-[34px] w-px bg-line" aria-hidden />}
-            <Link href={target(event)} target={event.type === "REPORT" ? undefined : "_blank"} className="flex items-center gap-3 px-5 py-2 hover:bg-fill">
+            <Link href={activityTarget(event)} className="flex items-center gap-3 px-5 py-2 hover:bg-fill">
               <span className={cn("relative flex size-7 shrink-0 items-center justify-center rounded-full", tone)}><Icon size={14} /></span>
               <span className="min-w-0 flex-1 truncate text-[13px]"><b>@{event.username}</b> <span className="text-ink-sub">{text}</span></span>
               <span className="shrink-0 text-[11px] text-ink-faint tabular-nums">{timeAgo(event.at)}</span>

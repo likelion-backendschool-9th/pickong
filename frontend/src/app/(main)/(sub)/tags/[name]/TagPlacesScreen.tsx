@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { PlaceListItem } from "@/entities/place";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
-import { MapView } from "@/shared/map";
+import { fitPlaces, MapView } from "@/shared/map";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 import { useTagPlaces } from "../_api/tagApi";
@@ -14,6 +14,8 @@ import { useTagPlaces } from "../_api/tagApi";
 export function TagPlacesScreen({ name }: { name: string }) {
   const { data, isPending, isError, error, refetch } = useTagPlaces(name);
   const markers = useMemo(() => (data ?? []).map((t) => ({ id: t.place.id, position: t.place.location, title: t.place.name })), [data]);
+  // 태그를 단 장소가 모두 보이게 맞춥니다 (#573)
+  const view = useMemo(() => fitPlaces((data ?? []).map((t) => t.place)), [data]);
 
   return (
     <div>
@@ -26,7 +28,7 @@ export function TagPlacesScreen({ name }: { name: string }) {
         <EmptyState title="이 태그를 단 장소가 없어요" description="태그를 지웠거나, 장소를 내 지도에서 뺐을 수 있어요." />
       ) : (
         <>
-          <MapView className="h-52" markers={markers} />
+          <MapView className="h-52" {...view} markers={markers} />
           <p className="px-5 pt-4 pb-1 text-[13px] text-ink-sub">저장한 장소 {data.length}곳</p>
           <ul className="divide-y divide-line px-5 pb-8">
             {data.map((t) => (

@@ -7,6 +7,7 @@ import { Button } from "@/shared/ui/Button";
 import { Chip } from "@/shared/ui/controls";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { SettlementPagination as Pagination } from "@/shared/ui/SettlementPagination";
+import { adminRatingText, adminSalesText } from "@/entities/collection";
 import { BackendPending } from "../_components/BackendPending";
 import { ReportCard, ReportPage } from "../_components/Report";
 import { isBackendMissing } from "../_lib/backendMissing";
@@ -57,7 +58,7 @@ export function CollectionsScreen() {
                   <div className="admin-scroll">
                     <table className="admin-table">
                       <thead>
-                        <tr><th>제목</th><th>소유자</th><th>공개 범위</th><th>가격</th><th>상태</th><th>장소</th><th>구매</th></tr>
+                        <tr><th>제목</th><th>소유자</th><th>공개 범위</th><th>가격</th><th>상태</th><th>장소</th><th>구매</th><th>판매</th><th>별점</th></tr>
                       </thead>
                       <tbody>
                         {data.items.map((collection) => (
@@ -69,6 +70,8 @@ export function CollectionsScreen() {
                             <td><CollectionState collection={collection} /></td>
                             <td className="tabular-nums">{collection.placeCount.toLocaleString()}곳</td>
                             <td className="tabular-nums">{collection.purchaseCount.toLocaleString()}건</td>
+                            <td className="tabular-nums">{adminSalesText(collection.price, collection.salesCount)}</td>
+                            <td className="tabular-nums">{adminRatingText(collection.price, collection.ratingAverage, collection.ratingCount)}</td>
                           </tr>
                         ))}
                       </tbody>

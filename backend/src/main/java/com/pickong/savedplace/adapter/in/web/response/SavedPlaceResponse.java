@@ -11,7 +11,7 @@ import java.util.List;
  * 내 저장 장소. 프론트 SavedPlaceDto와 같은 필드입니다.
  *
  * @param id 저장 장소 id. 본인만 쓰는 값이라 내부 id를 문자열로 보냅니다.
- * @param collectionIds 컬렉션 테이블이 아직 없어 항상 빈 목록입니다.
+ * @param collectionIds 이 장소를 담은 내 컬렉션의 공개 id (#571). 내 컬렉션 목록과 같은 기준 · 순서이고, 없으면 빈 목록입니다.
  * @param photo 내가 올린 사진 (#292). 없으면 null. 장소 기본 사진(place.imageUrl)과 별개이고, 화면은 내 사진을 먼저 보여 줍니다.
  *              지금은 장소당 1장입니다 (여러 장으로 늘리면 photos 목록으로 바꿈)
  * @param copiedFromPlaceId 남의 내 장소를 가져와 만든 복제본이면 원본 장소의 공개 id, 아니면 null (#509).
@@ -44,7 +44,7 @@ public record SavedPlaceResponse(
         return new SavedPlaceResponse(
                 String.valueOf(result.id()),
                 PlaceResponse.from(result.place()),
-                List.of(),
+                result.collectionIds(),
                 result.visitStatus(),
                 result.memo(),
                 result.savedAt(),

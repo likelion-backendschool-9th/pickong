@@ -10,6 +10,7 @@ import {
   adminPlaceSourceText,
   filterAdminPlaces,
   hasAdminPlaceFilter,
+  paginateAdminPlaces,
   parseAdminPlaceQuery,
   type AdminPlaceListQuery,
 } from "./filterAdminPlaces";
@@ -28,7 +29,7 @@ const items = [
   place({ id: "f", name: "알 수 없는 분류", address: "부산", category: "FOOD", sourceType: "CUSTOM" }),
 ];
 
-const query = (patch: Partial<AdminPlaceListQuery> = {}): AdminPlaceListQuery => ({ q: "", category: "ALL", source: "ALL", ...patch });
+const query = (patch: Partial<AdminPlaceListQuery> = {}): AdminPlaceListQuery => ({ q: "", category: "ALL", source: "ALL", page: 0, ...patch });
 
 describe("관리자 장소 목록 필터", () => {
   it("빈 검색어는 순서를 유지한 전체 목록을 돌려주고 원본을 바꾸지 않는다", () => {
@@ -86,5 +87,46 @@ describe("관리자 장소 목록 필터", () => {
     expect(adminPlaceReturnQuery("q=성수&category=CAFE&source=SYSTEM&next=https://evil.example")).toBe("q=%EC%84%B1%EC%88%98&category=CAFE&source=SYSTEM");
     expect(adminPlaceDetailHref("a", "q=성수", true)).toContain("/admin/places/a?");
     expect(adminPlaceListHref(new URLSearchParams("list=q%3D%EC%84%B1%EC%88%98"))).toBe("/admin/places?q=%EC%84%B1%EC%88%98");
+  });
+});
+
+describe("관리자 장소 목록 페이지", () => {
+  const items = Array.from({ length: 45 }, (_, i) => i);
+
+  it("page 는 1부터 읽어 0부터 쓰고, 잘못된 값은 첫 쪽이다", () => {
+    expect(parseAdminPlaceQuery(new URLSearchParams("page=3")).page).toBe(2);
+    for (const bad of ["0", "-1", "abc", "1.5", ""]) expect(parseAdminPlaceQuery(new URLSearchParams(`page=${bad}`)).page).toBe(0);
+    expect(adminPlaceSearchParams(query({ page: 0 }))).toBe("");
+    expect(adminPlaceSearchParams(query({ q: "성수", page: 2 }))).toBe("q=%EC%84%B1%EC%88%98&page=3");
+  });
+
+  it("상세에서 돌아올 목록 조건에 보던 쪽이 남는다", () => {
+    expect(adminPlaceReturnQuery("category=PARK&page=4")).toBe("category=PARK&page=4");
+  });
+
+  it("한 쪽 20개씩 자르고 마지막 쪽은 남은 만큼 보여 준다", () => {
+    expect(paginateAdminPlaces(items, 0)).toMatchObject({ page: 0, hasNext: true, totalPages: 3 });
+    expect(paginateAdminPlaces(items, 0).items).toHaveLength(20);
+    const last = paginateAdminPlaces(items, 2);
+    expect(last.items).toEqual([40, 41, 42, 43, 44]);
+    expect(last.hasNext).toBe(false);
+  });
+
+  it("정확히 한 쪽 분량이면 다음 쪽이 없다", () => {
+    expect(paginateAdminPlaces(items.slice(0, 20), 0)).toMatchObject({ hasNext: false, totalPages: 1 });
+    expect(paginateAdminPlaces(items.slice(0, 21), 0)).toMatchObject({ hasNext: true, totalPages: 2 });
+  });
+
+  it("범위를 벗어난 쪽은 마지막 쪽으로, 음수와 NaN 은 첫 쪽으로 맞춘다", () => {
+    expect(paginateAdminPlaces(items, 99).page).toBe(2);
+    expect(paginateAdminPlaces(items, -3).page).toBe(0);
+    expect(paginateAdminPlaces(items, Number.NaN).page).toBe(0);
+  });
+
+  it("목록이 비어도 0쪽을 돌려주고 원본은 바꾸지 않는다", () => {
+    expect(paginateAdminPlaces([], 5)).toEqual({ items: [], page: 0, hasNext: false, totalPages: 1 });
+    const copy = [...items];
+    paginateAdminPlaces(items, 1);
+    expect(items).toEqual(copy);
   });
 });
