@@ -13,6 +13,7 @@ import com.pickong.terms.application.port.in.TermsUseCase;
 import com.pickong.user.application.dto.RegisterUserCommand;
 import com.pickong.user.application.dto.RegisteredUser;
 import com.pickong.user.application.port.in.UserAccountUseCase;
+import com.pickong.user.application.port.in.UserInterestUseCase;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,13 +27,15 @@ public class SignUpService implements SignUpUseCase {
     private final SocialAccountPersistencePort socialAccounts;
     private final UserAccountUseCase userAccount;
     private final TermsUseCase terms;
+    private final UserInterestUseCase userInterest;
 
     public SignUpService(SignupTokenPort signupTokens, SocialAccountPersistencePort socialAccounts,
-            UserAccountUseCase userAccount, TermsUseCase terms) {
+            UserAccountUseCase userAccount, TermsUseCase terms, UserInterestUseCase userInterest) {
         this.signupTokens = signupTokens;
         this.socialAccounts = socialAccounts;
         this.userAccount = userAccount;
         this.terms = terms;
+        this.userInterest = userInterest;
     }
 
     @Override
@@ -49,8 +52,9 @@ public class SignUpService implements SignUpUseCase {
      *   <li>회원 생성 (user 모듈: 아이디 · 이름 · 이메일 규칙)</li>
      *   <li>소셜 계정 연결</li>
      *   <li>약관 동의 기록 (terms 모듈: 필수 약관 확인)</li>
+     *   <li>관심사 저장 (user 모듈: 코드 · 묶음별 개수 확인, #595)</li>
      * </ol>
-     * 한 트랜잭션이라 6번에서 필수 약관이 빠졌으면 4~5번도 함께 롤백되어 회원이 남지 않습니다.
+     * 한 트랜잭션이라 6번에서 필수 약관이 빠졌거나 7번에서 관심사가 틀리면 4~5번도 함께 롤백되어 회원이 남지 않습니다.
      */
     @Override
     @Transactional
@@ -69,6 +73,7 @@ public class SignUpService implements SignUpUseCase {
                 new RegisterUserCommand(command.username(), command.name(), profile.email(), profileImageUrl));
         socialAccounts.link(user.userId(), profile.provider(), profile.providerUserId(), profile.email());
         terms.agreeOnSignup(user.userId(), command.agreedTerms());
+        userInterest.replaceInterests(user.userId(), command.interests());
         return new SignUpResult(user.userId(), user.username());
     }
 

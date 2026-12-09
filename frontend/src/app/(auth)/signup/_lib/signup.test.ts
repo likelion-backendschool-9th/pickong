@@ -15,11 +15,13 @@ describe("온보딩 단계", () => {
   it("아이디 → 프로필 → 약관 순서로 번호를 매긴다", () => {
     expect(stepNumber("nickname")).toBe(1);
     expect(stepNumber("profile")).toBe(2);
-    expect(stepNumber("terms")).toBe(3);
+    expect(stepNumber("interests")).toBe(3);
+    expect(stepNumber("terms")).toBe(4);
   });
 
   it("이전 단계로 돌아가고, 첫 단계에서는 null을 돌려준다", () => {
-    expect(previousStep("terms")).toBe("profile");
+    expect(previousStep("terms")).toBe("interests");
+    expect(previousStep("interests")).toBe("profile");
     expect(previousStep("profile")).toBe("nickname");
     expect(previousStep("nickname")).toBeNull();
   });
@@ -65,6 +67,8 @@ describe("stepForSignupError", () => {
     expect(stepForSignupError("USERNAME_TAKEN")).toBe("nickname");
     expect(stepForSignupError("INVALID_USERNAME")).toBe("nickname");
     expect(stepForSignupError("INVALID_NAME")).toBe("profile");
+    expect(stepForSignupError("INVALID_INTEREST")).toBe("interests");
+    expect(stepForSignupError("INTEREST_COUNT_OUT_OF_RANGE")).toBe("interests");
     expect(stepForSignupError("REQUIRED_TERMS_NOT_AGREED")).toBe("terms");
   });
 

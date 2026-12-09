@@ -44,6 +44,7 @@ import com.pickong.feed.adapter.in.web.response.FeedPageResponse;
 import com.pickong.feed.adapter.in.web.response.FeedPlaceResponse;
 import com.pickong.feed.adapter.in.web.response.FeedResponse;
 import com.pickong.feed.application.dto.FeedCursor;
+import com.pickong.feed.application.dto.RecommendedCursor;
 import com.pickong.feed.application.dto.FeedPage;
 import com.pickong.feed.domain.FeedErrorCode;
 
@@ -124,7 +125,7 @@ public class FeedController {
         Long userId = user.userId();
         FeedPage page = tab.equals("following")
                 ? feedUseCase.getFollowingFeeds(userId, FeedCursor.decode(cursor), limit)
-                : feedUseCase.getRecommendedFeedsInRegions(userId, RegionFilter.parse(region), FeedCursor.decode(cursor), limit);
+                : feedUseCase.getRecommendedFeedsInRegions(userId, RegionFilter.parse(region), RecommendedCursor.decode(cursor), limit);
         return FeedPageResponse.of(
                 feedViewUseCase.viewsOf(page.getFeeds(), userId).stream().map(FeedResponse::from).toList(),
                 page.getNextCursor(),

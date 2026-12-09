@@ -135,7 +135,7 @@ pickong/
 | WebSocket | `/api/v1/ws` 핸드셰이크에 실린 같은 쿠키로 인증하고 Origin을 확인합니다(CONNECT 헤더에 토큰 없음). Access Token이 만료되면 서버가 연결을 닫고, 프론트는 `/auth/refresh` 후 다시 연결합니다 (5.9) |
 | 관리자 | `admins` 테이블의 별도 계정. 회원 토큰으로는 `/api/v1/admin/**`에 접근할 수 없습니다. 역할은 최고 관리자 · 관리자 · 스태프 3단계입니다 (5.28) |
 | 로그인 수단 | 카카오 · Google만. 회원(`users`)과 로그인 수단(`user_social_accounts`)을 분리하고 `(provider, provider_id)`는 UNIQUE. 이메일이 같다는 이유로 계정을 자동 연결하지 않습니다 |
-| 최초 가입 | 처음 온 소셜 계정은 정식 토큰 대신 **임시 가입 세션 쿠키**만 받고 온보딩(`/signup`)으로 갑니다. 이 세션으로는 `/api/v1/auth/signup`, `/auth/username-availability`만 쓸 수 있고, 온보딩을 마쳐야 Access · Refresh Token이 발급됩니다 |
+| 최초 가입 | 처음 온 소셜 계정은 정식 토큰 대신 **임시 가입 세션 쿠키**만 받고 온보딩(`/signup`)으로 갑니다. 이 세션으로는 `/api/v1/auth/signup`, `/auth/username-availability`(그리고 공개 API인 관심사 목록 `/interests`)만 쓸 수 있고, 온보딩을 마쳐야 Access · Refresh Token이 발급됩니다 |
 | 로그인 CSRF | OAuth2 `state`를 서버와 브라우저 쿠키에 함께 두고 콜백에서 비교합니다 |
 | 계정 연결 | 로그인한 상태에서 `POST /me/social-accounts/{provider}`로 1회용 연결 주소를 받아 제공자 인증을 한 번 더 거칩니다. 다른 찜콩 계정에 연결된 소셜 계정은 거절하고, 가입할 때 사용한 로그인 수단(가장 먼저 연결된 것)은 해제할 수 없습니다 |
 | 동시 재발급 | 프론트는 한 탭 안에서 재발급 요청을 하나로 묶습니다. 여러 탭이 동시에 재발급할 때의 유예 시간은 백엔드 구현 시 정합니다 |
@@ -587,8 +587,9 @@ Spring과 Mock의 미디어 JSON API 오류 본문은 `{status,code,message}`입
 - 내가 나에게 한 일은 알리지 않습니다. 팔로우 · 좋아요는 같은 사람이 취소했다가 다시 해도 알림이 하나만 남고, 취소해도 알림은 지우지 않습니다. 댓글은 쓸 때마다 하나씩 생깁니다.
 - 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음 표시). 구매 · 크리에이터 알림은 후속입니다.
 - **일정 알림 (#479):** 회원이 고른 시각(알림 설정의 `planReminderTime`, 기본 전날 20시, 한국 시간)에 그 날 방문할 일정을 알립니다.
-  - 대상: 계획 중(`PLANNING`) · 계획 완료(`UPCOMING`) 일정 중 보이는 장소(일정 화면과 같은 기준)가 1곳 이상인 것. 다녀온 일정(`DONE`)과 알릴 시각 뒤에 만든 일정은 알리지 않습니다(저녁에 내일 일정을 만들자마자 알림이 오지 않게).
-  - 일정 하나에 한 번만 알립니다. 알린 뒤 시각을 바꾸거나 일정을 고쳐도 다시 알리지 않습니다.
+  - 대상: 계획 중(`PLANNING`) · 계획 완료(`UPCOMING`) 일정 중 보이는 장소(일정 화면과 같은 기준)가 1곳 이상인 것. 다녀온 일정(`DONE`)과 알릴 시각 뒤에 만들었거나 날짜를 옮긴 일정은 알리지 않습니다(저녁에 내일 일정을 만들거나 내일로 옮기자마자 알림이 오지 않게).
+  - 일정 하나에 한 번만 알립니다. 알린 뒤 알림 시각을 바꾸거나 제목 · 장소 · 상태를 고쳐도 다시 알리지 않습니다.
+  - **날짜를 옮기면 (#495)** 그 일정의 일정 알림을 목록에서 지우고, 새 날짜의 알릴 시각에 다시 알립니다(옛 알림을 남기면 목록이 지금 날짜를 보여 줘 헷갈리므로). 이미 보낸 푸시는 회수하지 않습니다.
   - 서버는 매시 정각에 확인합니다. 배포 · 재시작으로 그 시각을 놓치면 3시간 안의 다음 확인에서 보냅니다.
   - 다른 알림처럼 일정 알림(`planReminder`) 스위치는 푸시에만 적용합니다. 꺼도 목록에는 남습니다.
   - 화면 문구는 알림을 만든 날(한국 시간)과 `plan.date`를 비교해 `내일 “{제목}” 일정이 있어요.` · `오늘 “{제목}” 일정이 있어요.`(그 밖은 `12월 8일 …`)이고, 누르면 `/plans/{plan.id}`로 갑니다.
@@ -675,6 +676,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 | 상세 | `GET /plans/{planId}` | 200 `PlanDto` |
 | 장소 목록 저장 | `PUT /plans/{planId} { items: [{ id, placeId, fixedTime }] }` | 200 `PlanDto`. 목록 전체를 보냄(순서 · 고정 시간 · 넣기 · 빼기). `id`가 기존 항목이고 장소가 같으면 그 항목을 유지하고, 새로 넣은 곳은 임시 id(`tmp-…`)나 null |
 | 계획 완료 · 다시 수정 | `PUT /plans/{planId} { status: "UPCOMING" \| "PLANNING" }` | 200 `PlanDto`. `title`도 같은 요청으로 바꿀 수 있음 |
+| 날짜 바꾸기 (#495) | `PUT /plans/{planId} { date: "YYYY-MM-DD" }` | 200 `PlanDto`. 상태는 그대로. 다녀온 일정은 409 `PLAN_DONE`. 날짜가 바뀌면 일정 알림을 새 날짜에 다시 보냄(5.16) |
 | 삭제 | `DELETE /plans/{planId}` | 204. 내 지도의 저장 · 방문 표시는 그대로 |
 | 방문 기록 | `POST /plans/{planId}/visits { items: [{ id, placeId, visited }] }` | 200 `PlanDto`, 상태 `DONE` |
 | 동선 추천 (#395) | `GET /plans/{planId}/route-suggestion` | 200 `{ itemIds, currentMinutes, suggestedMinutes, improved, estimated, walkingLimited }`. 일정은 바꾸지 않음 |
@@ -682,7 +684,7 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 - `PlanDto` = `{ id, title, date(YYYY-MM-DD), region(없으면 ""), memo(없으면 null), status, items: [{ id, place: PlaceDto, fixedTime(HH:mm | null), visited }], routeLegs: [{ fromItemId, toItemId, minutes, meters, path: [{ lat, lng }] }] }`. 항목 `id`는 DB id 문자열입니다. 일정 공개 id(`{planId}`) 아래에서만 쓰고 서버가 일정 주인을 확인하므로 `public_id`를 따로 두지 않습니다(댓글 id와 같은 판단).
 - **방문 기록은 처음 기록할 때와 다녀온 일정을 고칠 때 모두 씁니다.** 기록한 뒤의 장소 목록을 순서대로 보내므로 실제로 다닌 순서로 옮길 수 있습니다. `id`가 있는 줄은 그 항목을 남기고 `visited`로 다녀왔는지를 바꾸며(`false`면 '안 간 곳'으로 남음, 자동으로 빼지 않음), 목록에 없는 기존 항목은 일정에서 빠집니다. `id`가 없는 줄은 일정에 없었지만 들른 곳이고 다녀온 곳으로 넣습니다.
-- 다녀온 일정(`DONE`)의 장소 목록 · 상태는 `PUT`으로 바꿀 수 없습니다(409 `PLAN_DONE`). 순서 · 다녀온 곳은 방문 기록으로 고칩니다.
+- 다녀온 일정(`DONE`)의 장소 목록 · 상태 · 날짜는 `PUT`으로 바꿀 수 없습니다(409 `PLAN_DONE`, 다녀온 날은 기록이므로). 제목은 바꿀 수 있습니다. 순서 · 다녀온 곳은 방문 기록으로 고칩니다.
 - **내 지도 '방문 완료':** 방문 기록으로 처음 다녀온 곳이 된 장소가 내 지도에 저장돼 있으면 `VISITED`로 바꿉니다. 저장하지 않은 장소는 저장하지 않습니다(화면이 "저장할까요?"를 묻고 `POST /saved-places`로 먼저 저장). 기록에서 빼거나 체크를 풀어도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
 - 넣을 수 있는 장소는 삭제되지 않았고 공개이거나 내가 만든 장소입니다(게시물의 장소 태그와 같은 `PlaceLinkUseCase`). 넣은 뒤 삭제되거나 비공개가 된 남의 장소는 응답에서 빠집니다. 이런 보이지 않는 항목은 고칠 때(장소 목록 저장 · 상태 바꾸기 · 방문 기록) 서버가 먼저 빼므로, 계획 완료의 빈 일정 확인 · 30곳 제한에 잡히지 않고 저장하면 함께 지워집니다.
 - 오류: 400 `PLAN_TITLE_REQUIRED` · `PLAN_TITLE_TOO_LONG`(40자) · `INVALID_PLAN_DATE` · `PLAN_REGION_TOO_LONG`(30자) · `PLAN_MEMO_TOO_LONG`(100자) · `PLAN_PLACE_REQUIRED` · `DUPLICATE_PLAN_PLACE` · `TOO_MANY_PLAN_ITEMS`(30곳) · `INVALID_FIXED_TIME` · `INVALID_PLAN_STATUS` · `EMPTY_PLAN`(장소 없이 계획 완료, 방문 기록에서 모두 뺌) · `PLAN_ITEM_NOT_FOUND`(이 일정의 항목이 아니거나 장소가 맞지 않는 id), 404 `PLAN_NOT_FOUND` · `PLACE_NOT_FOUND`, 409 `PLAN_DONE`.
@@ -1220,13 +1222,18 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 - **안내 메시지:** 바꾸면 `IMAGE_CHANGED`("A님이 채팅방 사진을 바꿨어요"), 빼면 `IMAGE_REMOVED`("A님이 채팅방 사진을 지웠어요"). 같은 사진을 다시 넣거나 없는데 빼면 안내가 없습니다. 만들면서 넣을 때는 `CREATED`만 남습니다.
 ### A.1 인증·프로필 (1차 MVP)
 - [껍데기] 로그인 · 회원가입 / 로그아웃: 카카오 · Google 소셜 로그인만 지원하고, 로그인과 회원가입을 한 화면(`/login`)으로 합침
-  - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진(소셜 사진 · 기본 이미지 · 앨범에서 고르기, 5.23) · 이름(선택, 건너뛰기) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
+  - 기존 회원이면 바로 피드로, 처음이면 온보딩(`/signup`): 아이디 → 프로필 사진(소셜 사진 · 기본 이미지 · 앨범에서 고르기, 5.23) · 이름(선택, 건너뛰기) → 관심사(아래, #595) → 약관 동의. 비밀번호 · 전화번호는 받지 않음
   - 아이디(`users.username`): 영문으로 시작하는 3~20자(영문 소문자 · 숫자 · `_` · `.`), 중복 불가, 대소문자 무시. 프로필 주소(`/users/{아이디}`)로 쓰이고, 회원 화면에는 아이디만 보임
   - 이름(`users.display_name`): 20자까지, 한글 가능, 중복 가능, 비우면 null. **프로필의 소개 위에만** 보임. API의 표시 이름(`nickname` = 이름 ?? 아이디)은 관리자 화면에서만 씀
   - 소셜 로그인 실패 · 가입 세션 만료 · 세션 만료는 `/login?error={코드}`로 돌아와 사유를 보여 줌 (`OAUTH_CANCELLED` · `OAUTH_FAILED` · `SIGNUP_SESSION_EXPIRED` · `SESSION_EXPIRED` · `ACCOUNT_UNAVAILABLE` · `EMAIL_ALREADY_REGISTERED&provider=` 그 이메일로 가입한 수단)
-  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`(이 기기만) · `POST /auth/logout-all`(모든 기기, 아래)
+  - API (`/api/v1` 아래, mock도 같음): `GET /auth/oauth2/authorization/{provider}`(페이지 이동) · `GET·POST·DELETE /auth/signup`(가입 세션 조회 · 완료 `{ username, name, useSocialProfileImage, agreedTerms, interests }` · 그만두기) · `GET /auth/username-availability?username=` · `POST /auth/refresh` · `POST /auth/logout`(이 기기만) · `POST /auth/logout-all`(모든 기기, 아래)
   - 모든 기기에서 로그아웃(#554): 설정 메뉴 아래 '모든 기기에서 로그아웃' → 확인 창 → `POST /auth/logout-all` → 204, 이 회원의 Refresh Token을 모두 폐기하고 이 기기의 쿠키를 지움 → 시작 화면으로. 로그인 필요(401), CSRF 대상(403). 다른 기기는 다음 재발급부터 401이고, 이미 받은 Access Token은 만료(최대 15분)까지 남음. 확인 창에도 "다른 기기는 최대 15분 안에 로그아웃"이라고 적음. 기기 목록 · 기기별 로그아웃은 나중에(family별 마지막 사용 시각 · 기기 정보 저장 필요)
-  - 오류 코드: `SIGNUP_SESSION_EXPIRED`(401) · `ALREADY_REGISTERED`(409) · `USERNAME_TAKEN`(409) · `INVALID_USERNAME` · `INVALID_NAME` · `REQUIRED_TERMS_NOT_AGREED`(400)
+  - 오류 코드: `SIGNUP_SESSION_EXPIRED`(401) · `ALREADY_REGISTERED`(409) · `USERNAME_TAKEN`(409) · `INVALID_USERNAME` · `INVALID_NAME` · `REQUIRED_TERMS_NOT_AGREED` · `INVALID_INTEREST` · `INTEREST_COUNT_OUT_OF_RANGE`(400)
+  - **관심사 (#595):** 피드 추천에 쓸 취향. 서버가 정한 27개 태그를 4묶음으로 나눔: 장소 취향 `PLACE`(10개, **1~3개 필수**, 장소 카테고리와 짝) · 분위기 `MOOD`(8) · 누구와 `COMPANION`(5) · 코스 스타일 `COURSE_STYLE`(4)(선택, 각 3개까지). 선택 묶음은 지금 저장만 함
+    - `GET /interests`(로그인 불필요) → `{ groups: [{ group, min, max, items: [{ code, label, category }] }] }`. 묶음 · 태그 순서대로 그리고, 개수 규칙도 이 값을 씀(서버만 고쳐 바꿀 수 있게). `category`는 `PLACE`만 값이 있고 나머지는 null. 아이콘은 화면이 코드로 붙임(lucide, 모르는 코드는 기본 태그 아이콘)
+    - `GET /me/interests` → `{ interests: [코드] }`(목록 순서, 고른 적 없는 기존 회원은 `[]`) · `PUT /me/interests` `{ interests }` → 통째로 바꾼 값. 가입의 `interests`도 같은 규칙
+    - 모르는 코드 · 문자열 아님 · 중복은 400 `INVALID_INTEREST`, 묶음별 개수 밖(빠짐 · null · 장소 취향 0개 포함)은 400 `INTEREST_COUNT_OUT_OF_RANGE`. 실패하면 아무것도 바꾸지 않음(가입이면 회원도 남지 않음)
+    - 기존 회원에게 고르는 화면을 강제하지 않음. 추천(아직 만들지 않음)은 관심사로 거르지 않고 맞는 글의 순서만 올리며, 모자라면 인기순으로 채움. 탈퇴 익명화 때 관심사를 지움
   - 전화번호 인증 · 본인확인은 지금 만들지 않음 (나중에 온보딩 단계로 추가할 수 있게 단계 목록을 분리해 둠)
 - [껍데기] 로그인 수단 관리(`/settings/login-methods`): 카카오 · Google 연결 · 해제. 가입할 때 사용한 수단은 '가입한 수단' 배지를 달고 해제 버튼을 보여 주지 않음
   - API: `GET /me/social-accounts` → `[{ provider, email, connectedAt, canUnlink }]`(연결한 순서, 해제 가능 여부는 서버가 정함) · `POST /me/social-accounts/{provider}` → `{ authorizationUrl }` · `DELETE /me/social-accounts/{provider}` (가입 수단이면 409 `SIGNUP_METHOD_CANNOT_BE_UNLINKED`, 연결 안 됨 404 `SOCIAL_ACCOUNT_NOT_LINKED`)
@@ -1271,6 +1278,9 @@ API 명세서에서 **'보류'**로 표시한 기능입니다. 프론트·백엔
 
 ### A.2 위치 기반 소셜 피드 (1차 MVP)
 - [껍데기] 팔로잉 피드 (무한 스크롤) · 위에서 당겨서 새로고침 · 피드에서 하단바 홈을 다시 누르면 맨 위로 + 새로고침. 목록 · 지도 전환은 `?view=map`에 남겨 홈 버튼은 언제나 피드 목록으로
+- 추천 탭(`GET /feeds?tab=recommended`, #602): 내 장소 취향(가입 관심사 `PLACE` 묶음, 5.1 로그인 · 회원가입 항목)에 맞는 글과 나머지 글을 **3 : 2로 섞어** 보여 줌. 한 페이지 20개면 취향 12 · 탐색 8이고, 취향 글이 모자라면 나머지로 채움. 취향을 고른 적 없으면(기존 회원) 지금처럼 최신순. 줄기마다 최신순이고 점수 정렬은 없음
+  - `nextCursor`는 알아보기 어려운 문자열이고 다음 요청의 `cursor`로 그대로 보냄. 형식이 틀리면 400 `INVALID_CURSOR`. 모양이 이전과 달라졌지만(줄기 두 개 위치), 이전 형식의 cursor도 받음
+  - 지도 탭 추천(`/feeds/places`) · 같은 작성자 연속 노출 제한 · 인기 가중 · 이미 본 글 빼기는 후속
 - [껍데기] 피드 지도: 지금 탭(팔로잉 · 추천)과 같은 기준의 게시물 장소를 지도에 표시하고, 지도 화면에 보이는 지역의 게시물을 아래 목록에 모두 표시 (`GET /api/feed/places?tab=`)
 - [껍데기] 게시물 작성: 사진 업로드 + 후기 + **장소 태그(필수 요소)**
 - [껍데기] 게시물 공개 범위: 공개 / 팔로워 공개 / 비공개

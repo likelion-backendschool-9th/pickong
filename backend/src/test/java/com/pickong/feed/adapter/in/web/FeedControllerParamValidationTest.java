@@ -86,7 +86,7 @@ class FeedControllerParamValidationTest {
     @Test
     void getFeeds_limit_정상범위_200반환() throws Exception {
         // given: limit=10 → 정상 → 200
-        given(feedUseCase.getRecommendedFeedsInRegions(anyLong(), any(), isNull(), anyInt()))
+        given(feedUseCase.getRecommendedFeedsInRegions(anyLong(), any(), any(), anyInt()))
                 .willReturn(new FeedPage(List.of(), null, false));
 
         mockMvc.perform(get("/feeds")

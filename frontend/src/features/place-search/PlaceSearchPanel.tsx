@@ -1,12 +1,13 @@
 "use client";
 
-import { ChevronRight, MapPin, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { categoryLabel, isSingleInitialConsonant, PLACE_SEARCH_TOO_SHORT_MESSAGE, usePlaceSearch, type Place } from "@/entities/place";
+import { usePlaceSearch, type Place } from "@/entities/place";
 import { cn } from "@/shared/lib/cn";
 import { Spinner } from "@/shared/ui/display";
 import { Input } from "@/shared/ui/form";
 import { useDebounced } from "@/shared/lib/useDebounced";
+import { PlaceResultRow, PlaceSearchResults } from "./PlaceSearchResults";
 
 interface PlaceSearchPanelProps {
   onSelect: (place: Place) => void;
@@ -59,44 +60,15 @@ export function PlaceSearchPanel({
           <>
             <h3 className="mb-1 text-[13px] font-bold">{recentTitle}</h3>
             {recent.map(({ place, note }) => (
-              <ResultRow key={place.id} place={place} meta={note} onClick={() => onSelect(place)} />
+              <PlaceResultRow key={place.id} place={place} meta={note} onClick={() => onSelect(place)} />
             ))}
           </>
         )}
 
-        {isSingleInitialConsonant(debounced) && (
-          <p className="py-6 text-center text-[13px] text-ink-sub">{PLACE_SEARCH_TOO_SHORT_MESSAGE}</p>
-        )}
-
-        {debounced && results && results.length === 0 && !isFetching && (
-          <p className="py-6 text-center text-[13px] text-ink-sub">‘{debounced}’ 검색 결과가 없어요.</p>
-        )}
-
-        {debounced &&
-          results?.map((place) => (
-            <ResultRow
-              key={place.id}
-              place={place}
-              meta={`${place.region} · ${categoryLabel(place.category)}`}
-              onClick={() => onSelect(place)}
-            />
-          ))}
+        <PlaceSearchResults query={debounced} results={results} isFetching={isFetching} onSelect={onSelect} />
       </div>
 
       {footer && <div className="mt-3 border-t border-line pt-3">{footer}</div>}
     </div>
-  );
-}
-
-function ResultRow({ place, meta, onClick }: { place: Place; meta: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="flex min-h-14 w-full items-center gap-3 py-2 text-left active:bg-fill">
-      <MapPin size={18} strokeWidth={1.6} className="shrink-0 text-primary-deep" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-bold">{place.name}</span>
-        <span className="block truncate text-[12px] text-ink-sub">{meta}</span>
-      </span>
-      <ChevronRight size={18} className="shrink-0 text-ink-faint" />
-    </button>
   );
 }

@@ -31,6 +31,13 @@ public interface NotificationUseCase {
      */
     boolean notify(NewNotification notification);
 
+    /**
+     * 일정 날짜를 바꿨을 때(#495) 이 일정의 일정 알림을 지웁니다. 일정 알림은 일정 하나에 하나만 남으므로(ux_notifications_once),
+     * 지워야 새 날짜에 다시 알릴 수 있습니다. 알림 목록은 일정의 지금 날짜를 보여 주므로 옛 날짜의 알림을 남기지 않습니다.
+     * 없으면 아무것도 하지 않습니다.
+     */
+    void forgetPlanReminder(long userId, long planId);
+
     /** 탈퇴 익명화: 이 회원이 받은 알림과 이 회원이 한 일의 알림을 지웁니다. 여러 번 불려도 결과가 같습니다 */
     void deleteAllOf(long userId);
 }

@@ -81,6 +81,18 @@ export function useSetPlanStatus(planId: string) {
   });
 }
 
+/** 날짜 바꾸기 (#495). 목록은 날짜순이라 다시 불러옵니다. */
+export function useChangePlanDate(planId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (date: string) => planApi.setDate(planId, date),
+    onSuccess: (plan) => {
+      qc.setQueryData(planKeys.detail(planId), plan);
+      return qc.invalidateQueries({ queryKey: planKeys.list() });
+    },
+  });
+}
+
 export function useRecordVisits(planId: string) {
   const qc = useQueryClient();
   return useMutation({

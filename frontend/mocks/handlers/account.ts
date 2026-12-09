@@ -1,3 +1,4 @@
+import { myInterests, validateInterests } from "../lib/interests.ts";
 import { HttpError, type Route } from "../router.ts";
 
 /* 계정 관리 · 약관 · 알림 설정 · 디바이스 (mock 메모리 상태) */
@@ -236,6 +237,16 @@ export const accountRoutes: Route[] = [
 
   // ── 지도 표시 범위 (#300) ───────────────────────────
   { method: "GET", path: "/api/v1/me/map-settings", handler: () => mapSettings },
+  { method: "GET", path: "/api/v1/me/interests", handler: () => ({ interests: myInterests.codes }) },
+  {
+    method: "PUT",
+    path: "/api/v1/me/interests",
+    handler: ({ body }) => {
+      // 검증에 실패하면 기존 값은 그대로 둠 (백엔드와 같음)
+      myInterests.codes = validateInterests(body?.interests);
+      return { interests: myInterests.codes };
+    },
+  },
   {
     method: "PATCH",
     path: "/api/v1/me/map-settings",

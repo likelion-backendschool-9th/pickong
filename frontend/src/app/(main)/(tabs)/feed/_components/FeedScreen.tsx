@@ -15,7 +15,6 @@ import { ButtonLink } from "@/shared/ui/Button";
 import { Tabs } from "@/shared/ui/controls";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { PullToRefresh } from "@/shared/ui/PullToRefresh";
-import { FeedGuide } from "./FeedGuide";
 import { FeedMap } from "./FeedMap";
 import { NotificationBell } from "./NotificationBell";
 import { RegionDropdown } from "./RegionDropdown";
@@ -95,7 +94,6 @@ export function FeedScreen() {
       ) : (
         <FeedList tab={tab} region={tab === "recommended" && region ? region : undefined} />
       )}
-      <FeedGuide />
     </div>
   );
 }

@@ -114,7 +114,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 모듈 | 책임 | 소유 테이블 | 하지 않는 것 |
 | --- | --- | --- | --- |
 | `auth` | 회원 인증, 토큰 발급·로테이션, 소셜 계정 연결, 비밀번호 재설정, Spring Security 설정, WebSocket 인증 | `refresh_tokens`, `user_social_accounts` | 회원 정보 저장 (`users`는 `user` 소유) |
-| `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
+| `user` | 회원 · 프로필 · 상태(정지·탈퇴), 탈퇴 사유, 사용자 설정, 카운터 | `users`, `withdrawal_reasons`, `user_settings`, `user_interests` | 제재 사유·이력 (`moderation`), 팔로우 (`social`) |
 | `social` | 팔로우 · 차단, 관계 판정(팔로워인가, 차단했는가) | `follows`, `user_blocks` | 팔로워 수 저장 (`users.follower_count`는 `user`가 갱신) |
 | `terms` | 약관 버전 · 현재 약관 판정 · 약관 본문 · 동의 · 철회 | `terms`, `terms_sections`, `user_terms_agreements` | |
 | `media` | 업로드 URL 발급 · 업로드 확인 · 이미지 처리 · 재시도 · 정리 | `media_files`, `media_upload_issues` | 어떤 게시물의 사진인지 (`feed_photos`가 참조) |
@@ -163,6 +163,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | `users.password_hash`, `last_login_at` | user | auth | `UserAccountUseCase` |
 | `saved_places.visit_status`, `visited_at` | savedplace | plan (방문 기록) | `SavedPlaceCommandUseCase.markVisited` |
 | `collection_places` 행 삭제, `collections.place_count` | collection | savedplace (저장 장소 삭제) | 동기 이벤트 `SavedPlaceDeletingEvent` (6.3) |
+| `notifications`의 일정 알림(`PLAN_REMINDER`) 행 삭제 | notification | plan (날짜 바꾸기, #495) | 동기 이벤트 `PlanDateChangedEvent` → `NotificationUseCase.forgetPlanReminder` (6.4) |
 | `collection_purchases` 생성 · `status` | collection | payment (승인·환불 완료) | `PaymentPurposeHandler` SPI (5.2) |
 | `collection_purchases.settlement_id` | collection | settlement | `PurchaseSettlementUseCase.linkSettlement` |
 | `admin_action_logs` | admin | moderation, creator, settlement | `AdminActionLogUseCase.record` (같은 트랜잭션) |
@@ -272,6 +273,14 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 > - **경계 근처:** 지역은 주소가 아니라 좌표로 정합니다. 단순화 오차(약 30m)와 좌표 위치 때문에 도로가 구 경계인 곳은 주소와 다를 수 있고, 따로 바로잡지 않습니다.
 > - **한계:** 2026년 행정구역 개편(인천 · 화성 · 광주 · 전남)은 반영 전입니다. 새 경계 파일이 나오면 표를 바꾸고 `region`을 다시 계산하며, 프론트 `regions.ts`도 함께 바꿉니다.
 
+> **추천 탭: 취향 · 탐색 섞기 (#602)**
+> - 점수로 정렬하지 않음: 점수는 시간이 지나 바뀌어서 cursor로 다음 페이지를 읽으면 글이 중복되거나 빠질 수 있기 때문입니다. 대신 최신순 두 줄기를 섞어 한 페이지를 채웁니다.
+> - **줄기 A 취향:** 내 장소 취향(관심사 `PLACE` 묶음, #595)의 짝 카테고리(`UserInterestUseCase.getPlaceCategories`)와 같은 카테고리의 장소가 하나라도 태그된 글. **줄기 B 탐색:** 그 밖의 글(취향을 고르지 않았으면 모든 글). 두 줄기는 `FeedRecommendationQueryAdapter`(`query/`)의 같은 SQL에서 카테고리 조건만 `EXISTS` / `NOT EXISTS`로 달라서 같은 글이 겹치지 않습니다. 기본 조건(다른 사람의 PUBLIC, 차단 · 비활동 작성자 · 삭제 · 숨김 제외)과 지역 필터는 두 줄기 모두 같습니다.
+> - **섞기(`RecommendationMixer`):** 취향 탐색 취향 탐색 취향을 반복해 3 : 2(limit 20이면 12 : 8). 한쪽이 모자라면 다른 쪽으로 채워서 일치 글이 적어도 피드가 비지 않고, 취향이 없으면 지금과 같은 최신순입니다.
+> - **cursor:** `RecommendedCursor` = 줄기별 `FeedCursor` 둘, 문자열은 `r.취향.탐색`(읽지 않은 줄기는 빈칸). 줄기에서 **쓴 만큼만** 넘기고, 후보를 limit+1개씩 받아 남은 것이 있으면 `hasNext`입니다. 줄기가 하나이던 때 받은 cursor(`FeedCursor` 문자열)도 받아 두 줄기가 그 글 다음부터 읽습니다. 형식이 틀리면 400 `INVALID_CURSOR`.
+> - **관심사를 바꾸면:** 분류는 요청마다 최신 관심사로 하지만 cursor는 이전 분류의 위치라, 페이지를 넘기던 중에 관심사를 바꾸면 글이 겹치거나 빠질 수 있습니다. 서버 cursor는 늘리지 않고, 관심사 수정 화면(후속)이 수정에 성공하면 추천 목록 캐시를 지워 첫 페이지부터 다시 받게 합니다. 줄기에서 쓴 글이 두 쿼리 사이에 지워져도 살아 있는 마지막 글 다음으로 넘겨 이미 돌려준 글이 다시 나오지 않습니다.
+> - **하지 않은 것(후속):** 같은 작성자 연속 노출 제한(줄기에서 건너뛰면 cursor가 그 글을 건너뛰어 버려서 방식을 따로 정해야 함), 지도 탭 추천(`/feeds/places`), 인기 가중, 이미 본 글 빼기(조회 기록 없음), 분위기 · 동행 · 코스 스타일 태그 활용(게시물 쪽에 비교할 데이터가 없음).
+
 > **회원 탈퇴 결정 (user · auth · feed 구현 완료, #103)**
 > - **30일 유예 후 익명화.** `POST /me/withdrawal` → `WITHDRAWN_PENDING`: 바로 모든 세션을 폐기하고, 프로필 · 게시물이 남에게 보이지 않습니다. 30일이 지나면 예약 작업(`user/adapter/in/scheduler`)이 익명화해 `WITHDRAWN`으로 바꿉니다.
 >   - 익명화: 이름 · 이메일 · 프로필 사진 · 소개 · 활동 지역을 지우고, 소셜 연결(`user_social_accounts`)을 삭제하고, 아이디를 내부 값(예: `deleted_{id}`)으로 바꿉니다. **원래 아이디는 다른 사람이 다시 쓸 수 있습니다.** `users` 행은 남깁니다(댓글 · 신고 등이 FK로 가리킴).
@@ -319,6 +328,8 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | GET | `/users/{username}` | `UserQueryUseCase.getProfile` | 프론트 UserDto 모양(`usernameChangeableAt` 없음). 대소문자 무시, ACTIVE 회원만(그 외 404 `USER_NOT_FOUND`). `isFollowing`은 보는 사람이 이 회원을 팔로우하는지(본인은 false). user는 social을 부를 수 없어서(6.2) `query/UserQueryAdapter`가 `follows`를 읽음(6.1, #234). 차단(#179): 같은 어댑터가 `user_blocks`를 양방향으로 한 번에 읽어, 상대만 나를 차단했으면 없는 회원처럼 404 `USER_NOT_FOUND`(게시물 상세와 같은 기준), 내가 차단했으면(서로 차단 포함) 프로필은 보이고 `isBlocked=true` · `isFollowing=false`(프론트가 게시물 · 컬렉션 대신 [차단 해제]를 보여 줌). 지금은 로그인 필요: 공개로 열면 Access Token이 만료된 채 내 프로필을 열 때 401(재발급)이 오지 않고 `isMe=false`로 보임 |
 | GET | `/search?type=user` | `UserSearchUseCase.search` | 통합 검색 중 사용자(#367, common 5.20, 아래 '통합 검색 · 장소 검색'). 아이디만, ACTIVE 회원 · 차단 사이 제외. 예전 설계의 `/users/search`는 만들지 않음 |
 | GET · PUT | `/me/notification-settings` | `UserSettingsUseCase.getNotificationSettings / updateNotificationSettings` | 푸시 알림 설정 + 일정 알림 시각(#479). 마케팅 수신은 없음(terms가 기준) |
+| GET | `/interests` | `UserInterestUseCase.catalog` | 관심사 목록(#595, 로그인 불필요). 목록은 `Interest` · `InterestGroup` enum(user `domain/vo`)이 정하고 DB 테이블이 없음. 코드는 DB에 저장되므로 이름을 바꾸지 않음 |
+| GET · PUT | `/me/interests` | `UserInterestUseCase.getInterests / replaceInterests` | 내 관심사(#595). 검증은 `InterestSelection`(모르는 코드 · 중복 → `INVALID_INTEREST`, 묶음별 개수 → `INTEREST_COUNT_OUT_OF_RANGE`). 저장은 `user_interests`(V202612091000, `(user_id, code)` UNIQUE, ON DELETE CASCADE): 회원 행 `FOR UPDATE` → 지우고 다시 넣기라 같은 회원의 동시 수정도 UNIQUE 오류가 없음. 가입 완료(auth `SignUpService`)가 같은 트랜잭션에서 부르고, 탈퇴 익명화(`UserWithdrawalService.anonymize`)가 지움 |
 | GET · PUT | `/me/default-visibility` | `UserSettingsUseCase.getDefaultVisibility / updateDefaultVisibility` | 새 게시물 · 컬렉션의 기본 공개 범위(#482) `{ post, collection }`. `user_settings.default_feed_visibility`(기본 `PUBLIC`) · `default_collection_visibility`(기본 `PRIVATE`), CHECK 세 값. 지도 설정과 같이 저장한 적이 없으면 GET은 기본값을 주고 행을 만들지 않으며, PUT은 두 컬럼 · `updated_at`만 바꾸는 `INSERT … ON CONFLICT` 한 문장. 요청은 `JsonNode`로 받아 정확히 세 값인지 봄. 서버는 값만 저장하고 만들기 API는 바꾸지 않음 |
 | GET · PATCH | `/me/map-settings` | `UserSettingsUseCase.getMapSettings / updateMapSettings` | 지도 표시 범위(#300) `{ mapScope }`: `MINE_AND_FEED`(기본) · `ALL` · `MINE_ONLY`. 정확한 값이 아니면 400 `INVALID_INPUT` |
 
@@ -726,7 +737,7 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
   - 접근: 피드 목록 · 피드 지도는 로그인 필수입니다(앱 흐름: 시작하기 → 로그인 → 피드). 비로그인은 게시물 상세(공유 링크)와 프로필 피드만 볼 수 있습니다.
   - 모든 목록은 삭제 · 숨김 게시물을 뺍니다. 숨김 게시물은 작성자도 목록에서는 보이지 않고 상세로만 볼 수 있습니다(목록에 숨김 표시 UI가 없음).
   - 팔로잉 탭: 삭제 · 숨김을 제외한 내 게시물 전부 + 팔로우한 사람의 PUBLIC · FOLLOWERS. 팔로우 목록은 social의 `RelationQueryUseCase.getFollowingIds`로 받고, feed는 `follows` 테이블을 읽지 않습니다(6.1).
-  - 추천 탭: 다른 사람의 PUBLIC만. 처음 보는 사람의 글을 발견하는 탭이라 팔로워 공개 글은 팔로잉 탭에서만 보입니다(`_local/algorithm-plan.md` 6단계, 프론트 mock과 같음).
+  - 추천 탭: 다른 사람의 PUBLIC만. 처음 보는 사람의 글을 발견하는 탭이라 팔로워 공개 글은 팔로잉 탭에서만 보입니다(`_local/algorithm-plan.md` 6단계, 프론트 mock과 같음). 내 장소 취향(#595)이 있으면 취향 글과 탐색 글을 3 : 2로 섞습니다(#602, 위 '추천 탭: 취향 · 탐색 섞기').
   - 프로필 피드: `relationOf`로 관계를 구한 뒤 `Visibility.allows`가 허용하는 공개 범위만(본인은 삭제 · 숨김을 제외한 전체, 팔로워 PUBLIC · FOLLOWERS, 그 외와 비로그인 PUBLIC). 컬렉션 탭과 같은 방식입니다.
   - 피드 지도: 탭과 같은 기준. SQL이 `query/FeedPlaceQueryAdapter`에 있어 `follows`를 읽기 전용으로 JOIN합니다.
   - 프로필 방문 지도(#360): 프로필 피드와 같은 공개 범위를 서비스가 골라 `FeedPlaceQueryAdapter`에 넘깁니다. 차단 사이면 쿼리 없이 빈 목록입니다.
@@ -795,11 +806,12 @@ ERD와 API 명세서('보류' 제외)를 기준으로 정리한 **백엔드 아�
 | 메서드 | 경로 | 입력 포트 · 메서드 |
 | --- | --- | --- |
 | GET · POST | `/plans` | `PlanQueryUseCase.myPlans` / `PlanCommandUseCase.create` |
-| GET · PUT · DELETE | `/plans/{planId}` | `PlanQueryUseCase.getDetail` / `PlanCommandUseCase.update`(제목 · 장소 목록 · 상태) / `delete` |
+| GET · PUT · DELETE | `/plans/{planId}` | `PlanQueryUseCase.getDetail` / `PlanCommandUseCase.update`(제목 · 날짜 · 장소 목록 · 상태) / `delete` |
 | POST | `/plans/{planId}/visits` | `PlanCommandUseCase.recordVisits` (처음 기록 · 다녀온 일정 고치기. 기록한 뒤의 장소 목록을 순서대로 받음) |
 
 - 저장: `V55__create_plans.sql`(`plans` · `plan_items`). 예약 · 일정 공유 테이블은 만들지 않았고, 그 JPA 엔티티(`PlanItemReservationJpaEntity` · `PlanShareJpaEntity`)는 쓰지 않습니다.
 - 장소 확인은 `PlaceLinkUseCase.resolveLinkable`(plan → place), 내 지도 방문 완료는 `SavedPlaceCommandUseCase.markVisited`(plan → savedplace, 같은 트랜잭션, 저장한 장소만).
+- **날짜 바꾸기 (#495):** `Plan.changeDate`가 다녀온 일정은 막고(409 `PLAN_DONE`), 같은 날짜면 아무것도 바꾸지 않습니다. 바뀌면 `plans.date_changed_at`을 남기고(일정 알림이 '알릴 시각 뒤에 옮긴 일정'을 거름), 저장 뒤 같은 트랜잭션에서 `PlanDateChangedEvent`를 발행해 notification의 `PlanDateChangedListener`가 그 일정의 일정 알림을 지웁니다(6.4). 지워야 `ux_notifications_once`에 막히지 않고 새 날짜에 다시 알립니다.
 - 탈퇴 익명화(`UserWithdrawnEvent`)를 `PlanWithdrawalListener`가 받아 그 회원의 일정 · 장소를 지웁니다(동기 · 같은 트랜잭션, 여러 번 불려도 같음). 일정은 본인만 보는 개인 데이터라 남기지 않습니다.
 - 장소 목록 저장은 `PlanPersistenceAdapter.update`가 ① 빠진 항목 DELETE(바로 실행) ② 남은 항목 수정 ③ 새 항목 INSERT 순서로 합니다. JPA는 flush할 때 INSERT를 DELETE보다 먼저 보내므로, 같은 요청에서 뺐다가 다시 넣은 장소가 `UNIQUE(plan_id, place_id)`에 걸리지 않게 하려는 것입니다.
 - 화면은 `PlanQueryAdapter`가 `places`를 JOIN해 읽습니다(6.1). 장소는 삭제되지 않았고 공개이거나 내가 만든 것만 보여 줍니다(넣을 때와 같은 기준).
@@ -947,7 +959,7 @@ STOMP 메시지 형식(보내기 · 이벤트 · 오류)은 [common_blueprint.md
 > - **실시간:** 저장한 트랜잭션이 커밋되면 `StompNotificationPushAdapter`가 `UserPushRelay`로 `/user/queue/notifications`에 `NOTIFICATION_CREATED`만 보냅니다. 보일지는 조회 때 정해져서 내용은 싣지 않습니다.
 > - **수신 설정:** `user_settings`(#100)는 푸시용 값이라 앱 안 알림 저장에는 쓰지 않습니다. 푸시 발송(아래)이 `UserSettingsUseCase`로 읽습니다.
 > - **탈퇴:** `NotificationWithdrawalListener`가 `UserWithdrawnEvent`(동기 · 같은 트랜잭션)를 받아 그 회원이 받은 알림 · 한 일의 알림을 지웁니다.
-> - **일정 알림 (#479):** 이벤트가 아니라 시각으로 생기는 알림이라 notification의 `PlanReminderScheduler`(`adapter/in/scheduler`, 매시 정각, `pickong.notification.plan-reminder.cron`)가 `PlanReminderUseCase.sendDue`를 부릅니다. `PlanReminderQueryAdapter`가 plans · plan_items · places · user_settings · users를 읽기만 해(6.1 조회 예외) 알릴 시각(방문할 날 − 전날이면 1일 + 정각, 한국 시간)이 `(지금 − catch-up 3시간, 지금]`에 든 일정을 찾습니다: 주인 ACTIVE, `DONE` 아님, 보이는 장소(일정 화면 `PlanQueryAdapter.SELECT_ITEMS`와 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**) 있음, 알릴 시각 전에 만듦, 아직 알리지 않음. `PlanReminderService`는 트랜잭션 없이 일정마다 `NotificationUseCase.notify`(자기 트랜잭션)를 불러, 한 건이 실패해도 나머지는 저장되고 각 알림은 커밋 뒤 다른 알림과 같은 길로 실시간 소식 · 푸시가 갑니다. catch-up 덕분에 배포 · 재시작으로 정각 실행을 놓쳐도 다음 실행이 보내고, 중복은 `ux_notifications_once`가 막습니다(서버 여러 대여도 하나). 오늘 · 내일 일정만 보도록 `ix_plans_date_not_done`(DONE이 아닌 일정의 `plan_date`)을 둡니다.
+> - **일정 알림 (#479):** 이벤트가 아니라 시각으로 생기는 알림이라 notification의 `PlanReminderScheduler`(`adapter/in/scheduler`, 매시 정각, `pickong.notification.plan-reminder.cron`)가 `PlanReminderUseCase.sendDue`를 부릅니다. `PlanReminderQueryAdapter`가 plans · plan_items · places · user_settings · users를 읽기만 해(6.1 조회 예외) 알릴 시각(방문할 날 − 전날이면 1일 + 정각, 한국 시간)이 `(지금 − catch-up 3시간, 지금]`에 든 일정을 찾습니다: 주인 ACTIVE, `DONE` 아님, 보이는 장소(일정 화면 `PlanQueryAdapter.SELECT_ITEMS`와 같은 SQL이라 **규칙이 바뀌면 함께 고칩니다**) 있음, 알릴 시각 전에 만들었거나 날짜를 옮김(`COALESCE(date_changed_at, created_at)`, #495), 아직 알리지 않음(날짜를 옮기면 plan의 `PlanDateChangedEvent`로 그 일정의 알림을 지워 다시 알림). `PlanReminderService`는 트랜잭션 없이 일정마다 `NotificationUseCase.notify`(자기 트랜잭션)를 불러, 한 건이 실패해도 나머지는 저장되고 각 알림은 커밋 뒤 다른 알림과 같은 길로 실시간 소식 · 푸시가 갑니다. catch-up 덕분에 배포 · 재시작으로 정각 실행을 놓쳐도 다음 실행이 보내고, 중복은 `ux_notifications_once`가 막습니다(서버 여러 대여도 하나). 오늘 · 내일 일정만 보도록 `ix_plans_date_not_done`(DONE이 아닌 일정의 `plan_date`)을 둡니다.
 > - **후속:** 메시지는 알림 목록에 넣지 않습니다(대화 목록의 안 읽음). 구매 · 크리에이터 알림, 오래된 알림 정리는 남았습니다.
 > - **테스트:** `NotificationServiceTest`, HTTP(`NotificationIntegrationTest`: 모양 · 커서 · 보이는 조건 · 읽음 · 중복 · 일정 알림), 이벤트 흐름(`NotificationEventIntegrationTest`: 실제 커밋 후 생성 · 탈퇴 정리), 일정 알림(`PlanReminderServiceTest`, `PlanReminderQueryIntegrationTest`: 기본 시각 · 고른 시각 · 상태 · 보이는 장소 · 만든 시각 · 회원 상태 · 한 번만).
 
@@ -1173,7 +1185,7 @@ API 계약은 common_blueprint 5.20입니다.
 | 단계 | 기준 | 구조 | 해당 테이블 |
 | --- | --- | --- | --- |
 | **1. 분리** | 상태 전이 · 금액 계산 · 권한 규칙이 있음 | `domain/model` + `persistence/entity` + 변환 | users, feeds, comments, places, saved_places, collections(+places·versions), collection_purchases, plans(+items·reservations), payments, refunds, creator_settlements, creators, creator_payout_accounts, import_jobs, conversations(+members), messages, media_files, reports, user_sanctions, refresh_tokens, terms, user_map_category_settings(도메인 모델 `MapCategoryChips`, 영속은 JdbcTemplate) |
-| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs, collection_ratings(JdbcTemplate. 컬렉션당 회원 하나, 환불 완료 시 삭제. 도메인 모델 없음) |
+| **2. 모델 없음** | 규칙이 "있다/없다", "추가만" 수준 | domain 모델 없이 **포트 메서드가 원시값·dto를 받음** (`follow(followerId, followeeId)`). JPA 엔티티는 adapter 안에만 | follows, user_blocks, feed_likes, comment_likes, feed_bookmarks, notifications, user_settings, user_interests, user_terms_agreements, user_social_accounts, creator_status_histories, place_external_refs, import_extraction_runs, admin_action_logs, collection_ratings(JdbcTemplate. 컬렉션당 회원 하나, 환불 완료 시 삭제. 도메인 모델 없음) |
 | **3. 금지** | — | JPA 엔티티를 application이나 domain에서 쓰는 것 | 전부 |
 
 - 2단계 테이블에도 규칙이 생기면(예: 알림 묶음 처리) 그때 1단계로 올립니다.
@@ -2241,6 +2253,7 @@ common       ◀── 모든 모듈 (common은 어떤 모듈에도 의존하지
 | `UserFollowedEvent` | social | 팔로우 저장 후 | notification | 커밋 후 (#319 구현) |
 | `FeedLikedEvent`, `CommentCreatedEvent`, `CommentLikedEvent` | feed | 저장 후 | notification | 커밋 후 (#319 구현). 댓글 이벤트에 답글이면 원래 댓글 작성자 id |
 | `SavedPlaceDeletingEvent` | savedplace | **삭제 직전** (FK 때문에 구성 장소를 먼저 지움) | collection | 동기, 같은 트랜잭션 |
+| `PlanDateChangedEvent` | plan | 일정 날짜를 바꿔 저장한 뒤 (#495) | notification (그 일정의 일정 알림 삭제 → 새 날짜에 다시 알림) | 동기, 같은 트랜잭션 (지우지 못하면 날짜 변경도 되돌아감) |
 | `CustomPlaceDeletingEvent` | place | 직접 등록한 장소 **소프트 삭제 직전** (#508) | feed (게시물 장소 연결 해제: `feed_places` 삭제, 사진 · 텍스트 항목 `place_id` NULL), plan (일정에서 빼고 순서 다시 매김) | 동기, 같은 트랜잭션 |
 | `SavedPlaceCollectionsChangedEvent` | savedplace | 저장 · 수정 직후 (요청에 컬렉션 필드가 있을 때) | collection | 동기, 같은 트랜잭션. 컬렉션 소유자 검증 실패면 저장도 롤백 (8.1 #13) |
 | `LinkedPurchaseRefunded` | collection | 정산 연결 구매 회수 | settlement | 동기 · 같은 트랜잭션 |

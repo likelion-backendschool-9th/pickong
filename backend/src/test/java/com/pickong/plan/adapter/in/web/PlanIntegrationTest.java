@@ -202,6 +202,31 @@ class PlanIntegrationTest {
     }
 
     @Test
+    @DisplayName("날짜 바꾸기(#495): 바꾸면 이 일정의 일정 알림만 지워 새 날짜에 다시 알림. 같은 날짜면 그대로, 형식이 틀리면 INVALID_PLAN_DATE")
+    void changeDate() throws Exception {
+        String id = createdId(me, planWith(item(null, cafe, null)));
+        String another = createdId(me, planWith(item(null, museum, null)));
+        long planId = internalId(id);
+        long anotherId = internalId(another);
+        remind(me, planId);
+        remind(me, anotherId);
+
+        update(me, id, "{\"date\":\"2026-12-12\"}").andExpect(status().isOk());
+        assertThat(reminders(planId)).isOne();
+        assertThat(jdbc.queryForObject("SELECT date_changed_at FROM plans WHERE id = ?", Object.class, planId)).isNull();
+
+        update(me, id, "{\"date\":\"2026-12-19\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.date").value("2026-12-19"));
+        assertThat(reminders(planId)).isZero();
+        assertThat(reminders(anotherId)).isOne();
+        assertThat(jdbc.queryForObject("SELECT date_changed_at IS NOT NULL FROM plans WHERE id = ?", Boolean.class, planId)).isTrue();
+
+        update(me, id, "{\"date\":\"12월 20일\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PLAN_DATE"));
+        detail(me, id).andExpect(jsonPath("$.date").value("2026-12-19"));
+    }
+
+    @Test
     @DisplayName("방문 기록: 체크한 곳만 다녀옴, 새로 추가한 곳은 다녀온 곳. 내 지도에 저장된 곳만 '방문 완료'가 되고 저장하지 않은 곳은 저장하지 않음")
     void recordVisits() throws Exception {
         long savedCafe = save(me, cafe);
@@ -236,6 +261,8 @@ class PlanIntegrationTest {
 
         update(me, id, "{\"items\":[]}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_DONE"));
         update(me, id, "{\"status\":\"PLANNING\"}").andExpect(status().isConflict());
+        update(me, id, "{\"date\":\"2026-12-13\"}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PLAN_DONE"));
 
         long savedBar = save(me, bar);
         visits(me, id, visitsOf(visit(null, bar, true), visit(cafeItem, cafe, true)))
@@ -359,6 +386,20 @@ class PlanIntegrationTest {
     private String visit(String itemId, long placeId, boolean visited) {
         return "{\"id\":%s,\"placeId\":\"%s\",\"visited\":%s}".formatted(
                 itemId == null ? "null" : "\"" + itemId + "\"", pid(placeId), visited);
+    }
+
+    private long internalId(String publicId) {
+        return jdbc.queryForObject("SELECT id FROM plans WHERE public_id = ?::uuid", Long.class, publicId);
+    }
+
+    private void remind(long userId, long planId) {
+        jdbc.update("INSERT INTO notifications (user_id, type, target_type, target_id) VALUES (?, 'PLAN_REMINDER', 'PLAN', ?)",
+                userId, planId);
+    }
+
+    private int reminders(long planId) {
+        return jdbc.queryForObject("SELECT count(*) FROM notifications WHERE type = 'PLAN_REMINDER' AND target_id = ?",
+                Integer.class, planId);
     }
 
     private String pid(long placeId) {

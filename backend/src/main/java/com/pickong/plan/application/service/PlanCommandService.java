@@ -17,6 +17,7 @@ import com.pickong.plan.application.port.out.PlanQueryPort;
 import com.pickong.plan.application.port.out.PlanRouteLegPort;
 import com.pickong.plan.application.port.out.PlanRouteUsagePort;
 import com.pickong.plan.domain.PlanErrorCode;
+import com.pickong.plan.domain.event.PlanDateChangedEvent;
 import com.pickong.plan.domain.model.Plan;
 import com.pickong.plan.domain.model.PlanItem;
 import com.pickong.plan.domain.vo.PlanItemDraft;
@@ -26,6 +27,7 @@ import com.pickong.route.application.dto.TravelLegResult;
 import com.pickong.route.application.port.in.TravelTimeQueryUseCase;
 import com.pickong.savedplace.application.port.in.SavedPlaceCommandUseCase;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -35,6 +37,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>장소는 공개 장소이거나 내가 만든 장소만 넣을 수 있습니다 (plan → place, PlaceLinkUseCase).
  * 방문 기록에서 처음 다녀온 곳이 된 장소는 내 지도에 저장된 경우 '방문 완료'로 바꿉니다 (plan → savedplace).
  * 일정에서 빼도 내 지도의 방문 표시는 되돌리지 않습니다 (내 지도에서 직접 취소).
+ * 날짜를 바꾸면 같은 트랜잭션에서 {@link PlanDateChangedEvent}를 발행해 이 일정의 일정 알림을 지우게 합니다 (#495, plan → notification).
  */
 @Service
 @Transactional
@@ -56,17 +60,19 @@ public class PlanCommandService implements PlanCommandUseCase {
     private final PlanRouteLegPort routeLegPort;
     private final TravelTimeQueryUseCase travelTimes;
     private final PlanRouteProperties routeProperties;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public PlanCommandService(PlanPersistencePort planPersistencePort, PlanQueryPort planQueryPort,
             PlaceLinkUseCase placeLinkUseCase, SavedPlaceCommandUseCase savedPlaceCommandUseCase,
             PlanRouteUsagePort routeUsagePort, PlanRouteLegPort routeLegPort, TravelTimeQueryUseCase travelTimes,
-            PlanRouteProperties routeProperties, Clock clock) {
+            PlanRouteProperties routeProperties, ApplicationEventPublisher events, Clock clock) {
         this.planPersistencePort = planPersistencePort;
         this.routeUsagePort = routeUsagePort;
         this.routeLegPort = routeLegPort;
         this.travelTimes = travelTimes;
         this.routeProperties = routeProperties;
+        this.events = events;
         this.planQueryPort = planQueryPort;
         this.placeLinkUseCase = placeLinkUseCase;
         this.savedPlaceCommandUseCase = savedPlaceCommandUseCase;
@@ -85,6 +91,7 @@ public class PlanCommandService implements PlanCommandUseCase {
     public PlanResult update(UpdatePlanCommand command) {
         // 1. 입력 형식부터 확인 (일정을 잠그기 전에)
         PlanStatus status = command.status() == null ? null : PlanInputs.status(command.status());
+        LocalDate date = command.date() == null ? null : PlanInputs.date(command.date());
         List<PlanItemDraft> drafts = command.items() == null ? null : drafts(command.userId(), command.items());
 
         // 2. 잠그고 읽기 → 내 것인지 → 바꾸기. 장소를 먼저 바꿔야 '계획 완료'의 빈 일정 확인이 새 목록 기준입니다.
@@ -93,6 +100,7 @@ public class PlanCommandService implements PlanCommandUseCase {
         if (command.title() != null) {
             plan.rename(command.title(), now);
         }
+        boolean dateChanged = date != null && plan.changeDate(date, now);
         if (drafts != null) {
             plan.replaceItems(drafts, now);
         }
@@ -100,6 +108,9 @@ public class PlanCommandService implements PlanCommandUseCase {
             plan.changeStatus(status, now);
         }
         planPersistencePort.update(plan);
+        if (dateChanged) {
+            events.publishEvent(new PlanDateChangedEvent(plan.getUserId(), plan.getId()));
+        }
         if (drafts != null) {
             saveWalkedLegs(plan.getId(), reload(command.userId(), plan.getPublicId()), now);
         }

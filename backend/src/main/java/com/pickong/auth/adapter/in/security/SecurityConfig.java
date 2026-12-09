@@ -187,6 +187,8 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         // 약관 전문: 가입 화면의 '보기'에서 로그인 전에 엽니다. 조회(GET)만 엽니다.
                         .requestMatchers(HttpMethod.GET, "/terms/**").permitAll()
+                        // 관심사 목록은 가입 화면이 로그인 전에 부름 (#595)
+                        .requestMatchers(HttpMethod.GET, "/interests").permitAll()
                         // 피드 지도는 피드 목록과 같게 로그인 필수 (앱 흐름: 시작하기 → 로그인 → 피드)
                         // 바로 아래 /feeds/* 허용 규칙이 /feeds/places까지 열기 때문에 그보다 먼저 막아야 됨 (위에서부터 처음 맞는 규칙 적용)
                         .requestMatchers(HttpMethod.GET, "/feeds/places").authenticated()

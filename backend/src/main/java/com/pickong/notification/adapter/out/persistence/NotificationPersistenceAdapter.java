@@ -33,6 +33,11 @@ public class NotificationPersistenceAdapter implements NotificationPersistencePo
     }
 
     @Override
+    public void deletePlanReminder(long userId, long planId) {
+        repository.deletePlanReminder(userId, planId);
+    }
+
+    @Override
     public void deleteAllOf(long userId) {
         repository.deleteAllOf(userId);
     }

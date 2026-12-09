@@ -80,6 +80,12 @@ public class NotificationService implements NotificationUseCase {
 
     @Override
     @Transactional
+    public void forgetPlanReminder(long userId, long planId) {
+        persistence.deletePlanReminder(userId, planId);
+    }
+
+    @Override
+    @Transactional
     public void deleteAllOf(long userId) {
         persistence.deleteAllOf(userId);
     }
