@@ -1411,7 +1411,7 @@ Vitest로 API·DTO·변경 필드·사진 재시도·권한·캐시를 검증합
 | `/purchases/[purchaseId]/refund` | 본인 환불 신청·상태 조회 | 로그인 | Server + Client | 실제·Mock API (8.6) |
 | `/messages/groups`, `/messages/groups/new`, `/messages/groups/[groupId]` | 그룹 채팅 목록(DM 목록에서 그룹만) · 만들기(팔로잉 · 사람 검색에서 초대) · 설정(이름 변경 · 초대 · 알림 끄기 · 나가기). 그룹 대화방은 `/messages/[conversationId]`(ChatScreen 재사용) | 로그인 | Client | 백엔드 연동 (#202) |
 | `/admin` | 관리자 메인. 지도 관리 목록의 뒤로가기는 방문 기록과 관계없이 여기로 옵니다. 크리에이터 대기 건수는 count API. Mock-only만 summary 합계를 쓰고 Mixed·Real은 미연동 | 관리자 세션 | Client | count 연동 (8.10) |
-| `/admin/inquiries` | 최근 문의 100건 조회, 처리 완료, 세부 문제와 원인 분류 | 관리자 세션 | Client | 연동 (#556, VOC 분류) |
+| `/admin/inquiries` | 최근 문의 100건 조회, 처리 완료, 세부 문제와 원인 분류, 개선 과제 생성과 연결 | 관리자 세션 | Client | 연동 (#556, VOC 분류) |
 | `/admin/refunds` | 환불 대기·완료 목록, 승인·반려, 결제 취소 진행 상태 | 관리자 세션 | Client | 실제·Mock API (8.6) |
 | `/admin/creators` | 크리에이터 심사. 대기·완료 탭, 공개 UUID 카드, 승인·반려 | 관리자 세션 | Client | 실제 API (8.10) |
 | `/admin/places` | 지도 관리 목록. 이름·주소 검색과 카테고리·출처 필터(`q` · `category` · `source`)는 화면에서 거르고 URL에 둡니다 | 관리자 세션 | Client | 껍데기 |

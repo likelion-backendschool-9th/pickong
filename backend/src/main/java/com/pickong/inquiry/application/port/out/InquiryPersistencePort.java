@@ -31,6 +31,8 @@ public interface InquiryPersistencePort {
     OptionalLong classify(long adminId, UUID inquiryId, InquiryIssueKind issueKind, InquiryRootCause rootCause,
             OffsetDateTime now);
 
+    OptionalLong linkImprovement(UUID inquiryId, Long improvementId);
+
     /** 회원의 모든 문의 내용을 바꿈. 이미 같은 내용이면 건드리지 않음 */
     void replaceContent(long userId, String content);
 }

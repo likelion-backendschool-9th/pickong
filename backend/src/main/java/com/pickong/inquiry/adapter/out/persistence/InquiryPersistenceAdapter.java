@@ -83,6 +83,13 @@ public class InquiryPersistenceAdapter implements InquiryPersistencePort {
     }
 
     @Override
+    public OptionalLong linkImprovement(UUID inquiryId, Long improvementId) {
+        List<Long> ids = jdbc.queryForList("UPDATE user_inquiries SET improvement_id = ? WHERE public_id = ? RETURNING id",
+                Long.class, improvementId, inquiryId);
+        return ids.isEmpty() ? OptionalLong.empty() : OptionalLong.of(ids.getFirst());
+    }
+
+    @Override
     public void replaceContent(long userId, String content) {
         jdbc.update("UPDATE user_inquiries SET content = ? WHERE user_id = ? AND content <> ?", content, userId, content);
     }

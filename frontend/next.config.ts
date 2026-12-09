@@ -56,6 +56,7 @@ const BACKEND_PATHS = [
   "/api/v1/admin/comments/:path*",
   "/api/v1/admin/reports/:path*",
   "/api/v1/admin/inquiries",
+  "/api/v1/admin/voc/:path*",
   "/api/v1/admin/inquiries/:path*",
   "/api/v1/inquiries",
   "/api/v1/inquiries/:inquiryId",

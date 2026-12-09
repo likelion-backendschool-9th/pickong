@@ -29,10 +29,70 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class InquiryIntegrationTest {
 
+    @Autowired com.pickong.inquiry.application.port.in.VocImprovementUseCase improvements;
     @Autowired InquiryUseCase inquiries;
     @Autowired AdminInquiryUseCase adminInquiries;
     @Autowired InquiryWithdrawalUseCase withdrawal;
     @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void improvementLinksCountAndReleaseTimeRemainConsistent() {
+        long admin = admin();
+        var inquiry = inquiries.create(user(), InquiryType.OTHER, "설정을 찾기 어려워요");
+        UUID taskId = improvements.create(admin, "  설정 진입 개선  ");
+        improvements.link(admin, inquiry.id(), taskId);
+        var task = improvements.list().stream().filter(item -> item.id().equals(taskId)).findFirst().orElseThrow();
+        assertThat(task.title()).isEqualTo("설정 진입 개선");
+        assertThat(task.linkedInquiries()).isEqualTo(1);
+        assertThat(adminInquiries.list(null).stream().filter(item -> item.id().equals(inquiry.id()))
+                .findFirst().orElseThrow().improvementId()).isEqualTo(taskId);
+        improvements.update(admin, taskId, com.pickong.inquiry.domain.vo.VocImprovementStatus.RELEASED);
+        var released = improvements.list().stream().filter(item -> item.id().equals(taskId)).findFirst().orElseThrow().releasedAt();
+        assertThat(released).isNotNull();
+        improvements.update(admin, taskId, com.pickong.inquiry.domain.vo.VocImprovementStatus.RELEASED);
+        assertThat(improvements.list().stream().filter(item -> item.id().equals(taskId)).findFirst().orElseThrow().releasedAt()).isEqualTo(released);
+        improvements.update(admin, taskId, com.pickong.inquiry.domain.vo.VocImprovementStatus.IN_PROGRESS);
+        improvements.link(admin, inquiry.id(), null);
+        var reopened = improvements.list().stream().filter(item -> item.id().equals(taskId)).findFirst().orElseThrow();
+        assertThat(reopened.releasedAt()).isNull();
+        assertThat(reopened.linkedInquiries()).isZero();
+        assertThat(inquiries.detail(jdbc.queryForObject("SELECT user_id FROM user_inquiries WHERE public_id = ?", Long.class, inquiry.id()), inquiry.id()).status()).isEqualTo(InquiryStatus.PENDING);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE admin_id = ? AND target_type = 'VOC_IMPROVEMENT' AND target_id = (SELECT id FROM voc_improvements WHERE public_id = ?)", Long.class, admin, taskId)).isEqualTo(3L);
+    }
+
+    @Test
+    void rejectsUnknownImprovementAndInvalidTitle() {
+        long admin = admin();
+        var inquiry = inquiries.create(user(), InquiryType.OTHER, "문의");
+        assertCode(() -> improvements.link(admin, inquiry.id(), UUID.randomUUID()), InquiryErrorCode.VOC_IMPROVEMENT_NOT_FOUND);
+        assertThatThrownBy(() -> improvements.create(admin, " ")).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> improvements.create(admin, "가".repeat(161))).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void improvementRejectsUnknownInquiryUnknownTaskAndMissingStatus() {
+        long admin = admin();
+        UUID taskId = improvements.create(admin, "결제 안내 개선");
+
+        // 없는 문의에 연결하면 404 코드, 연결 건수는 그대로여야 됨
+        assertCode(() -> improvements.link(admin, UUID.randomUUID(), taskId), InquiryErrorCode.INQUIRY_NOT_FOUND);
+        assertThat(improvements.list().stream().filter(item -> item.id().equals(taskId)).findFirst().orElseThrow()
+                .linkedInquiries()).isZero();
+
+        // 없는 과제 상태 변경은 404 코드, 상태가 빠지면 400 코드
+        assertCode(() -> improvements.update(admin, UUID.randomUUID(), com.pickong.inquiry.domain.vo.VocImprovementStatus.RELEASED),
+                InquiryErrorCode.VOC_IMPROVEMENT_NOT_FOUND);
+        assertThatThrownBy(() -> improvements.update(admin, taskId, null))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT));
+
+        // 실패한 요청은 상태와 관리자 작업 기록을 바꾸지 않아야 됨 (생성 기록 1건만 남음)
+        var task = improvements.list().stream().filter(item -> item.id().equals(taskId)).findFirst().orElseThrow();
+        assertThat(task.status()).isEqualTo(com.pickong.inquiry.domain.vo.VocImprovementStatus.OPEN);
+        assertThat(task.releasedAt()).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM admin_action_logs WHERE admin_id = ? AND action_type LIKE '%VOC_IMPROVEMENT'",
+                Long.class, admin)).isEqualTo(1L);
+    }
 
     @Test
     void classifiesInquiryWithoutChangingResolutionState() {

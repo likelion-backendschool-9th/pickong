@@ -28,9 +28,10 @@ public class AdminInquiryQueryAdapter implements AdminInquiryQueryPort {
         String filter = status == null ? null : status.name();
         return jdbc.query("""
                 SELECT i.public_id, i.type, i.content, i.status, u.username, i.created_at, i.processed_at,
-                       i.issue_kind, i.root_cause
+                       i.issue_kind, i.root_cause, v.public_id AS improvement_id
                   FROM user_inquiries i
                   JOIN users u ON u.id = i.user_id
+                  LEFT JOIN voc_improvements v ON v.id = i.improvement_id
                  WHERE (?::text IS NULL OR i.status = ?)
                  ORDER BY i.created_at DESC, i.id DESC
                  LIMIT ?
@@ -40,7 +41,8 @@ public class AdminInquiryQueryAdapter implements AdminInquiryQueryPort {
                         rs.getObject("created_at", OffsetDateTime.class),
                         rs.getObject("processed_at", OffsetDateTime.class),
                         rs.getString("issue_kind") == null ? null : InquiryIssueKind.valueOf(rs.getString("issue_kind")),
-                        rs.getString("root_cause") == null ? null : InquiryRootCause.valueOf(rs.getString("root_cause"))),
+                        rs.getString("root_cause") == null ? null : InquiryRootCause.valueOf(rs.getString("root_cause")),
+                        rs.getObject("improvement_id", UUID.class)),
                 filter, filter, limit);
     }
 }
