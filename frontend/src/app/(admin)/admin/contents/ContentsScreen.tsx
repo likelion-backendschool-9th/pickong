@@ -78,7 +78,8 @@ export function ContentsScreen() {
                       <div className="mt-2 space-y-2">
                         {c.imageUrl && <Thumb src={c.imageUrl} alt="" className="size-60" />}
                         <p className="break-words whitespace-pre-wrap text-[13px]">{c.title || "내용 없는 게시물"}</p>
-                        {c.link && <Link href={c.link} target="_blank" className="text-[12px] text-primary-deep hover:underline">서비스에서 보기</Link>}
+                        {/* 회원 화면은 관리자 계정으로 열 수 없어 관리자 상세로 감 (#578) */}
+                        <Link href={routes.adminContent(c.id)} className="text-[12px] text-primary-deep hover:underline">상세 보기</Link>
                       </div>
                     )}
                   </td>

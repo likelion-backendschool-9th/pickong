@@ -901,6 +901,33 @@ export const adminRoutes: Route[] = [
     handler: ({ query }) => contentList("POST", query.get("q") ?? ""),
   },
   {
+    /** 관리자 게시물 상세 (#578, 백엔드 AdminFeedDetailResponse와 같은 모양). 공개 범위 · 숨김과 관계없이 보여 줌 */
+    method: "GET",
+    path: "/api/v1/admin/feeds/:id",
+    handler: ({ params }) => {
+      const p = db.posts.find((post) => post.id === params.id);
+      if (!p) throw new HttpError(404, "FEED_NOT_FOUND", "피드를 찾을 수 없습니다");
+      const dto = postDto(p);
+      return {
+        id: p.id,
+        author: userSummary(p.authorId),
+        visibility: p.visibility,
+        hidden: hidden.has(`POST:${p.id}`),
+        reportCount: reports.filter((r) => r.targetType === "POST" && r.targetId === p.id).length,
+        content: dto.content,
+        // 본인 전용 값(사진 id)은 넣지 않음
+        items: dto.items.map((it) => ({ type: it.type, url: it.url, placeId: it.placeId, caption: it.caption, text: it.text })),
+        places: dto.places,
+        likeCount: dto.likeCount,
+        commentCount: dto.commentCount,
+        sponsored: false,
+        sponsorName: null,
+        createdAt: p.createdAt,
+        updatedAt: p.createdAt,
+      };
+    },
+  },
+  {
     method: "PATCH",
     path: "/api/v1/admin/feeds/:id",
     handler: ({ params, body }) => {
