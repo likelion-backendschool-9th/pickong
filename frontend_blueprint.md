@@ -1143,6 +1143,7 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
    - **실제 도보 (#405):** 시트의 시간과 경로선은 순서마다 구간 API(`GET /plans/:id/route-legs?itemIds=`, `useRouteLegs`)로 받습니다. 2km 이하 구간은 카카오맵 도보 경로의 실제 걷는 시간 · 길이고, 더 멀거나 길을 못 찾으면 직선 어림(두 점)입니다. 지금 순서와 시트의 순서를 각각 받아 "이동 약 N분 → M분"을 보여 주고, 구간들의 경로를 이어(`routePath`) 지도에 그립니다. 끌어 옮긴 순서는 구간을 받기 전까지 직선 어림(`totalTravelEstimate` · 장소를 이은 선)으로 먼저 보여 줍니다. 순서마다 캐시하므로 되돌리면 다시 부르지 않습니다. 시간의 근거(모두 도보 · 일부 어림 · 모두 어림)를 아래에 안내합니다. 회원별 하루 도보 경로 조회(5번)를 다 썼으면(`walkingLimited`, #416) 새 구간은 직선 어림이라고 안내합니다.
    - **일정 화면 (#418):** 순서를 저장하면 서버가 그 순서의 실제 도보 구간을 7일 동안 일정에 남기고(`PlanDto.routeLegs`), 일정 화면은 `planRoute(items, routeLegs)`로 구간마다 저장 구간 또는 직선 어림을 고릅니다. 목록은 장소 사이에 "걸어서 N분"(저장 구간) · "이동 약 N분"(어림)을, 지도는 저장 구간의 실제 길을 그리고 모든 구간이 도보면 반투명 실선, 아니면 점선입니다. 위쪽 합계에 근거(카카오맵 도보 · 일부 직선 어림 · 직선거리 어림)를 적습니다. 장소 목록을 저장하면 응답으로 상세를 바꿔(`useUpdatePlanItems`의 onSuccess) 새 구간이 바로 보입니다. mock은 `routeLegs`가 늘 빈 배열입니다. 추천은 시트를 열 때마다 새로 계산하고(`useRouteSuggestion`, 시트를 열 때만 붙여 닫으면 캐시를 버림), 그사이 장소가 바뀌어 id가 맞지 않으면 적용하지 않고 다시 추천받게 합니다.
 3. 계획 완료: 보기 전용. ‘계획 수정’으로 다시 계획 중이 되고, ‘방문 기록하기’로 이어집니다.
+   - **날짜 바꾸기 (#495):** 계획 중 · 계획 완료 일정은 상태 옆의 날짜를 눌러 `DateSheet`(`_components/sheets.tsx`)에서 옮깁니다. `useChangePlanDate`가 `PUT { date }`를 보내고 응답으로 상세를 바꾼 뒤 목록(날짜순)을 다시 부릅니다. 상태는 그대로이고, 일정 알림은 새 날짜에 다시 옵니다(서버, common 5.16). 다녀온 일정은 날짜를 옮기지 않습니다. 장소 목록 저장 중에는 막습니다(두 응답이 엇갈려 날짜 응답의 이전 장소 목록이 화면을 덮지 않게).
 4. 방문 기록: 다녀온 곳 체크(전체 선택 가능) + 일정에 없었지만 들른 곳 추가 → 일정이 ‘다녀옴’이 되고, 내 지도에 저장된 곳은 ‘방문 완료’. 핸들을 끌어 실제로 다닌 순서로 옮길 수 있고(`VisitRows.tsx`, 드래그 라이브러리), 체크하지 않은 곳은 ‘안 간 곳’으로 남고(자동으로 빼지 않음), ✕로 일정에서 뺄 수 있습니다. 추가한 곳이 내 지도에 없으면 기록하기 전에 “내 지도에 저장할까요?”를 묻고, ‘저장하고 기록하기’면 `POST /saved-places`로 먼저 저장합니다(서버는 저장하지 않은 곳을 저장하지 않음).
    - 다녀온 일정도 같은 화면(‘방문 기록 고치기’)에서 고칩니다: 실제로 다닌 순서로 옮기기, 계획과 다르게 들른 곳 추가, 계획했지만 안 간 곳 빼기. 순서 · 고정 시간 편집은 다녀온 일정에서는 막힙니다(409 `PLAN_DONE`). 기록에서 빼도 내 지도의 방문 표시는 되돌리지 않습니다(내 지도에서 직접 취소).
    - 줄 옮기기 · 체크 · 요청 본문(기록한 뒤의 장소 목록을 순서대로) · 저장 안 한 추가 장소 고르기는 `visits/_lib/visitRecord.ts`(+ 테스트)
@@ -1155,7 +1156,7 @@ entities/plan/model/            # React import 금지. 입력 → 출력만 있�
 | --- | --- |
 | `GET /api/v1/plans` · `GET /api/v1/plans/:id` | 내 일정 목록(날짜순) · 상세. 남의 일정은 404 `PLAN_NOT_FOUND` |
 | `POST /api/v1/plans` | `{ title, date, region, memo, items: [{ placeId, fixedTime }] }` → 계획 중 |
-| `PUT /api/v1/plans/:id` | `{ items }` 순서 · 고정 시간 저장, `{ status: 'UPCOMING' \| 'PLANNING' }` 계획 완료 · 다시 수정. 다녀온 일정은 409 `PLAN_DONE` |
+| `PUT /api/v1/plans/:id` | `{ items }` 순서 · 고정 시간 저장, `{ status: 'UPCOMING' \| 'PLANNING' }` 계획 완료 · 다시 수정, `{ date }` 날짜 바꾸기(#495). 다녀온 일정은 409 `PLAN_DONE` |
 | `DELETE /api/v1/plans/:id` | 삭제 |
 | `POST /api/v1/plans/:id/visits` | `{ items: [{ id, placeId, visited }] }` 기록한 뒤의 장소 목록을 순서대로. 목록에 없는 기존 항목은 빠지고, `id`가 없는 줄은 들른 곳으로 추가 |
 | `GET /api/v1/plans/:id/route-legs?itemIds=` | 동선 구간 (#405) `{ legs: [{ fromItemId, toItemId, minutes, meters, estimated, path }], totalMinutes, estimated }`. 항목을 빠짐없이 순서대로, 아니면 400 `PLAN_ITEM_NOT_FOUND`. mock은 모두 직선 어림(`routeLegs`) |
