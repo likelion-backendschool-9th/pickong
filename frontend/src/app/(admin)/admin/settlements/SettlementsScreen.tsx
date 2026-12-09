@@ -15,9 +15,12 @@ import { SettlementPagination } from "@/shared/ui/SettlementPagination";
 import { useToast } from "@/shared/ui/Toast";
 import { useAccruals, useSettlementAction, useSettlements, type Settlement } from "../_api/adminApi";
 import { useAdminSession } from "../_lib/adminSession";
+import { can } from "../_lib/permissions";
+import type { AdminUserSummary } from "../_lib/models";
 import { downloadCsv } from "../_lib/csv";
 import { oneOf } from "../_lib/urlParams";
 import { useAdminSearch } from "../_lib/useAdminSearch";
+import { CloseSettlementSheet } from "./_components/CloseSettlementSheet";
 import { CreatorButton, type CreatorRef } from "./_components/CreatorButton";
 import { CreatorSalesSheet } from "./_components/CreatorSalesSheet";
 import { HoldSheet } from "./_components/HoldSheet";
@@ -46,6 +49,8 @@ export function SettlementsScreen() {
   const [viewing, setViewing] = useState<CreatorRef | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [holding, setHolding] = useState<Settlement | null>(null);
+  const [closing, setClosing] = useState<AdminUserSummary | null>(null);
+  const canClose = can(role, "CLOSE_SETTLEMENTS");
 
   const change = (row: Settlement, reason?: string) => {
     if (!canWrite || pending.current) return;
@@ -86,7 +91,8 @@ export function SettlementsScreen() {
         {current.isError ? <ErrorState message={errorMessage(current.error)} onRetry={() => current.refetch()} /> :
           current.isPending ? <Skeleton className="m-4 h-40" /> :
           !current.data?.items.length ? <EmptyState title="정산 기록이 없어요." /> :
-          waiting ? <WaitingTable rows={accruals.data?.items ?? []} onOpen={setViewing} /> : (
+          waiting ? <WaitingTable rows={accruals.data?.items ?? []} onOpen={setViewing}
+            onCloseSettlement={canClose ? setClosing : undefined} /> : (
             <div className="admin-scroll">
               <table className="admin-table">
                 <thead><tr><th>크리에이터</th><th>마감일</th><th>정산 대상 기간</th><th className="text-right">판매액</th><th className="text-right">수수료</th><th className="text-right">세전 정산액</th><th>상태</th><th>처리</th></tr></thead>
@@ -121,6 +127,15 @@ export function SettlementsScreen() {
           )}
         <SettlementPagination page={page} hasNext={current.data?.hasNext ?? false} onChange={(next) => setParam("page", String(next), "0")} label="정산 목록 페이지" />
       </div>
+      {canClose && closing && <CloseSettlementSheet creator={closing} onClose={() => setClosing(null)}
+        onComplete={(id) => {
+          setClosing(null);
+          toast({ message: id ? "정산 마감 내역을 확인했어요." : "이 달에 마감 기준을 충족한 정산이 없어요." });
+          if (id) {
+            setParams([{ name: "tab", value: "" }, { name: "page", value: "" }, { name: "q", value: "" }]);
+            setDetail(id);
+          }
+        }} />}
       {viewing && <CreatorSalesSheet creator={viewing} onClose={() => setViewing(null)} />}
       {detail && <SettlementDetailSheet id={detail} onClose={() => setDetail(null)} />}
       {holding && <HoldSheet name={holding.creator?.nickname ?? "크리에이터"} loading={action.isPending} error={action.error}

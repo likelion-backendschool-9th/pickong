@@ -1,9 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { http } from "@/shared/api/http";
 import type { SettlementPage, SettlementSale } from "@/shared/api/settlement";
 import type { Amounts } from "../../_api/amounts";
 
 export type SalesUnit = "DAY" | "WEEK" | "MONTH";
+
+export function useCloseSettlement() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { sellerUsername: string; period: string }) =>
+      http.post<{ id: string } | undefined>("/admin/settlements/close", body),
+    onSuccess: () => Promise.all([
+      client.invalidateQueries({ queryKey: ["admin", "settlements"] }),
+      client.invalidateQueries({ queryKey: ["admin", "stats"] }),
+    ]),
+  });
+}
 
 export interface CreatorSales {
   rows: (Amounts & { from: string; to: string })[];

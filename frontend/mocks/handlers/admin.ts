@@ -1,5 +1,5 @@
 import { creatorSales } from "./adminCreatorSales.ts";
-import { accrual, creatorIds, processSettlement, publicRow, saleDto, salesOf, settlementById, settlementPage, settlementRows, type SettlementRow } from "./settlementLedger.ts";
+import { accrual, closeSellerMonth, creatorIds, processSettlement, publicRow, saleDto, salesOf, settlementById, settlementPage, settlementRows, type SettlementRow } from "./settlementLedger.ts";
 import { normalizeReason, reasonError } from "../lib/reason.ts";
 import { excerpt } from "../lib/reportContentComparison.ts";
 import { buildReportTarget, resolveMockVisibility, type ReportSnapshotSource, type ReportVisibility } from "../lib/reportTarget.ts";
@@ -1074,6 +1074,21 @@ export const adminRoutes: Route[] = [
       })
       .filter((a) => a.share > 0 || a.pendingShare > 0)
       .sort((a, b) => b.share - a.share), query.get("page")),
+  }),
+  requireAdmin({
+    method: "POST",
+    path: "/api/v1/admin/settlements/close",
+    handler: ({ body, adminAccountId }) => {
+      if (typeof body?.sellerUsername !== "string" || !body.sellerUsername.trim() || typeof body.period !== "string") {
+        throw new HttpError(400, "INVALID_INPUT", "판매자와 정산 대상 월을 확인해 주세요.");
+      }
+      const seller = db.users.find((user) => user.username === body.sellerUsername);
+      if (!seller) throw new HttpError(404, "USER_NOT_FOUND", "판매자를 찾을 수 없어요.");
+      const result = closeSellerMonth(seller.id, body.period, adminAccountId ?? "mock");
+      if (!result) return undefined;
+      const [year, month] = body.period.split("-").map(Number);
+      return { id: result.id, status: result.status, year, month, sales: result.salesAmount, fees: result.fee, netAmount: result.preTaxAmount };
+    },
   }),
   ...["transfers", "paid"].map((path) => requireAdmin({
     method: "POST",

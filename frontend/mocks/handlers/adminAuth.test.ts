@@ -93,6 +93,10 @@ it("정산 Mock은 계좌 없이 목록을 조회하고 이체 및 지급을 차
   const result = list.handler(operator);
   expect(result).toMatchObject({ items: [{ status: "PENDING", preTaxAmount: expect.any(Number) }, expect.anything()], hasNext: false });
   expect(JSON.stringify(result)).not.toMatch(/withholding|accountNumber|batchId/);
+  const close = getRoute("POST", "/close");
+  const closeBody = { sellerUsername: "missing-seller", period: "2026-01" };
+  expect(() => close.handler({ ...operator, body: closeBody })).toThrow("권한");
+  expect(() => close.handler({ ...login("mock-super-admin"), body: closeBody })).toThrow("판매자를 찾을 수 없어요.");
   const detail = getRoute("GET", "/:id").handler({ ...operator, params: { id: "st-2" } });
   expect(detail).toMatchObject({ sales: { items: expect.any(Array) }, events: { items: [{ action: "CLOSE" }] } });
   const hold = { params: { id: "st-2" }, body: { action: "HOLD", reason: "계좌 확인 중" } };
