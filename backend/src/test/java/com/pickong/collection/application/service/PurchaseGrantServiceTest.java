@@ -267,7 +267,7 @@ class PurchaseGrantServiceTest {
 
         assertThat(service.refundByPayment(PAYMENT)).isSameAs(refunded);
         verify(purchases, never()).refund(any(), any());
-        verify(ratings).delete(COLLECTION, BUYER);
+        verify(ratings, never()).delete(anyLong(), anyLong());
     }
 
     @Test

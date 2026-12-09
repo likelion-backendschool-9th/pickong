@@ -133,10 +133,11 @@ public class PurchaseGrantService implements PurchaseGrantUseCase {
         }
         CollectionPurchase purchase = purchases.findByPaymentIdForUpdate(paymentId)
                 .orElseThrow(() -> new BusinessException(PURCHASE_NOT_FOUND));
-        ratings.delete(purchase.getCollectionId(), purchase.getUserId());
+        // 이미 환불된 구매면 그대로 돌려줌 (재구매 뒤 남긴 별점을 지우지 않게 삭제보다 먼저 확인해야됨)
         if (purchase.getStatus() == PurchaseStatus.REFUNDED) {
             return purchase;
         }
+        ratings.delete(purchase.getCollectionId(), purchase.getUserId());
         CollectionPurchase revoked = purchases.refund(purchase, OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
         if (purchase.getSettlementId() != null) {
             events.publishEvent(new LinkedPurchaseRefunded(purchase.getId(), purchase.getSettlementId()));
