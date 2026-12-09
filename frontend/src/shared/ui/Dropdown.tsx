@@ -18,12 +18,15 @@ interface DropdownProps<T extends string> {
   trigger: ReactNode;
   /** 버튼의 접근성 이름 */
   ariaLabel: string;
+  /** 누를 수 없게 막음 (열려 있으면 닫힘) */
+  disabled?: boolean;
   className?: string;
 }
 
 /** 작은 선택 메뉴: 버튼을 누르면 오른쪽 정렬 목록이 열리고, 바깥을 누르거나 Esc로 닫힙니다. */
-export function Dropdown<T extends string>({ value, options, onChange, trigger, ariaLabel, className }: DropdownProps<T>) {
-  const [open, setOpen] = useState(false);
+export function Dropdown<T extends string>({ value, options, onChange, trigger, ariaLabel, disabled = false, className }: DropdownProps<T>) {
+  const [openState, setOpen] = useState(false);
+  const open = openState && !disabled;
   const rootRef = useRef<HTMLDivElement>(null);
   const listId = useId();
 
@@ -51,8 +54,9 @@ export function Dropdown<T extends string>({ value, options, onChange, trigger, 
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listId}
+        disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex h-10 items-center gap-0.5 rounded-full px-1.5 active:bg-fill"
+        className="inline-flex h-10 items-center gap-0.5 rounded-full px-1.5 active:bg-fill disabled:opacity-40"
       >
         {trigger}
       </button>

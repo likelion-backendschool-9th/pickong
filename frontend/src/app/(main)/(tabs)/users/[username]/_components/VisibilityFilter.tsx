@@ -22,14 +22,23 @@ export const visibilityFilterLabel = (v: VisibilityFilterValue) => OPTIONS.find(
 export const matchesVisibility = (filter: VisibilityFilterValue, visibility: Visibility) =>
   filter === "ALL" || filter === visibility;
 
-/** 내 프로필 게시물 · 컬렉션 탭의 공개 범위 필터 (탭 줄 오른쪽 끝) */
-export function VisibilityFilter({ value, onChange }: { value: VisibilityFilterValue; onChange: (v: VisibilityFilterValue) => void }) {
+/** 내 프로필 게시물 · 컬렉션 탭의 공개 범위 필터 (탭 줄 오른쪽 끝). 컬렉션 순서를 바꾸는 동안은 막음 (#585) */
+export function VisibilityFilter({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: VisibilityFilterValue;
+  onChange: (v: VisibilityFilterValue) => void;
+  disabled?: boolean;
+}) {
   const active = value !== "ALL";
   return (
     <Dropdown
       value={value}
       options={OPTIONS}
       onChange={onChange}
+      disabled={disabled}
       ariaLabel={`공개 범위로 보기: ${visibilityFilterLabel(value)}`}
       trigger={
         <span className={active ? "inline-flex items-center gap-0.5 text-primary-deep" : "inline-flex items-center gap-0.5 text-ink-sub"}>

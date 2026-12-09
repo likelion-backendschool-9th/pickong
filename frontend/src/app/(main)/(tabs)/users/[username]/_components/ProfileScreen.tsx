@@ -3,13 +3,14 @@
 import { ChevronDown, List, Map as MapIcon, Menu, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState, type RefCallback } from "react";
+import { useEffect, useState, type RefCallback } from "react";
 import { CollectionCard, useUserCollections } from "@/entities/collection";
 import { useStartConversation } from "@/entities/conversation";
 import { PostGrid, PostPlaceRow, useBookmarkedPosts, useUserPosts } from "@/entities/post";
 import { useUser, type User } from "@/entities/user";
 import { UnblockButton } from "@/features/block-user";
 import { FollowButton } from "@/features/follow-user";
+import { CollectionOrderEditor } from "@/features/reorder-collections";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
@@ -29,6 +30,7 @@ import {
   type VisibilityFilterValue,
 } from "./VisibilityFilter";
 import { pagedFilterView } from "../_lib/pagedFilter";
+import { mergeVisibleOrder } from "../_lib/visibleOrder";
 import { BlockMenu } from "./BlockUser";
 import { PlansTab } from "./PlansTab";
 import { VisitMap } from "./VisitMap";
@@ -55,6 +57,8 @@ export function ProfileScreen({ username }: { username: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const startConversation = useStartConversation();
   const toast = useToast();
+  /** 컬렉션 탭에서 순서를 바꾸는 중: 그동안 공개 범위 필터를 막음 (#585) */
+  const [orderEditing, setOrderEditing] = useState(false);
 
   if (isPending) return <Skeleton className="h-dvh rounded-none" />;
   if (isError) return <ErrorState message={errorMessage(error)} />;
@@ -198,7 +202,7 @@ export function ProfileScreen({ username }: { username: string }) {
               onChange={(t) => router.replace(`${pathname}?tab=${t}`, { scroll: false })}
               className="min-w-0 flex-1"
             />
-            {showFilter && <VisibilityFilter value={vis} onChange={setVis} />}
+            {showFilter && <VisibilityFilter value={vis} onChange={setVis} disabled={orderEditing} />}
             {tab === "visits" && (
               <Chip
                 className="shrink-0"
@@ -212,7 +216,9 @@ export function ProfileScreen({ username }: { username: string }) {
           </div>
 
           {tab === "posts" && <PostsTab username={username} isMe={user.isMe} vis={vis} />}
-          {tab === "collections" && <CollectionsTab username={username} isMe={user.isMe} vis={vis} />}
+          {tab === "collections" && (
+            <CollectionsTab username={username} isMe={user.isMe} vis={vis} onOrderEditingChange={setOrderEditing} />
+          )}
           {tab === "visits" && (visitView === "map" ? <VisitMap user={user} /> : <VisitList user={user} />)}
           {tab === "plans" && user.isMe && <PlansTab />}
           {tab === "bookmarks" && user.isMe && <BookmarksTab />}
@@ -259,12 +265,16 @@ function CollectionsTab({
   username,
   isMe,
   vis,
+  onOrderEditingChange,
 }: {
   username: string;
   isMe: boolean;
   vis: VisibilityFilterValue;
+  onOrderEditingChange: (editing: boolean) => void;
 }) {
   const { data, isPending, isError, refetch } = useUserCollections(username);
+  // 순서를 바꾸던 중 다른 탭으로 가면(이 탭이 사라지면) 필터 막기를 풂
+  useEffect(() => () => onOrderEditingChange(false), [onOrderEditingChange]);
   if (isError) return <ErrorState message="컬렉션을 불러오지 못했어요." onRetry={() => void refetch()} />;
   if (isPending) return <Skeleton className="m-5 h-40" />;
   // 본인에게는 목록이 비어 있어도 만들기 버튼을 보여 줌 (#146)
@@ -287,12 +297,25 @@ function CollectionsTab({
   if (!collections.length) {
     return <EmptyState title={`${visibilityFilterLabel(vis)} 컬렉션이 없어요`}>{create}</EmptyState>;
   }
+  if (isMe) {
+    // 본인만 순서를 바꿈. 필터로 일부만 보이면 숨겨진 컬렉션은 제자리에 둔 전체 순서를 보냄 (#585)
+    const allIds = data.map((c) => c.id);
+    return (
+      <div className="px-5">
+        <div className="pt-3">{create}</div>
+        <CollectionOrderEditor
+          collections={collections}
+          title={`${vis === "ALL" ? "내 컬렉션" : `내 컬렉션 · ${visibilityFilterLabel(vis)}`} ${collections.length}`}
+          toSave={(visibleIds) => mergeVisibleOrder(allIds, visibleIds)}
+          onEditingChange={onOrderEditingChange}
+        />
+      </div>
+    );
+  }
   return (
     <div className="px-5">
-      {create && <div className="pt-3">{create}</div>}
       <p className="pt-3 text-[13px] font-bold">
-        {isMe ? (vis === "ALL" ? "내 컬렉션" : `내 컬렉션 · ${visibilityFilterLabel(vis)}`) : `${username}님의 공개 컬렉션`}{" "}
-        {collections.length}
+        {username}님의 공개 컬렉션 {collections.length}
       </p>
       <div className="divide-y divide-line">
         {collections.map((c) => (

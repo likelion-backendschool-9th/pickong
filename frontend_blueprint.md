@@ -594,7 +594,10 @@ feature A가 feature B를 import하지 않습니다. **조합은 위 계층에�
 | 링크 가져오기 화면 전체 | `/import`만 | 페이지 `_components`, `_api` |
 | `CommentSection`, 댓글 API | `/posts/[postId]`만 | 페이지 `_components`, `_api` |
 | `CollectionForm` | `/collections/new`, `/collections/[collectionId]/edit` | 공통 부모 `collections/_components` |
-| `AddPlacesSheet`, `SortablePlaceList`, 순서 계산(`placeOrder`) · 담을 장소 거르기(`addablePlaces`) | `/collections/[collectionId]`만 (#146) | 페이지 `_components`, `_lib` |
+| `AddPlacesSheet`, 담을 장소 거르기(`addablePlaces`) | `/collections/[collectionId]`만 (#146) | 페이지 `_components`, `_lib` |
+| 끌어서 순서 바꾸는 목록(`SortableList`) · 순서 계산(`order`: `applyOrder` · `isSameOrder` · `moveId`) | 컬렉션 상세 장소 순서(#146), 내 컬렉션 순서(#585) | `shared/ui/SortableList`, `shared/lib/order` |
+| 내 컬렉션 순서 변경(`CollectionOrderEditor`, `PUT /collections/reorder`) | 컬렉션 탭(`/collections`), 내 프로필 컬렉션 탭 (#585) | `features/reorder-collections` |
+| 공개 범위 필터 중 순서 합치기(`mergeVisibleOrder`) | 내 프로필 컬렉션 탭만 (#585) | 페이지 `users/[username]/_lib` |
 | 판매 버전 API(`versionApi` · DTO · mapper) · 영업시간 표시(`businessHours`) | `/collections/[collectionId]/versions`, `/versions/[versionNo]`만 (#290 · #291) | 공통 부모 `versions/_api`, `versions/_lib` (관리자 장소의 영업시간 함수는 형제 라우트라 쓰지 않음) |
 | `UserList` | followers, following | 공통 부모 `users/[username]/_components` |
 | `AppHeader`, `BottomTabBar`, `LogoutButton` | `(main)` 레이아웃, settings | `(main)/_components` |
