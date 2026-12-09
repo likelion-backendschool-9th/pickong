@@ -59,6 +59,23 @@ class InquiryIntegrationTest {
     }
 
     @Test
+    void classifiesCancelledInquiryWithoutChangingItsStatus() {
+        long member = user();
+        long admin = admin();
+        InquiryView inquiry = inquiries.create(member, InquiryType.OTHER, "취소한 문의");
+        inquiries.cancel(member, inquiry.id());
+
+        adminInquiries.classify(admin, inquiry.id(), InquiryIssueKind.POLICY, InquiryRootCause.POLICY);
+
+        // 취소 상태는 그대로 두고 분류만 남아야됨
+        var classified = adminInquiries.list(InquiryStatus.CANCELLED).stream()
+                .filter(item -> item.id().equals(inquiry.id())).findFirst().orElseThrow();
+        assertThat(classified.status()).isEqualTo(InquiryStatus.CANCELLED);
+        assertThat(classified.issueKind()).isEqualTo(InquiryIssueKind.POLICY);
+        assertThat(classified.rootCause()).isEqualTo(InquiryRootCause.POLICY);
+    }
+
+    @Test
     void classifyRejectsUnknownInquiryAndMissingValuesWithoutSavingAnything() {
         long admin = admin();
         InquiryView inquiry = inquiries.create(user(), InquiryType.OTHER, "분류 전 문의");
