@@ -902,7 +902,7 @@ export async function getFeed(id: Id): Promise<Feed> {
 
 ```
 [게시] → 사진마다 (순서대로)
-           ① 원본 읽기 (기기 파일 또는 예시 사진 주소)
+           ① 1:1로 자른 사진 (사진 선택에서 기기 사진을 자름)
            ② canvas로 다시 그리기: EXIF(촬영 위치 GPS · 기기 정보) 제거, 회전 적용, 압축(아래)
            ③ POST /media/presigned { contentType, sizeBytes } → { mediaId, uploadUrl, uploadHeaders }
            ④ PUT uploadUrl (저장소에 직접, uploadHeaders 그대로. Content-Length는 브라우저가 채움)

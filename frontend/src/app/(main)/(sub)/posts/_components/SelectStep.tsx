@@ -4,7 +4,6 @@ import { ChevronLeft, ChevronRight, ImagePlus, Move } from "lucide-react";
 import { useRef, useState } from "react";
 import { readImage } from "@/entities/media";
 import { errorMessage } from "@/shared/api/errors";
-import { cn } from "@/shared/lib/cn";
 import type { CropView } from "@/shared/lib/crop";
 import { cropImage } from "@/shared/lib/image";
 import { Button } from "@/shared/ui/Button";
@@ -13,18 +12,10 @@ import { ImageCropper } from "@/shared/ui/ImageCropper";
 import { BottomCta, Screen, TopBar } from "@/shared/ui/layout";
 import { applyCrops, isCroppable, MAX_PHOTOS, newKey, POST_PHOTO_ASPECT, sourceUrlOf, viewOf, type DraftPhoto } from "../_lib/draft";
 
-/** 기기 갤러리 대신 보여주는 예시 사진. 실제 앱에서는 기기 사진 선택으로 대체됩니다. */
-const SAMPLE_GALLERY = [
-  "/images/photos/cafe.jpg",
-  "/images/photos/shop-people.jpg",
-  "/images/photos/shop.jpg",
-  "/images/photos/park.jpg",
-  "/images/photos/street.jpg",
-];
-
 /**
  * 사진 선택 (#308): 게시물에 넣을 사진을 고른 순서대로 (최대 10장)
  * 처음 들어올 때와 항목 편집에서 [사진 추가]로 다시 들어올 때 같이 씀. 다시 들어오면 이미 고른 사진이 선택된 채로 보임
+ * 사진은 [기기에서 선택]으로만 고름 (예시 사진은 두지 않음). 아래 칸에는 고른 사진이 순서대로 나오고, 누르면 뺌
  * 사진 없이 텍스트 · 글만 올려도 되므로 [사진 없이 넘어가기]가 있음
  * 위쪽 미리보기는 정사각형 틀: 사진을 끌어 보일 위치를 고르고(두 손가락 · 휠로 확대), [다음]을 누르면 그대로 1:1로 잘라 넘김
  */
@@ -53,21 +44,12 @@ export function SelectStep({
   const [views, setViews] = useState<ReadonlyMap<string, CropView>>(() => new Map());
   const [cropping, setCropping] = useState(false);
   const [cropError, setCropError] = useState<unknown>(null);
-  // 갤러리 칸과 고른 사진은 원본 주소로 맞춤 (자른 사진은 미리보기 주소가 바뀜)
-  const orderOf = (url: string) => photos.findIndex((p) => sourceUrlOf(p) === url);
   const full = photos.length >= MAX_PHOTOS;
 
-  const toggle = (url: string) => {
-    const i = orderOf(url);
-    if (i >= 0) {
-      setPhotos(photos.filter((_, k) => k !== i));
-      // 보던 사진보다 앞 사진을 빼면 같은 사진을 계속 보도록 한 칸 당김
-      if (i < shown) setPreview(shown - 1);
-    } else if (!full) {
-      setPhotos([...photos, { key: newKey("photo"), url }]);
-      // 새로 고른 사진을 바로 보여 줌
-      setPreview(photos.length);
-    }
+  const remove = (i: number) => {
+    setPhotos(photos.filter((_, k) => k !== i));
+    // 보던 사진보다 앞 사진을 빼면 같은 사진을 계속 보도록 한 칸 당김
+    if (i < shown) setPreview(shown - 1);
   };
   const addFiles = (files: FileList | null) => {
     if (!files) return;
@@ -79,9 +61,6 @@ export function SelectStep({
     setPhotos([...photos, ...added]);
     if (added.length) setPreview(photos.length + added.length - 1);
   };
-
-  const deviceOnly = photos.map(sourceUrlOf).filter((url) => !SAMPLE_GALLERY.includes(url));
-  const gallery = [...deviceOnly, ...SAMPLE_GALLERY];
 
   const next = async () => {
     setCropError(null);
@@ -167,7 +146,7 @@ export function SelectStep({
         </div>
       )}
       <div className="flex items-center justify-between px-4 py-3">
-        <span className="text-[14px] font-bold">최근 항목</span>
+        <span className="text-[14px] font-bold">고른 사진</span>
         <span className="text-[12px] text-ink-sub">
           {photos.length}/{MAX_PHOTOS}장
         </span>
@@ -183,31 +162,22 @@ export function SelectStep({
           <ImagePlus size={22} /> 기기에서 선택
         </button>
         <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => addFiles(e.target.files)} />
-        {gallery.map((url) => {
-          const n = orderOf(url);
-          return (
-            <button
-              key={url}
-              type="button"
-              onClick={() => toggle(url)}
-              aria-pressed={n >= 0}
-              aria-label={n >= 0 ? `선택됨 ${n + 1}번` : "사진 선택"}
-              disabled={n < 0 && full}
-              className="relative aspect-square bg-fill disabled:opacity-50"
-            >
-              <Photo src={url} alt="" sizes="160px" />
-              <span
-                className={cn(
-                  "absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-full border-2 text-[12px] font-bold",
-                  n >= 0 ? "border-white bg-primary text-on-primary" : "border-white/90 bg-black/20",
-                )}
-              >
-                {n >= 0 ? n + 1 : ""}
-              </span>
-              {n >= 0 && <span className="absolute inset-0 ring-2 ring-primary ring-inset" />}
-            </button>
-          );
-        })}
+        {/* 고른 사진: 고른 순서 번호. 누르면 뺌. 자른 사진도 원본으로 보여 줌 */}
+        {photos.map((photo, i) => (
+          <button
+            key={photo.key}
+            type="button"
+            onClick={() => remove(i)}
+            aria-label={`${i + 1}번 사진 빼기`}
+            className="relative aspect-square bg-fill"
+          >
+            <Photo src={sourceUrlOf(photo)} alt="" sizes="160px" />
+            <span className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-full border-2 border-white bg-primary text-[12px] font-bold text-on-primary">
+              {i + 1}
+            </span>
+            <span className="absolute inset-0 ring-2 ring-primary ring-inset" />
+          </button>
+        ))}
       </div>
 
       <BottomCta>

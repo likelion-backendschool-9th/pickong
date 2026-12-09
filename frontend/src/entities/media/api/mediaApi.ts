@@ -34,7 +34,7 @@ export interface UploadedPhoto {
   url: string | null;
 }
 
-/** 예시 사진처럼 파일이 없는 사진을 주소에서 읽어 옴 (같은 출처의 정적 파일 또는 blob:) */
+/** 파일이 없는 사진을 주소에서 읽어 옴 (같은 출처의 정적 파일 또는 blob:) */
 export async function readImage(url: string): Promise<Blob> {
   const response = await fetch(url);
   if (!response.ok) throw new ApiError(response.status, "IMAGE_READ_FAILED", "사진을 읽지 못했어요. 다른 사진을 골라 주세요.");
