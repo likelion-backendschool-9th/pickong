@@ -1,4 +1,4 @@
-import { validateInterests } from "../lib/interests.ts";
+import { myInterests, validateInterests } from "../lib/interests.ts";
 import { HttpError, type Route } from "../router.ts";
 
 /* 계정 관리 · 약관 · 알림 설정 · 디바이스 (mock 메모리 상태) */
@@ -95,8 +95,6 @@ const PLAN_REMINDER_DAYS: unknown[] = ["DAY_BEFORE", "SAME_DAY"];
 /** 지도 표시 범위 (#300, 백엔드 V50 기본값과 같음): 내 장소 + 게시물 장소 / 전체(+ SYSTEM) / 내 장소만 */
 const MAP_SCOPES: unknown[] = ["MINE_AND_FEED", "ALL", "MINE_ONLY"];
 const mapSettings = { mapScope: "MINE_AND_FEED" };
-/** 내 관심사(#595). 기존 회원처럼 고른 적 없는 빈 목록으로 시작함 */
-let myInterests: string[] = [];
 
 /** 새 게시물 · 컬렉션의 기본 공개 범위 (#482, 백엔드 컬럼 기본값과 같음) */
 const VISIBILITIES: unknown[] = ["PUBLIC", "FOLLOWERS", "PRIVATE"];
@@ -239,14 +237,14 @@ export const accountRoutes: Route[] = [
 
   // ── 지도 표시 범위 (#300) ───────────────────────────
   { method: "GET", path: "/api/v1/me/map-settings", handler: () => mapSettings },
-  { method: "GET", path: "/api/v1/me/interests", handler: () => ({ interests: myInterests }) },
+  { method: "GET", path: "/api/v1/me/interests", handler: () => ({ interests: myInterests.codes }) },
   {
     method: "PUT",
     path: "/api/v1/me/interests",
     handler: ({ body }) => {
       // 검증에 실패하면 기존 값은 그대로 둠 (백엔드와 같음)
-      myInterests = validateInterests(body?.interests);
-      return { interests: myInterests };
+      myInterests.codes = validateInterests(body?.interests);
+      return { interests: myInterests.codes };
     },
   },
   {
