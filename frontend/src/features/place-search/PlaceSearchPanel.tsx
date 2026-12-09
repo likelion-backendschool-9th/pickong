@@ -59,7 +59,7 @@ export function PlaceSearchPanel({
           <>
             <h3 className="mb-1 text-[13px] font-bold">{recentTitle}</h3>
             {recent.map(({ place, note }) => (
-              <ResultRow key={place.id} place={place} meta={note} onClick={() => onSelect(place)} />
+              <PlaceResultRow key={place.id} place={place} meta={note} onClick={() => onSelect(place)} />
             ))}
           </>
         )}
@@ -74,7 +74,7 @@ export function PlaceSearchPanel({
 
         {debounced &&
           results?.map((place) => (
-            <ResultRow
+            <PlaceResultRow
               key={place.id}
               place={place}
               meta={`${place.region} · ${categoryLabel(place.category)}`}
@@ -88,7 +88,8 @@ export function PlaceSearchPanel({
   );
 }
 
-function ResultRow({ place, meta, onClick }: { place: Place; meta: string; onClick: () => void }) {
+/** 장소 고르기 목록의 한 줄: 이름과 보조 설명(지역 · 카테고리 등), 누르면 그 장소를 고름 */
+export function PlaceResultRow({ place, meta, onClick }: { place: Place; meta: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} className="flex min-h-14 w-full items-center gap-3 py-2 text-left active:bg-fill">
       <MapPin size={18} strokeWidth={1.6} className="shrink-0 text-primary-deep" />
