@@ -156,7 +156,10 @@ export const planRoutes: Route[] = [
     },
   },
   {
-    /** 제목 · 장소 목록 저장 · 계획 완료(status: UPCOMING) · 다시 수정(status: PLANNING). 보내지 않은 항목은 그대로 */
+    /**
+     * 제목 · 날짜(#495) · 장소 목록 저장 · 계획 완료(status: UPCOMING) · 다시 수정(status: PLANNING). 보내지 않은 항목은 그대로.
+     * 다녀온 일정은 날짜도 바꿀 수 없습니다. 날짜를 옮기면 백엔드는 일정 알림을 새 날짜에 다시 보내지만, mock은 일정 알림을 만들지 않으므로 할 일이 없습니다.
+     */
     method: "PUT",
     path: "/api/v1/plans/:id",
     handler: ({ params, body }) => {
@@ -166,6 +169,12 @@ export const planRoutes: Route[] = [
         fail(400, "INVALID_PLAN_STATUS", "일정 상태를 확인해 주세요.");
       }
       const nextTitle = body?.title != null ? title(body.title) : plan.title;
+      let date = plan.date;
+      if (body?.date != null) {
+        date = typeof body.date === "string" ? body.date.trim() : "";
+        if (!DATE_RE.test(date)) fail(400, "INVALID_PLAN_DATE", "일정 날짜를 확인해 주세요.");
+        ensureNotDone(plan);
+      }
       let items = plan.items;
       if (body?.items != null) {
         ensureNotDone(plan);
@@ -176,6 +185,7 @@ export const planRoutes: Route[] = [
         if (status === "UPCOMING" && items.length === 0) fail(400, "EMPTY_PLAN", "일정에 장소를 1곳 이상 넣어 주세요.");
       }
       plan.title = nextTitle;
+      plan.date = date;
       plan.items = items;
       if (status != null) plan.status = status;
       return planDto(plan);

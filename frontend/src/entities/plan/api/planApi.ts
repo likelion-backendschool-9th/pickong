@@ -33,6 +33,8 @@ export const planApi = {
     toPlan(await http.post<PlanDto>("/plans", { ...rest, items: items.map(toPlanItemInput) })),
   updateItems: async (id: string, items: PlanItem[]) =>
     toPlan(await http.put<PlanDto>(`/plans/${id}`, { items: items.map(toPlanItemInput) })),
+  /** 날짜 바꾸기 (#495). 다녀온 일정은 409 PLAN_DONE. 일정 알림은 새 날짜에 다시 옵니다 */
+  setDate: async (id: string, date: string) => toPlan(await http.put<PlanDto>(`/plans/${id}`, { date })),
   /** 계획 완료(UPCOMING) · 다시 수정(PLANNING) */
   setStatus: async (id: string, status: Exclude<PlanStatus, "DONE">) =>
     toPlan(await http.put<PlanDto>(`/plans/${id}`, { status })),
