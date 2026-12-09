@@ -2,6 +2,7 @@ package com.pickong.feed.application.service;
 
 import java.util.function.Function;
 import com.pickong.feed.domain.model.RegionFilter;
+import com.pickong.feed.application.port.out.FeedRecommendationQueryPort;
 import com.pickong.feed.application.port.out.FeedRegionQueryPort;
 import com.pickong.common.domain.ViewerRelation;
 import com.pickong.common.domain.Visibility;
@@ -9,6 +10,7 @@ import com.pickong.common.error.BusinessException;
 import com.pickong.feed.application.dto.CreateFeedCommand;
 import com.pickong.feed.application.dto.FeedItemInput;
 import com.pickong.feed.application.dto.FeedCursor;
+import com.pickong.feed.application.dto.RecommendedCursor;
 import com.pickong.feed.application.dto.FeedPage;
 import com.pickong.feed.application.dto.FeedPlaceGroup;
 import com.pickong.feed.application.dto.FeedPlaceSummary;
@@ -25,6 +27,7 @@ import com.pickong.media.application.port.in.MediaAttachmentUseCase;
 import com.pickong.place.application.port.in.PlaceLinkUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.port.in.UserCounterUseCase;
+import com.pickong.user.application.port.in.UserInterestUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import com.pickong.common.domain.BoundingBox;
 import java.time.OffsetDateTime;
@@ -57,6 +60,8 @@ public class FeedService implements FeedUseCase {
     // 활동 중이 아닌 작성자(탈퇴 유예 · 탈퇴 · 정지 · 영구 정지)의 글을 목록에서 뺌 (#103)
     private final FeedAuthorStatusQueryPort authorStatus;
     private final FeedRegionQueryPort feedRegionQueryPort;
+    private final FeedRecommendationQueryPort recommendationQueryPort;
+    private final UserInterestUseCase userInterestUseCase;
 
     public FeedService(FeedRepository feedRepository,
                        FeedPlaceQueryPort feedPlaceQueryPort,
@@ -66,7 +71,11 @@ public class FeedService implements FeedUseCase {
                        UserCounterUseCase userCounterUseCase,
                        PlaceLinkUseCase placeLinkUseCase,
                        FeedAuthorStatusQueryPort authorStatus,
-                       FeedRegionQueryPort feedRegionQueryPort) {
+                       FeedRegionQueryPort feedRegionQueryPort,
+                       FeedRecommendationQueryPort recommendationQueryPort,
+                       UserInterestUseCase userInterestUseCase) {
+        this.recommendationQueryPort = recommendationQueryPort;
+        this.userInterestUseCase = userInterestUseCase;
         this.feedRegionQueryPort = feedRegionQueryPort;
         this.authorStatus = authorStatus;
         this.feedRepository = feedRepository;
@@ -110,19 +119,43 @@ public class FeedService implements FeedUseCase {
         return List.copyOf(excluded);
     }
 
+    /**
+     * 추천 탭 (#602): 취향 줄기와 탐색 줄기를 3 : 2로 섞어 한 페이지를 채움
+     * 1. 내 장소 취향의 카테고리 → 2. 두 줄기에서 id를 최신순으로 limit+1개씩 → 3. 섞기(한쪽이 모자라면 다른 쪽으로 채움)
+     * → 4. 게시물을 한 번에 읽어 섞은 순서대로 맞춤 → 5. 줄기별로 쓴 만큼만 cursor를 넘김
+     * 취향을 고른 적 없으면 취향 줄기가 비어 지금과 같은 최신순이 됨
+     */
     @Override
     @Transactional(readOnly = true)
-    public FeedPage getRecommendedFeedsInRegions(Long userId, RegionFilter regions, FeedCursor cursor, int limit) {
-        if (regions.isEmpty()) {
-            return getRecommendedFeeds(userId, cursor, limit);
+    public FeedPage getRecommendedFeedsInRegions(Long userId, RegionFilter regions, RecommendedCursor cursor, int limit) {
+        if (!regions.isEmpty()) {
+            ensureKnown(regions);
         }
-        ensureKnown(regions);
-        // 1. 지역에 맞는 id를 최신순으로 받음 -> 2. 게시물을 한 번에 읽음 -> 3. id 순서대로 다시 맞춤
-        List<Long> ids = feedRegionQueryPort.findRecommendedFeedIds(
-                userId, excludedFromRecommended(userId), regions, cursor, limit + 1);
-        Map<Long, Feed> byId = feedRepository.findAllByIds(ids).stream()
+        List<Long> excluded = excludedFromRecommended(userId);
+        List<String> categories = userInterestUseCase.getPlaceCategories(userId);
+        List<Long> taste = recommendationQueryPort.findTasteFeedIds(userId, excluded, categories, regions, cursor.taste(), limit + 1);
+        List<Long> explore = recommendationQueryPort.findExploreFeedIds(userId, excluded, categories, regions, cursor.explore(), limit + 1);
+
+        RecommendationMixer.Mixed mixed = RecommendationMixer.mix(taste, explore, limit);
+        Map<Long, Feed> byId = feedRepository.findAllByIds(mixed.ids()).stream()
                 .collect(Collectors.toMap(Feed::getId, Function.identity()));
-        return toPage(ids.stream().map(byId::get).filter(Objects::nonNull).toList(), limit);
+        List<Feed> feeds = mixed.ids().stream().map(byId::get).filter(Objects::nonNull).toList();
+        if (!mixed.hasNext()) {
+            return new FeedPage(feeds, null, false);
+        }
+        return new FeedPage(feeds, new RecommendedCursor(
+                nextPosition(byId, taste, mixed.tasteUsed(), cursor.taste()),
+                nextPosition(byId, explore, mixed.exploreUsed(), cursor.explore())), true);
+    }
+
+    // 줄기에서 쓴 마지막 글 다음 위치. 쓴 글이 없으면 이전 위치 그대로.
+    // 두 쿼리 사이에 글이 지워져 읽지 못했을 때도 이전 위치를 유지함 (같은 글이 다시 보일 수는 있어도 건너뛰지는 않음)
+    private static FeedCursor nextPosition(Map<Long, Feed> byId, List<Long> ids, int used, FeedCursor previous) {
+        if (used == 0) {
+            return previous;
+        }
+        Feed last = byId.get(ids.get(used - 1));
+        return last == null ? previous : FeedCursor.after(last);
     }
 
     @Override

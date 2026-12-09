@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -45,6 +46,17 @@ public class UserInterestService implements UserInterestUseCase {
     @Transactional(readOnly = true)
     public List<String> getInterests(Long userId) {
         return inCatalogOrder(interestPersistencePort.findCodes(userId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getPlaceCategories(Long userId) {
+        return interestPersistencePort.findCodes(userId).stream()
+                .map(code -> Interest.fromCode(code).map(Interest::category).orElse(null))
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .toList();
     }
 
     @Override
