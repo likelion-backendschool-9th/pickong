@@ -109,6 +109,17 @@ describe("일정 mock", () => {
     expect((await call("PUT", `/api/v1/plans/${empty.id}`, { status: "UPCOMING" })).json.code).toBe("EMPTY_PLAN");
   });
 
+  it("날짜 바꾸기 (#495): 상태는 그대로, 형식이 틀리면 INVALID_PLAN_DATE", async () => {
+    const [a] = unsavedPlaces();
+    const plan = (await create([{ placeId: a }])).json;
+    await call("PUT", `/api/v1/plans/${plan.id}`, { status: "UPCOMING" });
+
+    const moved = await call("PUT", `/api/v1/plans/${plan.id}`, { date: "2026-12-19" });
+    expect(moved.json).toMatchObject({ date: "2026-12-19", status: "UPCOMING" });
+    expect((await call("PUT", `/api/v1/plans/${plan.id}`, { date: "12월 20일" })).json.code).toBe("INVALID_PLAN_DATE");
+    expect((await call("GET", `/api/v1/plans/${plan.id}`)).json.date).toBe("2026-12-19");
+  });
+
   type Row = { id: string; place: { id: string }; visited: boolean };
   const visits = (planId: string, items: { id: string | null; placeId: string; visited: boolean }[]) =>
     call("POST", `/api/v1/plans/${planId}/visits`, { items });
@@ -146,6 +157,7 @@ describe("일정 mock", () => {
 
     expect((await call("PUT", `/api/v1/plans/${plan.id}`, { items: [] })).status).toBe(409);
     expect((await call("PUT", `/api/v1/plans/${plan.id}`, { status: "PLANNING" })).json.code).toBe("PLAN_DONE");
+    expect((await call("PUT", `/api/v1/plans/${plan.id}`, { date: "2026-12-13" })).json.code).toBe("PLAN_DONE");
 
     const fixed = await visits(plan.id, [
       { id: null, placeId: c, visited: true },

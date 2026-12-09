@@ -1,15 +1,23 @@
 "use client";
 
-import { CalendarCheck, CopyPlus, List, Map as MapIcon, Pencil, Plus, Route } from "lucide-react";
+import { CalendarCheck, CalendarDays, CopyPlus, List, Map as MapIcon, Pencil, Plus, Route } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { fixedTimeOrderIssue, PLAN_STATUS_LABEL, planRoute, usePlan, useSetPlanStatus, type Plan } from "@/entities/plan";
+import {
+  fixedTimeOrderIssue,
+  PLAN_STATUS_LABEL,
+  planRoute,
+  useChangePlanDate,
+  usePlan,
+  useSetPlanStatus,
+  type Plan,
+} from "@/entities/plan";
 import { useMe } from "@/entities/user";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { cn } from "@/shared/lib/cn";
-import { formatShortDate } from "@/shared/lib/date";
+import { formatLongDate, formatShortDate } from "@/shared/lib/date";
 import { Button, ButtonLink } from "@/shared/ui/Button";
 import { Chip } from "@/shared/ui/controls";
 import { EmptyState, ErrorState, Notice, Skeleton } from "@/shared/ui/display";
@@ -19,7 +27,7 @@ import { usePlanEditor } from "../_hooks/usePlanEditor";
 import { PlanList } from "./PlanList";
 import { PlanMap } from "./PlanMap";
 import { RouteSuggestionSheet } from "./RouteSuggestionSheet";
-import { AddPlaceSheet, ItemSheet } from "./sheets";
+import { AddPlaceSheet, DateSheet, ItemSheet } from "./sheets";
 
 export function PlanEditor({ planId }: { planId: string }) {
   const { data: plan, isPending, isError, error } = usePlan(planId);
@@ -30,6 +38,7 @@ export function PlanEditor({ planId }: { planId: string }) {
 
 /**
  * 일정 화면
+ * - 계획 중 · 계획 완료: 날짜를 눌러 옮길 수 있음(#495, 일정 알림은 새 날짜에 다시 옴)
  * - 계획 중: 장소 순서를 끌어서 정하고(‘동선 추천’으로 이동이 가장 짧은 순서를 받을 수 있음, #395), 장소를 눌러 고정 시간(예약 시간)을 적은 뒤 ‘계획 완료’
  * - 계획 완료: 보기 전용. 방문 기록하기 · 계획 수정
  * - 다녀옴: 방문 기록 고치기(안 간 곳 빼기 · 들른 곳 추가) · 이 장소로 새 일정 만들기(장소만 복사, #375) · 게시물로 공유
@@ -38,10 +47,12 @@ function Editor({ plan }: { plan: Plan }) {
   const editor = usePlanEditor(plan);
   const { items } = editor;
   const setStatus = useSetPlanStatus(plan.id);
+  const changeDate = useChangePlanDate(plan.id);
   const [view, setView] = useState<"list" | "map">("list");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
+  const [movingDate, setMovingDate] = useState(false);
   const toast = useToast();
   const router = useRouter();
   const { data: me } = useMe();
@@ -49,6 +60,17 @@ function Editor({ plan }: { plan: Plan }) {
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const orderIssue = planning ? fixedTimeOrderIssue(items) : null;
   const route = planRoute(items, plan.routeLegs);
+  // 다녀온 날은 기록이라 옮기지 않습니다. 장소 목록 저장 중에는 막습니다: 두 응답이 엇갈려 도착하면 날짜 응답의 이전 장소 목록이 화면을 덮을 수 있습니다.
+  const canMoveDate = plan.status !== "DONE";
+
+  const moveDate = (date: string) =>
+    changeDate.mutate(date, {
+      onSuccess: () => {
+        setMovingDate(false);
+        toast({ message: `${formatLongDate(date)}로 옮겼어요` });
+      },
+      onError: (e) => toast({ message: errorMessage(e) }),
+    });
 
   const changeStatus = (status: "PLANNING" | "UPCOMING") =>
     setStatus.mutate(status, {
@@ -82,7 +104,20 @@ function Editor({ plan }: { plan: Plan }) {
             {PLAN_STATUS_LABEL[plan.status]}
           </span>
           <p className="min-w-0 flex-1 truncate text-[13px] text-ink-sub">
-            {formatShortDate(plan.date)}
+            {canMoveDate ? (
+              <button
+                type="button"
+                onClick={() => setMovingDate(true)}
+                disabled={editor.saving}
+                aria-label={`날짜 바꾸기, 지금 ${formatLongDate(plan.date)}`}
+                className="inline-flex items-center gap-0.5 font-bold text-primary-deep disabled:opacity-40"
+              >
+                <CalendarDays size={13} aria-hidden />
+                {formatShortDate(plan.date)}
+              </button>
+            ) : (
+              formatShortDate(plan.date)
+            )}
             {plan.region && ` · ${plan.region}`}
             {plan.memo && ` · ${plan.memo}`}
           </p>
@@ -191,6 +226,13 @@ function Editor({ plan }: { plan: Plan }) {
           }}
         />
       )}
+      <DateSheet
+        open={movingDate}
+        date={plan.date}
+        saving={changeDate.isPending}
+        onClose={() => setMovingDate(false)}
+        onSave={moveDate}
+      />
       <AddPlaceSheet
         open={adding}
         items={items}
