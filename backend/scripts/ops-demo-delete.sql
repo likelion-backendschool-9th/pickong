@@ -21,7 +21,8 @@
 --            기본은 멈춥니다. detach=1(REAL_LINKS=detach)이면 그 데모 장소만 지우지 않고 소유자(owner_id)를 비워 남기고,
 --            저장 장소의 원본 컬렉션, 원본 글 연결은 외래키(ON DELETE SET NULL)대로 비워집니다. 나머지 데모 데이터는 지웁니다.
 --
--- 발표 중 관리자가 데모 문의를 VOC 개선 과제(voc_improvements)에 연결했으면, 이 스크립트는 문의만 지우고 과제는 남깁니다.
+-- ops-demo-seed-extra.sql 이 넣은 데이터(등급 우수 프로, 자동 마감 기록, 제목이 같은 VOC 개선 과제 6건)도 함께 지웁니다.
+--   발표 중 관리자가 만든 다른 개선 과제에 데모 문의만 연결했으면 문의만 지우고 과제는 남깁니다.
 --   외래키 오류는 없지만 연결된 문의가 없는 과제가 되므로, 필요 없으면 관리자 화면에서 따로 정리합니다.
 --
 -- 시퀀스(id 번호)는 되돌리지 않습니다. API 사용량은 시드가 넣은 행이 시드 이후 바뀌지 않았을 때만
@@ -381,8 +382,31 @@ INSERT INTO del_log (tbl, n) SELECT 'places', count(*) FROM d;
 -- 회원에 매달린 것
 WITH d AS (DELETE FROM follows WHERE follower_id IN (SELECT id FROM del_user) OR followee_id IN (SELECT id FROM del_user) RETURNING 1)
 INSERT INTO del_log (tbl, n) SELECT 'follows', count(*) FROM d;
+-- VOC 개선 과제: 추가 시드가 만든 6건 중, 연결된 문의가 데모 문의뿐인 과제만 지움(제목으로 식별). 실제 문의가 하나라도 연결된 과제는 남김
+CREATE TEMP TABLE del_improvement ON COMMIT DROP AS
+SELECT v.id FROM voc_improvements v
+ WHERE v.title IN ('결제 직후 구매한 컬렉션이 목록에 바로 보이게 하기', '탈퇴 신청 후 글과 댓글이 지워지는 시점 안내 추가',
+                   '지도에서 장소 위치 오류를 바로 제보하는 버튼', '컬렉션 환불 가능 기간과 조건을 구매 전 화면에 표시',
+                   '댓글 입력창을 눌러도 화면이 확대되지 않게 하기(iOS)', '알림 종류별로 끄고 켜는 설정')
+   AND NOT EXISTS (SELECT 1 FROM user_inquiries i
+                    WHERE i.improvement_id = v.id AND i.user_id NOT IN (SELECT id FROM del_user));
 WITH d AS (DELETE FROM user_inquiries WHERE user_id IN (SELECT id FROM del_user) RETURNING 1)
 INSERT INTO del_log (tbl, n) SELECT 'user_inquiries', count(*) FROM d;
+WITH d AS (DELETE FROM voc_improvements WHERE id IN (SELECT id FROM del_improvement) RETURNING 1)
+INSERT INTO del_log (tbl, n) SELECT 'voc_improvements', count(*) FROM d;
+-- 자동 마감 완료 기록과 크리에이터 등급: 추가 시드가 한 트랜잭션에서 같은 시각(now())으로 넣었으므로 등급 생성 시각으로 식별함
+-- 등급은 남은 크리에이터가 쓰고 있으면 지우지 않음
+WITH d AS (
+    DELETE FROM settlement_auto_runs
+     WHERE completed_at IN (SELECT created_at FROM creator_grades WHERE name IN ('우수', '프로'))
+    RETURNING 1
+) INSERT INTO del_log (tbl, n) SELECT 'settlement_auto_runs', count(*) FROM d;
+WITH d AS (
+    DELETE FROM creator_grades g
+     WHERE g.name IN ('우수', '프로')
+       AND NOT EXISTS (SELECT 1 FROM creators c WHERE c.grade_id = g.id)
+    RETURNING 1
+) INSERT INTO del_log (tbl, n) SELECT 'creator_grades', count(*) FROM d;
 WITH d AS (DELETE FROM user_terms_agreements WHERE user_id IN (SELECT id FROM del_user) RETURNING 1)
 INSERT INTO del_log (tbl, n) SELECT 'user_terms_agreements', count(*) FROM d;
 WITH d AS (DELETE FROM user_social_accounts WHERE user_id IN (SELECT id FROM del_user) RETURNING 1)

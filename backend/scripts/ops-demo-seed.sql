@@ -184,7 +184,7 @@ DECLARE
     v_last_year integer;
     v_last_mon integer;
     v_until_7 timestamptz;
-    v_until_14 timestamptz;
+    v_until_8  timestamptz;
     v_until_30 timestamptz;
     v_haneul bigint;
     v_place_yeonnam bigint;
@@ -235,9 +235,11 @@ BEGIN
     v_this_mon := extract(month FROM v_this_month_date)::integer;
     v_last_year := extract(year FROM v_last_month_date)::integer;
     v_last_mon := extract(month FROM v_last_month_date)::integer;
-    v_until_7 := v_now + interval '7 days';
-    v_until_14 := v_now + interval '14 days';
-    v_until_30 := v_now + interval '30 days';
+    -- 정지는 시작 시각에서 정확히 7일(168시간) 또는 30일(720시간) 뒤에 끝나야 합니다. 어긋나면 관리자 회원 목록이 500으로 실패합니다.
+    -- 정지 시작은 모두 3일 전으로 두고 끝나는 시각을 거기에 맞춥니다.
+    v_until_7 := v_now - interval '3 days' + interval '168 hours';
+    v_until_8 := v_now - interval '3 days' + interval '720 hours';
+    v_until_30 := v_now - interval '3 days' + interval '720 hours';
     v_ym := to_char(v_today, 'YYYY-MM');
 
     v_jiwon_at := ((v_last_month_date + 8)::timestamp + time '14:10') AT TIME ZONE 'Asia/Seoul';
@@ -354,7 +356,7 @@ BEGIN
            END,
            CASE p.n
                WHEN 7 THEN v_until_7
-               WHEN 8 THEN v_until_14
+               WHEN 8 THEN v_until_8
                WHEN 9 THEN v_until_30
                ELSE NULL
            END,
@@ -849,7 +851,7 @@ BEGIN
     INSERT INTO user_sanctions (
         user_id, type, reason, suspended_until, admin_id, created_at
     )
-    SELECT s.id, 'SUSPEND', '광고 계정 의심으로 14일 정지', v_until_14, v_admin_id, v_now - interval '3 days'
+    SELECT s.id, 'SUSPEND', '광고 계정 의심으로 30일 정지', v_until_8, v_admin_id, v_now - interval '3 days'
       FROM seed_user s WHERE s.n = 8;
     INSERT INTO user_sanctions (
         user_id, type, reason, suspended_until, admin_id, source_report_id, created_at
@@ -858,7 +860,7 @@ BEGIN
       FROM seed_user s WHERE s.n = 9;
 
     v_gyu_created := v_now - interval '20 days';
-    v_gyu_until := v_now - interval '6 days';
+    v_gyu_until := v_gyu_created + interval '720 hours';
     v_gyu_ended := v_now - interval '10 days';
     INSERT INTO user_sanctions (
         user_id, type, reason, suspended_until, admin_id, created_at,
@@ -867,6 +869,14 @@ BEGIN
     SELECT s.id, 'SUSPEND', '욕설 신고로 정지했다가 오신고로 해제', v_gyu_until, v_admin_id, v_gyu_created,
            v_gyu_ended, 'REVOKED', v_gyu_ended, v_admin_id, '오신고로 확인돼 정지 해제'
       FROM seed_user s WHERE s.n = 10;
+
+    -- 이용 정지는 시작에서 정확히 7일 또는 30일 뒤에 끝나야 합니다. 아니면 관리자 회원 목록 조회가 500으로 실패합니다.
+    IF EXISTS (
+        SELECT 1 FROM user_sanctions s
+         WHERE s.type = 'SUSPEND' AND s.suspended_until - s.created_at NOT IN (interval '168 hours', interval '720 hours')
+    ) THEN
+        RAISE EXCEPTION '이용 정지 기간이 7일 또는 30일이 아닌 제재가 있습니다.';
+    END IF;
 
     INSERT INTO user_inquiries (user_id, type, content, status, created_at)
     SELECT s.id, 'PAYMENT',
