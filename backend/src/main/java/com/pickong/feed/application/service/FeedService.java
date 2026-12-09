@@ -149,13 +149,16 @@ public class FeedService implements FeedUseCase {
     }
 
     // 줄기에서 쓴 마지막 글 다음 위치. 쓴 글이 없으면 이전 위치 그대로.
-    // 두 쿼리 사이에 글이 지워져 읽지 못했을 때도 이전 위치를 유지함 (같은 글이 다시 보일 수는 있어도 건너뛰지는 않음)
-    private static FeedCursor nextPosition(Map<Long, Feed> byId, List<Long> ids, int used, FeedCursor previous) {
-        if (used == 0) {
-            return previous;
+    // 두 쿼리 사이에 글이 지워져 못 읽은 글은 건너뛰고, 쓴 글 중 살아 있는 마지막 글 다음으로 넘김
+    // (그 뒤의 쓴 글은 모두 지워진 글이라 다시 나오지 않음). 쓴 글이 모두 지워졌으면 이전 위치를 유지함 (돌려준 글이 없어 중복도 없음)
+    static FeedCursor nextPosition(Map<Long, Feed> byId, List<Long> ids, int used, FeedCursor previous) {
+        for (int i = used - 1; i >= 0; i--) {
+            Feed feed = byId.get(ids.get(i));
+            if (feed != null) {
+                return FeedCursor.after(feed);
+            }
         }
-        Feed last = byId.get(ids.get(used - 1));
-        return last == null ? previous : FeedCursor.after(last);
+        return previous;
     }
 
     @Override
