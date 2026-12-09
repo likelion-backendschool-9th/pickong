@@ -21,6 +21,9 @@
 --            기본은 멈춥니다. detach=1(REAL_LINKS=detach)이면 그 데모 장소만 지우지 않고 소유자(owner_id)를 비워 남기고,
 --            저장 장소의 원본 컬렉션, 원본 글 연결은 외래키(ON DELETE SET NULL)대로 비워집니다. 나머지 데모 데이터는 지웁니다.
 --
+-- 발표 중 관리자가 데모 문의를 VOC 개선 과제(voc_improvements)에 연결했으면, 이 스크립트는 문의만 지우고 과제는 남깁니다.
+--   외래키 오류는 없지만 연결된 문의가 없는 과제가 되므로, 필요 없으면 관리자 화면에서 따로 정리합니다.
+--
 -- 시퀀스(id 번호)는 되돌리지 않습니다. API 사용량은 시드가 넣은 행이 시드 이후 바뀌지 않았을 때만
 -- (updated_at 과 호출 수가 시드 값 그대로) 그 날짜, 그 달의 행을 지웁니다. 바뀌었으면 건드리지 않고 알려 줍니다.
 --
@@ -296,6 +299,10 @@ INSERT INTO del_log (tbl, n) SELECT 'settlement_events', count(*) FROM d;
 ALTER TABLE settlement_events ENABLE TRIGGER settlement_events_append_only;
 WITH d AS (DELETE FROM refunds WHERE payment_id IN (SELECT id FROM del_payment) RETURNING 1)
 INSERT INTO del_log (tbl, n) SELECT 'refunds', count(*) FROM d;
+-- 별점은 구매자만 남기므로 실제 회원 별점이 있으면 3번 PAYMENT 에서 이미 멈춤
+WITH d AS (DELETE FROM collection_ratings
+            WHERE collection_id IN (SELECT id FROM del_collection) OR user_id IN (SELECT id FROM del_user) RETURNING 1)
+INSERT INTO del_log (tbl, n) SELECT 'collection_ratings', count(*) FROM d;
 WITH d AS (DELETE FROM collection_purchases WHERE id IN (SELECT id FROM del_purchase) RETURNING 1)
 INSERT INTO del_log (tbl, n) SELECT 'collection_purchases', count(*) FROM d;
 WITH d AS (DELETE FROM creator_settlements WHERE id IN (SELECT id FROM del_settlement) RETURNING 1)
@@ -463,6 +470,8 @@ BEGIN
         UNION ALL SELECT 'comments', count(*) FROM comments WHERE id IN (SELECT id FROM del_comment)
         UNION ALL SELECT 'collections', count(*) FROM collections WHERE id IN (SELECT id FROM del_collection)
         UNION ALL SELECT 'places', count(*) FROM places WHERE id IN (SELECT id FROM del_place)
+        UNION ALL SELECT 'collection_ratings', count(*) FROM collection_ratings
+                   WHERE collection_id IN (SELECT id FROM del_collection) OR user_id IN (SELECT id FROM del_user)
         UNION ALL SELECT 'payments(seed-ops)', count(*) FROM payments WHERE order_id LIKE 'seed-ops-%'
         UNION ALL SELECT 'creator_settlements', count(*) FROM creator_settlements WHERE id IN (SELECT id FROM del_settlement)
         UNION ALL SELECT 'reports', count(*) FROM reports WHERE id IN (SELECT id FROM del_report)
