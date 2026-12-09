@@ -37,7 +37,7 @@ import { WriteStep } from "./WriteStep";
 
 type Step = "select" | "items" | "write" | "done";
 
-/** 사진 한 장: 원본 읽기 → EXIF 제거 · 축소(prepareImage) → 업로드 · 확인 → mediaId */
+/** 사진 한 장: 1:1로 자른 사진(사진 선택에서 자름) → EXIF 제거 · 압축(prepareImage) → 업로드 · 확인 → mediaId */
 async function uploadDraftPhoto(photo: DraftPhoto): Promise<number> {
   const source = photo.file ?? (await readImage(photo.url));
   return (await uploadPhoto(await prepareImage(source))).mediaId;
@@ -190,6 +190,9 @@ export function ComposeFlow({ editing }: { editing?: Post } = {}) {
             onChange={setPicking}
             onNext={(photos) => {
               setPicking(null);
+              // 위치를 다시 맞춘 사진은 자른 사진이 바뀌었으므로, 앞서 올려 둔 것(일부만 실패한 게시)을 쓰지 않고 새로 올림
+              const before = new Map(photosOf(items).map((p) => [p.key, p.url]));
+              for (const p of photos) if (before.has(p.key) && before.get(p.key) !== p.url) uploaded.current.delete(p.key);
               setItems(syncPhotos(items, photos));
               setStep("items");
             }}

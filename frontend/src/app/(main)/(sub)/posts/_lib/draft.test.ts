@@ -15,6 +15,8 @@ import {
   summarizeItems,
   toPreviewPost,
   syncPhotos,
+  applyCrops,
+  sourceUrlOf,
   toItemInputs,
   updateItem,
   uploadedIdsOf,
@@ -37,6 +39,64 @@ describe("사진 선택 반영 (syncPhotos)", () => {
     const next = syncPhotos(items, [photo("2"), photo("3")]);
     expect(next.map((i) => i.key)).toEqual(["n", "2", "3"]);
     expect(next[1]).toMatchObject({ place: cafe });
+  });
+
+  it("남긴 사진의 위치를 다시 맞췄으면 항목의 사진을 새로 자른 사진으로 바꾼다 (장소 · 본문은 그대로)", () => {
+    const recropped = { ...photo("1"), url: "blob:new" };
+    const next = syncPhotos(items, [recropped, photo("2")]);
+    expect(next[0]).toMatchObject({ key: "1", place: cafe, caption: "라떼", photo: { url: "blob:new" } });
+  });
+});
+
+describe("사진 자르기 반영 (applyCrops)", () => {
+  const view = { zoom: 1, x: 0.5, y: 0.2 };
+  const fakeDeps = () => {
+    const calls: { url: string; view: typeof view }[] = [];
+    let n = 0;
+    return {
+      calls,
+      deps: {
+        crop: async (source: { url: string }, v: typeof view) => {
+          calls.push({ url: source.url, view: v });
+          return new File(["x"], "photo.jpg", { type: "image/jpeg" });
+        },
+        toUrl: () => `blob:cropped-${(n += 1)}`,
+      },
+    };
+  };
+
+  it("처음 고른 사진은 고른 위치(없으면 가운데)로 잘라 미리보기 · 파일을 바꾸고 원본을 기억한다", async () => {
+    const { calls, deps } = fakeDeps();
+    const [a, b] = await applyCrops([photo("a"), photo("b")], new Map([["a", view]]), deps);
+    expect(calls).toEqual([
+      { url: "/p/a.jpg", view },
+      { url: "/p/b.jpg", view: { zoom: 1, x: 0.5, y: 0.5 } },
+    ]);
+    expect(a).toMatchObject({ key: "a", url: "blob:cropped-1", source: { url: "/p/a.jpg", view } });
+    expect(a.file).toBeInstanceOf(File);
+    expect(sourceUrlOf(a)).toBe("/p/a.jpg");
+    expect(b.url).toBe("blob:cropped-2");
+  });
+
+  it("같은 위치로 이미 자른 사진은 다시 자르지 않고, 위치를 바꾸면 원본에서 다시 자른다", async () => {
+    const { calls, deps } = fakeDeps();
+    const [cropped] = await applyCrops([photo("a")], new Map([["a", view]]), deps);
+
+    const same = await applyCrops([cropped], new Map(), deps);
+    expect(same[0]).toBe(cropped);
+
+    const moved = { zoom: 2, x: 0.5, y: 0.5 };
+    const [again] = await applyCrops([cropped], new Map([["a", moved]]), deps);
+    expect(calls.at(-1)).toEqual({ url: "/p/a.jpg", view: moved });
+    expect(again.source).toMatchObject({ url: "/p/a.jpg", view: moved });
+  });
+
+  it("이미 올린 사진(수정의 원래 사진)은 원본이 없어 그대로 둔다", async () => {
+    const { calls, deps } = fakeDeps();
+    const uploaded = { ...photo("old"), mediaFileId: 7 };
+    const [kept] = await applyCrops([uploaded], new Map([["old", view]]), deps);
+    expect(kept).toBe(uploaded);
+    expect(calls).toEqual([]);
   });
 });
 
