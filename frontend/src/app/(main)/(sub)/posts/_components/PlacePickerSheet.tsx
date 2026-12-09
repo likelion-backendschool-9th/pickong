@@ -3,9 +3,9 @@
 import { MapPinned, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useMyCollections } from "@/entities/collection";
-import { categoryLabel, isSingleInitialConsonant, PLACE_SEARCH_TOO_SHORT_MESSAGE, usePlaceSearch, useSavedPlaces, type Place } from "@/entities/place";
+import { usePlaceSearch, useSavedPlaces, type Place } from "@/entities/place";
 import { CustomPlaceFlow } from "@/features/create-custom-place";
-import { PlaceResultRow } from "@/features/place-search";
+import { PlaceResultRow, PlaceSearchResults, placeMeta } from "@/features/place-search";
 import { useDebounced } from "@/shared/lib/useDebounced";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { Tabs } from "@/shared/ui/controls";
@@ -144,24 +144,13 @@ function PickerBody({ recent, onSelect }: { recent: { place: Place; note: string
         ) : (
           <>
             {!debounced && <p className="py-8 text-center text-[13px] text-ink-sub">장소 이름이나 지역을 검색해 보세요.</p>}
-            {isSingleInitialConsonant(debounced) && (
-              <p className="py-8 text-center text-[13px] text-ink-sub">{PLACE_SEARCH_TOO_SHORT_MESSAGE}</p>
-            )}
-            {debounced && search.data && search.data.length === 0 && !search.isFetching && (
-              <p className="py-8 text-center text-[13px] text-ink-sub">‘{debounced}’ 검색 결과가 없어요.</p>
-            )}
-            {debounced &&
-              search.data?.map((place) => (
-                <PlaceResultRow key={place.id} place={place} meta={placeMeta(place)} onClick={() => onSelect(place)} />
-              ))}
+            <PlaceSearchResults query={debounced} results={search.data} isFetching={search.isFetching} onSelect={onSelect} />
           </>
         )}
       </div>
     </div>
   );
 }
-
-const placeMeta = (place: Place) => [place.region, categoryLabel(place.category)].filter(Boolean).join(" · ");
 
 function savedEmptyMessage(savedCount: number, query: string, collectionId: PickerCollection) {
   if (savedCount === 0) return "아직 찜콩한 장소가 없어요. 전체 검색에서 찾아보세요.";

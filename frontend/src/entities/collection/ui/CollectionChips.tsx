@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef } from "react";
-import type { Collection } from "@/entities/collection";
+import type { Collection } from "../model";
 import { cn } from "@/shared/lib/cn";
 import { Chip } from "@/shared/ui/controls";
 
