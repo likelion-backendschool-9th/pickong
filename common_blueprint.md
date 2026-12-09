@@ -814,12 +814,13 @@ NONE → PENDING → REJECTED → 새 공개 UUID의 PENDING → APPROVED 또는
 
 | 메서드 | 경로 | 이번 범위 |
 | --- | --- | --- |
-| GET · POST | `/collections` | 내 목록 · 생성. 로그인 필요 |
+| GET · POST | `/collections` | 내 목록 · 생성. 로그인 필요. 목록은 내가 정한 순서이고, 새 컬렉션은 맨 아래 (#584) |
+| PUT | `/collections/reorder` | 내 컬렉션 순서 변경 (#584). 본문 `{"collectionIds":[...]}`, 200 새 순서의 내 목록(`CollectionDto[]`). 보낸 것을 앞에 두고 보내지 않은 것은 기존 순서로 뒤에. 내 것이 아닌 · 형식이 틀린 id · 중복은 건너뜀. 빈 목록 400 `NO_COLLECTION_SELECTED` |
 | GET · PUT · DELETE | `/collections/{collectionId}` | 상세는 비로그인 PUBLIC 허용. 수정·삭제·판매 상태·가격은 소유자 |
 | POST | `/collections/{collectionId}/items` | 저장 장소에서 담기. 기존 계약 유지 |
 | PUT | `/collections/{collectionId}/items/reorder` | 순서 변경. 기존 계약 유지 |
 | PUT | `/collections/{collectionId}/rating` | 유료 컬렉션 별점. 로그인 · CSRF. 본문 `{score}`는 1~5 정수 |
-| GET | `/users/{username}/collections` | 프로필 카드. 로그인 필요 |
+| GET | `/users/{username}/collections` | 프로필 카드. 로그인 필요. 주인이 정한 순서 (#584) |
 | GET | `/me/creator` | 기존 크리에이터 상태. 프론트는 `APPROVED`일 때만 유료 가격·판매 조작 |
 
 **가격**

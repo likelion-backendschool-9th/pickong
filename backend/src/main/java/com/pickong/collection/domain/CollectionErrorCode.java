@@ -31,6 +31,8 @@ public enum CollectionErrorCode implements ErrorCode {
     PIN_ICON_TOO_LONG(400, "핀 아이콘을 확인해 주세요."),
     /** 담을 · 순서를 바꿀 장소를 하나도 보내지 않음 */
     NO_PLACE_SELECTED(400, "장소를 골라 주세요."),
+    /** 순서를 바꿀 컬렉션을 하나도 보내지 않음 (PUT /collections/reorder, #584) */
+    NO_COLLECTION_SELECTED(400, "컬렉션을 골라 주세요."),
     /** 한 번에 담는 장소가 CollectionCommandService.MAX_PLACES_PER_ADD(100곳)를 넘음 (저장 장소 API와 같은 상한) */
     TOO_MANY_PLACES(400, "한 번에 100곳까지 담을 수 있어요."),
     /** 내 지도에 저장하지 않은 장소(형식이 틀린 id · 삭제된 장소 포함)가 섞임. 하나라도 있으면 아무것도 담지 않음 */

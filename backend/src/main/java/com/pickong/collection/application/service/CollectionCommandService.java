@@ -9,6 +9,8 @@ import com.pickong.collection.application.dto.CollectionSummary;
 import com.pickong.collection.application.dto.CreateCollectionCommand;
 import com.pickong.collection.application.dto.CollectionPriceUpdate.Action;
 import com.pickong.collection.application.dto.ReorderCollectionPlacesCommand;
+import com.pickong.collection.application.dto.ReorderCollectionsCommand;
+import com.pickong.collection.application.dto.UserCollectionsResult;
 import com.pickong.collection.application.dto.UpdateCollectionCommand;
 import com.pickong.collection.application.port.in.CollectionCommandUseCase;
 import com.pickong.collection.application.port.out.CollectionPersistencePort;
@@ -18,6 +20,7 @@ import com.pickong.collection.domain.CollectionErrorCode;
 import com.pickong.collection.domain.model.Collection;
 import com.pickong.collection.domain.policy.CollectionAccessPolicy;
 import com.pickong.collection.domain.policy.CollectionAccessPolicy.AccessLevel;
+import com.pickong.collection.domain.policy.CollectionOrder;
 import com.pickong.collection.domain.policy.CollectionPlaceOrder;
 import com.pickong.collection.domain.vo.PinColor;
 import com.pickong.collection.domain.vo.CollectionSaleStatus;
@@ -29,6 +32,7 @@ import com.pickong.savedplace.application.port.in.SavedPlaceCommandUseCase;
 import com.pickong.social.application.port.in.RelationQueryUseCase;
 import com.pickong.user.application.port.in.UserQueryUseCase;
 import java.time.OffsetDateTime;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -227,6 +231,29 @@ public class CollectionCommandService implements CollectionCommandUseCase {
 
         // 4. 응답 카드 (표지는 순서상 첫 사진이라 바뀔 수 있음)
         return card(collection, command.userId());
+    }
+
+    @Override
+    public UserCollectionsResult reorderCollections(ReorderCollectionsCommand command) {
+        // 1. 빈 요청은 거절 (형식이 틀린 id는 내 것이 아닌 컬렉션처럼 건너뜀)
+        if (command.collectionIds() == null || command.collectionIds().isEmpty()) {
+            throw new BusinessException(CollectionErrorCode.NO_COLLECTION_SELECTED);
+        }
+        List<UUID> requested = List.copyOf(CollectionInputs.collectionPublicIds(command.collectionIds()));
+
+        // 2. 내 컬렉션을 모두 잠그고 지금 순서대로 읽기 (동시에 온 순서 바꾸기가 서로 덮어쓰지 않게)
+        List<CollectionOrder.Entry> current = collectionPersistencePort.findOrderForUpdate(command.userId());
+
+        // 3. 보낸 컬렉션은 앞에, 나머지는 기존 순서로 뒤에. 바뀌었을 때만 0부터 다시 번호를 매김
+        List<Long> next = CollectionOrder.reorder(current, requested);
+        if (!next.equals(CollectionOrder.ids(current))) {
+            collectionPersistencePort.updateOrder(command.userId(), next);
+        }
+
+        // 4. 응답은 GET /collections와 같은 내 목록
+        Set<Visibility> all = EnumSet.allOf(Visibility.class);
+        return new UserCollectionsResult(CollectionOwners.me(userQueryUseCase, command.userId()), true,
+                collectionQueryPort.findByOwner(command.userId(), all, command.userId()));
     }
 
     /** 바꾼 뒤 다시 읽은 카드 (목록과 같은 모양, 표지 · 장소 수는 바뀐 구성 기준) */

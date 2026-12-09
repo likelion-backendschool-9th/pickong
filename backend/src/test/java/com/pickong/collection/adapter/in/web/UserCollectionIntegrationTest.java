@@ -59,7 +59,7 @@ class UserCollectionIntegrationTest {
     }
 
     @Test
-    @DisplayName("본인: 공개 범위와 관계없이 모두 최신순, 프론트 CollectionDto 모양")
+    @DisplayName("본인: 공개 범위와 관계없이 모두 주인이 정한 순서(새 것은 맨 아래, #584), 프론트 CollectionDto 모양")
     void mine() throws Exception {
         long publicOne = insertCollection(me, "공개", "PUBLIC", "2026-11-01T00:00:00Z");
         insertCollection(me, "팔로워", "FOLLOWERS", "2026-11-02T00:00:00Z");
@@ -70,20 +70,20 @@ class UserCollectionIntegrationTest {
 
         list(me, myName)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].title", contains("비공개", "팔로워", "공개")))
-                .andExpect(jsonPath("$[2].id").value(publicId))
-                .andExpect(jsonPath("$[2].owner.id").value(myPublicId))
-                .andExpect(jsonPath("$[2].owner.username").value(myName))
-                .andExpect(jsonPath("$[2].owner.nickname").value("서연"))
-                .andExpect(jsonPath("$[2].description").value("카페 모음"))
-                .andExpect(jsonPath("$[2].visibility").value("PUBLIC"))
-                .andExpect(jsonPath("$[2].pinColor").value("GREEN"))
-                .andExpect(jsonPath("$[2].placeCount").value(3))
-                .andExpect(jsonPath("$[2].coverImageUrl").value(nullValue()))
-                .andExpect(jsonPath("$[2].isMine").value(true))
-                .andExpect(jsonPath("$[2].price").value(nullValue()))
-                .andExpect(jsonPath("$[2].isPurchased").value(false))
-                .andExpect(jsonPath("$[2].isLocked").value(false));
+                .andExpect(jsonPath("$[*].title", contains("공개", "팔로워", "비공개")))
+                .andExpect(jsonPath("$[0].id").value(publicId))
+                .andExpect(jsonPath("$[0].owner.id").value(myPublicId))
+                .andExpect(jsonPath("$[0].owner.username").value(myName))
+                .andExpect(jsonPath("$[0].owner.nickname").value("서연"))
+                .andExpect(jsonPath("$[0].description").value("카페 모음"))
+                .andExpect(jsonPath("$[0].visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$[0].pinColor").value("GREEN"))
+                .andExpect(jsonPath("$[0].placeCount").value(3))
+                .andExpect(jsonPath("$[0].coverImageUrl").value(nullValue()))
+                .andExpect(jsonPath("$[0].isMine").value(true))
+                .andExpect(jsonPath("$[0].price").value(nullValue()))
+                .andExpect(jsonPath("$[0].isPurchased").value(false))
+                .andExpect(jsonPath("$[0].isLocked").value(false));
     }
 
     @Test
@@ -110,7 +110,7 @@ class UserCollectionIntegrationTest {
 
         list(me, otherName)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].title", contains("팔로워", "공개")));
+                .andExpect(jsonPath("$[*].title", contains("공개", "팔로워")));
     }
 
     @Test
@@ -155,9 +155,9 @@ class UserCollectionIntegrationTest {
         addPlace(fromPlace, me, insertPlace("첫 사진", "https://img/first.jpg", "PUBLIC", null), 2);
 
         list(me, myName)
-                .andExpect(jsonPath("$[0].title").value("장소 사진"))
-                .andExpect(jsonPath("$[0].coverImageUrl").value("https://img/first.jpg"))
-                .andExpect(jsonPath("$[1].coverImageUrl").value(nullValue()));
+                .andExpect(jsonPath("$[1].title").value("장소 사진"))
+                .andExpect(jsonPath("$[1].coverImageUrl").value("https://img/first.jpg"))
+                .andExpect(jsonPath("$[0].coverImageUrl").value(nullValue()));
     }
 
     @Test

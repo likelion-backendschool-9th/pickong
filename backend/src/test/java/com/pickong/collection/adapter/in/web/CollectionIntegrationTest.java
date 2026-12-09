@@ -259,7 +259,7 @@ class CollectionIntegrationTest {
     // ── GET /collections ───────────────────────────────
 
     @Test
-    @DisplayName("내 목록: 공개 범위와 관계없이 내 것만 최신순, 삭제 · 관리자 숨김은 뺌")
+    @DisplayName("내 목록: 공개 범위와 관계없이 내 것만 내가 정한 순서(새 것은 맨 아래, #584), 삭제 · 관리자 숨김은 뺌")
     void myCollections() throws Exception {
         insertCollection(me, "공개", "PUBLIC", "2026-11-01T00:00:00Z");
         insertCollection(me, "팔로워", "FOLLOWERS", "2026-11-02T00:00:00Z");
@@ -272,18 +272,18 @@ class CollectionIntegrationTest {
 
         list(me)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].title", contains("비공개", "팔로워", "공개")))
+                .andExpect(jsonPath("$[*].title", contains("공개", "팔로워", "비공개")))
                 .andExpect(jsonPath("$[*].isMine", contains(true, true, true)))
                 .andExpect(jsonPath("$[0].owner.username").value(myName));
     }
 
     @Test
-    @DisplayName("내 목록: 방금 만든 컬렉션이 맨 앞에 보임")
-    void createdCollectionAppearsFirst() throws Exception {
+    @DisplayName("내 목록: 방금 만든 컬렉션이 맨 아래에 보임 (#584)")
+    void createdCollectionAppearsLast() throws Exception {
         insertCollection(me, "예전 것", "PUBLIC", "2026-11-01T00:00:00Z");
         create(me, "{\"title\":\"새 것\"}").andExpect(status().isCreated());
 
-        list(me).andExpect(jsonPath("$[*].title", contains("새 것", "예전 것")));
+        list(me).andExpect(jsonPath("$[*].title", contains("예전 것", "새 것")));
     }
 
     @Test

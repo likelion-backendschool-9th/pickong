@@ -115,7 +115,7 @@ public class CollectionQueryAdapter implements CollectionQueryPort {
                AND c.deleted_at IS NULL
                AND c.hidden_at IS NULL
                AND c.visibility IN (:visibilities)
-             ORDER BY c.created_at DESC, c.id DESC
+             ORDER BY c.sort_order, c.id
             """.formatted(cardColumns("collection_public_place_count(c.id)", PREVIEW_COVER));
 
     /** 상세: 소유자가 정상(ACTIVE) 회원이어야 함 (프로필 · 프로필 컬렉션 탭과 같은 기준). 숨김 · 공개 범위는 서비스가 판단 */

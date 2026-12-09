@@ -4,6 +4,7 @@ import com.pickong.collection.adapter.in.web.request.AddCollectionPlacesRequest;
 import com.pickong.collection.adapter.in.web.request.CreateCollectionRequest;
 import com.pickong.collection.adapter.in.web.request.RateCollectionRequest;
 import com.pickong.collection.adapter.in.web.request.ReorderCollectionPlacesRequest;
+import com.pickong.collection.adapter.in.web.request.ReorderCollectionsRequest;
 import com.pickong.collection.adapter.in.web.request.UpdateCollectionRequest;
 import com.pickong.collection.adapter.in.web.response.CollectionDetailResponse;
 import com.pickong.collection.adapter.in.web.response.CollectionRatingResponse;
@@ -62,7 +63,7 @@ public class CollectionController {
                 request == null ? null : request.score()));
     }
 
-    /** GET /api/v1/collections — 내가 만든 컬렉션. 공개 범위와 관계없이 모두, 최신순. 프론트 CollectionDto 배열 */
+    /** GET /api/v1/collections — 내가 만든 컬렉션. 공개 범위와 관계없이 모두, 내가 정한 순서(새 컬렉션은 맨 아래, #584). 프론트 CollectionDto 배열 */
     @GetMapping("/collections")
     public List<CollectionResponse> myCollections(@CurrentUser LoginUser user) {
         UserCollectionsResult result = collectionQueryUseCase.myCollections(user.userId());
@@ -165,5 +166,24 @@ public class CollectionController {
             @RequestBody ReorderCollectionPlacesRequest request) {
         CollectionResult result = collectionCommandUseCase.reorderPlaces(request.toCommand(user.userId(), collectionId));
         return CollectionResponse.of(result.collection(), result.owner(), result.mine());
+    }
+
+    /**
+     * PUT /api/v1/collections/reorder — 내 컬렉션 순서 일괄 변경 (#584), 200 새 순서의 내 컬렉션 목록(GET /collections와 같음).
+     * 보낸 컬렉션을 보낸 순서대로 앞에 두고, 보내지 않은 컬렉션은 기존 순서대로 뒤에 붙입니다.
+     * 내 것이 아닌 컬렉션 · 삭제된 컬렉션 · 형식이 틀린 id · 중복은 건너뜁니다. 프로필 컬렉션 탭도 이 순서로 보입니다.
+     * 경로가 PUT /collections/{collectionId}와 겹치지만 Spring은 고정 경로를 먼저 고릅니다.
+     * <ul>
+     *   <li>400 NO_COLLECTION_SELECTED — 빈 목록</li>
+     * </ul>
+     */
+    @PutMapping("/collections/reorder")
+    public List<CollectionResponse> reorderCollections(@CurrentUser LoginUser user,
+            @RequestBody(required = false) ReorderCollectionsRequest request) {
+        ReorderCollectionsRequest body = request == null ? new ReorderCollectionsRequest(null) : request;
+        UserCollectionsResult result = collectionCommandUseCase.reorderCollections(body.toCommand(user.userId()));
+        return result.collections().stream()
+                .map(c -> CollectionResponse.of(c, result.owner(), result.mine()))
+                .toList();
     }
 }

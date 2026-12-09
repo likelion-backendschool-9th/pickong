@@ -76,6 +76,13 @@ public class CollectionJpaEntity {
     @Column(name = "place_count", nullable = false, updatable = false)
     private int placeCount;
 
+    /**
+     * 내 컬렉션 순서 (#584). 새 컬렉션은 DB 기본값(시퀀스)으로 맨 아래에 붙고, 순서 바꾸기 SQL(CollectionPersistenceAdapter)만 바꿉니다.
+     * place_count와 같은 이유로 JPA가 쓰지 않게 막습니다.
+     */
+    @Column(name = "sort_order", nullable = false, insertable = false, updatable = false)
+    private int sortOrder;
+
     /** 관리자 숨김 처리 일시. */
     @Column(name = "hidden_at")
     private OffsetDateTime hiddenAt;
