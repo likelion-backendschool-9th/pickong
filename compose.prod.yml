@@ -14,6 +14,9 @@ services:
     # 파일 하나가 아니라 폴더를 붙입니다. 배포(git checkout)가 파일을 새로 써도 컨테이너가 새 내용을 봅니다.
     volumes:
       - ./deploy/nginx:/etc/nginx/conf.d:ro
+    networks:
+      proxy_path:
+        ipv4_address: 172.30.249.2
     depends_on:
       frontend:
         condition: service_started
@@ -23,6 +26,9 @@ services:
   frontend:
     image: "ghcr.io/likelion-backendschool-9th/pickong-frontend:${IMAGE_TAG:?Set IMAGE_TAG in the root .env (deploy/deploy.sh writes it)}"
     restart: unless-stopped
+    networks:
+      proxy_path:
+        ipv4_address: 172.30.249.3
 
   backend:
     image: "ghcr.io/likelion-backendschool-9th/pickong-backend:${IMAGE_TAG:?Set IMAGE_TAG in the root .env (deploy/deploy.sh writes it)}"
@@ -38,8 +44,16 @@ services:
       REDIS_HOST: redis
       FRONTEND_BASE_URL: https://pickong.newlecture.com
       COOKIE_SECURE: "true"
+      # 호스트 프록시의 헤더 정리를 확인한 뒤에만 NATIVE로 설정합니다.
+      SERVER_FORWARD_HEADERS_STRATEGY: "${SERVER_FORWARD_HEADERS_STRATEGY:-NONE}"
+      SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES: "172.30.249.2/32,172.30.249.3/32"
+      SERVER_TOMCAT_REMOTEIP_HOSTHEADER: ""
+      SERVER_TOMCAT_REMOTEIP_PORTHEADER: ""
       # 여러 팀이 같이 쓰는 서버라 메모리 상한을 두고, 힙은 그 안에서 잡습니다.
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75"
+    networks:
+      default:
+      proxy_path:
     mem_limit: 2g
     depends_on:
       db:
@@ -77,6 +91,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+networks:
+  proxy_path:
+    ipam:
+      config:
+        - subnet: 172.30.249.0/28
+          ip_range: 172.30.249.8/29
 
 volumes:
   db_data:
