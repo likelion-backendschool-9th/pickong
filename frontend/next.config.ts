@@ -43,6 +43,9 @@ const BACKEND_PATHS = [
   "/api/v1/me/places",
   // 새 게시물 · 컬렉션의 기본 공개 범위 (#482)
   "/api/v1/me/default-visibility",
+  // 관심사 목록(로그인 전 가입 화면) · 내 관심사 (#595)
+  "/api/v1/interests",
+  "/api/v1/me/interests",
   // 푸시를 받는 기기 (#383, common 5.21)
   "/api/v1/me/devices",
   "/api/v1/me/devices/:path*",
