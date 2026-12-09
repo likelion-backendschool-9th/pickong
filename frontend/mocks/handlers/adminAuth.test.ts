@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { HttpError, RawResponse, type Ctx, type Route } from "../router.ts";
+import { adminCreatorGradeRoutes } from "./adminCreatorGrades.ts";
 import { adminRoutes } from "./admin.ts";
 import { adminAuthRoutes, requireAdmin } from "./adminAuth.ts";
 
@@ -18,6 +19,27 @@ function login(username: string, existing: Record<string, string> = {}) {
   const signedIn = route("login").handler(auth) as RawResponse;
   return { ...auth, cookies: { ...auth.cookies, pickong_admin_sid: cookie(signedIn) } };
 }
+it("등급 관리는 관리자 배정과 최고 관리자 정의 권한을 구분한다", () => {
+  const find = (method: string, suffix: string) =>
+    adminCreatorGradeRoutes.find((item) => item.method === method && item.path === path + suffix)!;
+  const read = find("GET", "/creator-grades");
+  const create = find("POST", "/creator-grades");
+  const update = find("PATCH", "/creator-grades/:gradeId");
+  const assign = find("PUT", "/creators/:userId/grade");
+  const operator = login("mock-operator");
+  const superAdmin = login("mock-super-admin");
+  expect(() => read.handler(login("mock-staff"))).toThrow(HttpError);
+  expect(read.handler(operator)).toMatchObject([{ id: 1, feeRate: 0.3 }]);
+  const body = { name: "검증용 등급", feeRate: 0.35 };
+  expect(() => create.handler({ ...operator, body })).toThrow("권한");
+  expect(() => create.handler({ ...superAdmin, body: { ...body, feeRate: 0.351 } })).toThrow(HttpError);
+  expect((create.handler({ ...superAdmin, body }) as RawResponse).status).toBe(201);
+  expect(update.handler({ ...superAdmin, params: { gradeId: "2" }, body: { feeRate: 0.4 } }))
+    .toMatchObject({ id: 2, feeRate: 0.4 });
+  expect(assign.handler({ ...operator, params: { userId: "u-jimin" }, body: { gradeId: 2 } }))
+    .toMatchObject({ gradeId: 2, feeRate: 0.4 });
+});
+
 it("API 사용량 Mock은 관리자 이상 조회와 최고 관리자 한도 변경 계약을 따른다 (#502)", () => {
   const read = adminRoutes.find(({ path: p }) => p === path + "/api-usage")!;
   const write = adminRoutes.find(({ path: p }) => p === path + "/api-usage/:id/limit")!;

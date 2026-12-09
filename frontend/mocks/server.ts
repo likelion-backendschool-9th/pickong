@@ -11,6 +11,7 @@ import { adminAccountRoutes } from "./handlers/adminAccounts.ts";
 import { adminAuthRoutes, requireAdmin } from "./handlers/adminAuth.ts";
 import { adminPlaceMediaRoutes, handleAdminPlaceMedia } from "./handlers/adminPlaceMedia.ts";
 import { accountRoutes } from "./handlers/account.ts";
+import { adminCreatorGradeRoutes } from "./handlers/adminCreatorGrades.ts";
 import { adminRoutes } from "./handlers/admin.ts";
 import { adminSalesRoutes } from "./handlers/adminSales.ts";
 import { adminTermsRoutes } from "./handlers/adminTerms.ts";
@@ -64,6 +65,7 @@ const handle = createRouter([
   ...adminPlaceRoutes.map(requireAdmin),
   ...adminPlaceMediaRoutes.map(requireAdmin),
   ...adminRoutes,
+  ...adminCreatorGradeRoutes,
   ...adminSalesRoutes,
   ...adminTermsRoutes,
   ...adminTrafficRoutes,
