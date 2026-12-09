@@ -81,6 +81,8 @@ export function BottomTabBar() {
               <li key={i}>
                 <Link
                   href={tab.href}
+                  // 홈은 돌아왔을 때 피드가 보던 위치를 되찾으므로 Next가 먼저 맨 위로 올리지 않게 함 (#612)
+                  scroll={tab.href === routes.feed() ? false : undefined}
                   aria-current={tab.active ? "page" : undefined}
                   aria-label={"badge" in tab && tab.badge ? `${tab.label}, 안 읽은 메시지 ${tab.badge}개` : undefined}
                   onClick={(e) => {

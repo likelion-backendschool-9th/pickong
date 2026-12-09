@@ -36,6 +36,8 @@ export function PullToRefresh({
   const [refreshing, setRefreshing] = useState(false);
   const pullRef = useRef(0);
   const onRefreshRef = useRef(onRefresh);
+  // 이미 처리한 신호 값. 새로 마운트될 때 이미 있던 신호로는 새로고침하지 않음 (새로고침 → 목록 교체 → 재마운트 → 또 새로고침 반복 방지, #612)
+  const handledSignal = useRef(refreshSignal);
 
   useEffect(() => {
     onRefreshRef.current = onRefresh;
@@ -43,7 +45,8 @@ export function PullToRefresh({
 
   // 외부 신호로 새로고침: 당긴 위치에 표시를 띄우고 새로고침이 끝나면 접습니다.
   useEffect(() => {
-    if (!refreshSignal) return;
+    if (refreshSignal === handledSignal.current) return;
+    handledSignal.current = refreshSignal;
     let cancelled = false;
     const run = async () => {
       pullRef.current = THRESHOLD * 0.75;
