@@ -1,14 +1,15 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { CollectionCard, useMyCollections } from "@/entities/collection";
+import { useMyCollections } from "@/entities/collection";
+import { CollectionOrderEditor } from "@/features/reorder-collections";
 import { errorMessage } from "@/shared/api/errors";
 import { routes } from "@/shared/config/routes";
 import { ButtonLink } from "@/shared/ui/Button";
 import { EmptyState, ErrorState, Skeleton } from "@/shared/ui/display";
 import { TopBar } from "@/shared/ui/layout";
 
-/** 내 컬렉션: 장소를 주제별로 묶어 둡니다. */
+/** 내 컬렉션: 장소를 주제별로 묶어 둡니다. 순서를 바꾸면 프로필 · 지도 탭 컬렉션 칩에도 같은 순서로 보입니다 (#585). */
 export function MyCollectionsScreen() {
   const { data = [], isPending, isError, error, refetch } = useMyCollections();
   return (
@@ -27,11 +28,7 @@ export function MyCollectionsScreen() {
         ) : data.length === 0 ? (
           <EmptyState title="아직 컬렉션이 없어요" description="‘성수 카페’, ‘주말에 가볼 곳’처럼 묶어 보세요." />
         ) : (
-          <div className="mt-2 divide-y divide-line">
-            {data.map((c) => (
-              <CollectionCard key={c.id} collection={c} />
-            ))}
-          </div>
+          <CollectionOrderEditor collections={data} />
         )}
         <ButtonLink href={routes.newCollection()} block className="mt-4 mb-6" icon={<Plus size={18} />}>
           컬렉션 만들기

@@ -10,6 +10,7 @@ export {
   useMyCollections,
   usePurchaseCollection,
   useReorderCollectionPlaces,
+  useReorderCollections,
   useUpdateCollection,
   useUserCollections,
 } from "./api/queries";
