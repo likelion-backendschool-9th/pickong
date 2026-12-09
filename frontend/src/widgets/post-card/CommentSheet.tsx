@@ -71,12 +71,7 @@ export function CommentSheet({
   const focused = useCommentThread(postId, focusCommentId, open);
   const pinned = focusCommentId ? (focused.data ?? null) : null;
 
-  // 시트가 열리면 슬라이드 업 애니메이션(220ms) 뒤 포커스. 알림에서 댓글을 보러 왔으면 키보드를 올리지 않음
-  useEffect(() => {
-    if (!open || focusCommentId) return;
-    const id = setTimeout(() => inputRef.current?.focus(), 220);
-    return () => clearTimeout(id);
-  }, [open, focusCommentId]);
+  // 시트를 열 때는 입력창에 포커스하지 않음 (키보드가 올라와 댓글을 가리고 iOS에서 화면이 확대됨 #621)
 
   // 답글 대상이 세팅되면 포커스
   useEffect(() => {
