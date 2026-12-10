@@ -1,10 +1,10 @@
 "use client";
 
-import { MapPinPlus } from "lucide-react";
+import { MapPinPlus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { isPublicMapPlace, isStackedCluster, usePlacesInBounds, type Place, type PlaceCluster } from "@/entities/place";
-import { CustomPlaceFlow } from "@/features/create-custom-place";
+import { isPublicMapPlace, isStackedCluster, usePlacesInBounds, type AddressMatch, type Place, type PlaceCluster } from "@/entities/place";
+import { AddressSearchPanel, CustomPlaceFlow } from "@/features/create-custom-place";
 import { PlaceSearchPanel } from "@/features/place-search";
 import { SavePlaceSheet } from "@/features/save-place";
 import { SavedPlacePhotoStep } from "@/features/saved-place-photo";
@@ -42,7 +42,13 @@ export function NewPlaceScreen() {
   const { data: nearby } = usePlacesInBounds(bounds);
   /** 목록으로 열어 둔 묶음 (확대해도 나뉘지 않는 묶음) */
   const [openCluster, setOpenCluster] = useState<PlaceCluster | null>(null);
-  const [mapFocus, setMapFocus] = useState<{ key: string; position: LatLng; bounds: LatLngBounds } | null>(null);
+  const [mapFocus, setMapFocus] = useState<{ key: string; position: LatLng; bounds?: LatLngBounds } | null>(null);
+  /**
+   * 주소로 위치 찾기 (#629): 시트로 열어 지도는 그대로 두고, 고르면 그 위치로 지도를 옮깁니다(focus).
+   * 결과를 고르지 않고 닫으면 지도와 핀은 마지막 위치 그대로입니다. 위치는 건물 기준이라 사용자가 핀을 맞춥니다.
+   */
+  const [addressOpen, setAddressOpen] = useState(false);
+  const [foundAddress, setFoundAddress] = useState<AddressMatch | null>(null);
   /** 지도에서 고른 위치 → 이름 · 설명 입력 단계 */
   const [custom, setCustom] = useState<LatLng | null>(null);
   /** 내 장소를 만들었으면 화면이 숨겨질 때 입력 단계를 닫아, 다시 열 때 지도부터 시작합니다. (작성 중이면 유지) */
@@ -57,6 +63,8 @@ export function NewPlaceScreen() {
     setCamera(readMapCamera() ?? { center: DEFAULT_CENTER });
     return () => {
       setCamera(null);
+      setAddressOpen(false);
+      setFoundAddress(null);
       if (submittedRef.current) {
         submittedRef.current = false;
         setCustom(null);
@@ -116,9 +124,16 @@ export function NewPlaceScreen() {
       </div>
 
       <div className="mt-3 flex flex-1 flex-col">
-        <p className="px-5 pb-2 text-[12px] text-ink-sub">
-          지도를 움직여 가운데 핀을 원하는 곳에 맞추면 그 위치에 내 장소를 만들어요. 점으로 보이는 장소는 눌러서 바로 저장할 수 있어요.
-        </p>
+        <div className="flex items-start gap-3 px-5 pb-2">
+          <p className="flex-1 text-[12px] text-ink-sub">
+            {foundAddress
+              ? `‘${foundAddress.buildingName ?? foundAddress.roadAddress}’ 근처로 옮겼어요. 가운데 핀을 정확한 곳에 맞춰 주세요.`
+              : "지도를 움직여 가운데 핀을 원하는 곳에 맞추면 그 위치에 내 장소를 만들어요. 점으로 보이는 장소는 눌러서 바로 저장할 수 있어요."}
+          </p>
+          <Button variant="secondary" size="sm" icon={<Search size={15} />} className="shrink-0" onClick={() => setAddressOpen(true)}>
+            주소로 찾기
+          </Button>
+        </div>
         {camera ? (
           <MapView
             className="min-h-[300px] flex-1"
@@ -168,6 +183,20 @@ export function NewPlaceScreen() {
         source={{ type: "SEARCH", refId: null, label: "직접 검색해서 저장" }}
         onSaved={() => picked && setPhotoFor({ placeId: picked.id, created: false })}
       />
+
+      <BottomSheet open={addressOpen} onClose={() => setAddressOpen(false)} title="주소로 찾기">
+        {addressOpen && (
+          <AddressSearchPanel
+            onLocate={(location, address) => {
+              setAddressOpen(false);
+              setFoundAddress(address);
+              // 이동 중에는 onCenterChange가 오지 않고, 이동이 끝나면 onCameraChange가 가운데 핀 좌표를 맞춥니다
+              setMapFocus({ key: `address:${address.id}:${Date.now()}`, position: location });
+            }}
+            onClose={() => setAddressOpen(false)}
+          />
+        )}
+      </BottomSheet>
 
       <BottomSheet open={!!photoFor} onClose={finishPhotoStep} title="사진 추가 (선택)">
         {photoFor && <SavedPlacePhotoStep placeId={photoFor.placeId} onDone={finishPhotoStep} />}

@@ -40,9 +40,11 @@ export function CustomPlaceFlow({
   const [step, setStep] = useState<"pick" | "form">(location ? "form" : "pick");
   const [center, setCenter] = useState<LatLng>(location ?? DEFAULT_CENTER);
   const [confirmed, setConfirmed] = useState<LatLng | null>(location ?? null);
-  // 주소로 위치 찾기 (#629): 검색 패널을 열었는지, 찾은 위치. 지도는 처음 위치만 받으므로 key를 바꿔 그 위치에서 다시 그립니다
+  // 주소로 위치 찾기 (#629): 검색 패널을 열었는지, 마지막으로 찾은 주소(안내 문구용).
+  // 검색 패널을 여는 동안 지도는 내려가고, 닫으면 center(찾은 위치 또는 마지막으로 맞춘 위치)에서 다시 그립니다.
+  // 그래서 결과를 고르지 않고 닫아도 핀이 그대로이고, 화면의 핀과 '이 위치로 지정'의 좌표가 같습니다.
   const [searching, setSearching] = useState(false);
-  const [found, setFound] = useState<{ center: LatLng; address: AddressMatch; key: number } | null>(null);
+  const [found, setFound] = useState<AddressMatch | null>(null);
 
   if (step === "pick" || !confirmed) {
     if (searching) {
@@ -52,7 +54,7 @@ export function CustomPlaceFlow({
           <p className="mt-1 mb-4 text-[13px] text-ink-sub">고른 주소로 지도를 옮겨요. 핀은 그다음에 맞춰 주세요.</p>
           <AddressSearchPanel
             onLocate={(point, address) => {
-              setFound((prev) => ({ center: point, address, key: (prev?.key ?? 0) + 1 }));
+              setFound(address);
               setCenter(point);
               setSearching(false);
             }}
@@ -71,13 +73,13 @@ export function CustomPlaceFlow({
         </div>
         <p className="mt-1 text-[13px] text-ink-sub">
           {found
-            ? `‘${found.address.buildingName ?? found.address.roadAddress}’ 근처로 옮겼어요. 가운데 핀을 정확한 곳에 맞춰 주세요.`
+            ? `‘${found.buildingName ?? found.roadAddress}’ 근처로 옮겼어요. 가운데 핀을 정확한 곳에 맞춰 주세요.`
             : "가운데 핀이 가리키는 곳으로 저장돼요."}
         </p>
         <MapView
-          key={found?.key ?? 0}
           className="-mx-5 mt-4 h-[46dvh] min-h-72"
-          center={found?.center ?? confirmed ?? DEFAULT_CENTER}
+          // 지도는 처음 중심만 읽으므로, 움직일 때마다 바뀌는 center를 넘겨도 다시 그릴 때만 쓰입니다
+          center={center}
           metersPerPixel={2.4}
           crosshair
           onCenterChange={setCenter}
@@ -95,7 +97,7 @@ export function CustomPlaceFlow({
           className="mt-4"
           onClick={() => {
             setConfirmed(center);
-            // 좌표를 다시 고르러 오면 찾은 위치가 아니라 확정한 위치에서 시작합니다
+            // 좌표를 다시 고르러 오면 확정한 위치(center)에서 시작하므로 찾은 주소 안내는 지웁니다
             setFound(null);
             setStep("form");
           }}

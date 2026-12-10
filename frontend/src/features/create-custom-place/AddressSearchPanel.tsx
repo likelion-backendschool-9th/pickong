@@ -37,6 +37,8 @@ export function AddressSearchPanel({ onLocate, onClose }: AddressSearchPanelProp
   };
 
   const result = keyword ? search.data : undefined;
+  /** 검색어를 바꾸거나 지운 직후 아직 이전 검색어의 결과가 보이는 동안. 이때는 고를 수 없게 합니다 */
+  const typing = query !== debounced;
 
   return (
     <div>
@@ -70,7 +72,7 @@ export function AddressSearchPanel({ onLocate, onClose }: AddressSearchPanelProp
                 <button
                   type="button"
                   onClick={() => pick(address)}
-                  disabled={locate.isPending}
+                  disabled={locate.isPending || typing}
                   className="flex w-full items-start gap-3 border-b border-line py-3 text-left active:bg-fill disabled:opacity-60"
                 >
                   <MapPin size={18} className="mt-0.5 shrink-0 text-ink-faint" />
