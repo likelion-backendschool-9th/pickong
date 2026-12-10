@@ -10,7 +10,7 @@ import { SavePlaceSheet } from "@/features/save-place";
 import { SavedPlacePhotoStep } from "@/features/saved-place-photo";
 import { routes } from "@/shared/config/routes";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import type { LatLngBounds } from "@/shared/lib/geo";
+import { distanceMeters, type LatLngBounds } from "@/shared/lib/geo";
 import { MapView, type LatLng } from "@/shared/map";
 import { Button } from "@/shared/ui/Button";
 import { Skeleton } from "@/shared/ui/display";
@@ -49,6 +49,11 @@ export function NewPlaceScreen() {
    */
   const [addressOpen, setAddressOpen] = useState(false);
   const [foundAddress, setFoundAddress] = useState<AddressMatch | null>(null);
+  /**
+   * 고른 주소로 지도가 옮겨 가는 중. 이동 중에는 가운데 핀 좌표(camera.center)가 아직 예전 값이라
+   * 이동이 끝나 onCameraChange가 새 중심을 넘길 때까지 확정 버튼을 막습니다.
+   */
+  const [moving, setMoving] = useState(false);
   /** 지도에서 고른 위치 → 이름 · 설명 입력 단계 */
   const [custom, setCustom] = useState<LatLng | null>(null);
   /** 내 장소를 만들었으면 화면이 숨겨질 때 입력 단계를 닫아, 다시 열 때 지도부터 시작합니다. (작성 중이면 유지) */
@@ -65,6 +70,8 @@ export function NewPlaceScreen() {
       setCamera(null);
       setAddressOpen(false);
       setFoundAddress(null);
+      setMapFocus(null);
+      setMoving(false);
       if (submittedRef.current) {
         submittedRef.current = false;
         setCustom(null);
@@ -142,8 +149,14 @@ export function NewPlaceScreen() {
             metersPerPixel={2.4}
             crosshair
             onCenterChange={(center) => setCamera((prev) => prev && { ...prev, center })}
-            // 묶음을 눌러 확대하는 동안에는 onCenterChange가 오지 않으므로, 이동이 끝난 중심도 반영합니다.
-            onCameraChange={({ center }) => setCamera((prev) => prev && { ...prev, center })}
+            // 묶음 확대 · 주소 이동(focus) 중에는 onCenterChange가 오지 않으므로, 이동이 끝난 중심도 반영합니다.
+            // 이동이 끝나면 쓴 focus를 비웁니다. 남겨 두면 입력 단계에서 '좌표 다시 선택'으로 돌아와 지도를 새로 그릴 때
+            // 그 위치로 다시 옮겨 가서, 사용자가 맞춘 핀 위치를 잃습니다.
+            onCameraChange={({ center }) => {
+              setCamera((prev) => prev && { ...prev, center });
+              setMapFocus(null);
+              setMoving(false);
+            }}
             onBoundsChange={setBounds}
             focus={mapFocus}
             markers={[
@@ -160,9 +173,14 @@ export function NewPlaceScreen() {
 
       <div className="sticky bottom-0 z-20 bg-bg/95 px-5 pt-3 pb-[calc(16px+env(safe-area-inset-bottom))] backdrop-blur">
         <p className="mb-2 text-center text-[12px] text-ink-faint tabular-nums">
-          {camera ? `${camera.center.lat.toFixed(5)}, ${camera.center.lng.toFixed(5)}` : "\u00a0"}
+          {moving ? "주소 위치로 옮기는 중…" : camera ? `${camera.center.lat.toFixed(5)}, ${camera.center.lng.toFixed(5)}` : "\u00a0"}
         </p>
-        <Button block icon={<MapPinPlus size={18} />} disabled={!camera} onClick={() => camera && setCustom(camera.center)}>
+        <Button
+          block
+          icon={<MapPinPlus size={18} />}
+          disabled={!camera || moving}
+          onClick={() => camera && !moving && setCustom(camera.center)}
+        >
           이 위치에 내 장소 만들기
         </Button>
       </div>
@@ -190,7 +208,10 @@ export function NewPlaceScreen() {
             onLocate={(location, address) => {
               setAddressOpen(false);
               setFoundAddress(address);
+              // 이미 그 자리면 지도가 움직이지 않아 이동 끝 알림이 오지 않으므로 옮기지 않습니다
+              if (camera && distanceMeters(camera.center, location) < 1) return;
               // 이동 중에는 onCenterChange가 오지 않고, 이동이 끝나면 onCameraChange가 가운데 핀 좌표를 맞춥니다
+              setMoving(true);
               setMapFocus({ key: `address:${address.id}:${Date.now()}`, position: location });
             }}
             onClose={() => setAddressOpen(false)}
