@@ -2,11 +2,18 @@ package com.pickong.place.adapter.out.external.juso;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.error.GlobalExceptionHandler;
+import com.pickong.common.throttle.CallSpacer;
+import com.pickong.place.adapter.in.web.AddressSearchController;
 import com.pickong.place.application.dto.AddressCandidate;
 import com.pickong.place.application.dto.AddressSearchResult;
+import com.pickong.place.application.service.AddressSearchService;
 import com.pickong.place.domain.PlaceErrorCode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -24,6 +31,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -40,6 +51,7 @@ class JusoAddressAdapterTest {
     private final List<String> requests = new ArrayList<>();
     private final List<double[]> converted = new ArrayList<>();
     private Optional<GeoPoint> convertResult = Optional.of(new GeoPoint(37.5612, 127.0371));
+    private RuntimeException convertFailure;
 
     @BeforeEach
     void start() throws IOException {
@@ -135,6 +147,49 @@ class JusoAddressAdapterTest {
     }
 
     @Test
+    @DisplayName("좌표 변환(PostGIS)에서 DB 오류가 나면 주소 검색을 쓸 수 없다는 오류")
+    void convertFailure() {
+        coordResponse = coord("\"entX\":\"958384.84\",\"entY\":\"1951310.21\"");
+        convertFailure = new DataAccessResourceFailureException("connection refused");
+
+        assertUnavailable(() -> adapter("k", "k").locate(ADDRESS_ID));
+    }
+
+    @Test
+    @DisplayName("좌표 변환 DB 오류는 HTTP 503과 ADDRESS_SEARCH_UNAVAILABLE로 응답 (500 아님)")
+    void convertFailureOverHttp() throws Exception {
+        coordResponse = coord("\"entX\":\"958384.84\",\"entY\":\"1951310.21\"");
+        convertFailure = new DataAccessResourceFailureException("connection refused");
+        MockMvc mockMvc = MockMvcBuilders
+                .standaloneSetup(new AddressSearchController(new AddressSearchService(adapter("k", "k"))))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .setMessageConverters(new JacksonJsonHttpMessageConverter(JsonMapper.builder().build()))
+                .build();
+
+        mockMvc.perform(get("/addresses/" + ADDRESS_ID + "/location"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("ADDRESS_SEARCH_UNAVAILABLE"));
+    }
+
+    @Test
+    @DisplayName("같은 승인키면 어댑터가 달라도 좌표제공 호출 간격을 함께 지킴")
+    void sharesCoordSpacingByKey() {
+        coordResponse = coord("\"entX\":\"958384.84\",\"entY\":\"1951310.21\"");
+        CallSpacer spacer = new CallSpacer();
+        Duration interval = Duration.ofMillis(300);
+
+        // 간격은 앞 호출을 시작한 때부터 세므로, 첫 호출 전부터 잽니다.
+        long start = System.nanoTime();
+        adapter("k", "same-key", interval, spacer).locate(ADDRESS_ID);
+        adapter("k", "same-key", interval, spacer).locate(ADDRESS_ID);
+        assertThat((System.nanoTime() - start) / 1_000_000).isGreaterThanOrEqualTo(290);
+
+        start = System.nanoTime();
+        adapter("k", "other-key", interval, spacer).locate(ADDRESS_ID);
+        assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(250);
+    }
+
+    @Test
     @DisplayName("로그용 메시지에서 승인키(confmKey) 값을 가림")
     void masksKeys() {
         assertThat(JusoAddressAdapter.maskKeys("GET ...addrLinkApi.do?confmKey=SECRET&keyword=x: timeout"))
@@ -148,16 +203,23 @@ class JusoAddressAdapterTest {
     }
 
     private JusoAddressAdapter adapter(String searchKey, String coordKey) {
+        return adapter(searchKey, coordKey, Duration.ZERO, new CallSpacer());
+    }
+
+    private JusoAddressAdapter adapter(String searchKey, String coordKey, Duration coordInterval, CallSpacer spacer) {
         JusoAddressProperties properties = new JusoAddressProperties(searchKey, coordKey,
-                "http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofSeconds(2), Duration.ZERO);
+                "http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofSeconds(2), coordInterval);
         UtmkConverter converter = new UtmkConverter(null) {
             @Override
             Optional<GeoPoint> toWgs84(double x, double y) {
                 converted.add(new double[] {x, y});
+                if (convertFailure != null) {
+                    throw convertFailure;
+                }
                 return convertResult;
             }
         };
-        return new JusoAddressAdapter(properties, JsonMapper.builder().build(), converter);
+        return new JusoAddressAdapter(properties, JsonMapper.builder().build(), converter, spacer);
     }
 
     private void respond(HttpExchange exchange, String body) throws IOException {

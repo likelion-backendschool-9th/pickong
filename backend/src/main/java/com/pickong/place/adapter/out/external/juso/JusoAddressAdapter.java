@@ -2,6 +2,7 @@ package com.pickong.place.adapter.out.external.juso;
 
 import com.pickong.common.domain.GeoPoint;
 import com.pickong.common.error.BusinessException;
+import com.pickong.common.throttle.CallSpacer;
 import com.pickong.place.application.dto.AddressCandidate;
 import com.pickong.place.application.dto.AddressSearchResult;
 import com.pickong.place.application.port.out.AddressDirectoryPort;
@@ -17,6 +18,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -53,13 +55,15 @@ public class JusoAddressAdapter implements AddressDirectoryPort {
     private final JusoAddressProperties properties;
     private final JsonMapper json;
     private final UtmkConverter converter;
+    private final CallSpacer spacer;
     private volatile RestClient client;
-    private long lastCoordCallNanos;
 
-    public JusoAddressAdapter(JusoAddressProperties properties, JsonMapper json, UtmkConverter converter) {
+    public JusoAddressAdapter(JusoAddressProperties properties, JsonMapper json, UtmkConverter converter,
+                              CallSpacer spacer) {
         this.properties = properties;
         this.json = json;
         this.converter = converter;
+        this.spacer = spacer;
     }
 
     @Override
@@ -149,6 +153,9 @@ public class JusoAddressAdapter implements AddressDirectoryPort {
             return point;
         } catch (RestClientException | JacksonException | NumberFormatException e) {
             throw unavailable("좌표제공", e);
+        } catch (DataAccessException e) {
+            // 좌표계 변환은 PostGIS가 하므로 DB 연결 · SQL 실패도 주소 검색을 쓸 수 없는 것으로 봅니다(500이 아니라 503).
+            throw unavailable("좌표 변환", e);
         }
     }
 
@@ -195,19 +202,22 @@ public class JusoAddressAdapter implements AddressDirectoryPort {
         return value == null || value.isBlank() ? null : value.strip();
     }
 
-    /** 좌표제공 API는 짧은 시간에 많이 부르면 막히므로 호출 사이 간격을 둡니다. */
-    private synchronized void waitForCoordSlot() {
-        long interval = properties.coordInterval().toNanos();
-        long wait = lastCoordCallNanos + interval - System.nanoTime();
-        if (lastCoordCallNanos != 0 && wait > 0) {
-            try {
-                Thread.sleep(wait / 1_000_000, (int) (wait % 1_000_000));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RestClientException("좌표제공 API 대기 중 중단됨");
-            }
+    /**
+     * 좌표제공 API는 짧은 시간에 많이 부르면 막히므로 호출 사이 간격을 둡니다. 한도가 승인키마다 걸릴 수 있어
+     * 승인키 값을 키로 삼아, 같은 키를 쓰는 링크 가져오기({@code JusoGeocodeAdapter})와 간격을 함께 지킵니다.
+     */
+    private void waitForCoordSlot() {
+        try {
+            spacer.await(coordSpacingKey(properties.coordKey()), properties.coordInterval());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RestClientException("좌표제공 API 대기 중 중단됨");
         }
-        lastCoordCallNanos = System.nanoTime();
+    }
+
+    /** {@code JusoGeocodeAdapter.coordSpacingKey}와 같은 규칙이어야 합니다. */
+    static String coordSpacingKey(String coordKey) {
+        return "juso-coord:" + coordKey;
     }
 
     private RestClient client() {
